@@ -32,6 +32,12 @@ class ProductMessageHidden(ClientModel):
     session_summary: ChatSessionSummary | None = None
 
 
+class ProductMessageIdentity(ClientModel):
+    user_id: str = Field(min_length=1)
+    session_id: str = Field(min_length=1)
+    message_id: str = Field(min_length=1)
+
+
 class ProductTurnIdentity(ClientModel):
     user_id: str
     session_id: str
@@ -127,6 +133,11 @@ class MessageHiddenEvent(EventIdentity):
     data: ProductMessageHidden
 
 
+class ChatMemoryProjectedEvent(EventIdentity):
+    event_type: Literal["chat_memory_projected"]
+    data: ProductMessageIdentity
+
+
 class TurnControlEvent(EventIdentity):
     event_type: Literal["turn_execution_control"]
     data: ProductTurnControl
@@ -175,7 +186,7 @@ class NotificationEvent(EventIdentity):
 class ProductEvent(RootModel[Annotated[
     MessageUpsertEvent | MessageHiddenEvent | TurnControlEvent | TurnPresentationEvent
     | ResponsePreviewEvent | ResponseDisplayEvent | ContextUsageEvent | InteractionEvent
-    | ResourceChangeEvent | ResyncEvent | NotificationEvent,
+    | ResourceChangeEvent | ResyncEvent | NotificationEvent | ChatMemoryProjectedEvent,
     Field(discriminator="event_type"),
 ]]):
     pass

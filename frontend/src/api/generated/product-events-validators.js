@@ -1,7 +1,7 @@
 // Generated from production response schemas. Run npm run contracts:generate.
 "use strict";
 export const validateProductEvent = validate53;
-const schema20 = {"discriminator":{"mapping":{"agent_response":"#/components/schemas/ResponseDisplayEvent","agent_response_chunk":"#/components/schemas/ResponsePreviewEvent","chat_message_hidden":"#/components/schemas/MessageHiddenEvent","chat_message_upserted":"#/components/schemas/MessageUpsertEvent","context_usage":"#/components/schemas/ContextUsageEvent","control.ask.answered":"#/components/schemas/InteractionEvent","control.ask.requested":"#/components/schemas/InteractionEvent","control.background.resumed":"#/components/schemas/InteractionEvent","control.background.suspended":"#/components/schemas/InteractionEvent","control.permission.requested":"#/components/schemas/InteractionEvent","control.permission.resolved":"#/components/schemas/InteractionEvent","control.plan.updated":"#/components/schemas/InteractionEvent","resync_required":"#/components/schemas/ResyncEvent","state.changed":"#/components/schemas/ResourceChangeEvent","turn_execution_control":"#/components/schemas/TurnControlEvent","turn_ux_plan":"#/components/schemas/TurnPresentationEvent","user_notification_added":"#/components/schemas/NotificationEvent"},"propertyName":"event_type"},"oneOf":[{"$ref":"#/components/schemas/MessageUpsertEvent"},{"$ref":"#/components/schemas/MessageHiddenEvent"},{"$ref":"#/components/schemas/TurnControlEvent"},{"$ref":"#/components/schemas/TurnPresentationEvent"},{"$ref":"#/components/schemas/ResponsePreviewEvent"},{"$ref":"#/components/schemas/ResponseDisplayEvent"},{"$ref":"#/components/schemas/ContextUsageEvent"},{"$ref":"#/components/schemas/InteractionEvent"},{"$ref":"#/components/schemas/ResourceChangeEvent"},{"$ref":"#/components/schemas/ResyncEvent"},{"$ref":"#/components/schemas/NotificationEvent"}],"title":"ProductEvent"};
+const schema20 = {"discriminator":{"mapping":{"agent_response":"#/components/schemas/ResponseDisplayEvent","agent_response_chunk":"#/components/schemas/ResponsePreviewEvent","chat_memory_projected":"#/components/schemas/ChatMemoryProjectedEvent","chat_message_hidden":"#/components/schemas/MessageHiddenEvent","chat_message_upserted":"#/components/schemas/MessageUpsertEvent","context_usage":"#/components/schemas/ContextUsageEvent","control.ask.answered":"#/components/schemas/InteractionEvent","control.ask.requested":"#/components/schemas/InteractionEvent","control.background.resumed":"#/components/schemas/InteractionEvent","control.background.suspended":"#/components/schemas/InteractionEvent","control.permission.requested":"#/components/schemas/InteractionEvent","control.permission.resolved":"#/components/schemas/InteractionEvent","control.plan.updated":"#/components/schemas/InteractionEvent","resync_required":"#/components/schemas/ResyncEvent","state.changed":"#/components/schemas/ResourceChangeEvent","turn_execution_control":"#/components/schemas/TurnControlEvent","turn_ux_plan":"#/components/schemas/TurnPresentationEvent","user_notification_added":"#/components/schemas/NotificationEvent"},"propertyName":"event_type"},"oneOf":[{"$ref":"#/components/schemas/MessageUpsertEvent"},{"$ref":"#/components/schemas/MessageHiddenEvent"},{"$ref":"#/components/schemas/TurnControlEvent"},{"$ref":"#/components/schemas/TurnPresentationEvent"},{"$ref":"#/components/schemas/ResponsePreviewEvent"},{"$ref":"#/components/schemas/ResponseDisplayEvent"},{"$ref":"#/components/schemas/ContextUsageEvent"},{"$ref":"#/components/schemas/InteractionEvent"},{"$ref":"#/components/schemas/ResourceChangeEvent"},{"$ref":"#/components/schemas/ResyncEvent"},{"$ref":"#/components/schemas/NotificationEvent"},{"$ref":"#/components/schemas/ChatMemoryProjectedEvent"}],"title":"ProductEvent"};
 const schema21 = {"additionalProperties":false,"properties":{"contract_version":{"const":1,"title":"Contract Version","type":"integer"},"data":{"$ref":"#/components/schemas/ProductMessageUpsert"},"epoch":{"format":"uuid","title":"Epoch","type":"string"},"event_id":{"maxLength":100,"minLength":1,"title":"Event Id","type":"string"},"event_type":{"type":"string","enum":["chat_message_upserted"],"description":"discriminator enum property added by openapi-typescript"},"sequence":{"maximum":9007199254740991,"minimum":0,"title":"Sequence","type":"integer"},"server_id":{"format":"uuid","title":"Server Id","type":"string"}},"required":["contract_version","server_id","epoch","sequence","event_id","event_type","data"],"title":"MessageUpsertEvent","type":"object"};
 const schema22 = {"additionalProperties":false,"properties":{"message":{"$ref":"#/components/schemas/ChatDisplayMessage"},"message_id":{"title":"Message Id","type":"string"},"session_id":{"title":"Session Id","type":"string"},"session_summary":{"anyOf":[{"$ref":"#/components/schemas/ChatSessionSummary"},{"type":"null"}],"default":null},"user_id":{"title":"User Id","type":"string"}},"required":["user_id","session_id","message_id","message"],"title":"ProductMessageUpsert","type":"object"};
 const schema23 = {"description":"Typed read model for chat history and display timeline messages.","properties":{"allow_trace_collapse":{"default":false,"title":"Allow Trace Collapse","type":"boolean"},"attachments":{"anyOf":[{"items":{"additionalProperties":true,"type":"object"},"type":"array"},{"type":"null"}],"default":null,"title":"Attachments"},"content":{"title":"Content","type":"string"},"kind":{"title":"Kind","type":"string"},"label":{"anyOf":[{"additionalProperties":true,"type":"object"},{"type":"null"}],"default":null,"title":"Label"},"message_id":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Message Id"},"message_kind":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Message Kind"},"payload":{"anyOf":[{"additionalProperties":true,"type":"object"},{"type":"null"}],"default":null,"title":"Payload"},"persona_id":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Persona Id"},"reply_to":{"anyOf":[{"additionalProperties":true,"type":"object"},{"type":"null"}],"default":null,"title":"Reply To"},"role":{"title":"Role","type":"string"},"run_state":{"anyOf":[{"additionalProperties":true,"type":"object"},{"type":"null"}],"default":null,"title":"Run State"},"timestamp":{"title":"Timestamp","type":"integer"},"trace_available":{"default":false,"title":"Trace Available","type":"boolean"},"trace_display_mode":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Trace Display Mode"},"trace_summary":{"anyOf":[{"additionalProperties":true,"type":"object"},{"type":"null"}],"default":null,"title":"Trace Summary"},"turn_id":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Turn Id"}},"required":["role","content","timestamp","kind"],"title":"ChatDisplayMessage","type":"object"};
@@ -5848,6 +5848,305 @@ return errors === 0;
 }
 validate106.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
 
+const schema47 = {"additionalProperties":false,"properties":{"contract_version":{"const":1,"title":"Contract Version","type":"integer"},"data":{"$ref":"#/components/schemas/ProductMessageIdentity"},"epoch":{"format":"uuid","title":"Epoch","type":"string"},"event_id":{"maxLength":100,"minLength":1,"title":"Event Id","type":"string"},"event_type":{"type":"string","enum":["chat_memory_projected"],"description":"discriminator enum property added by openapi-typescript"},"sequence":{"maximum":9007199254740991,"minimum":0,"title":"Sequence","type":"integer"},"server_id":{"format":"uuid","title":"Server Id","type":"string"}},"required":["contract_version","server_id","epoch","sequence","event_id","event_type","data"],"title":"ChatMemoryProjectedEvent","type":"object"};
+const schema48 = {"additionalProperties":false,"properties":{"message_id":{"minLength":1,"title":"Message Id","type":"string"},"session_id":{"minLength":1,"title":"Session Id","type":"string"},"user_id":{"minLength":1,"title":"User Id","type":"string"}},"required":["user_id","session_id","message_id"],"title":"ProductMessageIdentity","type":"object"};
+
+function validate111(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate111.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+if(errors === 0){
+if(data && typeof data == "object" && !Array.isArray(data)){
+let missing0;
+if((((data.user_id === undefined) && (missing0 = "user_id")) || ((data.session_id === undefined) && (missing0 = "session_id"))) || ((data.message_id === undefined) && (missing0 = "message_id"))){
+validate111.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+return false;
+}
+else {
+const _errs1 = errors;
+for(const key0 in data){
+if(!(((key0 === "message_id") || (key0 === "session_id")) || (key0 === "user_id"))){
+validate111.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+return false;
+break;
+}
+}
+if(_errs1 === errors){
+if(data.message_id !== undefined){
+let data0 = data.message_id;
+const _errs2 = errors;
+if(errors === _errs2){
+if(typeof data0 === "string"){
+if(func1(data0) < 1){
+validate111.errors = [{instancePath:instancePath+"/message_id",schemaPath:"#/properties/message_id/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"}];
+return false;
+}
+}
+else {
+validate111.errors = [{instancePath:instancePath+"/message_id",schemaPath:"#/properties/message_id/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.session_id !== undefined){
+let data1 = data.session_id;
+const _errs4 = errors;
+if(errors === _errs4){
+if(typeof data1 === "string"){
+if(func1(data1) < 1){
+validate111.errors = [{instancePath:instancePath+"/session_id",schemaPath:"#/properties/session_id/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"}];
+return false;
+}
+}
+else {
+validate111.errors = [{instancePath:instancePath+"/session_id",schemaPath:"#/properties/session_id/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.user_id !== undefined){
+let data2 = data.user_id;
+const _errs6 = errors;
+if(errors === _errs6){
+if(typeof data2 === "string"){
+if(func1(data2) < 1){
+validate111.errors = [{instancePath:instancePath+"/user_id",schemaPath:"#/properties/user_id/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"}];
+return false;
+}
+}
+else {
+validate111.errors = [{instancePath:instancePath+"/user_id",schemaPath:"#/properties/user_id/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs6 === errors;
+}
+else {
+var valid0 = true;
+}
+}
+}
+}
+}
+}
+else {
+validate111.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+return false;
+}
+}
+validate111.errors = vErrors;
+return errors === 0;
+}
+validate111.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+
+
+function validate110(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
+let vErrors = null;
+let errors = 0;
+const evaluated0 = validate110.evaluated;
+if(evaluated0.dynamicProps){
+evaluated0.props = undefined;
+}
+if(evaluated0.dynamicItems){
+evaluated0.items = undefined;
+}
+if(errors === 0){
+if(data && typeof data == "object" && !Array.isArray(data)){
+let missing0;
+if((((((((data.contract_version === undefined) && (missing0 = "contract_version")) || ((data.server_id === undefined) && (missing0 = "server_id"))) || ((data.epoch === undefined) && (missing0 = "epoch"))) || ((data.sequence === undefined) && (missing0 = "sequence"))) || ((data.event_id === undefined) && (missing0 = "event_id"))) || ((data.event_type === undefined) && (missing0 = "event_type"))) || ((data.data === undefined) && (missing0 = "data"))){
+validate110.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
+return false;
+}
+else {
+const _errs1 = errors;
+for(const key0 in data){
+if(!(((((((key0 === "contract_version") || (key0 === "data")) || (key0 === "epoch")) || (key0 === "event_id")) || (key0 === "event_type")) || (key0 === "sequence")) || (key0 === "server_id"))){
+validate110.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
+return false;
+break;
+}
+}
+if(_errs1 === errors){
+if(data.contract_version !== undefined){
+let data0 = data.contract_version;
+const _errs2 = errors;
+if(!((typeof data0 == "number") && (!(data0 % 1) && !isNaN(data0)))){
+validate110.errors = [{instancePath:instancePath+"/contract_version",schemaPath:"#/properties/contract_version/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(1 !== data0){
+validate110.errors = [{instancePath:instancePath+"/contract_version",schemaPath:"#/properties/contract_version/const",keyword:"const",params:{allowedValue: 1},message:"must be equal to constant"}];
+return false;
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.data !== undefined){
+const _errs4 = errors;
+if(!(validate111(data.data, {instancePath:instancePath+"/data",parentData:data,parentDataProperty:"data",rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate111.errors : vErrors.concat(validate111.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.epoch !== undefined){
+let data2 = data.epoch;
+const _errs5 = errors;
+if(errors === _errs5){
+if(errors === _errs5){
+if(typeof data2 === "string"){
+if(!(formats0.test(data2))){
+validate110.errors = [{instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/format",keyword:"format",params:{format: "uuid"},message:"must match format \""+"uuid"+"\""}];
+return false;
+}
+}
+else {
+validate110.errors = [{instancePath:instancePath+"/epoch",schemaPath:"#/properties/epoch/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.event_id !== undefined){
+let data3 = data.event_id;
+const _errs7 = errors;
+if(errors === _errs7){
+if(typeof data3 === "string"){
+if(func1(data3) > 100){
+validate110.errors = [{instancePath:instancePath+"/event_id",schemaPath:"#/properties/event_id/maxLength",keyword:"maxLength",params:{limit: 100},message:"must NOT have more than 100 characters"}];
+return false;
+}
+else {
+if(func1(data3) < 1){
+validate110.errors = [{instancePath:instancePath+"/event_id",schemaPath:"#/properties/event_id/minLength",keyword:"minLength",params:{limit: 1},message:"must NOT have fewer than 1 characters"}];
+return false;
+}
+}
+}
+else {
+validate110.errors = [{instancePath:instancePath+"/event_id",schemaPath:"#/properties/event_id/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs7 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.event_type !== undefined){
+let data4 = data.event_type;
+const _errs9 = errors;
+if(typeof data4 !== "string"){
+validate110.errors = [{instancePath:instancePath+"/event_type",schemaPath:"#/properties/event_type/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!(data4 === "chat_memory_projected")){
+validate110.errors = [{instancePath:instancePath+"/event_type",schemaPath:"#/properties/event_type/enum",keyword:"enum",params:{allowedValues: schema47.properties.event_type.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.sequence !== undefined){
+let data5 = data.sequence;
+const _errs11 = errors;
+if(!((typeof data5 == "number") && (!(data5 % 1) && !isNaN(data5)))){
+validate110.errors = [{instancePath:instancePath+"/sequence",schemaPath:"#/properties/sequence/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs11){
+if(typeof data5 == "number"){
+if(data5 > 9007199254740991 || isNaN(data5)){
+validate110.errors = [{instancePath:instancePath+"/sequence",schemaPath:"#/properties/sequence/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data5 < 0 || isNaN(data5)){
+validate110.errors = [{instancePath:instancePath+"/sequence",schemaPath:"#/properties/sequence/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
+}
+}
+var valid0 = _errs11 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.server_id !== undefined){
+let data6 = data.server_id;
+const _errs13 = errors;
+if(errors === _errs13){
+if(errors === _errs13){
+if(typeof data6 === "string"){
+if(!(formats0.test(data6))){
+validate110.errors = [{instancePath:instancePath+"/server_id",schemaPath:"#/properties/server_id/format",keyword:"format",params:{format: "uuid"},message:"must match format \""+"uuid"+"\""}];
+return false;
+}
+}
+else {
+validate110.errors = [{instancePath:instancePath+"/server_id",schemaPath:"#/properties/server_id/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+}
+var valid0 = _errs13 === errors;
+}
+else {
+var valid0 = true;
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+else {
+validate110.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "object"},message:"must be object"}];
+return false;
+}
+}
+validate110.errors = vErrors;
+return errors === 0;
+}
+validate110.evaluated = {"props":true,"dynamicProps":false,"dynamicItems":false};
+
 
 function validate53(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -6051,6 +6350,25 @@ valid0 = true;
 passing0 = 10;
 if(props0 !== true){
 props0 = true;
+}
+}
+const _errs12 = errors;
+if(!(validate110(data, {instancePath,parentData,parentDataProperty,rootData,dynamicAnchors}))){
+vErrors = vErrors === null ? validate110.errors : vErrors.concat(validate110.errors);
+errors = vErrors.length;
+}
+var _valid0 = _errs12 === errors;
+if(_valid0 && valid0){
+valid0 = false;
+passing0 = [passing0, 11];
+}
+else {
+if(_valid0){
+valid0 = true;
+passing0 = 11;
+if(props0 !== true){
+props0 = true;
+}
 }
 }
 }

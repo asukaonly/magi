@@ -93,6 +93,11 @@
     "session_id": "fixture-session",
     "user_id": "fixture-user"
   },
+  "memoryProjected": {
+    "message_id": "fixture-message",
+    "session_id": "fixture-session",
+    "user_id": "fixture-user"
+  },
   "message": {
     "allow_trace_collapse": false,
     "attachments": [],

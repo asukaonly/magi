@@ -447,6 +447,7 @@ def build_event_examples() -> dict:
     )
     from magi.api.routers.messages_models import HistoryPageResponse, SessionPageResponse
     from magi.core.chat_read_models import ChatDisplayMessage, ChatSessionSummary
+    from magi.core.client_events import ProductMessageIdentity
     from magi.runtime_trace import notification_payloads as notifications
     from magi.tools.code_agent.contracts import DelegateResult, DiffStats, RunEvent
 
@@ -490,6 +491,9 @@ def build_event_examples() -> dict:
                 user_id="fixture-user", session_id=session.session_id, message_id=message.message_id,
                 session_summary=session,
             ),
+            "memoryProjected": ProductMessageIdentity(
+                user_id="fixture-user", session_id=session.session_id, message_id=message.message_id,
+            ).model_dump(),
             "response": notifications.agent_response_payload(
                 user_id="fixture-user", session_id=session.session_id, content="Hello",
                 extra_fields={"turn_id": "fixture-turn", "message_id": message.message_id},

@@ -5,8 +5,10 @@ import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatMemoryChangesApi, type ChatMemoryChange, type ChatMemoryReceipt } from '@/api/modules/memory/chatChanges';
 import { ChatMemoryFeedback } from '@/components/chat/ChatMemoryFeedback';
+import { DEFAULT_USER_ID } from '@/constants';
 import { APP_EVENTS } from '@/constants/events';
 import type { MemoryEvidenceTarget } from '@/domain/memory/evidence';
+import { RealtimeContext, type RealtimeMessage } from '@/realtime/provider';
 import en from '@/i18n/locales/en/app.json';
 import zh from '@/i18n/locales/zh-CN/app.json';
 
@@ -17,6 +19,7 @@ vi.mock('@/components/memory/evidence/MemoryEvidenceButton', () => ({
 }));
 
 const source = { sessionId: 'session', messageId: 'user' };
+const identity = { user_id: DEFAULT_USER_ID, session_id: source.sessionId, message_id: source.messageId };
 const proposal: ChatMemoryChange = {
   change_id: 'change', event_id: 'event', version: 'v1', state: 'proposed', kind: 'address',
   text: '', value: 'Asuka', assertion_id: 'name', actions: ['confirm', 'edit', 'dismiss'],
@@ -49,13 +52,23 @@ function Location() {
 async function mount(language = 'en', guided = false) {
   const i18n = createInstance();
   await i18n.init({ lng: language, defaultNS: 'app', resources: { en: { app: en }, 'zh-CN': { app: zh } }, interpolation: { escapeValue: false } });
-  const content = (scope = source) => <MemoryRouter><I18nextProvider i18n={i18n}>
+  const listeners = new Set<(message: RealtimeMessage) => void>();
+  const realtime = {
+    subscribe: (listener: (message: RealtimeMessage) => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+  const projected = (data: unknown = identity) => act(async () => {
+    listeners.forEach((listener) => listener({ event: 'chat_memory_projected', data }));
+  });
+  const content = (scope = source) => <MemoryRouter><I18nextProvider i18n={i18n}><RealtimeContext.Provider value={realtime}>
     <ChatMemoryFeedback {...scope} questionId={guided ? 'preferred_name' : null} onAsk={vi.fn()} />
     <Location />
-  </I18nextProvider></MemoryRouter>;
+  </RealtimeContext.Provider></I18nextProvider></MemoryRouter>;
   let view!: ReturnType<typeof render>;
   await act(async () => { view = render(content()); });
-  return { content, ...view };
+  return { content, projected, ...view };
 }
 
 describe('turn-scoped memory feedback', () => {
@@ -64,7 +77,7 @@ describe('turn-scoped memory feedback', () => {
     read.mockResolvedValue(ready(proposal));
     resolve.mockResolvedValue(empty);
   });
-  afterEach(() => { cleanup(); vi.useRealTimers(); });
+  afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
   it.each(['en', 'zh-CN'])('confirms an address only from a verified receipt in %s', async (language) => {
     const local = language === 'en' ? en.chat.firstContextMemory : zh.chat.firstContextMemory;
@@ -185,6 +198,70 @@ describe('turn-scoped memory feedback', () => {
     await advance(300_000);
     expect(read).toHaveBeenCalledTimes(6);
     expect(screen.queryByTestId('chat-memory-feedback')).toBeNull();
+  });
+
+  it('reads the exact pending receipt immediately and ignores other identities and settled receipts', async () => {
+    vi.useFakeTimers();
+    read.mockResolvedValueOnce(pending).mockResolvedValue(ready(proposal));
+    const { projected } = await mount();
+    for (const key of Object.keys(identity)) await projected({ ...identity, [key]: 'different' });
+    expect(read).toHaveBeenCalledTimes(1);
+    await projected();
+    expect(read).toHaveBeenLastCalledWith(source);
+    expect(screen.getByText(/Asuka/)).toBeVisible();
+    await projected();
+    await advance(5_000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps listening after polling stops, including recovery from a missed completion hint', async () => {
+    vi.useFakeTimers();
+    read.mockResolvedValue(pending);
+    const { projected } = await mount();
+    for (const delay of [1_500, 4_000, 10_000, 25_000, 50_000]) await advance(delay);
+    act(() => window.dispatchEvent(new Event(APP_EVENTS.CENTER_STATE_CHANGED)));
+    await advance(0);
+    expect(read).toHaveBeenCalledTimes(7);
+    read.mockResolvedValue(empty);
+    await projected();
+    await projected();
+    expect(read).toHaveBeenCalledTimes(8);
+    expect(screen.queryByTestId('chat-memory-feedback')).toBeNull();
+  });
+
+  it('lets a matching hint supersede an in-flight read and rejects both results after clear', async () => {
+    let early!: (receipt: ChatMemoryReceipt) => void;
+    let late!: (receipt: ChatMemoryReceipt) => void;
+    read.mockImplementationOnce(() => new Promise((resolve) => { early = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { late = resolve; }));
+    const { projected } = await mount();
+    await projected();
+    await act(async () => { early(ready(proposal)); });
+    expect(screen.queryByText(/Asuka/)).toBeNull();
+    act(() => window.dispatchEvent(new Event(APP_EVENTS.MEMORY_CLEAR_STARTED)));
+    await projected();
+    await act(async () => { late(ready(proposal)); });
+    expect(screen.queryByText(/Asuka/)).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('defers hidden hints to visibility and discards a previous session’s deferred work', async () => {
+    read.mockResolvedValue(pending);
+    const { projected, content, rerender } = await mount();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await projected();
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => { rerender(content({ ...source, sessionId: 'new' })); });
+    visibility.mockReturnValue('visible');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(read).toHaveBeenCalledTimes(2);
+    visibility.mockReturnValue('hidden');
+    await projected({ ...identity, session_id: 'new' });
+    expect(read).toHaveBeenCalledTimes(2);
+    visibility.mockReturnValue('visible');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(read).toHaveBeenLastCalledWith({ ...source, sessionId: 'new' });
   });
 
   it('keeps the original retry deadlines through early hints and a late resource change', async () => {

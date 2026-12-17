@@ -9,6 +9,18 @@ pub fn project(name: &str, payload: &NotificationPayload) -> Option<(String, Val
     let fields: &[&str] = match name {
         "chat_message_upserted" => &["user_id", "session_id", "message_id", "message", "session_summary"],
         "chat_message_hidden" => &["user_id", "session_id", "message_id", "session_summary"],
+        "chat_memory_projected" => {
+            let message_id = payload.data.get("message_id")?.as_str()?;
+            if message_id.trim().is_empty()
+                || payload.user_id.trim().is_empty()
+                || payload.session_id.trim().is_empty()
+                || payload.data.get("user_id")?.as_str()? != payload.user_id
+                || payload.data.get("session_id")?.as_str()? != payload.session_id
+            {
+                return None;
+            }
+            &["user_id", "session_id", "message_id"]
+        }
         "turn_ux_plan" => &["user_id", "session_id", "turn_id", "ux_plan", "message_id", "message_kind", "timestamp"],
         "turn_execution_control" => &["user_id", "session_id", "turn_id", "run_id", "state", "can_cancel", "label", "timestamp"],
         "context_usage" => &["user_id", "session_id", "turn_id", "used_tokens", "window_size", "input_capacity", "threshold", "measurement", "model_provider", "model_id", "updated_at_ms", "timestamp"],
@@ -52,6 +64,23 @@ mod tests {
     fn payload(data: Value) -> NotificationPayload {
         NotificationPayload { channel: "internal".into(), user_id: "local_user".into(),
             session_id: "s".into(), turn_id: Some("t".into()), data }
+    }
+
+    #[test]
+    fn projection_hint_exposes_only_the_matching_chat_identity() {
+        let mut row = payload(json!({
+            "user_id":"local_user", "session_id":"s", "message_id":"m",
+            "content":"private", "items":["private"], "status":"ready"
+        }));
+        let (_, hint) = project("chat_memory_projected", &row).unwrap();
+        assert_eq!(hint, json!({"user_id":"local_user","session_id":"s","message_id":"m"}));
+        for key in ["session_id", "user_id", "message_id"] {
+            let original = row.data[key].take();
+            assert!(project("chat_memory_projected", &row).is_none());
+            row.data[key] = original;
+        }
+        row.session_id = "other".into();
+        assert!(project("chat_memory_projected", &row).is_none());
     }
 
     #[test]

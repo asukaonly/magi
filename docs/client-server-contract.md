@@ -138,12 +138,20 @@ decode a runtime notification wrapper or remap internal channel names.
 
 The gateway projects a closed set of product events: persisted message changes,
 turn/presentation status, display text previews, context usage, interaction
-pointers, notification counts and resource invalidations. Unknown runtime
+pointers, chat memory projection hints, notification counts and resource invalidations. Unknown runtime
 channels never enter this stream. Tool arguments, reasoning deltas and trace
 updates stay in the authenticated, optional `scope=diagnostics` stream. Desktop
 subscribes to diagnostics while its trace drawer is open; the normal chat uses
 only product events. Background/delegation updates invalidate their product
 snapshots instead of exposing their execution transport as the core protocol.
+
+`chat_memory_projected` contains only `user_id`, `session_id` and `message_id`
+of a user message whose projection has committed. A client waiting for that
+exact message re-reads its authorized receipt immediately. Completion can yield
+an empty receipt. The event carries no evidence, candidate, outcome or action
+and does not open a notification or invalidate unrelated memory views.
+Clients retain bounded polling for missed events and reconcile pending receipts
+when the stream reconnects. The receipt read still checks live source visibility.
 
 Each stream has independent epochs, sequence numbers, bounded retention and
 subscriber capacity. Keep cursors per server **and scope**. Reset/clear invalidates

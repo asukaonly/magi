@@ -5,6 +5,7 @@ import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenc
 import { Button } from '@/components/ui/button';
 import { APP_EVENTS } from '@/constants/events';
 import { portraitEvidenceIds } from '@/domain/memory/evidence';
+import { useChatProjectionSubscription } from '@/realtime/useChatProjectionSubscription';
 import { readFirstContextReceipt, type AnswerRef, type Receipt } from './firstContextReceipt';
 
 type Props = AnswerRef & { onAsk: (question: string) => void };
@@ -18,20 +19,25 @@ function ReplyReceipt({ sessionId, messageId, questionId, onAsk }: Props) {
   const { t } = useTranslation('app');
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<Receipt | 'error' | null>(null);
+  const subscribeProjection = useChatProjectionSubscription({ sessionId, messageId });
 
   useEffect(() => {
     let active = true;
     let blocked = false;
     let revision = 0;
+    let scheduledCheck = 1;
+    let waiting = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async (checks = 1) => {
       if (!active || blocked) return;
+      scheduledCheck = checks;
       clearTimeout(timer);
       const owner = ++revision;
       try {
         const receipt = await readFirstContextReceipt({ sessionId, messageId, questionId });
         if (!active || owner !== revision) return;
         if (receipt.items.length) {
+          waiting = false;
           setView(receipt);
         } else if (checks < MAX_CHECKS) {
           setView(null);
@@ -53,6 +59,7 @@ function ReplyReceipt({ sessionId, messageId, questionId, onAsk }: Props) {
       const detail: unknown = event instanceof CustomEvent ? event.detail : null;
       if (detail && typeof detail === 'object' && 'status' in detail && detail.status === 'idle') {
         blocked = false;
+        waiting = true;
         void poll();
       } else invalidate();
     };
@@ -60,20 +67,25 @@ function ReplyReceipt({ sessionId, messageId, questionId, onAsk }: Props) {
       const detail: unknown = event instanceof CustomEvent ? event.detail : null;
       if (detail && typeof detail === 'object' && 'resource' in detail && !['memory', 'profile'].includes(String(detail.resource))) return;
       setView(null);
+      waiting = true;
       void poll();
     };
+    const unsubscribe = subscribeProjection(() => {
+      if (waiting) void poll(scheduledCheck);
+    });
     void poll();
     window.addEventListener(APP_EVENTS.MEMORY_CLEAR_STARTED, invalidate);
     window.addEventListener(APP_EVENTS.CENTER_MAINTENANCE, maintenance);
     window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, changed);
     return () => {
       active = false;
+      unsubscribe?.();
       clearTimeout(timer);
       window.removeEventListener(APP_EVENTS.MEMORY_CLEAR_STARTED, invalidate);
       window.removeEventListener(APP_EVENTS.CENTER_MAINTENANCE, maintenance);
       window.removeEventListener(APP_EVENTS.CENTER_STATE_CHANGED, changed);
     };
-  }, [sessionId, messageId, questionId, attempt]);
+  }, [sessionId, messageId, questionId, attempt, subscribeProjection]);
 
   const refresh = () => { setView(null); setAttempt((value) => value + 1); };
   if (!view || (view !== 'error' && !view.items.length)) return null;

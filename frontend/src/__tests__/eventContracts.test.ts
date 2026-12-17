@@ -59,6 +59,13 @@ describe('production chat and task serialization contracts', () => {
     await expect(messagesApi.listSessions()).rejects.toThrow();
   });
 
+  it('accepts only a scoped, content-free chat projection hint', () => {
+    const hint = { ...nativeNotification, event_type: 'chat_memory_projected', data: examples.memoryProjected };
+    expect(validateProductEvent(hint)).toBe(true);
+    expect(validateProductEvent({ ...hint, data: { ...hint.data, text: 'private' } })).toBe(false);
+    expect(validateProductEvent({ ...hint, data: { ...hint.data, message_id: '' } })).toBe(false);
+  });
+
   it('rejects inconsistent pagination and validates an exact session identity', async () => {
     for (const metadata of [
       { has_more: true, next_before: null },

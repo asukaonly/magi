@@ -8,6 +8,7 @@ import { memoryPortraitSelfApi } from '@/api/modules/memoryPortraitSelf';
 import { FirstContextMemoryPreview } from '@/components/chat/FirstContextMemoryPreview';
 import { APP_EVENTS } from '@/constants/events';
 import { DEFAULT_USER_ID } from '@/constants';
+import { RealtimeContext, type RealtimeMessage } from '@/realtime/provider';
 import { firstContextEvent, firstContextItem, firstContextPortrait } from './fixtures/firstContextMemory';
 import en from '@/i18n/locales/en/app.json';
 import zh from '@/i18n/locales/zh-CN/app.json';
@@ -22,10 +23,22 @@ async function mount(language = 'en') {
   const i18n = createInstance();
   await i18n.init({ lng: language, defaultNS: 'app', resources: { en: { app: en }, 'zh-CN': { app: zh } }, interpolation: { escapeValue: false } });
   const ask = vi.fn();
-  const content = (sessionId = 'session-1', messageId = 'first-context-name') => <MemoryRouter><I18nextProvider i18n={i18n}>
+  let listener: ((message: RealtimeMessage) => void) | undefined;
+  const realtime = {
+    subscribe: (callback: (message: RealtimeMessage) => void) => {
+      listener = callback;
+      return () => { listener = undefined; };
+    },
+  };
+  const projected = () => act(async () => {
+    listener?.({ event: 'chat_memory_projected', data: {
+      user_id: DEFAULT_USER_ID, session_id: 'session-1', message_id: 'first-context-name',
+    } });
+  });
+  const content = (sessionId = 'session-1', messageId = 'first-context-name') => <MemoryRouter><I18nextProvider i18n={i18n}><RealtimeContext.Provider value={realtime}>
     <FirstContextMemoryPreview sessionId={sessionId} messageId={messageId} questionId="easy_topic" onAsk={ask} />
-  </I18nextProvider></MemoryRouter>;
-  return { ask, content, ...render(content()) };
+  </RealtimeContext.Provider></I18nextProvider></MemoryRouter>;
+  return { ask, content, projected, ...render(content()) };
 }
 
 describe('first context memory feedback', () => {
@@ -72,6 +85,20 @@ describe('first context memory feedback', () => {
     await mount();
     expect(await screen.findByText('Recent self report')).toBeVisible();
     expect(screen.getByText(en.chat.firstContextMemory.recent)).toBeVisible();
+  });
+
+  it('checks the current evidence immediately on projection and stops once it is visible', async () => {
+    vi.useFakeTimers();
+    vi.mocked(memoryPortraitSelfApi.get).mockResolvedValueOnce(firstContextPortrait([]));
+    const { projected } = await mount();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.queryByText(firstContextItem.text)).toBeNull();
+    await projected();
+    expect(screen.getByText(firstContextItem.text)).toBeVisible();
+    await projected();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(memoryApi.getL1Events).toHaveBeenCalledTimes(2);
+    expect(memoryPortraitSelfApi.get).toHaveBeenCalledTimes(2);
   });
 
   it.each(['stale', 'empty', 'wrong-source', 'wrong-message', 'assistant', 'ineligible'])('bounds checks without claiming usable memory for %s', async (reason) => {

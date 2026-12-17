@@ -9,6 +9,7 @@ import {
 import { APP_EVENTS, dispatchCustomAppEvent } from '@/constants/events';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
+import { useChatProjectionSubscription } from '@/realtime/useChatProjectionSubscription';
 
 const RETRY_DELAYS = [1_500, 4_000, 10_000, 25_000, 50_000];
 const RESOURCES = ['memory', 'profile', 'notifications', 'messages'];
@@ -27,6 +28,7 @@ function isStale(error: unknown) {
 /** One message per mount. No background lookup of history or portrait candidates. */
 export function useChatMemoryReceipt({ sessionId, messageId }: ChatMemorySource, guided: boolean) {
   const own = useRequestOwner();
+  const subscribeProjection = useChatProjectionSubscription({ sessionId, messageId });
   const blocked = useRef(false);
   const writing = useRef(false);
   const hinted = useRef(false);
@@ -81,10 +83,24 @@ export function useChatMemoryReceipt({ sessionId, messageId }: ChatMemorySource,
   }, [read, own, retry]);
 
   const pending = receipt?.status === 'pending';
+  const waiting = !receipt || pending;
   const delay = pending ? RETRY_DELAYS[scheduledReads] : undefined;
-  const active = !readFailed && (!receipt || receipt.status === 'ready' || pending);
+  const active = !readFailed && (waiting || receipt.status === 'ready');
+  useEffect(() => {
+    if (!waiting) return;
+    // Exact hints and stream recovery can arrive after the final timed read.
+    const unsubscribe = subscribeProjection(() => { void read(); });
+    const resync = (event: Event) => {
+      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+      if (!detail || (typeof detail === 'object' && 'reason' in detail)) void read();
+    };
+    window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, resync);
+    return () => {
+      window.removeEventListener(APP_EVENTS.CENTER_STATE_CHANGED, resync);
+      unsubscribe?.();
+    };
+  }, [waiting, subscribeProjection, read]);
   useCenterRefresh(() => {
-    // While pending, only resource hints may add reads to the bounded schedule.
     // The center's idle clock must not consume or extend the retry window.
     if (!pending || hinted.current) return read();
   }, RESOURCES, active && (!pending || delay !== undefined));

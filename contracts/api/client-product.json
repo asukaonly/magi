@@ -793,6 +793,57 @@
         "title": "ChatDisplayMessage",
         "type": "object"
       },
+      "ChatMemoryProjectedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "const": 1,
+            "title": "Contract Version",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ProductMessageIdentity"
+          },
+          "epoch": {
+            "format": "uuid",
+            "title": "Epoch",
+            "type": "string"
+          },
+          "event_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Event Id",
+            "type": "string"
+          },
+          "event_type": {
+            "const": "chat_memory_projected",
+            "title": "Event Type",
+            "type": "string"
+          },
+          "sequence": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "server_id": {
+            "format": "uuid",
+            "title": "Server Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contract_version",
+          "server_id",
+          "epoch",
+          "sequence",
+          "event_id",
+          "event_type",
+          "data"
+        ],
+        "title": "ChatMemoryProjectedEvent",
+        "type": "object"
+      },
       "ChatSessionSummary": {
         "description": "Typed session summary returned by the chat read model.",
         "properties": {
@@ -6674,6 +6725,7 @@
           "mapping": {
             "agent_response": "#/components/schemas/ResponseDisplayEvent",
             "agent_response_chunk": "#/components/schemas/ResponsePreviewEvent",
+            "chat_memory_projected": "#/components/schemas/ChatMemoryProjectedEvent",
             "chat_message_hidden": "#/components/schemas/MessageHiddenEvent",
             "chat_message_upserted": "#/components/schemas/MessageUpsertEvent",
             "context_usage": "#/components/schemas/ContextUsageEvent",
@@ -6725,6 +6777,9 @@
           },
           {
             "$ref": "#/components/schemas/NotificationEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ChatMemoryProjectedEvent"
           }
         ],
         "title": "ProductEvent"
@@ -6812,6 +6867,33 @@
           "message_id"
         ],
         "title": "ProductMessageHidden",
+        "type": "object"
+      },
+      "ProductMessageIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "message_id": {
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "session_id": {
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          },
+          "user_id": {
+            "minLength": 1,
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "session_id",
+          "message_id"
+        ],
+        "title": "ProductMessageIdentity",
         "type": "object"
       },
       "ProductMessageUpsert": {

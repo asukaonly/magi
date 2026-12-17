@@ -94,6 +94,34 @@ export interface components {
              */
             turn_id?: string | null;
         };
+        /** ChatMemoryProjectedEvent */
+        ChatMemoryProjectedEvent: {
+            /**
+             * Contract Version
+             * @constant
+             */
+            contract_version: 1;
+            data: components["schemas"]["ProductMessageIdentity"];
+            /**
+             * Epoch
+             * Format: uuid
+             */
+            epoch: string;
+            /** Event Id */
+            event_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            event_type: "chat_memory_projected";
+            /** Sequence */
+            sequence: number;
+            /**
+             * Server Id
+             * Format: uuid
+             */
+            server_id: string;
+        };
         /**
          * ChatSessionSummary
          * @description Typed session summary returned by the chat read model.
@@ -305,7 +333,7 @@ export interface components {
             window_size: number;
         };
         /** ProductEvent */
-        ProductEvent: components["schemas"]["MessageUpsertEvent"] | components["schemas"]["MessageHiddenEvent"] | components["schemas"]["TurnControlEvent"] | components["schemas"]["TurnPresentationEvent"] | components["schemas"]["ResponsePreviewEvent"] | components["schemas"]["ResponseDisplayEvent"] | components["schemas"]["ContextUsageEvent"] | components["schemas"]["InteractionEvent"] | components["schemas"]["ResourceChangeEvent"] | components["schemas"]["ResyncEvent"] | components["schemas"]["NotificationEvent"];
+        ProductEvent: components["schemas"]["MessageUpsertEvent"] | components["schemas"]["MessageHiddenEvent"] | components["schemas"]["TurnControlEvent"] | components["schemas"]["TurnPresentationEvent"] | components["schemas"]["ResponsePreviewEvent"] | components["schemas"]["ResponseDisplayEvent"] | components["schemas"]["ContextUsageEvent"] | components["schemas"]["InteractionEvent"] | components["schemas"]["ResourceChangeEvent"] | components["schemas"]["ResyncEvent"] | components["schemas"]["NotificationEvent"] | components["schemas"]["ChatMemoryProjectedEvent"];
         /** ProductInteractionPointer */
         ProductInteractionPointer: {
             /**
@@ -334,6 +362,15 @@ export interface components {
             session_id: string;
             /** @default null */
             session_summary?: components["schemas"]["ChatSessionSummary"] | null;
+            /** User Id */
+            user_id: string;
+        };
+        /** ProductMessageIdentity */
+        ProductMessageIdentity: {
+            /** Message Id */
+            message_id: string;
+            /** Session Id */
+            session_id: string;
             /** User Id */
             user_id: string;
         };
