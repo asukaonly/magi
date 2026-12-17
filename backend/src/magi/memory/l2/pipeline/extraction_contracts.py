@@ -11,7 +11,7 @@ from ...evidence import (
     PolicyDecision,
     allows_candidate_claim_extraction,
 )
-from ..models import L2EventWindow, L2ProjectionLease, ResolvedEntityMention
+from ..models import L2EventWindow, L2HistoryContext, L2ProjectionLease, ResolvedEntityMention
 from ..semantic_routing import SemanticRouteDecision
 
 
@@ -54,7 +54,7 @@ class _PreparedExtractionBatch:
     eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]]
     batch_event_ids: list[str]
     context_messages: list[dict[str, Any]]
-    history_contexts: list[dict[str, Any]]
+    history_contexts: list[L2HistoryContext]
     extraction_profile: Any
     self_entity_id: str | None
     event_window: L2EventWindow

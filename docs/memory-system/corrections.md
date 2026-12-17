@@ -611,3 +611,13 @@ the decision offered, and the expected version. Confirmation and rejection
 use assertion feedback or the existing two-sided conflict service. An edited
 name follows the same audited command as profile settings. Stale decisions
 return 409. Closing a receipt hides only the hint on that turn.
+
+A spoken response can resolve one still-pending preferred address. It must
+immediately follow that user's proposal and the assistant reply in the same
+session, within 15 minutes, as a single projected message. The existing
+extractor identifies acceptance, retraction or no decision. The host checks
+the complete current quote, exact earlier user-supplied name, live source,
+unchanged proposal and projection lease before taking action. A retraction
+archives only that tentative suggestion. Generic acknowledgements, a closed
+hint, an intervening turn, an existing conflict and protected identity fields
+cannot be resolved this way. The explicit buttons remain available for review.

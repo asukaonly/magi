@@ -12,6 +12,10 @@ import aiosqlite
 
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
+from ..batch_models import L2ProjectionLease
+from ..chat_changes import ChatChange, record_chat_change
+from ..projection.fencing import assert_current_projection_attempt
+from ..projection.governance import active_projection_event_predicate
 from ..corrections.models import (
     ApplyAssertionCorrectionCommand,
     CorrectionKind,
@@ -73,6 +77,47 @@ class AssertionFeedback:
         self._notify_change = notify_change
         self._wake_jobs = wake_jobs
         self._evidence_timestamps = evidence_timestamps
+
+    async def resolve_address_reply(
+        self, *, pending: ChatChange, event_id: str, accept: bool, leases: list[L2ProjectionLease],
+    ) -> None:
+        """Retire or accept a suggestion, without turning a joke into a permanent prohibition."""
+        row = pending.assertion
+        if not row or event_id not in {lease.event_id for lease in leases}:
+            return
+        await self._database.initialize()
+        async with sqlite_connection_async(self._database.db_path) as db:
+            db.row_factory = aiosqlite.Row
+            await db.execute("BEGIN IMMEDIATE")
+            await assert_current_projection_attempt(db, leases)
+            async with db.execute(
+                f"""SELECT a.* FROM tom_trait_assertions a
+                    JOIN l2_chat_changes c ON a.assertion_id = c.assertion_id
+                    WHERE c.event_id = ? AND c.change_id = ? AND c.dismissed_at IS NULL
+                      AND c.action = 'suggest' AND a.assertion_id = ? AND a.updated_at = ?
+                      AND a.trait_name = 'communication.address.preferred' AND a.status = 'tentative'
+                      AND a.user_feedback IS NULL AND a.valid_to IS NULL AND a.expires_at IS NULL
+                      AND {active_projection_event_predicate('c.event_id')}""",
+                (pending.event_id, pending.change_id, row["assertion_id"], row["updated_at"]),
+            ) as cursor:
+                current = await cursor.fetchone()
+            if current is None:
+                return
+            now = time.time()
+            if accept:
+                await _confirm_current(db, current, now)
+                await record_chat_change(
+                    db, event_id=event_id, assertion_id=row["assertion_id"],
+                    previous_assertion_id=None, action="set", now=now,
+                )
+            else:
+                await db.execute(
+                    "UPDATE tom_trait_assertions SET status = 'archived', updated_at = ? WHERE assertion_id = ?",
+                    (now, row["assertion_id"]),
+                )
+            await db.commit()
+        result = await self._assertions.get_tom_assertion(assertion_id=row["assertion_id"])
+        await _notify_feedback_assertion_changed(self._notify_change, result)
 
     async def apply_user_feedback(
         self,
@@ -147,28 +192,7 @@ class AssertionFeedback:
                     "Inactive assertions must be restored through correction history"
                 )
 
-            confidence_ceiling = assertion_float_setting(
-                "confidence_ceiling",
-                CONFIDENCE_CEILING,
-            )
-            new_confidence = max(
-                min(confidence_ceiling, current_confidence + 0.20),
-                assertion_float_setting(
-                    "user_confirmed_confidence_floor",
-                    USER_CONFIRMED_CONFIDENCE_FLOOR,
-                ),
-            )
-            new_state = "stable" if current_state != "contradicted" else current_state
-
-            await db.execute(
-                """
-                UPDATE tom_trait_assertions
-                SET user_feedback = ?, user_feedback_at = ?,
-                    confidence_score = ?, validation_state = ?, status = ?, updated_at = ?
-                WHERE assertion_id = ?
-                """,
-                (feedback, now, new_confidence, new_state, new_state, now, assertion_id),
-            )
+            new_state, new_confidence = await _confirm_current(db, existing, now)
             await db.commit()
 
         logger.info(
@@ -414,6 +438,37 @@ class AssertionFeedback:
         result = await self._assertions.get_tom_assertion(assertion_id=shadow_id)
         await _notify_feedback_assertion_changed(self._notify_change, result)
         return result
+
+
+async def _confirm_current(
+    db: aiosqlite.Connection, existing: aiosqlite.Row, now: float,
+) -> tuple[str, float]:
+    assertion_id = existing["assertion_id"]
+    current_confidence = float(existing["confidence_score"])
+    current_state = str(existing["validation_state"])
+    confidence_ceiling = assertion_float_setting(
+        "confidence_ceiling",
+        CONFIDENCE_CEILING,
+    )
+    new_confidence = max(
+        min(confidence_ceiling, current_confidence + 0.20),
+        assertion_float_setting(
+            "user_confirmed_confidence_floor",
+            USER_CONFIRMED_CONFIDENCE_FLOOR,
+        ),
+    )
+    new_state = "stable" if current_state != "contradicted" else current_state
+
+    await db.execute(
+        """
+        UPDATE tom_trait_assertions
+        SET user_feedback = ?, user_feedback_at = ?,
+            confidence_score = ?, validation_state = ?, status = ?, updated_at = ?
+        WHERE assertion_id = ?
+        """,
+        ("confirmed", now, new_confidence, new_state, new_state, now, assertion_id),
+    )
+    return new_state, new_confidence
 
 
 async def _notify_feedback_assertion_changed(

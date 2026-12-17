@@ -35,10 +35,12 @@ from ..models import (
     L2BatchJob,
     L2EventWindow,
     L2EventWindowSummary,
+    L2HistoryContext,
     L2ProjectionLease,
     ResolvedEntityMention,
 )
 from ..storage.utils import normalize_event_ids
+from .chat_reply import ADDRESS_REPLY_INSTRUCTION, apply_address_reply, pending_address
 from .claim_grounding import ground_phase1_fact_claims
 from .external_dialogue_grounding import ground_phase1_external_dialogue_refs
 from .extraction_contracts import (
@@ -117,7 +119,7 @@ def resolve_extraction_events(
 
 def _l2_extraction_skip_result(
     *,
-    skip_reason: str,
+    skip_reason: str | None,
     evidence_class: str | None,
 ) -> dict[str, Any]:
     return {
@@ -148,7 +150,7 @@ def _prepared_extraction_batch(
     eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
     batch_event_ids: list[str],
     context_messages: list[dict[str, Any]],
-    history_contexts: list[dict[str, Any]],
+    history_contexts: list[L2HistoryContext],
     extraction_profile: Any,
     self_entity_id: str | None,
     event_window: L2EventWindow,
@@ -450,7 +452,7 @@ class BatchExtractor:
         policy: PolicyDecision,
         eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
         batch_event_ids: list[str],
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    ) -> tuple[list[dict[str, Any]], list[L2HistoryContext]]:
         context_messages = await self._load_batch_context_messages(
             event,
             policy,
@@ -480,7 +482,7 @@ class BatchExtractor:
         policy: PolicyDecision,
         eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
         batch_event_ids: list[str],
-    ) -> list[dict[str, Any]]:
+    ) -> list[L2HistoryContext]:
         if not _policy_requires_extraction_context(policy):
             return []
         return await self.context.load_history_contexts(
@@ -503,7 +505,7 @@ class BatchExtractor:
         event: MemoryEvent,
         eligible_events: list[tuple[MemoryEvent, EvidenceClassification, PolicyDecision]],
         context_messages: list[dict[str, Any]],
-        history_contexts: list[dict[str, Any]],
+        history_contexts: list[L2HistoryContext],
         pinned_by_id: dict[str, str],
     ) -> L2EventWindow:
         batch_events = [item[0] for item in eligible_events]
@@ -632,14 +634,26 @@ class BatchExtractor:
             history_context_count=len(batch.history_contexts),
             existing_entity_count=len(batch.existing_entities),
         )
+        service = self.state.llm_service
+        store = self.state.cognition_store
+        if service is None or store is None:
+            raise RuntimeError("L2 extraction requires a configured service and store")
+        pending = await pending_address(store, batch)
+        instructions = batch.extraction_profile.extraction_instructions
+        if pending:
+            instructions = (instructions or "") + ADDRESS_REPLY_INSTRUCTION
         async with projection_model_window():
-            phase1_result = await self.state.llm_service.extract_phase1(
+            phase1_result = await service.extract_phase1(
                 event_window=batch.event_window,
                 focal_subject=batch.focal_subject,
                 existing_entities=batch.existing_entities,
                 context_messages=batch.context_messages,
-                extraction_instructions=batch.extraction_profile.extraction_instructions,
+                extraction_instructions=instructions,
             )
+        if pending:
+            logger.debug("Pending address response evaluated", has_decision=bool(phase1_result.address_reply))
+            if phase1_result.address_reply and not phase1_result.fact_claims:
+                await apply_address_reply(store, batch, pending, phase1_result.address_reply)
         self._ground_phase1_result(batch, phase1_result)
         await self.claims.persist_grounded_phase1_claims(batch, phase1_result)
         profile_signal_object_refs = self.values.collect_profile_signal_object_refs(phase1_result)

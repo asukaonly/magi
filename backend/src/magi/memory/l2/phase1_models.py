@@ -300,6 +300,21 @@ class PersonAliasDeclaration:
         return cls(*fields)
 
 
+@dataclass(frozen=True, slots=True)
+class AddressReply:
+    choice: str
+    name: str
+    quote: str
+
+    @classmethod
+    def parse(cls, data: object) -> AddressReply | None:
+        if not isinstance(data, dict) or data.get("choice") not in ("accept", "retract"):
+            return None
+        if not all(isinstance(data.get(k), str) and data[k].strip() for k in ("name", "quote")):
+            return None
+        return cls(data["choice"], data["name"].strip(), data["quote"].strip())
+
+
 @dataclass(slots=True)
 class L2Phase1Result:
     """Full Phase 1 extraction result."""
@@ -311,10 +326,12 @@ class L2Phase1Result:
 
     person_alias_declarations: list[PersonAliasDeclaration] = field(default_factory=list)
     remember_event_ids: tuple[str, ...] = ()
+    address_reply: AddressReply | None = None
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "L2Phase1Result":
         return cls(
+            address_reply=AddressReply.parse(payload.get("address_reply")),
             person_alias_declarations=[
                 item for raw in (payload.get("person_alias_declarations") or [])
                 if (item := PersonAliasDeclaration.from_dict(raw)) is not None
