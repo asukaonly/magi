@@ -253,6 +253,19 @@ class UserPortraitProjectionBuilder:
         for assertion in assertions:
             if assertion_portrait_role(assertion) != "world":
                 continue
+            if _is_profile_address(assertion, self._profile_projection):
+                # Attach the original evidence to the one editable identity field.
+                item = _item_from_assertion(assertion)
+                if item:
+                    for field in by_id["identity"]["items"]:
+                        if field["id"] == "profile:preferred_form_of_address":
+                            field.update({
+                                **item,
+                                "source_key": field["source_key"],
+                                "basis_refs": [*field["basis_refs"], *item["basis_refs"]],
+                            })
+                            break
+                continue
             assertion_group_id = _world_group_for_assertion(assertion)
             if not assertion_group_id:
                 continue
@@ -384,7 +397,7 @@ def build_portrait_prompt_inputs(
     recent_facts: list[_PortraitFact] = []
     for assertion in assertions:
         role = assertion_portrait_role(assertion)
-        if role not in {"world", "recent"}:
+        if role not in {"world", "recent"} or _is_profile_address(assertion, profile_projection):
             continue
         description = render_assertion_fact(assertion)
         if description.completeness != FactCompleteness.COMPLETE or not description.text:
@@ -419,6 +432,20 @@ def build_portrait_prompt_inputs(
         goals=tuple(dict.fromkeys(
             fact.text for fact in selected_recent if fact.trait_family == "goal_profile"
         ))[:_MAX_PROTECTED_GOAL_LINES],
+    )
+
+
+def _is_profile_address(
+    assertion: dict[str, Any], profile: UserProfileProjection | None,
+) -> bool:
+    if not profile or not profile.preferred_form_of_address:
+        return False
+    source = profile.field_sources.get("preferred_form_of_address")
+    return (
+        assertion.get("trait_name") == "communication.address.preferred"
+        and isinstance(source, dict)
+        and bool(source.get("assertion_id"))
+        and assertion.get("assertion_id") == source["assertion_id"]
     )
 
 
@@ -462,7 +489,7 @@ def _profile_facts(
         if text:
             add("preferences", f"preference:{key}", text)
     for key, value in (profile.communication or {}).items():
-        if key != "disallowed_forms_of_address" and (text := _display_value(value)):
+        if key not in {"preferred_form_of_address", "disallowed_forms_of_address"} and (text := _display_value(value)):
             add("work_style", f"communication:{key}", text)
     return grouped
 

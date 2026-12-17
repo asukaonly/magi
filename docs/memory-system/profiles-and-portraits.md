@@ -204,3 +204,9 @@ Periodic assertion reconciliation advances a numeric entity-scan cursor across
 bounded runs. Equal timestamps do not skip entities. A stale check updates the
 assertion and rebuilds its snapshot only when evidence changes its derived state,
 confidence, or validation time.
+
+The active form of address is a global, durable field. A tentative address stays
+in review, and a recent suggestion cannot set the display name. Portrait prompt
+contract v4 presents the active address once in identity, with the originating
+Assertion and event references attached to the editable field. The communication
+dictionary and the same Assertion must not add extra copies in working style.

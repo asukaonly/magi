@@ -9,6 +9,7 @@ from .models import (
     PROFILE_ASSERTION_STATES,
     UserProfileProjection,
 )
+from .portrait_signal_policy import PORTRAIT_WORLD_STATES, PORTRAIT_WORLD_TEMPORAL_SCOPES
 
 _TIMESTAMP_KEYS = ("updated_at", "last_validated_at", "created_at")
 _EPSILON = 0.000001
@@ -94,7 +95,19 @@ async def list_current_profile_assertions(
         for assertion in assertions
         if assertion.get("trait_family") in PROFILE_ASSERTION_FAMILIES
         and assertion.get("validation_state") in PROFILE_ASSERTION_STATES
+        and _eligible_profile_field(assertion)
     ][:200]
+
+
+def _eligible_profile_field(assertion: dict[str, Any]) -> bool:
+    """Keep suggested and temporary names out of the user's active address."""
+    if assertion.get("trait_name") != "communication.address.preferred":
+        return True
+    return (
+        assertion.get("validation_state") in PORTRAIT_WORLD_STATES
+        and assertion.get("temporal_scope", "stable") in PORTRAIT_WORLD_TEMPORAL_SCOPES
+        and assertion.get("scope_key", "global") == "global"
+    )
 
 
 def assertion_records_highwater(assertions: list[dict[str, Any]]) -> float:

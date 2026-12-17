@@ -961,3 +961,47 @@ async def test_communication_constraints_reach_chat_with_full_world_and_two_goal
         projection, user_id="local_user", l2_store=store,
         profile_projection=profile,
     )
+
+
+@pytest.mark.parametrize("state,scope,active", [
+    ("tentative", "stable", False),
+    ("stable", "recent", False),
+    ("stable", "stable", True),
+])
+async def test_preferred_address_has_one_governed_portrait_owner(state, scope, active):
+    from magi.user_profile.projection_builder import UserProfileProjectionBuilder
+
+    class AddressStore(PortraitInputStub):
+        async def list_current_assertions(self, **kwargs):
+            return [{
+                "assertion_id": "address-1",
+                "trait_name": "communication.address.preferred",
+                "trait_family": "communication_profile",
+                "trait_value": "asuka",
+                "source_domain": "user_authored",
+                "inference_depth": "direct",
+                "user_feedback": "confirmed" if active else None,
+                "validation_state": state,
+                "temporal_scope": scope,
+                "evidence_events": ["name-reply"],
+                "updated_at": 10.0,
+            }]
+
+    store = AddressStore()
+    profile = await UserProfileProjectionBuilder(store).build()
+    portrait = await UserPortraitProjectionBuilder(store, profile_projection=profile).build()
+    items = [item for group in portrait.world["groups"] for item in group["items"]]
+    assert profile.display_name == profile.preferred_form_of_address == ("asuka" if active else "")
+    assert len(items) == int(active)
+    if active:
+        assert "event:name-reply" in items[0]["basis_refs"]
+        assert items[0]["correction_value"] == "asuka"
+        assert items[0]["evidence_basis"] == "user_confirmed"
+        assert items[0]["source_key"] == "user_profile_projection"
+        assert str(portrait.prompt_summary).count("asuka") == 1
+    elif state == "tentative":
+        assert portrait.review["items"][0]["correction_value"] == "asuka"
+        assert not portrait.prompt_summary
+    assert not await portrait_projection_is_stale(
+        portrait, user_id="local_user", l2_store=store, profile_projection=profile,
+    )
