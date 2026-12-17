@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 import time
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -101,6 +102,7 @@ class _UnifiedMemory:
         self.l0 = l0
         self.memory_db_path = memory_db_path
         self.epoch = 0
+        self.expedite_chat_projection = AsyncMock(return_value=True)
         self._memory_config_getter = lambda: SimpleNamespace(
             l0=SimpleNamespace(
                 attention_update_turn_threshold=attention_turn_threshold,
@@ -317,6 +319,55 @@ async def test_unique_outcome_identity_allows_same_source_turn_twice(
             call["last_processed_turn_id"]
             for call in l0.apply_calls
         ] == ["turn-origin", "turn-origin"]
+    finally:
+        await service.shutdown(flush=False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("overrides", "forward"), [
+    ({}, True),
+    ({"incoming_fact_kind": "worker_update"}, False),
+    ({"task_id": "task-1"}, False),
+    ({"execution_mode": "remember"}, False),
+    ({"user_id": ""}, False),
+])
+async def test_chat_hint_only_advances_its_own_projection_and_cannot_retry_analysis(
+    monkeypatch: pytest.MonkeyPatch, overrides, forward: bool,
+) -> None:
+    import magi.agent.post_turn_batch as module
+
+    l0 = _AttentionStore()
+    memory = _UnifiedMemory(l0, attention_turn_threshold=2)
+    memory.expedite_chat_projection.side_effect = RuntimeError("Offline")
+    analyze = AsyncMock(return_value=BatchInteractionAnalysis(
+        turn_analyses={"earlier": DEFAULT_ANALYSIS, "current": DEFAULT_ANALYSIS},
+        attention_actions=(),
+        interactive_turn_id="current",
+    ))
+    monkeypatch.setattr(module, "analyze_interaction_batch", analyze)
+    monkeypatch.setattr(module, "get_personality_feature_flags", lambda: SimpleNamespace(
+        state_memory_enabled=False, state_transition_enabled=False,
+    ))
+    service = PostTurnUnderstandingService(unified_memory=memory, self_memory=None)
+    earlier = replace(
+        _outcome(outcome_id="earlier", task_id=None, immediate=False),
+        incoming_fact_kind="user_message", execution_mode="agent_run",
+    )
+    current = replace(
+        earlier, outcome_id="current", source_turn_id="source", source_message_ids=("assistant",),
+    )
+    try:
+        assert await service.admit(earlier)
+        assert await service.admit(replace(current, **overrides))
+        await _wait_idle(service)
+        analyze.assert_awaited_once()
+        assert len(l0.apply_calls) == 1
+        if forward:
+            memory.expedite_chat_projection.assert_awaited_once_with(
+                user_id="local-user", session_id="session-1", turn_id="source",
+            )
+        else:
+            memory.expedite_chat_projection.assert_not_awaited()
     finally:
         await service.shutdown(flush=False)
 
@@ -692,6 +743,7 @@ async def test_forget_during_analysis_blocks_every_projection(
     async def analyze(batch, **_kwargs):  # type: ignore[no-untyped-def]
         await _tombstone_turn(database_path, "turn-origin")
         return BatchInteractionAnalysis(
+            interactive_turn_id=batch[0].turn_id,
             turn_analyses={
                 batch[0].turn_id: DEFAULT_ANALYSIS,
             },
@@ -714,17 +766,16 @@ async def test_forget_during_analysis_blocks_every_projection(
             state_transition_enabled=False,
         ),
     )
-    service = PostTurnUnderstandingService(
-        unified_memory=_UnifiedMemory(
-            l0,
-            memory_db_path=database_path,
-        ),
-        self_memory=personality,
-    )
+    memory = _UnifiedMemory(l0, memory_db_path=database_path)
+    service = PostTurnUnderstandingService(unified_memory=memory, self_memory=personality)
 
     try:
-        assert await service.admit(_outcome(outcome_id="accepted-racing")) is True
+        assert await service.admit(replace(
+            _outcome(outcome_id="accepted-racing", task_id=None),
+            incoming_fact_kind="user_message", execution_mode="agent_run",
+        )) is True
         await _wait_idle(service)
+        memory.expedite_chat_projection.assert_not_awaited()
         assert l0.apply_calls == []
         assert personality.calls == []
     finally:

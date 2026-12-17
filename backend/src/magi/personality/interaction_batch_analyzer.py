@@ -93,6 +93,12 @@ Rules:
 - Do not background an item merely because one adjacent sentence is casual.
 - Emit no action when the frame is already correct.
 - Emit at most twelve attention actions.
+
+Optional scheduling hint on the final turn row only: set "memory_processing_priority"
+to "interactive" if the user explicitly sets, changes, confirms or retracts their own
+lasting preference (including address or reply style), or asks to remember a personal
+fact. Omit for quotes, examples, questions about existing memory, one-off requests,
+third parties, casual chat or uncertainty. This hint supplies no memory evidence.
 """
 
 
@@ -102,6 +108,8 @@ class BatchInteractionAnalysis:
 
     turn_analyses: dict[str, InteractionAnalysis]
     attention_actions: tuple[AttentionUpdateAction, ...]
+    # A wake-up opportunity for this analysis only, excluded from durable effects.
+    interactive_turn_id: str | None = None
 
 
 async def analyze_interaction_batch(
@@ -165,6 +173,7 @@ async def analyze_interaction_batch(
         elapsed_ms=(time.monotonic() - started_at) * 1000,
         turn_count=len(batch),
         attention_action_count=len(parsed.attention_actions),
+        interactive_hint=parsed.interactive_turn_id is not None,
     )
     return parsed
 
@@ -218,8 +227,10 @@ def parse_interaction_batch(
             row.get("engagement") == analysis.engagement.value
             or row.get("outcome") == analysis.outcome_str
             or row.get("satisfaction") == analysis.satisfaction.value
-            or any(type(value) in (float, int) and math.isfinite(value)
-                   for value in (row.get("sentiment"), row.get("complexity")))
+            or any(
+                isinstance(value, (float, int)) and not isinstance(value, bool) and math.isfinite(value)
+                for value in (row.get("sentiment"), row.get("complexity"))
+            )
             or observations or analysis.trigger_type or analysis.milestone_keys or analysis.session_state_shift
         ):
             analyses[turn_id] = _with_memory_observations(analysis, observations)
@@ -252,12 +263,26 @@ def parse_interaction_batch(
 
     if not analyses and not actions:
         return None
+    rows = payload["turns"]
+    interactive_turn_id = None
+    if (
+        allowed_turn_ids
+        and allowed_turn_ids[-1] in analyses
+        and len(rows) == len(allowed_turn_set) == len(allowed_turn_ids)
+        and all(
+            isinstance(row, dict) and row.get("turn_id") == turn_id
+            for row, turn_id in zip(rows, allowed_turn_ids, strict=True)
+        )
+        and rows[-1].get("memory_processing_priority") == "interactive"
+    ):
+        interactive_turn_id = allowed_turn_ids[-1]
     for turn_id in allowed_turn_ids:
         analyses.setdefault(turn_id, DEFAULT_ANALYSIS)
 
     return BatchInteractionAnalysis(
         turn_analyses=analyses,
         attention_actions=tuple(actions),
+        interactive_turn_id=interactive_turn_id,
     )
 
 

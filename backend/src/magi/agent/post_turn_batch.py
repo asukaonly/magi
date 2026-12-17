@@ -168,7 +168,7 @@ class PostTurnBatchProcessor:
             return True
 
         session_id = active_pairs[0][1].session_id
-        snapshot = (
+        snapshot: dict[str, Any] = (
             await l0_store.get_attention_snapshot(session_id)
             if l0_store is not None
             else {"revision": 0, "items": []}
@@ -288,6 +288,12 @@ class PostTurnBatchProcessor:
             return not active_outcome_ids
         outcome_by_id = {outcome.outcome_id: outcome for outcome in outcomes}
         await self._outbox.ensure_post_turn_lease(lease)
+        if (
+            lease.analysis is None
+            and lease.attempt_count == 1
+            and analysis.interactive_turn_id == outcomes[-1].outcome_id
+        ):
+            await self._expedite_chat_projection(outcomes[-1])
         if l0_store is not None:
             processed = await l0_store.processed_attention_outcomes(lease.outcome_ids)
             outcome_by_id = {key: value for key, value in outcome_by_id.items() if key not in processed}
@@ -379,6 +385,27 @@ class PostTurnBatchProcessor:
                 )
                 await self._outbox.settle_post_turn_effect(lease, f"observations:{outcome.outcome_id}")
         return True
+
+    async def _expedite_chat_projection(self, outcome: AcceptedConversationOutcome) -> None:
+        """Pass only the accepted chat scope to memory. Scheduling is best effort."""
+        if (
+            self._unified_memory is None
+            or not outcome.user_id
+            or outcome.incoming_fact_kind != "user_message"
+            or outcome.execution_mode != "agent_run"
+            or outcome.task_id
+        ):
+            return
+        try:
+            # Source message IDs on a post-turn outcome belong to the assistant.
+            await self._unified_memory.expedite_chat_projection(
+                user_id=outcome.user_id,
+                session_id=outcome.session_id,
+                turn_id=outcome.source_turn_id,
+            )
+        except Exception as exc:
+            # Never replay the shared analysis for a missed scheduling opportunity.
+            logger.warning("Chat projection hint failed", error_type=type(exc).__name__)
 
     async def _load_milestone_conditions(
         self,

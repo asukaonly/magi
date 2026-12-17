@@ -128,6 +128,55 @@ def test_parse_batch_rejects_raw_or_unproven_attention_actions() -> None:
     assert parsed.attention_actions[0].summary == "保留当前关注"
 
 
+def test_scheduling_hint_is_bound_to_the_last_turn_and_never_replayed() -> None:
+    from magi.personality.interaction_persistence import (
+        decode_interaction_analysis,
+        encode_interaction_analysis,
+    )
+
+    batch = (_turn("one"), _turn("two"))
+    payload = {"turns": [
+        {"turn_id": "one", "sentiment": 0},
+        {"turn_id": "two", "sentiment": 0, "memory_processing_priority": "interactive"},
+    ]}
+    analysis = subject.parse_interaction_batch(json.dumps(payload), batch=batch, current_attention=[])
+
+    assert analysis is not None
+    assert analysis.interactive_turn_id == "two"
+    assert not analysis.turn_analyses["two"].memory_observations
+    persisted = encode_interaction_analysis(analysis, snapshot={})
+    assert "memory_processing_priority" not in json.dumps(persisted)
+    assert decode_interaction_analysis(persisted, batch=batch).interactive_turn_id is None
+
+
+@pytest.mark.parametrize(("ids", "target", "priority"), [
+    (["one", "two"], "one", "interactive"),
+    (["one", "two"], "two", True),
+    (["one", "two"], "two", "high"),
+    (["two", "one"], "two", "interactive"),
+    (["one", "two", "two"], "two", "interactive"),
+    (["foreign", "two"], "two", "interactive"),
+    (["two"], "two", "interactive"),
+])
+def test_bad_hint_or_ambiguous_binding_preserves_regular_analysis(ids, target, priority) -> None:
+    rows = [
+        {"turn_id": key, "sentiment": 0, "memory_processing_priority": priority if key == target else None}
+        for key in ids
+    ]
+    parsed = subject.parse_interaction_batch(
+        json.dumps({"turns": rows}), batch=(_turn("one"), _turn("two")), current_attention=[],
+    )
+    assert parsed is not None
+    assert parsed.interactive_turn_id is None
+
+
+def test_scheduling_hint_alone_cannot_validate_a_turn() -> None:
+    payload = {"turns": [{"turn_id": "one", "memory_processing_priority": "interactive"}]}
+    assert subject.parse_interaction_batch(
+        json.dumps(payload), batch=(_turn("one"),), current_attention=[],
+    ) is None
+
+
 @pytest.mark.parametrize("raw_observations", [None, {}, "invalid", 1])
 def test_parse_batch_ignores_non_list_memory_observations(raw_observations) -> None:
     batch = (_turn("turn-1"),)

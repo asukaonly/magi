@@ -51,6 +51,17 @@ memory. Those outputs remain separate contracts: each owner validates and
 stores only its own projection, and no L0 inference becomes durable merely
 because it was produced in the same model call.
 
+That same call may flag the final input turn for faster feedback on an explicit
+lasting personal preference, change, confirmation, retraction or request to
+remember a fact. Only a complete, ordered match of the supplied turn IDs and
+a valid final analysis can produce this hint. The batch processor rechecks the
+lease and forgetting barriers, then forwards the accepted user's scope, session
+and original turn ID to memory on the first attempt. The hint is transient. It
+carries no evidence, never creates a projection or changes extraction policy,
+and is omitted from frozen analysis and replay. Worker updates and dedicated
+command handlers are excluded. The attention schedule stays independent; a
+late or missing hint leaves the [projection schedule](projection.md) intact.
+
 The default attention-update policy is:
 
 - Update after three newly accepted complete turns for the session
