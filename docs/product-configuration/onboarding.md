@@ -122,6 +122,9 @@ If the remote marketplace and its local cache are both unavailable, the first-co
 
 The pre-context persistence described above must use the scoped onboarding save rather than replace the full configuration document.
 
+The optional follow-up and question switch share a compact composer row. A
+change of question or dismissal must preserve the draft and never send it.
+
 After a first-context answer and its assistant reply, the continuation offer
 shows at most two complete, current portrait items supported by that answer's
 chat event IDs. It excludes stale portraits, review candidates, unrelated facts

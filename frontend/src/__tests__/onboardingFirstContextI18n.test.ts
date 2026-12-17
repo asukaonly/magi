@@ -55,11 +55,8 @@ const REQUIRED_PATHS = [
 
 const CONTINUATION_PATHS = [
   "title",
-  "body",
   "continue",
   "startChat",
-  "optional",
-  "inputHint",
   "dismiss",
   "changeQuestion",
   "attachmentsUnsupported",

@@ -130,6 +130,25 @@ defineChatPageSuite("ChatPage first-context continuation", () => {
     });
   });
 
+  it("keeps a typed draft through a change of question and dismissal", async () => {
+    window.localStorage.clear();
+    seedFirstContextConversation();
+    const user = userEvent.setup();
+    render(<ChatPage />);
+    await user.click(await screen.findByRole("button", { name: "chat.firstContextContinuation.continue" }));
+    const input = screen.getByRole("textbox");
+    await user.type(input, "A thought to keep");
+    const row = screen.getByTestId("first-context-continuation-question");
+    const initial = row.textContent;
+    expect(row).not.toHaveTextContent("inputHint");
+    await user.click(screen.getByRole("button", { name: "chat.firstContextContinuation.changeQuestion" }));
+    expect(row.textContent).not.toBe(initial);
+    expect(input).toHaveValue("A thought to keep");
+    await user.click(screen.getByRole("button", { name: "chat.firstContextContinuation.dismiss" }));
+    expect(input).toHaveValue("A thought to keep");
+    expect(messagesApi.sendMessage).not.toHaveBeenCalled();
+  });
+
   it("keeps a dismissed follow-up hidden after reopening the chat", async () => {
     window.localStorage.clear();
     seedFirstContextConversation();

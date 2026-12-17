@@ -1204,12 +1204,9 @@
       "starterCheckMemory": "What do you currently remember about me?"
     },
     "firstContextContinuation": {
-      "title": "Let Magi get to know you a little more?",
-      "body": "You can answer one more easy question or start chatting right away.",
+      "title": "Up for one more question?",
       "continue": "Answer another",
-      "startChat": "Start chatting",
-      "optional": "Entirely optional",
-      "inputHint": "Type below. One sentence is enough.",
+      "startChat": "Dismiss suggestion",
       "dismiss": "That's enough for now",
       "changeQuestion": "Try another question",
       "attachmentsUnsupported": "Please answer this question with text. You can send attachments in ordinary chat afterward."

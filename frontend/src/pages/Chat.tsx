@@ -598,7 +598,6 @@ export const ChatPage: React.FC = () => {
           <FirstContextContinuationCard
             mode="question"
             question={activeFirstContextQuestion.questionText}
-            onContinue={handleContinueFirstContext}
             onDismiss={handleDismissFirstContext}
             onChangeQuestion={handleChangeFirstContextQuestion}
           />
