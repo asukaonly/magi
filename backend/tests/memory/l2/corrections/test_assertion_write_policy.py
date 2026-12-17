@@ -438,7 +438,10 @@ async def test_confirmed_shadow_becomes_new_governed_authority(l2_store_with_sch
     assert confirmed["assertion_id"] != shadow_id
     assert confirmed["authority_ref"].startswith("correction:")
     prior_authority = await store.get_tom_assertion(assertion_id=prior_authority_id)
-    assert prior_authority["status"] == "user_rejected"
+    assert prior_authority["status"] == "superseded"
+    assert prior_authority["valid_to"] == confirmed["valid_from"]
+    changes = await store.list_assertion_corrections(assertion_id=prior_authority_id)
+    assert changes[0]["correction_kind"] == "situation_changed"
     archived_shadow = await store.get_tom_assertion(assertion_id=shadow_id)
     assert archived_shadow["status"] == "archived"
 

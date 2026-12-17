@@ -23,6 +23,7 @@ from ..assertions.settings import (
 from ..assertions.support import link_assertion_evidence
 from ..graph_conflicts import GraphConflictRule
 from ..retrieval.assertion_targets import capture_assertion_target_on_connection
+from ..retrieval.shadow_conflicts import ShadowConflictVersion
 from ..storage.utils import max_evidence_event_ids
 from .cache_signals import mark_subject_changed
 from .current_claim import resolve_current_claim
@@ -202,6 +203,8 @@ class MemoryCorrectionService:
     async def apply_assertion_correction(
         self,
         command: ApplyAssertionCorrectionCommand,
+        *,
+        conflict_version: ShadowConflictVersion | None = None,
     ) -> AssertionCorrectionResult | None:
         """Apply one idempotent correction to the current assertion version."""
         async with sqlite_connection_async(self.db_path) as db:
@@ -229,6 +232,14 @@ class MemoryCorrectionService:
                     )
 
                 _validate_assertion_command(command)
+                if conflict_version is not None:
+                    expected_id = (
+                        conflict_version.authoritative_id
+                        if command.replacement_value is not None
+                        else conflict_version.shadow_id
+                    )
+                    if command.assertion_id != expected_id or not await conflict_version.is_current(db, now=now):
+                        raise MemoryCorrectionConflictError("The profile conflict has changed")
                 await ensure_correction_source_event_is_active(
                     db,
                     source_event_id=command.source_event_id,
@@ -338,6 +349,16 @@ class MemoryCorrectionService:
                         valid_from=effective_at,
                         now=now,
                     )
+                    if conflict_version is not None:
+                        await db.execute(
+                            """
+                            UPDATE tom_trait_assertions
+                            SET status = 'archived', superseded_by = ?, superseded_at = ?,
+                                valid_to = COALESCE(valid_to, ?), updated_at = ?
+                            WHERE assertion_id = ? AND status = 'shadow'
+                            """,
+                            (replacement_id, now, now, now, conflict_version.shadow_id),
+                        )
                     if command.source_event_id is not None:
                         await link_assertion_evidence(
                             db, replacement_id, replacement_fingerprint, [command.source_event_id]

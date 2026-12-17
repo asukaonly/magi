@@ -20,6 +20,7 @@ from ..corrections.models import (
 from ..corrections.repository import MemoryCorrectionRepository
 from ..corrections.service import MemoryCorrectionConflictError, MemoryCorrectionService
 from ..retrieval.assertions import AssertionQueries
+from ..retrieval.shadow_conflicts import ShadowConflictVersion
 from ..storage.database import CognitionDatabase
 from ..storage.rows import assertion_row_to_dict
 from .logging import assertion_value_log_preview
@@ -197,6 +198,7 @@ class AssertionFeedback:
         source_event_id: str | None = None,
         audit_event_id: str | None = None,
         expected_updated_at: float | None = None,
+        conflict_version: ShadowConflictVersion | None = None,
     ) -> Optional[Dict[str, Any]]:
         """Apply one governed assertion correction and return its current claim."""
         await self._database.initialize()
@@ -225,7 +227,8 @@ class AssertionFeedback:
                 source_event_observed_at=source_event_observed_at,
                 audit_event_id=audit_event_id,
                 expected_updated_at=expected_updated_at,
-            )
+            ),
+            conflict_version=conflict_version,
         )
         if result is None:
             return None
@@ -323,6 +326,9 @@ class AssertionFeedback:
         *,
         shadow_id: str,
         action: str,
+        expected_authoritative_id: str | None = None,
+        expected_shadow_updated_at: float | None = None,
+        expected_authoritative_updated_at: float | None = None,
     ) -> Optional[Dict[str, Any]]:
         """Resolve a profile conflict represented by a shadow assertion.
 
@@ -341,37 +347,56 @@ class AssertionFeedback:
 
         shadow_row = await _load_assertion_row(self._database.db_path, shadow_id)
         if shadow_row is None or str(shadow_row["status"]) != "shadow":
-            # Missing or already resolved — idempotent return.
+            if any(value is not None for value in (
+                expected_authoritative_id, expected_shadow_updated_at, expected_authoritative_updated_at,
+            )):
+                raise MemoryCorrectionConflictError("The profile conflict has changed")
             return None
-
-        if action == "reject":
-            # Delegate to the existing feedback path: user_rejected status + low confidence.
-            return await self.apply_user_feedback(assertion_id=shadow_id, feedback="rejected")
 
         context = _build_shadow_conflict_context(shadow_id, shadow_row)
         authoritative_row = await _load_current_authoritative_row(self._database.db_path, context)
-        if authoritative_row is not None and authoritative_row["authority_ref"]:
+        if authoritative_row is None:
+            raise MemoryCorrectionConflictError("The profile conflict is no longer current")
+        version = ShadowConflictVersion(
+            shadow_id=shadow_id,
+            authoritative_id=str(authoritative_row["assertion_id"]),
+            shadow_updated_at=float(shadow_row["updated_at"]),
+            authoritative_updated_at=float(authoritative_row["updated_at"]),
+        )
+        if any(expected is not None and expected != actual for expected, actual in (
+            (expected_authoritative_id, version.authoritative_id),
+            (expected_shadow_updated_at, version.shadow_updated_at),
+            (expected_authoritative_updated_at, version.authoritative_updated_at),
+        )):
+            raise MemoryCorrectionConflictError("The profile conflict has changed")
+        if action == "reject":
+            await self.apply_assertion_correction(
+                assertion_id=shadow_id,
+                request_id=f"shadow_rejection_{uuid.uuid4().hex}",
+                actor_id="local_user",
+                correction_kind=CorrectionKind.RECORD_ERROR,
+                conflict_version=version,
+            )
+            return await self._assertions.get_tom_assertion(assertion_id=shadow_id)
+
+        if authoritative_row["authority_ref"]:
             correction_result = await self.apply_assertion_correction(
                 assertion_id=str(authoritative_row["assertion_id"]),
                 request_id=f"shadow_confirmation_{uuid.uuid4().hex}",
                 actor_id="local_user",
-                correction_kind=CorrectionKind.RECORD_ERROR,
+                correction_kind=CorrectionKind.SITUATION_CHANGED,
+                effective_at=context.now,
                 replacement_value=context.trait_value,
-                reason="User confirmed a conflicting assertion",
+                reason="User confirmed the current value",
+                conflict_version=version,
             )
             if correction_result is None or correction_result["current_assertion"] is None:
                 return None
             replacement = cast(Dict[str, Any], correction_result["current_assertion"])
-            await _archive_confirmed_shadow(
-                self._database.db_path,
-                shadow_id=shadow_id,
-                replacement_id=str(replacement["assertion_id"]),
-                now=context.now,
-            )
             await _refresh_snapshot_after_shadow_confirmation(self._snapshots, context)
             return replacement
 
-        promotion = await _confirm_shadow_conflict(self._database.db_path, context)
+        promotion = await _confirm_shadow_conflict(self._database.db_path, context, version)
 
         logger.info(
             "L2 shadow conflict confirmed: shadow promoted to authoritative",
@@ -462,35 +487,26 @@ async def _load_current_authoritative_row(
             return await cursor.fetchone()
 
 
-async def _archive_confirmed_shadow(
-    db_path: str,
-    *,
-    shadow_id: str,
-    replacement_id: str,
-    now: float,
-) -> None:
-    async with sqlite_connection_async(db_path) as db:
-        await db.execute(
-            """
-            UPDATE tom_trait_assertions
-            SET status = 'archived', superseded_by = ?, superseded_at = ?,
-                valid_to = COALESCE(valid_to, ?), updated_at = ?
-            WHERE assertion_id = ? AND status = 'shadow'
-            """,
-            (replacement_id, now, now, now, shadow_id),
-        )
-        await db.commit()
-
-
 async def _confirm_shadow_conflict(
     db_path: str,
     context: _ShadowConflictContext,
+    version: ShadowConflictVersion,
 ) -> _ShadowPromotionResult:
     async with sqlite_connection_async(db_path) as db:
         db.row_factory = aiosqlite.Row
         await db.execute("BEGIN IMMEDIATE")
         try:
-            old_authoritative_id = await _supersede_current_authoritative(db, context)
+            if not await version.is_current(db, now=time.time()):
+                raise MemoryCorrectionConflictError("The profile conflict has changed")
+            old_authoritative_id = version.authoritative_id
+            await db.execute(
+                """
+                UPDATE tom_trait_assertions
+                SET status = 'superseded', superseded_by = ?, superseded_at = ?, valid_to = ?, updated_at = ?
+                WHERE assertion_id = ?
+                """,
+                (context.shadow_id, context.now, context.now, context.now, old_authoritative_id),
+            )
             new_confidence = await _promote_shadow_assertion(db, context)
             await db.commit()
         except Exception:
@@ -502,53 +518,6 @@ async def _confirm_shadow_conflict(
     )
 
 
-async def _supersede_current_authoritative(
-    db: aiosqlite.Connection,
-    context: _ShadowConflictContext,
-) -> str | None:
-    old_authoritative_id = await _find_current_authoritative_id(db, context)
-    if old_authoritative_id is None:
-        return None
-
-    await db.execute(
-        """
-        UPDATE tom_trait_assertions
-        SET status = 'superseded', superseded_by = ?, superseded_at = ?, updated_at = ?
-        WHERE assertion_id = ?
-        """,
-        (
-            context.shadow_id,
-            context.now,
-            context.now,
-            old_authoritative_id,
-        ),
-    )
-    return old_authoritative_id
-
-
-async def _find_current_authoritative_id(
-    db: aiosqlite.Connection,
-    context: _ShadowConflictContext,
-) -> str | None:
-    async with db.execute(
-        """
-        SELECT assertion_id FROM tom_trait_assertions
-        WHERE slot_key = ? AND scope_key = ?
-          AND status NOT IN ('superseded', 'archived', 'expired', 'user_rejected', 'shadow')
-        ORDER BY updated_at DESC
-        LIMIT 1
-        """,
-        (
-            context.slot_key,
-            context.scope_key,
-        ),
-    ) as cursor:
-        old_authoritative = await cursor.fetchone()
-    if old_authoritative is None:
-        return None
-    return str(old_authoritative["assertion_id"])
-
-
 async def _promote_shadow_assertion(
     db: aiosqlite.Connection,
     context: _ShadowConflictContext,
@@ -557,7 +526,7 @@ async def _promote_shadow_assertion(
     await db.execute(
         """
         UPDATE tom_trait_assertions
-        SET status = 'stable',
+        SET status = 'stable', valid_from = ?,
             validation_state = 'stable',
             user_feedback = 'confirmed',
             user_feedback_at = ?,
@@ -566,6 +535,7 @@ async def _promote_shadow_assertion(
         WHERE assertion_id = ?
         """,
         (
+            context.now,
             context.now,
             new_confidence,
             context.now,

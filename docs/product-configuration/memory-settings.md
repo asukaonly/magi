@@ -350,7 +350,8 @@ Current storage implementation notes:
 - L2 consolidation produces activity segments. It no longer promotes them to
   experiences. Timeline discovery and the optional model assistance have
   separate controls under Timeline → Experiences → Organization settings.
-- Profile-memory conflict notifications should be routed through the Pending memory page so users can either accept the newer inferred memory or keep the existing user-authoritative memory.
+- Profile-memory conflicts compare a proposed change against the exact current assertion. The decision checks both versions, ownership, scope and visibility again inside the L2 write transaction. A stale decision cannot resurrect a removed value or replace a more recent correction.
+- Accepting a change makes it current from confirmation onwards and preserves the earlier value as history. Keeping the existing value rejects only the conflicting proposal.
 - Memory facts use the same host-owned description in management, pending review,
   overview, About You, recall, and correction surfaces. An unresolved object or
   unavailable description is shown explicitly; a missing display contract is a

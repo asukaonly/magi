@@ -14,8 +14,7 @@ lets a user accept (confirm) or discard (reject) the shadow:
 - idempotent: calling with an active row's id (not a shadow) or after resolution
   returns None and makes no further changes.
 
-- edge — no surviving authoritative: shadow can still be promoted cleanly if the
-  old authoritative was already gone (no crash).
+- stale decisions never override changed or removed assertions.
 """
 
 from __future__ import annotations
@@ -29,6 +28,7 @@ import pytest
 
 from magi.core.sqlite import sqlite_connection_async
 from magi.memory.l2.assertions.source_tier import source_tier
+from magi.memory.l2.corrections.service import MemoryCorrectionConflictError
 
 # ---------------------------------------------------------------------------
 # Stable test key (isolated from other test files)
@@ -167,6 +167,7 @@ async def test_confirm_promotes_shadow(l2_store_with_schema):
     assert len(superseded) == 1
     assert superseded[0]["status"] == "superseded"
     assert superseded[0]["superseded_by"] == shadow_id
+    assert superseded[0]["valid_to"] == active[0]["valid_from"]
 
     # source_tier evaluates to authoritative because user_feedback='confirmed'.
     tier = source_tier(
@@ -276,9 +277,7 @@ async def test_invalid_action_raises_value_error(l2_store_with_schema):
 
 @pytest.mark.asyncio
 async def test_confirm_with_no_surviving_authoritative(l2_store_with_schema):
-    """If the authoritative row was already superseded/gone before confirmation,
-    the shadow is still promoted cleanly as the new active owner.
-    """
+    """A withdrawn authority must not be replaced by a stale suggestion."""
     store = l2_store_with_schema
     auth_id, shadow_id = await _setup_shadow(store)
 
@@ -301,17 +300,41 @@ async def test_confirm_with_no_surviving_authoritative(l2_store_with_schema):
     rows = await _all_rows(store.db_path)
     assert _active_rows(rows) == [], "precondition: no active row before confirm"
 
-    result = await store.resolve_shadow_conflict(shadow_id=shadow_id, action="confirm")
+    before = _durable_snapshot(store.db_path)
+    with pytest.raises(MemoryCorrectionConflictError):
+        await store.resolve_shadow_conflict(shadow_id=shadow_id, action="confirm")
+    assert _durable_snapshot(store.db_path) == before
 
-    assert result is not None
-    assert result["status"] == "stable"
-    assert result["user_feedback"] == "confirmed"
-    assert result["trait_value"] == "rust"
 
-    rows = await _all_rows(store.db_path)
-    active = _active_rows(rows)
-    assert len(active) == 1, f"expected 1 active row, got {[(r['trait_value'], r['status']) for r in rows]}"
-    assert active[0]["assertion_id"] == shadow_id
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["reject", "confirm"])
+@pytest.mark.parametrize("changed", ["shadow", "authority", "expired", "resolved"])
+async def test_resolution_checks_both_sides(l2_store_with_schema, action, changed):
+    store = l2_store_with_schema
+    auth_id, shadow_id = await _setup_shadow(store)
+    auth = await store.get_tom_assertion(assertion_id=auth_id)
+    shadow = await store.get_tom_assertion(assertion_id=shadow_id)
+    if changed == "resolved":
+        await store.resolve_shadow_conflict(shadow_id=shadow_id, action="reject")
+    else:
+        with sqlite3.connect(store.db_path) as db:
+            if changed == "expired":
+                db.execute("UPDATE tom_trait_assertions SET expires_at=1 WHERE assertion_id=?", (shadow_id,))
+            else:
+                db.execute(
+                    "UPDATE tom_trait_assertions SET updated_at=updated_at+1 WHERE assertion_id=?",
+                    (auth_id if changed == "authority" else shadow_id,),
+                )
+    before = _durable_snapshot(store.db_path)
+    with pytest.raises(MemoryCorrectionConflictError):
+        await store.resolve_shadow_conflict(
+            shadow_id=shadow_id,
+            action=action,
+            expected_authoritative_id=auth_id,
+            expected_shadow_updated_at=shadow["updated_at"],
+            expected_authoritative_updated_at=auth["updated_at"],
+        )
+    assert _durable_snapshot(store.db_path) == before
 
 
 def _durable_snapshot(db_path):

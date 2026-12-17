@@ -44,6 +44,37 @@ class ShadowConflictPair:
 
 
 @dataclass(frozen=True)
+class ShadowConflictVersion:
+    """Both sides of the decision shown to a user, with optimistic concurrency tokens."""
+
+    shadow_id: str
+    authoritative_id: str
+    shadow_updated_at: float
+    authoritative_updated_at: float
+
+    @classmethod
+    def from_pair(cls, pair: ShadowConflictPair) -> ShadowConflictVersion | None:
+        if pair.shadow is None or pair.authoritative is None:
+            return None
+        return cls(
+            shadow_id=pair.shadow["assertion_id"],
+            authoritative_id=pair.authoritative["assertion_id"],
+            shadow_updated_at=pair.shadow["updated_at"],
+            authoritative_updated_at=pair.authoritative["updated_at"],
+        )
+
+    async def is_current(self, db: aiosqlite.Connection, *, now: float) -> bool:
+        """Recheck the decision in the same write transaction as the mutation."""
+        rows = await _read_live_sides(db, role="shadow", assertion_ids=[self.shadow_id], now=now)
+        shadow = rows.get(self.shadow_id)
+        if shadow is None:
+            return False
+        authorities = await _read_slot_authorities(db, shadows=[shadow], now=now)
+        pair = _pair(shadow, authorities.get(_slot(shadow)))
+        return self == self.from_pair(pair)
+
+
+@dataclass(frozen=True)
 class ShadowConflictScan:
     """Maintenance scan counts raw shadows and returns only complete live pairs."""
 
@@ -84,13 +115,18 @@ def _live_side_clause(role: _ConflictRole, *, now: float) -> tuple[str, list[Any
         status_clause, args = f"status NOT IN ({placeholders})", list(_AUTHORITATIVE_EXCLUDED)
     return (
         f"{ASSERTION_FACT_SQL} AND {status_clause} AND COALESCE(authority_ref, '') NOT LIKE 'forget:%' "
-        "AND (expires_at IS NULL OR expires_at > ?)",
-        [*args, now],
+        "AND (expires_at IS NULL OR expires_at > ?) "
+        "AND (valid_from IS NULL OR valid_from <= ?) AND (valid_to IS NULL OR valid_to > ?)",
+        [*args, now, now, now],
     )
 
 
 def _pair(shadow: _Assertion | None, authoritative: _Assertion | None) -> ShadowConflictPair:
-    if shadow is not None and authoritative is not None and _slot(shadow) != _slot(authoritative):
+    if shadow is not None and authoritative is not None and (
+        _slot(shadow) != _slot(authoritative)
+        or shadow["slot_key"] != authoritative["slot_key"]
+        or shadow["previous_version_id"] != authoritative["assertion_id"]
+    ):
         return ShadowConflictPair()
     return ShadowConflictPair(shadow=shadow, authoritative=authoritative)
 
