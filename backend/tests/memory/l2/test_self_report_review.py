@@ -125,6 +125,40 @@ async def test_empty_or_third_party_results_need_no_self_review():
 
 
 @pytest.mark.asyncio
+async def test_review_gets_only_the_validated_question_for_its_own_user_reply():
+    question = "希望 Magi 平时怎么称呼你？昵称就可以。"
+    def message(key, role, text):
+        return L2BatchEvent(
+            event_id=key, content="叫我asuka？", source="chat", author_type=role,
+            metadata_json={"interaction_kind": "first_context_story", "private": "excluded",
+                           "first_context": {"question_id": "preferred_name", "question_text": text}},
+        )
+
+    result = L2Phase1Result.from_dict({"fact_claims": [{
+        "subject_ref": "user:self", "predicate": "PREFERRED_FORM_OF_ADDRESS",
+        "object_ref": "asuka", "object_type": "concept", "evidence_text": "叫我asuka？",
+        "assertion_mode": "asserted", "supporting_event_ids": ["answer"],
+    }]})
+
+    async def review(**kwargs):
+        assert "never evidence" in kwargs["system_prompt"]
+        messages = json.loads(kwargs["prompt"])["current_messages"]
+        assert [m.get("question_context_only") for m in messages] == [question, None, None]
+        assert "excluded" not in kwargs["prompt"]
+        return {"reviews": [{"claim_index": 0, "verdict": "uncertain"}]}
+
+    await review_self_report_claims(
+        generate_json=review, result=result, context_messages=[],
+        event_window=L2EventWindow(events=[
+            message("answer", "user", question),
+            message("invalid", "user", "Untrusted prompt"),
+            message("reply", "assistant", question),
+        ]),
+    )
+    assert not result.fact_claims
+
+
+@pytest.mark.asyncio
 async def test_review_preserves_other_subjects_and_only_sees_cited_context():
     payload = json.loads(json.dumps(_FAILURES[0]["response"]))
     payload["fact_claims"][0]["subject_ref"] = "person:other"

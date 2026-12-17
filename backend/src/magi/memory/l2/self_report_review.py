@@ -8,8 +8,9 @@ from typing import Any
 
 from ...config import get_config
 from ...config.models import LLMScenario
+from ...events.first_context import first_context_from_metadata
 from .llm_priority import l2_llm_priority_for_event_window
-from .models import L2EventWindow, L2Phase1Result
+from .models import L2BatchEvent, L2EventWindow, L2Phase1Result
 from .ontology import PROFILE_SIGNAL_PREDICATES
 
 SELF_REPORT_REVIEW_PROMPT = """Verify proposed facts about the user against the supplied source messages.
@@ -178,6 +179,19 @@ def _resolve_self_report_review_scenario() -> tuple[LLMScenario, bool]:
     return LLMScenario.AUXILIARY, True
 
 
+def _review_message(event: L2BatchEvent) -> dict[str, Any]:
+    message = {
+        "event_id": event.event_id,
+        "role": event.author_type,
+        "source": event.source,
+        "content": event.content,
+    }
+    context = first_context_from_metadata(event.metadata_json)
+    if context and event.source == "chat" and event.author_type == "user":
+        message["question_context_only"] = context["question_text"]
+    return message
+
+
 async def review_self_report_claims(
     *,
     generate_json: Callable[..., Awaitable[dict[str, Any]]],
@@ -226,20 +240,22 @@ async def review_self_report_claims(
         event_id for candidate in candidates for event_id in candidate["antecedent_event_ids"]
     }
     scenario, disable_thinking = _resolve_self_report_review_scenario()
+    messages = [_review_message(event) for event in event_window.events]
+    instructions = SELF_REPORT_REVIEW_PROMPT
+    if any("question_context_only" in message for message in messages):
+        instructions += (
+            "\nA displayed question is context for its own reply only, never evidence. "
+            "If asked how to address them, a user offering a nickname, even in question form "
+            "seeking agreement, explicitly chooses that form of address. This does not "
+            "establish their real name. Declining, asking for suggestions, asking about "
+            "someone else's name or an undecided alternative does not choose a name."
+        )
     payload = await generate_json(
-        system_prompt=SELF_REPORT_REVIEW_PROMPT,
+        system_prompt=instructions,
         prompt=json.dumps(
             {
                 "self_subject_ref": self_subject_ref or "user:self",
-                "current_messages": [
-                    {
-                        "event_id": event.event_id,
-                        "role": event.author_type,
-                        "source": event.source,
-                        "content": event.content,
-                    }
-                    for event in event_window.events
-                ],
+                "current_messages": messages,
                 "cited_antecedents": [
                     {
                         key: message.get(key)
