@@ -28,9 +28,18 @@ const preference: ChatMemoryChange = {
 const applied: ChatMemoryChange = { ...preference, version: 'v2', state: 'applied', actions: ['dismiss'] };
 const ready = (...items: ChatMemoryChange[]): ChatMemoryReceipt => ({ status: 'ready', items });
 const empty: ChatMemoryReceipt = { status: 'empty', items: [] };
+const pending: ChatMemoryReceipt = { status: 'pending', items: [] };
 const read = vi.mocked(chatMemoryChangesApi.read);
 const resolve = vi.mocked(chatMemoryChangesApi.resolve);
 const copy = en.chat.firstContextMemory;
+
+async function advance(ms: number) {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+}
+
+function signal(resource: string) {
+  act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource } })));
+}
 
 function Location() {
   const location = useLocation();
@@ -44,7 +53,9 @@ async function mount(language = 'en', guided = false) {
     <ChatMemoryFeedback {...scope} questionId={guided ? 'preferred_name' : null} onAsk={vi.fn()} />
     <Location />
   </I18nextProvider></MemoryRouter>;
-  return { content, ...render(content()) };
+  let view!: ReturnType<typeof render>;
+  await act(async () => { view = render(content()); });
+  return { content, ...view };
 }
 
 describe('turn-scoped memory feedback', () => {
@@ -167,11 +178,49 @@ describe('turn-scoped memory feedback', () => {
 
   it('quietly bounds pending reads and stops after the turn budget', async () => {
     vi.useFakeTimers();
-    read.mockResolvedValue({ status: 'pending', items: [] });
+    read.mockResolvedValue(pending);
     await mount();
-    for (let i = 0; i < 10; i++) await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    for (const delay of [1_500, 4_000, 10_000, 25_000, 50_000]) await advance(delay);
+    signal('memory');
+    await advance(300_000);
     expect(read).toHaveBeenCalledTimes(6);
     expect(screen.queryByTestId('chat-memory-feedback')).toBeNull();
+  });
+
+  it('keeps the original retry deadlines through early hints and a late resource change', async () => {
+    vi.useFakeTimers();
+    read.mockResolvedValue(pending);
+    await mount();
+    for (const resource of ['memory', 'profile', 'messages', 'notifications', 'memory', 'profile']) {
+      signal(resource);
+      await advance(1_500);
+      await advance(500);
+    }
+    expect(read.mock.calls.length).toBeGreaterThan(6);
+    await advance(3_500);
+    await advance(25_000);
+    await advance(49_000);
+    signal('memory');
+    await advance(999);
+    expect(screen.queryByText(/Asuka/)).toBeNull();
+    read.mockResolvedValue(ready(proposal));
+    await advance(1);
+    expect(screen.getByText(/Asuka/)).toBeVisible();
+  });
+
+  it('invalidates a late final read without extending the retry budget', async () => {
+    vi.useFakeTimers();
+    read.mockResolvedValue(pending);
+    await mount();
+    for (const delay of [1_500, 4_000, 10_000, 25_000]) await advance(delay);
+    let finish!: (receipt: ChatMemoryReceipt) => void;
+    read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await advance(50_000);
+    signal('profile');
+    await act(async () => { finish(ready(proposal)); });
+    await advance(300_000);
+    expect(screen.queryByText(/Asuka/)).toBeNull();
+    expect(read).toHaveBeenCalledTimes(6);
   });
 
   it('keeps failures distinct from an empty result and retries only on demand', async () => {

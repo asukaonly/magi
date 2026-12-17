@@ -11,6 +11,7 @@ import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 
 const RETRY_DELAYS = [1_500, 4_000, 10_000, 25_000, 50_000];
+const RESOURCES = ['memory', 'profile', 'notifications', 'messages'];
 
 function announceChange() {
   for (const resource of ['memory', 'profile', 'notifications']) {
@@ -28,22 +29,24 @@ export function useChatMemoryReceipt({ sessionId, messageId }: ChatMemorySource,
   const own = useRequestOwner();
   const blocked = useRef(false);
   const writing = useRef(false);
+  const hinted = useRef(false);
   const [receipt, setReceipt] = useState<ChatMemoryReceipt | null>(null);
   const [actionId, setActionId] = useState<string>();
   const [failedId, setFailedId] = useState<string>();
   const [readFailed, setReadFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
+  const [scheduledReads, setScheduledReads] = useState(0);
   const [retry, setRetry] = useState(0);
 
   const read = useCallback(async () => {
     if (blocked.current || writing.current) return;
+    hinted.current = false;
     const current = own('receipt');
     try {
       const snapshot = await chatMemoryChangesApi.read({ sessionId, messageId });
       if (!current()) return;
       setReceipt(snapshot);
       setReadFailed(false);
-      setAttempt((count) => snapshot.status === 'pending' ? count + 1 : 0);
+      if (snapshot.status !== 'pending') setScheduledReads(0);
     } catch {
       if (!current()) return;
       setReceipt(null);
@@ -77,20 +80,27 @@ export function useChatMemoryReceipt({ sessionId, messageId }: ChatMemorySource,
     };
   }, [read, own, retry]);
 
-  const delay = receipt?.status === 'pending' ? RETRY_DELAYS[attempt - 1] : undefined;
-  const active = !readFailed && (!receipt || receipt.status === 'ready' || delay !== undefined);
-  useCenterRefresh(read, ['memory', 'profile', 'notifications', 'messages'], active);
+  const pending = receipt?.status === 'pending';
+  const delay = pending ? RETRY_DELAYS[scheduledReads] : undefined;
+  const active = !readFailed && (!receipt || receipt.status === 'ready' || pending);
+  useCenterRefresh(() => {
+    // While pending, only resource hints may add reads to the bounded schedule.
+    // The center's idle clock must not consume or extend the retry window.
+    if (!pending || hinted.current) return read();
+  }, RESOURCES, active && (!pending || delay !== undefined));
   useEffect(() => {
     if (!active) return;
-    // Retire old actions immediately, including an initial read that has not settled.
-    // The shared refresh subscription coalesces replacement reads.
+    // Keep invalidating stale responses even during the last scheduled request.
     const invalidate = (event: Event) => {
       if (blocked.current || writing.current) return;
       const detail: unknown = event instanceof CustomEvent ? event.detail : null;
       if (!detail || typeof detail !== 'object' || !('resource' in detail)
-        || (detail.resource !== 'memory' && detail.resource !== 'profile')) return;
+        || typeof detail.resource !== 'string' || !RESOURCES.includes(detail.resource)) return;
+      hinted.current = true;
+      if (detail.resource !== 'memory' && detail.resource !== 'profile') return;
       own('receipt');
-      setReceipt(null);
+      // Pending receipts have no actions. Keep their timer on its original deadline.
+      setReceipt((previous) => previous?.status === 'pending' ? previous : null);
       setFailedId(undefined);
     };
     window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, invalidate);
@@ -99,12 +109,15 @@ export function useChatMemoryReceipt({ sessionId, messageId }: ChatMemorySource,
 
   useEffect(() => {
     if (delay === undefined) return;
-    const timer = window.setTimeout(() => { void read(); }, delay);
+    const timer = window.setTimeout(() => {
+      setScheduledReads((count) => count + 1);
+      void read();
+    }, delay);
     return () => window.clearTimeout(timer);
   }, [delay, read]);
 
   const refresh = () => {
-    setAttempt(0);
+    setScheduledReads(0);
     setReceipt(null);
     setReadFailed(false);
     setRetry((value) => value + 1);
@@ -121,7 +134,7 @@ export function useChatMemoryReceipt({ sessionId, messageId }: ChatMemorySource,
       announceChange();
       if (!current()) return;
       setReceipt(snapshot);
-      setAttempt(snapshot.status === 'pending' ? 1 : 0);
+      setScheduledReads(0);
     } catch (error) {
       if (!current()) return;
       if (isStale(error)) refresh();
