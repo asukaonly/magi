@@ -26,15 +26,11 @@ class _FakeL2(PortraitInputStub):
     def __init__(self):
         self.db_path = None
         self.assertions = []
-        self.feedback = []
 
-    async def upsert_assertion_candidate(self, candidate):
+    async def save_profile_assertion(self, candidate):
         assertion_id = f"a-{len(self.assertions) + 1}"
         self.assertions.append({**candidate, "assertion_id": assertion_id, "updated_at": candidate["last_validated_at"]})
         return assertion_id
-
-    async def apply_user_feedback(self, assertion_id, feedback):
-        self.feedback.append((assertion_id, feedback))
 
     async def list_current_assertions(self, **kwargs):
         return self.assertions
@@ -91,7 +87,7 @@ async def test_command_service_writes_profile_assertions_and_refreshes_projectio
     assert "communication.address.preferred" in trait_names
     assert len(unified_memory.l1.events) == 1
     assert all(assertion["natural_summary"] == "" for assertion in unified_memory.l2.assertions)
-    assert all(feedback == "confirmed" for _, feedback in unified_memory.l2.feedback)
+    assert all(row["evidence_events"] == [unified_memory.l1.events[0].event_id] for row in unified_memory.l2.assertions)
     assert projection.display_name == "子涵"
     assert projection.birth_year == 2000
 

@@ -12,13 +12,12 @@ from types import MappingProxyType
 from typing import Any, Mapping
 
 from ...utils.calendar_timezone import canonical_timezone_id
-from .claims.identity import canonical_json
-from .literal_grounding import canonical_literal_value
+from .claims.identity import SLOT_SCHEMA_VERSION, canonical_json, semantic_slot_key
+from .literal_grounding import canonical_literal_value as _canonical_literal
 from .ontology import PROFILE_SIGNAL_PREDICATES, is_valid_open_predicate, is_low_value_open_predicate
 from .predicate_catalog import CURRENT_STATE_EXCLUSION_PREDICATES, SPEC_BY_CANONICAL
 
 ROUTE_CONTRACT_VERSION = 12
-SLOT_SCHEMA_VERSION = 2
 
 
 class ObjectRole(str, Enum):
@@ -175,8 +174,6 @@ _STATED_AGE_SPEC = _RouteSpec(
     _ASSERTION_ONLY,
 )
 
-
-
 _LITERAL_SPECS: dict[str, _RouteSpec] = {
     "REAL_NAME": _RouteSpec(
         "identity.real_name",
@@ -232,6 +229,20 @@ _LITERAL_SPECS: dict[str, _RouteSpec] = {
         _ASSERTION_ONLY,
     ),
 }
+_LITERAL_FAMILIES = {spec.trait_code: spec.family for spec in _LITERAL_SPECS.values()}
+
+
+def profile_literal_slot_key(subject_id: str, trait_name: str) -> str | None:
+    """Resolve a user profile literal without manufacturing a Claim."""
+    family = _LITERAL_FAMILIES.get(trait_name)
+    if family is None:
+        return None
+    slot: str = semantic_slot_key(
+        subject_type="user", subject_id=subject_id, family=family,
+        trait_code=trait_name, semantic_target_key="literal", scope_key="global",
+    )
+    return slot
+
 
 _TARGET_SPECS: dict[str, _RouteSpec] = {
     "LIKES": _RouteSpec(
@@ -745,18 +756,9 @@ def _routed(
         "scope_key": scope_key,
     }
     route_key = _opaque_key("srk", identity)
-    slot_identity: dict[str, Any] = {
-        "slot_schema_version": SLOT_SCHEMA_VERSION,
-        "subject_type": subject_type,
-        "subject_id": subject_id,
-        "family": spec.family,
-        "trait_code": spec.trait_code,
-        "semantic_target_key": semantic_target_key,
-        "scope_key": scope_key,
-    }
-    slot_key = _opaque_key(
-        "slt",
-        slot_identity,
+    slot_key = semantic_slot_key(
+        subject_type=subject_type, subject_id=subject_id, family=spec.family,
+        trait_code=spec.trait_code, semantic_target_key=semantic_target_key, scope_key=scope_key,
     )
     return SemanticRouteDecision(
         claim_id=_required(route_input.claim_id),
@@ -895,10 +897,6 @@ def _non_routed(
     )
 
 
-def _canonical_literal(predicate: str, value: Any) -> Any | None:
-    return canonical_literal_value(predicate, value)
-
-
 def _normalize_semantic_text(value: Any) -> str:
     text = unicodedata.normalize("NFKC", str(value or "")).casefold().strip()
     return " ".join(text.split())
@@ -931,6 +929,7 @@ __all__ = [
     "SLOT_SCHEMA_VERSION",
     "SemanticRouteDecision",
     "SemanticRouteInput",
+    "profile_literal_slot_key",
     "allows_preference_graph_projection",
     "derive_semantic_route",
 ]

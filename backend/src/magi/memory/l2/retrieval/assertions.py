@@ -27,7 +27,7 @@ from .common import (
     select_bounded_committed_candidates,
     select_governed_range_rows,
 )
-from .knowledge_filters import ASSERTION_STATUS_GROUP_SQL, KnowledgeStatusGroup, status_group_clause
+from .knowledge_filters import ASSERTION_FACT_SQL, ASSERTION_STATUS_GROUP_SQL, KnowledgeStatusGroup, status_group_clause
 
 _ASSERTION_SLOT_SQL = (
     "COALESCE(NULLIF(slot_key, ''), entity_type || char(31) || entity_id || char(31) "
@@ -123,7 +123,7 @@ class AssertionQueries:
         )
         committed_current_read = read_committed_only and effective_range is None
         requested_scope = dict(context_scope or {})
-        query = "SELECT * FROM tom_trait_assertions WHERE 1=1"
+        query = f"SELECT * FROM tom_trait_assertions WHERE {ASSERTION_FACT_SQL}"
         args: list[Any] = []
         committed_normal_clauses: list[str] = []
         committed_normal_args: list[Any] = []
@@ -443,7 +443,7 @@ class AssertionQueries:
         committed_current_read = read_committed_only and effective_range is None
         requested_scope = dict(context_scope or {})
         requested_limit = max(1, int(limit_per_entity))
-        query = "SELECT assertions.* FROM tom_trait_assertions AS assertions WHERE 1=1"
+        query = f"SELECT assertions.* FROM tom_trait_assertions AS assertions WHERE {ASSERTION_FACT_SQL}"
         args: list[Any] = []
         committed_normal_clauses: list[str] = []
         committed_normal_args: list[Any] = []
@@ -683,7 +683,7 @@ class AssertionQueries:
         """Count ToM assertions with the same filters as list_tom_assertions."""
         await self._database.initialize()
         search_query = query
-        sql = "SELECT COUNT(*) FROM tom_trait_assertions WHERE 1=1"
+        sql = f"SELECT COUNT(*) FROM tom_trait_assertions WHERE {ASSERTION_FACT_SQL}"
         sql += _FORGOTTEN_ASSERTION_EXCLUSION_SQL
         args: list[Any] = []
         if entity_id:
@@ -755,7 +755,7 @@ class AssertionQueries:
         """
         await self._database.initialize()
         search_query = query
-        query = "SELECT * FROM tom_trait_assertions WHERE 1=1"
+        query = f"SELECT * FROM tom_trait_assertions WHERE {ASSERTION_FACT_SQL}"
         query += _FORGOTTEN_ASSERTION_EXCLUSION_SQL
         args: list[Any] = []
         if entity_id:
@@ -844,7 +844,7 @@ class AssertionQueries:
             FROM tom_trait_assertions AS a
             JOIN json_each(a.evidence_events) AS evidence
               ON evidence.value IN ({event_placeholders})
-            WHERE 1=1
+            WHERE {ASSERTION_FACT_SQL}
             {status_sql}
             ORDER BY a.updated_at DESC
             LIMIT ?
@@ -948,7 +948,7 @@ class AssertionQueries:
 
         unique_ids = list(dict.fromkeys(entity_ids))
         id_placeholders = ", ".join("?" for _ in unique_ids)
-        query = f"SELECT * FROM tom_trait_assertions WHERE entity_id IN ({id_placeholders})"
+        query = f"SELECT * FROM tom_trait_assertions WHERE {ASSERTION_FACT_SQL} AND entity_id IN ({id_placeholders})"
         query += _FORGOTTEN_ASSERTION_EXCLUSION_SQL
         args: list[Any] = list(unique_ids)
 

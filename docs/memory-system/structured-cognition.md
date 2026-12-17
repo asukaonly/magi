@@ -115,6 +115,17 @@ shorten a recent assertion behind newer trusted evidence.
 
 Family choice shapes downstream handling but does not by itself decide trust. Conflict decisions are primarily source-tier and active-key based: user-authored assertions remain authoritative over behavioral or plugin-derived inference unless the user explicitly corrects or rejects them. Family policy determines whether a value behaves like short-lived state, durable semantic profile, preference snapshot content, or core-trait context after it has passed source-tier and evidence gates.
 
+Profile settings use the same literal slot identity as chat projections.
+Each edited field requires retained L1 audit evidence and passes correction,
+scope, and forget checks before L2 confirms it in the write transaction.
+Confirmation adds evidence to an equal value. Replacement closes the prior
+version and retains its history. Both operations resolve pending shadows in
+that global slot and leave scoped versions untouched. An explicit clear keeps
+an empty confirmed version to stop delayed projections and tentative reports
+from restoring an old value. This marker is excluded from fact reads. Clearing
+a profile field changes the current preference and preserves source history.
+Deleting the underlying material remains a separate forget operation.
+
 Assertion API rows expose family metadata, including `trait_value_i18n`, for
 structured editors and labels. Complete fact text comes from the shared host
 display contract; the frontend must not reconstruct it from controlled or literal

@@ -4,6 +4,9 @@ from typing import Literal
 
 KnowledgeStatusGroup = Literal["needsReview", "active", "conflicted", "deprecated"]
 
+# A cleared field still owns its slot to suppress stale reprojections.
+ASSERTION_FACT_SQL = "NOT (source_domain = 'settings_profile' AND trait_value = '')"
+
 RELATION_STATUS_GROUP_SQL = """CASE
     WHEN status IN ('deprecated', 'superseded', 'expired', 'archived', 'rejected', 'user_rejected') THEN 'deprecated'
     WHEN status IN ('conflicted', 'contradicted') THEN 'conflicted'

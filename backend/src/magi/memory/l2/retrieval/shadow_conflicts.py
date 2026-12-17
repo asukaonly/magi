@@ -13,6 +13,7 @@ from ....core.sqlite import sqlite_connection_async
 from ..assertions.state_machine import RETRIEVAL_EXCLUDED_STATUSES
 from ..storage.database import CognitionDatabase
 from ..storage.rows import assertion_row_to_dict
+from .knowledge_filters import ASSERTION_FACT_SQL
 
 _AUTHORITATIVE_EXCLUDED = (
     *RETRIEVAL_EXCLUDED_STATUSES,
@@ -20,10 +21,10 @@ _AUTHORITATIVE_EXCLUDED = (
     "expired",
     "contradicted",
 )
-_SLOT_FIELDS = ("entity_id", "entity_type", "trait_name", "target_entity_id")
+_SLOT_FIELDS = ("entity_id", "entity_type", "trait_name", "target_entity_id", "scope_key")
 _ConflictRole = Literal["shadow", "authoritative"]
 _Assertion = dict[str, Any]
-_Slot = tuple[str, str, str, str]
+_Slot = tuple[str, str, str, str, str]
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,7 @@ def _slot(assertion: _Assertion) -> _Slot:
         str(assertion["entity_type"]),
         str(assertion["trait_name"]),
         str(assertion["target_entity_id"]),
+        str(assertion["scope_key"]),
     )
 
 
@@ -81,7 +83,7 @@ def _live_side_clause(role: _ConflictRole, *, now: float) -> tuple[str, list[Any
         placeholders = ", ".join("?" for _ in _AUTHORITATIVE_EXCLUDED)
         status_clause, args = f"status NOT IN ({placeholders})", list(_AUTHORITATIVE_EXCLUDED)
     return (
-        f"{status_clause} AND COALESCE(authority_ref, '') NOT LIKE 'forget:%' "
+        f"{ASSERTION_FACT_SQL} AND {status_clause} AND COALESCE(authority_ref, '') NOT LIKE 'forget:%' "
         "AND (expires_at IS NULL OR expires_at > ?)",
         [*args, now],
     )
@@ -127,7 +129,7 @@ async def _read_slot_authorities(
     slots = sorted({_slot(shadow) for shadow in shadows})
     for start in range(0, len(slots), 100):
         batch = slots[start : start + 100]
-        placeholders = ", ".join("(?, ?, ?, ?)" for _ in batch)
+        placeholders = ", ".join("(?, ?, ?, ?, ?)" for _ in batch)
         async with db.execute(
             "SELECT * FROM tom_trait_assertions "
             f"WHERE ({', '.join(_SLOT_FIELDS)}) IN (VALUES {placeholders}) AND {live_clause} "

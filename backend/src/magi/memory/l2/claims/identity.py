@@ -7,6 +7,8 @@ import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+SLOT_SCHEMA_VERSION = 2
+
 
 def canonical_json(value: Any) -> str:
     """Serialize identity material without order or whitespace ambiguity."""
@@ -17,6 +19,24 @@ def canonical_json(value: Any) -> str:
         sort_keys=True,
         separators=(",", ":"),
     )
+
+
+def semantic_slot_key(
+    *, subject_type: str, subject_id: str, family: str, trait_code: str,
+    semantic_target_key: str, scope_key: str,
+) -> str:
+    """Give direct edits and routed Claims the same value-independent slot."""
+    material = {
+        "slot_schema_version": SLOT_SCHEMA_VERSION,
+        "subject_type": subject_type,
+        "subject_id": subject_id,
+        "family": family,
+        "trait_code": trait_code,
+        "semantic_target_key": semantic_target_key,
+        "scope_key": scope_key,
+    }
+    digest = hashlib.sha256(canonical_json(material).encode("utf-8")).hexdigest()
+    return f"slt_{digest[:32]}"
 
 
 def derive_claim_identity_key(
@@ -135,6 +155,8 @@ def projection_outcome_id(
 
 
 __all__ = [
+    "SLOT_SCHEMA_VERSION",
+    "semantic_slot_key",
     "canonical_json",
     "derive_claim_identity_key",
     "projection_outcome_id",

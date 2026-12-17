@@ -254,6 +254,7 @@ class L2CognitionStore:
         self.update_edge_embedding_status = self.edge_embeddings.update_edge_embedding_status
         self.search_edges_by_embedding = self.edge_embeddings.search_edges_by_embedding
 
+        self.save_profile_assertion = self._assertion_writer.save_profile_assertion
         self.upsert_assertion_candidate = self._assertion_writer.upsert_assertion_candidate
         self.upsert_derived_assertion = self._assertion_writer.upsert_derived_assertion
         self.upsert_assertion_candidate_with_receipt = self._assertion_writer.upsert_assertion_candidate_with_receipt

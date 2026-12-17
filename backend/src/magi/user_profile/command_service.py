@@ -51,18 +51,17 @@ class UserProfileCommandService:
         if not updates:
             return await self._query_service.get_current_profile(user_id)
 
-        event_id = await self._write_profile_update_event(user_id=user_id, updates=updates)
-        candidates = self._build_assertion_candidates(
-            user_id=user_id,
-            updates=updates,
-            evidence_event_ids=[event_id] if event_id else [],
-        )
         l2 = getattr(self._unified_memory, "l2", None)
         if l2 is None:
             raise RuntimeError("L2 store is not initialized")
+        if "preferred_form_of_address" in updates:
+            updates["preferred_form_of_address"] = str(updates["preferred_form_of_address"] or "").strip()
+        candidates = self._build_assertion_candidates(user_id=user_id, updates=updates, evidence_event_ids=[])
+        event_id = await self._write_profile_update_event(user_id=user_id, updates=updates)
+        if not event_id:
+            raise ValueError("Profile update requires retained audit evidence")
         for candidate in candidates:
-            assertion_id = await l2.upsert_assertion_candidate(candidate)
-            await l2.apply_user_feedback(assertion_id=assertion_id, feedback="confirmed")
+            await l2.save_profile_assertion({**candidate, "evidence_events": [event_id]})
         return await self.refresh_from_memory(user_id)
 
     async def refresh_from_memory(self, user_id: str = DEFAULT_USER_ID) -> UserProfileProjection:
@@ -163,8 +162,7 @@ class UserProfileCommandService:
                 raise ValueError("birth_date must use YYYY-MM-DD format")
             add("identity_profile", "identity.birth_date", birth_date_text)
             birth_year = derive_birth_year(parse_iso_date(birth_date_text))
-            if birth_year is not None:
-                add("identity_profile", "identity.birth_year", birth_year)
+            add("identity_profile", "identity.birth_year", birth_year)
         if "home_location" in updates:
             add("identity_profile", "identity.location.home", updates.get("home_location"))
         if "preferred_form_of_address" in updates:

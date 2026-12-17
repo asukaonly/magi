@@ -43,10 +43,12 @@ from .candidate_normalization import (
     canonicalize_trait_value,
     coerce_assertion_expires_at,
     normalize_assertion_candidate,
+    same_value_lifecycle_candidate,
 )
 from .logging import assertion_value_log_preview
 from .settings import (
     CONTRADICTED_CONFIDENCE_CEILING,
+    USER_CONFIRMED_CONFIDENCE_FLOOR,
     assertion_float_setting,
 )
 from .source_tier import source_tier
@@ -258,82 +260,6 @@ async def _update_assertion_if_changed(
     return True
 
 
-_TEMPORAL_SCOPE_STRENGTH = {
-    "momentary": 0,
-    "session": 1,
-    "recent": 2,
-    "persistent": 3,
-    "stable": 3,
-}
-_DECAY_POLICY_STRENGTH = {
-    "session_decay": 0,
-    "standard_decay": 1,
-    "evidence_only": 2,
-    "none": 3,
-}
-
-
-def _same_value_lifecycle_candidate(
-    existing: Any,
-    candidate: Dict[str, Any],
-) -> Dict[str, Any]:
-    """Merge lifecycle fields without shortening an established horizon."""
-
-    merged = dict(candidate)
-    existing_scope = str(existing["temporal_scope"] or "session").strip().casefold()
-    candidate_scope = str(candidate.get("temporal_scope") or "session").strip().casefold()
-    existing_scope_strength = _TEMPORAL_SCOPE_STRENGTH.get(existing_scope, 0)
-    candidate_scope_strength = _TEMPORAL_SCOPE_STRENGTH.get(candidate_scope, 0)
-
-    if existing_scope_strength > candidate_scope_strength:
-        for field_name in (
-            "temporal_scope",
-            "decay_policy",
-            "decay_anchor_at",
-            "expires_at",
-        ):
-            merged[field_name] = existing[field_name]
-        return merged
-    if existing_scope_strength < candidate_scope_strength:
-        return merged
-
-    merged["temporal_scope"] = existing["temporal_scope"]
-    existing_decay = _decay_policy_strength(
-        existing["decay_policy"],
-        temporal_scope=existing_scope,
-    )
-    candidate_decay = _decay_policy_strength(
-        candidate.get("decay_policy"),
-        temporal_scope=candidate_scope,
-    )
-    if existing_decay >= candidate_decay:
-        merged["decay_policy"] = existing["decay_policy"]
-        merged["decay_anchor_at"] = max(
-            float(existing["decay_anchor_at"] or 0.0),
-            float(candidate.get("decay_anchor_at") or 0.0),
-        )
-    merged["expires_at"] = _later_existing_expiry(
-        existing["expires_at"],
-        candidate.get("expires_at"),
-    )
-    return merged
-
-
-def _decay_policy_strength(value: Any, *, temporal_scope: str) -> int:
-    normalized = str(value or "").strip().casefold()
-    if not normalized:
-        return 3 if _TEMPORAL_SCOPE_STRENGTH.get(temporal_scope, 0) >= 3 else -1
-    return _DECAY_POLICY_STRENGTH.get(normalized, -1)
-
-
-def _later_existing_expiry(existing: Any, candidate: Any) -> float | None:
-    if existing is None:
-        return None
-    if candidate is None:
-        return float(existing)
-    return max(float(existing), float(candidate))
-
-
 def _time_span_hours(first_inferred_at: float, last_validated_at: float) -> float:
     return max(0.0, (last_validated_at - first_inferred_at) / 3600.0)
 
@@ -418,6 +344,22 @@ class AssertionWriter:
         )
         return result.assertion_id
 
+    async def save_profile_assertion(self, candidate: dict[str, Any]) -> str:
+        """Apply an explicit personal profile edit through the governed write boundary."""
+        if (
+            candidate.get("source_domain") != "settings_profile"
+            or not candidate.get("evidence_events")
+            or candidate.get("entity_type") != "user"
+            or candidate.get("target_entity_id")
+            or candidate.get("scope")
+            or candidate.get("valid_to") is not None
+        ):
+            raise ValueError("Expected a global, user-authored profile update with audit evidence")
+        result = await self.upsert(candidate, profile_edit=True)
+        if not result.persisted:
+            raise ValueError("Profile update conflicts with a memory correction or withdrawal")
+        return result.assertion_id
+
     async def upsert_derived_assertion(self, candidate: dict[str, Any]) -> bool:
         """Report whether the governed write changed an assertion or its evidence."""
         result = await self.upsert(candidate, derived_from_observations=True)
@@ -455,6 +397,7 @@ class AssertionWriter:
         projection_leases: Iterable[L2ProjectionLease] = (),
         post_turn_effect_key: str | None = None,
         derived_from_observations: bool = False,
+        profile_edit: bool = False,
     ) -> _AssertionWriteResult:
         """Persist the candidate, its evidence and any requested receipt in one transaction."""
         await self._initialize()
@@ -577,7 +520,9 @@ class AssertionWriter:
                     candidate=normalized_candidate,
                     now=now,
                 )
-                if policy.action in {
+                if profile_edit and policy.action != CorrectionPolicyAction.ACCEPT_ACTIVE:
+                    result = self._governed_noop_result(policy, normalized_candidate)
+                elif policy.action in {
                     CorrectionPolicyAction.BLOCKED_BY_CORRECTION,
                     CorrectionPolicyAction.BLOCKED_BY_FORGET,
                     CorrectionPolicyAction.REQUIRES_SCOPE,
@@ -592,7 +537,9 @@ class AssertionWriter:
                     )
                 else:
                     existing = await self._fetch_active_assertion(db, normalized_candidate)
-                    if policy.action == CorrectionPolicyAction.CREATE_SHADOW:
+                    if profile_edit:
+                        result = await self._write_profile_edit(db, existing, normalized_candidate, trait_name, now)
+                    elif policy.action == CorrectionPolicyAction.CREATE_SHADOW:
                         existing = await self._load_authoritative_assertion(db, policy)
                         result = await self._shadow_authoritative_conflict(
                             db,
@@ -677,6 +624,44 @@ class AssertionWriter:
             result=result,
         )
         return result
+
+    async def _write_profile_edit(
+        self,
+        db: aiosqlite.Connection,
+        existing: aiosqlite.Row | None,
+        candidate: dict[str, Any],
+        trait_name: str,
+        now: float,
+    ) -> _AssertionWriteResult:
+        """Confirm a field in the same transaction that admits its evidence and retires the old value."""
+        if existing is None:
+            result = await self._insert_new_assertion(db=db, candidate=candidate, trait_name=trait_name, now=now)
+        else:
+            merge = build_assertion_merge_context(existing, candidate)
+            if merge.value_changed:
+                result = await self._supersede_assertion(db, existing, candidate, trait_name, merge, now)
+            else:
+                result = await self._merge_authoritative_evidence(db, existing=existing, merge_context=merge, now=now)
+        await db.execute(
+            """
+            UPDATE tom_trait_assertions SET user_feedback = 'confirmed', user_feedback_at = ?,
+                confidence_score = MAX(confidence_score, ?), validation_state = 'stable', status = 'stable',
+                source_domain = 'settings_profile', inference_depth = 'explicit', temporal_scope = 'stable',
+                decay_policy = NULL, decay_anchor_at = ?, expires_at = NULL, memory_subdomain = 'semantic',
+                natural_summary = '', updated_at = ?
+            WHERE assertion_id = ?
+            """,
+            (
+                now, assertion_float_setting("user_confirmed_confidence_floor", USER_CONFIRMED_CONFIDENCE_FLOOR),
+                now, now, result.assertion_id,
+            ),
+        )
+        await db.execute(
+            """UPDATE tom_trait_assertions SET status = 'archived', updated_at = ?
+               WHERE slot_key = ? AND scope_key = ? AND status = 'shadow'""",
+            (now, candidate["slot_key"], candidate["scope_key"]),
+        )
+        return _AssertionWriteResult(assertion_id=result.assertion_id, triggered_stable=True)
 
     async def confirm_review_on_connection(
         self,
@@ -1177,7 +1162,7 @@ class AssertionWriter:
         merge_context: AssertionMergeContext,
         now: float,
     ) -> _AssertionWriteResult:
-        lifecycle_candidate = _same_value_lifecycle_candidate(existing, candidate)
+        lifecycle_candidate = same_value_lifecycle_candidate(existing, candidate)
         identity = str(existing["assertion_id"])
         previous_support = await assertion_evidence_records(db, [identity])
         active = active_assertion_evidence(

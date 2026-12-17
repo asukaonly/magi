@@ -10,7 +10,8 @@ import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
 from magi.memory.l2.store import L2CognitionStore
-from magi.memory.l2.semantic_routing import ROUTE_CONTRACT_VERSION
+from magi.memory.l2.semantic_routing import ROUTE_CONTRACT_VERSION, profile_literal_slot_key
+from magi.user_profile.command_service import UserProfileCommandService
 from magi.user_profile.models import UserPortraitProjection, UserProfileProjection
 from magi.user_profile.portrait_claim_query import (
     latest_portrait_claim_change_at,
@@ -405,6 +406,33 @@ async def test_tentative_portrait_drops_unresolved_identity_but_preserves_litera
     assert len(candidates) == 1
     assert candidates[0].claim_id == "clm_address"
     assert candidates[0].prompt_line == "用户曾自述：希望被称呼为「opaque-identity」（尚未形成长期结论）"
+
+
+@pytest.mark.parametrize("name", ["小舟", ""])
+async def test_profile_edit_retires_an_unprojected_tentative_address(tmp_path, name):
+    db_path = str(tmp_path / "memory.db")
+    await apply_memory_shared_schema(db_path)
+    trait = "communication.address.preferred"
+    slot = profile_literal_slot_key("user:local_user", trait)
+    assert slot
+    _seed_claim(
+        db_path, claim_id="clm_address", event_id="chat", predicate="PREFERRED_FORM_OF_ADDRESS",
+        object_value="asuka", family="communication_profile", trait_code=trait,
+        slot_key=slot, value_fingerprint="val_old", created_at=100.0,
+    )
+    store = _store(db_path, visible_event_ids={"chat", "edit"})
+    before = await UserPortraitProjectionBuilder(store).build("local_user")
+    assert len(await list_tentative_portrait_claims(store, user_id="local_user")) == 1
+    command = UserProfileCommandService(unified_memory=None, query_service=None)
+    candidate, = command._build_assertion_candidates(
+        user_id="local_user", updates={"preferred_form_of_address": name}, evidence_event_ids=["edit"],
+    )
+    await store.save_profile_assertion(candidate)
+    assert await list_tentative_portrait_claims(store, user_id="local_user") == []
+    assert await portrait_projection_is_stale(before, user_id="local_user", l2_store=store)
+    after = await UserPortraitProjectionBuilder(store).build("local_user")
+    assert "asuka" not in " ".join(after.prompt_summary)
+    assert not await portrait_projection_is_stale(after, user_id="local_user", l2_store=store)
 
 
 @pytest.mark.parametrize(("historical_ref", "surface_verified"), [(False, False), (True, False), (True, True)])

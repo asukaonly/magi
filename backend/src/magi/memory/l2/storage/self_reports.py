@@ -153,6 +153,13 @@ async def _candidate_rows(
               AND routes.outcome = 'routed'
               AND claims.fact_kind != 'future_intent'
               AND claims.polarity = 'positive'
+              -- A direct profile edit, including a clear, also owns the tentative path.
+              AND NOT EXISTS (
+                  SELECT 1 FROM tom_trait_assertions AS setting
+                  WHERE setting.slot_key = routes.target_slot_key AND setting.scope_key = 'global'
+                    AND setting.source_domain = 'settings_profile' AND setting.user_feedback = 'confirmed'
+                    AND setting.status = 'stable' AND setting.valid_to IS NULL
+              )
               AND NOT EXISTS (
                   SELECT 1 FROM l2_claim_projection_outcomes AS receipt
                   JOIN tom_trait_assertions AS closed ON closed.assertion_id = receipt.target_id

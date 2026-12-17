@@ -112,6 +112,12 @@ def assertion_slot_key(
     target_entity_id: str = "",
 ) -> str:
     """Identify the logical assertion field independent of value and scope."""
+    if entity_type == "user" and not target_entity_id:
+        from ..semantic_routing import profile_literal_slot_key
+
+        literal = profile_literal_slot_key(entity_id, trait_name)
+        if literal is not None:
+            return literal
     return "assertion_slot_" + _stable_digest(entity_type, entity_id, trait_name, target_entity_id)
 
 
