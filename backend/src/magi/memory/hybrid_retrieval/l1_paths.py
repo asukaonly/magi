@@ -6,6 +6,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from ...utils.diagnostic_logging import full_content_logging_enabled
+from ..evidence.policy import is_profile_audit_source
 from .answerability import extract_query_tokens, extract_quoted_spans
 from .debug_detail import DETAIL_LIMIT, event_record, log_detail
 from ..event_retrieval import EventSearchScope, LexicalWindowIncomplete
@@ -38,6 +39,12 @@ class L1SearchPathMixin:
 
     _store: L1StoreProtocol
     _retained_scope: RetainedSourceScope | None
+
+    def _allows_original(self, row: dict[str, Any]) -> bool:
+        # Enforce source ownership before ranking, even for old fact-authoritative patches.
+        return not is_profile_audit_source(row.get("source")) and (
+            self._retained_scope is None or self._retained_scope.allows(row)
+        )
 
     async def _bm25_path(self, query: str, limit: int, *, scope: EventSearchScope) -> list[str]:
         ids, self._last_bm25_path_details = await self._bm25_path_with_details(query, limit, scope, strict=False)
@@ -73,10 +80,7 @@ class L1SearchPathMixin:
         accepted: set[str] = set()
         for start in range(0, len(ids), 500):
             rows = await self._store.fetch_events(ids[start:start + 500], **scope)
-            accepted.update(
-                row["event_id"] for row in rows
-                if self._retained_scope is None or self._retained_scope.allows(row)
-            )
+            accepted.update(row["event_id"] for row in rows if self._allows_original(row))
         return accepted
 
     async def _vector_path_with_details(
@@ -86,7 +90,7 @@ class L1SearchPathMixin:
         try:
             hits = await self._store.scoped_vector_search(
                 query=query, limit=limit, scope=scope,
-                allows=self._retained_scope.allows if self._retained_scope is not None else None,
+                allows=self._allows_original if self._retained_scope is not None else None,
             )
             details: dict[str, dict[str, Any]] = {}
             for rank, hit in enumerate(hits, 1):
@@ -125,7 +129,7 @@ class L1SearchPathMixin:
                     row for row in page
                     if (not event_types or row["event_type"] in event_types)
                     and (not scope["domain_filters"] or row["memory_domain"] in scope["domain_filters"])
-                    and (self._retained_scope is None or self._retained_scope.allows(row))
+                    and self._allows_original(row)
                 )
                 if len(page) < limit:
                     break
@@ -238,9 +242,7 @@ class L1SearchPathMixin:
     ) -> List[Dict[str, Any]]:
         scope = search_scope(conditions, time_range, session_id, user_id, l1_retrieval_scopes)
         rows = await self._store.fetch_events(event_ids, **scope)
-        if self._retained_scope is not None:
-            return [row for row in rows if self._retained_scope.allows(row)]
-        return rows
+        return [row for row in rows if self._allows_original(row)]
 
     async def _hydrate_dropped_l1_rows(
         self,

@@ -50,8 +50,7 @@ class L1Handler(L1ExecutionMixin):
         self, events: list[dict[str, Any]], *, query: str, vectors: L1VectorWindow | None,
     ) -> list[dict[str, Any]]:
         """Score retained originals with the L1 ranker used for active evidence."""
-        if self._retained_scope:
-            events = [row for row in events if self._retained_scope.allows(row)]
+        events = [row for row in events if self._allows_original(row)]
         cfg = self._config
         fused = {}
         if vectors and vectors.distances and cfg.rrf_weight_vector > 0:

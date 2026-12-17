@@ -6,6 +6,7 @@ from typing import Any
 
 from .archives.models import ArchiveEventFilter, ArchivedL1Evidence
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from .evidence.policy import is_profile_audit_source
 from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
 from .hybrid_retrieval.intent_time import event_bounds
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
@@ -35,12 +36,16 @@ def _matches_recall_scope(
     )
 
 
-def recall_event_filter(request: RetrievalQuery, scopes: Collection[str]) -> ArchiveEventFilter:
+def recall_event_filter(
+    request: RetrievalQuery, scopes: Collection[str], *, verify_backlinks: bool = False,
+) -> ArchiveEventFilter:
     """Apply the caller’s principal, evidence scope and model egress policy."""
     local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
     retained = current_retained_scope()
 
     def accept(event: dict[str, Any]) -> bool:
+        if not verify_backlinks and is_profile_audit_source(event.get("source")):
+            return False
         return _matches_recall_scope(event, request, scopes, retained) and not should_exclude_event_from_llm(
             event, is_local_provider=local
         )
@@ -50,6 +55,7 @@ def recall_event_filter(request: RetrievalQuery, scopes: Collection[str]) -> Arc
 
 async def govern_summary_evidence(
     memory: Any, summaries: list[dict[str, Any]], request: RetrievalQuery, scopes: Collection[str],
+    *, verify_backlinks: bool = False,
 ) -> list[dict[str, Any]]:
     """Release a summary only when every cited original is readable by this model and principal."""
     if not summaries:
@@ -62,7 +68,7 @@ async def govern_summary_evidence(
             candidates.append(summary)
             evidence_ids.update(dict.fromkeys(lineage))
 
-    accept = recall_event_filter(request, scopes)
+    accept = recall_event_filter(request, scopes, verify_backlinks=verify_backlinks)
     allowed: set[str] = set()
     l1 = getattr(memory, "l1", None)
     archives = getattr(memory, "archives", None)
@@ -96,7 +102,8 @@ async def govern_recall_events(
     retained = current_retained_scope()
     start, end = event_bounds(time_range)
     selected = [event for event in events
-        if _matches_recall_scope(event, request, scopes, retained)
+        if not is_profile_audit_source(event.get("source"))
+        and _matches_recall_scope(event, request, scopes, retained)
         and (start is None or float(event.get("timestamp") or 0) >= start)
         and (end is None or float(event.get("timestamp") or 0) <= end)]
     if not selected:

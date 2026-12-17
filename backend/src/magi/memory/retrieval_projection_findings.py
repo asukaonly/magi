@@ -8,12 +8,12 @@ selection that discarded useful cross-layer evidence.
 
 from __future__ import annotations
 
-from .evidence.recall import requests_conversation
-
 from dataclasses import dataclass
 from typing import Any
 
 from .entity_display import display_name_for
+from .evidence.policy import is_profile_audit_source
+from .evidence.recall import requests_conversation
 from .hybrid_retrieval.mode_registry import MODE_REGISTRY
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from .hybrid_retrieval.result_fusion import preserve_l1_rerank_window
@@ -811,7 +811,7 @@ def _project_events(
 ) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
     for item in items:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or is_profile_audit_source(item.get("source")):
             continue
         content = str(item.get("content") or item.get("summary") or "").strip()
         if not content:

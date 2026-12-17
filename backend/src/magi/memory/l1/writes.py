@@ -27,6 +27,7 @@ from ..evidence import (
     classify_event_evidence,
     resolve_l2_policy,
 )
+from ..evidence.policy import is_profile_audit_source
 from ..event_contracts import MemoryEvent
 from .ports import EventAppend, EventEvidence, MemoryEventRepository, event_retention_port
 from .maintenance_contracts import EvidenceAnnotationUpdate, EvidenceBackfillQuery
@@ -254,11 +255,14 @@ class L1EventWriteMixin:
                 "reason_code": None,
             }
 
+        scope = L1RetrievalScope.from_value(policy.l1_retrieval_scope)
+        if scope is L1RetrievalScope.FACT_AUTHORITATIVE and is_profile_audit_source(event.source):
+            scope = L1RetrievalScope.SOURCE_BACKLINK_ONLY
         return {
             "evidence_status": int(EvidenceStatus.CLASSIFIED),
             "evidence_class": int(EvidenceClass.from_value(classification.evidence_class)),
             "evidence_rule_version": EVIDENCE_RULE_VERSION,
-            "l1_retrieval_scope": int(L1RetrievalScope.from_value(policy.l1_retrieval_scope)),
+            "l1_retrieval_scope": int(scope),
             "reason_code": classification.reason_code,
         }
 

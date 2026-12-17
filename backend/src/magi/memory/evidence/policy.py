@@ -13,6 +13,11 @@ from .models import (
 )
 
 
+def is_profile_audit_source(source: object) -> bool:
+    """Profile patches prove a versioned assertion, never a standalone recollection."""
+    return source == "settings_profile"
+
+
 def event_allows_l2_projection(event) -> bool:
     """Return whether the shared evidence policy permits an L2 write."""
     from .classifier import classify_event_evidence

@@ -27,11 +27,8 @@ def _reference(item: dict[str, Any]) -> tuple[str, str] | None:
     return kind, key
 
 
-async def _lineage(memory: Any, item: dict[str, Any]) -> list[str]:
+async def _lineage(memory: Any, item: dict[str, Any], ref: tuple[str, str]) -> list[str]:
     """Resolve only the same record, never run a new similarity search."""
-    ref = _reference(item)
-    if ref is None:
-        return []
     kind, key = ref
     saved = item.get("evidence_event_ids", [])
     if not isinstance(saved, list) or not all(isinstance(entry, str) and entry for entry in saved):
@@ -71,17 +68,25 @@ async def visible_citations(
     """Keep exact snapshots only while every source is still visible to this recipient."""
     if memory is None or not user_id:
         return []
-    candidates = []
-    for item in items:
+    originals: list[dict[str, Any]] = []
+    assertions: list[dict[str, Any]] = []
+    for index, item in enumerate(items):
         try:
-            lineage = await _lineage(memory, item)
+            ref = _reference(item)
+            if not ref:
+                continue
+            lineage = await _lineage(memory, item, ref)
         except Exception as exc:
             logger.warning("Citation verification failed (error_type=%s)", type(exc).__name__)
             continue
         if lineage:
-            candidates.append({"item": item, "source_event_ids": lineage})
-    allowed = await govern_summary_evidence(
-        memory, candidates, RetrievalQuery(query="", user_id=user_id, is_local_llm=is_local),
-        USER_VISIBLE_L1_RETRIEVAL_SCOPES,
+            group = assertions if ref[0] == "assertion" else originals
+            group.append({"index": index, "source_event_ids": lineage})
+    request = RetrievalQuery(query="", user_id=user_id, is_local_llm=is_local)
+    # Only a current assertion with the original revision can rely on an audit backlink.
+    # Verify it separately so a raw citation in the same batch cannot inherit this grant.
+    allowed = await govern_summary_evidence(memory, originals, request, USER_VISIBLE_L1_RETRIEVAL_SCOPES)
+    verified = await govern_summary_evidence(
+        memory, assertions, request, USER_VISIBLE_L1_RETRIEVAL_SCOPES, verify_backlinks=True,
     )
-    return [row["item"] for row in allowed]
+    return [items[index] for index in sorted(row["index"] for row in allowed + verified)]

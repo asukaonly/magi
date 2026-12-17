@@ -138,16 +138,18 @@ class HybridRetrievalPostProcessingMixin:
         self, payload: RetrievalPayload, *, request: RetrievalQuery, mode_plan: Any,
     ) -> None:
         """Run the same authority checks on primary and corrective search results."""
+        from ..evidence.policy import is_profile_audit_source
         from ..evidence.recall import select_evidence
         from ..source_event_projection import with_source_details
 
         host = cast(_HybridRetrievalPostProcessingHostProtocol, self)
-        prior_count = len(payload.l1_events)
+        originals = [event for event in payload.l1_events if not is_profile_audit_source(event.get("source"))]
+        payload.trace["profile_audit_excluded"] = len(payload.l1_events) - len(originals)
         payload.l1_events = select_evidence(
-            [with_source_details(event) for event in payload.l1_events], request.query,
+            [with_source_details(event) for event in originals], request.query,
             include_conversation=request.include_conversation or bool(payload.trace.get("indexical_resolved")),
         )
-        payload.trace["dialogue_excluded"] = prior_count - len(payload.l1_events)
+        payload.trace["dialogue_excluded"] = len(originals) - len(payload.l1_events)
         payload.trace["l1_before_fusion"] = len(payload.l1_events)
         await self._apply_l1_event_semantics(
             payload,
@@ -399,6 +401,8 @@ class HybridRetrievalPostProcessingMixin:
         host: _HybridRetrievalPostProcessingHostProtocol,
         pre_fusion_l1_events: List[Dict[str, Any]],
     ) -> None:
+        from ..evidence.policy import is_profile_audit_source
+
         payload.l1_evidence_bundles = await host._build_l1_evidence_bundles(
             pre_fusion_l1_events,
             query=request.query,
@@ -408,6 +412,7 @@ class HybridRetrievalPostProcessingMixin:
 
         historical = str(request.query_mode or payload.trace.get("query_mode") or "") in _HISTORICAL_L1_EVENT_MODES
         for bundle in payload.l1_evidence_bundles:
+            bundle["events"] = [row for row in bundle["events"] if not is_profile_audit_source(row.get("source"))]
             bundle["answer_events"] = await govern_recall_events(
                 host._memory, bundle["events"], request,
                 time_range=payload.trace.get("resolved_time_range") or {}, historical=historical,
