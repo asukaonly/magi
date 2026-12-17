@@ -668,6 +668,16 @@
     },
     {
       "method": "GET",
+      "path": "/api/memory/l2/chat-changes",
+      "surface": "management"
+    },
+    {
+      "method": "POST",
+      "path": "/api/memory/l2/chat-changes/{change_id}/resolve",
+      "surface": "management"
+    },
+    {
+      "method": "GET",
       "path": "/api/memory/l2/conflict-rules",
       "surface": "management"
     },

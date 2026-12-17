@@ -7410,7 +7410,8 @@
           "action": {
             "enum": [
               "confirm",
-              "reject"
+              "reject",
+              "restore"
             ],
             "title": "Action",
             "type": "string"
@@ -11618,6 +11619,16 @@
             "schema": {
               "default": false,
               "title": "Profile Conflicts Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deferred",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deferred",
               "type": "boolean"
             }
           }
