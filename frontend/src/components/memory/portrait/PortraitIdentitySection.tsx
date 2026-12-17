@@ -13,6 +13,8 @@ import type { PortraitPrefillRequest } from './portraitStarterPrompts';
 import { PortraitAddFactRow } from '@/components/memory/portrait/PortraitAddFactRow';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useRequestOwner } from '@/hooks/useRequestOwner';
+import { shouldSubmitOnEnter } from '@/utils/keyboard';
 
 interface IdentityFieldDef {
   key: ProfileFieldKey;
@@ -34,47 +36,67 @@ const IDENTITY_FIELDS: IdentityFieldDef[] = [
   },
 ];
 
-export const PortraitIdentitySection = ({
-  onFactSubmitted,
-  prefillRequest,
-}: {
-  onFactSubmitted?: () => void;
-  prefillRequest?: PortraitPrefillRequest | null;
-}) => {
-  const { t } = useTranslation('app');
+/** The portrait heading and inline editor share the same confirmed profile. */
+export function usePortraitIdentity() {
+  const beginRead = useRequestOwner();
   const [profile, setProfile] = useState<UserProfileProjection | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const loadProfile = useCallback(async (silent = false) => {
+    const isCurrent = beginRead('profile');
+    if (!silent) setLoading(true);
+    try {
+      const nextProfile = await profileApi.getMe();
+      if (!isCurrent()) return;
+      setProfile(nextProfile);
+      setLoadFailed(false);
+    } catch {
+      if (isCurrent() && !silent) setLoadFailed(true);
+    } finally {
+      if (isCurrent()) setLoading(false);
+    }
+  }, [beginRead]);
+
+  useEffect(() => {
+    void loadProfile();
+  }, [loadProfile]);
+
+  const acceptProfile = (nextProfile: UserProfileProjection) => {
+    // A read started before the write receipt can no longer update the page.
+    beginRead('profile');
+    setProfile(nextProfile);
+    setLoading(false);
+    setLoadFailed(false);
+  };
+
+  return { profile, loading, loadFailed: loadFailed || (!loading && !profile), loadProfile, acceptProfile };
+}
+
+export const PortraitIdentitySection = ({
+  identity,
+  addressEditRequest,
+  onFactSubmitted,
+  onProfileChanged,
+  prefillRequest,
+}: {
+  identity: ReturnType<typeof usePortraitIdentity>;
+  addressEditRequest?: string;
+  onFactSubmitted?: () => void;
+  onProfileChanged?: () => void;
+  prefillRequest?: PortraitPrefillRequest | null;
+}) => {
+  const { t } = useTranslation('app');
+  const { profile, loading, loadFailed, loadProfile, acceptProfile } = identity;
+  const beginRequest = useRequestOwner();
   const [editingField, setEditingField] = useState<ProfileFieldKey | null>(null);
   const [editValue, setEditValue] = useState('');
   const [savingField, setSavingField] = useState<ProfileFieldKey | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [suggestion, setSuggestion] = useState<ReturnType<typeof toProfileDraft> | null>(null);
   const [showEmptyFields, setShowEmptyFields] = useState(false);
-  const loadRequestRef = useRef(0);
-
-  const loadProfile = useCallback(async () => {
-    const requestId = loadRequestRef.current + 1;
-    loadRequestRef.current = requestId;
-    setLoading(true);
-    try {
-      const nextProfile = await profileApi.getMe();
-      if (requestId !== loadRequestRef.current) return;
-      setProfile(nextProfile);
-      setLoadFailed(false);
-      setSuggestion(null);
-    } catch {
-      if (requestId !== loadRequestRef.current) return;
-      setLoadFailed(true);
-    } finally {
-      if (requestId === loadRequestRef.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadProfile();
-  }, [loadProfile]);
-
+  const activeEdit = useRef<ProfileFieldKey | null>(null);
+  const handledRequest = useRef<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const draft = useMemo(() => toProfileDraft(profile), [profile]);
 
   const { filledFields, emptyFields } = useMemo(() => {
@@ -94,38 +116,57 @@ export const PortraitIdentitySection = ({
     })).filter((item) => item.value && item.value !== draft[item.key].trim());
   }, [draft, suggestion]);
 
-  const startEdit = (field: IdentityFieldDef) => {
-    if (savingField) return;
-    setEditingField(field.key);
-    setEditValue(draft[field.key]);
-  };
+  const startEdit = useCallback((field: ProfileFieldKey) => {
+    if (savingField || refreshing) return;
+    activeEdit.current = field;
+    setEditingField(field);
+    setEditValue(draft[field]);
+  }, [draft, savingField, refreshing]);
+
+  useEffect(() => {
+    if (!addressEditRequest || handledRequest.current === addressEditRequest || !profile || savingField || refreshing) return;
+    handledRequest.current = addressEditRequest;
+    if (draft.preferredFormOfAddress && !activeEdit.current) startEdit('preferredFormOfAddress');
+  }, [addressEditRequest, profile, draft.preferredFormOfAddress, savingField, refreshing, startEdit]);
+
+  useEffect(() => {
+    if (editingField === 'preferredFormOfAddress' && addressEditRequest) {
+      inputRef.current?.scrollIntoView?.({ block: 'center' });
+    }
+  }, [editingField, addressEditRequest]);
 
   const cancelEdit = () => {
+    activeEdit.current = null;
     setEditingField(null);
     setEditValue('');
   };
 
   const applyFieldValue = async (field: ProfileFieldKey, value: string) => {
     if (savingField) return;
+    const isCurrent = beginRequest('save');
     setSavingField(field);
     try {
       const nextProfile = await profileApi.updateMe(toProfileFieldPatch(field, value));
-      setProfile(nextProfile);
+      if (!isCurrent()) return;
+      acceptProfile(nextProfile);
+      setSuggestion(null);
       toast.success(t('memory.portrait.identity.saveSuccess'));
-      setEditingField(null);
-      setEditValue('');
+      cancelEdit();
+      onProfileChanged?.();
     } catch (error: unknown) {
+      if (!isCurrent()) return;
       const message = error instanceof Error ? error.message : String(error);
       toast.error(t('memory.portrait.identity.saveFailed', { message }));
       cancelEdit();
     } finally {
-      setSavingField(null);
+      if (isCurrent()) setSavingField(null);
     }
   };
 
   const commitEdit = (field: ProfileFieldKey, value: string) => {
-    // Escape cancels first; the ensuing blur must not resurrect the edit.
-    if (editingField !== field) return;
+    // Consume the edit synchronously before a blur can follow Enter or Escape.
+    if (activeEdit.current !== field) return;
+    activeEdit.current = null;
     if (value.trim() === draft[field].trim()) {
       cancelEdit();
       return;
@@ -134,16 +175,19 @@ export const PortraitIdentitySection = ({
   };
 
   const handleRefresh = async () => {
+    const isCurrent = beginRequest('suggestions');
     setRefreshing(true);
     try {
       const nextProfile = await profileApi.refreshMe();
+      if (!isCurrent()) return;
       setSuggestion(toProfileDraft(nextProfile));
       toast.success(t('memory.portrait.identity.refreshSuccess'));
     } catch (error: unknown) {
+      if (!isCurrent()) return;
       const message = error instanceof Error ? error.message : String(error);
       toast.error(t('memory.portrait.identity.saveFailed', { message }));
     } finally {
-      setRefreshing(false);
+      if (isCurrent()) setRefreshing(false);
     }
   };
 
@@ -154,7 +198,19 @@ export const PortraitIdentitySection = ({
     return (
       <div
         key={field.key}
+        id={field.sourceKey}
         data-testid={`portrait-identity-field-${field.sourceKey}`}
+        onBlur={(event) => {
+          if (!isEditing) return;
+          if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+          commitEdit(field.key, editValue);
+        }}
+        onKeyDown={(event) => {
+          if (isEditing && event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            cancelEdit();
+          }
+        }}
         className="group grid gap-1 border-b border-[hsl(var(--memory-divider)/0.4)] py-2.5 last:border-b-0 sm:grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)_auto] sm:items-center sm:gap-4"
       >
         <span className="text-xs text-[hsl(var(--memory-muted))]">
@@ -163,6 +219,7 @@ export const PortraitIdentitySection = ({
         {isEditing ? (
           <Input
             autoFocus
+            ref={inputRef}
             type={field.type ?? 'text'}
             value={editValue}
             disabled={isSaving}
@@ -173,14 +230,10 @@ export const PortraitIdentitySection = ({
                 : undefined
             }
             onChange={(event) => setEditValue(event.target.value)}
-            onBlur={() => commitEdit(field.key, editValue)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter') {
+              if (shouldSubmitOnEnter(event, false)) {
                 event.preventDefault();
                 commitEdit(field.key, editValue);
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                cancelEdit();
               }
             }}
             className="h-8 max-w-sm text-sm"
@@ -189,7 +242,8 @@ export const PortraitIdentitySection = ({
           <span className="flex min-w-0 flex-wrap items-baseline gap-x-3">
             <button
               type="button"
-              onClick={() => startEdit(field)}
+              onClick={() => startEdit(field.key)}
+              disabled={refreshing || savingField !== null}
               className="min-w-0 truncate text-left text-[0.95rem] leading-7 text-[hsl(var(--memory-title))] outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.14)]"
             >
               {value || (
@@ -198,7 +252,10 @@ export const PortraitIdentitySection = ({
                 </span>
               )}
             </button>
-            <ProfileFieldSource profile={profile} fieldKey={field.sourceKey} onChanged={() => { void loadProfile(); }} />
+            <ProfileFieldSource profile={profile} fieldKey={field.sourceKey} onChanged={() => {
+              void loadProfile();
+              onProfileChanged?.();
+            }} />
           </span>
         )}
         {!isEditing ? (
@@ -206,14 +263,26 @@ export const PortraitIdentitySection = ({
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => startEdit(field)}
-            disabled={savingField !== null}
+            onClick={() => startEdit(field.key)}
+            disabled={refreshing || savingField !== null}
             aria-label={t('memory.portrait.identity.editField', {
               field: t(`memory.portrait.identity.fields.${field.key}`),
             })}
             className="min-h-9 rounded-lg px-2.5 text-[hsl(var(--memory-body))] opacity-0 transition-opacity hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] hover:text-[hsl(var(--memory-title))] focus-visible:opacity-100 group-hover:opacity-100 max-sm:hidden"
           >
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        ) : field.key === 'preferredFormOfAddress' && value ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={isSaving}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => commitEdit(field.key, '')}
+            className="text-xs text-muted-foreground"
+          >
+            {t('memory.portrait.identity.clearAddress')}
           </Button>
         ) : null}
       </div>
@@ -231,7 +300,7 @@ export const PortraitIdentitySection = ({
           variant="ghost"
           size="sm"
           onClick={() => void handleRefresh()}
-          disabled={refreshing || loading || loadFailed}
+          disabled={refreshing || loading || loadFailed || editingField !== null || savingField !== null}
           className="min-h-9 rounded-lg px-2.5 text-xs text-[hsl(var(--memory-muted))] hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] hover:text-[hsl(var(--memory-title))]"
         >
           {refreshing ? (
@@ -314,7 +383,7 @@ export const PortraitIdentitySection = ({
                     variant="ghost"
                     size="sm"
                     onClick={() => void applyFieldValue(item.key, item.value)}
-                    disabled={savingField !== null}
+                    disabled={refreshing || savingField !== null || editingField !== null}
                     className="min-h-9 rounded-lg px-2.5 text-[hsl(var(--memory-body))] hover:bg-[hsl(var(--memory-panel-subtle)/0.72)] hover:text-[hsl(var(--memory-title))]"
                   >
                     {t('memory.portrait.identity.applySuggestion')}

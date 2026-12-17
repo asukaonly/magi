@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-import { PortraitIdentitySection } from '@/components/memory/portrait/PortraitIdentitySection';
+import { PortraitIdentitySection, usePortraitIdentity } from '@/components/memory/portrait/PortraitIdentitySection';
 import { profileApi } from '@/api/modules/profile';
 
 vi.mock('react-i18next', async () => {
@@ -16,6 +16,7 @@ vi.mock('react-i18next', async () => {
     'memory.portrait.identity.empty': '未填写',
     'memory.portrait.identity.add': '点击补充',
     'memory.portrait.identity.editField': '修改{{field}}',
+    'memory.portrait.identity.clearAddress': '清空称呼',
     'memory.portrait.identity.completeFields': '补充 {{fields}}',
     'memory.portrait.identity.fieldSeparator': '、',
     'memory.portrait.identity.source': '来源：{{source}}',
@@ -83,6 +84,8 @@ const buildProfile = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const IdentityView = () => <PortraitIdentitySection identity={usePortraitIdentity()} />;
+
 describe('PortraitIdentitySection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -94,7 +97,7 @@ describe('PortraitIdentitySection', () => {
       buildProfile({ preferred_form_of_address: 'Asuka' }),
     );
 
-    render(<PortraitIdentitySection />);
+    render(<IdentityView />);
     fireEvent.click(await screen.findByText('明日香'));
 
     const input = await screen.findByLabelText('称呼');
@@ -108,22 +111,69 @@ describe('PortraitIdentitySection', () => {
   });
 
   it('cancels an edit on Escape without saving', async () => {
-    render(<PortraitIdentitySection />);
+    render(<IdentityView />);
     fireEvent.click(await screen.findByText('明日香'));
 
     const input = await screen.findByLabelText('称呼');
     fireEvent.change(input, { target: { value: '别的东西' } });
     fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.blur(input);
 
     expect(profileApi.updateMe).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('称呼')).not.toBeInTheDocument();
     expect(screen.getByText('明日香')).toBeInTheDocument();
   });
 
+  it('consumes an edit only once on Enter followed by blur and ignores an IME confirmation', async () => {
+    let complete!: (value: ReturnType<typeof buildProfile>) => void;
+    vi.mocked(profileApi.updateMe).mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
+    render(<IdentityView />);
+    fireEvent.click(await screen.findByText('明日香'));
+    const input = screen.getByLabelText('称呼');
+    fireEvent.change(input, { target: { value: '小香' } });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(profileApi.updateMe).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.blur(input);
+    expect(profileApi.updateMe).toHaveBeenCalledTimes(1);
+    expect(profileApi.updateMe).toHaveBeenCalledWith({ preferred_form_of_address: '小香' });
+    await act(async () => { complete(buildProfile({ preferred_form_of_address: '小香' })); });
+    expect(screen.getByText('小香')).toBeVisible();
+  });
+
+  it('clears only the preferred name even with a typed draft and a late profile read', async () => {
+    let stale!: (value: ReturnType<typeof buildProfile>) => void;
+    const Profile = () => {
+      const identity = usePortraitIdentity();
+      return <>
+        <button type="button" onClick={() => void identity.loadProfile(true)}>Refresh</button>
+        <PortraitIdentitySection identity={identity} />
+      </>;
+    };
+    vi.mocked(profileApi.updateMe).mockResolvedValueOnce(buildProfile({ preferred_form_of_address: '', display_name: '' }));
+    render(<Profile />);
+    const name = await screen.findByText('明日香');
+    vi.mocked(profileApi.getMe).mockImplementationOnce(() => new Promise((resolve) => { stale = resolve; }));
+    fireEvent.click(screen.getByText('Refresh'));
+    fireEvent.click(name);
+    const input = screen.getByLabelText('称呼');
+    fireEvent.change(input, { target: { value: '不保存这个草稿' } });
+    const clear = screen.getByRole('button', { name: '清空称呼' });
+    fireEvent.blur(input, { relatedTarget: clear });
+    expect(profileApi.updateMe).not.toHaveBeenCalled();
+    fireEvent.click(clear);
+    await waitFor(() => expect(input).not.toBeInTheDocument());
+    expect(profileApi.updateMe).toHaveBeenCalledTimes(1);
+    expect(profileApi.updateMe).toHaveBeenCalledWith({ preferred_form_of_address: '' });
+    await act(async () => { stale(buildProfile()); });
+    expect(screen.queryByText('明日香')).not.toBeInTheDocument();
+    expect(screen.getByText('上海')).toBeVisible();
+  });
+
   it('keeps the old value and reports the error when saving fails', async () => {
     vi.mocked(profileApi.updateMe).mockRejectedValue(new Error('network down'));
 
-    render(<PortraitIdentitySection />);
+    render(<IdentityView />);
     fireEvent.click(await screen.findByText('明日香'));
 
     const input = await screen.findByLabelText('称呼');
@@ -137,7 +187,7 @@ describe('PortraitIdentitySection', () => {
   it('splits disallowed forms of address on commas when saving', async () => {
     vi.mocked(profileApi.updateMe).mockResolvedValue(buildProfile());
 
-    render(<PortraitIdentitySection />);
+    render(<IdentityView />);
     fireEvent.click(await screen.findByTestId('portrait-identity-show-empty'));
     const row = await screen.findByTestId('portrait-identity-field-disallowed_forms_of_address');
     fireEvent.click(within(row).getByText('未填写'));
@@ -153,7 +203,7 @@ describe('PortraitIdentitySection', () => {
   });
 
   it('collapses empty fields behind an add-more affordance', async () => {
-    render(<PortraitIdentitySection />);
+    render(<IdentityView />);
 
     // 已填字段直接显示
     expect(await screen.findByText('明日香')).toBeInTheDocument();
@@ -177,7 +227,7 @@ describe('PortraitIdentitySection', () => {
       }),
     );
 
-    render(<PortraitIdentitySection />);
+    render(<IdentityView />);
     expect(await screen.findByText('来源：你告诉 Magi 的')).toBeInTheDocument();
     const evidence = screen.getByRole('button', { name: 'memory.evidence.open' });
     expect(evidence).toHaveAttribute('title', 'memory.evidence.open');
@@ -191,7 +241,7 @@ describe('PortraitIdentitySection', () => {
       .mockRejectedValueOnce(new Error('down'))
       .mockResolvedValueOnce(buildProfile());
 
-    render(<PortraitIdentitySection />);
+    render(<IdentityView />);
     expect(await screen.findByText('个人资料加载失败')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
@@ -207,7 +257,7 @@ describe('PortraitIdentitySection', () => {
       buildProfile({ real_name: '小室哲哉' }),
     );
 
-    render(<PortraitIdentitySection />);
+    render(<IdentityView />);
     fireEvent.click(await screen.findByRole('button', { name: '从记忆刷新建议' }));
 
     expect(await screen.findByText('记忆建议')).toBeInTheDocument();

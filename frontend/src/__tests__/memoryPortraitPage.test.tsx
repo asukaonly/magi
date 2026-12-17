@@ -11,6 +11,8 @@ import { manualEntriesApi } from '@/api/modules/manualEntries';
 vi.mock('react-i18next', async () => {
   const labels: Record<string, string> = {
     'memory.portrait.title': '画像',
+    'memory.overview.pendingOverflowCallout': '有 {{count}} 项记忆更新待你确认',
+    'memory.overview.actions.reviewPending': '前往处理',
     'memory.portrait.subtitle': 'Magi 眼中的你',
     'memory.portrait.loading': '正在读取关于你的内容…',
     'memory.portrait.loadFailed.title': '暂时没能读取关于你的内容',
@@ -53,6 +55,7 @@ vi.mock('react-i18next', async () => {
     'memory.portrait.identity.empty': '未填写',
     'memory.portrait.identity.add': '点击补充',
     'memory.portrait.identity.editField': '修改{{field}}',
+    'memory.portrait.identity.clearAddress': '清空称呼',
     'memory.portrait.identity.completeFields': '补充 {{fields}}',
     'memory.portrait.identity.fieldSeparator': '、',
     'memory.portrait.identity.source': '来源：{{source}}',
@@ -146,8 +149,8 @@ const emptySelfView = () => ({
   recent: { items: [] },
 });
 
-const renderPage = () => render(
-  <MemoryRouter>
+const renderPage = (url = '/memory/portrait') => render(
+  <MemoryRouter initialEntries={[url]}>
     <MemoryPortraitPage />
   </MemoryRouter>
 );
@@ -259,6 +262,59 @@ describe('MemoryPortraitPage', () => {
     fireEvent.click(projects);
     expect(input).toHaveValue('我最近在做…');
     expect(manualEntriesApi.create).not.toHaveBeenCalled();
+  });
+
+  it('opens the address link once, applies the profile receipt to the heading and refreshes the portrait', async () => {
+    const portrait = {
+      generated_at: 0, self_view: emptySelfView(), is_cold_start: false,
+      cold_start_line: null, cold_start_reason: null, is_stale: false,
+    };
+    vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue(portrait);
+    vi.mocked(profileApi.updateMe)
+      .mockResolvedValueOnce({ ...buildProfile(), preferred_form_of_address: 'Asuka', display_name: 'Asuka' })
+      .mockResolvedValueOnce({ ...buildProfile(), preferred_form_of_address: '', display_name: '' });
+    renderPage('/memory/portrait#preferred_form_of_address');
+    const input = await screen.findByRole('textbox', { name: '称呼' });
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('明日香');
+    expect(input.closest('#preferred_form_of_address')).not.toBeNull();
+    fireEvent.change(input, { target: { value: 'Asuka' } });
+    fireEvent.blur(input);
+    expect(await screen.findByRole('heading', { name: 'Asuka' })).toBeVisible();
+    expect(profileApi.updateMe).toHaveBeenCalledWith({ preferred_form_of_address: 'Asuka' });
+    expect(profileApi.getMe).toHaveBeenCalledTimes(1);
+    expect(memoryPortraitSelfApi.get).toHaveBeenCalledTimes(2);
+    expect(screen.queryByLabelText('称呼')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '修改称呼' }));
+    fireEvent.click(screen.getByRole('button', { name: '清空称呼' }));
+    expect(await screen.findByRole('heading', { name: '你' })).toBeVisible();
+    expect(profileApi.updateMe).toHaveBeenLastCalledWith({ preferred_form_of_address: '' });
+    expect(memoryPortraitSelfApi.get).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText('Asuka')).not.toBeInTheDocument();
+    expect(screen.getByText('上海')).toBeVisible();
+  });
+
+  it('links to review without presenting an unconfirmed address as an editable fact', async () => {
+    vi.mocked(profileApi.getMe).mockResolvedValue({
+      ...buildProfile(), preferred_form_of_address: '', display_name: '', home_location: '', field_sources: {},
+    });
+    vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue({
+      generated_at: 0,
+      self_view: {
+        ...emptySelfView(),
+        review: { items: [{
+          id: 'pending-name', text: 'asuka', source: 'chat', source_key: 'chat',
+          assertion_id: 'name-1', basis_count: 1, basis_refs: ['event:message-1'],
+        }] },
+      },
+      is_cold_start: false, cold_start_line: null, cold_start_reason: null, is_stale: false,
+    });
+    renderPage('/memory/portrait#preferred_form_of_address');
+    const review = await screen.findByRole('link', { name: /有 1 项记忆更新待你确认.*前往处理/ });
+    expect(review).toHaveAttribute('href', '/memory/pending');
+    expect(screen.queryByText('asuka')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: '称呼' })).not.toBeInTheDocument();
+    expect(profileApi.updateMe).not.toHaveBeenCalled();
   });
 
   it('renders identity, world and recent sections as a single document flow', async () => {

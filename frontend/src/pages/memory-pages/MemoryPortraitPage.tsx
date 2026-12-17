@@ -1,12 +1,11 @@
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { memoryPortraitSelfApi, type SelfPortraitPayload } from '@/api/modules/memoryPortraitSelf';
-import { profileApi } from '@/api/modules/profile';
 import { Button } from '@/components/ui/button';
 import {
   Sheet,
@@ -20,11 +19,12 @@ import MemoryCorrectionHistory from '@/components/memory/correction/MemoryCorrec
 import type { MemoryCorrectionUiTarget } from '@/components/memory/correction/memoryCorrectionModel';
 import PortraitWorldMap from '@/components/memory/portrait/PortraitWorldMap';
 import PortraitRecentState from '@/components/memory/portrait/PortraitRecentState';
-import PortraitIdentitySection from '@/components/memory/portrait/PortraitIdentitySection';
+import PortraitIdentitySection, { usePortraitIdentity } from '@/components/memory/portrait/PortraitIdentitySection';
 import type { PortraitPrefillRequest } from '@/components/memory/portrait/portraitStarterPrompts';
 import PortraitAddFactRow from '@/components/memory/portrait/PortraitAddFactRow';
 import { buildPortraitViewModel, needsPortraitTarget, type PortraitDisplayItem } from '@/components/memory/portrait/portraitGrouping';
 import MemoryPageFrame from './MemoryPageFrame';
+import { OverviewPendingCallout } from './overview/OverviewPendingSection';
 import { DEFAULT_USER_ID } from '@/constants';
 
 const PortraitEmptyState = ({ onSubmitted }: { onSubmitted: () => void }) => {
@@ -88,7 +88,10 @@ export const MemoryPortraitPage = () => {
   const [correctionAction, setCorrectionAction] = useState<'replace' | 'remove'>('replace');
   const [historyTarget, setHistoryTarget] = useState<MemoryCorrectionUiTarget | null>(null);
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
-  const [displayName, setDisplayName] = useState<string | null>(null);
+  const location = useLocation();
+  const addressEditRequest = location.hash === '#preferred_form_of_address' ? location.key : undefined;
+  const identity = usePortraitIdentity();
+  const displayName = identity.profile?.preferred_form_of_address || identity.profile?.display_name;
   const beginRead = useRequestOwner();
 
   const loadPortrait = useCallback(async (silent = false) => {
@@ -113,18 +116,14 @@ export const MemoryPortraitPage = () => {
     void loadPortrait();
   }, [loadPortrait]);
 
-  const loadProfile = useCallback(async () => {
-    const isCurrent = beginRead('profile');
-    try {
-      const profile = await profileApi.getMe();
-      if (isCurrent()) setDisplayName(profile.display_name || profile.preferred_form_of_address || null);
-    } catch { /* Retain the confirmed display name while disconnected. */ }
-  }, [beginRead]);
-  useEffect(() => { void loadProfile(); }, [loadProfile]);
   useCenterRefresh(
-    () => Promise.all([loadPortrait(true), loadProfile()]),
+    () => Promise.all([loadPortrait(true), identity.loadProfile(true)]),
     ['memory', 'personality', 'profile'],
   );
+
+  const refreshAfterProfileChange = async () => {
+    if (!await loadPortrait(true)) toast.warning(t('memory.portrait.refreshFailed'));
+  };
 
   const viewModel = useMemo(
     () => (payload ? buildPortraitViewModel(payload.self_view) : null),
@@ -203,7 +202,10 @@ export const MemoryPortraitPage = () => {
     );
   }
 
-  if (payload.is_cold_start && correctionTarget === null) {
+  const { world, recent, review } = payload.self_view;
+  const reviewOnly = review.items.length > 0 && world.total_count === 0 && recent.items.length === 0;
+  if (payload.is_cold_start && !reviewOnly && correctionTarget === null
+      && !(addressEditRequest && identity.profile?.preferred_form_of_address)) {
     return (
       <MemoryPageFrame title={t('memory.portrait.title')} description={t('memory.portrait.subtitle')} hideHeader>
         <PortraitEmptyState onSubmitted={() => void loadPortrait()} />
@@ -218,12 +220,13 @@ export const MemoryPortraitPage = () => {
           <>
             <header data-testid="portrait-hero">
               <h1 className="font-editorial text-[1.75rem] font-semibold tracking-[-0.03em] text-[hsl(var(--memory-title))]">
-                {displayName ?? t('memory.portrait.hero.fallbackName')}
+                {displayName || t('memory.portrait.hero.fallbackName')}
               </h1>
               {heroMeta ? (
                 <p className="mt-2 text-[13px] text-[hsl(var(--memory-muted))]">{heroMeta}</p>
               ) : null}
             </header>
+            {reviewOnly && <OverviewPendingCallout count={review.items.length} />}
             <PortraitWorldMap
               groups={viewModel.worldGroups}
               totalCount={viewModel.totalUnderstandingCount}
@@ -233,7 +236,13 @@ export const MemoryPortraitPage = () => {
               onViewHistory={openHistory}
               onChanged={() => { void loadPortrait(true); }}
             />
-            <PortraitIdentitySection prefillRequest={prefillRequest} onFactSubmitted={() => void loadPortrait()} />
+            <PortraitIdentitySection
+              identity={identity}
+              addressEditRequest={addressEditRequest}
+              onProfileChanged={() => void refreshAfterProfileChange()}
+              prefillRequest={prefillRequest}
+              onFactSubmitted={() => void loadPortrait()}
+            />
             <PortraitRecentState
               items={viewModel.recentItems}
               onChanged={() => { void loadPortrait(true); }}
