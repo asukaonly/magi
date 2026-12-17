@@ -421,6 +421,24 @@ This covers a development restart that overlaps the previous service's drain.
 An active owner still excludes another launch; a cancelled or timed-out handoff
 leaves the previous service untouched and reports the startup failure.
 
+For a **first-run desktop smoke test**, stop any existing Vite development
+session on port 5173. From the repository
+root on macOS, run `./scripts/dev-tauri-hot.sh --fresh`. Each invocation creates
+a new private temporary `MAGI_HOME`, uses a unique Tauri identifier for desktop
+connections, credentials and logs, and opens a nonpersistent WebView. It clears
+inherited `MAGI_*`, `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` overrides in the
+child process. A changed `MAGI_HOME` alone would preserve the active desktop
+connection and could skip the welcome and location screens.
+
+Check that the welcome screen appears and select **This computer** to test
+onboarding against the new local center. Pairing a remote center or authorizing
+a real source still accesses that service or source. Use test credentials.
+The launcher prints the service directory and desktop identifier for inspection.
+Data can remain after exit, including macOS Keychain entries scoped to the new
+paths, application state under `~/Library/Application Support/<identifier>/`
+and logs under `~/Library/Logs/<identifier>/`. Use a fresh invocation for another
+test or omit `--fresh` to return to the normal desktop and center.
+
 Development desktop logs retain Magi and WebView debug output while limiting
 `reqwest`, `hyper`, and `hyper_util` to warnings and errors. The same filter applies
 to terminal output and `desktop.log`, so routine service probes do not flood either.
