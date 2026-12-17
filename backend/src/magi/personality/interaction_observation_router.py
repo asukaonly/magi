@@ -8,12 +8,11 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
+from ..memory.l2.profile_protection import requires_profile_confirmation
 from .growth_norms import MAX_NORM_CONTENT_CHARS
 from .interaction_analyzer import InteractionObservation
 
 _PROFILE_FAMILIES = {
-    "identity_profile",
-    "communication_profile",
     "preference_profile",
     "routine_profile",
     "state_profile",
@@ -106,7 +105,9 @@ async def _apply_profile_signal(
     evidence_text = _text(args.get("evidence_text"))
     confidence = _clamp_float(args.get("confidence"), default=0.0)
 
-    if trait_family not in _PROFILE_FAMILIES:
+    # Identity and communication choices require the L2 Claim's authored
+    # event, semantic review and lifecycle checks. A turn ID cannot grant them.
+    if trait_family not in _PROFILE_FAMILIES or requires_profile_confirmation(trait_name.casefold()):
         return False
     if not trait_name or not trait_value or not evidence_text:
         return False

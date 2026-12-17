@@ -79,7 +79,7 @@ async def runtime(runtime_paths_with_schema, monkeypatch):
                 "confidence": 0.9,
             }),
             InteractionObservation("profile_signal", {
-                "trait_family": "communication_profile", "trait_name": "response_style", "trait_value": "brief",
+                "trait_family": "preference_profile", "trait_name": "preference.length", "trait_value": "brief",
                 "evidence_text": "keep answers brief", "confidence": 0.9,
             }),
         ]

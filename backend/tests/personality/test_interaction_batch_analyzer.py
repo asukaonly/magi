@@ -214,3 +214,32 @@ def test_empty_or_unrelated_batch_results_remain_unavailable(turns) -> None:
         json.dumps({"turns": turns, "attention_actions": []}),
         batch=(_turn("turn-1"),), current_attention=[],
     ) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("family", "trait"), [
+    ("identity_profile", "name"),
+    ("communication_profile", "response_style"),
+    ("preference_profile", "communication.address.preferred"),
+    ("routine_profile", "identity.location.home"),
+    ("state_profile", "health.diagnosis"),
+])
+async def test_post_turn_observer_cannot_write_protected_profile_fields(family, trait):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from magi.personality.interaction_analyzer import InteractionObservation
+    from magi.personality.interaction_observation_router import apply_interaction_observations
+
+    upsert = AsyncMock()
+    changed = await apply_interaction_observations(
+        observations=[InteractionObservation("profile_signal", {
+            "trait_family": family, "trait_name": trait, "trait_value": "sample",
+            "confidence": 1.0, "evidence_text": "sample",
+        })],
+        user_id="local_user", user_message="sample", outcome_id="outcome",
+        unified_memory=SimpleNamespace(l2=SimpleNamespace(upsert_assertion_candidate=upsert)),
+        self_memory=None, turn_id="turn",
+    )
+    assert not changed
+    upsert.assert_not_awaited()

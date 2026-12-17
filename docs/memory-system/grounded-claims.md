@@ -74,8 +74,11 @@ maintain a whitelist of confirmation words. It validates the bounded antecedent
 identities and current user authorship. Older context cannot authorize a claim. Contextual
 claims keep the current user quote as their evidence, carry antecedent event IDs
 separately, and receive a lower confidence cap.
-Post-turn observers may submit explicit profile candidates from chat, but they
-must not write portrait projections directly. The host validates that the
+Post-turn observers may submit ordinary preference, routine and state
+candidates from chat. Identity, private signals, address and style instructions
+must go through the authored Claim path. The observer's turn ID and text match
+alone cannot authorize those fields, even if the trait is mislabeled as another
+family. Observers must not write portrait projections directly. The host validates that the
 candidate is grounded in the user's own text, persists it as an L2 assertion
 candidate, and lets normal assertion state, conflict handling, review, and
 portrait projection decide how it appears to the user.

@@ -568,6 +568,16 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
                         "confidence": 0.86,
                     },
                 ),
+                InteractionObservation(
+                    kind="profile_signal",
+                    arguments={
+                        "trait_family": "preference_profile",
+                        "trait_name": "preference.music",
+                        "trait_value": "纯音乐",
+                        "evidence_text": "我喜欢纯音乐。",
+                        "confidence": 0.9,
+                    },
+                ),
             ],
         )
         return BatchInteractionAnalysis(
@@ -599,7 +609,7 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
     await _admit_and_wait(
         service,
         _accepted_attention_turn(
-            user_message="以后这种方案讨论，先说结论，再说风险。七号这里可以稍微软一点。",
+            user_message="以后这种方案讨论，先说结论，再说风险。七号这里可以稍微软一点。我喜欢纯音乐。",
             assistant_response="好，我按这个顺序说。",
             incoming_fact_kind="user_message",
             execution_mode="direct_llm",
@@ -612,9 +622,9 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
         {
             "entity_id": "user:local_user",
             "entity_type": "user",
-            "trait_family": "communication_profile",
-            "trait_name": "communication.response_style.preferred",
-            "trait_value": "先说结论，再说风险",
+            "trait_family": "preference_profile",
+            "trait_name": "preference.music",
+            "trait_value": "纯音乐",
             "confidence_score": 0.9,
             "evidence_events": ["turn-1"],
             "volatility_index": 0.25,
@@ -636,7 +646,7 @@ async def test_memory_updates_route_observer_candidates(monkeypatch) -> None:
             "context_ref_id": "turn-1",
             "expires_at": None,
             "memory_subdomain": "semantic",
-            "natural_summary": "以后这种方案讨论，先说结论，再说风险。",
+            "natural_summary": "我喜欢纯音乐。",
         }
     ]
     assert memory.relationship_signal_calls == [

@@ -56,7 +56,9 @@ only when a clear conversational momentum shift should linger for the next 1-3 t
 (e.g. excited banter, comforting vulnerability, friction/boundary-setting, deep focus).
 
 Memory observations are optional explicit durable evidence from the user's own words:
-- profile_signal arguments: trait_family, trait_name, trait_value, evidence_text, confidence
+- profile_signal arguments: trait_family, trait_name, trait_value, evidence_text, confidence.
+  Only preference_profile, routine_profile and state_profile. Omit identity, sensitive
+  facts and communication instructions (including names and reply style).
 - task_preference arguments: task_category, preference, polarity, evidence_text, confidence
 - persona_relationship_signal arguments: signal_type ("trust_delta"|"milestone"|"turning_point"|"shared_norm"),
   optional milestone_key, trust_delta, category ("style"|"boundary"|"shared_moment"), norm_text,
