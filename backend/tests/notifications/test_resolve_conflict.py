@@ -236,6 +236,8 @@ async def test_new_candidate_in_same_slot_invalidates_old_notification(setup):
         "trait_value": "vegetarian",
         "source_domain": "external_activity",
         "evidence_events": ["evt-inf-resolve-2"],
+        "first_inferred_at": 1_710_000_200.0,
+        "last_validated_at": 1_710_000_200.0,
     })
     assert client.post(f"/notifications/{notif_id}/resolve-conflict", json={"action": "confirm"}).status_code == 409
     page = client.get("/notifications?profile_conflicts_only=true").json()
@@ -246,6 +248,27 @@ async def test_new_candidate_in_same_slot_invalidates_old_notification(setup):
     assert json.loads(ns.get(item["id"]).payload_json)["shadow_id"] == new_id
     assert client.post(f"/notifications/{notif_id}/resolve-conflict", json={"action": "confirm"}).status_code == 409
     assert (await l2_store.get_tom_assertion(assertion_id=auth_id))["trait_value"] == "vegan"
+
+
+@pytest.mark.asyncio
+async def test_import_of_older_evidence_preserves_the_latest_decision(setup):
+    client, _, store, notif_id, shadow_id, _ = setup
+    older = await store.upsert_assertion_candidate({
+        **_CANDIDATE_BASE,
+        "trait_value": "vegetarian",
+        "source_domain": "external_activity",
+        "evidence_events": ["earlier-import"],
+        "first_inferred_at": 1_710_000_050.0,
+        "last_validated_at": 1_710_000_050.0,
+    })
+    assert older != shadow_id
+    page = client.get("/notifications?profile_conflicts_only=true").json()
+    assert page["total"] == 1
+    assert page["items"][0]["id"] == notif_id
+    assert page["items"][0]["payload"]["shadow_id"] == shadow_id
+    response = client.post(f"/notifications/{notif_id}/resolve-conflict", json={"action": "confirm"})
+    assert response.status_code == 200
+    assert (await store.get_tom_assertion(assertion_id=shadow_id))["user_feedback"] == "confirmed"
 
 
 def test_resolve_conflict_non_conflict_notification(tmp_path):

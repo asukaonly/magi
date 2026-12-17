@@ -612,6 +612,11 @@ use assertion feedback or the existing two-sided conflict service. An edited
 name follows the same audited command as profile settings. Stale decisions
 return 409. Closing a receipt hides only the hint on that turn.
 
+When several proposals compete for the same confirmed field, the review
+notification and the write transaction both prefer the latest supporting
+evidence. Import time breaks ties only. Importing an older chat after a newer
+document must not displace the newer decision.
+
 A spoken response can resolve one still-pending preferred address. It must
 immediately follow that user's proposal and the assistant reply in the same
 session, within 15 minutes, as a single projected message. The existing

@@ -22,6 +22,8 @@ _AUTHORITATIVE_EXCLUDED = (
     "contradicted",
 )
 _SLOT_FIELDS = ("entity_id", "entity_type", "trait_name", "target_entity_id", "scope_key")
+# A later import or replay of older evidence must not win a pending decision.
+_PROPOSAL_ORDER = "last_validated_at DESC, updated_at DESC, assertion_id DESC"
 _ConflictRole = Literal["shadow", "authoritative"]
 _Assertion = dict[str, Any]
 _Slot = tuple[str, str, str, str, str]
@@ -73,7 +75,7 @@ class ShadowConflictVersion:
         live, args = _live_side_clause("shadow", now=now)
         async with db.execute(
             "SELECT assertion_id FROM tom_trait_assertions WHERE slot_key=? AND scope_key=? "
-            f"AND previous_version_id=? AND {live} ORDER BY updated_at DESC, assertion_id DESC LIMIT 1",
+            f"AND previous_version_id=? AND {live} ORDER BY {_PROPOSAL_ORDER} LIMIT 1",
             [shadow["slot_key"], shadow["scope_key"], self.authoritative_id, *args],
         ) as cursor:
             latest = await cursor.fetchone()
@@ -235,7 +237,7 @@ class ConflictQueries:
             async with db.execute(
                 "SELECT assertion_id FROM tom_trait_assertions "
                 "WHERE status = 'shadow' AND entity_id = ? AND entity_type = ? "
-                "ORDER BY updated_at DESC, assertion_id DESC LIMIT ?",
+                f"ORDER BY {_PROPOSAL_ORDER} LIMIT ?",
                 (entity_id, entity_type, int(limit)),
             ) as cursor:
                 shadow_ids = [str(row["assertion_id"]) for row in await cursor.fetchall()]
