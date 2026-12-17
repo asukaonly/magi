@@ -79,7 +79,7 @@ export default function Sidebar() {
   useEffect(() => {
     void refreshPendingMemoryCount();
   }, [refreshPendingMemoryCount]);
-  useCenterRefresh(refreshPendingMemoryCount, ['memory', 'notifications']);
+  useCenterRefresh(refreshPendingMemoryCount, ['memory', 'notifications', 'profile']);
   const [sessionMenu, setSessionMenu] = useState<{
     sessionId: string;
     x: number;

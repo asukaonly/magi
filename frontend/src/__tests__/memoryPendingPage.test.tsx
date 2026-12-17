@@ -10,7 +10,7 @@ import { MemoryPendingPage } from '@/pages/memory-pages/MemoryPendingPage';
 import { memoryApi } from '@/api/modules/memory';
 import { api } from '@/api/client';
 import { memoryStoriesApi } from '@/api/modules/memoryStories';
-import { listNotifications, resolveConflict } from '@/api/modules/notifications';
+import { dismissNotification, listNotifications, resolveConflict } from '@/api/modules/notifications';
 
 vi.mock('@/api/modules/entityIdentity', () => ({ entityIdentityApi: { reviews: vi.fn().mockResolvedValue({ items: [], total: 0 }), reject: vi.fn(), keep: vi.fn() } }));
 
@@ -105,7 +105,7 @@ vi.mock('@/api/modules/memory', async () => {
   return {
     ...actual,
     memoryApi: {
-      getDashboard: vi.fn(),
+      getL2Assertions: vi.fn(),
       listPendingReviews: vi.fn(),
       resolvePendingReview: vi.fn(),
       submitAssertionFeedback: vi.fn(),
@@ -122,6 +122,7 @@ vi.mock('@/api/modules/memoryStories', () => ({
 }));
 
 vi.mock('@/api/modules/notifications', () => ({
+  dismissNotification: vi.fn(),
   listNotifications: vi.fn(),
   resolveConflict: vi.fn(),
 }));
@@ -131,6 +132,8 @@ const dashboardPayload = {
     items: [
       {
         assertion_id: 'assert-1',
+        updated_at: 42,
+        private: false,
         entity_id: 'user:self',
         entity_type: 'user',
         trait_family: 'preference_profile',
@@ -256,8 +259,16 @@ const notificationPayload = {
 };
 
 
+function mockDecisionPage(data: { pending_assertions: unknown }) {
+  vi.mocked(memoryApi.getL2Assertions).mockImplementation(async (params) => (
+    params?.pending_group === 'observation'
+      ? { items: [], total: 0, limit: 25, offset: 0 }
+      : data.pending_assertions
+  ) as never);
+}
+
 function emptyPersonalQueues() {
-  vi.mocked(memoryApi.getDashboard).mockResolvedValue({
+  mockDecisionPage({
     pending_assertions: { items: [], total: 0, limit: 25, offset: 0 },
   } as never);
   vi.mocked(memoryStoriesApi.list).mockResolvedValue({
@@ -283,7 +294,7 @@ describe('MemoryPendingPage', () => {
   beforeEach(() => {
     vi.mocked(entityIdentityApi.reviews).mockResolvedValue({ items: [], total: 0 });
     vi.clearAllMocks();
-    vi.mocked(memoryApi.getDashboard).mockResolvedValue(dashboardPayload as never);
+    mockDecisionPage(dashboardPayload as never);
     vi.mocked(memoryApi.listPendingReviews).mockResolvedValue({ items: [], total: 0 });
     vi.mocked(memoryApi.resolvePendingReview).mockImplementation(async (id) => {
       const page = await memoryApi.listPendingReviews();
@@ -291,9 +302,11 @@ describe('MemoryPendingPage', () => {
       return { review_id: id, status: 'confirmed', version: 2, assertion_id: 'assert-review-1' };
     });
     vi.mocked(memoryStoriesApi.list).mockResolvedValue({ ...storyPayload, items: storyPayload.items.filter((item) => item.summary_id === 'story-1'), total: 1 } as never);
-    vi.mocked(listNotifications).mockResolvedValue(notificationPayload as never);
+    vi.mocked(listNotifications).mockImplementation(async (params) => (
+      params?.deferred ? { items: [], total: 0, unread_count: 0 } : notificationPayload
+    ) as never);
     vi.mocked(memoryApi.submitAssertionFeedback).mockImplementation(async () => {
-      vi.mocked(memoryApi.getDashboard).mockResolvedValue({ ...dashboardPayload, pending_assertions: { items: [], total: 0 } } as never);
+      mockDecisionPage({ ...dashboardPayload, pending_assertions: { items: [], total: 0 } } as never);
       return dashboardPayload.pending_assertions.items[0] as never;
     });
     vi.mocked(memoryApi.applyCorrection).mockResolvedValue({
@@ -346,14 +359,15 @@ describe('MemoryPendingPage', () => {
     expect(screen.getByText('这些会直接影响 Magi 之后怎么理解你')).toBeInTheDocument();
     expect(screen.getByText('用户关注本地优先的记忆系统。')).toBeInTheDocument();
     expect(screen.getByText('这个判断对吗？')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '总结复核' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '总结复核' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('pending-conflict-42')).toHaveTextContent('已有记录：用户最近不喜欢草莓。 待确认候选：用户最近喜欢草莓。');
+    await userEvent.click(screen.getByRole('button', { name: /总结复核/ }));
     expect(screen.getByText('最近更关注记忆产品')).toBeInTheDocument();
     expect(screen.queryByText('观察')).not.toBeInTheDocument();
     expect(screen.queryByText('趋势观察')).not.toBeInTheDocument();
     expect(screen.queryByText('最近持续关注：Codex、DeepSeek。')).not.toBeInTheDocument();
     expect(screen.queryByText('普通总结')).not.toBeInTheDocument();
-    expect(screen.getByTestId('pending-conflict-42')).toHaveTextContent('已有记录：用户最近不喜欢草莓。 待确认候选：用户最近喜欢草莓。');
-    expect(memoryApi.getDashboard).toHaveBeenCalledWith({ pending_limit: 25, pending_offset: 0 });
+    expect(memoryApi.getL2Assertions).toHaveBeenCalledWith({ pending_group: 'decision', limit: 25, offset: 0 });
     expect(memoryApi.listPendingReviews).toHaveBeenCalledWith(25, 0);
     expect(memoryStoriesApi.list).toHaveBeenCalledWith({ limit: 25, offset: 0, surface: 'all', group: 'memory_update', review_state: 'pending_confirmation' });
     expect(listNotifications).toHaveBeenCalled();
@@ -405,6 +419,7 @@ describe('MemoryPendingPage', () => {
     } as never);
     const user = userEvent.setup();
     renderPage();
+    await user.click(await screen.findByRole('button', { name: /总结复核/ }));
 
     const card = await screen.findByTestId('pending-review-review-1');
         expect(within(card).getByText('你提到想在秋天去海边，但具体年份还不明确。')).toBeInTheDocument();
@@ -471,6 +486,7 @@ describe('MemoryPendingPage', () => {
     vi.mocked(memoryApi.listPendingReviews).mockResolvedValue({ items: reviews, total: 2 } as never);
     const user = userEvent.setup();
     renderPage();
+    await user.click(await screen.findByRole('button', { name: /总结复核/ }));
 
     expect(await screen.findByText('哪些计划现在仍然有效？')).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: '选择计划：用户曾计划去海边旅行。' }));
@@ -512,6 +528,7 @@ describe('MemoryPendingPage', () => {
     });
     const user = userEvent.setup();
     renderPage();
+    await user.click(await screen.findByRole('button', { name: /总结复核/ }));
 
     await screen.findByText('哪些计划现在仍然有效？');
     await user.click(screen.getByRole('button', { name: '全选' }));
@@ -524,7 +541,7 @@ describe('MemoryPendingPage', () => {
   });
 
   it('explains conflicted L2 assertions without exposing internal trait identifiers', async () => {
-    vi.mocked(memoryApi.getDashboard).mockResolvedValue({
+    mockDecisionPage({
       pending_assertions: {
         items: [
           {
@@ -597,7 +614,7 @@ describe('MemoryPendingPage', () => {
   });
 
   it('renders communication assertions as address preferences instead of interests', async () => {
-    vi.mocked(memoryApi.getDashboard).mockResolvedValue({
+    mockDecisionPage({
       pending_assertions: {
         items: [
           {
@@ -641,16 +658,16 @@ describe('MemoryPendingPage', () => {
     renderPage();
 
     expect(await screen.findByTestId('pending-assertion-assert-1')).toBeInTheDocument();
-    expect(screen.getByTestId('pending-story-story-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('pending-story-story-1')).not.toBeInTheDocument();
 
     const pills = within(screen.getByRole('group', { name: '待确认' }));
-    expect(pills.getAllByRole('button')).toHaveLength(3);
-    for (const name of [/全部/, /影响记忆/, /总结复核/]) {
+    expect(pills.getAllByRole('button')).toHaveLength(2);
+    for (const name of [/影响记忆/, /总结复核/]) {
       expect(pills.getByRole('button', { name })).toBeInTheDocument();
     }
     expect(pills.queryByRole('button', { name: /实体分类/ })).not.toBeInTheDocument();
     await user.click(pills.getByRole('button', { name: /总结复核/ }));
-    expect(screen.queryByRole('heading', { name: '总结复核' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '总结复核' })).toBeInTheDocument();
 
     expect(screen.queryByTestId('pending-assertion-assert-1')).not.toBeInTheDocument();
     expect(screen.getByTestId('pending-story-story-1')).toBeInTheDocument();
@@ -663,11 +680,12 @@ describe('MemoryPendingPage', () => {
 
     const assertionCard = await screen.findByTestId('pending-assertion-assert-1');
     await user.click(within(assertionCard).getByRole('button', { name: '是的' }));
-    expect(memoryApi.submitAssertionFeedback).toHaveBeenCalledWith('assert-1', 'confirmed');
+    expect(memoryApi.submitAssertionFeedback).toHaveBeenCalledWith('assert-1', 'confirmed', 42);
     await waitFor(() => {
       expect(screen.queryByTestId('pending-assertion-assert-1')).not.toBeInTheDocument();
     });
 
+    await user.click(screen.getByRole('button', { name: /总结复核/ }));
     const storyCard = screen.getByTestId('pending-story-story-1');
     await user.click(within(storyCard).getByRole('button', { name: '不太对' }));
     expect(memoryStoriesApi.review).toHaveBeenCalledWith('story-1', { review_state: 'rejected' });
@@ -704,6 +722,39 @@ describe('MemoryPendingPage', () => {
     expect(vi.mocked(memoryApi.applyCorrection).mock.calls[0][0]).not.toHaveProperty('replacement');
   });
 
+  it('keeps sensitive decisions hidden until explicitly revealed', async () => {
+    mockDecisionPage({ pending_assertions: {
+      items: [{ ...dashboardPayload.pending_assertions.items[0], private: true }],
+      total: 1,
+    } });
+    renderPage();
+    const card = await screen.findByTestId('pending-assertion-assert-1');
+    expect(card).not.toHaveTextContent('本地优先');
+    expect(within(card).queryByRole('button', { name: '是的' })).not.toBeInTheDocument();
+    await userEvent.click(within(card).getByRole('button', { name: 'memory.pending.actions.reveal' }));
+    expect(card).toHaveTextContent('本地优先');
+    await userEvent.click(within(card).getByRole('button', { name: 'memory.pending.actions.hide' }));
+    expect(card).not.toHaveTextContent('本地优先');
+  });
+
+  it('defers and restores the exact conflict without changing the profile', async () => {
+    let deferred = false;
+    vi.mocked(listNotifications).mockImplementation(async (params) => Boolean(params?.deferred) === deferred
+      ? { ...notificationPayload, items: [{ ...notificationPayload.items[0], status: deferred ? 'dismissed' : 'read' }] } as never
+      : { items: [], total: 0, unread_count: 0 });
+    vi.mocked(dismissNotification).mockImplementation(async () => { deferred = true; });
+    vi.mocked(resolveConflict).mockImplementation(async () => { deferred = false; });
+    renderPage();
+    const item = await screen.findByTestId('pending-conflict-42');
+    await userEvent.click(within(item).getByRole('button', { name: 'memory.pending.actions.defer' }));
+    expect(dismissNotification).toHaveBeenCalledWith(42);
+    expect(resolveConflict).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole('button', { name: /memory.pending.filters.deferred/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'memory.pending.actions.restore' }));
+    expect(resolveConflict).toHaveBeenCalledWith(42, 'restore');
+    expect(await screen.findByRole('button', { name: '采用新记忆' })).toBeEnabled();
+  });
+
   it('keeps the existing memory when a profile conflict is rejected', async () => {
     const user = userEvent.setup();
     renderPage();
@@ -736,28 +787,28 @@ describe('MemoryPendingPage', () => {
     expect(screen.getByText('用户关注本地优先的记忆系统。')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'memory.pending.retry' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: /总结复核/ }));
     expect(screen.getByText('最近更关注记忆产品')).toBeInTheDocument();
     expect(memoryStoriesApi.list).toHaveBeenCalledTimes(2);
-    expect(memoryApi.getDashboard).toHaveBeenCalledTimes(1);
+    expect(memoryApi.getL2Assertions).toHaveBeenCalledTimes(2);
   });
 
   it('reports a missing host fact contract and retries through the real API validator', async () => {
     const actual = await vi.importActual<typeof import('@/api/modules/memory')>('@/api/modules/memory');
-    vi.mocked(memoryApi.getDashboard).mockImplementation(actual.memoryApi.getDashboard);
+    vi.mocked(memoryApi.getL2Assertions).mockImplementation(async (params) => (
+      params?.pending_group === 'decision' ? actual.memoryApi.getL2Assertions(params) :
+      { items: [], total: 0, limit: 25, offset: 0 }
+    ));
     const getSpy = vi.spyOn(api, 'get')
       .mockResolvedValueOnce({
         success: true, message: 'ok', data: {
-          processing_backlog: { post_turn: null },
-          pending_assertions: {
-            items: [{ assertion_id: strawberryAssertion.assertion_id, trait_value: 'like', natural_summary: '用户喜欢草莓。' }],
-            total: 1, limit: 25, offset: 0,
-          },
+          items: [{ assertion_id: strawberryAssertion.assertion_id, trait_value: 'like', natural_summary: '用户喜欢草莓。' }],
+          total: 1, limit: 25, offset: 0,
         },
       })
       .mockResolvedValueOnce({
         success: true, message: 'ok', data: {
-          processing_backlog: { post_turn: null },
-          pending_assertions: { items: [strawberryAssertion], total: 1, limit: 25, offset: 0 },
+          items: [{ ...strawberryAssertion, private: false, updated_at: 12 }], total: 1, limit: 25, offset: 0,
         },
       });
     const user = userEvent.setup();
@@ -797,6 +848,7 @@ describe('MemoryPendingPage', () => {
     vi.mocked(memoryApi.resolvePendingReview).mockRejectedValueOnce(new Error('offline'));
     const user = userEvent.setup();
     renderPage();
+    await user.click(await screen.findByRole('button', { name: /总结复核/ }));
     const card = await screen.findByTestId('pending-review-review-edit-failed');
     await user.click(within(card).getByRole('button', { name: '修改' }));
     const input = await screen.findByLabelText('记忆内容');
@@ -814,6 +866,7 @@ describe('MemoryPendingPage', () => {
     vi.mocked(memoryStoriesApi.review).mockImplementation(async (id) => { rows = rows.filter((row) => row.summary_id !== id); return {} as never; });
     const user = userEvent.setup();
     renderPage();
+    await user.click(await screen.findByRole('button', { name: /总结复核/ }));
     expect(await screen.findByText('Story 24')).toBeInTheDocument();
     expect(screen.queryByText('Story 25')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'memory.pending.loadMore' }));
@@ -828,7 +881,7 @@ describe('MemoryPendingPage', () => {
 
 describe('pending complete fact presentation', () => {
   it.each(memoryFactCases)('renders the $name stored assertion as a complete fact', async ({ assertion, expected }) => {
-    vi.mocked(memoryApi.getDashboard).mockResolvedValue({ pending_assertions: { items: [assertion], total: 1, limit: 25, offset: 0 } } as never);
+    mockDecisionPage({ pending_assertions: { items: [assertion], total: 1, limit: 25, offset: 0 } } as never);
     renderPage();
     const card = await screen.findByTestId(`pending-assertion-${assertion.assertion_id}`);
     expect(within(card).getByText(expected)).toBeInTheDocument();
@@ -844,6 +897,7 @@ describe('pending complete fact presentation', () => {
     }));
     vi.mocked(memoryApi.listPendingReviews).mockResolvedValue({ items, total: 2 } as never);
     renderPage();
+    await user.click(await screen.findByRole('button', { name: /总结复核/ }));
     const first = await screen.findByTestId('pending-review-candidate-0');
     const second = await screen.findByTestId('pending-review-candidate-1');
     expect(within(first).getByText('用户喜欢草莓。')).toBeInTheDocument();

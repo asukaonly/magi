@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -19,13 +19,11 @@ export function PendingSection({
   description,
   count,
   tone,
-  hideHeader,
   children,
 }: {
   title: string;
   description: string;
   count: number;
-  hideHeader: boolean;
   tone: 'amber' | 'green' | 'blue';
   children: ReactNode;
 }) {
@@ -34,18 +32,16 @@ export function PendingSection({
   }
   return (
     <section aria-label={title}>
-      {!hideHeader ? (
-        <header className="mb-2.5 flex items-baseline justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-[13px] font-semibold text-[hsl(var(--memory-title))]">
-              <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full', TONE_DOT_CLASS[tone])} />
-              {title}
-            </h2>
-            <p className="mt-0.5 text-xs leading-5 text-[hsl(var(--memory-muted))]">{description}</p>
-          </div>
-          <span className="shrink-0 text-xs tabular-nums text-[hsl(var(--memory-muted))]">{count}</span>
-        </header>
-      ) : null}
+      <header className="mb-2.5 flex items-baseline justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-[hsl(var(--memory-title))]">
+            <span aria-hidden="true" className={cn('h-1.5 w-1.5 shrink-0 rounded-full', TONE_DOT_CLASS[tone])} />
+            {title}
+          </h2>
+          <p className="mt-0.5 text-xs leading-5 text-[hsl(var(--memory-muted))]">{description}</p>
+        </div>
+        <span className="shrink-0 text-xs tabular-nums text-[hsl(var(--memory-muted))]">{count}</span>
+      </header>
       <div className="divide-y divide-[hsl(var(--memory-divider)/0.55)] overflow-hidden rounded-xl border border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] shadow-[0_1px_3px_hsl(var(--memory-shadow)/0.025)]">{children}</div>
     </section>
   );
@@ -58,6 +54,8 @@ export function PendingCard({
   body,
   meta,
   selection,
+  sensitive,
+  stacked,
   actions,
 }: {
   testId: string;
@@ -66,14 +64,28 @@ export function PendingCard({
   body: string;
   meta: string;
   selection?: ReactNode;
+  sensitive?: boolean;
+  stacked?: boolean;
   actions: ReactNode;
 }) {
+  const { t } = useTranslation('app');
+  const [revealed, setRevealed] = useState(false);
+  if (sensitive && !revealed) {
+    return (
+      <article data-testid={testId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+        <span className="text-sm text-[hsl(var(--memory-body))]">{t('memory.pending.private')}</span>
+        <Button variant="ghost" size="sm" onClick={() => setRevealed(true)}>
+          {t('memory.pending.actions.reveal')}
+        </Button>
+      </article>
+    );
+  }
   return (
     <article
       data-testid={testId}
       className={cn(
         'grid gap-2.5 px-4 py-3.5 transition-colors hover:bg-[hsl(var(--memory-panel-subtle)/0.32)] md:items-center md:gap-6',
-        selection
+        stacked ? 'grid-cols-1 md:gap-2' : selection
           ? 'grid-cols-[auto_minmax(0,1fr)] md:grid-cols-[auto_minmax(0,1fr)_auto]'
           : 'md:grid-cols-[minmax(0,1fr)_auto]',
       )}
@@ -87,10 +99,17 @@ export function PendingCard({
             {meta ? <span>{meta}</span> : null}
           </div>
         ) : null}
-        <h3 className="wrap-break-word text-[14px] font-medium leading-6 text-[hsl(var(--memory-title))]">{title}</h3>
+        <h3 className="whitespace-pre-line wrap-break-word text-[14px] font-medium leading-6 text-[hsl(var(--memory-title))]">{title}</h3>
         {body ? <p className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-[hsl(var(--memory-body))]">{body}</p> : null}
       </div>
-      <div className={cn(selection && 'col-start-2 md:col-start-3', 'flex flex-wrap items-center gap-1 md:flex-nowrap md:justify-self-end')}>{actions}</div>
+      <div className={cn(selection && 'col-start-2 md:col-start-3', 'flex flex-wrap items-center gap-1', !stacked && 'md:justify-self-end')}>
+        {actions}
+        {sensitive ? (
+          <Button variant="ghost" size="sm" onClick={() => setRevealed(false)}>
+            {t('memory.pending.actions.hide')}
+          </Button>
+        ) : null}
+      </div>
     </article>
   );
 }
@@ -139,10 +158,12 @@ export function ConflictActions({
   busy,
   onConfirm,
   onReject,
+  onDefer,
 }: {
   busy: boolean;
   onConfirm: () => void;
   onReject: () => void;
+  onDefer: () => void;
 }) {
   const { t } = useTranslation('app');
   return (
@@ -167,6 +188,10 @@ export function ConflictActions({
         onClick={onReject}
       >
         {t('memory.pending.actions.keepExisting')}
+      </Button>
+      <Button type="button" variant="ghost" size="sm" className={MEMORY_GHOST_ACTION_CLASS}
+        disabled={busy} onClick={onDefer}>
+        {t('memory.pending.actions.defer')}
       </Button>
     </div>
   );

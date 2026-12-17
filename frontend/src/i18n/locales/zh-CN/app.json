@@ -139,8 +139,10 @@
     "connectHint": "连接后 magi 就能读取这部分数据。",
     "dismissedTitle": "已忽略",
     "restore": "恢复",
-    "conflictConfirm": "更新",
-    "conflictReject": "保持"
+    "conflictTitle": "有两条记忆需要核对",
+    "conflictHint": "到待确认页核对两条记录。关闭这条提醒后，可以在「稍后处理」里找回。",
+    "reviewConflict": "去核对",
+    "dismissFailed": "没能关闭提醒，请重试。"
   },
   "nav": {
     "dashboard": "仪表盘",
@@ -3945,7 +3947,7 @@
       "actions": {
         "addSource": "添加来源",
         "startChat": "开始对话",
-        "viewAllPending": "查看全部 ({{count}})",
+        "viewAllPending": "{{count}} 条需要你决定",
         "reviewPending": "前往处理",
         "manageSources": "管理",
         "viewAllStories": "查看全部",
@@ -3959,7 +3961,8 @@
         "confirmAssertion": "确认断言",
         "rejectAssertion": "拒绝断言",
         "confirmStory": "确认记忆更新",
-        "rejectStory": "拒绝记忆更新"
+        "rejectStory": "拒绝记忆更新",
+        "openPending": "查看全部"
       },
       "empty": {
         "loading": "正在整理你的记忆概况。",
@@ -4291,24 +4294,30 @@
         "reviews": "待确认记忆",
         "assertions": "待确认判断",
         "stories": "总结",
-        "conflicts": "冲突"
+        "conflicts": "冲突",
+        "deferred": "稍后处理",
+        "observations": "日常观察"
       },
       "title": "待确认",
       "subtitle": "需要你判断的记忆线索都在这里。",
       "totalCount": "{{count}} 条",
       "filters": {
-        "all": "全部",
-        "memory": "记忆判断",
-        "observations": "总结"
+        "memory": "需要你决定",
+        "observations": "可选查看",
+        "deferred": "稍后处理"
       },
       "groups": {
         "memory": {
-          "title": "记忆判断",
-          "description": "这些会直接影响 Magi 之后怎么理解你"
+          "title": "需要你决定",
+          "description": "请核对与你的称呼、交流方式或个人信息有关的提议，以及和已有记录不一致的内容。"
         },
         "observations": {
-          "title": "总结复核",
-          "description": "确认这些阶段总结是否说准了"
+          "title": "可选查看",
+          "description": "这里有日常观察、计划和总结。可以随时核对，也可以先放着。"
+        },
+        "deferred": {
+          "title": "稍后处理",
+          "description": "这些提议已暂时收起，原来的记忆没有改变。"
         }
       },
       "sections": {
@@ -4363,7 +4372,7 @@
       },
       "fallbackMemoryUpdateTitle": "待确认总结",
       "fallbackConflictTitle": "偏好冲突",
-      "conflictMeta": "和已有记忆不一致",
+      "conflictMeta": "采用新内容后从现在起生效，过去的记录仍保留。",
       "evidenceCount": "{{count}} 条证据",
       "claimCount": "{{count}} 条来源判断",
       "actions": {
@@ -4374,9 +4383,15 @@
         "reject": "不对",
         "confirmObservation": "说得对",
         "rejectObservation": "不太对",
-        "acceptConflict": "采用新记忆",
-        "keepExisting": "保留旧记忆"
-      }
+        "acceptConflict": "今后用新的",
+        "keepExisting": "沿用原来的",
+        "defer": "稍后处理",
+        "restore": "恢复到待确认",
+        "reveal": "展开核对",
+        "hide": "收起"
+      },
+      "private": "这条提议涉及个人信息，内容已收起。",
+      "changed": "这条内容已变化，请重新核对。"
     },
     "portrait": {
       "title": "关于你",

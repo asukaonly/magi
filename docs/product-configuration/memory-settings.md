@@ -58,16 +58,24 @@ with an editable opening. Only submitting it creates a manual entry. Formed
 dimensions show their actual summaries or items. Profile fields and portrait
 items reveal an evidence icon on hover or keyboard focus.
 
-Memory overview leads with pending reviews and recent stories when available.
-The review link opens **Pending** for personal memory decisions. Its two groups
-cover memory judgments (reviews, assertions and conflicts) and summary checks
-for memory-update stories. These four sources supply the sidebar
-Memory count and the Pending tab count. When there are outstanding reviews but
-no inline items, the overview shows a single review link. Pending displays
-nonempty groups as compact divided lists. When only one group has items, its
-list and count appear directly. Entity classification proposals and historical
-namesake audits belong to **Manage Memory → Manual Maintenance** in Developer
-Mode and are excluded from the personal counts.
+Memory overview previews up to three reviews alongside recent stories. The link
+opens **Pending**. Its groups are filtered before pagination.
+
+- **Decisions** covers current, unconfirmed self-profile changes to communication
+  preferences or private fields, contradicted judgments and live profile conflicts.
+  This is the only group counted by the Memory sidebar badge and the Pending tab.
+- **Optional** contains ordinary tentative observations, plans, reviews before
+  materialization and memory-update summaries. These remain available for
+  correction without creating a running backlog on the sidebar.
+- **Later** contains deferred profile conflicts. Restore a decision here before
+  choosing a value.
+
+The page prioritizes decisions. With only one nonempty group it shows the list
+directly. Private profile proposals are omitted from inline overview previews
+and start collapsed on Pending. Their details and actions appear on explicit
+reveal, and a new version starts collapsed again. Entity classification proposals
+and historical namesake audits belong to **Manage Memory → Manual Maintenance**
+in Developer Mode and are excluded from the personal counts.
 
 The lead story and up to three older summaries on the overview open the story feed.
 Source coverage links each row to its details and groups processing records,

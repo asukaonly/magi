@@ -139,8 +139,10 @@
     "connectHint": "Connect it so magi can use this data.",
     "dismissedTitle": "Dismissed",
     "restore": "Restore",
-    "conflictConfirm": "Update",
-    "conflictReject": "Keep"
+    "conflictTitle": "Two memories need review",
+    "conflictHint": "Compare both records in Pending. Dismissing moves this decision to Later.",
+    "reviewConflict": "Review in Pending",
+    "dismissFailed": "Could not dismiss this reminder. Try again."
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -3946,7 +3948,7 @@
       "actions": {
         "addSource": "Add source",
         "startChat": "Start a conversation",
-        "viewAllPending": "View all ({{count}})",
+        "viewAllPending": "{{count}} awaiting your decision",
         "reviewPending": "Review",
         "manageSources": "Manage",
         "viewAllStories": "View all",
@@ -3960,7 +3962,8 @@
         "confirmAssertion": "Confirm assertion",
         "rejectAssertion": "Reject assertion",
         "confirmStory": "Confirm memory update",
-        "rejectStory": "Reject memory update"
+        "rejectStory": "Reject memory update",
+        "openPending": "Browse reviews"
       },
       "empty": {
         "loading": "Preparing your memory overview.",
@@ -4293,24 +4296,30 @@
         "reviews": "memory reviews",
         "assertions": "judgments",
         "stories": "summaries",
-        "conflicts": "conflicts"
+        "conflicts": "conflicts",
+        "deferred": "Deferred decisions",
+        "observations": "Observations"
       },
       "title": "Pending",
       "subtitle": "Memory signals that need your judgment live here.",
       "totalCount": "{{count}} item(s)",
       "filters": {
-        "all": "All",
-        "memory": "Memory judgments",
-        "observations": "Summaries"
+        "memory": "Decisions",
+        "observations": "Optional",
+        "deferred": "Later"
       },
       "groups": {
         "memory": {
-          "title": "Memory judgments",
-          "description": "These directly shape how Magi understands you later"
+          "title": "Your decision",
+          "description": "Review changes to your name, communication preferences, personal information or conflicting records."
         },
         "observations": {
-          "title": "Summary check",
-          "description": "Check whether these stage summaries feel right"
+          "title": "Optional review",
+          "description": "Browse observations, plans and summaries whenever you like."
+        },
+        "deferred": {
+          "title": "Later",
+          "description": "These proposals are set aside. Your existing memories are unchanged."
         }
       },
       "sections": {
@@ -4365,7 +4374,7 @@
       },
       "fallbackMemoryUpdateTitle": "Summary to review",
       "fallbackConflictTitle": "Preference conflict",
-      "conflictMeta": "Differs from existing memory",
+      "conflictMeta": "A change takes effect now and preserves the previous record.",
       "evidenceCount": "{{count}} pieces of evidence",
       "claimCount": "{{count}} source claim(s)",
       "actions": {
@@ -4376,9 +4385,15 @@
         "reject": "Not right",
         "confirmObservation": "Looks right",
         "rejectObservation": "Not quite",
-        "acceptConflict": "Use new memory",
-        "keepExisting": "Keep existing"
-      }
+        "acceptConflict": "Use new from now on",
+        "keepExisting": "Keep existing",
+        "defer": "Decide later",
+        "restore": "Return to decisions",
+        "reveal": "Show details",
+        "hide": "Hide details"
+      },
+      "private": "Personal details are hidden.",
+      "changed": "This item has changed. Review the latest version."
     },
     "portrait": {
       "title": "About you",

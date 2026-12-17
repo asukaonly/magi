@@ -25,7 +25,9 @@ export function OverviewPendingSection({
           {t('memory.overview.sections.pending')}
         </h2>
         <Link to="/memory/pending" className="inline-flex items-center gap-1 text-xs font-medium text-[hsl(var(--memory-muted))] transition-colors hover:text-[hsl(var(--memory-title))]">
-          {t('memory.overview.actions.viewAllPending', { count: Math.max(items.length, totalPendingCount ?? 0) })}
+          {totalPendingCount
+            ? t('memory.overview.actions.viewAllPending', { count: totalPendingCount })
+            : t('memory.overview.actions.openPending')}
           <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       </div>

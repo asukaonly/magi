@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useNotifications } from '@/hooks/useNotifications';
 import { useSuggestionDismissals } from '@/hooks/useSuggestionDismissals';
 import { usePluginInstallPanelStore } from '@/stores/pluginInstallPanel';
-import { resolveConflict } from '@/api/modules/notifications';
+import { APP_EVENTS, dispatchCustomAppEvent } from '@/constants/events';
 import type { NotificationItem } from '@/api/modules/notifications';
 import type { SuggestionPlugin } from '@/api/modules/systemSuggestions';
 import { localizedPluginText } from '@/utils/plugin-display-groups';
@@ -29,12 +29,25 @@ export function NotificationCenter(): JSX.Element {
   const { items: dismissed, refresh: refreshDismissed, clear: restore } = useSuggestionDismissals();
   const [showDismissed, setShowDismissed] = useState(false);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
-  const [conflictLoading, setConflictLoading] = useState<Map<number, 'confirm' | 'reject' | null>>(new Map());
+  const [dismissFailed, setDismissFailed] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
 
-  // Dismissing a notification records a preferences-level dismissal, so refresh
-  // the "已忽略" footer after each dismiss to keep the restore list in sync.
-  const onDismiss = (id: number) => { void dismiss(id).then(refreshDismissed); };
-  const onDismissAll = () => { void dismissAll().then(refreshDismissed); };
+  const onDismiss = async (id?: number) => {
+    if (dismissing) return;
+    setDismissing(true);
+    setDismissFailed(false);
+    try {
+      if (id === undefined) await dismissAll();
+      else await dismiss(id);
+      dispatchCustomAppEvent(APP_EVENTS.CENTER_STATE_CHANGED, { resource: 'notifications' });
+      await refreshDismissed();
+    } catch {
+      setDismissFailed(true);
+    } finally {
+      setDismissing(false);
+    }
+  };
+
   // Open the shared install panel (mounted once in MainLayout). The server-side
   // `action` is recorded only when the panel's connect flow actually succeeds
   // (its onDone), not when the panel merely opens — so cancelling/closing the
@@ -47,6 +60,7 @@ export function NotificationCenter(): JSX.Element {
   // Short, plugin-centric collapsed title — distinct from the body so the same
   // sentence never appears twice. Replaces any placeholder rationale.
   const displayTitle = (n: NotificationItem): string => {
+    if (n.payload.conflict_type === 'profile_conflict') return t('notifications.conflictTitle');
     if (n.kind === 'attention_watch') return t('attentionWatches.notificationTitle');
     const plugins = n.payload.plugins ?? [];
     if (plugins.length > 0) {
@@ -59,19 +73,10 @@ export function NotificationCenter(): JSX.Element {
   // The "why connect" line shown once when expanded: the rationale if it's
   // real, otherwise a generic hint.
   const description = (n: NotificationItem): string => {
+    if (n.payload.conflict_type === 'profile_conflict') return t('notifications.conflictHint');
     if (n.kind === 'attention_watch') return t('attentionWatches.notificationBody');
     if (n.body && !PLACEHOLDER_RATIONALE.test(n.body)) return n.body;
     return t('notifications.connectHint');
-  };
-
-  const handleConflict = async (n: NotificationItem, action: 'confirm' | 'reject') => {
-    setConflictLoading((prev) => new Map(prev).set(n.id, action));
-    try {
-      await resolveConflict(n.id, action);
-      await act(n.id);
-    } finally {
-      setConflictLoading((prev) => { const next = new Map(prev); next.delete(n.id); return next; });
-    }
   };
 
   const toggle = (n: NotificationItem) => {
@@ -96,13 +101,14 @@ export function NotificationCenter(): JSX.Element {
             <button type="button" onClick={() => void markAllRead()} className="hover:text-foreground">
               {t('notifications.markAllRead')}
             </button>
-            <button type="button" onClick={onDismissAll} className="hover:text-foreground">
+            <button type="button" disabled={dismissing} onClick={() => { void onDismiss(); }} className="hover:text-foreground">
               {t('notifications.clearAll')}
             </button>
           </div>
         ) : null}
       </div>
 
+      {dismissFailed ? <p role="alert" className="px-4 py-2 text-xs text-destructive">{t('notifications.dismissFailed')}</p> : null}
       {readError ? <p role="alert" className="px-4 py-2 text-xs text-destructive">{t('notifications.readSaveFailed')}</p> : null}
       {items.length === 0 ? (
         <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t('notifications.empty')}</p>
@@ -135,12 +141,14 @@ export function NotificationCenter(): JSX.Element {
                   </button>
                   <button
                     type="button"
-                    aria-label={t('notifications.dismissAria')}
+                    disabled={dismissing}
+                    aria-label={t(n.payload.conflict_type === 'profile_conflict'
+                      ? 'memory.pending.actions.defer' : 'notifications.dismissAria')}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onDismiss(n.id);
+                      void onDismiss(n.id);
                     }}
-                    className="mt-0.5 shrink-0 rounded p-0.5 text-muted-foreground/50 opacity-0 transition hover:text-foreground group-hover:opacity-100"
+                    className="mt-0.5 shrink-0 rounded p-0.5 text-muted-foreground/50 opacity-0 transition hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -188,26 +196,13 @@ export function NotificationCenter(): JSX.Element {
                         {t('personalTasks.openReminder')}
                       </button>
                     ) : n.payload.conflict_type === 'profile_conflict' ? (
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          data-testid="notification-conflict-confirm"
-                          disabled={conflictLoading.has(n.id)}
-                          onClick={() => { void handleConflict(n, 'confirm'); }}
-                          className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition hover:bg-primary/90 disabled:opacity-50"
-                        >
-                          {t('notifications.conflictConfirm')}
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="notification-conflict-reject"
-                          disabled={conflictLoading.has(n.id)}
-                          onClick={() => { void handleConflict(n, 'reject'); }}
-                          className="rounded-md border border-border px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-muted/60 disabled:opacity-50"
-                        >
-                          {t('notifications.conflictReject')}
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground"
+                        onClick={() => navigate('/memory/pending')}
+                      >
+                        {t('notifications.reviewConflict')}
+                      </button>
                     ) : null}
                   </div>
                 ) : null}

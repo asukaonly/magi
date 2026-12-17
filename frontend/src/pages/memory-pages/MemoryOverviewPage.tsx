@@ -1,6 +1,8 @@
 import { createPageSnapshots, usePageSnapshot } from '@/hooks/usePageSnapshot';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
+import { APP_EVENTS, dispatchCustomAppEvent } from '@/constants/events';
+import { toast } from 'sonner';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -212,11 +214,15 @@ export const MemoryOverviewPage = () => {
           expected_version: item.payload.version,
         });
       } else if (item.kind === 'assertion') {
-        await memoryApi.submitAssertionFeedback(item.payload.assertion_id, 'confirmed');
+        await memoryApi.submitAssertionFeedback(item.payload.assertion_id, 'confirmed', item.payload.updated_at ?? undefined);
+        dispatchCustomAppEvent(APP_EVENTS.CENTER_STATE_CHANGED, { resource: 'memory' });
       } else {
         await memoryStoriesApi.review(item.payload.summary_id, { review_state: action });
       }
       dismissItem(item.id);
+    } catch {
+      toast.error(t('memory.pending.actionFailed'));
+      await load(true);
     } finally {
       setActionBusyId(null);
     }
@@ -275,7 +281,7 @@ export const MemoryOverviewPage = () => {
           </section> : null}
           {pendingItems.length > 0 ? (
             <OverviewPendingSection
-              items={pendingItems}
+              items={pendingItems.slice(0, 3)}
               totalPendingCount={totalPendingCount}
               actionBusyId={actionBusyId}
               onAction={asEventHandler(handlePendingAction)}

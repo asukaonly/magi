@@ -171,35 +171,25 @@ describe('NotificationCenter — profile_conflict branch', () => {
     vi.spyOn(suggestionsApi, 'listDismissals').mockResolvedValue([]);
   });
 
-  it('renders 更新 and 保持 buttons when expanded', async () => {
+  it('routes conflicts to Pending without exposing or resolving either value', async () => {
     render(<NotificationCenter />);
     const row = await screen.findByTestId('notification-row');
-    // expand the row (click the title area)
-    await userEvent.click(within(row).getByText('个人信息存在冲突'));
-    expect(await screen.findByTestId('notification-conflict-confirm')).toBeInTheDocument();
-    expect(screen.getByTestId('notification-conflict-reject')).toBeInTheDocument();
+    await userEvent.click(within(row).getByText('notifications.conflictTitle'));
+    expect(row).not.toHaveTextContent('工程师');
+    expect(row).not.toHaveTextContent('研究员');
+    expect(within(row).getByText('notifications.conflictHint')).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole('button', { name: 'notifications.reviewConflict' }));
+    expect(navigate).toHaveBeenCalledWith('/memory/pending');
+    expect(api.actionNotification).not.toHaveBeenCalled();
+    expect(api.resolveConflict).not.toHaveBeenCalled();
   });
 
-  it('更新 calls resolveConflict(id, "confirm") then act', async () => {
+  it('defers a conflict without rejecting the new claim', async () => {
     render(<NotificationCenter />);
     const row = await screen.findByTestId('notification-row');
-    await userEvent.click(within(row).getByText('个人信息存在冲突'));
-    await userEvent.click(await screen.findByTestId('notification-conflict-confirm'));
-    await waitFor(() => {
-      expect(api.resolveConflict).toHaveBeenCalledWith(42, 'confirm');
-      expect(api.actionNotification).toHaveBeenCalledWith(42);
-    });
-  });
-
-  it('保持 calls resolveConflict(id, "reject") then act', async () => {
-    render(<NotificationCenter />);
-    const row = await screen.findByTestId('notification-row');
-    await userEvent.click(within(row).getByText('个人信息存在冲突'));
-    await userEvent.click(await screen.findByTestId('notification-conflict-reject'));
-    await waitFor(() => {
-      expect(api.resolveConflict).toHaveBeenCalledWith(42, 'reject');
-      expect(api.actionNotification).toHaveBeenCalledWith(42);
-    });
+    await userEvent.click(within(row).getByRole('button', { name: 'memory.pending.actions.defer' }));
+    expect(api.dismissNotification).toHaveBeenCalledWith(42);
+    expect(api.resolveConflict).not.toHaveBeenCalled();
   });
 
   it('does NOT render conflict buttons for a suggestion notification', async () => {

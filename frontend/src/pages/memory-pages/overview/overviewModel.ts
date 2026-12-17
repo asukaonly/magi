@@ -233,7 +233,7 @@ export const buildPendingItems = (
       payload: review,
     };
   });
-  const assertionItems: PendingOverviewItem[] = (dashboard?.pending_assertions.items || []).map((assertion) => {
+  const assertionItems: PendingOverviewItem[] = (dashboard?.pending_assertions.items || []).filter((item) => !item.private).map((assertion) => {
     const copy = getPendingAssertionCopy(assertion, t);
     return {
       kind: 'assertion',

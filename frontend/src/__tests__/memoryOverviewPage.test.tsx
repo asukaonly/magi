@@ -32,6 +32,7 @@ vi.mock('react-i18next', () => ({
         'memory.overview.sections.pending': 'Pending review',
         'memory.overview.sections.recent': 'Latest summaries',
         'memory.overview.pendingOverflowCallout': '{{count}} memory update(s) waiting for your review',
+        'memory.overview.actions.openPending': 'Browse reviews',
         'memory.overview.actions.viewAllPending': 'View all ({{count}})',
         'memory.overview.actions.reviewPending': 'Review',
         'memory.overview.actions.viewAllStories': 'View all',
@@ -206,6 +207,7 @@ const dashboardPayload = {
     items: [
       {
         assertion_id: 'assert-1',
+        updated_at: 1710000020,
         entity_id: 'user:self',
         entity_type: 'user',
         trait_family: 'preference_profile',
@@ -671,7 +673,7 @@ describe('MemoryOverviewPage', () => {
     for (const heading of ['Pending review', 'Latest summaries', 'Source coverage']) {
       expect(screen.getByRole('heading', { name: heading }).compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-    expect(screen.getByRole('link', { name: 'View all (2)' })).toHaveAttribute('href', '/memory/pending');
+    expect(screen.getByRole('link', { name: 'Browse reviews' })).toHaveAttribute('href', '/memory/pending');
     expect(screen.getByRole('link', { name: 'View all' })).toHaveAttribute('href', '/memory/stories');
     const leadStory = screen.getByTestId('memory-overview-lead-story');
     expect(leadStory).toHaveAttribute('href', '/memory/stories');
@@ -834,7 +836,7 @@ describe('MemoryOverviewPage', () => {
     await screen.findByText('The user is interested in Python.');
     await user.click(screen.getByRole('button', { name: 'Confirm assertion' }));
 
-    expect(memoryApi.submitAssertionFeedback).toHaveBeenCalledWith('assert-1', 'confirmed');
+    expect(memoryApi.submitAssertionFeedback).toHaveBeenCalledWith('assert-1', 'confirmed', 1710000020);
 
     await waitFor(() => {
       expect(screen.queryByText('favorite_language')).not.toBeInTheDocument();

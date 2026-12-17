@@ -3,8 +3,8 @@ import type { StoryItem } from '@/api/modules/memoryStories';
 import type { NotificationItem } from '@/api/modules/notifications';
 
 export type PendingAction = 'confirmed' | 'rejected';
-export type ConflictAction = 'confirm' | 'reject';
-export type PendingFilter = 'all' | 'memory' | 'observations';
+export type ConflictAction = 'confirm' | 'reject' | 'defer' | 'restore';
+export type PendingFilter = 'memory' | 'observations' | 'deferred';
 export type PendingReviewAction = 'confirm' | 'reject' | 'edit';
 
 export interface PendingFilterOption {
@@ -14,19 +14,14 @@ export interface PendingFilterOption {
 }
 
 export const buildPendingFilterOptions = ({
-  totalCount,
+  deferredCount,
   memoryCount,
   observationCount,
 }: {
-  totalCount: number;
+  deferredCount: number;
   memoryCount: number;
   observationCount: number;
 }): PendingFilterOption[] => [
-  {
-    key: 'all',
-    labelKey: 'memory.pending.filters.all',
-    count: totalCount,
-  },
   {
     key: 'memory',
     labelKey: 'memory.pending.filters.memory',
@@ -36,6 +31,11 @@ export const buildPendingFilterOptions = ({
     key: 'observations',
     labelKey: 'memory.pending.filters.observations',
     count: observationCount,
+  },
+  {
+    key: 'deferred',
+    labelKey: 'memory.pending.filters.deferred',
+    count: deferredCount,
   },
 ];
 

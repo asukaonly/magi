@@ -1,3 +1,4 @@
+import { APP_EVENTS, dispatchCustomAppEvent } from '@/constants/events';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +15,7 @@ import {
 } from '@/api/modules/memory';
 import { memoryStoriesApi, type StoryItem } from '@/api/modules/memoryStories';
 import {
+  dismissNotification,
   listNotifications,
   resolveConflict,
   type NotificationItem,
@@ -37,10 +39,23 @@ import { usePendingMemoryCountStore, type PendingMemorySection } from '@/stores/
 
 type PendingSection = PendingMemorySection;
 
+function notifyDecisionChanged() {
+  for (const resource of ['memory', 'profile', 'notifications']) {
+    dispatchCustomAppEvent(APP_EVENTS.CENTER_STATE_CHANGED, { resource });
+  }
+}
+
+function isObsolete(error: unknown) {
+  return !!error && typeof error === 'object' && 'status' in error &&
+    (error.status === 409 || error.status === 404 || error.status === 410);
+}
+
 export const MemoryPendingPage = () => {
   const { t } = useTranslation('app');
   const [reviews, setReviews] = useState<L2PendingReview[]>([]);
   const [assertions, setAssertions] = useState<L2Assertion[]>([]);
+  const [observations, setObservations] = useState<L2Assertion[]>([]);
+  const [deferred, setDeferred] = useState<NotificationItem[]>([]);
   const [stories, setStories] = useState<StoryItem[]>([]);
   const [conflicts, setConflicts] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,7 +66,7 @@ export const MemoryPendingPage = () => {
   const [totals, setTotals] = useState<Partial<Record<PendingSection, number>>>({});
   const requestVersions = useRef<Partial<Record<PendingSection, number>>>({});
   const [actionId, setActionId] = useState<string | null>(null);
-  const [activeFilter, setActiveFilter] = useState<PendingFilter>('all');
+  const [activeFilter, setActiveFilter] = useState<PendingFilter>('memory');
   const [editingReview, setEditingReview] = useState<L2PendingReview | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<MemoryCorrectionUiTarget | null>(null);
   const [selectedPlanReviewIds, setSelectedPlanReviewIds] = useState<Set<string>>(new Set());
@@ -86,7 +101,10 @@ export const MemoryPendingPage = () => {
     };
     await Promise.all([
       loadSection('reviews', (offset) => memoryApi.listPendingReviews(25, offset), setReviews),
-      loadSection('assertions', async (offset) => (await memoryApi.getDashboard({ pending_limit: 25, pending_offset: offset })).pending_assertions, setAssertions),
+      loadSection('assertions', (offset) => memoryApi.getL2Assertions({ pending_group: 'decision', limit: 25, offset }), setAssertions),
+      loadSection('observations', (offset) => memoryApi.getL2Assertions({ pending_group: 'observation', limit: 25, offset }), setObservations),
+      loadSection('deferred', (offset) => listNotifications({ profile_conflicts_only: true, deferred: true, limit: 25, offset }),
+        (items) => setDeferred(items.filter((item) => item.status === 'dismissed'))),
       loadSection('stories', (offset) => memoryStoriesApi.list({ limit: 25, offset, surface: 'all', group: 'memory_update', review_state: 'pending_confirmation' }), (items) => setStories(items.filter((story) => story.review_state === 'pending_confirmation' && isMemoryUpdateStory(story)))),
       loadSection('conflicts', (offset) => listNotifications({ limit: 25, offset, profile_conflicts_only: true }), (items) => setConflicts(items.filter(isOpenProfileConflict))),
     ]);
@@ -103,7 +121,7 @@ export const MemoryPendingPage = () => {
     };
   }, [load]);
 
-  useCenterRefresh(() => load(undefined, false, true), ["memory", "notifications"]);
+  useCenterRefresh(() => load(undefined, false, true), ['memory', 'profile', 'notifications']);
 
   const syncPendingCount = usePendingMemoryCountStore((state) => state.syncFromPendingPage);
   useEffect(() => {
@@ -113,8 +131,9 @@ export const MemoryPendingPage = () => {
   }, [loading, totals, failedSections, syncPendingCount]);
 
   const totalCount = Object.values(totals).reduce((sum, count) => sum + count, 0);
-  const memoryCount = (totals.reviews ?? 0) + (totals.assertions ?? 0) + (totals.conflicts ?? 0);
-  const observationCount = totals.stories ?? 0;
+  const memoryCount = (totals.assertions ?? 0) + (totals.conflicts ?? 0);
+  const observationCount = (totals.reviews ?? 0) + (totals.observations ?? 0) + (totals.stories ?? 0);
+  const deferredCount = totals.deferred ?? 0;
 
   const handleAssertion = async (assertion: L2Assertion, action: PendingAction) => {
     if (action === 'rejected') {
@@ -132,11 +151,15 @@ export const MemoryPendingPage = () => {
     const id = `assertion:${assertion.assertion_id}`;
     setActionId(id);
     try {
-      await memoryApi.submitAssertionFeedback(assertion.assertion_id, 'confirmed');
-      setAssertions((items) => items.filter((item) => item.assertion_id !== assertion.assertion_id));
-      await load('assertions');
-    } catch {
-      toast.error(t('memory.pending.actionFailed'));
+      await memoryApi.submitAssertionFeedback(assertion.assertion_id, 'confirmed', assertion.updated_at ?? undefined);
+      const required = assertions.includes(assertion);
+      const update = required ? setAssertions : setObservations;
+      update((items) => items.filter((item) => item.assertion_id !== assertion.assertion_id));
+      await load(required ? 'assertions' : 'observations');
+      notifyDecisionChanged();
+    } catch (error) {
+      if (isObsolete(error)) await load(undefined, false, true);
+      toast.error(t(isObsolete(error) ? 'memory.pending.changed' : 'memory.pending.actionFailed'));
     } finally {
       setActionId(null);
     }
@@ -261,31 +284,28 @@ export const MemoryPendingPage = () => {
     const id = `conflict:${notification.id}`;
     setActionId(id);
     try {
-      await resolveConflict(notification.id, action);
-      setConflicts((items) => items.filter((item) => item.id !== notification.id));
-      await load('conflicts');
-    } catch {
-      toast.error(t('memory.pending.actionFailed'));
+      if (action === 'defer') await dismissNotification(notification.id);
+      else await resolveConflict(notification.id, action);
+      const remove = (items: NotificationItem[]) => items.filter((item) => item.id !== notification.id);
+      setConflicts(remove);
+      setDeferred(remove);
+      if (action === 'restore') setActiveFilter('memory');
+      await load(undefined, false, true);
+      notifyDecisionChanged();
+    } catch (error) {
+      if (isObsolete(error)) await load(undefined, false, true);
+      toast.error(t(isObsolete(error) ? 'memory.pending.changed' : 'memory.pending.actionFailed'));
     } finally {
       setActionId(null);
     }
   };
 
-  const filterOptions = useMemo(() => buildPendingFilterOptions({
-    totalCount,
-    memoryCount,
-    observationCount,
-  }), [memoryCount, observationCount, totalCount]);
-  const visibleFilterOptions = useMemo(() => {
-    const categories = filterOptions.filter((option) => option.key !== 'all' && option.count > 0);
-    return categories.length >= 2 ? [filterOptions[0], ...categories] : [];
-  }, [filterOptions]);
-  const effectiveFilter = visibleFilterOptions.some((option) => option.key === activeFilter)
+  const categories = buildPendingFilterOptions({ memoryCount, observationCount, deferredCount })
+    .filter((option) => option.count > 0);
+  const visibleFilterOptions = categories.length > 1 ? categories : [];
+  const effectiveFilter = categories.some((option) => option.key === activeFilter)
     ? activeFilter
-    : 'all';
-  const showAll = effectiveFilter === 'all';
-  const showMemory = showAll || effectiveFilter === 'memory';
-  const showObservations = showAll || effectiveFilter === 'observations';
+    : categories[0]?.key ?? 'memory';
 
   return (
     <MemoryPageFrame
@@ -321,15 +341,12 @@ export const MemoryPendingPage = () => {
           <PendingReviewGroups
             onChanged={() => { void load(undefined, false, true); }}
             reviews={reviews}
-            assertions={assertions}
+            assertions={effectiveFilter === 'memory' ? assertions : observations}
             stories={stories}
-            conflicts={conflicts}
+            conflicts={effectiveFilter === 'deferred' ? deferred : conflicts}
             actionId={actionId}
-            memoryCount={memoryCount}
-            observationCount={observationCount}
-            hideHeader={!showAll}
-            showMemory={showMemory}
-            showObservations={showObservations}
+            group={effectiveFilter}
+            count={categories.find((category) => category.key === effectiveFilter)?.count ?? 0}
             onReview={asEventHandler(handleReview)}
             selectedPlanReviewIds={selectedPlanReviewIds}
             onPlanReviewSelection={handlePlanReviewSelection}
@@ -341,10 +358,11 @@ export const MemoryPendingPage = () => {
           />
         </div>
       )}
-      {(['reviews', 'assertions', 'conflicts', 'stories'] as const).filter((section) => {
-        const visible = section === 'stories' ? showObservations : showMemory;
-        const count = { reviews: reviews.length, assertions: assertions.length, stories: stories.length, conflicts: conflicts.length }[section];
-        return visible && (totals[section] ?? 0) > count;
+      {(['reviews', 'observations', 'assertions', 'conflicts', 'stories', 'deferred'] as const).filter((section) => {
+        const category = section === 'deferred' ? 'deferred'
+          : section === 'conflicts' || section === 'assertions' ? 'memory' : 'observations';
+        const count = { reviews, observations, assertions, stories, conflicts, deferred }[section].length;
+        return effectiveFilter === category && (totals[section] ?? 0) > count;
       }).map((section) => (
         <Button key={section} variant="outline" disabled={loading || retryingSection !== null || actionId !== null} onClick={() => void load(section, true)}>
           {t('memory.pending.loadMore', { section: t(`memory.pending.loadSections.${section}`) })}

@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { memoryApi } from '@/api/modules/memory';
-import { memoryStoriesApi } from '@/api/modules/memoryStories';
 import { listNotifications } from '@/api/modules/notifications';
 import { getRuntimeGeneration, subscribeRuntimeReset } from '@/runtime/config';
 
@@ -8,14 +7,11 @@ export type PendingMemorySection =
   | 'reviews'
   | 'assertions'
   | 'stories'
-  | 'conflicts';
+  | 'conflicts'
+  | 'deferred'
+  | 'observations';
 
-const ALL_PENDING_SECTIONS: readonly PendingMemorySection[] = [
-  'reviews',
-  'assertions',
-  'stories',
-  'conflicts',
-];
+const DECISION_SECTIONS: readonly PendingMemorySection[] = ['assertions', 'conflicts'];
 
 let refreshRequestId = 0;
 
@@ -27,14 +23,14 @@ function deriveTotalCount(
   if (!loaded) {
     return null;
   }
-  const knownValues = ALL_PENDING_SECTIONS
+  const knownValues = DECISION_SECTIONS
     .map((section) => totals[section])
     .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
   if (knownValues.length === 0) {
     return null;
   }
   const sum = knownValues.reduce((acc, value) => acc + Math.max(0, value), 0);
-  if (failedSections.length > 0 && sum === 0) {
+  if (failedSections.some((key) => DECISION_SECTIONS.includes(key)) && sum === 0) {
     return null;
   }
   return sum;
@@ -82,39 +78,12 @@ export const usePendingMemoryCountStore = create<PendingMemoryCountState>((set) 
     };
 
     await Promise.all([
-      readSection('reviews', async () => (await memoryApi.listPendingReviews(1, 0)).total),
-      readSection(
-        'assertions',
-        async () => (await memoryApi.getDashboard({ pending_limit: 1, pending_offset: 0 })).pending_assertions.total,
-      ),
-      readSection(
-        'stories',
-        async () => (await memoryStoriesApi.list({
-          limit: 1,
-          offset: 0,
-          surface: 'all',
-          group: 'memory_update',
-          review_state: 'pending_confirmation',
-        })).total,
-      ),
-      readSection(
-        'conflicts',
-        async () => {
-          const payload = await listNotifications({
-            limit: 25,
-            offset: 0,
-            profile_conflicts_only: true,
-          });
-          if (typeof payload.total === 'number' && payload.items.length < payload.total) {
-            return payload.total;
-          }
-          return payload.items.filter(
-            (item) =>
-              item.payload?.conflict_type === 'profile_conflict'
-              && (item.status === 'unread' || item.status === 'read'),
-          ).length;
-        },
-      ),
+      readSection('assertions', async () => (
+        await memoryApi.getL2Assertions({ pending_group: 'decision', limit: 1 })
+      ).total),
+      readSection('conflicts', async () => (
+        await listNotifications({ profile_conflicts_only: true, limit: 1 })
+      ).total),
     ]);
 
     if (requestId !== refreshRequestId || generation !== getRuntimeGeneration()) {

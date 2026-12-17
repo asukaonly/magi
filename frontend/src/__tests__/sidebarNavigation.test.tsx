@@ -1169,15 +1169,15 @@ describe('sidebar navigation', () => {
     await user.click(pendingButton);
     expect(pendingButton).toHaveAttribute('aria-current', 'page');
     expect(portraitButton).not.toHaveAttribute('aria-current');
-    expect(within(pendingButton).getByText('4')).toBeInTheDocument();
+    expect(within(pendingButton).getByText('2')).toBeInTheDocument();
 
     act(() => {
       usePendingMemoryCountStore.getState().syncFromPendingPage(
-        { reviews: 1, assertions: 1, stories: 0, conflicts: 1 },
+        { reviews: 1, assertions: 1, stories: 0, conflicts: 0 },
         [],
       );
     });
-    expect(within(pendingButton).getByText('3')).toBeInTheDocument();
+    expect(within(pendingButton).getByText('1')).toBeInTheDocument();
 
     act(() => {
       usePendingMemoryCountStore.getState().syncFromPendingPage({}, ['reviews']);
