@@ -1,10 +1,10 @@
 import {
   defineChatPageSuite,
 } from "@/test/chatPageHarness";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
-import { chatMemoryChangesApi } from "@/api/modules/memory/chatChanges";
+import { chatMemoryChangesApi, type ChatMemoryReceipt } from "@/api/modules/memory/chatChanges";
 import { memoryApi } from "@/api/modules/memory";
 import { memoryPortraitSelfApi } from "@/api/modules/memoryPortraitSelf";
 import { firstContextEvent, firstContextItem, firstContextPortrait } from "./fixtures/firstContextMemory";
@@ -17,7 +17,12 @@ import { normalizeHistoryMessages } from "@/domain/chat/state";
 import { messagesApi } from "@/api";
 import { centerStorageKey } from "@/runtime/center-storage";
 
-const seedFirstContextConversation = (questionId: string | null = "preferred_name") => {
+const proposed: ChatMemoryReceipt = { status: 'ready', items: [{
+  change_id: 'change', event_id: 'event', version: 'v1', state: 'proposed', kind: 'address',
+  text: '', value: 'Asuka', assertion_id: 'name', actions: ['confirm', 'edit', 'dismiss'],
+}] };
+
+const seedFirstContextConversation = (questionId: string | null = "preferred_name", turnId: string | null = "turn-name") => {
   useConversationStore.getState().receiveHistory(
     "session-1",
     normalizeHistoryMessages([
@@ -27,7 +32,7 @@ const seedFirstContextConversation = (questionId: string | null = "preferred_nam
         role: "user",
         content: "明日香",
         timestamp: 1000,
-        turn_id: "turn-name",
+        turn_id: turnId,
         kind: "user",
         payload: !questionId ? {} : {
           interaction_kind: "first_context_story",
@@ -43,7 +48,7 @@ const seedFirstContextConversation = (questionId: string | null = "preferred_nam
         role: "assistant",
         content: "好，明日香。",
         timestamp: 1100,
-        turn_id: "turn-name",
+        turn_id: turnId,
         kind: "assistant",
       },
     ]),
@@ -74,16 +79,56 @@ defineChatPageSuite("ChatPage first-context continuation", () => {
 
   it.each(["preferred_name", null])("attaches the server receipt only to the matching reply for %s", async (questionId) => {
     seedFirstContextConversation(questionId);
-    vi.mocked(chatMemoryChangesApi.read).mockResolvedValueOnce({ status: 'ready', items: [{
-      change_id: 'change', event_id: 'event', version: 'v1', state: 'proposed', kind: 'address',
-      text: '', value: 'Asuka', assertion_id: 'name', actions: ['confirm', 'edit', 'dismiss'],
-    }] });
+    vi.mocked(chatMemoryChangesApi.read).mockResolvedValueOnce(proposed);
     render(<ChatPage />);
     const receipt = await screen.findByTestId(questionId ? 'first-context-memory-preview' : 'chat-memory-feedback');
     expect(screen.getByText('好，明日香。').closest('[data-chat-history-row]')).toContainElement(receipt);
     expect(chatMemoryChangesApi.read).toHaveBeenCalledWith({ sessionId: 'session-1', messageId: 'first-context-name' });
     expect(memoryApi.getL1Events).not.toHaveBeenCalled();
     expect(memoryPortraitSelfApi.get).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['first-context-name', '明日香'],
+    ['first-context-name-reply', '好，明日香。'],
+  ])("retires a receipt before deletion of %s settles", async (messageId, text) => {
+    seedFirstContextConversation(null);
+    vi.mocked(chatMemoryChangesApi.read).mockResolvedValueOnce(proposed);
+    let finish!: () => void;
+    vi.mocked(messagesApi.deleteMessage).mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ success: true, user_id: 'local_user', session_id: 'session-1',
+        deleted_message_id: messageId, cleanup_pending: true });
+    }));
+    render(<ChatPage />);
+    await screen.findByTestId('chat-memory-feedback');
+    fireEvent.contextMenu(screen.getByText(text));
+    fireEvent.click(screen.getByRole('button', { name: 'chat.context.delete' }));
+    expect(messagesApi.deleteMessage).toHaveBeenCalledWith('local_user', 'session-1', messageId);
+    expect(screen.queryByTestId('chat-memory-feedback')).toBeNull();
+    await act(async () => { finish(); });
+    expect(screen.queryByText(text)).toBeNull();
+    expect(screen.queryByTestId('chat-memory-feedback')).toBeNull();
+    expect(chatMemoryChangesApi.read).toHaveBeenCalledTimes(1);
+  });
+
+  it("requires a fresh receipt before restoring actions after a failed deletion", async () => {
+    seedFirstContextConversation(null);
+    vi.mocked(chatMemoryChangesApi.read).mockResolvedValueOnce(proposed).mockResolvedValueOnce({ status: 'empty', items: [] });
+    vi.mocked(messagesApi.deleteMessage).mockRejectedValueOnce(new Error('timeout'));
+    render(<ChatPage />);
+    await screen.findByTestId('chat-memory-feedback');
+    fireEvent.contextMenu(screen.getByText('明日香'));
+    fireEvent.click(screen.getByRole('button', { name: 'chat.context.delete' }));
+    await waitFor(() => expect(chatMemoryChangesApi.read).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('明日香')).toBeVisible();
+    expect(screen.queryByTestId('chat-memory-feedback')).toBeNull();
+  });
+
+  it("will not attach a receipt to adjacent messages without a turn identity", async () => {
+    seedFirstContextConversation(null, null);
+    render(<ChatPage />);
+    expect(await screen.findByText('好，明日香。')).toBeVisible();
+    expect(chatMemoryChangesApi.read).not.toHaveBeenCalled();
   });
 
   it("offers one next question and sends the answer through the same chat", async () => {

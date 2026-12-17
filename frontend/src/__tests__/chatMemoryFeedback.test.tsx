@@ -183,6 +183,35 @@ describe('turn-scoped memory feedback', () => {
     expect(screen.queryByTestId('chat-memory-feedback')).toBeNull();
   });
 
+  it('retires a proposal immediately on an external change and waits for a fresh server revision', async () => {
+    let finish!: (value: ChatMemoryReceipt) => void;
+    read.mockResolvedValueOnce(ready(proposal)).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await mount();
+    const button = await screen.findByRole('button', { name: copy.confirm });
+    act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'profile' } })));
+    expect(screen.queryByText(/Asuka/)).toBeNull();
+    fireEvent.click(button);
+    expect(resolve).not.toHaveBeenCalled();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('button', { name: copy.confirm })).toBeNull();
+    const current = { ...proposal, value: 'Nana', version: 'v2' };
+    await act(async () => { finish(ready(current)); });
+    fireEvent.click(screen.getByRole('button', { name: copy.confirm }));
+    expect(resolve).toHaveBeenCalledWith(source, current, { action: 'confirm' });
+    await waitFor(() => expect(screen.queryByText(/Nana/)).toBeNull());
+  });
+
+  it('drops a stale first read when its evidence is withdrawn before the receipt arrives', async () => {
+    let finish!: (value: ChatMemoryReceipt) => void;
+    read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValue(empty);
+    await mount();
+    act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'memory' } })));
+    await act(async () => { finish(ready(proposal)); });
+    expect(screen.queryByText(/Asuka/)).toBeNull();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/Asuka/)).toBeNull();
+  });
+
   it('refreshes after review elsewhere and suppresses late snapshots during a clear', async () => {
     let finish!: (value: ChatMemoryReceipt) => void;
     read.mockResolvedValueOnce(ready(proposal)).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));

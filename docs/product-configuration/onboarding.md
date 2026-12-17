@@ -128,8 +128,12 @@ change of question or dismissal must preserve the draft and never send it.
 After the latest completed reply, the chat shows at most one compact memory
 notice beneath that reply. It is independent of memory citations and the
 remaining question count. Starting another turn, switching conversations or
-clearing memory retires outstanding reads. Incomplete, stale or unsuccessful
-replies never get a notice.
+clearing memory retires outstanding reads. A persisted user message and a
+matching turn ID are required. Incomplete, stale or unsuccessful replies
+never get a notice. Deleting either message suppresses actions immediately.
+If the deletion fails, a fresh read must establish that the change is still
+available. Memory and profile invalidations retire old controls before the
+refresh finishes.
 
 Ordinary chat and the first preferred-name answer use the same server receipt
 at `GET /memory/l2/chat-changes`, scoped to the session and the persisted user

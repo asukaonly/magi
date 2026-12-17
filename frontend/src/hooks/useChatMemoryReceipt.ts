@@ -78,7 +78,25 @@ export function useChatMemoryReceipt({ sessionId, messageId }: ChatMemorySource,
   }, [read, own, retry]);
 
   const delay = receipt?.status === 'pending' ? RETRY_DELAYS[attempt - 1] : undefined;
-  useCenterRefresh(read, ['memory', 'profile', 'notifications'], receipt?.status === 'ready' || delay !== undefined);
+  const active = !readFailed && (!receipt || receipt.status === 'ready' || delay !== undefined);
+  useCenterRefresh(read, ['memory', 'profile', 'notifications', 'messages'], active);
+  useEffect(() => {
+    if (!active) return;
+    // Retire old actions immediately, including an initial read that has not settled.
+    // The shared refresh subscription coalesces replacement reads.
+    const invalidate = (event: Event) => {
+      if (blocked.current || writing.current) return;
+      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
+      if (!detail || typeof detail !== 'object' || !('resource' in detail)
+        || (detail.resource !== 'memory' && detail.resource !== 'profile')) return;
+      own('receipt');
+      setReceipt(null);
+      setFailedId(undefined);
+    };
+    window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, invalidate);
+    return () => window.removeEventListener(APP_EVENTS.CENTER_STATE_CHANGED, invalidate);
+  }, [active, own]);
+
   useEffect(() => {
     if (delay === undefined) return;
     const timer = window.setTimeout(() => { void read(); }, delay);

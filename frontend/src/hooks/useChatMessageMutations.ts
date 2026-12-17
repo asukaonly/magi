@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
 import { messagesApi } from '@/api';
 import { DEFAULT_USER_ID } from '@/constants';
@@ -50,6 +50,8 @@ export function useChatMessageMutations({
   normalizeCopyText,
   translate,
 }: UseChatMessageMutationsOptions) {
+  const [deletions, setDeletions] = useState<{ sessionId: string; turnId?: string }[]>([]);
+
   const applyLabelToMessage = useCallback(async (
     message: ChatTimelineMessage,
     nextLabel: MessageLabelPayload,
@@ -84,6 +86,8 @@ export function useChatMessageMutations({
       return;
     }
 
+    const deletion = { sessionId: currentSessionId, turnId: message.turnId };
+    setDeletions((active) => [...active, deletion]);
     try {
       const result = await messagesApi.deleteMessage(
         USER_ID,
@@ -138,6 +142,8 @@ export function useChatMessageMutations({
       }
     } catch {
       toast.error(translate('chat.context.deleteFailed'));
+    } finally {
+      setDeletions((active) => active.filter((operation) => operation !== deletion));
     }
   }, [
     activeLabelMessageId,
@@ -167,6 +173,8 @@ export function useChatMessageMutations({
   return {
     applyLabelToMessage,
     handleDeleteMessage,
+    isDeletingTurn: (turnId: string) => deletions.some((operation) =>
+      operation.sessionId === currentSessionId && operation.turnId === turnId),
     handleCopyMessage,
   };
 }

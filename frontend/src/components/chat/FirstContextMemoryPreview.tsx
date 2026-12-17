@@ -59,6 +59,7 @@ function ReplyReceipt({ sessionId, messageId, questionId, onAsk }: Props) {
     const changed = (event: Event) => {
       const detail: unknown = event instanceof CustomEvent ? event.detail : null;
       if (detail && typeof detail === 'object' && 'resource' in detail && !['memory', 'profile'].includes(String(detail.resource))) return;
+      setView(null);
       void poll();
     };
     void poll();

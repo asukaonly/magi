@@ -417,6 +417,7 @@ export const ChatPage: React.FC = () => {
   const {
     applyLabelToMessage,
     handleDeleteMessage,
+    isDeletingTurn,
     handleCopyMessage,
   } = useChatMessageMutations({
     currentSessionId,
@@ -433,6 +434,9 @@ export const ChatPage: React.FC = () => {
   });
 
   const answeredMessage = latestAnsweredUserMessage(messages, waitingForReply);
+  const canShowReceipt = answeredMessage?.messageKind === 'user_text'
+    && !!answeredMessage.turnId?.trim() && !isDeletingTurn(answeredMessage.turnId)
+    && !historyReadState?.stale && !(clearHistoryLoading && clearHistorySessionId === currentSessionId);
   const stageMemoryQuestion = useTimelineEvent((question: string) => {
     handleInputChangeWithMentions(inputValue.trim() ? `${inputValue}\n${question}` : question);
     composerTextareaRef.current?.focus();
@@ -476,8 +480,9 @@ export const ChatPage: React.FC = () => {
         />
       )}
       <ChatTimelinePane
-        replyFeedback={currentSessionId && answeredMessage?.messageId && !historyReadState?.stale ? (
+        replyFeedback={currentSessionId && canShowReceipt && answeredMessage?.messageId?.trim() ? (
           <ChatMemoryFeedback
+            key={answeredMessage.turnId}
             sessionId={currentSessionId}
             messageId={answeredMessage.messageId}
             questionId={readFirstContextQuestionId(answeredMessage)}
