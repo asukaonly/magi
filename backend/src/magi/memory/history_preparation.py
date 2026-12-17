@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-from dataclasses import replace
+from contextlib import aclosing
 import logging
 import sqlite3
 from typing import Any
@@ -11,7 +11,7 @@ from typing import Any
 from ..core.persistence_errors import PersistenceUnavailableError
 from ..core.read_session import read_session
 from ..identity import CANONICAL_LOCAL_USER
-from .history_index import WINDOW_LIMIT, HistoryIndex, build_window, windows
+from .history_index import WINDOW_LIMIT, HistoryIndex, Segment, Window, build_window, windows
 from .history_scan import HistoryScan
 from .l1.ports import EventHistoryQuery
 from .l2.experiences.organization import OrganizationStore
@@ -58,7 +58,7 @@ class HistoryPreparation:
     async def prepare(self, history: PersonalHistory) -> bool:
         """Return false when interrupted. Committed windows survive a pause."""
         memory = history.memory
-        if memory.memory_clear_in_progress() or memory.history_search_slots.locked():
+        if memory.memory_clear_in_progress() or memory.history_index.busy or memory.history_search_slots.locked():
             return False
         index: HistoryIndex = memory.history_index
         policy = index.configure()
@@ -79,35 +79,56 @@ class HistoryPreparation:
             if not plan:
                 return not scan.partial
             index.prune(plan)
-            if policy.prepare_relations:
-                # Interleave both projections, giving the newest weeks first claim.
-                plan = [key for week in plan for key in (week, replace(week, links=True))]
             remaining = index.limit
             for key in plan:
-                if memory.memory_clear_in_progress() or index.generation is not stamp[0]:
-                    return False
-                existing = index.get(key)
-                if existing is None:
-                    if remaining < 512:
-                        break
-                    async for _ in build_window(scan, index, key, remaining):
-                        # A preference saved during a long idle pass must take
-                        # effect even when there is no foreground reader.
-                        index.configure()
-                        if (memory.memory_clear_in_progress() or memory.history_search_slots.locked()
-                                or index.generation is not stamp[0]):
-                            return False
-                        await asyncio.sleep(.005)
+                if remaining < 512:
+                    break
+                async with index.builder(key):
+                    if self._interrupted(index, stamp[0], memory):
+                        return False
                     existing = index.get(key)
                     if existing is None:
-                        # A hole or oversized week must not block all earlier weeks.
-                        # Stop at capacity instead of rereading the uncached tail.
-                        if remaining < WINDOW_LIMIT:
-                            break
-                        continue
-                remaining -= existing.size
+                        stream = build_window(scan, index, key, remaining, index_terms=policy.prepare_relations)
+                        async with aclosing(stream):
+                            async for _ in stream:
+                                if self._interrupted(index, stamp[0], memory):
+                                    return False
+                                await asyncio.sleep(.005)
+                        existing = index.get(key)
+                    elif policy.prepare_relations and not existing.indexed:
+                        if not await self._promote(index, stamp[0], memory, key, existing, remaining):
+                            return False
+                        existing = index.get(key)
+                    if existing is not None:
+                        remaining -= existing.size
+                    elif remaining < WINDOW_LIMIT:
+                        break
             await scan.verify()
             if scan.partial:
                 return False
             self._through = (*stamp, index.evictions)
             return True
+
+    @staticmethod
+    def _interrupted(index: HistoryIndex, generation: object, memory: Any) -> bool:
+        index.configure()
+        return index.busy or memory.memory_clear_in_progress() or index.generation is not generation
+
+    async def _promote(
+        self, index: HistoryIndex, generation: object, memory: Any,
+        key: Window, segment: Segment, remaining: int,
+    ) -> bool:
+        """Add optional postings to complete labels without opening the event store again."""
+        blocks = []
+        size = 512
+        for block in segment.blocks:
+            indexed = await asyncio.to_thread(block.indexed)
+            if self._interrupted(index, generation, memory):
+                return False
+            size += indexed.size
+            if size > min(remaining, WINDOW_LIMIT):
+                return True
+            blocks.append(indexed)
+        if index.get(key) is segment:
+            index.publish(key, blocks, size)
+        return True

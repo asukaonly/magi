@@ -7,11 +7,14 @@ from dataclasses import dataclass
 import sqlite3
 from typing import Any, TypeVar
 
+import numpy as np
+
 from ..core.read_session import read_session
 from ..core.persistence_errors import PersistenceUnavailableError
 from .history_anchor import related_to
+from .history_blocks import SearchBlock
 from .history_governance import governance_revision
-from .history_index import HistoryIndex, SearchBlock, search_blocks
+from .history_index import HistoryIndex, search_blocks
 from .history_ranking import HistoryRanking, Ranked
 from .history_scan import HistoryScan
 from .history_signals import ESTABLISHED, Similarities, Vectors, read_vectors
@@ -94,6 +97,9 @@ async def _rank_block(
         try:
             if block.children.singles:
                 result = await l1.score_visible_history_singles(block.text.keys, session=session)
+                if (result is not None and result[1] == "available" and session.identity == scan.vector_revision[:2]
+                        and len(result[0]) == len(block.text.keys) and np.isfinite(result[0]).all()):
+                    block.coverage.complete_at = scan.vector_revision
             if result is None:
                 parents = block.children.select(l1, block.text.keys)
                 result = await l1.score_visible_history_chunks(parents, session=session)
@@ -167,7 +173,8 @@ async def ranked_originals(
     separate_literals: bool = False,
 ) -> RankedHistory:
     """Read, rank, then reauthorize originals. No model answer policy or draft writes."""
-    async with history.memory.history_search_slots, read_session():
+    index: HistoryIndex = history.memory.history_index
+    async with index.foreground(history.memory.history_search_slots), read_session():
         revision = await governance_revision(history.memory)
         spec = EventHistoryQuery(
             user_id=history.user_id, watermark=0, start=start, end=end, source_type=source_type,
@@ -184,7 +191,6 @@ async def ranked_originals(
                 raise AnchorUnavailable
             ranked, states = await related_to(scan, session, originals[0], limit)
         else:
-            index: HistoryIndex = history.memory.history_index
             if scan.reader is not None:
                 index.bind(scan)
             results = index.results

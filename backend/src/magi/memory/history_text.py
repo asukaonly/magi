@@ -14,6 +14,7 @@ from .history_objects import object_ref, page_scope
 from .history_signals import label
 from .l2.experiences.curation import digest
 from .personal_history import Event, _title
+from .source_recall import recall_profile
 
 
 def document_text(event: Event) -> str:
@@ -24,7 +25,7 @@ def document_text(event: Event) -> str:
 
 def repeat_identities(event: Event) -> tuple[str, ...]:
     """Keep only digests of stable object and source-scoped title identities."""
-    if not event.get("metadata_json"):
+    if not recall_profile(event):
         return ()
     ref = object_ref(event)
     identities: list[tuple[str, ...]] = [ref] if ref else []

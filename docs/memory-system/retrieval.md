@@ -871,18 +871,42 @@ generation, user, device, source, connection, interval and segment revision.
 A stale concurrent build cannot publish into a newer generation. Closing
 or clearing the store discards these derived inputs. They are never exported.
 
-The same window owner budgets compressed direct-link inputs alongside
-description text. These projections have distinct keys. A link block holds
-only authorized occurrence and object identities, labels, exact word
-postings, time and source comparison flags, and verified child counts.
-Membership and feedback stay live. A shared word, a non-ASCII phrase in
-either direction, an object, membership or five-minute proximity can admit
-a candidate for evidence checking. The speed preset prepares both kinds
-of window when idle. The other presets build link features on demand.
+Description and direct-link discovery share one immutable projection per
+authorized window. Its text, occurrence order and verified child counts have
+a single owner. Lossless timestamps and normalized label overrides allow
+the same batch to become link inputs without fetching the originals again.
+Omit a label only after an exact comparison with the stored text. Never
+reconstruct a source-specific label or object identity by parsing a title.
+Membership and pair decisions stay live. The speed preset can prepare full
+postings alongside text or promote a complete projection during idle work.
+The remaining presets tokenize on demand.
+
+On the first pass, a foreground reader streams its working block while a
+worker packs the same batch. The store charges in-flight compression against
+the configured capacity and caps jobs at the scan concurrency. Cancellation
+keeps the reservation until the worker finishes. Only the reader may install
+a complete window in its original generation. Concurrent builders of the same
+window wait for that publication or retry from authority. A missing budget
+or rejected admission only disables reuse. Waiting foreground readers also
+preempt maintenance between work units.
+
+A shared word, a non-ASCII phrase in either direction, an object, membership
+or five-minute proximity can admit a candidate for evidence checking. For a
+label without postings, check necessary lexical fragments only when there
+is no independent route. Over-budget fragment probes revert to full
+tokenization. Once K **direct** results exist, later rows may omit token
+work only if their exact score ceiling cannot beat the last direct hit.
+Use the same score function as evidence matching, with all possible lexical
+bonuses, actual relations and current exact cosine. Equal scores retain the
+earlier occurrence in scan order. Context and possible hits never establish
+this floor. The ceiling skips no coverage checks or query population inputs.
+Reverse page validation can be omitted when direct and context results fill
+the page and the reverse read cannot affect archive coverage.
 
 A local single-chunk anchor can use the same bounded provider scorer as
 description search. Only a complete pass for the exact local profile and
-vector revision proves full single-child coverage. Subsequent direct checks
+vector revision proves full single-child coverage. Both descriptions and
+anchors can supply this proof on the same ordered block. Subsequent direct checks
 can score just the admitted candidates until that revision changes. No
 scores are cached. Cross-script reading suggestions still compare against
 the entire eligible population in both directions. Missing children, long
