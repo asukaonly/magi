@@ -39,15 +39,7 @@ async def test_inline_skill_is_dispatched_as_typed_server_context(monkeypatch) -
             queue_size=1,
         )
 
-    async def _empty_metadata(**_kwargs):  # type: ignore[no-untyped-def]
-        return {}
-
     monkeypatch.setattr(messages_dispatch, "dispatch_user_message", _dispatch)
-    monkeypatch.setattr(
-        messages_dispatch,
-        "build_bootstrap_l2_priority_metadata",
-        _empty_metadata,
-    )
     monkeypatch.setattr(messages_dispatch, "expand_skill", lambda **_kwargs: _expansion())
     monkeypatch.setattr(
         messages_dispatch,
@@ -100,14 +92,6 @@ def test_inline_skill_rejects_disabled_or_fork_only_skill(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_replace_disposition_is_canonical_typed_metadata(monkeypatch) -> None:
-    async def _empty_metadata(**_kwargs):  # type: ignore[no-untyped-def]
-        return {}
-
-    monkeypatch.setattr(
-        messages_dispatch,
-        "build_bootstrap_l2_priority_metadata",
-        _empty_metadata,
-    )
     request = UserMessageRequest(
         session_id="session-1",
         message="Work on this instead",

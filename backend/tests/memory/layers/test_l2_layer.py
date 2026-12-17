@@ -155,3 +155,33 @@ async def test_l2_projection_no_session_leaves_batching_unconstrained():
     await layer.ingest(event, ctx)
     kwargs = store.enqueue_projection_job.await_args.kwargs
     assert kwargs["batch_owner"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("guided", [True, False])
+async def test_live_chat_uses_a_shared_ordering_scope_with_independent_deadlines(guided):
+    from magi.events.events import EventTypes
+    from magi.memory.l2.projection.chat_schedule import chat_owner
+
+    store = AsyncMock()
+    event = make_event(
+        event_type=EventTypes.USER_MESSAGE,
+        metadata={"interaction_kind": "first_context_story"} if guided else None,
+    )
+    event.turn_id = "turn"
+    await L2ProjectionLayer(store).ingest(event, FanOutContext(markers={"stored_event_id": "id"}))
+    options = store.enqueue_projection_job.await_args.kwargs
+    assert options["batch_owner"] == chat_owner("user", "sess")
+    assert options["max_events"] == (1 if guided else 12)
+    assert options["min_ready_events"] == (1 if guided else None)
+    assert options["max_wait_seconds"] == (1 if guided else 30)
+
+
+@pytest.mark.asyncio
+async def test_source_cannot_claim_live_chat_namespace():
+    store = AsyncMock()
+    event = make_event(metadata={"l2_batch_owner": "live-chat:external", "l2_batch_catch_up_owner": "live-chat:bulk"})
+    await L2ProjectionLayer(store).ingest(event, FanOutContext(markers={"stored_event_id": "id"}))
+    options = store.enqueue_projection_job.await_args.kwargs
+    assert options["batch_owner"] == "source:live-chat:external"
+    assert options["catch_up_owner"] == "source:live-chat:bulk"

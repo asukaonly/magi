@@ -30,7 +30,8 @@ from .diagnostics import (
 )
 from .failure_management import ProjectionFailureManagementMixin
 from .fencing import assert_bound_projection_attempt
-from .governance import active_projection_event_predicate, ready_projection_job_predicate
+from .governance import active_projection_event_predicate
+from .chat_schedule import MAX_WAIT_SECONDS
 
 DEFAULT_L2_CATCH_UP_PENDING_THRESHOLD = 300
 DEFAULT_L2_STEADY_STATE_MAX_WAIT_SECONDS = 45.0
@@ -380,48 +381,24 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
         consumer_name: str,
         limit: int,
     ) -> list[Dict[str, Any]]:
-        """Claim up to *limit* pending projection jobs ordered by creation time."""
-        if int(limit) <= 0:
-            return []
+        """Flush pending work without overtaking an earlier chat turn."""
+        return await self.claim_ready(consumer_name=consumer_name, limit=limit, force=True)
+
+    async def expedite_chat(self, *, event_id: str, owner: str) -> bool:
+        """Shorten only the first wait of an existing, still-active chat job."""
         now = time.time()
         async with sqlite_connection_async(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
             cursor = await db.execute(
-                f"""
-                UPDATE l2_projection_jobs
-                SET status = 'queued',
-                    attempt_count = attempt_count + 1,
-                    lease_token = lower(hex(randomblob(16))),
-                    lease_heartbeat_at = NULL,
-                    batch_attempt_key = NULL,
-                    batch_descriptor_json = NULL,
-                    batch_bound_at = NULL,
-                    next_retry_at = NULL,
-                    terminal_at = NULL,
-                    claimed_by = ?,
-                    claimed_at = ?,
-                    started_at = NULL,
-                    updated_at = ?
-                WHERE event_id IN (
-                    SELECT event_id
-                    FROM l2_projection_jobs AS jobs
-                    WHERE {ready_projection_job_predicate('jobs')}
-                      AND {active_projection_event_predicate('jobs.event_id')}
-                    ORDER BY created_at ASC
-                    LIMIT ?
-                )
-                RETURNING *
-                """,
-                (
-                    consumer_name,
-                    now,
-                    now,
-                    int(limit),
-                ),
+                f"""UPDATE l2_projection_jobs
+                    SET min_ready_events = 1, updated_at = ?
+                    WHERE event_id = ? AND batch_owner = ? AND status = 'pending'
+                      AND attempt_count = 0 AND next_retry_at IS NULL AND replay_requested = 0
+                      AND max_events > 1 AND min_ready_events IS NULL AND created_at >= ?
+                      AND {active_projection_event_predicate("l2_projection_jobs.event_id")}""",
+                (now, event_id, owner, now - MAX_WAIT_SECONDS),
             )
-            rows = await cursor.fetchall()
             await db.commit()
-        return [self._row_to_dict(row) for row in rows]
+            return cursor.rowcount == 1
 
     async def bind_queued_batch(
         self,

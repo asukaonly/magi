@@ -17,27 +17,13 @@ logger = get_logger(__name__)
 
 _FIRST_CONTEXT_PROJECTION_CONFIRM_TIMEOUT_SECONDS = 1.0
 _FIRST_CONTEXT_PROJECTION_CONFIRM_INTERVAL_SECONDS = 0.02
-CHAT_PROJECTION_METADATA_KEYS = frozenset(
-    {
-        FIRST_CONTEXT_METADATA_KEY,
-        "l2_batch_owner",
-        "l2_batch_catch_up_owner",
-        "l2_batch_max_events",
-        "l2_batch_max_estimated_tokens",
-        "l2_batch_min_ready_events",
-        "l2_batch_max_wait_seconds",
-    }
-)
 
 
 def extract_chat_projection_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
     """Keep only metadata consumed by the durable chat projection path."""
 
-    return {
-        key: value
-        for key, value in metadata.items()
-        if key in CHAT_PROJECTION_METADATA_KEYS and value is not None
-    }
+    context = metadata.get(FIRST_CONTEXT_METADATA_KEY)
+    return {FIRST_CONTEXT_METADATA_KEY: context} if context is not None else {}
 
 
 async def wait_for_chat_memory_projection(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from ...events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
 from ..event_contracts import MemoryEvent
 from ..evidence import (
     classify_event_evidence,
@@ -14,6 +15,7 @@ from ..evidence import (
 )
 from ..l2.batching_policy import DEFAULT_L2_MAX_EVENTS_PER_BATCH
 from ..l2.pipeline.state import DEFAULT_L2_BATCH_FLUSH_INTERVAL_SECONDS
+from ..l2.projection.chat_schedule import MAX_WAIT_SECONDS, live_chat_owner, source_owner
 from ..layer_protocol import FanOutContext, LayerIngestResult, WILDCARD_EVENT_TYPES
 
 
@@ -77,10 +79,21 @@ class L2ProjectionLayer:
                 },
             )
         metadata = event.metadata_json
-        batch_owner = _coerce(metadata, "l2_batch_owner", str)
+        batch_owner = source_owner(_coerce(metadata, "l2_batch_owner", str))
         max_events = _coerce(metadata, "l2_batch_max_events", int)
         max_wait_seconds = _coerce(metadata, "l2_batch_max_wait_seconds", float)
-        if batch_owner is None and self._batching_enabled():
+        min_ready_events = _coerce(metadata, "l2_batch_min_ready_events", int)
+        interactive_owner = live_chat_owner(event)
+        if interactive_owner:
+            batch_owner = interactive_owner
+            guided = (metadata or {}).get("interaction_kind") == FIRST_CONTEXT_STORY_INTERACTION_KIND
+            if guided or not self._batching_enabled():
+                max_events, min_ready_events, max_wait_seconds = 1, 1, 1.0
+            else:
+                max_events = DEFAULT_L2_MAX_EVENTS_PER_BATCH
+                min_ready_events = None
+                max_wait_seconds = min(float(self._effective_max_wait_seconds()), MAX_WAIT_SECONDS)
+        elif batch_owner is None and self._batching_enabled():
             batch_owner = _default_batch_owner(event)
             if batch_owner is not None:
                 if max_events is None:
@@ -92,9 +105,9 @@ class L2ProjectionLayer:
             source=event.source,
             event_type=event.event_type,
             batch_owner=batch_owner,
-            catch_up_owner=_coerce(metadata, "l2_batch_catch_up_owner", str),
+            catch_up_owner=source_owner(_coerce(metadata, "l2_batch_catch_up_owner", str)),
             max_events=max_events,
-            min_ready_events=_coerce(metadata, "l2_batch_min_ready_events", int),
+            min_ready_events=min_ready_events,
             max_wait_seconds=max_wait_seconds,
         )
         return LayerIngestResult(

@@ -125,6 +125,10 @@ class ProjectionJobs:
             max_wait_seconds=max_wait_seconds,
         )
 
+    async def expedite_chat(self, *, event_id: str, owner: str) -> bool:
+        await self._database.initialize()
+        return await self._projection_queue.expedite_chat(event_id=event_id, owner=owner)
+
     async def has_projection_job(self, *, event_id: str) -> bool:
         """Return whether an L1 event has reached the durable L2 queue."""
         await self._database.initialize()
@@ -159,7 +163,7 @@ class ProjectionJobs:
         consumer_name: str,
         limit: int,
     ) -> list[Dict[str, Any]]:
-        """Claim up to *limit* pending projection jobs ordered by creation time."""
+        """Flush eligible work without bypassing in-flight chat dependencies."""
         if int(limit) <= 0:
             return []
         await self._database.initialize()

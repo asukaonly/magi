@@ -24,9 +24,6 @@ from ..events.user_message_dispatch import (
 )
 from ..i18n import t
 from .errors import ChatTurnConflictError
-from .first_context_projection import (
-    CHAT_PROJECTION_METADATA_KEYS,
-)
 from .ingress_models import (
     _PersistedUserTurn,
     _UserMessageSubmission,
@@ -34,10 +31,6 @@ from .ingress_models import (
 )
 from .ingress_submission import (
     _REASONING_PREFERENCES,
-)
-
-_RECOMPUTED_DELIVERY_METADATA_KEYS = frozenset(
-    key for key in CHAT_PROJECTION_METADATA_KEYS if key != FIRST_CONTEXT_METADATA_KEY
 )
 
 
@@ -283,9 +276,7 @@ def _build_request_fingerprint(runtime_envelope: dict[str, object]) -> str:
     request_identity = dict(runtime_envelope)
     raw_metadata = request_identity.get("metadata")
     metadata = dict(raw_metadata) if isinstance(raw_metadata, dict) else {}
-    for key in _RECOMPUTED_DELIVERY_METADATA_KEYS:
-        metadata.pop(key, None)
-    request_identity["metadata"] = metadata
+    request_identity["metadata"] = {key: value for key, value in metadata.items() if not key.startswith("l2_batch_")}
     canonical = json.dumps(
         request_identity,
         ensure_ascii=False,

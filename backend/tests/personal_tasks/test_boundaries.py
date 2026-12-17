@@ -118,10 +118,6 @@ async def test_selected_item_metadata_cannot_bypass_host_ownership(personal_serv
     from magi.api.routers.messages_models import UserMessageRequest
     from magi.personal_tasks.models import ItemPatch, TaskMutation
 
-    monkeypatch.setattr(
-        messages_dispatch, "build_bootstrap_l2_priority_metadata", AsyncMock(return_value={})
-    )
-    monkeypatch.setattr(messages_dispatch, "get_current_personality", lambda: "test")
     item = (
         await personal_service.mutate(
             "local_user",

@@ -518,3 +518,37 @@ async def test_invalid_completion_metrics_fail_before_durable_completion() -> No
     ]
     assert pipeline.state.stats.extract_completed == 0
     assert pipeline.state.stats.extract_failed == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("live,fenced", [(True, False), (False, False), (True, True)])
+async def test_chat_hint_is_scoped_and_follows_successful_commit(monkeypatch, live, fenced):
+    from magi.events.events import EventTypes
+
+    store = _ZombieSkipCognitionStore() if fenced else _RecordingCognitionStore()
+    pipeline = L2Pipeline(
+        cognition_store=store, l1_store=SimpleNamespace(),
+        entity_catalog=SimpleNamespace(), llm_service=SimpleNamespace(),
+    )
+    calls = []
+
+    async def notify(**payload):
+        assert store.call_order[-1] == "complete"
+        calls.append(payload)
+
+    async def extract(job):
+        return _result()
+
+    async def finish(job, result):
+        pass
+
+    monkeypatch.setattr("magi.memory.l2.pipeline.projection.notify_chat_memory_projected", notify)
+    job = _job("event")
+    job.interactive = live
+    job.events[0].update(
+        source="chat", event_type=EventTypes.USER_MESSAGE, idempotency_key="message",
+        user_id="user", session_id="session", content="private",
+    )
+    await pipeline.state.projection_consumer.execute(job, extract=extract, finish=finish)
+    expected = {"user_id": "user", "session_id": "session", "message_id": "message"}
+    assert calls == ([expected] if live and not fenced else [])

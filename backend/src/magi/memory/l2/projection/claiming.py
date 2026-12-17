@@ -12,6 +12,7 @@ import aiosqlite
 
 from ....core.sqlite import sqlite_connection_async
 from ..batching_policy import BatchingPolicy, BucketState, decide_flush
+from .chat_schedule import LIVE_OWNER_PREFIX, select_chat_prefix
 from .governance import active_projection_event_predicate, ready_projection_job_predicate
 
 
@@ -145,6 +146,7 @@ class ProjectionQueueClaimingMixin:
         consumer_name: str,
         limit: int,
         on_deferred_until: Callable[[float], None] | None = None,
+        force: bool = False,
     ) -> list[Dict[str, Any]]:
         """Claim pending jobs whose owner bucket is ready for extraction."""
         host = self._claiming_host()
@@ -183,6 +185,7 @@ class ProjectionQueueClaimingMixin:
                 now=now,
                 on_deferred_until=on_deferred_until,
                 claim_mode=claim_mode,
+                force=force,
                 projection_queue_module=projection_queue_module,
             )
             if not selected_event_ids:
@@ -216,6 +219,7 @@ class ProjectionQueueClaimingMixin:
         limit: int,
         now: float,
         claim_mode: str,
+        force: bool,
         projection_queue_module: Any,
         on_deferred_until: Callable[[float], None] | None = None,
     ) -> tuple[list[str], dict[str, str]]:
@@ -223,19 +227,45 @@ class ProjectionQueueClaimingMixin:
         effective_owner_by_event_id: dict[str, str] = {}
         remaining = limit
 
+        buckets = await self._fetch_owner_buckets(db, now=now)
+        for bucket in buckets:
+            if not bucket.owner.startswith(LIVE_OWNER_PREFIX):
+                continue
+            prefix = await select_chat_prefix(
+                db, owner=bucket.owner, now=now, limit=remaining,
+                force=force, on_deferred_until=on_deferred_until,
+            )
+            selected_event_ids.extend(prefix)
+            remaining -= len(prefix)
+            if not remaining:
+                return selected_event_ids, effective_owner_by_event_id
+
+        if force:
+            async with db.execute(
+                f"""SELECT event_id FROM l2_projection_jobs jobs
+                    WHERE {ready_projection_job_predicate("jobs")}
+                      AND {active_projection_event_predicate("jobs.event_id")}
+                      AND COALESCE(batch_owner, '') NOT GLOB ?
+                    ORDER BY created_at LIMIT ?""",
+                (LIVE_OWNER_PREFIX + "*", remaining),
+            ) as cursor:
+                selected_event_ids.extend(str(row["event_id"]) for row in await cursor.fetchall())
+            return selected_event_ids, effective_owner_by_event_id
+
         unowned_event_ids = await self._select_unowned_event_ids(db, limit=remaining)
         selected_event_ids.extend(unowned_event_ids)
         remaining -= len(unowned_event_ids)
         if remaining <= 0:
             return selected_event_ids, effective_owner_by_event_id
 
-        buckets = await self._fetch_owner_buckets(db, now=now)
         low_frequency_owners_by_tail: dict[str, list[_OwnerBucket]] = {}
         steady_wait_cap = float(projection_queue_module.DEFAULT_L2_STEADY_STATE_MAX_WAIT_SECONDS)
 
         for bucket in buckets:
             if remaining <= 0:
                 break
+            if bucket.owner.startswith(LIVE_OWNER_PREFIX):
+                continue
             claim_count = self._claim_count_for_owner_bucket(
                 bucket,
                 claim_mode=claim_mode,

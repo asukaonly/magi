@@ -364,6 +364,7 @@ class L2BatchJob:
     user_id: str | None = None
     projection_leases: list[L2ProjectionLease] = field(default_factory=list)
     job_type: str = "extract_batch"
+    interactive: bool = False
     oldest_event_timestamp: float = 0.0
     newest_event_timestamp: float = 0.0
 

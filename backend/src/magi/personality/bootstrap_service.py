@@ -37,8 +37,6 @@ from .loader import BootstrapConfig, PersonalityConfig
 logger = get_logger(__name__)
 
 BOOTSTRAP_OPENING_LLM_TIMEOUT_SECONDS = 10.0
-BOOTSTRAP_L2_PRIORITY_MAX_WAIT_SECONDS = 1.0
-BOOTSTRAP_L2_PRIORITY_WINDOW_SECONDS = 15 * 60
 BOOTSTRAP_IMPORT_SAMPLE_WINDOW_SECONDS = 7 * 24 * 60 * 60
 BOOTSTRAP_EXTENDED_SAMPLE_WINDOW_SECONDS = 90 * 24 * 60 * 60
 BOOTSTRAP_IMPORT_SAMPLE_MAX_SOURCES = 4
@@ -344,24 +342,6 @@ def _milestone_matches_persona(milestone: Any, persona_name: str, persona_id: st
     return metadata.get("persona_name") == persona_name
 
 
-def _milestone_matches_scope(
-    milestone: Any,
-    *,
-    persona_name: str,
-    persona_id: str,
-    user_id: str,
-    session_id: str,
-) -> bool:
-    metadata = getattr(milestone, "metadata", {}) or {}
-    if not _milestone_matches_persona(milestone, persona_name, persona_id):
-        return False
-    if user_id and str(metadata.get("user_id") or "") != user_id:
-        return False
-    if session_id and str(metadata.get("session_id") or "") != session_id:
-        return False
-    return True
-
-
 async def get_shared_growth_engine() -> GrowthMemoryEngine:
     """Return a lazily initialized GrowthMemoryEngine singleton."""
     global _growth_engine_instance
@@ -370,57 +350,6 @@ async def get_shared_growth_engine() -> GrowthMemoryEngine:
         _growth_engine_instance = GrowthMemoryEngine(str(runtime_paths.growth_db_path))
         await _growth_engine_instance.init()
     return _growth_engine_instance
-
-
-async def build_bootstrap_l2_priority_metadata(
-    *,
-    user_id: str,
-    session_id: str = "",
-    persona_name: str,
-    persona_id: str = "",
-    force: bool = False,
-) -> Dict[str, Any]:
-    """Return short-lived queue overrides right after the opening is injected."""
-    normalized_persona_name = str(persona_name or "").strip()
-    if not normalized_persona_name:
-        return {}
-
-    if not force:
-        growth_engine = await get_shared_growth_engine()
-        started_milestones = await growth_engine.get_milestones(
-            milestone_type=MilestoneType.BOOTSTRAP_STARTED,
-            limit=20,
-        )
-        matching = next(
-            (
-                milestone
-                for milestone in started_milestones
-                if _milestone_matches_scope(
-                    milestone,
-                    persona_name=normalized_persona_name,
-                    persona_id=persona_id,
-                    user_id=user_id,
-                    session_id=session_id,
-                )
-            ),
-            None,
-        )
-        if matching is None:
-            return {}
-        if (
-            time.time() - float(getattr(matching, "timestamp", 0.0) or 0.0)
-        ) > BOOTSTRAP_L2_PRIORITY_WINDOW_SECONDS:
-            return {}
-
-    owner_suffix = str(persona_id or normalized_persona_name).strip()
-    if not owner_suffix:
-        raise ValueError("bootstrap L2 priority metadata requires persona_id or persona_name")
-    return {
-        "l2_batch_owner": f"bootstrap:{user_id}:{owner_suffix}",
-        "l2_batch_max_events": 1,
-        "l2_batch_min_ready_events": 1,
-        "l2_batch_max_wait_seconds": BOOTSTRAP_L2_PRIORITY_MAX_WAIT_SECONDS,
-    }
 
 
 class BootstrapDialogueService:

@@ -25,10 +25,6 @@ def message_api(monkeypatch):
         messages_dispatch, "_ensure_runtime_ready_for_user_message", AsyncMock(return_value=None)
     )
     monkeypatch.setattr(messages_dispatch, "dispatch_user_message", dispatch)
-    monkeypatch.setattr(
-        messages_dispatch, "build_bootstrap_l2_priority_metadata", AsyncMock(return_value={})
-    )
-    monkeypatch.setattr(messages_dispatch, "get_current_personality", lambda: "test")
     app = FastAPI()
     app.include_router(
         _build_public_router(user_messages_router, _PUBLIC_ROUTE_METHODS["messages"]),

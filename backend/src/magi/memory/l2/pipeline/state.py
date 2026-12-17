@@ -19,13 +19,12 @@ from ..batching_policy import DEFAULT_L2_MAX_EVENTS_PER_BATCH
 from ..entities.catalog import L2EntityCatalog
 from ..llm_service import L2LLMService
 from ..models import (
-    L2BatchJob,
     L2FocalEntityRef,
     ReconciledTraitOutcome,
 )
 from ..promotion_counter import L2PromotionCounter
 from ..store import L2CognitionStore
-from .buffers import EntityReviewQueue, SessionEntityBuffer
+from .buffers import EntityReviewQueue, ExtractionQueue, SessionEntityBuffer
 from .projection import ProjectionJobConsumer
 
 logger = get_logger(__name__)
@@ -96,7 +95,7 @@ class PipelineState:
     projection_handoff_callback: Callable[[], Awaitable[int]] | None
     extraction_profile_provider: Callable[[], Iterable[Any]] | None
     batch_flush_interval_seconds: int
-    extract_queue: asyncio.Queue[L2BatchJob | None]
+    extract_queue: ExtractionQueue
     reconcile_queue: EntityReviewQueue
     snapshot_queue: EntityReviewQueue
     extract_worker_count: int
@@ -146,7 +145,7 @@ class PipelineState:
         self.projection_handoff_callback = projection_handoff_callback
         self.extraction_profile_provider = extraction_profile_provider
         self.batch_flush_interval_seconds = max(0, int(batch_flush_interval_seconds))
-        self.extract_queue = asyncio.Queue(maxsize=DEFAULT_L2_PROJECTION_CLAIM_LIMIT)
+        self.extract_queue = ExtractionQueue(maxsize=DEFAULT_L2_PROJECTION_CLAIM_LIMIT)
         self.claim_lock = asyncio.Lock()
         self.projection_wakeup = asyncio.Event()
         self.reconcile_queue = EntityReviewQueue()

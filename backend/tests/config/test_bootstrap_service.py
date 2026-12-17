@@ -6,9 +6,6 @@ import pytest
 
 from magi.personality.bootstrap_service import BootstrapDialogueService
 from magi.personality.bootstrap_service import BOOTSTRAP_OPENING_LLM_TIMEOUT_SECONDS
-from magi.personality.bootstrap_service import BOOTSTRAP_L2_PRIORITY_MAX_WAIT_SECONDS
-from magi.personality.bootstrap_service import BOOTSTRAP_L2_PRIORITY_WINDOW_SECONDS
-from magi.personality.bootstrap_service import build_bootstrap_l2_priority_metadata
 from magi.personality.growth_memory import GrowthMemoryEngine, Milestone, MilestoneType
 from magi.personality.loader import PersonalityConfig
 
@@ -464,87 +461,6 @@ class TestBootstrapReply:
 
         mock_bridge.chat.assert_awaited_once()
         l2_store.upsert_entity_facet.assert_not_awaited()
-
-
-class TestBootstrapL2PriorityMetadata:
-    @pytest.mark.asyncio
-    async def test_returns_fast_flush_metadata_after_recent_opening(self):
-        started_milestone = Milestone(
-            id="m1",
-            type=MilestoneType.BOOTSTRAP_STARTED,
-            title="bootstrap_started_test",
-            description="started",
-            timestamp=2000.0,
-            metadata={
-                "persona_name": "test",
-                "persona_id": "persona-1",
-                "user_id": "u1",
-                "session_id": "s1",
-            },
-        )
-
-        growth = AsyncMock(spec=GrowthMemoryEngine)
-        growth.get_milestones.return_value = [started_milestone]
-
-        with (
-            patch(
-                "magi.personality.bootstrap_service.get_shared_growth_engine",
-                new_callable=AsyncMock,
-                return_value=growth,
-            ),
-            patch("magi.personality.bootstrap_service.time.time", return_value=2001.0),
-        ):
-            metadata = await build_bootstrap_l2_priority_metadata(
-                user_id="u1",
-                session_id="s1",
-                persona_name="test",
-                persona_id="persona-1",
-            )
-
-        assert metadata == {
-            "l2_batch_owner": "bootstrap:u1:persona-1",
-            "l2_batch_max_events": 1,
-            "l2_batch_min_ready_events": 1,
-            "l2_batch_max_wait_seconds": BOOTSTRAP_L2_PRIORITY_MAX_WAIT_SECONDS,
-        }
-
-    @pytest.mark.asyncio
-    async def test_returns_empty_metadata_without_recent_matching_opening(self):
-        started_milestone = Milestone(
-            id="m1",
-            type=MilestoneType.BOOTSTRAP_STARTED,
-            title="bootstrap_started_test",
-            description="started",
-            timestamp=1000.0,
-            metadata={
-                "persona_name": "test",
-                "persona_id": "persona-1",
-                "user_id": "u1",
-                "session_id": "s1",
-            },
-        )
-        growth = AsyncMock(spec=GrowthMemoryEngine)
-        growth.get_milestones.return_value = [started_milestone]
-
-        with (
-            patch(
-                "magi.personality.bootstrap_service.get_shared_growth_engine",
-                new_callable=AsyncMock,
-                return_value=growth,
-            ),
-            patch(
-                "magi.personality.bootstrap_service.time.time",
-                return_value=1000.0 + BOOTSTRAP_L2_PRIORITY_WINDOW_SECONDS + 1,
-            ),
-        ):
-            metadata = await build_bootstrap_l2_priority_metadata(
-                user_id="u1",
-                session_id="s1",
-                persona_name="test",
-                persona_id="persona-1",
-            )
-
-        assert metadata == {}
 
 
 def test_build_opening_system_prompt_uses_selected_past_writing_as_data():

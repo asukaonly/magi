@@ -33,9 +33,6 @@ async def test_inline_skill_prompt_renders_trusted_expansion_and_template_digest
         messages_dispatch, "expand_skill", lambda **kwargs: expand_skill(**kwargs, loader=loader)
     )
     monkeypatch.setattr(messages_dispatch, "get_enabled_skill_names", lambda: {"review"})
-    monkeypatch.setattr(
-        messages_dispatch, "build_bootstrap_l2_priority_metadata", AsyncMock(return_value={})
-    )
     dispatch = AsyncMock(
         return_value=SimpleNamespace(
             success=True,

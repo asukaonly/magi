@@ -10,8 +10,6 @@ from magi_plugin_sdk.endpoints import EndpointRef
 from ...core.logger import get_logger
 from ... import i18n as core_i18n
 from ...mcp.attachment_resolver import resolve_attachment_resources
-from ...personality.active_persona import get_current_personality
-from ...personality.bootstrap_service import build_bootstrap_l2_priority_metadata
 from ...skills.expander import expand_skill
 from ...skills.service_access import get_enabled_skill_names
 from ...core.runtime_namespace import DEFAULT_RUNTIME_NAMESPACE
@@ -179,6 +177,9 @@ async def _prepare_api_dispatch_metadata(
     metadata.pop("recall_feedback", None)
     metadata.pop("interaction_kind", None)
     metadata.pop("first_context", None)
+    for key in tuple(metadata):
+        if key.startswith("l2_batch_"):
+            del metadata[key]
     metadata.pop("reasoning_preference", None)
     metadata.pop("run_disposition", None)
     metadata.pop("skill_invocation", None)
@@ -191,14 +192,6 @@ async def _prepare_api_dispatch_metadata(
         metadata["run_disposition"] = request.run_disposition
     if request.skill_invocation is not None:
         metadata["skill_invocation"] = _build_inline_skill_context(request)
-    metadata.update(
-        await build_bootstrap_l2_priority_metadata(
-            user_id=request.user_id,
-            session_id=request.session_id,
-            persona_name=get_current_personality(),
-            force=request.interaction_kind == "first_context_story",
-        )
-    )
     reply_to_message_id = str(request.reply_to_message_id or "").strip() or None
     if reply_to_message_id is not None:
         metadata["reply_to_message_id"] = reply_to_message_id

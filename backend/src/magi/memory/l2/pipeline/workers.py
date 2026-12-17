@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
-from dataclasses import dataclass
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from typing import Any
+from weakref import WeakValueDictionary
 
 from magi.memory.l2.pipeline.extraction import BatchExtractor
 from magi.memory.l2.pipeline.model_window import projection_write_scope
@@ -58,6 +61,9 @@ class ProjectionWorkers:
     queues: ProjectionQueues
     state: PipelineState
     values: ProjectionValues
+    _chat_locks: WeakValueDictionary[tuple[str | None, str | None], asyncio.Lock] = field(
+        default_factory=WeakValueDictionary, init=False,
+    )
 
     async def _load_evidence_timestamps(self, entity_id: str) -> dict[str, float]:
         """Load durable L1 timestamps used by deterministic reconciliation."""
@@ -86,15 +92,20 @@ class ProjectionWorkers:
 
         while True:
             job = await self.state.extract_queue.get()
-            if self.state.extract_queue.empty():
+            if self.state.extract_queue.qsize() in (0, self.state.extract_queue.maxsize - 1):
                 self.state.projection_wakeup.set()
             try:
                 if job is None:
                     break
-                async with self.state.memory_operation_guard():
+                # One durable prefix may split into multiple token-bounded jobs.
+                scope = (job.user_id, job.session_id)
+                guard = self._chat_locks.setdefault(scope, asyncio.Lock()) if job.interactive else nullcontext()
+                async with guard, self.state.memory_operation_guard():
                     await self._process_extract_job(job)
             finally:
                 self.state.extract_queue.task_done()
+                if job is not None and job.interactive:
+                    self.state.projection_wakeup.set()
 
     async def _process_extract_job(self, job: L2BatchJob) -> None:
         if self.state.cognition_store is None:

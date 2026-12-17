@@ -3,8 +3,46 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 
 import aiosqlite
+
+from ..batch_models import L2BatchJob
+
+
+class ExtractionQueue:
+    """Bound live overtaking to one queue length, preserving FIFO within a class."""
+
+    def __init__(self, maxsize: int) -> None:
+        self.maxsize = maxsize
+        self._order = itertools.count()
+        self._items: asyncio.PriorityQueue[tuple[int, int, L2BatchJob | None]] = asyncio.PriorityQueue(maxsize)
+
+    async def put(self, item: L2BatchJob | None) -> None:
+        sequence = next(self._order)
+        rank = sequence if item is not None and item.interactive else sequence + self.maxsize
+        await self._items.put((rank, sequence, item))
+
+    async def get(self) -> L2BatchJob | None:
+        return (await self._items.get())[2]
+
+    def get_nowait(self) -> L2BatchJob | None:
+        return self._items.get_nowait()[2]
+
+    def task_done(self) -> None:
+        self._items.task_done()
+
+    async def join(self) -> None:
+        await self._items.join()
+
+    def empty(self) -> bool:
+        return self._items.empty()
+
+    def full(self) -> bool:
+        return self._items.full()
+
+    def qsize(self) -> int:
+        return self._items.qsize()
 
 
 class EntityReviewQueue(asyncio.Queue[list[str] | None]):

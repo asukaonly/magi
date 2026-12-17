@@ -11,7 +11,7 @@ from magi.memory.l2.pipeline.state import PipelineState
 from magi.memory.l2.pipeline.workers import ProjectionWorkers
 
 from ....core.logger import get_logger
-from .buffers import EntityReviewQueue
+from .buffers import EntityReviewQueue, ExtractionQueue
 from .projection import ProjectionJobConsumer
 from .projection_batches import ProjectionBatchBuilder
 from .state import (
@@ -132,7 +132,7 @@ class PipelineLifecycle:
         if self.state.stats.is_running:
             raise RuntimeError("L2 pipeline must be stopped before reset")
         self.state.lifecycle_epoch += 1
-        self.state.extract_queue = asyncio.Queue(maxsize=DEFAULT_L2_PROJECTION_CLAIM_LIMIT)
+        self.state.extract_queue = ExtractionQueue(maxsize=DEFAULT_L2_PROJECTION_CLAIM_LIMIT)
         self.state.projection_wakeup.clear()
         self.state.reconcile_queue = EntityReviewQueue()
         self.state.snapshot_queue = EntityReviewQueue()

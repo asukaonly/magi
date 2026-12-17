@@ -34,16 +34,6 @@ logger = logging.getLogger(__name__)
 
 EventTranslator = Callable[[Event], Optional[MemoryEvent]]
 
-_USER_MESSAGE_MEMORY_METADATA_KEYS = {
-    "first_context",
-    "l2_batch_owner",
-    "l2_batch_catch_up_owner",
-    "l2_batch_max_events",
-    "l2_batch_max_estimated_tokens",
-    "l2_batch_min_ready_events",
-    "l2_batch_max_wait_seconds",
-}
-
 
 def translate(event: Event) -> Optional[MemoryEvent]:
     handler = _DISPATCH.get(event.type)
@@ -128,7 +118,7 @@ def _from_user_message(event: Event) -> MemoryEvent:
     memory_metadata = {
         key: value
         for key, value in dict(p.metadata or {}).items()
-        if key in _USER_MESSAGE_MEMORY_METADATA_KEYS and value is not None
+        if key == "first_context" and value is not None
     }
     if event.source == "chat" and p.metadata.get("explicit_memory") is True:
         memory_metadata["explicit_memory"] = True

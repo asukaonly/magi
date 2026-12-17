@@ -9,10 +9,13 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
 from ....core.logger import get_logger
+from ....events.events import EventTypes
+from ....runtime_trace.memory_projection import notify_chat_memory_projected
 from ...l1.event_store import L1EventStore
 from ..entities.identity_repository import EntityIdentityUnavailableError
 from ..llm_json_client import L2LLMBudgetExceededError, L2LLMJsonError
 from ..models import L2BatchJob
+from ..projection.chat_schedule import LIVE_OWNER_PREFIX
 from ..projection.errors import ProjectionInputsChangedError
 from ..projection.models import TerminalClaimFailureContext
 from ..projection.jobs import ProjectionJobs
@@ -120,6 +123,13 @@ class ProjectionJobConsumer:
                 event_ids=[lease.event_id for lease in missing_leases],
             )
 
+        live_ids = {
+            str(row["event_id"]) for row in claimed_rows
+            if str(row.get("batch_owner") or "").startswith(LIVE_OWNER_PREFIX)
+        }
+        for job in jobs:
+            job.interactive = bool(live_ids) and all(key in live_ids for key in job.event_ids)
+        jobs.sort(key=lambda job: not job.interactive)
         enqueued = 0
         for job in jobs:
             bound = await self._repository.bind_projection_job_batch(
@@ -175,6 +185,14 @@ class ProjectionJobConsumer:
             completed = await self._repository.complete_projection_jobs(job.projection_leases)
             if completed != len(job.projection_leases):
                 raise RuntimeError("projection_attempt_fenced_before_completion")
+            if job.interactive:
+                for event in job.events:
+                    if event.get("source") == "chat" and event.get("event_type") == EventTypes.USER_MESSAGE:
+                        await notify_chat_memory_projected(
+                            user_id=str(event.get("user_id") or ""),
+                            session_id=str(event.get("session_id") or ""),
+                            message_id=str(event.get("idempotency_key") or ""),
+                        )
             await self._drain_links()
         return result
 

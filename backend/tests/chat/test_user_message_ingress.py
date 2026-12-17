@@ -685,7 +685,7 @@ async def test_dispatch_user_message_rejects_pending_ask_answer_with_attachments
 
 
 @pytest.mark.asyncio
-async def test_dispatch_user_message_projects_only_l2_queue_metadata(
+async def test_dispatch_user_message_does_not_project_caller_queue_overrides(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     queue = _FakeRuntimeCommandQueue()
@@ -708,10 +708,7 @@ async def test_dispatch_user_message_projects_only_l2_queue_metadata(
     )
 
     assert outcome.success is True
-    assert chat_projector.user_messages[0]["metadata"] == {
-        "l2_batch_owner": "bootstrap:u1:test",
-        "l2_batch_max_events": 1,
-    }
+    assert chat_projector.user_messages[0]["metadata"] == {}
 
 
 @pytest.mark.asyncio

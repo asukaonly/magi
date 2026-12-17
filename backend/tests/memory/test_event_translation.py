@@ -186,11 +186,6 @@ def test_first_context_metadata_and_l2_priority_hints_survive_translation():
     assert memory_event.metadata_json == {
         "interaction_kind": "first_context_story",
         "first_context": first_context,
-        "l2_batch_owner": "bootstrap:u:test",
-        "l2_batch_max_events": 1,
-        "l2_batch_max_estimated_tokens": 128,
-        "l2_batch_min_ready_events": 1,
-        "l2_batch_max_wait_seconds": 1.0,
     }
     classification = classify_event_evidence(memory_event)
     policy = resolve_l2_policy(classification)

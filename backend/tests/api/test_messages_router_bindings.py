@@ -90,9 +90,6 @@ def test_public_send_dispatches_the_requested_identity_and_message(
     )
     monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", _runtime_ready)
     monkeypatch.setattr(messages_dispatch, "dispatch_user_message", dispatch)
-    monkeypatch.setattr(
-        messages_dispatch, "build_bootstrap_l2_priority_metadata", AsyncMock(return_value={})
-    )
     body = {"message": "hello", "session_id": "session-1", "metadata": metadata}
     if user:
         body["user_id"] = user
@@ -115,7 +112,6 @@ async def test_send_user_message_forwards_controlled_first_context_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured: dict[str, object] = {}
-    priority_calls: list[dict[str, object]] = []
 
     async def _fake_dispatch_user_message(**kwargs):  # type: ignore[no-untyped-def]
         captured.update(kwargs)
@@ -127,17 +123,8 @@ async def test_send_user_message_forwards_controlled_first_context_fields(
             message_id="message-first-context",
         )
 
-    async def _priority(**kwargs):  # type: ignore[no-untyped-def]
-        priority_calls.append(dict(kwargs))
-        return {
-            "l2_batch_owner": "bootstrap:local_user:test",
-            "l2_batch_max_events": 1,
-        }
-
     monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", _runtime_ready)
     monkeypatch.setattr(messages_dispatch, "dispatch_user_message", _fake_dispatch_user_message)
-    monkeypatch.setattr(messages_dispatch, "build_bootstrap_l2_priority_metadata", _priority)
-    monkeypatch.setattr(messages_dispatch, "get_current_personality", lambda: "test")
 
     response = await messages_router.send_user_message(
         messages_router.UserMessageRequest(
@@ -163,11 +150,7 @@ async def test_send_user_message_forwards_controlled_first_context_fields(
         "question_id": "preferred_name",
         "question_text": "希望 Magi 平时怎么称呼你？昵称就可以。",
     }
-    assert captured["metadata"] == {
-        "l2_batch_owner": "bootstrap:local_user:test",
-        "l2_batch_max_events": 1,
-    }
-    assert priority_calls[0]["force"] is True
+    assert captured["metadata"] == {}
 
 
 @pytest.mark.parametrize(
@@ -228,9 +211,6 @@ async def test_send_user_message_forwards_structured_recall_feedback(
 
     monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", _runtime_ready)
     monkeypatch.setattr(messages_dispatch, "dispatch_user_message", _fake_dispatch_user_message)
-    monkeypatch.setattr(
-        messages_dispatch, "build_bootstrap_l2_priority_metadata", AsyncMock(return_value={})
-    )
 
     response = await messages_router.send_user_message(
         messages_router.UserMessageRequest(
@@ -290,9 +270,6 @@ async def test_send_user_message_passes_attachments_and_workspace_path(
 
     monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", _runtime_ready)
     monkeypatch.setattr(messages_dispatch, "dispatch_user_message", _fake_dispatch_user_message)
-    monkeypatch.setattr(
-        messages_dispatch, "build_bootstrap_l2_priority_metadata", AsyncMock(return_value={})
-    )
 
     response = await messages_router.send_user_message(
         messages_router.UserMessageRequest(
@@ -334,9 +311,6 @@ async def test_send_user_message_rejects_when_runtime_is_not_ready(
 
     monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", _fake_runtime_status)
     monkeypatch.setattr(messages_dispatch, "dispatch_user_message", _fake_dispatch_user_message)
-    monkeypatch.setattr(
-        messages_dispatch, "build_bootstrap_l2_priority_metadata", AsyncMock(return_value={})
-    )
 
     response = await messages_router.send_user_message(
         messages_router.UserMessageRequest(
@@ -352,7 +326,7 @@ async def test_send_user_message_rejects_when_runtime_is_not_ready(
 
 
 @pytest.mark.asyncio
-async def test_send_user_message_merges_bootstrap_l2_priority_metadata(
+async def test_send_user_message_rejects_client_batch_overrides(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured: dict[str, object] = {}
@@ -368,35 +342,18 @@ async def test_send_user_message_merges_bootstrap_l2_priority_metadata(
 
     monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", _runtime_ready)
     monkeypatch.setattr(messages_dispatch, "dispatch_user_message", _fake_dispatch_user_message)
-    monkeypatch.setattr(
-        messages_dispatch,
-        "build_bootstrap_l2_priority_metadata",
-        AsyncMock(
-            return_value={
-                "l2_batch_owner": "bootstrap:u1:test",
-                "l2_batch_max_events": 1,
-                "l2_batch_min_ready_events": 1,
-                "l2_batch_max_wait_seconds": 1.0,
-            }
-        ),
-    )
-
     response = await messages_router.send_user_message(
         messages_router.UserMessageRequest(
             message="hello",
             user_id="u1",
             session_id="session-1",
-            metadata={"runtime_namespace": "desktop"},
+            metadata={"runtime_namespace": "desktop", "l2_batch_owner": "spoof", "l2_batch_max_events": 1},
         )
     , http_request=Request({"type": "http", "headers": []}))
 
     assert response.success is True
     assert captured["metadata"] == {
         "runtime_namespace": "desktop",
-        "l2_batch_owner": "bootstrap:u1:test",
-        "l2_batch_max_events": 1,
-        "l2_batch_min_ready_events": 1,
-        "l2_batch_max_wait_seconds": 1.0,
     }
 
 
@@ -729,14 +686,6 @@ def test_client_turn_id_validation_has_a_safe_counterexample(value, valid):
 async def test_reasoning_preference_is_canonical_typed_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _empty_metadata(**_kwargs):  # type: ignore[no-untyped-def]
-        return {}
-
-    monkeypatch.setattr(
-        messages_dispatch,
-        "build_bootstrap_l2_priority_metadata",
-        _empty_metadata,
-    )
     request = messages_router.UserMessageRequest(
         message="Plan a day trip",
         reasoning_preference="fast",
@@ -1094,7 +1043,6 @@ def test_public_send_uses_gateway_device_identity_not_message_metadata(monkeypat
     ))
     monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", _runtime_ready)
     monkeypatch.setattr(messages_dispatch, "dispatch_user_message", dispatch)
-    monkeypatch.setattr(messages_dispatch, "build_bootstrap_l2_priority_metadata", AsyncMock(return_value={}))
     with _public_message_client() as client:
         response = client.post("/api/messages/send", headers={"x-magi-client-id": "paired-phone"}, json={
             "message": "hello", "session_id": "session-1",
@@ -1120,7 +1068,6 @@ def test_public_send_validates_explicit_targets_before_admission(monkeypatch, un
     monkeypatch.setattr(messages_dispatch, "get_api_runtime_dependencies", lambda: SimpleNamespace(
         channels_module=SimpleNamespace(endpoint_catalog=catalog)))
     monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", _runtime_ready)
-    monkeypatch.setattr(messages_dispatch, "build_bootstrap_l2_priority_metadata", AsyncMock(return_value={}))
     async def admit(**kwargs):
         await kwargs["validate_delivery_targets"](kwargs["delivery_targets"])
         return MessageDispatchOutcome(

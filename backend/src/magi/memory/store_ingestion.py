@@ -11,6 +11,7 @@ from ..events.events import Event, EventLevel, EventTypes
 from ..utils.diagnostic_logging import full_content_logging_enabled
 from .event_contracts import MemoryEvent, normalize_runtime_event
 from .l2.models import ManualL2EventRequest
+from .l2.projection.chat_schedule import chat_owner, live_chat_owner
 from .layer_protocol import FanOutContext, MemoryLayer, WILDCARD_EVENT_TYPES
 from .layers import L1Layer, L2ProjectionLayer, L4Layer
 from .source_event_governance import (
@@ -67,6 +68,45 @@ class MemoryIngestionMixin:
                     "skip_reason": "memory_clear_epoch_changed",
                 }
             return await self._ingest_memory_event(memory_event)
+
+    async def expedite_chat_projection(self, *, user_id: str, session_id: str, turn_id: str) -> bool:
+        """Apply a timing hint under the post-turn caller's memory operation guard."""
+        if not (user_id and session_id and turn_id and self.l1 and self.l2 and self.l2_pipeline):
+            return False
+        # The deletion selector unions session and turn matches. Query the
+        # turn alone, then require an exact live user/session/turn match.
+        ids = await self.l1.list_active_event_ids_by_chat_sources(
+            user_id=user_id, turn_ids=[turn_id], limit=9,
+        )
+        if not ids or len(ids) > 8:
+            return False
+        owner = chat_owner(user_id, session_id)
+        events = await self.l1.get_active_memory_events(ids)
+        matches = [
+            event_id for event_id, event in events.items()
+            if event.turn_id == turn_id and live_chat_owner(event) == owner
+        ]
+        if len(matches) != 1:
+            return False
+        event = events[matches[0]]
+        if event.session_seq is not None and event.session_seq > 1:
+            # Repeating a request need not split another batch. Keep every
+            # original and its normal extraction, including genuine corrections.
+            prior = await self.l1.query_session_event_window(
+                user_id=user_id, session_id=session_id, center_session_seq=event.session_seq - 1,
+                window=1, include_metadata_json=False, include_embedding_fields=False,
+            )
+            if any(
+                row.get("event_type") == EventTypes.USER_MESSAGE
+                and row.get("event_id") != event.event_id
+                and row.get("content") == event.content
+                for row in prior
+            ):
+                return False
+        advanced = await self.l2.projection_jobs.expedite_chat(event_id=matches[0], owner=owner)
+        if advanced:
+            self.l2_pipeline.notify_projection_work()
+        return bool(advanced)
 
     async def _ingest_memory_event(self, memory_event: MemoryEvent) -> Dict[str, Any]:
         """Fan one normalized event out while destructive clears are excluded."""

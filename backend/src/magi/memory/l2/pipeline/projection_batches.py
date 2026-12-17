@@ -16,6 +16,7 @@ from ..batching_policy import (
     BucketState,
     decide_flush,
 )
+from ..projection.chat_schedule import LIVE_OWNER_PREFIX
 from ..models import L2BatchJob, L2PendingBatchBucket, L2ProjectionLease, build_l2_batch_bucket_key
 
 
@@ -72,6 +73,8 @@ class ProjectionBatchBuilder:
             user_id=event.user_id,
             owner_key=normalized_owner_key,
         )
+        if normalized_owner_key and normalized_owner_key.startswith(LIVE_OWNER_PREFIX):
+            bucket_key = normalized_owner_key
         if bucket_key is None:
             state.jobs.append(self._build_direct_projection_job(event, row=row))
             return
@@ -187,10 +190,10 @@ class ProjectionBatchBuilder:
 
 def _projection_owner_key(row: dict[str, Any], event: MemoryEvent) -> str | None:
     owner_key = row.get("effective_batch_owner")
-    if owner_key is None and isinstance(event.metadata_json, dict):
-        owner_key = event.metadata_json.get("l2_batch_owner")
     if owner_key is None:
         owner_key = row.get("batch_owner")
+    if owner_key is None and isinstance(event.metadata_json, dict):
+        owner_key = event.metadata_json.get("l2_batch_owner")
     return str(owner_key) if owner_key is not None else None
 
 

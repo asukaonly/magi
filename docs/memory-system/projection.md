@@ -69,7 +69,43 @@ per-message wait and schedules unfinished obligations for retry. First-context
 acceptance retains its bounded confirmation wait. A missing receipt remains
 unconfirmed; nonblocking recovery must not mark projection complete.
 
-Batch policy:
+### Interactive chat scheduling
+
+The same durable projection queue owns both live conversation and background
+work. Chat submits the controlled interaction kind and first-context fields.
+Only memory chooses a batching owner and deadlines. An opening milestone does
+not make every message in a persona session urgent. Live user messages are
+scoped by user and session. Imported chat and plugin owners stay on their
+source policies, including catch-up batching.
+
+- Guided answers are eligible individually on arrival. A live session's
+  first user message or a return after 45 seconds of inactivity has a 1.5
+  second soft deadline. The preceding job's arrival time survives a restart.
+- A continuing conversation normally batches up to 12 messages, waiting for
+  seven seconds of quiet for a single message or twelve seconds for a burst.
+  The oldest message caps the wait at 30 seconds or a shorter configured limit.
+- A fresh undismissed suggestion makes the adjacent user reply eligible
+  individually. Eligibility grants no right to accept, retract or change a
+  fact. The [spoken reply checks](corrections.md) still apply.
+- A timely [shared analysis](attention.md) hint can lower the existing ready
+  threshold for its own pending turn. Earlier compatible messages in that
+  batch can run with it. Repeating the exact preceding request does not
+  request another expedited extraction. No new classifier, replay, or
+  additional model request is scheduled by the hint.
+- Claiming takes one ordered prefix per active chat scope. In-flight leases
+  and retry deadlines remain barriers, including during manual flush. Other
+  sessions continue independently. Token-split batches share an execution
+  lock only within their live scope. Live jobs may overtake up to one bounded
+  queue length of background work. Running calls are never preempted.
+- After durable completion the runtime may send the client a content-free
+  wake-up with the exact user, session and message IDs. Only a fresh read of
+  the governed receipt can display a change. Polling covers a missed signal.
+
+These are eligibility times. They exclude waiting for worker capacity, model
+inference, retries and writeback. A standalone save still acknowledges its
+durable L1 entry without waiting for L2.
+
+### Background batch policy
 
 - Plugins provide `l2_batch_policy()` with advisory batching info: `max_events`, `min_ready_events`, `max_estimated_tokens`, `max_wait_seconds`
 - For high-throughput sources, plugins can provide `catch_up_owner` for coarser-grained catch-up shards
