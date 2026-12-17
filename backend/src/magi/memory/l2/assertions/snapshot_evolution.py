@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from ..profile_protection import requires_profile_confirmation
 from ..storage.utils import (
     SNAPSHOT_HISTORY_LIMIT as _SNAPSHOT_HISTORY_LIMIT,
     snapshot_history_limit,
@@ -27,7 +28,12 @@ class L2SnapshotEvolutionMixin:
         superseded_incoming_relations: List[Dict[str, Any]],
         fallback_updated_at: float,
     ) -> Dict[str, Any]:
-        previous_core_traits = self._snapshot_mapping(existing_snapshot, "core_traits")
+        # Protected values belong to versioned assertions, never to copied before/after text.
+        previous_core_traits = {
+            key: value
+            for key, value in self._snapshot_mapping(existing_snapshot, "core_traits").items()
+            if not requires_profile_confirmation(key)
+        }
         previous_preferences = self._snapshot_mapping(existing_snapshot, "preferences")
         previous_relationship = self._snapshot_mapping(existing_snapshot, "relationship_topology")
 
@@ -186,7 +192,10 @@ class L2SnapshotEvolutionMixin:
     ) -> Dict[str, List[Dict[str, Any]]]:
         return {
             "core_traits_history": self._merge_snapshot_history(
-                existing_history=self._snapshot_history(existing_snapshot, "core_traits_history"),
+                existing_history=[
+                    entry for entry in self._snapshot_history(existing_snapshot, "core_traits_history")
+                    if not requires_profile_confirmation(str(entry.get("field", "")))
+                ],
                 new_entries=next_core_entries,
             ),
             "preferences_history": self._merge_snapshot_history(

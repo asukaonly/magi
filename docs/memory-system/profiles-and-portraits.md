@@ -25,6 +25,10 @@ ordinary Assertion writes therefore do not depend on a correction revision bump
 to invalidate the profile. Assertion-driven refresh always rebuilds Profile
 before Portrait so the portrait cannot consume a known-stale profile row.
 
+Protected profile fields use versioned assertions and correction history for
+historical reads. Snapshot rebuilds omit their before/after values from trait
+evolution, so a corrected name cannot reappear as an ungoverned history entry.
+
 `user_portrait_projection` is the product-facing self-portrait read model for
 the local user. It is not an authority over L2 facts. It packages L2 assertions,
 explicit profile fields, and governed Assertion review state into a stable `world/review/recent`

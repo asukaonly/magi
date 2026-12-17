@@ -74,6 +74,7 @@ async def test_stale_views_fail_closed_then_rebuild_after_retry(
 ) -> None:
     store = l2_store_with_schema
     assertion_id = await _seed_profile_assertion(store)
+    await store.apply_user_feedback(assertion_id=assertion_id, feedback="confirmed")
     await _seed_derived_views(store)
     profile_repository = UserProfileProjectionRepository(store.db_path)
     portrait_repository = UserPortraitProjectionRepository(store.db_path)
