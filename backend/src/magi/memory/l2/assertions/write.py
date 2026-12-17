@@ -47,7 +47,6 @@ from .candidate_normalization import (
     normalize_assertion_candidate,
     same_value_lifecycle_candidate,
 )
-from .logging import assertion_value_log_preview
 from .settings import (
     CONTRADICTED_CONFIDENCE_CEILING,
     USER_CONFIRMED_CONFIDENCE_FLOOR,
@@ -1055,10 +1054,6 @@ class AssertionWriter:
             authoritative_id=str(existing["assertion_id"]),
             entity_id=candidate["entity_id"],
             trait_name=trait_name,
-            authoritative_value_preview=assertion_value_log_preview(
-                merge_context.existing_value
-            ),
-            inferred_value_preview=assertion_value_log_preview(merge_context.next_value),
         )
         return _AssertionWriteResult(
             assertion_id=shadow_id,
@@ -1146,8 +1141,6 @@ class AssertionWriter:
             new_assertion_id=new_assertion_id,
             entity_id=candidate["entity_id"],
             trait_name=trait_name,
-            old_value_preview=assertion_value_log_preview(merge_context.existing_value),
-            new_value_preview=assertion_value_log_preview(merge_context.next_value),
             evidence_count=len(merge_context.merged_evidence),
             validation_state=validation_state,
         )
@@ -1301,7 +1294,7 @@ class AssertionWriter:
                 "L2 snapshot refresh after stable assertion failed",
                 entity_id=candidate["entity_id"],
                 trait_name=trait_name,
-                error=str(exc),
+                error_type=type(exc).__name__,
             )
 
     async def _notify_assertion_change_after_write(
@@ -1330,5 +1323,5 @@ class AssertionWriter:
                 assertion_id=result.assertion_id,
                 entity_id=candidate["entity_id"],
                 trait_name=trait_name,
-                error=str(exc),
+                error_type=type(exc).__name__,
             )

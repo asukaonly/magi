@@ -195,3 +195,17 @@ async def test_second_stop_retires_current_name_without_overwriting_previous_pro
     assert _receipts(store)[-1] == ("e3", "conflict", second, first)
     await store.forget_source_events(["e3"], reason="user_delete_event")
     assert (await builder.build()).communication["disallowed_forms_of_address"] == ["小舟"]
+
+
+async def test_ordinary_assertion_logs_omit_current_and_proposed_values(l2_store_with_schema, monkeypatch):
+    from unittest.mock import Mock
+
+    log = Mock()
+    monkeypatch.setattr("magi.memory.l2.assertions.write.logger", log)
+    write = l2_store_with_schema.upsert_assertion_candidate
+    await write(_candidate("set", "e1", "private-original"))
+    await write(_candidate("suggest", "e2", "private-suggestion"))
+    await write(_candidate("change", "e3", "private-replacement"))
+    output = str(log.mock_calls)
+    assert "shadowed" in output and "superseded" in output
+    assert "private-" not in output
