@@ -202,15 +202,21 @@ class LinkInput(NamedTuple):
     page: bool
     term_count: int
 
+    @classmethod
+    def project(cls, event: Event) -> LinkInput:
+        """Collect all inputs needed for later tokenization without keeping the event."""
+        source = event["source"] if recall_profile(event).get("relation") == "distinct" else None
+        return cls(
+            event["event_id"], event["timestamp"], label(event), object_ref(event), source, is_page(event), 0,
+        )
+
+    def tokenize(self, segments: dict[str, list[str]] | None = None) -> tuple[LinkInput, set[str]]:
+        words = _words(_content_title(self.title, self.page), segments)
+        return self._replace(term_count=len(words)), words
+
 
 def describe(event: Event, segments: dict[str, list[str]] | None = None) -> tuple[LinkInput, set[str]]:
-    title = label(event)
-    page = is_page(event)
-    words = _words(_content_title(title, page), segments)
-    source = event["source"] if recall_profile(event).get("relation") == "distinct" else None
-    return LinkInput(
-        event["event_id"], event["timestamp"], title, object_ref(event), source, page, len(words),
-    ), words
+    return LinkInput.project(event).tokenize(segments)
 
 
 def contains_phrase(words: set[str], title: str) -> bool:

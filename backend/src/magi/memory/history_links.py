@@ -1,4 +1,4 @@
-"""Exact, disposable posting lists for a governed block of direct-link candidates."""
+"""Query-independent labels and optional exact postings for governed direct links."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -6,7 +6,7 @@ import json
 from sys import getsizeof
 import zlib
 
-from .history_signals import LinkInput, Pair, describe, match_pair
+from .history_signals import LinkInput, Pair, contains_phrase, match_pair
 from .l1.embeddings.history_children import HistoryChildren
 from .personal_history import Event
 
@@ -16,31 +16,84 @@ class VectorCoverage:
     complete_at: tuple[object, ...] | None = None
 
 
+def _fragments(title: str, words: set[str]) -> set[str]:
+    """Return necessary substrings for a shared term or a phrase in either direction.
+
+    The Latin suffix stemmer preserves the first two characters of every retained
+    token. CJK tokens occur verbatim. A reverse phrase may cross the origin's token
+    boundaries, but must include a four-character span containing non-ASCII text.
+    """
+    fragments = {word[:2] if word.isascii() else word for word in words}
+    if not title.isascii():
+        for i in range(len(title) - 3):
+            part = title[i:i + 4]
+            if not part.isascii():
+                fragments.add(part)
+    return fragments
+
+
+def _direct_candidates(
+    records: list[LinkInput], origin: LinkInput, words: set[str], links: dict[str, set[tuple[str, str]]],
+) -> list[tuple[LinkInput, int, bool]]:
+    """Tokenize only rows that could satisfy at least one direct admission path."""
+    fragments = _fragments(origin.title, words)
+    segments: dict[str, list[str]] = {}
+    selected = []
+    for row in records:
+        if row.key == origin.key:
+            continue
+        independent = (row.key in links or (origin.ref and row.ref == origin.ref)
+                       or abs(row.timestamp - origin.timestamp) <= 300)
+        if not independent and not any(map(row.title.__contains__, fragments)):
+            continue
+        record, terms = row.tokenize(segments)
+        shared = len(terms & words)
+        phrase = contains_phrase(words, row.title) or contains_phrase(terms, origin.title)
+        if independent or shared or phrase:
+            selected.append((record, shared, phrase))
+    return selected
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class LinkBlock:
     """Keep no membership, visibility decisions, vectors or response data."""
 
     records: list[LinkInput]
-    postings: dict[str, list[int]]
+    postings: dict[str, list[int]] | None
     children: HistoryChildren
     coverage: VectorCoverage = field(default_factory=VectorCoverage)
 
     @classmethod
+    def project(
+        cls, rows: list[Event], children: HistoryChildren, *, coverage: VectorCoverage | None = None,
+    ) -> LinkBlock:
+        """Keep a complete label projection even when no postings will be retained."""
+        return cls([LinkInput.project(row) for row in rows], None, children, coverage or VectorCoverage())
+
+    @classmethod
     def build(cls, rows: list[Event], children: HistoryChildren) -> LinkBlock:
+        return cls.project(rows, children).indexed()
+
+    def indexed(self) -> LinkBlock:
+        """Promote the entire projection without changing any active reader's view."""
+        if self.postings is not None:
+            return self
         records = []
         postings: dict[str, list[int]] = {}
         segments: dict[str, list[str]] = {}
-        for i, row in enumerate(rows):
-            record, terms = describe(row, segments)
+        for i, row in enumerate(self.records):
+            record, terms = row.tokenize(segments)
             records.append(record)
             for word in terms:
                 postings.setdefault(word, []).append(i)
-        return cls(records, postings, children)
+        return LinkBlock(records, postings, self.children, self.coverage)
 
     def candidates(
         self, origin: LinkInput, words: set[str], links: dict[str, set[tuple[str, str]]],
     ) -> list[tuple[LinkInput, int, bool]]:
         """Union every direct admission path. Reciprocal page clues use the full population."""
+        if self.postings is None:
+            return _direct_candidates(self.records, origin, words, links)
         counts = [0] * len(self.records)
         for word in words:
             for i in self.postings.get(word, ()):

@@ -3,13 +3,14 @@
 import pytest
 
 from magi.memory.history_links import LinkBlock, score_candidates
-from magi.memory.history_signals import Similarities, describe, linked_pairs
+from magi.memory.history_signals import LinkInput, Similarities, describe, linked_pairs
 from magi.memory.l1.embeddings.history_children import HistoryChildren
 from .test_history_signals import _page
 
 
 @pytest.mark.parametrize("packed", [False, True])
-def test_union_preserves_exact_admission_reasons_and_order(packed):
+@pytest.mark.parametrize("prepare", [LinkBlock.project, LinkBlock.build])
+def test_union_preserves_exact_admission_reasons_and_order(packed, prepare):
     rows = [
         _page("anchor", "京都紅葉旅行 | title", at=0),
         _page("alias", "Something else", url="https://site.test/other", at=320),
@@ -30,7 +31,7 @@ def test_union_preserves_exact_admission_reasons_and_order(packed):
     rejected = {("anchor", "negative"), ("anchor", "confirmed")}
     vectors = Similarities.build({row["event_id"]: [[1, 0]] for row in rows})
     children = HistoryChildren(b"", False)
-    block = LinkBlock.build(rows, children)
+    block = prepare(rows, children)
     if packed:
         block = block.pack().expand()
     for row in rows:
@@ -50,3 +51,46 @@ def test_title_contains_phrase_with_different_token_boundaries():
     assert block.candidates(origin, words, {}) == [(b, 0, True)]
     block = LinkBlock([origin], {"京都旅行計畫": [0]}, HistoryChildren(b"", False))
     assert block.candidates(b, set(), {}) == [(origin, 0, True)]
+
+
+def test_projected_titles_retain_reverse_phrases_stems_and_independent_links(monkeypatch):
+    origin, _ = describe(_page("origin", "京都旅行計畫書 | Site", at=0))
+    rows = [
+        _page("phrase", "京都旅行計畫", at=1000),
+        _page("stem", "services", at=1000),
+        _page("far", "xy", at=1000),
+        _page("near", "xy", at=300),
+        _page("link", "xy", at=1000),
+    ]
+    seen = []
+    tokenize = LinkInput.tokenize
+
+    def record(self, segments):
+        seen.append(self.key)
+        return tokenize(self, segments)
+
+    monkeypatch.setattr(LinkInput, "tokenize", record)
+    projected = LinkBlock.project(rows, HistoryChildren(b"", False)).pack().expand()
+    assert seen == []
+    params = origin, {"service"}, {"link": {("episode", "e")}}
+    candidates = projected.candidates(*params)
+    assert seen == ["phrase", "stem", "near", "link"]
+    assert [(row.key, count, phrase) for row, count, phrase in candidates] == [
+        ("phrase", 0, True), ("stem", 1, False), ("near", 0, False), ("link", 0, False),
+    ]
+    indexed = projected.indexed()
+    assert indexed.coverage is projected.coverage
+    assert indexed.indexed() is indexed
+    assert projected.postings is None
+    assert indexed.candidates(*params) == candidates
+
+
+@pytest.mark.parametrize("title", [
+    "flying", "tried", "placed", "stopped", "freed", "running", "services", "京都旅遊", "手記メモ",
+])
+def test_shared_normalized_terms_keep_their_surface_prefix(title):
+    row = _page("other", title, at=500)
+    origin, words = describe(_page("origin", title))
+    projected = LinkBlock.project([row], HistoryChildren(b"", False))
+    assert words
+    assert projected.candidates(origin, words, {}) == projected.indexed().candidates(origin, words, {})
