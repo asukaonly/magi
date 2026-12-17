@@ -51,6 +51,27 @@ async def test_route_to_cross_session_music_and_device_policy(history):
         assert await history.around("route") is None
 
 
+async def test_local_reader_still_checks_owner_and_predicates(history, monkeypatch):
+    from unittest.mock import Mock
+
+    from magi.memory import personal_history
+
+    await add(history, "local", activity_snapshot={"allow_remote_read": False})
+    row, = await history.originals(["local"])
+    check = Mock(wraps=personal_history.requires_local_device)
+    monkeypatch.setattr(personal_history, "requires_local_device", check)
+    assert history.allowed(row)
+    assert not history.allowed({**row, "user_id": "other"})
+    assert not history.allowed({**row, "metadata_json": {"memory_owner_user_id": "other"}})
+    assert not history.allowed({**row, "deleted_at": 10})
+    with bind_retained_scope(RetainedSourceScope(("deny",), lambda _: False)):
+        assert not history.allowed(row)
+    check.assert_not_called()
+    paired = PersonalHistory(history.memory, user_id="u1", client_id="paired")
+    assert not paired.allowed(row)
+    check.assert_called()
+
+
 async def test_manual_note_search_and_draft_show_distinguishing_text(history):
     for key, body in (("train", "Check train schedules\nto Kyoto"), ("map", "Get a map")):
         await add(history, key, source="manual_entry", content=body, activity_snapshot={

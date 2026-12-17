@@ -125,13 +125,14 @@ class PersonalHistory:
         projected = event.get("metadata") or {}
         if not isinstance(metadata, dict) or not isinstance(projected, dict):
             return False
-        local = any(requires_local_device(layer) for layer in (event, metadata, projected))
         return bool(
             self.user_id and event.get("user_id") == self.user_id and event.get("event_id")
             and metadata.get("memory_owner_user_id", self.user_id) == self.user_id
             and event.get("deleted_at") is None and event.get("l1_retrieval_scope") in USER_VISIBLE_L1_RETRIEVAL_SCOPES
             and event.get("memory_domain") not in {"runtime_telemetry", "system_control"}
-            and (not local or self.client_id == "local-owner")
+            and (self.client_id == "local-owner" or not any(
+                requires_local_device(layer) for layer in (event, metadata, projected)
+            ))
         )
 
     async def _active(self, ids: list[str]) -> list[Event]:
