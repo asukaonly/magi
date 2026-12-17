@@ -94,3 +94,19 @@ def test_shared_normalized_terms_keep_their_surface_prefix(title):
     projected = LinkBlock.project([row], HistoryChildren(b"", False))
     assert words
     assert projected.candidates(origin, words, {}) == projected.indexed().candidates(origin, words, {})
+
+
+@pytest.mark.parametrize("title", [
+    " ".join(f"token{i}" for i in range(90)) + " 紅葉狩り",
+    "紀行 " * 150 + "紅葉狩り",
+])
+def test_long_origins_fall_back_to_full_tokenization_instead_of_truncating(title):
+    from magi.memory.history_links import _fragments
+
+    origin, words = describe(_page("origin", title))
+    rows = [_page("late", "紅葉狩り", at=500), _page("unrelated", "xy", at=500)]
+    projected = LinkBlock.project(rows, HistoryChildren(b"", False))
+    assert _fragments(origin.title, words) is None
+    candidates = projected.candidates(origin, words, {})
+    assert candidates == projected.indexed().candidates(origin, words, {})
+    assert [row.key for row, _, _ in candidates] == ["late"]

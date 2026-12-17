@@ -105,6 +105,15 @@ async def test_context_only_hit_cannot_disqualify_a_weaker_direct_match(monkeypa
     assert ranked == [("direct", ("terms",))]
 
 
+@pytest.mark.parametrize("width", [1, 2, 4, 10, 32])
+async def test_exact_ties_across_direct_and_context_batches_keep_first_scanned(monkeypatch, width):
+    origin = _chat("anchor", "blue river")
+    rows = [_chat(str(i), "blue river" if i % 2 else "other", 900) for i in range(29, -1, -1)]
+    links = {k: {("episode", "one")} for k in ["anchor", *map(str, range(30))]}
+    ranked, _ = await _stream(monkeypatch, origin, rows, links, set(), {}, 3, width=width, mix=True)
+    assert ranked == [(k, ("episode", "terms")) for k in ("29", "27", "25")]
+
+
 @pytest.mark.parametrize("limit,retained,run_reverse", [(4, False, False), (5, False, True), (4, True, True)])
 async def test_reverse_work_depends_on_remaining_tiers_and_archive_coverage(monkeypatch, limit, retained, run_reverse):
     origin = _page("a", "京都旅行計畫")

@@ -28,6 +28,7 @@ from .personal_history import Event, PersonalHistory, _title
 Pair = tuple[str, str, tuple[str, ...], float]
 Vectors = dict[str, list[LocalVector]]
 NEIGHBOR_LIMIT = 24
+PHRASE_LENGTH = 4
 ESTABLISHED = frozenset({"object", "experience"})
 
 
@@ -219,8 +220,12 @@ def describe(event: Event, segments: dict[str, list[str]] | None = None) -> tupl
     return LinkInput.project(event).tokenize(segments)
 
 
+def is_phrase(word: str) -> bool:
+    return len(word) >= PHRASE_LENGTH and not word.isascii()
+
+
 def contains_phrase(words: set[str], title: str) -> bool:
-    return any(len(word) >= 4 and not word.isascii() and word in title for word in words)
+    return any(is_phrase(word) and word in title for word in words)
 
 
 def _relations(a: LinkInput, b: LinkInput, links: dict[str, set[tuple[str, str]]]) -> set[str]:

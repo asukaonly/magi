@@ -6,9 +6,12 @@ import json
 from sys import getsizeof
 import zlib
 
-from .history_signals import LinkInput, Pair, contains_phrase, match_pair, pair_ceiling
+from .history_signals import PHRASE_LENGTH, LinkInput, Pair, contains_phrase, is_phrase, match_pair, pair_ceiling
 from .l1.embeddings.history_children import HistoryChildren
 from .personal_history import Event
+
+# Bound substring checks per candidate. Overflow uses the full tokenizer.
+_FRAGMENT_LIMIT = 64
 
 
 @dataclass(slots=True)
@@ -16,19 +19,25 @@ class VectorCoverage:
     complete_at: tuple[object, ...] | None = None
 
 
-def _fragments(title: str, words: set[str]) -> set[str]:
+def _fragments(title: str, words: set[str]) -> set[str] | None:
     """Return necessary substrings for a shared term or a phrase in either direction.
 
     The Latin suffix stemmer preserves the first two characters of every retained
     token. CJK tokens occur verbatim. A reverse phrase may cross the origin's token
     boundaries, but must include a four-character span containing non-ASCII text.
     """
+    if len(words) > _FRAGMENT_LIMIT:
+        return None
     fragments = {word[:2] if word.isascii() else word for word in words}
     if not title.isascii():
-        for i in range(len(title) - 3):
-            part = title[i:i + 4]
-            if not part.isascii():
+        if len(title) > PHRASE_LENGTH * _FRAGMENT_LIMIT:
+            return None
+        for i in range(len(title) - PHRASE_LENGTH + 1):
+            part = title[i:i + PHRASE_LENGTH]
+            if is_phrase(part):
                 fragments.add(part)
+                if len(fragments) > _FRAGMENT_LIMIT:
+                    return None
     return fragments
 
 
@@ -37,6 +46,7 @@ def _direct_candidates(
 ) -> list[tuple[LinkInput, int, bool]]:
     """Tokenize only rows that could satisfy at least one direct admission path."""
     fragments = _fragments(origin.title, words)
+    phrases = tuple(filter(is_phrase, words))
     segments: dict[str, list[str]] = {}
     selected = []
     for row in records:
@@ -44,11 +54,11 @@ def _direct_candidates(
             continue
         independent = (row.key in links or (origin.ref and row.ref == origin.ref)
                        or abs(row.timestamp - origin.timestamp) <= 300)
-        if not independent and not any(map(row.title.__contains__, fragments)):
+        if fragments is not None and not independent and not any(map(row.title.__contains__, fragments)):
             continue
         record, terms = row.tokenize(segments)
         shared = len(terms & words)
-        phrase = contains_phrase(words, row.title) or contains_phrase(terms, origin.title)
+        phrase = any(map(row.title.__contains__, phrases)) or contains_phrase(terms, origin.title)
         if independent or shared or phrase:
             selected.append((record, shared, phrase))
     return selected
@@ -110,10 +120,10 @@ class LinkBlock:
             for i in self.postings.get(word, ()):
                 counts[i] += 1
         # A long phrase can occur in a title even if the other tokenizer split it.
-        phrases = [word for word in words if len(word) >= 4 and not word.isascii()]
+        phrases = tuple(filter(is_phrase, words))
         reverse = bytearray(len(counts))
         for word, positions in self.postings.items():
-            if len(word) >= 4 and not word.isascii() and word in origin.title:
+            if is_phrase(word) and word in origin.title:
                 for i in positions:
                     reverse[i] = 1
         selected = []
