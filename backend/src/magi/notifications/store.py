@@ -8,9 +8,10 @@ from __future__ import annotations
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 from ..core.sqlite_errors import sqlite_storage_errors
 
 _VISIBLE_STATUSES = ("unread", "read")  # default feed excludes dismissed + actioned
@@ -110,6 +111,56 @@ class NotificationStore:
                 return int(cur.lastrowid or 0)
             finally:
                 conn.close()
+
+    def publish_versions(self, rows: Sequence[NotificationRow]) -> int:
+        """Keep an immutable action ID per version, including deferred versions."""
+        emitted = 0
+        with self._lock, closing(self._connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            for row in rows:
+                prior = conn.execute(
+                    "SELECT id, payload_json, created_at_ms FROM user_notifications "
+                    "WHERE user_id=? AND kind=? AND dedupe_key=? ORDER BY id DESC LIMIT 1",
+                    (row.user_id, row.kind, row.dedupe_key),
+                ).fetchone()
+                if prior:
+                    if prior["payload_json"] == row.payload_json or prior["created_at_ms"] > row.created_at_ms:
+                        continue
+                    conn.execute(
+                        "UPDATE user_notifications SET status='actioned', actioned_at_ms=? WHERE id=?",
+                        (_now_ms(), prior["id"]),
+                    )
+                conn.execute(
+                    "INSERT INTO user_notifications "
+                    "(user_id,kind,dedupe_key,title,body,payload_json,status,created_at_ms) "
+                    "VALUES (?,?,?,?,?,?,?,?)",
+                    (row.user_id, row.kind, row.dedupe_key, row.title, row.body,
+                     row.payload_json, row.status, row.created_at_ms),
+                )
+                emitted += 1
+        return emitted
+
+    def retire_versions(self, *, user_id: str, ids: Sequence[int]) -> None:
+        """Retire stale references, never a replacement in the same slot."""
+        if not ids:
+            return
+        with self._lock, closing(self._connect()) as conn, conn:
+            now = _now_ms()
+            conn.executemany(
+                "UPDATE user_notifications SET status='actioned', actioned_at_ms=? "
+                "WHERE id=? AND user_id=? AND status!='actioned'",
+                [(now, notification_id, user_id) for notification_id in ids],
+            )
+
+    def restore(self, *, user_id: str, notification_id: int) -> bool:
+        """Return a deferred notification to the visible feed without another alert."""
+        with self._lock, closing(self._connect()) as conn, conn:
+            return conn.execute(
+                "UPDATE user_notifications SET status='read', read_at_ms=?, "
+                "dismissed_at_ms=NULL, dismiss_kind=NULL "
+                "WHERE id=? AND user_id=? AND status='dismissed'",
+                (_now_ms(), notification_id, user_id),
+            ).rowcount == 1
 
     def bump(self, notification_id: int, *, body: str, created_at_ms: int) -> None:
         with self._lock:
@@ -214,15 +265,14 @@ class NotificationStore:
         limit: int | None = 50,
         offset: int = 0,
         profile_conflicts_only: bool = False,
+        deferred: bool = False,
         before_id: Optional[int] = None,
         exclude_profile_conflicts: bool = False,
     ) -> list[NotificationRow]:
         conn = self._connect()
         try:
-            sql = (
-                "SELECT * FROM user_notifications "
-                "WHERE user_id=? AND status IN ('unread','read') "
-            )
+            sql = "SELECT * FROM user_notifications WHERE user_id=? "
+            sql += "AND status='dismissed' " if deferred else "AND status IN ('unread','read') "
             params: list = [user_id]
             if exclude_profile_conflicts:
                 sql += "AND dedupe_key NOT LIKE 'profile_conflict:%' "
@@ -298,7 +348,8 @@ class NotificationStore:
             conn = self._connect()
             try:
                 conn.execute(
-                    "UPDATE user_notifications SET status='dismissed', dismissed_at_ms=?, dismiss_kind=? WHERE id=?",
+                    "UPDATE user_notifications SET status='dismissed', dismissed_at_ms=?, dismiss_kind=? "
+                    "WHERE id=? AND status IN ('unread','read')",
                     (_now_ms(), dismiss_kind, notification_id),
                 )
                 conn.commit()
@@ -364,7 +415,8 @@ class NotificationStore:
             conn = self._connect()
             try:
                 cur = conn.execute(
-                    "DELETE FROM user_notifications WHERE status != 'unread' AND created_at_ms < ?",
+                    "DELETE FROM user_notifications WHERE status != 'unread' AND created_at_ms < ? "
+                    "AND NOT (status IN ('read','dismissed') AND dedupe_key LIKE 'profile_conflict:%')",
                     (cutoff_ms,),
                 )
                 conn.commit()

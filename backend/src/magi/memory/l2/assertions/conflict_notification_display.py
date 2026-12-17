@@ -8,7 +8,9 @@ from typing import Any
 from magi.i18n import effective_app_language_code
 
 from ..assertion_display import SummaryPolicy, decorate_assertion_display, render_assertion_display
-from ..retrieval.shadow_conflicts import ShadowConflictPair, ShadowConflictReader, ShadowConflictRef
+from ..retrieval.shadow_conflicts import (
+    ShadowConflictPair, ShadowConflictReader, ShadowConflictRef, ShadowConflictVersion,
+)
 
 
 def profile_conflict_title(*, language: str | None = None) -> str:
@@ -50,26 +52,38 @@ async def render_profile_conflict_notifications(
     return result
 
 
-async def project_profile_conflict_notifications(
+def notification_conflict_version(payload: Mapping[str, Any]) -> ShadowConflictVersion | None:
+    """Reject incomplete references rather than filling in a different current value."""
+    if payload.get("conflict_type") != "profile_conflict":
+        return None
+    shadow_id, authority_id = payload.get("shadow_id"), payload.get("authoritative_id")
+    shadow_at, authority_at = payload.get("shadow_updated_at"), payload.get("authoritative_updated_at")
+    if not isinstance(shadow_id, str) or not isinstance(authority_id, str):
+        return None
+    if not isinstance(shadow_at, (int, float)) or not isinstance(authority_at, (int, float)):
+        return None
+    return ShadowConflictVersion(shadow_id, authority_id, shadow_at, authority_at)
+
+
+async def current_profile_conflicts(
     store: ShadowConflictReader | None,
     payloads: Sequence[Mapping[str, Any]],
-) -> list[tuple[str, str]]:
-    """Resolve stored references through the domain before formatting their facts."""
-    references = [
-        ShadowConflictRef(
-            shadow_id=value if isinstance(value := payload.get("shadow_id"), str) else None,
-            authoritative_id=(
-                value if isinstance(value := payload.get("authoritative_id"), str) else None
-            ),
-        )
-        for payload in payloads
+    *,
+    entity_id: str,
+) -> list[ShadowConflictPair | None]:
+    """Resolve only complete, current versions belonging to the active subject."""
+    versions = [notification_conflict_version(payload) for payload in payloads]
+    if store is None or not any(versions):
+        return [None] * len(versions)
+    pairs = await store.get_shadow_conflict_pairs(references=[
+        ShadowConflictRef(version.shadow_id, version.authoritative_id)
+        if version else ShadowConflictRef(None, None)
+        for version in versions
+    ])
+    return [
+        pair if version is not None
+        and pair.shadow is not None and pair.shadow["entity_id"] == entity_id
+        and version == ShadowConflictVersion.from_pair(pair)
+        else None
+        for version, pair in zip(versions, pairs, strict=True)
     ]
-    pairs = (
-        await store.get_shadow_conflict_pairs(references=references)
-        if store is not None
-        else [ShadowConflictPair() for _ in references]
-    )
-    return await render_profile_conflict_notifications(
-        db_path=store.db_path if store is not None else None,
-        pairs=pairs,
-    )

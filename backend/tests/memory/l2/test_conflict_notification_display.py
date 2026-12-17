@@ -14,7 +14,7 @@ from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.core.sqlite import sqlite_connection_async
 from magi.i18n import language_context
 from magi.memory.l2.assertions.conflict_notification_display import (
-    project_profile_conflict_notifications,
+    current_profile_conflicts,
     render_profile_conflict_notifications,
 )
 from magi.memory.l2.retrieval.shadow_conflicts import ShadowConflictPair, ShadowConflictRef
@@ -140,7 +140,10 @@ async def test_existing_raw_notification_projects_facts_without_rewriting_data(
     item = page["items"][0]
     assert item["title"] == "有两条记忆需要核对"
     assert item["body"] == "已有记录：用户最近不喜欢草莓。\n待确认候选：用户最近喜欢草莓。"
-    assert item["payload"] == payload
+    assert item["payload"] == {
+        "conflict_type": "profile_conflict", "shadow_id": shadow,
+        "authoritative_id": authoritative, "private": False,
+    }
     assert item["status"] == "unread"
     assert page["total"] == page["unread_count"] == 1
     assert store.get(notification_id).title == "偏好冲突：preference.affinity"
@@ -167,8 +170,9 @@ async def test_new_notifications_use_the_same_complete_fact_renderer(
     assert stats["notifications_emitted"] == 1
     item = store.list_for_user("local_user")[0]
     assert item.title == "有两条记忆需要核对"
-    assert item.body == "已有记录：用户最近不喜欢草莓。\n待确认候选：用户最近喜欢草莓。"
-    assert json.loads(item.payload_json)["inferred_value"] == "like"
+    assert item.body == ""
+    assert "inferred_value" not in json.loads(item.payload_json)
+    assert "草莓" not in item.payload_json
 
 
 @pytest.mark.asyncio
@@ -202,13 +206,8 @@ async def test_invisible_assertion_never_reappears_from_stored_notification(
         )
         await db.commit()
 
-    item = (await _public_feed(service, SimpleNamespace(l2=memory)))["items"][0]
-
-    hidden_fact = "用户最近不喜欢草莓。" if side == "authoritative" else "用户最近喜欢草莓。"
-    assert hidden_fact not in item["body"]
-    assert "这条记录缺少完整事实描述。" in item["body"]
-    assert "like" not in item["body"]
-    assert "dislike" not in item["body"]
+    page = await _public_feed(service, SimpleNamespace(l2=memory))
+    assert page == {"items": [], "unread_count": 0, "total": 0}
     scan = await memory.list_shadow_conflicts(entity_id="user:local_user", entity_type="user")
     assert scan.pairs == []
     stats = await materialize_shadow_conflict_notifications(
@@ -224,11 +223,7 @@ async def test_invisible_assertion_never_reappears_from_stored_notification(
 async def test_missing_memory_and_missing_ids_have_honest_fallback(tmp_path):
     _, service, _, _ = _notification_service(tmp_path)
     page = await _public_feed(service, None)
-    assert page["items"][0]["title"] == "有两条记忆需要核对"
-    assert (
-        page["items"][0]["body"]
-        == "已有记录：这条记录缺少完整事实描述。\n待确认候选：这条记录缺少完整事实描述。"
-    )
+    assert page == {"items": [], "unread_count": 0, "total": 0}
 
 
 @pytest.mark.asyncio
@@ -273,9 +268,8 @@ async def test_conflicts_with_diverged_slots_do_not_compare_unrelated_facts(
             (shadow,),
         )
         await db.commit()
-    item = (await _public_feed(service, SimpleNamespace(l2=memory)))["items"][0]
-    assert "草莓" not in item["body"]
-    assert item["body"].count("这条记录缺少完整事实描述。") == 2
+    page = await _public_feed(service, SimpleNamespace(l2=memory))
+    assert page == {"items": [], "unread_count": 0, "total": 0}
     assert (
         await memory.list_shadow_conflicts(entity_id="user:local_user", entity_type="user")
     ).pairs == []
@@ -335,13 +329,15 @@ async def test_page_batches_unique_assertion_ids_and_catalog_reads(
     monkeypatch.setattr(shadow_conflicts, "sqlite_connection_async", connect)
     monkeypatch.setattr(display, "decorate_assertion_display", decorate)
     payloads = [
-        {"authoritative_id": authoritative, "shadow_id": f"missing-{i}"} for i in range(401)
+        {"conflict_type": "profile_conflict", "authoritative_id": authoritative,
+         "shadow_id": f"missing-{i}", "shadow_updated_at": 0, "authoritative_updated_at": 0}
+        for i in range(401)
     ]
-    result = await project_profile_conflict_notifications(memory, payloads)
+    result = await current_profile_conflicts(memory, payloads, entity_id="user:local_user")
     assert len(result) == 401
-    assert all("已有记录：用户最近不喜欢草莓。" in body for _, body in result)
+    assert result == [None] * 401
     assert connect.call_count == 1
-    assert decorate.call_count == 1
+    assert decorate.call_count == 0
 
 
 @pytest.mark.asyncio

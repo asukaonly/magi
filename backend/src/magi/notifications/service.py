@@ -57,14 +57,34 @@ class NotificationService:
             )
         )
 
+    def publish_versioned_suggestions(
+        self, *, user_id: str, title: str, proposals: dict[str, str],
+    ) -> int:
+        """Publish reference-only decisions without bumping their dismissal state."""
+        now = _now_ms()
+        return self._store.publish_versions([
+            NotificationRow(
+                user_id=user_id, kind=_KIND_SUGGESTION, dedupe_key=key, title=title,
+                body="", payload_json=payload, created_at_ms=now,
+            )
+            for key, payload in proposals.items()
+        ])
+
+    def retire_versions(self, user_id: str, ids: list[int]) -> None:
+        self._store.retire_versions(user_id=user_id, ids=ids)
+
+    def restore(self, user_id: str, notification_id: int) -> bool:
+        return self._store.restore(user_id=user_id, notification_id=notification_id)
+
     # ---- feed / state (thin pass-throughs the routes call) ----
     def list(
         self,
         user_id: str,
         *,
-        limit: int = 50,
+        limit: int | None = 50,
         offset: int = 0,
         profile_conflicts_only: bool = False,
+        deferred: bool = False,
         before_id: int | None = None,
         exclude_profile_conflicts: bool = False,
     ) -> dict:
@@ -72,11 +92,12 @@ class NotificationService:
             user_id,
             limit=None,
             profile_conflicts_only=profile_conflicts_only,
+            deferred=deferred,
             before_id=before_id,
             exclude_profile_conflicts=exclude_profile_conflicts,
         )
         return {
-            "items": items[offset:offset + limit],
+            "items": items[offset:offset + limit] if limit is not None else items[offset:],
             "total": len(items),
             "unread_count": self._store.unread_count(
                 user_id,
@@ -93,7 +114,8 @@ class NotificationService:
     def dismiss(self, notification_id: int, kind: str = "explicit") -> None:
         row = self._store.get(notification_id)
         self._store.mark_dismissed(notification_id, kind)
-        if row is not None and row.kind == _KIND_SUGGESTION and self._record_dismissal is not None:
+        if (row is not None and row.kind == _KIND_SUGGESTION
+                and not row.dedupe_key.startswith("profile_conflict:") and self._record_dismissal is not None):
             # Persist the localized text the user saw so the restore list shows
             # the same string (not a humanized English dedupe_key).
             self._record_dismissal(row.dedupe_key, kind, row.title)
@@ -106,7 +128,7 @@ class NotificationService:
         count = self._store.mark_dismissed_all(user_id, kind)
         if self._record_dismissal is not None:
             for r in rows:
-                if r.kind != _KIND_SUGGESTION:
+                if r.kind != _KIND_SUGGESTION or r.dedupe_key.startswith("profile_conflict:"):
                     continue
                 if r.dedupe_key in seen:
                     continue

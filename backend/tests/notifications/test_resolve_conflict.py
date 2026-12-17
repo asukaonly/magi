@@ -3,7 +3,7 @@
 Verifies:
 - confirm action promotes shadow + marks notification actioned (200, resolved=True)
 - reject action discards shadow + marks notification actioned (200, resolved=True)
-- already-resolved shadow (idempotent) → 200, resolved=False, notification actioned
+- stale or already resolved decisions → 409
 - non-conflict notification → 400
 - unknown notification id → 404
 - l2 store unavailable → 503
@@ -12,6 +12,7 @@ Verifies:
 from __future__ import annotations
 
 import json
+import sqlite3
 
 import pytest
 import pytest_asyncio
@@ -21,6 +22,7 @@ from fastapi.testclient import TestClient
 from magi.notifications.service import NotificationService
 from magi.notifications.store import NotificationRow, NotificationStore
 from magi.api.routers.notifications_routes import build_default_notifications_router
+from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 
 from _shared.memory_schema import apply_memory_shared_schema
 
@@ -29,7 +31,7 @@ from _shared.memory_schema import apply_memory_shared_schema
 # Fixture helpers
 # ---------------------------------------------------------------------------
 
-_ENTITY_ID = "user:conflict_resolve_api_test"
+_ENTITY_ID = "user:local_user"
 _TRAIT_NAME = "diet_preference"
 _TARGET_ID = "topic:vegan"
 
@@ -102,35 +104,13 @@ async def setup(tmp_path, l2_store):
         "last_validated_at": 1_710_000_100.0,
     })
 
-    # Insert conflict notification.
-    payload = json.dumps({
-        "conflict_type": "profile_conflict",
-        "shadow_id": shadow_id,
-        "authoritative_id": auth_id,
-        "trait_name": _TRAIT_NAME,
-        "authoritative_value": "vegan",
-        "inferred_value": "omnivore",
-        "entity_id": _ENTITY_ID,
-    })
-    notif_id = ns.insert(NotificationRow(
-        user_id="default_user",
-        kind="profile_conflict",
-        dedupe_key=f"profile_conflict:{_TRAIT_NAME}:{_TARGET_ID}",
-        title="Conflict: diet_preference",
-        body="Your inferred preference conflicts with what you said.",
-        payload_json=payload,
-        status="unread",
-        created_at_ms=1_710_000_000_000,
-    ))
-
     app = FastAPI()
-    app.include_router(
-        build_default_notifications_router(
-            service_dep=lambda: svc,
-            unified_memory_dep=lambda: unified_memory,
-        )
-    )
+    router = build_default_notifications_router(service_dep=lambda: svc, unified_memory_dep=lambda: unified_memory)
+    app.include_router(_build_public_router(router, _PUBLIC_ROUTE_METHODS["notifications"]))
     client = TestClient(app)
+    page = client.get("/notifications?profile_conflicts_only=true").json()
+    assert page["total"] == 1
+    notif_id = page["items"][0]["id"]
     return client, ns, l2_store, notif_id, shadow_id, auth_id
 
 
@@ -186,45 +166,59 @@ async def test_resolve_conflict_reject(setup):
 
 
 @pytest.mark.asyncio
-async def test_resolve_conflict_idempotent_already_resolved(setup):
-    """If shadow was already resolved, resolved=False but still 200 and notification actioned."""
+async def test_chat_resolution_retires_notification_and_rejects_old_action(setup):
     client, ns, l2_store, notif_id, shadow_id, auth_id = setup
+    await l2_store.resolve_shadow_conflict(shadow_id=shadow_id, action="reject")
+    assert client.get("/notifications").json() == {"total": 0, "items": [], "unread_count": 0}
+    assert client.get("/notifications?profile_conflicts_only=true").json()["total"] == 0
+    assert client.post(f"/notifications/{notif_id}/resolve-conflict", json={"action": "confirm"}).status_code == 409
+    assert (await l2_store.get_tom_assertion(assertion_id=auth_id))["trait_value"] == "vegan"
 
-    # First confirm.
-    r1 = client.post(f"/notifications/{notif_id}/resolve-conflict", json={"action": "confirm"})
-    assert r1.status_code == 200
 
-    # Unmark actioned to allow a second call (simulate retry by reinserting notification).
-    # Actually, the second call should still work (notification might already be actioned).
-    # Re-insert a fresh notification pointing to the same already-promoted shadow.
-    ns2_id = ns.insert(NotificationRow(
-        user_id="default_user",
-        kind="profile_conflict",
-        dedupe_key=f"profile_conflict:{_TRAIT_NAME}:{_TARGET_ID}_retry",
-        title="Conflict again",
-        body="retry",
-        payload_json=json.dumps({
-            "conflict_type": "profile_conflict",
-            "shadow_id": shadow_id,
-            "authoritative_id": auth_id,
-            "trait_name": _TRAIT_NAME,
-            "authoritative_value": "vegan",
-            "inferred_value": "omnivore",
-            "entity_id": _ENTITY_ID,
-        }),
-        status="unread",
-        created_at_ms=1_710_000_002_000,
-    ))
+@pytest.mark.asyncio
+async def test_defer_restore_and_replace_versions(setup):
+    client, ns, l2_store, notif_id, shadow_id, auth_id = setup
+    bell = client.get("/notifications").json()["items"][0]
+    assert bell["body"] == ""
+    assert bell["payload"] == {"conflict_type": "profile_conflict"}
+    assert "omnivore" not in ns.get(notif_id).payload_json
+    assert client.post(f"/notifications/{notif_id}/dismiss").status_code == 200
+    ns.delete_expired_user_notifications(10**15)
+    assert client.get("/notifications?profile_conflicts_only=true").json()["total"] == 0
+    deferred = client.get("/notifications?profile_conflicts_only=true&deferred=true").json()
+    assert deferred["total"] == 1 and deferred["items"][0]["id"] == notif_id
+    assert client.post(f"/notifications/{notif_id}/resolve-conflict", json={"action": "confirm"}).status_code == 409
+    assert client.post(f"/notifications/{notif_id}/resolve-conflict", json={"action": "restore"}).status_code == 200
+    assert client.get("/notifications?profile_conflicts_only=true").json()["total"] == 1
+    assert ns.get(notif_id).status == "read"
+    assert (await l2_store.get_tom_assertion(assertion_id=shadow_id))["status"] == "shadow"
+    with sqlite3.connect(l2_store.db_path) as db:
+        db.execute("UPDATE tom_trait_assertions SET updated_at=updated_at+1 WHERE assertion_id=?", (auth_id,))
+    page = client.get("/notifications?profile_conflicts_only=true").json()
+    assert page["total"] == 1
+    assert page["items"][0]["id"] != notif_id
+    assert client.post(f"/notifications/{notif_id}/resolve-conflict", json={"action": "reject"}).status_code == 409
+    assert (await l2_store.get_tom_assertion(assertion_id=shadow_id))["status"] == "shadow"
 
-    r2 = client.post(f"/notifications/{ns2_id}/resolve-conflict", json={"action": "confirm"})
-    assert r2.status_code == 200
-    body2 = r2.json()
-    # Shadow is no longer in "shadow" status, so resolve_shadow_conflict returns None.
-    assert body2["resolved"] is False
-    # Notification still gets actioned.
-    row2 = ns.get(ns2_id)
-    assert row2 is not None
-    assert row2.status == "actioned"
+
+@pytest.mark.asyncio
+async def test_new_candidate_in_same_slot_invalidates_old_notification(setup):
+    client, ns, l2_store, notif_id, shadow_id, auth_id = setup
+    new_id = await l2_store.upsert_assertion_candidate({
+        **_CANDIDATE_BASE,
+        "trait_value": "vegetarian",
+        "source_domain": "external_activity",
+        "evidence_events": ["evt-inf-resolve-2"],
+    })
+    assert client.post(f"/notifications/{notif_id}/resolve-conflict", json={"action": "confirm"}).status_code == 409
+    page = client.get("/notifications?profile_conflicts_only=true").json()
+    assert page["total"] == 1
+    item = page["items"][0]
+    assert item["id"] != notif_id
+    assert item["payload"]["shadow_id"] == new_id
+    assert json.loads(ns.get(item["id"]).payload_json)["shadow_id"] == new_id
+    assert client.post(f"/notifications/{notif_id}/resolve-conflict", json={"action": "confirm"}).status_code == 409
+    assert (await l2_store.get_tom_assertion(assertion_id=auth_id))["trait_value"] == "vegan"
 
 
 def test_resolve_conflict_non_conflict_notification(tmp_path):
@@ -234,7 +228,7 @@ def test_resolve_conflict_non_conflict_notification(tmp_path):
     svc = NotificationService(store=ns)
 
     notif_id = ns.insert(NotificationRow(
-        user_id="default_user",
+        user_id="local_user",
         kind="suggestion",
         dedupe_key="browser_history",
         title="Use browser history",

@@ -5,12 +5,11 @@ user-authoritative row (see write.py upsert guard).  This module verifies
 that the maintenance scan:
 
 1. Emits exactly one notification per shadow (deduped by trait slot).
-2. Running twice bumps, not duplicates, the notification.
+2. Running twice does not bump or duplicate a notification.
 3. Config flag off → no notifications emitted.
 4. No shadows → no notifications.
 5. Shadow with no surviving authoritative → notification skipped.
-6. Payload carries the required fields (conflict_type, shadow_id,
-   authoritative_value, inferred_value, entity_id).
+6. Payload carries versioned references, without raw facts.
 """
 
 from __future__ import annotations
@@ -136,23 +135,24 @@ async def test_one_notification_emitted_per_conflict(l2_store_with_schema, tmp_p
     assert len(items) == 1, f"expected 1 notification, got {len(items)}"
 
     notif = items[0]
-    expected_dedupe = f"profile_conflict:{_TRAIT_NAME}:{_TARGET_ID}"
-    assert notif.dedupe_key == expected_dedupe, (
-        f"wrong dedupe_key: {notif.dedupe_key!r}"
-    )
+    assert notif.dedupe_key.startswith("profile_conflict:")
+    assert _TARGET_ID not in notif.dedupe_key
+    assert _TRAIT_NAME not in notif.dedupe_key
+    assert not notif.body
 
     payload = json.loads(notif.payload_json)
     assert payload["conflict_type"] == "profile_conflict"
     assert payload["shadow_id"] == shadow_id
     assert payload["authoritative_id"] == auth_id
-    assert payload["authoritative_value"] == "classical"
-    assert payload["inferred_value"] == "jazz"
-    assert payload["entity_id"] == _ENTITY_ID
+    assert payload["authoritative_updated_at"] == (await store.get_tom_assertion(assertion_id=auth_id))["updated_at"]
+    assert payload["shadow_updated_at"] == (await store.get_tom_assertion(assertion_id=shadow_id))["updated_at"]
+    assert "classical" not in notif.payload_json
+    assert "jazz" not in notif.payload_json
 
 
 @pytest.mark.asyncio
-async def test_second_run_bumps_not_duplicates(l2_store_with_schema, tmp_path, monkeypatch):
-    """Running the scan twice → still one notification (bumped, not duplicated)."""
+async def test_second_run_preserves_original_version(l2_store_with_schema, tmp_path, monkeypatch):
+    """Running the scan twice → still one notification with its original time."""
     from magi.memory.l2.assertions.conflict_notifications import (
         materialize_shadow_conflict_notifications,
     )
@@ -173,13 +173,13 @@ async def test_second_run_bumps_not_duplicates(l2_store_with_schema, tmp_path, m
         store, svc, user_id="default_user", entity_id=_ENTITY_ID, entity_type="user"
     )
 
-    assert stats2["notifications_emitted"] == 1  # bump counts as emitted
+    assert stats2["notifications_emitted"] == 0
 
     items = ns.list_for_user("default_user")
     assert len(items) == 1, f"expected 1 notification after 2 runs, got {len(items)}"
 
     assert items[0].id == first.id
-    assert items[0].created_at_ms == 2000
+    assert items[0].created_at_ms == 1000
     assert items[0].payload_json == first.payload_json
 
 
@@ -332,5 +332,5 @@ async def test_multiple_shadows_multiple_notifications(l2_store_with_schema, tmp
     assert len(items) == 2
 
     dedupe_keys = {item.dedupe_key for item in items}
-    assert f"profile_conflict:{trait}:{target_a}" in dedupe_keys
-    assert f"profile_conflict:{trait}:{target_b}" in dedupe_keys
+    assert len(dedupe_keys) == 2
+    assert all(key.startswith("profile_conflict:") for key in dedupe_keys)

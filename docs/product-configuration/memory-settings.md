@@ -351,6 +351,8 @@ Current storage implementation notes:
   experiences. Timeline discovery and the optional model assistance have
   separate controls under Timeline → Experiences → Organization settings.
 - Profile-memory conflicts compare a proposed change against the exact current assertion. The decision checks both versions, ownership, scope and visibility again inside the L2 write transaction. A stale decision cannot resurrect a removed value or replace a more recent correction.
+- When conflict reminders are enabled, both the maintenance scan and an inbox read can publish the newest live proposal per scoped slot. Repeated scans do not bump the same version. The bell stores only opaque references and a generic title. The Pending page renders the two facts directly from L2. Resolved, obsolete or unavailable pairs are filtered before pagination and counts.
+- Deferring a conflict removes that version from the active count and bell without rejecting it or changing any memory. Pending can restore a deferred version while both sides remain current. Deferrals live with the notification, separate from plugin suggestion dismissals.
 - Accepting a change makes it current from confirmation onwards and preserves the earlier value as history. Keeping the existing value rejects only the conflicting proposal.
 - Memory facts use the same host-owned description in management, pending review,
   overview, About You, recall, and correction surfaces. An unresolved object or

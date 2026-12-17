@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from collections.abc import Awaitable, Callable
@@ -14,8 +15,14 @@ from magi.notifications.service import NotificationService
 from magi.notifications.actions import NotificationTarget, notification_target
 from magi.identity.defaults import CANONICAL_LOCAL_USER
 from magi.memory.l2.assertions.conflict_notification_display import (
-    project_profile_conflict_notifications,
+    current_profile_conflicts, notification_conflict_version, profile_conflict_title,
+    render_profile_conflict_notifications,
 )
+from magi.memory.l2.assertions.conflict_notifications import materialize_shadow_conflict_notifications
+from magi.memory.l2.corrections.service import MemoryCorrectionConflictError
+from magi.memory.l2.profile_protection import is_private_trait
+from magi.memory.l2.retrieval.shadow_conflicts import ShadowConflictPair
+from .memory.helpers import canonical_self_id
 
 _USER_ID = str(CANONICAL_LOCAL_USER)
 
@@ -45,7 +52,7 @@ class MarkReadRequest(BaseModel):
 
 
 class ResolveConflictRequest(BaseModel):
-    action: Literal["confirm", "reject"]
+    action: Literal["confirm", "reject", "restore"]
 
 
 class ResolveConflictResponse(BaseModel):
@@ -97,7 +104,7 @@ def build_default_notifications_router(
     )
     router.add_api_route(
         "/notifications/{notification_id}/resolve-conflict",
-        _resolve_conflict_endpoint(service_dep, unified_memory_dep),
+        _resolve_conflict_endpoint(service_dep, unified_memory_dep, profile_conflict_suppression_dep),
         methods=["POST"],
         response_model=ResolveConflictResponse,
     )
@@ -113,28 +120,71 @@ def _list_notifications_endpoint(
         limit: int = Query(default=50, ge=1, le=500),
         offset: int = Query(default=0, ge=0),
         profile_conflicts_only: bool = Query(default=False),
+        deferred: bool = Query(default=False),
     ) -> ListResponse:
         suppress_profile_conflicts = (
             await profile_conflict_suppression_dep()
             if profile_conflict_suppression_dep is not None
             else False
         )
-        result = service_dep().list(
-            _USER_ID,
+        if deferred and not profile_conflicts_only:
+            raise HTTPException(status_code=400, detail="Deferred items are only available for profile conflicts")
+        service = service_dep()
+        memory = None if suppress_profile_conflicts else (unified_memory_dep or _default_unified_memory_dep)()
+        store = memory.l2 if memory else None
+        subject_id = canonical_self_id(memory)
+        if store is not None and not deferred:
+            await materialize_shadow_conflict_notifications(
+                store, service, user_id=_USER_ID, entity_id=subject_id,
+            )
+        # Validate before pagination. Resolutions from chat or another client must
+        # disappear from both the active queue and its count in the same read.
+        result = await asyncio.to_thread(
+            service.list, _USER_ID, limit=None, deferred=deferred,
             exclude_profile_conflicts=suppress_profile_conflicts,
-            limit=limit, offset=offset, profile_conflicts_only=profile_conflicts_only,
+            profile_conflicts_only=profile_conflicts_only,
         )
         items = [_notification_item_model(row) for row in result["items"]]
         conflicts = [item for item in items if item.payload.get("conflict_type") == "profile_conflict"]
-        if conflicts:
-            memory = (unified_memory_dep or _default_unified_memory_dep)()
-            store = memory.l2 if memory is not None else None
-            projected = await project_profile_conflict_notifications(store, [item.payload for item in conflicts])
-            for item, (title, body) in zip(conflicts, projected, strict=True):
+        pairs = await current_profile_conflicts(store, [item.payload for item in conflicts], entity_id=subject_id)
+        visible: dict[int, ShadowConflictPair] = {}
+        seen: set[str] = set()
+        for item, pair in zip(conflicts, pairs, strict=True):
+            if pair is not None and item.dedupe_key not in seen:
+                seen.add(item.dedupe_key)
+                visible[item.id] = pair
+        hidden = {item.id for item in conflicts if item.id not in visible}
+        if hidden and store is not None:
+            await asyncio.to_thread(service.retire_versions, _USER_ID, list(hidden))
+        items = [item for item in items if item.id not in hidden]
+        unread = result["unread_count"] - sum(item.status == "unread" and item.id in hidden for item in conflicts)
+        page = items[offset:offset + limit]
+        decisions = [item for item in page if item.id in visible]
+        if decisions and profile_conflicts_only:
+            descriptions = await render_profile_conflict_notifications(
+                db_path=store.db_path, pairs=[visible[item.id] for item in decisions],
+            )
+            for item, (title, body) in zip(decisions, descriptions, strict=True):
+                shadow = visible[item.id].shadow
+                assert shadow is not None
                 item.title, item.body = title, body
-        return ListResponse(items=items, unread_count=result["unread_count"], total=result["total"])
+                item.payload = {
+                    "conflict_type": "profile_conflict",
+                    "shadow_id": item.payload["shadow_id"],
+                    "authoritative_id": item.payload["authoritative_id"],
+                    "private": is_private_trait(shadow["trait_name"]),
+                }
+        else:
+            for item in decisions:
+                _hide_conflict_details(item)
+        return ListResponse(items=page, unread_count=max(0, unread), total=len(items))
 
     return list_notifications
+
+
+def _hide_conflict_details(item: NotificationItemModel) -> None:
+    item.title, item.body = profile_conflict_title(), ""
+    item.payload = {"conflict_type": "profile_conflict"}
 
 
 def _notification_item_model(row) -> NotificationItemModel:
@@ -166,8 +216,12 @@ def _get_notification_endpoint(service_dep, suppression_dep, memory_dep):
             if suppression_dep is not None and await suppression_dep():
                 raise HTTPException(status_code=404, detail="Notification is no longer available")
             memory = (memory_dep or _default_unified_memory_dep)()
-            projected = await project_profile_conflict_notifications(memory.l2 if memory else None, [item.payload])
-            item.title, item.body = projected[0]
+            current = await current_profile_conflicts(
+                memory.l2 if memory else None, [item.payload], entity_id=canonical_self_id(memory),
+            )
+            if current[0] is None:
+                raise HTTPException(status_code=404, detail="Notification is no longer available")
+            _hide_conflict_details(item)
         return item
 
     return get_notification
@@ -195,7 +249,13 @@ def _dismiss_all_endpoint(service_dep: Callable[[], NotificationService]):
 
 def _dismiss_endpoint(service_dep: Callable[[], NotificationService]):
     async def dismiss(notification_id: int) -> dict:
-        service_dep().dismiss(notification_id, "explicit")
+        service = service_dep()
+        row = service._store.get(notification_id)
+        if row is None or row.user_id != _USER_ID:
+            raise HTTPException(status_code=404, detail="Notification not found")
+        if row.status not in {"unread", "read"}:
+            raise HTTPException(status_code=409, detail="Notification is no longer active")
+        service.dismiss(notification_id, "explicit")
         return {"ok": True}
 
     return dismiss
@@ -203,7 +263,13 @@ def _dismiss_endpoint(service_dep: Callable[[], NotificationService]):
 
 def _action_endpoint(service_dep: Callable[[], NotificationService]):
     async def action(notification_id: int) -> dict:
-        service_dep().action(notification_id)
+        service = service_dep()
+        row = service._store.get(notification_id)
+        if row is None or row.user_id != _USER_ID:
+            raise HTTPException(status_code=404, detail="Notification not found")
+        if row.dedupe_key.startswith("profile_conflict:"):
+            raise HTTPException(status_code=409, detail="Profile conflicts require a decision")
+        service.action(notification_id)
         return {"ok": True}
 
     return action
@@ -212,11 +278,14 @@ def _action_endpoint(service_dep: Callable[[], NotificationService]):
 def _resolve_conflict_endpoint(
     service_dep: Callable[[], NotificationService],
     unified_memory_dep: "Callable[[], object] | None",
+    suppression_dep: Callable[[], Awaitable[bool]] | None,
 ):
     async def resolve_conflict(
         notification_id: int,
         body: ResolveConflictRequest,
     ) -> ResolveConflictResponse:
+        if suppression_dep is not None and await suppression_dep():
+            raise HTTPException(status_code=409, detail="Memory changes are pending")
         return await _resolve_profile_conflict_notification(
             notification_id=notification_id,
             body=body,
@@ -235,42 +304,38 @@ async def _resolve_profile_conflict_notification(
     unified_memory_dep: "Callable[[], object] | None",
 ) -> ResolveConflictResponse:
     svc = service_dep()
-    payload = _load_notification_payload(svc, notification_id)
-    shadow_id = _profile_conflict_shadow_id(payload)
-    unified_memory = _resolve_unified_memory(unified_memory_dep)
-    result = await unified_memory.l2.resolve_shadow_conflict(
-        shadow_id=shadow_id,
-        action=body.action,
-    )
-    svc.action(notification_id)
-    return ResolveConflictResponse(
-        status="resolved",
-        action=body.action,
-        resolved=result is not None,
-    )
-
-
-def _load_notification_payload(svc: NotificationService, notification_id: int) -> dict:
     row = svc._store.get(notification_id)
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Notification not found",
-        )
+    if row is None or row.user_id != _USER_ID:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    payload = json.loads(row.payload_json)
+    version = notification_conflict_version(payload)
+    if version is None:
+        raise HTTPException(status_code=400, detail="Not a versioned profile conflict")
+    restoring = body.action == "restore"
+    if row.status not in ({"dismissed"} if restoring else {"read", "unread"}):
+        raise HTTPException(status_code=409, detail="The profile conflict has changed")
+    memory = _resolve_unified_memory(unified_memory_dep)
+    pairs = await current_profile_conflicts(memory.l2, [payload], entity_id=canonical_self_id(memory))
+    if pairs[0] is None:
+        raise HTTPException(status_code=409, detail="The profile conflict has changed")
+    if restoring:
+        if not svc.restore(_USER_ID, notification_id):
+            raise HTTPException(status_code=409, detail="The profile conflict has changed")
+        return ResolveConflictResponse(status="restored", action=body.action, resolved=False)
     try:
-        return json.loads(row.payload_json or "{}")
-    except (ValueError, TypeError):
-        return {}
-
-
-def _profile_conflict_shadow_id(payload: dict) -> str:
-    shadow_id = payload.get("shadow_id")
-    if payload.get("conflict_type") == "profile_conflict" and shadow_id:
-        return str(shadow_id)
-    raise HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        detail="Notification is not a resolvable profile-conflict notification",
-    )
+        result = await memory.l2.resolve_shadow_conflict(
+            shadow_id=version.shadow_id,
+            action=body.action,
+            expected_authoritative_id=version.authoritative_id,
+            expected_shadow_updated_at=version.shadow_updated_at,
+            expected_authoritative_updated_at=version.authoritative_updated_at,
+        )
+    except MemoryCorrectionConflictError as exc:
+        raise HTTPException(status_code=409, detail="The profile conflict has changed") from exc
+    if result is None:
+        raise HTTPException(status_code=409, detail="The profile conflict has changed")
+    svc.action(notification_id)
+    return ResolveConflictResponse(status="resolved", action=body.action, resolved=True)
 
 
 def _resolve_unified_memory(unified_memory_dep: "Callable[[], object] | None"):
@@ -310,8 +375,10 @@ async def _default_profile_conflict_suppression_dep() -> bool:
             await require_chat_read_service().aget_interrupted_global_clear_count()
         )
     except RuntimeError:
-        return False
-    return pending_count is not None
+        pending_count = None
+    from magi.config import get_config
+
+    return pending_count is not None or not get_config().agent.memory.l2.shadow_conflict_notification_enabled
 
 
 def _build_production_notifications_router() -> APIRouter:

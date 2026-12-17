@@ -69,6 +69,16 @@ class ShadowConflictVersion:
         shadow = rows.get(self.shadow_id)
         if shadow is None:
             return False
+        # A newer competing proposal may already exist, before the next feed refresh.
+        live, args = _live_side_clause("shadow", now=now)
+        async with db.execute(
+            "SELECT assertion_id FROM tom_trait_assertions WHERE slot_key=? AND scope_key=? "
+            f"AND previous_version_id=? AND {live} ORDER BY updated_at DESC, assertion_id DESC LIMIT 1",
+            [shadow["slot_key"], shadow["scope_key"], self.authoritative_id, *args],
+        ) as cursor:
+            latest = await cursor.fetchone()
+            if latest is None or latest["assertion_id"] != self.shadow_id:
+                return False
         authorities = await _read_slot_authorities(db, shadows=[shadow], now=now)
         pair = _pair(shadow, authorities.get(_slot(shadow)))
         return self == self.from_pair(pair)
@@ -225,7 +235,7 @@ class ConflictQueries:
             async with db.execute(
                 "SELECT assertion_id FROM tom_trait_assertions "
                 "WHERE status = 'shadow' AND entity_id = ? AND entity_type = ? "
-                "ORDER BY updated_at DESC LIMIT ?",
+                "ORDER BY updated_at DESC, assertion_id DESC LIMIT ?",
                 (entity_id, entity_type, int(limit)),
             ) as cursor:
                 shadow_ids = [str(row["assertion_id"]) for row in await cursor.fetchall()]

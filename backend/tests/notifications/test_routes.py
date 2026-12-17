@@ -128,6 +128,5 @@ def test_conflict_filter_precedes_page_and_total(tmp_path):
         store.insert(NotificationRow(user_id="local_user", kind="suggestion", dedupe_key=f"profile_conflict:{i}",
                                      title="conflict", body="evidence", payload_json='{"conflict_type":"profile_conflict"}', created_at_ms=i))
     page = client.get("/notifications?profile_conflicts_only=true&offset=50&limit=25").json()
-    assert page["total"] == 65
-    assert len(page["items"]) == 15
-    assert all(item["payload"]["conflict_type"] == "profile_conflict" for item in page["items"])
+    assert page["total"] == 0
+    assert page["items"] == []
