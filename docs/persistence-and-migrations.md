@@ -168,9 +168,10 @@ identity-preserving soft-delete behavior. See [retention ownership](memory-syste
 Within the process, an `event_search_v1` session can also supply a
 `LocalHistoryReader`. The bundled SQLite plugin binds this narrow reader to
 its selected event repository. Every call verifies the live session. The
-reader returns the same typed projection as `scan_event_history`, plus
-change stamps for local index maintenance, without serializing a page into
-JSON and back. No database handle or write operation is exposed. Remote
+reader offers `scan_history_inputs` with the same validated fields as
+`scan_event_history`, [read-local byte and child evidence](memory-system/event-facts.md#reading-personal-history),
+and separate change stamps for local index maintenance. No database handle
+or write operation is exposed. Remote
 providers still use the validated storage protocol and its finite operation
 list. Local projection stamps are absent from that list.
 

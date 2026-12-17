@@ -232,8 +232,9 @@ scoring. Each work unit can hold 1,000 originals, 2,048 expected chunks or
 original stays intact. These bounds never shorten the requested date range.
 The reader reopens and reauthorizes selected originals before release.
 
-Owner history reads use the active local profile and fetch visible L1
-chunks in batches of at most 500 IDs. This is a transport batch size.
+Owner history reads use the active local profile. The in-process reader can
+verify a sole child alongside its parent. Other children are checked in
+batches of at most 500 IDs. This is a transport batch size.
 The last chunk of a long document is eligible even after thousands of
 other chunks. A scan binds the query encoding and model identity to the
 request. A later batch cannot contribute vectors from a different profile.

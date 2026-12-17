@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from typing import Any, NamedTuple, TypeAlias
 
 from typing_extensions import TypedDict
@@ -171,3 +171,17 @@ class EventHistoryBatch:
     def __post_init__(self) -> None:
         if len(self.rows) > HISTORY_SCAN_SIZE or (self.more and not self.rows):
             raise ValueError("Invalid event history batch")
+
+
+class LocalHistoryEvent(dict[str, Any]):
+    """Validated projection and read-local evidence, kept outside event fields."""
+
+    __slots__ = ("payload_bytes", "single_parent")
+    payload_bytes: int
+    single_parent: str | None
+
+    def __init__(self, row: EventHistoryRow, payload_bytes: int, visible_single: bool) -> None:
+        """Count stored UTF-8 text and JSON. Bind a verified sole child to its parent."""
+        super().__init__(zip(EventHistoryRow._fields, row, strict=True))
+        self.payload_bytes = payload_bytes
+        self.single_parent = row.event_id if visible_single and row.embedding_chunk_count == 1 else None

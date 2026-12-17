@@ -171,6 +171,7 @@ class SqliteEventEmbeddingState:
                 async with db.execute(
                     "SELECT chunk_id FROM l1_event_chunks JOIN fact_events USING(event_id) "
                     f"WHERE chunk_id IN ({placeholders}) AND deleted_at IS NULL "
+                    "AND chunk_id = fact_events.event_id || '::chunk-' || chunk_index "
                     "AND memory_domain NOT IN (?, ?)",
                     (*batch, int(MemoryDomain.RUNTIME_TELEMETRY), int(MemoryDomain.SYSTEM_CONTROL)),
                 ) as cursor:

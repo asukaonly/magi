@@ -76,6 +76,21 @@ the same owner checks. Withdrawal and forget barriers always hide the original. 
 event. Unknown correction status is distinct from an uncorrected original.
 The model recall and archive policies still suppress governed evidence.
 
+For ranked reads, the optional in-process `LocalHistoryReader.scan_history_inputs`
+returns checked event projections. Each row carries the original UTF-8 byte
+count of its content and stored JSON, including whitespace and escaped forms,
+outside its event fields. Both the provider page and the host work unit use
+this measurement. The SQLite worker applies its byte and row limits while
+decoding and leaves an overflowing record for the next occurrence seek.
+An individually oversized original advances on its own.
+
+The same read may verify a visible parent with one expected child by checking
+the canonical child ID, parent and index together. This evidence applies only
+to that occurrence and the pinned revision. It proves neither vector coverage
+nor permission to return the original. Remaining rows follow the ordinary
+bounded child lookup. Wire providers return the typed event fields alone,
+and an arbitrary retained predicate still receives full records.
+
 History, draft selection and experience evidence use the beginning of a manual
 note as its readable preview. A localized source label is not part of the
 note's searchable text. The original retains its line breaks, and evidence

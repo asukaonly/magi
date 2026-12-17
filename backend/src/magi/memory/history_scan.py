@@ -9,7 +9,7 @@ from ..core.persistence_errors import PersistenceUnavailableError
 from .archives.ports import ArchiveGovernanceUnavailable
 from .history_governance import SearchVisibility, govern_batch, governed_history, search_visibility
 from .hybrid_retrieval.retained_scope import current_retained_scope
-from .l1.ports import EventHistoryQuery, LocalHistoryReader
+from .l1.ports import EventHistoryQuery, LocalHistoryEvent, LocalHistoryReader
 from .l2.experiences.organization import OrganizationStore
 from .personal_history import Event, HistoryChanged, PersonalHistory, _key, _matches
 from .retrieval_budget import DEFAULT_BUDGET
@@ -22,6 +22,8 @@ _BATCH_CHUNKS = 2048
 
 def _payload_bytes(event: Event) -> int:
     """Estimate original text and metadata independently of vector working space."""
+    if isinstance(event, LocalHistoryEvent):
+        return event.payload_bytes
     size = len(event["content"].encode())
     metadata = event.get("metadata_json")
     if metadata:

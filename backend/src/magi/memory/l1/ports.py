@@ -29,6 +29,7 @@ from magi_plugin_sdk.storage_models.event_search import (
     EventLexicalQuery as EventLexicalQuery,
     EventHistoryBatch as EventHistoryBatch,
     EventHistoryRow as EventHistoryRow,
+    LocalHistoryEvent as LocalHistoryEvent,
     HISTORY_SCAN_SIZE as HISTORY_SCAN_SIZE,
     SEARCH_PAGE_SIZE as SEARCH_PAGE_SIZE,
 )

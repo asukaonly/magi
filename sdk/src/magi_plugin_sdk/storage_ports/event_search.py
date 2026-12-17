@@ -11,13 +11,16 @@ from ..storage_models.event_search import (
     EventHistoryBatch,
     EventLexicalPage,
     EventLexicalQuery,
+    LocalHistoryEvent,
 )
 
 
 class LocalHistoryReader(Protocol):
     """In-process projection and change stamps bound to one live event session."""
 
-    async def scan_event_history(self, scope: EventHistoryQuery) -> EventHistoryBatch: ...
+    async def scan_history_inputs(self, scope: EventHistoryQuery) -> tuple[list[LocalHistoryEvent], bool]:
+        """Return bounded checked rows and a continuation flag under one read snapshot."""
+        ...
 
     async def history_revisions(self) -> tuple[int, int]: ...
 

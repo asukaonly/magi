@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import fields
 import json
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 import aiosqlite
 
@@ -13,7 +13,7 @@ from ...evidence import L1RetrievalScope
 from ...event_contracts import MemoryDomain, author_type_label
 from ..ports import (
     HISTORY_SCAN_SIZE, EventChunkPage, EventChunkQuery, EventEvidenceReference,
-    EventHistoryBatch, EventHistoryQuery,
+    EventHistoryBatch, EventHistoryQuery, LocalHistoryEvent,
     EventQuery, EventSourceIdentity, MemoryEventRecord,
 )
 from .history_segments import SqliteHistorySegments
@@ -21,7 +21,7 @@ from .event_filters import L1EventFilterMixin
 from .event_mapping import decode_event_metadata, event_record_from_mapping
 from ..overview_contracts import EventOverview, EventOverviewQuery
 from .event_overview import read_event_overview
-from .event_history import HISTORY_COLUMNS, history_filter, projected_history_batch
+from .event_history import HISTORY_COLUMNS, LOCAL_HISTORY_COLUMNS, history_filter, projected_history_batch
 
 FACT_EVENTS_TABLE = "fact_events"
 
@@ -44,10 +44,12 @@ def _record(row: aiosqlite.Row, *, include_metadata: bool = True) -> MemoryEvent
 
 
 def _history_statement(
-    query: EventHistoryQuery, *, projection: bool = False,
+    query: EventHistoryQuery, *, projection: Literal["local", "wire"] | None = None,
 ) -> tuple[str, tuple[Any, ...]]:
     where, args = history_filter(query)
-    columns = HISTORY_COLUMNS if projection else select_event_columns()
+    columns = select_event_columns()
+    if projection:
+        columns = LOCAL_HISTORY_COLUMNS if projection == "local" else HISTORY_COLUMNS
     order = "DESC" if query.direction == "before" else "ASC"
     # The watermark can otherwise make SQLite select the user/rowid index
     # and sort the entire remaining history for every bounded page.
@@ -78,8 +80,17 @@ class SqliteEventQueries(SqliteHistorySegments):
         return [_record(row) for row in rows]
 
     async def scan_event_history(self, scope: EventHistoryQuery) -> EventHistoryBatch:
-        sql, args = _history_statement(scope, projection=True)
-        return await projected_history_batch(self._db_path, sql, args, casefold=bool(scope.text))
+        sql, args = _history_statement(scope, projection="wire")
+        rows, more = await projected_history_batch(
+            self._db_path, sql, args, casefold=bool(scope.text), project=lambda row, *_: row,
+        )
+        return EventHistoryBatch(rows, more)
+
+    async def scan_history_inputs(self, scope: EventHistoryQuery) -> tuple[list[LocalHistoryEvent], bool]:
+        sql, args = _history_statement(scope, projection="local")
+        return await projected_history_batch(
+            self._db_path, sql, args, casefold=bool(scope.text), project=LocalHistoryEvent,
+        )
 
     async def read_event_overview(self, query: EventOverviewQuery) -> EventOverview:
         return await read_event_overview(self._db_path, query)
@@ -102,7 +113,6 @@ class SqliteEventQueries(SqliteHistorySegments):
                     for event_id, timestamp in await cursor.fetchall():
                         timestamps[str(event_id)] = float(timestamp)
         return timestamps
-
 
     async def get_evidence_records(self, event_ids: List[str]) -> dict[str, EventEvidenceReference]:
         """Read active source identity and semantics in bounded batches for evidence checks."""

@@ -8,7 +8,10 @@ from typing import Any, Dict, List, Literal, Optional, cast
 
 from ...event_contracts import MemoryDomain, MemoryEvent
 from ...event_retrieval import EventSearchScope
-from ..ports import EventHistoryQuery, EventQuery, EventEvidenceReference, EventSourceIdentity, event_search_port, local_history_port, LocalHistoryReader
+from ..ports import (
+    HISTORY_SCAN_SIZE, EventHistoryQuery, EventQuery, EventEvidenceReference,
+    EventSourceIdentity, LocalHistoryReader, event_search_port, local_history_port,
+)
 from ..overview_contracts import EventOverview, EventOverviewQuery
 from .common import L1EventQueryHostProtocol
 from .idempotency import L1EventIdempotencyMixin
@@ -288,7 +291,14 @@ class L1EventQueryMixin(
         """Read ranking inputs. An arbitrary host predicate may require every field."""
         host = cast(L1EventQueryHostProtocol, self)
         await host.initialize()
-        search = self.local_history_reader() or event_search_port(host.event_repository)
+        if not full_records and (reader := self.local_history_reader()) is not None:
+            inputs, more = await reader.scan_history_inputs(scope)
+            if len(inputs) > HISTORY_SCAN_SIZE or (more and not inputs):
+                raise ValueError("Invalid local history batch")
+            if any(row["id"] > scope.watermark or row.payload_bytes < 0 for row in inputs):
+                raise ValueError("Invalid local history projection")
+            return list(inputs), more
+        search = event_search_port(host.event_repository)
         if search is None or full_records:
             rows = await self.query_event_history(scope)
             return rows, len(rows) == scope.limit

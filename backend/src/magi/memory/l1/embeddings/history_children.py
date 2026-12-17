@@ -5,6 +5,7 @@ from array import array
 from dataclasses import dataclass
 from typing import Any
 
+from ..ports import LocalHistoryEvent
 from .history import visible_chunks
 
 
@@ -20,8 +21,12 @@ class HistoryChildren:
         counts = [int(row.get("embedding_chunk_count") or 0) for row in rows]
         if min(counts) < 0 or sum(counts) > 2048:
             return None
-        seen = 0
-        async for mapping in visible_chunks(l1, rows):
+        unchecked = [
+            row for row, count in zip(rows, counts, strict=True)
+            if count != 1 or not isinstance(row, LocalHistoryEvent) or row.single_parent != row["event_id"]
+        ]
+        seen = len(rows) - len(unchecked)
+        async for mapping in visible_chunks(l1, unchecked):
             seen += len(mapping)
         if seen != sum(counts):
             return None

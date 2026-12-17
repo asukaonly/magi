@@ -21,7 +21,7 @@ from magi_plugin_sdk.storage_models.channels import ChannelStorageSnapshot
 from magi_plugin_sdk.storage_models.event_snapshot import EventStorageSnapshot
 from magi_plugin_sdk.storage_models.chat_snapshot import ChatStorageSnapshot
 from magi_plugin_sdk.storage_models.event_history import EventHistoryQuery
-from magi_plugin_sdk.storage_models.event_search import EventHistoryBatch
+from magi_plugin_sdk.storage_models.event_search import LocalHistoryEvent
 from magi_plugin_sdk.storage_ports.event_search import LocalHistoryReader
 from magi_chat_storage.relational_store import RelationalChatRepository
 from magi_chat_storage.isolated_reads import IsolatedChatReads
@@ -63,8 +63,8 @@ class _HistoryLease:
             raise PersistenceUnavailableError("History storage session is no longer open")
         return session.history
 
-    async def scan_event_history(self, scope: EventHistoryQuery) -> EventHistoryBatch:
-        return await self._reader().scan_event_history(_HISTORY_SCOPE.validate_python(scope, strict=True))
+    async def scan_history_inputs(self, scope: EventHistoryQuery) -> tuple[list[LocalHistoryEvent], bool]:
+        return await self._reader().scan_history_inputs(_HISTORY_SCOPE.validate_python(scope, strict=True))
 
     async def history_revisions(self) -> tuple[int, int]:
         return await self._reader().history_revisions()

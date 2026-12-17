@@ -1,13 +1,15 @@
 """SQLite keyset and literal matching for owner history."""
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
+import sqlite3
+from typing import Any, Protocol, TypeVar, cast
 
 from pydantic import ConfigDict, TypeAdapter
 
 from ...event_contracts import MemoryDomain
 from ...evidence import L1RetrievalScope
-from ..ports import HISTORY_SCAN_SIZE, EventHistoryBatch, EventHistoryQuery, EventHistoryRow
+from ..ports import HISTORY_SCAN_SIZE, EventHistoryQuery, EventHistoryRow
 from .connection import event_connection
 from .event_mapping import decode_event_metadata
 
@@ -75,35 +77,67 @@ _SCOPE_LABELS = {int(value): value.label for value in L1RetrievalScope}
 
 # Derive both the SQL projection and conversion positions from the same
 # contract. Avoid constructing a name-to-value mapping for every original.
-HISTORY_COLUMNS = ", ".join(EventHistoryRow._fields)
+_FIELDS = ", ".join(EventHistoryRow._fields)
+HISTORY_COLUMNS = _FIELDS + ", 0 AS visible_single"
+# history_filter already checks the parent. Verify the expected child in
+# the same statement, without a second join back to the visible fact.
+LOCAL_HISTORY_COLUMNS = _FIELDS + """,
+    CASE WHEN embedding_chunk_count = 1 THEN EXISTS (
+        SELECT 1 FROM l1_event_chunks c
+        WHERE c.chunk_id = fact_events.event_id || '::chunk-0'
+          AND c.event_id = fact_events.event_id AND c.chunk_index = 0
+    ) ELSE 0 END AS visible_single"""
 _HISTORY_ROW = TypeAdapter(EventHistoryRow, config=ConfigDict(strict=True, allow_inf_nan=False))
 _CONTENT = EventHistoryRow._fields.index("content")
 _METADATA = EventHistoryRow._fields.index("metadata_json")
 _DOMAIN = EventHistoryRow._fields.index("memory_domain")
 _SCOPE = EventHistoryRow._fields.index("l1_retrieval_scope")
 _CHUNKS = EventHistoryRow._fields.index("embedding_chunk_count")
+_Row = TypeVar("_Row")
+
+
+class _PageFull(Exception):
+    """The next row belongs to the following keyset page."""
+
+
+class _ProjectionCursor(Protocol):
+    """SQLite accepts any row factory callable. aiosqlite types only classes."""
+
+    row_factory: Callable[[sqlite3.Cursor, tuple[Any, ...]], object]
 
 
 async def projected_history_batch(
     db_path: str, sql: str, args: tuple[Any, ...], *, casefold: bool,
-) -> EventHistoryBatch:
+    project: Callable[[EventHistoryRow, int, bool], _Row],
+) -> tuple[list[_Row], bool]:
     """Decode only ranking, ownership and governance fields for a bounded page."""
-    rows: list[EventHistoryRow] = []
+    rows: list[_Row] = []
     size = 0
+
+    def capture(_: sqlite3.Cursor, raw: tuple[Any, ...]) -> None:
+        nonlocal size
+        if len(rows) == HISTORY_SCAN_SIZE:
+            raise _PageFull
+        metadata = raw[_METADATA]
+        payload = len(raw[_CONTENT].encode()) + len((metadata or "").encode())
+        size += payload
+        if rows and size > _HISTORY_TEXT_BYTES:
+            raise _PageFull
+        values = list(raw)
+        single = values.pop() == 1
+        values[_METADATA] = {} if metadata == "{}" else decode_event_metadata(metadata)
+        values[_DOMAIN] = _DOMAIN_LABELS[raw[_DOMAIN]]
+        values[_SCOPE] = _SCOPE_LABELS[raw[_SCOPE]]
+        values[_CHUNKS] = raw[_CHUNKS] or 0
+        rows.append(project(_HISTORY_ROW.validate_python(values), payload, single))
+
     async with event_connection(db_path, profile="readonly", casefold=casefold) as db:
         async with db.execute(sql, args) as cursor:
-            async for raw in cursor:
-                if len(rows) == HISTORY_SCAN_SIZE:
-                    return EventHistoryBatch(rows, more=True)
-                metadata = raw[_METADATA]
-                size += len(raw[_CONTENT].encode()) + len((metadata or "").encode())
-                if rows and size > _HISTORY_TEXT_BYTES:
-                    return EventHistoryBatch(rows, more=True)
-                values = list(raw)
-                values[_METADATA] = decode_event_metadata(metadata)
-                values[_DOMAIN] = _DOMAIN_LABELS[raw[_DOMAIN]]
-                values[_SCOPE] = _SCOPE_LABELS[raw[_SCOPE]]
-                values[_CHUNKS] = raw[_CHUNKS] or 0
-                # Validate once while constructing the typed row, including for in-process readers.
-                rows.append(_HISTORY_ROW.validate_python(values))
-    return EventHistoryBatch(rows, more=False)
+            # Apply both limits on the SQLite worker before another original
+            # is materialized. Only this cursor may carry this page's state.
+            cast(_ProjectionCursor, cursor).row_factory = capture
+            try:
+                await cursor.fetchall()
+            except _PageFull:
+                return rows, True
+    return rows, False
