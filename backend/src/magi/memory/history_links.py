@@ -150,7 +150,8 @@ class PackedLinks:
 
     @property
     def size(self) -> int:
-        return getsizeof(self.payload) + getsizeof(self.children.counts) + 256
+        # The owning StoredBlock accounts for shared child counts once.
+        return getsizeof(self.payload) + 256
 
     def expand(self) -> LinkBlock:
         rows, postings = json.loads(zlib.decompress(self.payload).decode("utf-8", "surrogatepass"))

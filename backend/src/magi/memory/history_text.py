@@ -108,6 +108,9 @@ class TextSegment:
             (self.keys[i], self.identities[i], self.documents[self.codes[i]]) for i in indices
         )
 
+    def occurrences(self) -> Iterator[tuple[str, str]]:
+        return zip(self.keys, map(self.documents.__getitem__, self.codes), strict=True)
+
     def candidates(self, needles: Iterable[str]) -> Iterator[int]:
         """Return every possible literal or token hit, including short-query fallbacks."""
         if not self._postings:
@@ -152,9 +155,18 @@ class PackedText:
         encoded = json.dumps(columns, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "surrogatepass")
         return cls(zlib.compress(encoded, 1), zlib.compress(text._postings, 1), text.length, text.size_bytes)
 
-    def expand(self) -> TextSegment:
+    def _columns(self) -> tuple[list[str], list[list[str]], list[str], list[int], list[int]]:
         payload = zlib.decompress(self.columns).decode("utf-8", "surrogatepass")
         keys, refs, documents, codes, frequency = json.loads(payload)
+        return keys, refs, documents, codes, frequency
+
+    def occurrences(self) -> Iterator[tuple[str, str]]:
+        """Read ordered labels without expanding text postings or rebuilding identity tuples."""
+        keys, _, documents, codes, _ = self._columns()
+        return zip(keys, map(documents.__getitem__, codes), strict=True)
+
+    def expand(self) -> TextSegment:
+        keys, refs, documents, codes, frequency = self._columns()
         return TextSegment(
             tuple(keys), tuple(map(tuple, refs)), tuple(documents), tuple(codes), tuple(frequency),
             self.length, self.expanded_size, zlib.decompress(self.postings),

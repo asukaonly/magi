@@ -55,19 +55,18 @@ class _Labels:
         payload = json.dumps(extras, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "surrogatepass")
         return cls(times.tobytes(), zlib.compress(payload, 1))
 
-    def expand(self, block: SearchBlock) -> LinkBlock:
-        text = block.text
+    def expand(self, block: StoredBlock) -> LinkBlock:
         times = memoryview(self.times).cast("d")
         extras = iter(json.loads(zlib.decompress(self.overrides).decode("utf-8", "surrogatepass")))
         extra = next(extras, None)
         records = []
-        for i, key in enumerate(text.keys):
+        for i, (key, document) in enumerate(block.text.occurrences()):
             if extra and extra[0] == i:
                 _, label, ref, source, page = extra
                 records.append(LinkInput(key, times[i], label, (ref[0], ref[1]) if ref else None, source, page, 0))
                 extra = next(extras, None)
             else:
-                records.append(LinkInput(key, times[i], text.documents[text.codes[i]][1:], None, None, False, 0))
+                records.append(LinkInput(key, times[i], document[1:], None, None, False, 0))
         return LinkBlock(records, None, block.children, block.coverage)
 
 
@@ -85,14 +84,10 @@ class StoredBlock:
         return self.text.size_bytes + self.labels.size + getsizeof(self.children.counts) + 256
 
     def expand(self, links: bool) -> LiveBlock:
-        if links and isinstance(self.labels, PackedLinks):
-            return self.labels.expand()
+        if links:
+            return self.labels.expand() if isinstance(self.labels, PackedLinks) else self.labels.expand(self)
         text = self.text.expand() if isinstance(self.text, PackedText) else self.text
-        block = SearchBlock(text, self.children, self.coverage)
-        if not links:
-            return block
-        assert isinstance(self.labels, _Labels)
-        return self.labels.expand(block)
+        return SearchBlock(text, self.children, self.coverage)
 
     def indexed(self) -> StoredBlock:
         if isinstance(self.labels, PackedLinks):

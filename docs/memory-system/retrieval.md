@@ -858,6 +858,8 @@ Each store budgets 160 MiB by default for prepared windows, with at most
 Speed budgets 384 MiB. Explicit memory and idle-work preferences override
 the preset. Zero disables idle work, prepared window retention and result
 page reuse. These budgets exclude live scoring, model and process memory.
+Each active builder can also stage one unpublished window (at most 16 MiB
+of prepared blocks) until it is complete. Partial windows are discarded.
 Clearing or changing preferences invalidates prior publications and permits
 the next foreground read or enabled idle pass to prepare again. An ongoing
 reader verifies the data snapshot and streams remaining windows without

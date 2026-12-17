@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from threading import Event
 from unittest.mock import AsyncMock
+import zlib
 
 import pytest
 
@@ -12,7 +13,7 @@ from magi.memory.history_blocks import SearchBlock, StoredBlock
 from magi.memory.history_discovery import discover
 from magi.memory.history_index import HistoryIndex
 from magi.memory.history_links import LinkBlock
-from magi.memory.history_text import TextSegment
+from magi.memory.history_text import PackedText, TextSegment
 from magi.memory.l1.embeddings.history_children import HistoryChildren
 from magi.memory.personal_history import PersonalHistory
 
@@ -21,7 +22,7 @@ from .test_history_index import _WEEK, _add, _reference
 
 
 @pytest.mark.parametrize("links_first", [True, False])
-def test_packed_inputs_preserve_independent_labels_and_order(links_first):
+def test_packed_inputs_preserve_independent_labels_and_order(links_first, monkeypatch):
     rows = [
         dict(event_id=str(i), content=body, source=source, timestamp=i + .1, metadata_json=meta,
              correction_status="uncorrected")
@@ -44,9 +45,15 @@ def test_packed_inputs_preserve_independent_labels_and_order(links_first):
     packed = StoredBlock.pack(rows, links if links_first else text, index_terms=False)
     assert packed.size < text.text.size_bytes
     assert packed.expand(False) == text
-    assert packed.expand(True) == links
     assert packed.expand(False).coverage is packed.expand(True).coverage is links.coverage
-    promoted = packed.indexed()
+    assert isinstance(packed.text, PackedText)
+    with monkeypatch.context() as patch:
+        def unexpected_expand(self):
+            pytest.fail("Link reads should not need text postings")
+
+        patch.setattr(PackedText, "expand", unexpected_expand)
+        assert packed.expand(True) == links
+        promoted = packed.indexed()
     assert promoted.expand(True) == links.indexed()
     assert promoted.expand(False) == text
 
@@ -133,6 +140,26 @@ async def test_cancelled_compaction_cannot_leak_budget_or_publish(local, monkeyp
     assert not index._packing and not index.used
     assert (await discover(owner, query="京都", include_archived=True))["candidates"]
     assert index.used
+
+
+@pytest.mark.parametrize("anchor", [False, True])
+async def test_failed_compression_only_disables_reuse(local, monkeypatch, anchor):
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    await _add(memory, "start", 1)
+    await _add(memory, "other", 2)
+    request = {"anchor_event_id": "start"} if anchor else {"query": "京都"}
+
+    def fail(*args, **kwargs):
+        raise zlib.error("Compression unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(StoredBlock, "pack", staticmethod(fail))
+        actual = await discover(owner, include_archived=True, **request)
+    assert actual["candidates"] and not memory.history_index.used
+    memory.history_index.clear()
+    assert await discover(owner, include_archived=True, **request) == actual
+    assert memory.history_index.used
 
 
 @pytest.mark.parametrize("anchor", [False, True])

@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 import sqlite3
 from typing import Any
 from weakref import WeakValueDictionary
+import zlib
 
 from ..core.persistence_errors import PersistenceUnavailableError
 from .history_blocks import LiveBlock, SearchBlock, StoredBlock
@@ -245,7 +246,13 @@ async def build_window(
             continue
         yield block
         # Cancellation never detaches the reservation from a still-running worker.
-        stored = await asyncio.shield(pending)
+        try:
+            stored = await asyncio.shield(pending)
+        except (ValueError, OverflowError, zlib.error):
+            # This batch has already been scored. Never reuse a partial window.
+            blocks.clear()
+            complete = False
+            continue
         size += stored.size
         if size <= min(remaining, WINDOW_LIMIT):
             blocks.append(stored)
