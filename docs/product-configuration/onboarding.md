@@ -160,6 +160,13 @@ The follow-up action appends a question to the composer and preserves any draft.
 
 After the user enters the main application for the first time, there is no blocking post-onboarding modal; initial persona bootstrap waits only for session history resolution, and users who skipped first-context setup can add sources anytime from Memory → Sources. Missing vector-model guidance remains a non-blocking warning in first-run model setup and the first-context step.
 
+Users can send a message while the persona generates its opening. Before
+publishing, the chat service checks under the session mutation lock that the
+session still belongs to the user, is available and has its original empty
+history. If a user message or a history clear has already taken precedence,
+discard the late opening without recording a bootstrap milestone or emitting
+an assistant message. The user's own turn retains its associated memory receipt.
+
 Source connection errors must remain actionable. A permission denial ends the
 current sync attempt immediately instead of consuming the transient retry budget.
 The connect dialog surfaces a failed sync without waiting for the background

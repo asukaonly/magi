@@ -16,7 +16,9 @@ from ..runtime_trace.notification_payloads import (
 )
 from ..runtime_trace.provider import resolve_runtime_trace_store
 from .contracts import ChatMessageRecord, ChatTurnRecord
+from .ports import ChatRepository
 from .provider import get_chat_store
+from .session_mutations import chat_session_mutation
 
 logger = get_logger(__name__)
 
@@ -179,10 +181,31 @@ class ChatSurfaceWriteService:
         user_id: str,
         turn_id: str,
         content: str,
+    ) -> str | None:
+        """Commit an opening only if the user has not started the conversation."""
+        # Generation runs outside the ingress lock. An accepted turn or a
+        # cleared transcript advances the initial history version permanently.
+        async with chat_session_mutation(session_id):
+            store = get_chat_store()
+            if not await store.is_session_available(user_id=user_id, session_id=session_id):
+                return None
+            if await store.get_history_version(session_id) != 0:
+                return None
+            return await self._write_opening(
+                store, session_id=session_id, user_id=user_id, turn_id=turn_id, content=content,
+            )
+
+    async def _write_opening(
+        self,
+        chat_store: ChatRepository,
+        *,
+        session_id: str,
+        user_id: str,
+        turn_id: str,
+        content: str,
     ) -> str:
         now_ms = int(time.time() * 1000)
         message_id = f"msg_{uuid.uuid4().hex[:16]}"
-        chat_store = get_chat_store()
 
         await chat_store.upsert_turn(
             ChatTurnRecord(

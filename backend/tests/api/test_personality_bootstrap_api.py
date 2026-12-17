@@ -220,6 +220,40 @@ class TestBootstrapInitEndpoint:
         assert steps == ["persisted", "started"]
 
     @pytest.mark.asyncio
+    async def test_superseded_bootstrap_does_not_report_or_mark_an_opening(self, monkeypatch):
+        from magi.api.routers import personality_config
+        from magi.api.services import personality_bootstrap_messages
+
+        bootstrap = SimpleNamespace(
+            needs_bootstrap_init=AsyncMock(return_value=True),
+            get_opening=AsyncMock(return_value="Late opening"),
+            mark_bootstrap_started=AsyncMock(),
+        )
+        monkeypatch.setattr(personality_config, "get_current_personality_name", lambda: "testbot")
+        monkeypatch.setattr(personality_config, "_resolve_persona_id", AsyncMock(return_value="persona-1"))
+        monkeypatch.setattr(personality_config, "_get_bootstrap_service", AsyncMock(return_value=bootstrap))
+        monkeypatch.setattr(personality_config, "_wait_for_bootstrap_runtime_ready", AsyncMock(return_value={"llm_ready": True}))
+        writer = SimpleNamespace(persist_bootstrap_assistant_message=AsyncMock(return_value=None))
+        monkeypatch.setattr(personality_bootstrap_messages, "require_chat_surface_write_service", lambda: writer)
+        response = await api_bootstrap_init(BootstrapInitRequest(session_id="active", user_id="user"))
+        assert response.success and response.data["opening"] is None
+        assert response.data["bootstrap_completed"] is False
+        writer.persist_bootstrap_assistant_message.assert_awaited_once()
+        bootstrap.mark_bootstrap_started.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("invalid_id", [True, " "])
+    async def test_bootstrap_write_requires_an_explicit_result(self, monkeypatch, invalid_id):
+        from magi.api.services import personality_bootstrap_messages
+
+        writer = SimpleNamespace(persist_bootstrap_assistant_message=AsyncMock(return_value=invalid_id))
+        monkeypatch.setattr(personality_bootstrap_messages, "require_chat_surface_write_service", lambda: writer)
+        with pytest.raises(RuntimeError, match="invalid message ID"):
+            await personality_bootstrap_messages.persist_bootstrap_assistant_message(
+                session_id="s", user_id="u", turn_id="t", content="Hello",
+            )
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "failure,expected_status",
         [("chat_store binding is not initialized", 503), ("injected write failure", 500)],

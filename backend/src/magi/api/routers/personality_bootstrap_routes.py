@@ -91,7 +91,7 @@ async def _persist_bootstrap_opening(
     persona_id: str,
     opening: str,
     turn_id: str,
-) -> None:
+) -> bool:
     try:
         message_id = await legacy._persist_bootstrap_assistant_message(
             session_id=request.session_id,
@@ -99,6 +99,8 @@ async def _persist_bootstrap_opening(
             turn_id=turn_id,
             content=opening,
         )
+        if message_id is None:
+            return False
         await bootstrap_svc.mark_bootstrap_started(
             persona_name=current_name,
             persona_id=persona_id,
@@ -107,6 +109,7 @@ async def _persist_bootstrap_opening(
             turn_id=turn_id,
             message_id=message_id,
         )
+        return True
     except RuntimeError as exc:
         message = str(exc)
         if "binding is not initialized" in message:
@@ -143,7 +146,7 @@ async def _run_bootstrap_init(
         return _bootstrap_no_opening_response(runtime_status)
 
     turn_id = f"turn_bs_{uuid.uuid4().hex[:12]}"
-    await _persist_bootstrap_opening(
+    persisted = await _persist_bootstrap_opening(
         legacy=legacy,
         bootstrap_svc=bootstrap_svc,
         request=request,
@@ -152,6 +155,8 @@ async def _run_bootstrap_init(
         opening=opening,
         turn_id=turn_id,
     )
+    if not persisted:
+        return _bootstrap_no_opening_response(runtime_status)
     return _bootstrap_opening_injected_response(opening, runtime_status)
 
 

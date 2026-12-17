@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from unittest.mock import AsyncMock
 
 import pytest
 
+from _shared.chat_stores import build_chat_reader
+from magi.chat.session_mutations import chat_session_mutation
+from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.surface_writes import ChatSurfaceWriteService
 from magi.chat import surface_writes as surface_writes_module
 
@@ -59,6 +64,60 @@ def chat_surface(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(surface_writes_module, "get_chat_store", lambda: store)
     monkeypatch.setattr(surface_writes_module, "get_chat_message_notifier", lambda: notifier)
     return ChatSurfaceWriteService(), store, notifier
+
+
+@pytest.mark.asyncio
+async def test_late_bootstrap_waits_for_ingress_and_leaves_the_user_turn_last(
+    chat_surface, runtime_paths_with_schema, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, _, notifier = chat_surface
+    reader = build_chat_reader(runtime_paths=runtime_paths_with_schema)
+    store = SqliteChatRepository(db_path=str(runtime_paths_with_schema.chat_db_path))
+    monkeypatch.setattr(surface_writes_module, "get_chat_store", lambda: store)
+    emit = AsyncMock()
+    monkeypatch.setattr(service, "_emit_bootstrap_notification", emit)
+    session = await reader.acreate_new_session("user")
+    async with chat_session_mutation(session):
+        opening = asyncio.create_task(service.persist_bootstrap_assistant_message(
+            session_id=session, user_id="user", turn_id="late", content="Late greeting",
+        ))
+        await asyncio.sleep(0)
+        assert not opening.done()
+        await store.create_user_turn(
+            session_id=session, user_id="user", turn_id="first", message_text="Call me Alex",
+            created_at_ms=1_700_000_000_000,
+        )
+    assert await opening is None
+    assert await store.get_turn("late") is None
+    assert [row.turn_id for row in await store.list_messages(session_id=session)] == ["first"]
+    assert not notifier.upserts
+    emit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_only_one_opening_can_commit_to_a_fresh_owned_session(
+    chat_surface, runtime_paths_with_schema, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, _, notifier = chat_surface
+    reader = build_chat_reader(runtime_paths=runtime_paths_with_schema)
+    store = SqliteChatRepository(db_path=str(runtime_paths_with_schema.chat_db_path))
+    monkeypatch.setattr(surface_writes_module, "get_chat_store", lambda: store)
+    emit = AsyncMock()
+    monkeypatch.setattr(service, "_emit_bootstrap_notification", emit)
+    session = await reader.acreate_new_session("user")
+
+    async def greet(turn_id: str, user_id: str = "user") -> str | None:
+        return await service.persist_bootstrap_assistant_message(
+            session_id=session, user_id=user_id, turn_id=turn_id, content="Hello",
+        )
+
+    assert await greet("foreign", "other") is None
+    results = await asyncio.gather(greet("one"), greet("two"))
+    assert results.count(None) == 1
+    messages = await store.list_messages(session_id=session)
+    assert len(messages) == 1 and messages[0].message_id in results
+    assert notifier.upserts == [("user", session, messages[0].message_id)]
+    emit.assert_awaited_once()
 
 
 @pytest.mark.asyncio
