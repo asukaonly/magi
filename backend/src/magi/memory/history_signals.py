@@ -223,12 +223,7 @@ def contains_phrase(words: set[str], title: str) -> bool:
     return any(len(word) >= 4 and not word.isascii() and word in title for word in words)
 
 
-def match_pair(
-    a: LinkInput, b: LinkInput, links: dict[str, set[tuple[str, str]]],
-    unrelated: set[tuple[str, str]] | None, shared: int, phrase: bool, similar: float,
-    peer: bool = False,
-) -> Pair | None:
-    """Use the same evidence, feedback and scores for streaming and bounded reviews."""
+def _relations(a: LinkInput, b: LinkInput, links: dict[str, set[tuple[str, str]]]) -> set[str]:
     reasons: set[str] = set()
     if a.key in links and b.key in links:
         # A website entity identifies the host, not the subject of two pages.
@@ -238,6 +233,35 @@ def match_pair(
         }
     if a.ref and a.ref == b.ref:
         reasons.add("object")
+    return reasons
+
+
+def _score(reasons: set[str], similar: float, *, phrase: bool, strong_terms: bool) -> float:
+    return max(
+        1.0 if "object" in reasons else 0.0,
+        0.98 if "experience" in reasons else 0.0,
+        0.86 if "episode" in reasons else 0.0,
+        0.82 if phrase else 0.0,
+        0.80 if strong_terms else 0.0,
+        min(similar, 0.96),
+    )
+
+
+def pair_ceiling(
+    a: LinkInput, b: LinkInput, links: dict[str, set[tuple[str, str]]], similar: float,
+) -> float:
+    """Grant every possible term bonus before tokenization, ignoring vetoes."""
+    phrase = not a.title.isascii() and not b.title.isascii()
+    return _score(_relations(a, b, links), similar, phrase=phrase, strong_terms=True)
+
+
+def match_pair(
+    a: LinkInput, b: LinkInput, links: dict[str, set[tuple[str, str]]],
+    unrelated: set[tuple[str, str]] | None, shared: int, phrase: bool, similar: float,
+    peer: bool = False,
+) -> Pair | None:
+    """Use the same evidence, feedback and scores for streaming and bounded reviews."""
+    reasons = _relations(a, b, links)
     if unrelated and ESTABLISHED.isdisjoint(reasons) and (
         (a.key, b.key) in unrelated or (b.key, a.key) in unrelated
     ):
@@ -262,14 +286,7 @@ def match_pair(
         reasons.add("semantic")
     if nearby:
         reasons.add("nearby")
-    score = max(
-        1.0 if "object" in reasons else 0.0,
-        0.98 if "experience" in reasons else 0.0,
-        0.86 if "episode" in reasons else 0.0,
-        0.82 if phrase else 0.0,
-        0.80 if lexical and overlap >= 0.65 else 0.0,
-        min(similar, 0.96),
-    )
+    score = _score(reasons, similar, phrase=phrase, strong_terms=lexical and overlap >= 0.65)
     return a.key, b.key, tuple(sorted(reasons)), score
 
 

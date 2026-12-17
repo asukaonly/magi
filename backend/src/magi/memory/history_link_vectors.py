@@ -87,7 +87,7 @@ class AnchorVectors:
             ordered = await l1.score_visible_history_singles(selected, session=self.query)
             if ordered is not None:
                 values, state = ordered
-                if state != "available" or not np.isfinite(values).all():
+                if state != "available" or len(values) != len(selected) or not np.isfinite(values).all():
                     return None
                 block.coverage.complete_at = self.revision
                 return dict(zip(selected, values.tolist(), strict=True)), state

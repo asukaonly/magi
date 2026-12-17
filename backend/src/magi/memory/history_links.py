@@ -6,7 +6,7 @@ import json
 from sys import getsizeof
 import zlib
 
-from .history_signals import LinkInput, Pair, contains_phrase, match_pair
+from .history_signals import LinkInput, Pair, contains_phrase, match_pair, pair_ceiling
 from .l1.embeddings.history_children import HistoryChildren
 from .personal_history import Event
 
@@ -87,6 +87,17 @@ class LinkBlock:
             for word in terms:
                 postings.setdefault(word, []).append(i)
         return LinkBlock(records, postings, self.children, self.coverage)
+
+    def contenders(
+        self, origin: LinkInput, words: set[str], links: dict[str, set[tuple[str, str]]],
+        scores: dict[str, float], floor: float,
+    ) -> list[tuple[LinkInput, int, bool]]:
+        """Only later occurrences compete here. A tie cannot displace an earlier hit."""
+        rows = [
+            row for row in self.records
+            if pair_ceiling(origin, row, links, scores.get(row.key, 0.0)) > floor
+        ]
+        return _direct_candidates(rows, origin, words, links) if rows else []
 
     def candidates(
         self, origin: LinkInput, words: set[str], links: dict[str, set[tuple[str, str]]],

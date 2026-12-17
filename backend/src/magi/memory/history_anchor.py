@@ -21,19 +21,24 @@ from .history_relations import AnchorRelations
 from .personal_history import Event
 
 
-def _matches(pairs: list[Pair]) -> Ranked:
+def _tiers(pairs: list[Pair]) -> tuple[list[Pair], list[Pair], list[Pair]]:
     """Keep a busy activity window from crowding out other connections."""
-    direct: Ranked = []
-    context: Ranked = []
-    clues: Ranked = []
-    for _, key, reasons, _ in pairs:
+    direct: list[Pair] = []
+    context: list[Pair] = []
+    clues: list[Pair] = []
+    for pair in pairs:
+        reasons = pair[2]
         if "possible" in reasons:
-            clues.append((key, reasons))
+            clues.append(pair)
         elif "episode" in reasons and set(reasons) <= {"episode", "nearby", "semantic"}:
-            context.append((key, reasons))
+            context.append(pair)
         else:
-            direct.append((key, reasons))
-    return direct + context[:3] + clues[:5]
+            direct.append(pair)
+    return direct, context[:3], clues[:5]
+
+
+def _matches(pairs: list[Pair]) -> Ranked:
+    return [(key, reasons) for tier in _tiers(pairs) for _, key, reasons, _ in tier]
 
 
 def _reverse_scores(
@@ -108,6 +113,7 @@ async def related_to(
     origin = anchor["event_id"]
     coverage: set[str] = set()
     pairs: dict[str, Pair] = {}
+    floor = None
     neighbors = _Neighbors() if _reading_page(anchor) else None
     relations = await AnchorRelations.load(scan, anchor)
     probe, words = describe(anchor)
@@ -120,9 +126,14 @@ async def related_to(
             if not anchor.get("archived") and origin not in ids:
                 ids.append(origin)
             links = await relations.links(ids)
-            selected = await asyncio.to_thread(page.candidates, probe, words, links)
-            candidates = None if neighbors else [row.key for row, _, _ in selected]
-            scores, state = await query.score(scan, session, page, candidates)
+            if floor is not None and page.postings is None:
+                # An earlier coverage proof cannot bound a new anchor's cosine.
+                scores, state = await query.score(scan, session, page, None)
+                selected = await asyncio.to_thread(page.contenders, probe, words, links, scores, floor)
+            else:
+                selected = await asyncio.to_thread(page.candidates, probe, words, links)
+                candidates = None if neighbors else [row.key for row, _, _ in selected]
+                scores, state = await query.score(scan, session, page, candidates)
             if neighbors:
                 await asyncio.to_thread(neighbors.add_scores, scores, origin)
             edges = await asyncio.to_thread(score_candidates, probe, selected, links, relations.rejected, scores)
@@ -139,18 +150,23 @@ async def related_to(
             )
         coverage.add(state)
         pairs.update((edge[1], edge) for edge in edges)
-        # Only the best results in each display tier can reach the reader.
-        if len(pairs) > limit * 2:
-            ordered = sorted(pairs.values(), key=lambda edge: -edge[3])
-            keep = dict(_matches(ordered)[:limit])
-            pairs = {key: edge for key, edge in pairs.items() if key in keep}
+        if edges and len(pairs) >= limit:
+            direct, context, clues = _tiers(sorted(pairs.values(), key=lambda edge: -edge[3]))
+            # Even a lower-scoring direct link would displace an episode-only result.
+            if 0 < limit <= len(direct):
+                floor = direct[limit - 1][3]
+            if len(pairs) > limit * 2:
+                pairs = {edge[1]: edge for edge in (direct + context + clues)[:limit]}
 
-    if neighbors and neighbors.top and not scan.partial:
+    ranked = _matches(sorted(pairs.values(), key=lambda pair: -pair[3]))[:limit]
+    # Reverse checks can only add clues, after direct and context slots. Retained
+    # reads may also update archive coverage, so keep that pass for mixed scopes.
+    if neighbors and neighbors.top and not scan.partial and (len(ranked) < limit or scan.retained):
         for edge in await _reciprocal(scan, session, anchor, neighbors):
             if tuple(sorted(edge[:2])) not in relations.rejected:
                 pairs.setdefault(edge[1], edge)
+        ranked = _matches(sorted(pairs.values(), key=lambda pair: -pair[3]))[:limit]
     if query is not None:
         await query.verify(scan)
     await relations.verify()
-    ranked = _matches(sorted(pairs.values(), key=lambda pair: -pair[3]))[:limit]
     return ranked, coverage
