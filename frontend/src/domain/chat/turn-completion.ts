@@ -3,7 +3,7 @@ import {
   orderCompleteRhythmItems,
   readRhythmSegmentMeta,
 } from './rhythm';
-import { isPendingRunState, isTerminalRunState } from './run-state';
+import { isPendingRunState, isTerminalRunState, isUnsuccessfulAssistantOutcome } from './run-state';
 
 export { isPendingRunState, isTerminalRunState } from './run-state';
 
@@ -67,6 +67,26 @@ const getRhythmPresentationState = (
     ),
   };
 };
+
+/** Bind a reply accessory to the most recent successful user turn only. */
+export function latestAnsweredUserMessage(
+  messages: ChatTimelineMessage[],
+  waitingForReply: boolean,
+): ChatTimelineMessage | null {
+  const reply = messages[messages.length - 1];
+  if (waitingForReply || reply?.role !== 'assistant' || reply.kind !== 'assistant' || reply.streaming
+    || isUnsuccessfulAssistantOutcome(reply) || (reply.runState?.state && reply.runState.state !== 'completed')) return null;
+  if (reply.messageKind === 'assistant_rhythm_segment') {
+    if (!reply.turnId || getRhythmPresentationState(getTurnMessages(messages, reply.turnId)).kind !== 'complete') return null;
+  } else if (reply.messageKind !== 'assistant_final') return null;
+  for (let index = messages.length - 2; index >= 0; index -= 1) {
+    const answer = messages[index];
+    if (answer.role !== 'user') continue;
+    if (answer.kind !== 'user' || reply.turnId !== answer.turnId) return null;
+    return answer;
+  }
+  return null;
+}
 
 export const isTurnDurablyTerminal = (
   messages: ChatTimelineMessage[],

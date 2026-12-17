@@ -37,7 +37,7 @@ import { SystemSuggestionSideCard } from '@/components/chat/SystemSuggestionSide
 import { useSystemSuggestions } from '@/hooks/useSystemSuggestions';
 import type { SuggestionProposal } from '@/api/modules/systemSuggestions';
 import { ComposerAskQuickReplies } from '@/components/chat/ComposerAskQuickReplies';
-import { FirstContextMemoryPreview } from '@/components/chat/FirstContextMemoryPreview';
+import { ChatMemoryFeedback } from '@/components/chat/ChatMemoryFeedback';
 import { FirstContextSourcePreview } from '@/components/chat/FirstContextSourcePreview';
 import { FirstContextContinuationCard } from '@/components/chat/FirstContextContinuationCard';
 import { ChatPageOverlays } from '@/components/chat/ChatPageOverlays';
@@ -52,10 +52,10 @@ import { clearPersistedChatRetriesForTurn } from '@/hooks/chatRetryLifecycle';
 import { buildSystemSuggestionTriggerText, type ChatTimelineMessage } from '@/domain/chat/state';
 import { applyReasoningModifier, type ReasoningPreference } from '@/domain/chat/reasoning';
 import {
-  latestFirstContextReply,
+  readFirstContextQuestionId,
   canOfferFirstContextContinuation,
 } from '@/domain/chat/first-context';
-import { isTerminalRunState } from '@/domain/chat/turn-completion';
+import { isTerminalRunState, latestAnsweredUserMessage } from '@/domain/chat/turn-completion';
 
 const EMPTY_CHAT_MESSAGES: ChatTimelineMessage[] = [];
 
@@ -432,7 +432,7 @@ export const ChatPage: React.FC = () => {
     translate: t,
   });
 
-  const firstReply = latestFirstContextReply(messages, waitingForReply);
+  const answeredMessage = latestAnsweredUserMessage(messages, waitingForReply);
   const stageMemoryQuestion = useTimelineEvent((question: string) => {
     handleInputChangeWithMentions(inputValue.trim() ? `${inputValue}\n${question}` : question);
     composerTextareaRef.current?.focus();
@@ -476,11 +476,11 @@ export const ChatPage: React.FC = () => {
         />
       )}
       <ChatTimelinePane
-        replyFeedback={currentSessionId && firstReply && !historyReadState?.stale ? (
-          <FirstContextMemoryPreview
+        replyFeedback={currentSessionId && answeredMessage?.messageId && !historyReadState?.stale ? (
+          <ChatMemoryFeedback
             sessionId={currentSessionId}
-            messageId={firstReply.messageId}
-            questionId={firstReply.questionId}
+            messageId={answeredMessage.messageId}
+            questionId={readFirstContextQuestionId(answeredMessage)}
             onAsk={stageMemoryQuestion}
           />
         ) : null}

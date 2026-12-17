@@ -24,6 +24,9 @@ import {
 import { configApi, DEFAULT_SYSTEM_CONFIG } from '@/api/modules/config';
 import { personasApi } from '@/api/modules/personas';
 
+vi.mock('@/api/modules/memory/chatChanges', () => ({
+  chatMemoryChangesApi: { read: vi.fn(async () => ({ status: 'empty', items: [] })), resolve: vi.fn() },
+}));
 vi.mock('@/components/chat/SuggestedChatDraft', () => ({ SuggestedChatDraft: () => null }));
 vi.mock('@/components/chat/QuietThoughtSuggestion', () => ({ QuietThoughtSuggestion: () => null }));
 import { applyRealtimeStoreProjection } from '@/realtime/store-projection';

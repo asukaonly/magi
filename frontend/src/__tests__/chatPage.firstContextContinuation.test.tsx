@@ -4,6 +4,7 @@ import {
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
+import { chatMemoryChangesApi } from "@/api/modules/memory/chatChanges";
 import { memoryApi } from "@/api/modules/memory";
 import { memoryPortraitSelfApi } from "@/api/modules/memoryPortraitSelf";
 import { firstContextEvent, firstContextItem, firstContextPortrait } from "./fixtures/firstContextMemory";
@@ -16,7 +17,7 @@ import { normalizeHistoryMessages } from "@/domain/chat/state";
 import { messagesApi } from "@/api";
 import { centerStorageKey } from "@/runtime/center-storage";
 
-const seedFirstContextConversation = () => {
+const seedFirstContextConversation = (questionId: string | null = "preferred_name") => {
   useConversationStore.getState().receiveHistory(
     "session-1",
     normalizeHistoryMessages([
@@ -28,10 +29,10 @@ const seedFirstContextConversation = () => {
         timestamp: 1000,
         turn_id: "turn-name",
         kind: "user",
-        payload: {
+        payload: !questionId ? {} : {
           interaction_kind: "first_context_story",
           first_context: {
-            question_id: "preferred_name",
+            question_id: questionId,
             question_text: "希望 Magi 平时怎么称呼你？昵称就可以。",
           },
         },
@@ -51,13 +52,14 @@ const seedFirstContextConversation = () => {
 
 defineChatPageSuite("ChatPage first-context continuation", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items: [firstContextEvent], total: 1, limit: 1, offset: 0 });
     vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue(firstContextPortrait());
   });
 
   it("preserves a draft when asking about a supported memory without sending", async () => {
     window.localStorage.clear();
-    seedFirstContextConversation();
+    seedFirstContextConversation("easy_topic");
     const user = userEvent.setup();
     render(<ChatPage />);
     const feedback = await screen.findByText(firstContextItem.text);
@@ -68,6 +70,20 @@ defineChatPageSuite("ChatPage first-context continuation", () => {
     expect(input).toHaveValue('Existing draft\nchat.firstContextMemory.question');
     expect(messagesApi.sendMessage).not.toHaveBeenCalled();
     expect(memoryApi.getL1Events).toHaveBeenCalledWith(expect.objectContaining({ source_item_id: 'first-context-name' }));
+  });
+
+  it.each(["preferred_name", null])("attaches the server receipt only to the matching reply for %s", async (questionId) => {
+    seedFirstContextConversation(questionId);
+    vi.mocked(chatMemoryChangesApi.read).mockResolvedValueOnce({ status: 'ready', items: [{
+      change_id: 'change', event_id: 'event', version: 'v1', state: 'proposed', kind: 'address',
+      text: '', value: 'Asuka', assertion_id: 'name', actions: ['confirm', 'edit', 'dismiss'],
+    }] });
+    render(<ChatPage />);
+    const receipt = await screen.findByTestId(questionId ? 'first-context-memory-preview' : 'chat-memory-feedback');
+    expect(screen.getByText('好，明日香。').closest('[data-chat-history-row]')).toContainElement(receipt);
+    expect(chatMemoryChangesApi.read).toHaveBeenCalledWith({ sessionId: 'session-1', messageId: 'first-context-name' });
+    expect(memoryApi.getL1Events).not.toHaveBeenCalled();
+    expect(memoryPortraitSelfApi.get).not.toHaveBeenCalled();
   });
 
   it("offers one next question and sends the answer through the same chat", async () => {

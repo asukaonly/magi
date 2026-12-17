@@ -5,8 +5,6 @@ import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenc
 import { Button } from '@/components/ui/button';
 import { APP_EVENTS } from '@/constants/events';
 import { portraitEvidenceIds } from '@/domain/memory/evidence';
-import { useAppNavigate } from '@/hooks/useAppNavigate';
-import { PreferredNamePrompt } from './PreferredNamePrompt';
 import { readFirstContextReceipt, type AnswerRef, type Receipt } from './firstContextReceipt';
 
 type Props = AnswerRef & { onAsk: (question: string) => void };
@@ -18,9 +16,7 @@ export function FirstContextMemoryPreview(props: Props) {
 
 function ReplyReceipt({ sessionId, messageId, questionId, onAsk }: Props) {
   const { t } = useTranslation('app');
-  const navigate = useAppNavigate();
   const [attempt, setAttempt] = useState(0);
-  const [savedId, setSavedId] = useState<string>();
   const [view, setView] = useState<Receipt | 'error' | null>(null);
 
   useEffect(() => {
@@ -33,15 +29,15 @@ function ReplyReceipt({ sessionId, messageId, questionId, onAsk }: Props) {
       clearTimeout(timer);
       const owner = ++revision;
       try {
-        const receipt = await readFirstContextReceipt({ sessionId, messageId, questionId }, savedId);
+        const receipt = await readFirstContextReceipt({ sessionId, messageId, questionId });
         if (!active || owner !== revision) return;
-        if (receipt.items.length || receipt.suggestion) {
+        if (receipt.items.length) {
           setView(receipt);
         } else if (checks < MAX_CHECKS) {
           setView(null);
           timer = setTimeout(() => { void poll(checks + 1); }, 5000);
         } else {
-          setView(savedId ? 'error' : receipt);
+          setView(receipt);
         }
       } catch {
         if (active && owner === revision) setView('error');
@@ -76,10 +72,10 @@ function ReplyReceipt({ sessionId, messageId, questionId, onAsk }: Props) {
       window.removeEventListener(APP_EVENTS.CENTER_MAINTENANCE, maintenance);
       window.removeEventListener(APP_EVENTS.CENTER_STATE_CHANGED, changed);
     };
-  }, [sessionId, messageId, questionId, attempt, savedId]);
+  }, [sessionId, messageId, questionId, attempt]);
 
   const refresh = () => { setView(null); setAttempt((value) => value + 1); };
-  if (!view || (view !== 'error' && !view.items.length && !view.canSetName)) return null;
+  if (!view || (view !== 'error' && !view.items.length)) return null;
   return (
     <section className="mt-1 w-full space-y-1 text-xs text-muted-foreground empty:hidden" data-testid="first-context-memory-preview">
       {view === 'error' ? (
@@ -89,33 +85,19 @@ function ReplyReceipt({ sessionId, messageId, questionId, onAsk }: Props) {
             {t('chat.firstContextMemory.refresh')}
           </Button>
         </div>
-      ) : <>
-        {view.canSetName && <PreferredNamePrompt key={view.suggestion?.assertionId ?? 'manual'}
-          suggestion={view.suggestion} onSaved={(id) => { setView(null); setSavedId(id); }} />}
-        {view.items.map((item) => {
-          const name = !item.recent && item.correction_trait_name === 'communication.address.preferred'
-            && item.basis_refs.includes('profile:preferred_form_of_address') && item.correction_value;
-          return (
-            <article key={item.id} className="flex flex-wrap items-center gap-x-2 text-xs">
-              <span role="status" className="flex min-w-0 items-center gap-1.5 wrap-anywhere">
-                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {name ? t('chat.firstContextMemory.savedName', { name }) : item.text}
-              </span>
-              {item.recent && <span>{t('chat.firstContextMemory.recent')}</span>}
-              {name ? (
-                <button type="button" className="h-7 hover:underline" onClick={() => navigate('/memory/portrait#preferred_form_of_address')}>
-                  {t('chat.firstContextMemory.edit')}
-                </button>
-              ) : <>
-                <MemoryEvidenceButton target={{ title: item.text, recordRef: item.assertion_id ? { kind: 'assertion', id: item.assertion_id } : undefined,
-                  eventIds: portraitEvidenceIds(item.basis_refs), source: item.source, occurredAt: item.updated_at }} onChanged={refresh} />
-                <Button type="button" size="sm" variant="ghost" className="h-7 px-1 text-xs"
-                  onClick={() => onAsk(t('chat.firstContextMemory.question', { value: item.text }))}>{t('chat.firstContextMemory.tryRecall')}</Button>
-              </>}
-            </article>
-          );
-        })}
-      </>}
+      ) : view.items.map((item) => (
+        <article key={item.id} className="flex flex-wrap items-center gap-x-2">
+          <span role="status" className="flex min-w-0 items-center gap-1.5 wrap-anywhere">
+            <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {item.text}
+          </span>
+          {item.recent && <span>{t('chat.firstContextMemory.recent')}</span>}
+          <MemoryEvidenceButton target={{ title: item.text, recordRef: item.assertion_id ? { kind: 'assertion', id: item.assertion_id } : undefined,
+            eventIds: portraitEvidenceIds(item.basis_refs), source: item.source, occurredAt: item.updated_at }} onChanged={refresh} />
+          <Button type="button" size="sm" variant="ghost" className="h-7 px-1 text-xs"
+            onClick={() => onAsk(t('chat.firstContextMemory.question', { value: item.text }))}>{t('chat.firstContextMemory.tryRecall')}</Button>
+        </article>
+      ))}
     </section>
   );
 }

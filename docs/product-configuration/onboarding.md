@@ -125,23 +125,34 @@ The pre-context persistence described above must use the scoped onboarding save 
 The optional follow-up and question switch share a compact composer row. A
 change of question or dismissal must preserve the draft and never send it.
 
-After a first-context answer, feedback appears below the completed reply to
-that turn, independently of the remaining question count. It checks only the
-latest answer's own chat event. Up to two current, complete, directly supported
-items can appear, with separate labels for recent context. Six bounded checks
-run quietly. Empty results never link to an empty portrait. A read failure
-offers retry. Existing evidence and correction controls own source inspection.
-Follow-up actions append a question to the composer and preserve any draft.
+After the latest completed reply, the chat shows at most one compact memory
+notice beneath that reply. It is independent of memory citations and the
+remaining question count. Starting another turn, switching conversations or
+clearing memory retires outstanding reads. Incomplete, stale or unsuccessful
+replies never get a notice.
 
-For the preferred-name question, one tentative address with direct evidence
-from that answer can be offered for confirmation. The product never presents
-the suggestion as saved. Confirmation uses the existing Assertion feedback
-command and verifies the current profile. A manual name or edited suggestion
-updates only the preferred address through Personal Profile. Only the matching
-current portrait item can acknowledge the change. Its edit action opens the
-address field on About You. Clearing that field removes the active preference
-while retaining the original chat. No client-side name parsing or additional
-model call is needed.
+Ordinary chat and the first preferred-name answer use the same server receipt
+at `GET /memory/l2/chat-changes`, scoped to the session and the persisted user
+message. While the projection is pending, up to six checks run quietly.
+Empty results stay silent. A failed projection offers a recheck without
+claiming that a memory was saved. A proposal takes priority when several
+changes share one answer. Users can expand the rest. Only the receipt's
+display text may describe a change. The client never infers it from a reply,
+a profile difference or a model call.
+
+Each decision uses the receipt's offered action and revision. A stale decision
+reloads the current state without resubmitting. Closing a notice persists the
+dismissal for that change and leaves a reviewable proposal in Pending. Rejecting
+it requires a separate action. Only a verified applied receipt acknowledges a
+save. Evidence and correction controls open the source or assertion. For a
+preferred name the user can confirm or edit the suggestion, or type the name
+when offered manual entry. After a save, Edit opens the address field on
+About You. Clearing that field removes the active preference and keeps the chat.
+
+Other first-context answers can show one complete, directly supported item
+from the latest answer's own chat event and the current portrait. A recent
+report carries a separate label. Empty results never link to an empty portrait.
+The follow-up action appends a question to the composer and preserves any draft.
 
 After the user enters the main application for the first time, there is no blocking post-onboarding modal; initial persona bootstrap waits only for session history resolution, and users who skipped first-context setup can add sources anytime from Memory → Sources. Missing vector-model guidance remains a non-blocking warning in first-run model setup and the first-context step.
 

@@ -1,5 +1,5 @@
 import { centerLocalStorage } from '@/runtime/center-storage';
-import { isUnsuccessfulAssistantOutcome } from "./run-state";
+import { latestAnsweredUserMessage } from "./turn-completion";
 import type { ChatTimelineMessage } from "@/domain/chat/state";
 
 export const FIRST_CONTEXT_QUESTION_IDS = [
@@ -186,19 +186,10 @@ export function latestFirstContextReply(
   messages: ChatTimelineMessage[],
   waitingForReply: boolean,
 ) {
-  const reply = messages[messages.length - 1];
-  if (waitingForReply || reply?.role !== "assistant" || reply.streaming
-    || reply.messageKind !== "assistant_final" || isUnsuccessfulAssistantOutcome(reply)) {
-    return null;
-  }
-  for (let index = messages.length - 2; index >= 0; index -= 1) {
-    const answer = messages[index];
-    if (answer.role !== "user") continue;
-    const questionId = readFirstContextQuestionId(answer);
-    if (!questionId || (reply.turnId && answer.turnId && reply.turnId !== answer.turnId)) return null;
-    return { questionId, messageId: answer.messageId || answer.id };
-  }
-  return null;
+  const answer = latestAnsweredUserMessage(messages, waitingForReply);
+  if (!answer) return null;
+  const questionId = readFirstContextQuestionId(answer);
+  return questionId ? { questionId, messageId: answer.messageId || answer.id } : null;
 }
 
 export function canOfferFirstContextContinuation(

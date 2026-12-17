@@ -3,7 +3,6 @@ import { MemoryRouter } from 'react-router';
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { profileApi } from '@/api/modules/profile';
 import { memoryApi } from '@/api/modules/memory';
 import { memoryPortraitSelfApi } from '@/api/modules/memoryPortraitSelf';
 import { FirstContextMemoryPreview } from '@/components/chat/FirstContextMemoryPreview';
@@ -13,19 +12,18 @@ import { firstContextEvent, firstContextItem, firstContextPortrait } from './fix
 import en from '@/i18n/locales/en/app.json';
 import zh from '@/i18n/locales/zh-CN/app.json';
 
-vi.mock('@/api/modules/memory', () => ({ memoryApi: { getL1Events: vi.fn(), submitAssertionFeedback: vi.fn() } }));
-vi.mock('@/api/modules/profile', () => ({ profileApi: { getMe: vi.fn(), updateMe: vi.fn() } }));
+vi.mock('@/api/modules/memory', () => ({ memoryApi: { getL1Events: vi.fn() } }));
 vi.mock('@/api/modules/memoryPortraitSelf', () => ({ memoryPortraitSelfApi: { get: vi.fn() } }));
 vi.mock('@/components/memory/evidence/MemoryEvidenceButton', () => ({
   MemoryEvidenceButton: ({ onChanged }: { onChanged: () => void }) => <button onClick={onChanged}>Sources and correction</button>,
 }));
 
-async function mount(language = 'en', naming = false) {
+async function mount(language = 'en') {
   const i18n = createInstance();
   await i18n.init({ lng: language, defaultNS: 'app', resources: { en: { app: en }, 'zh-CN': { app: zh } }, interpolation: { escapeValue: false } });
   const ask = vi.fn();
   const content = (sessionId = 'session-1', messageId = 'first-context-name') => <MemoryRouter><I18nextProvider i18n={i18n}>
-    <FirstContextMemoryPreview sessionId={sessionId} messageId={messageId} questionId={naming ? 'preferred_name' : 'easy_topic'} onAsk={ask} />
+    <FirstContextMemoryPreview sessionId={sessionId} messageId={messageId} questionId="easy_topic" onAsk={ask} />
   </I18nextProvider></MemoryRouter>;
   return { ask, content, ...render(content()) };
 }
@@ -61,18 +59,28 @@ describe('first context memory feedback', () => {
     payload.self_view.recent.items = [{ ...firstContextItem, id: 'recent', text: 'Recent self report' }];
     vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue(payload);
     await mount();
-    expect(await screen.findByText('Recent self report')).toBeVisible();
-    expect(screen.getByText(en.chat.firstContextMemory.recent)).toBeVisible();
+    expect(await screen.findByText(firstContextItem.text)).toBeVisible();
+    expect(screen.queryByText('Recent self report')).toBeNull();
     for (const text of ['Unrelated', 'Inferred', 'Partial', 'Needs review']) expect(screen.queryByText(text)).toBeNull();
     expect(screen.getAllByText(firstContextItem.text)).toHaveLength(1);
   });
 
-  it.each(['stale', 'empty', 'wrong-source', 'wrong-message', 'assistant'])('bounds checks without claiming usable memory for %s', async (reason) => {
+  it('distinguishes a recent report from a lasting preference', async () => {
+    const payload = firstContextPortrait([]);
+    payload.self_view.recent.items = [{ ...firstContextItem, id: 'recent', text: 'Recent self report' }];
+    vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue(payload);
+    await mount();
+    expect(await screen.findByText('Recent self report')).toBeVisible();
+    expect(screen.getByText(en.chat.firstContextMemory.recent)).toBeVisible();
+  });
+
+  it.each(['stale', 'empty', 'wrong-source', 'wrong-message', 'assistant', 'ineligible'])('bounds checks without claiming usable memory for %s', async (reason) => {
     vi.useFakeTimers();
     if (reason === 'stale') vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue({ ...firstContextPortrait(), is_stale: true });
     if (reason === 'empty') vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue(firstContextPortrait([]));
     if (reason === 'wrong-source') vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items: [{ ...firstContextEvent, source: 'plugin' }], total: 1, limit: 1, offset: 0 });
     if (reason === 'wrong-message') vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items: [{ ...firstContextEvent, source_item_id: 'other' }], total: 1, limit: 1, offset: 0 });
+    if (reason === 'ineligible') vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items: [{ ...firstContextEvent, cognition_eligible: false }], total: 1, limit: 1, offset: 0 });
     if (reason === 'assistant') vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items: [{ ...firstContextEvent, author_type: 'assistant' }], total: 1, limit: 1, offset: 0 });
     const { unmount } = await mount();
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
@@ -122,80 +130,5 @@ describe('first context memory feedback', () => {
     await act(async () => { finish(firstContextPortrait()); });
     expect(screen.queryByText(firstContextItem.text)).toBeNull();
     expect(screen.queryByTestId("first-context-memory-preview")).toBeNull();
-  });
-});
-
-describe('preferred name review', () => {
-  const copy = en.chat.firstContextMemory;
-  const suggestion = { ...firstContextItem, basis_refs: ['status:tentative', 'event:event-name'] };
-  const saved = {
-    ...firstContextItem, evidence_basis: 'user_confirmed' as const,
-    basis_refs: ['profile:preferred_form_of_address', 'event:event-name'],
-  };
-  const projected = (name: string, id: string) => ({
-    user_id: DEFAULT_USER_ID, preferred_form_of_address: name,
-    field_sources: { preferred_form_of_address: { assertion_id: id } },
-  });
-  beforeEach(() => {
-    vi.resetAllMocks();
-    vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items: [firstContextEvent], total: 1, limit: 1, offset: 0 });
-    const payload = firstContextPortrait([]);
-    payload.self_view.review.items = [suggestion];
-    vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue(payload);
-  });
-  afterEach(cleanup);
-
-  it('offers the grounded candidate and waits for its confirmed profile before linking to edit', async () => {
-    await mount('en', true);
-    expect(await screen.findByText('Should I call you “明日香”?')).toBeVisible();
-    expect(memoryApi.submitAssertionFeedback).not.toHaveBeenCalled();
-    expect(screen.queryByText('I’ll call you “明日香”')).toBeNull();
-    vi.mocked(memoryApi.submitAssertionFeedback, { partial: true }).mockResolvedValue({
-      assertion_id: 'assert-name', trait_value: '明日香',
-    });
-    vi.mocked(profileApi.getMe, { partial: true }).mockResolvedValue(projected('明日香', 'assert-name'));
-    vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue(firstContextPortrait([saved]));
-    fireEvent.click(screen.getByRole('button', { name: copy.confirm }));
-    expect(await screen.findByText('I’ll call you “明日香”')).toBeVisible();
-    expect(memoryApi.submitAssertionFeedback).toHaveBeenCalledWith('assert-name', 'confirmed');
-    expect(profileApi.updateMe).not.toHaveBeenCalled();
-  });
-
-  it('edits only the preferred name and accepts the exact manual write receipt', async () => {
-    await mount('en', true);
-    fireEvent.click(await screen.findByRole('button', { name: copy.edit }));
-    fireEvent.change(screen.getByLabelText(copy.name), { target: { value: '小舟' } });
-    vi.mocked(profileApi.updateMe, { partial: true }).mockResolvedValue(projected('小舟', 'new'));
-    vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue(firstContextPortrait([{
-      ...saved, correction_value: '小舟', assertion_id: 'new',
-      basis_refs: ['profile:preferred_form_of_address', 'event:profile-update'],
-    }]));
-    fireEvent.click(screen.getByRole('button', { name: copy.confirm }));
-    expect(await screen.findByText('I’ll call you “小舟”')).toBeVisible();
-    expect(profileApi.updateMe).toHaveBeenCalledWith({ preferred_form_of_address: '小舟' });
-    expect(memoryApi.submitAssertionFeedback).not.toHaveBeenCalled();
-  });
-
-  it('does not claim success for a failed save and keeps the name editable', async () => {
-    vi.mocked(memoryApi.submitAssertionFeedback).mockRejectedValue(new Error('rejected'));
-    await mount('en', true);
-    fireEvent.click(await screen.findByRole('button', { name: copy.confirm }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(copy.saveFailed);
-    expect(screen.queryByText('I’ll call you “明日香”')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: copy.edit }));
-    expect(screen.getByLabelText(copy.name)).toHaveValue('明日香');
-  });
-
-  it('never offers an unrelated, contradicted, or inferred name', async () => {
-    const response = firstContextPortrait([]);
-    response.self_view.review.items = [
-      { ...suggestion, basis_refs: ['status:tentative', 'event:other'] },
-      { ...suggestion, basis_refs: ['status:contradicted', 'event:event-name'] },
-      { ...suggestion, evidence_basis: 'inferred' },
-    ];
-    vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue(response);
-    await mount('en', true);
-    await waitFor(() => expect(memoryPortraitSelfApi.get).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: copy.confirm })).toBeNull();
   });
 });

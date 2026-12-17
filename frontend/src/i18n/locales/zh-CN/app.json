@@ -1189,9 +1189,26 @@
       "confirm": "确认",
       "saving": "保存中…",
       "edit": "修改",
-      "dismiss": "暂不设置称呼",
-      "saveFailed": "暂时无法确认称呼，请重试。",
       "savedName": "已记住你的称呼「{{name}}」"
+    },
+    "memoryChange": {
+      "propose": "要记住「{{value}}」吗？",
+      "pending": "有一条记忆需要你确认",
+      "review": "去待确认查看",
+      "reject": "不采纳",
+      "later": "稍后再说",
+      "dismiss": "关闭提示",
+      "remember": "已保存这条记录",
+      "communication": "已更新交流偏好",
+      "profile": "已记住",
+      "correction": "已更正记忆",
+      "change": "已更新记忆",
+      "stop": "已停止使用这项偏好",
+      "updated": "已更新关于你的记忆",
+      "more": "还有 {{total}} 项",
+      "less": "收起",
+      "failed": "暂时无法核实这条记忆。",
+      "actionFailed": "暂时无法处理，请重试。"
     },
     "firstContextSource": {
       "titleSources": "刚为你读到这些内容",
