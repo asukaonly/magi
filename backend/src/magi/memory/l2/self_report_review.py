@@ -9,6 +9,7 @@ from typing import Any
 from ...config import get_config
 from ...config.models import LLMScenario
 from ...events.first_context import first_context_from_metadata
+from .chat_intent import reviewed_chat_instruction
 from .llm_priority import l2_llm_priority_for_event_window
 from .models import L2BatchEvent, L2EventWindow, L2Phase1Result
 from .ontology import PROFILE_SIGNAL_PREDICATES
@@ -62,10 +63,22 @@ statement. Apply these contrastive examples to any subject/object:
   denying having said something is not asserting the opposite preference.
 Ask whether the USER actually commits to the relationship or its negation before
 choosing supported. A claim about what an assistant said/guessed cannot satisfy it.
-Review authorship and proposition support only. Do not classify durability,
-lifecycle, or retention; these are separate extraction and host responsibilities.
+For supported facts also classify the user's speech act in chat_action. Default
+to "none" for ordinary facts, preferences, quoted material or temporary/task-only
+instructions. Only label a directive about THIS exact candidate from the current
+user. Copy the complete directive including its value verbatim in directive_quote.
+- "set": a clear standing instruction for future address or reply style.
+- "suggest": one specific proposed name or style seeking assent ("叫我小舟？").
+  A single proposed form of address is supported as a proposal, even phrased as
+  a question. Asking for suggestions or offering alternatives is uncertain.
+- "change": a clear replacement of a previous choice going forward.
+- "correct": a stated correction supplying the actual replacement value.
+- "stop": an explicit prohibition against using this name from now on
+  (DISALLOWED_FORM_OF_ADDRESS, positive polarity).
+- "remember": explicitly asks to retain this fact. Prefer the more specific
+  actions above where applicable. Do not decide whether anything is saved.
 
-Return JSON only: {"reviews":[{"claim_index":0,"verdict":"supported"}]}.
+Return JSON only: {"reviews":[{"claim_index":0,"verdict":"supported","chat_action":"none","directive_quote":""}]}.
 Copy each candidate's integer claim_index exactly once. Never omit a candidate.
 """
 
@@ -277,9 +290,13 @@ async def review_self_report_claims(
         required_fields={"reviews": list},
         contract_validator=lambda response: validate_self_report_reviews(response, expected),
     )
-    accepted = {
-        review["claim_index"] for review in payload["reviews"] if review["verdict"] == "supported"
-    }
+    accepted: set[int] = set()
+    for review in payload["reviews"]:
+        if review["verdict"] == "supported":
+            index = review["claim_index"]
+            accepted.add(index)
+            claim = result.fact_claims[index]
+            claim.chat_instruction = reviewed_chat_instruction(claim, review, event_window)
     result.fact_claims = [
         claim
         for index, claim in enumerate(result.fact_claims)

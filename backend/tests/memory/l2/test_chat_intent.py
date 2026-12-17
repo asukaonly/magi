@@ -1,0 +1,110 @@
+"""Evidence and authority checks for chat instructions in normal L2 extraction."""
+
+import json
+
+import pytest
+
+from magi.memory.l2.llm_service import L2LLMService
+from magi.memory.l2.models import L2BatchEvent, L2EventWindow
+from magi.memory.l2.phase1_models import ChatInstruction, L2Phase1FactClaim
+from memory.l2.test_llm_service import (
+    _FakeAdapter,
+    _FakeScenarioPool,
+    _preferred_address_phase1_response,
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source", "action", "quote", "cue", "first", "expected"),
+    [
+        ("chat", "set", "叫我明日香", "unspecified", False, "set"),
+        ("chat", "set", "叫我明日香", "unspecified", True, "suggest"),
+        ("chat", "suggest", "叫我明日香", "unspecified", False, "suggest"),
+        ("chat", "set", "叫我明日香", "one_off", False, None),
+        ("chat", "change", "叫我明日香", "recent", False, None),
+        ("chat", "stop", "叫我明日香", "stable", False, None),
+        ("chat", "set", "请叫我明日香", "stable", False, None),
+        ("chat", "set", "其他指令", "stable", False, None),
+        ("chat", "set", "", "stable", False, None),
+        ("chat", "erase", "叫我明日香", "stable", False, None),
+        ("document", "set", "叫我明日香", "stable", False, None),
+    ],
+)
+async def test_chat_instruction_needs_supported_direct_authored_claim(
+    source,
+    action,
+    quote,
+    cue,
+    first,
+    expected,
+):
+    payload = json.loads(_preferred_address_phase1_response(temporal_cue=cue))
+    payload["fact_claims"][0]["chat_instruction"] = {"action": "set"}
+    review = {
+        "claim_index": 0,
+        "verdict": "supported",
+        "chat_action": action,
+        "directive_quote": quote,
+    }
+    adapter = _FakeAdapter(
+        json.dumps(payload), review_responses=[json.dumps({"reviews": [review]})]
+    )
+    event = L2BatchEvent(
+        event_id="evt-address",
+        source=source,
+        content="叫我明日香？其他指令",
+        timestamp=123,
+        metadata_json={
+            "interaction_kind": "first_context_story",
+            "first_context": {
+                "question_id": "preferred_name",
+                "question_text": "希望 Magi 平时怎么称呼你？昵称就可以。",
+            },
+        }
+        if first
+        else {},
+    )
+    result = await L2LLMService(_FakeScenarioPool(adapter)).extract_phase1(
+        event_window=L2EventWindow(events=[event]),
+        focal_subject={"entity_ref": "user:self"},
+    )
+    claim = result.fact_claims[0]
+    assert claim.chat_instruction == (
+        ChatInstruction(expected, "evt-address", 123) if expected else None
+    )
+    assert L2Phase1FactClaim.from_dict(claim.to_dict()).chat_instruction is None
+    assert len(adapter.calls) == len(adapter.review_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_explicit_remember_event_requires_authored_current_chat_but_no_profile_fact():
+    content = "记住，备用雨伞在门口。"
+    events = [
+        L2BatchEvent(event_id="user", content=content, source="chat"),
+        L2BatchEvent(event_id="bot", content=content, source="chat", author_type="assistant"),
+        L2BatchEvent(event_id="external", content=content, source="document"),
+        L2BatchEvent(event_id="other", content="今天天气不错", source="chat"),
+        L2BatchEvent(event_id="quoted", content=f"> {content}", source="chat"),
+    ]
+    adapter = _FakeAdapter(
+        json.dumps(
+            {
+                "entities": [],
+                "fact_claims": [],
+                "resolved_refs": [],
+                "remember_event_ids": ["bot"],
+                "remember_requests": [
+                    {"event_id": ref, "quote": content}
+                    for ref in ("E1", "#E1", "E2", "E3", "E4", "E5", "C1", "unknown")
+                ],
+            }
+        )
+    )
+    result = await L2LLMService(_FakeScenarioPool(adapter)).extract_phase1(
+        event_window=L2EventWindow(events=events),
+        focal_subject={"entity_ref": "user:self"},
+    )
+    assert result.remember_event_ids == ("user",)
+    assert not result.fact_claims
+    assert not adapter.review_calls

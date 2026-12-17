@@ -138,6 +138,15 @@ class L2Phase1Entity:
         return asdict(self)
 
 
+@dataclass(frozen=True, slots=True)
+class ChatInstruction:
+    """A reviewed user directive tied to one authored L1 message."""
+
+    action: str
+    event_id: str
+    occurred_at: float
+
+
 @dataclass(slots=True)
 class L2Phase1FactClaim:
     """Fact claim extracted during Phase 1."""
@@ -169,6 +178,7 @@ class L2Phase1FactClaim:
     object_surface: str | None = None
     subject_surface: str | None = None
     subject_binding_blocked: bool = False
+    chat_instruction: ChatInstruction | None = None
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "L2Phase1FactClaim":
@@ -223,6 +233,7 @@ class L2Phase1FactClaim:
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
+        payload.pop("chat_instruction")
         payload["calendar_expression"] = self.calendar_expression.to_dict() if self.calendar_expression else None
         payload["assertion_mode"] = L2AssertionMode(self.assertion_mode).value
         payload["temporal_cue"] = cast(L2TemporalCue, self.temporal_cue).value
@@ -299,6 +310,7 @@ class L2Phase1Result:
     diagnostics: dict[str, Any] = field(default_factory=lambda: {"entity_status": "none"})
 
     person_alias_declarations: list[PersonAliasDeclaration] = field(default_factory=list)
+    remember_event_ids: tuple[str, ...] = ()
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "L2Phase1Result":

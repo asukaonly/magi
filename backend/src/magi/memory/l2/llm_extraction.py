@@ -8,6 +8,7 @@ from typing import Any
 
 from ...core.logger import get_logger
 from ...utils.diagnostic_logging import full_content_logging_enabled
+from .chat_intent import ground_remember_requests
 from .model_egress import bind_recipient, prepare_window
 from .models import L2EventWindow, L2Phase1Result
 from .prompt_evidence_refs import evidence_ref_labels, restore_evidence_refs
@@ -119,6 +120,7 @@ class L2LLMExtractionMixin:
             ),
         )
         result = L2Phase1Result.from_dict(payload)
+        result.remember_event_ids = ground_remember_requests(payload.get("remember_requests"), event_window)
         await review_self_report_claims(
             generate_json=partial(
                 self._generate_json,

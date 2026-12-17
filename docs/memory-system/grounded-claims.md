@@ -21,6 +21,19 @@ Profile-signal claims must be grounded in current user-authored text before they
 can produce profile assertions; assistant persona text, recalled history, and
 one-off task phrasing are not sufficient evidence for durable identity or
 communication-profile fields.
+
+For explicit requests to remember information, Phase 1 can identify the current
+user chat event and quote the request even when there is no profile Claim. The
+host resolves request-local labels to authored L1 event IDs. This signal alone
+does not grant fact authority or authorize a profile write.
+The existing bounded self-report review also identifies the speech act of a
+supported proposition. Only direct, positive, asserted Claims with a current
+authored chat quote can carry a directive into projection. A prohibition is a
+positive disallowed-address Claim. A one-off or recent Claim cannot authorize
+a standing instruction. A response to the first preferred-name question offers
+a suggestion pending confirmation. These host-bound directives are absent from
+the model-facing Claim schema. No additional model call is required.
+
 Phase 1 `temporal_cue` records only explicit time wording in the supporting
 quote; it does not decide retention by itself. The model owns this linguistic
 judgment. A missing or invalid cue rejects that candidate; a valid typed cue is
