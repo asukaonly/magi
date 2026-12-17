@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ...core.chat_read_models import ChatDisplayMessage
 from ...events.first_context import first_context_from_metadata
 from ...memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from ...memory.hybrid_retrieval.models import RetrievalQuery
@@ -20,7 +21,6 @@ from ...user_profile.portrait_projection_scheduler import schedule_portrait_proj
 from .profile_services import build_profile_services
 
 if TYPE_CHECKING:
-    from ...chat.service import ChatService
     from ...memory.unified_store import UnifiedMemoryStore
 
 Action = Literal["confirm", "dismiss", "reject", "edit"]
@@ -81,8 +81,14 @@ def _kind(change: ChatChange, trait: str) -> Kind:
     return "communication" if trait.startswith("communication.") else "profile"
 
 
+class _ChatMessageReader(Protocol):
+    async def aget_display_message(
+        self, user_id: str, session_id: str, message_id: str,
+    ) -> ChatDisplayMessage | None: ...
+
+
 class ChatChangeService:
-    def __init__(self, memory: UnifiedMemoryStore, subject_id: str, chat: ChatService) -> None:
+    def __init__(self, memory: UnifiedMemoryStore, subject_id: str, chat: _ChatMessageReader) -> None:
         if memory.l2 is None or memory.l1 is None:
             raise RuntimeError("Chat memory is not available")
         self.chat = chat
