@@ -17,7 +17,7 @@ _STYLE = "communication.response_style.preferred"
 
 def has_chat_choice_provenance(row: aiosqlite.Row | dict[str, Any]) -> bool:
     """Identify a chat-applied choice, including after its last source is withdrawn."""
-    return row["source_domain"] == "user_authored" and row["inference_depth"] == "explicit"
+    return (row["source_domain"], row["inference_depth"]) == ("user_authored", "explicit")
 
 
 def governed_instruction(candidate: dict[str, Any]) -> ChatInstruction | None:
