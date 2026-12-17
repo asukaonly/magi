@@ -128,7 +128,7 @@ async def related_to(
                 if not anchor.get("archived") and origin not in ids:
                     ids.append(origin)
                 links = await relations.links(ids)
-                if floor is not None and page.postings is None:
+                if floor is not None:
                     # An earlier coverage proof cannot bound a new anchor's cosine.
                     scores, state = await query.score(scan, session, page, None)
                     selected = await asyncio.to_thread(page.contenders, probe, words, links, scores, floor)

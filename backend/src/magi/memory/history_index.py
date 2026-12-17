@@ -13,7 +13,7 @@ import zlib
 
 from ..core.persistence_errors import PersistenceUnavailableError
 from .history_blocks import LiveBlock, SearchBlock, StoredBlock
-from .history_links import LinkBlock, PackedLinks
+from .history_links import LinkBlock
 from .history_policy import HistoryPolicy
 from .history_scan import HistoryScan, _payload_bytes
 from .history_results import HistoryResults
@@ -41,7 +41,7 @@ class Segment:
 
     @property
     def indexed(self) -> bool:
-        return all(isinstance(block.labels, PackedLinks) for block in self.blocks)
+        return all(block.terms is not None for block in self.blocks)
 
 
 WINDOW_LIMIT = 16 * 1024**2

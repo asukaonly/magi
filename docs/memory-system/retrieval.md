@@ -881,6 +881,9 @@ Omit a label only after an exact comparison with the stored text. Never
 reconstruct a source-specific label or object identity by parsing a title.
 Membership and pair decisions stay live. The speed preset can prepare full
 postings alongside text or promote a complete projection during idle work.
+These postings retain only word positions and term counts. An indexed
+block uses the same score ceiling before expanding any postings. When a
+candidate survives, its position still refers to the full ordered block.
 The remaining presets tokenize on demand.
 
 On the first pass, a foreground reader streams its working block while a

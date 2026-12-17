@@ -2,15 +2,16 @@
 
 import pytest
 
-from magi.memory.history_links import LinkBlock, score_candidates
+from magi.memory.history_blocks import StoredBlock
+from magi.memory.history_links import LinkBlock, PackedTerms, score_candidates
 from magi.memory.history_signals import LinkInput, Similarities, describe, linked_pairs
 from magi.memory.l1.embeddings.history_children import HistoryChildren
 from .test_history_signals import _page
 
 
 @pytest.mark.parametrize("packed", [False, True])
-@pytest.mark.parametrize("prepare", [LinkBlock.project, LinkBlock.build])
-def test_union_preserves_exact_admission_reasons_and_order(packed, prepare):
+@pytest.mark.parametrize("indexed", [False, True])
+def test_union_preserves_exact_admission_reasons_and_order(packed, indexed):
     rows = [
         _page("anchor", "京都紅葉旅行 | title", at=0),
         _page("alias", "Something else", url="https://site.test/other", at=320),
@@ -31,9 +32,11 @@ def test_union_preserves_exact_admission_reasons_and_order(packed, prepare):
     rejected = {("anchor", "negative"), ("anchor", "confirmed")}
     vectors = Similarities.build({row["event_id"]: [[1, 0]] for row in rows})
     children = HistoryChildren(b"", False)
-    block = prepare(rows, children)
+    block = LinkBlock.project(rows, children)
     if packed:
-        block = block.pack().expand()
+        block = StoredBlock.pack(rows, block, index_terms=indexed).expand(True)
+    elif indexed:
+        block = block.indexed()
     for row in rows:
         origin, words = describe(row)
         selected = block.candidates(origin, words, links)
@@ -47,9 +50,9 @@ def test_title_contains_phrase_with_different_token_boundaries():
     row = _page("x", "京都旅行計畫", at=1000)
     origin, words = describe(row)
     b = origin._replace(key="y", title="記錄京都旅行計畫", timestamp=3000)
-    block = LinkBlock([b], {"記錄京都旅行計畫": [0]}, HistoryChildren(b"", False))
+    block = LinkBlock([b], PackedTerms.pack([b.term_count], {"記錄京都旅行計畫": [0]}), HistoryChildren(b"", False))
     assert block.candidates(origin, words, {}) == [(b, 0, True)]
-    block = LinkBlock([origin], {"京都旅行計畫": [0]}, HistoryChildren(b"", False))
+    block = LinkBlock([origin], PackedTerms.pack([origin.term_count], {"京都旅行計畫": [0]}), HistoryChildren(b"", False))
     assert block.candidates(b, set(), {}) == [(origin, 0, True)]
 
 
@@ -70,7 +73,7 @@ def test_projected_titles_retain_reverse_phrases_stems_and_independent_links(mon
         return tokenize(self, segments)
 
     monkeypatch.setattr(LinkInput, "tokenize", record)
-    projected = LinkBlock.project(rows, HistoryChildren(b"", False)).pack().expand()
+    projected = LinkBlock.project(rows, HistoryChildren(b"", False))
     assert seen == []
     params = origin, {"service"}, {"link": {("episode", "e")}}
     candidates = projected.candidates(*params)
@@ -83,6 +86,23 @@ def test_projected_titles_retain_reverse_phrases_stems_and_independent_links(mon
     assert indexed.indexed() is indexed
     assert projected.postings is None
     assert indexed.candidates(*params) == candidates
+
+
+def test_score_floor_precedes_posting_expansion_and_preserves_positions(monkeypatch):
+    origin, words = describe(_page("origin", "京都旅行計畫書", at=0))
+    rows = [_page(str(i), title, at=900) for i, title in enumerate(["海辺", "無関係", origin.title])]
+    block = LinkBlock.project(rows, HistoryChildren(b"", False))
+    indexed = block.indexed()
+    args = origin, words, {}, {"2": .94}, .90
+    expected = block.contenders(*args)
+    assert [hit[0].key for hit in expected] == ["2"]
+    assert indexed.contenders(*args) == expected
+
+    def unexpected_read(*args):
+        pytest.fail("A dominated block should not expand its postings")
+
+    monkeypatch.setattr(PackedTerms, "select", unexpected_read)
+    assert not indexed.contenders(origin, words, {}, {}, .90)
 
 
 @pytest.mark.parametrize("title", [

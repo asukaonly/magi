@@ -8,6 +8,7 @@ import pytest
 
 from magi.memory import history_anchor
 from magi.memory.history_link_vectors import AnchorVectors
+from magi.memory.history_blocks import StoredBlock
 from magi.memory.history_links import LinkBlock
 from magi.memory.history_signals import LinkInput, Similarities, linked_pairs
 from magi.memory.l1.embeddings.history_children import HistoryChildren
@@ -23,10 +24,9 @@ async def _stream(
 ):
     async def blocks(scan):
         for i in range(0, len(rows), width):
-            batch = LinkBlock.project(rows[i:i + width], HistoryChildren(b"", False))
-            if mix and i // width % 3 == 1:
-                batch = batch.indexed()
-            yield batch.pack().expand()
+            page = rows[i:i + width]
+            batch = LinkBlock.project(page, HistoryChildren(b"", False))
+            yield StoredBlock.pack(page, batch, index_terms=mix and i // width % 3 == 1).expand(True)
 
     async def score(scan, session, block, candidates):
         keys = [row.key for row in block.records] if candidates is None else candidates

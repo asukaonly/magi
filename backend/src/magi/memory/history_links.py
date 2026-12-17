@@ -1,7 +1,8 @@
 """Query-independent labels and optional exact postings for governed direct links."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field, replace
 import json
 from sys import getsizeof
 import zlib
@@ -42,7 +43,7 @@ def _fragments(title: str, words: set[str]) -> set[str] | None:
 
 
 def _direct_candidates(
-    records: list[LinkInput], origin: LinkInput, words: set[str], links: dict[str, set[tuple[str, str]]],
+    records: Iterable[LinkInput], origin: LinkInput, words: set[str], links: dict[str, set[tuple[str, str]]],
 ) -> list[tuple[LinkInput, int, bool]]:
     """Tokenize only rows that could satisfy at least one direct admission path."""
     fragments = _fragments(origin.title, words)
@@ -65,11 +66,67 @@ def _direct_candidates(
 
 
 @dataclass(frozen=True, slots=True, repr=False)
+class PackedTerms:
+    """Optional lexical evidence in occurrence order, with no duplicate labels or IDs."""
+
+    payload: bytes
+
+    @property
+    def size(self) -> int:
+        return getsizeof(self.payload) + 128
+
+    @classmethod
+    def build(cls, records: list[LinkInput]) -> PackedTerms:
+        sizes = []
+        postings: dict[str, list[int]] = {}
+        segments: dict[str, list[str]] = {}
+        for i, row in enumerate(records):
+            _, terms = row.tokenize(segments)
+            sizes.append(len(terms))
+            for word in terms:
+                postings.setdefault(word, []).append(i)
+        return cls.pack(sizes, postings)
+
+    @classmethod
+    def pack(cls, sizes: list[int], postings: dict[str, list[int]]) -> PackedTerms:
+        # A deterministic vocabulary order keeps compressed budgets reproducible.
+        data = json.dumps((sizes, postings), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return cls(zlib.compress(data.encode("utf-8", "surrogatepass"), 1))
+
+    def select(
+        self, records: list[LinkInput], indices: Sequence[int], origin: LinkInput,
+        words: set[str], links: dict[str, set[tuple[str, str]]],
+    ) -> list[tuple[LinkInput, int, bool]]:
+        """Expand only when there are contenders. Positions refer to the original block."""
+        sizes, postings = json.loads(zlib.decompress(self.payload).decode("utf-8", "surrogatepass"))
+        counts = [0] * len(records)
+        for word in words:
+            for i in postings.get(word, ()):
+                counts[i] += 1
+        phrases = tuple(filter(is_phrase, words))
+        reverse = bytearray(len(counts))
+        for word, positions in postings.items():
+            if is_phrase(word) and word in origin.title:
+                for i in positions:
+                    reverse[i] = 1
+        selected = []
+        for i in indices:
+            row = records[i]
+            if row.key == origin.key:
+                continue
+            phrase = bool(reverse[i]) or any(term in row.title for term in phrases)
+            if (counts[i] or phrase or row.key in links or (origin.ref and row.ref == origin.ref)
+                    or abs(row.timestamp - origin.timestamp) <= 300):
+                selected.append((row._replace(term_count=sizes[i]), counts[i], phrase))
+        return selected
+
+
+@dataclass(frozen=True, slots=True, repr=False)
 class LinkBlock:
     """Keep no membership, visibility decisions, vectors or response data."""
 
     records: list[LinkInput]
-    postings: dict[str, list[int]] | None
+    postings: PackedTerms | None
     children: HistoryChildren
     coverage: VectorCoverage = field(default_factory=VectorCoverage)
 
@@ -80,34 +137,24 @@ class LinkBlock:
         """Keep a complete label projection even when no postings will be retained."""
         return cls([LinkInput.project(row) for row in rows], None, children, coverage or VectorCoverage())
 
-    @classmethod
-    def build(cls, rows: list[Event], children: HistoryChildren) -> LinkBlock:
-        return cls.project(rows, children).indexed()
-
     def indexed(self) -> LinkBlock:
         """Promote the entire projection without changing any active reader's view."""
-        if self.postings is not None:
-            return self
-        records = []
-        postings: dict[str, list[int]] = {}
-        segments: dict[str, list[str]] = {}
-        for i, row in enumerate(self.records):
-            record, terms = row.tokenize(segments)
-            records.append(record)
-            for word in terms:
-                postings.setdefault(word, []).append(i)
-        return LinkBlock(records, postings, self.children, self.coverage)
+        return self if self.postings is not None else replace(self, postings=PackedTerms.build(self.records))
 
     def contenders(
         self, origin: LinkInput, words: set[str], links: dict[str, set[tuple[str, str]]],
         scores: dict[str, float], floor: float,
     ) -> list[tuple[LinkInput, int, bool]]:
         """Only later occurrences compete here. A tie cannot displace an earlier hit."""
-        rows = [
-            row for row in self.records
+        indices = [
+            i for i, row in enumerate(self.records)
             if pair_ceiling(origin, row, links, scores.get(row.key, 0.0)) > floor
         ]
-        return _direct_candidates(rows, origin, words, links) if rows else []
+        if not indices:
+            return []
+        if self.postings is not None:
+            return self.postings.select(self.records, indices, origin, words, links)
+        return _direct_candidates((self.records[i] for i in indices), origin, words, links)
 
     def candidates(
         self, origin: LinkInput, words: set[str], links: dict[str, set[tuple[str, str]]],
@@ -115,50 +162,7 @@ class LinkBlock:
         """Union every direct admission path. Reciprocal page clues use the full population."""
         if self.postings is None:
             return _direct_candidates(self.records, origin, words, links)
-        counts = [0] * len(self.records)
-        for word in words:
-            for i in self.postings.get(word, ()):
-                counts[i] += 1
-        # A long phrase can occur in a title even if the other tokenizer split it.
-        phrases = tuple(filter(is_phrase, words))
-        reverse = bytearray(len(counts))
-        for word, positions in self.postings.items():
-            if is_phrase(word) and word in origin.title:
-                for i in positions:
-                    reverse[i] = 1
-        selected = []
-        for i, row in enumerate(self.records):
-            if row.key == origin.key:
-                continue
-            phrase = bool(reverse[i]) or any(term in row.title for term in phrases)
-            if (counts[i] or phrase or row.key in links or (origin.ref and row.ref == origin.ref)
-                    or abs(row.timestamp - origin.timestamp) <= 300):
-                selected.append((row, counts[i], phrase))
-        return selected
-
-    def pack(self) -> PackedLinks:
-        # A deterministic vocabulary order also keeps compressed budgets reproducible.
-        data = json.dumps((self.records, self.postings), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        return PackedLinks(zlib.compress(data.encode("utf-8", "surrogatepass"), 1), self.children, self.coverage)
-
-
-@dataclass(frozen=True, slots=True, repr=False)
-class PackedLinks:
-    payload: bytes
-    children: HistoryChildren
-    coverage: VectorCoverage = field(default_factory=VectorCoverage)
-
-    @property
-    def size(self) -> int:
-        # The owning StoredBlock accounts for shared child counts once.
-        return getsizeof(self.payload) + 256
-
-    def expand(self) -> LinkBlock:
-        rows, postings = json.loads(zlib.decompress(self.payload).decode("utf-8", "surrogatepass"))
-        return LinkBlock([
-            LinkInput(key, stamp, title, (ref[0], ref[1]) if ref else None, source, page, count)
-            for key, stamp, title, ref, source, page, count in rows
-        ], postings, self.children, self.coverage)
+        return self.postings.select(self.records, range(len(self.records)), origin, words, links)
 
 
 def score_candidates(

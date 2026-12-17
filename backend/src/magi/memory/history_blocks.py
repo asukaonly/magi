@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from array import array
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 from sys import getsizeof
 import zlib
 
-from .history_links import LinkBlock, PackedLinks, VectorCoverage
+from .history_links import LinkBlock, PackedTerms, VectorCoverage
 from .history_signals import LinkInput, label
 from .history_text import PackedText, TextSegment
 from .l1.embeddings.history_children import HistoryChildren
@@ -67,7 +67,7 @@ class _Labels:
                 extra = next(extras, None)
             else:
                 records.append(LinkInput(key, times[i], document[1:], None, None, False, 0))
-        return LinkBlock(records, None, block.children, block.coverage)
+        return LinkBlock(records, block.terms, block.children, block.coverage)
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,38 +75,39 @@ class StoredBlock:
     """One immutable projection per occurrence order. Only coverage is revision-dependent."""
 
     text: PackedText | TextSegment
-    labels: _Labels | PackedLinks
+    labels: _Labels
     children: HistoryChildren
     coverage: VectorCoverage
+    terms: PackedTerms | None = None
 
     @property
     def size(self) -> int:
-        return self.text.size_bytes + self.labels.size + getsizeof(self.children.counts) + 256
+        base = self.text.size_bytes + self.labels.size + getsizeof(self.children.counts) + 256
+        return base + (self.terms.size if self.terms else 0)
 
     def expand(self, links: bool) -> LiveBlock:
         if links:
-            return self.labels.expand() if isinstance(self.labels, PackedLinks) else self.labels.expand(self)
+            return self.labels.expand(self)
         text = self.text.expand() if isinstance(self.text, PackedText) else self.text
         return SearchBlock(text, self.children, self.coverage)
 
     def indexed(self) -> StoredBlock:
-        if isinstance(self.labels, PackedLinks):
+        if self.terms is not None:
             return self
-        links = self.expand(True)
-        assert isinstance(links, LinkBlock)
-        return StoredBlock(self.text, links.indexed().pack(), self.children, self.coverage)
+        return replace(self, terms=PackedTerms.build(self.labels.expand(self).records))
 
     @classmethod
     def pack(cls, rows: list[Event], live: LiveBlock, *, index_terms: bool) -> StoredBlock:
         text = live.text if isinstance(live, SearchBlock) else TextSegment.build(rows)
-        labels: _Labels | PackedLinks
+        terms = None
         if index_terms:
-            links = live if isinstance(live, LinkBlock) else LinkBlock.project(rows, live.children, coverage=live.coverage)
-            labels = links.indexed().pack()
-        else:
-            labels = _Labels.pack(text, rows, live)
+            if isinstance(live, SearchBlock):
+                live = LinkBlock.project(rows, live.children, coverage=live.coverage)
+            terms = live.indexed().postings
+        labels = _Labels.pack(text, rows, live)
+        block = cls(text, labels, live.children, live.coverage, terms)
         if text.size_bytes >= max(16 * 1024, 128 * len(text.keys)):
             packed = PackedText.pack(text)
             if packed.size_bytes < text.size_bytes:
-                return cls(packed, labels, live.children, live.coverage)
-        return cls(text, labels, live.children, live.coverage)
+                return replace(block, text=packed)
+        return block
