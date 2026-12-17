@@ -62,10 +62,12 @@ async def can_apply_instruction(
         if existing["authority_ref"]:
             return False
         current_value = existing["trait_value"]
-        if existing["user_feedback"] == "confirmed" and (
-            instruction.action == "remember" or candidate["trait_value"] == current_value
-        ):
-            return False
+        if existing["user_feedback"] == "confirmed":
+            if instruction.action == "remember" or candidate["trait_value"] == current_value:
+                return False
+            # A prohibition names one form, never a replacement for the whole list.
+            if instruction.action == "stop" and decode_assertion_literal(_FORBIDDEN, current_value):
+                return False
         if instruction.occurred_at < max(
             float(existing["valid_from"] or 0),
             float(existing["user_feedback_at"] or 0),

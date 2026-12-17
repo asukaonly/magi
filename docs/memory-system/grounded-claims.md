@@ -38,7 +38,11 @@ The Assertion writer rechecks the admitted source ID, scope, horizon, current
 version and correction policy in its existing transaction. A clear standing
 address or style instruction can take effect immediately. Specific subsequent
 changes and corrections supersede the prior value. A prohibition retires only
-the matching active address. An explicitly remembered, durable preference can
+the matching active address. The forbidden-address list has one governed slot.
+A second distinct prohibition stops the matching active name immediately, but
+replacing an existing confirmed list requires a decision. Correcting the spelling
+of a name alone does not declare a prohibition.
+An explicitly remembered, durable preference can
 be affirmed without changing the target of an existing confirmed preference.
 Sensitive identity statements and proposals still require a decision, and a
 conflict with an authoritative version is bound to that exact version. Repeated

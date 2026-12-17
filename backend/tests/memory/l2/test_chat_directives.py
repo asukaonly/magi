@@ -177,3 +177,21 @@ async def test_repeated_stop_does_not_retire_an_unrelated_address(l2_store_with_
         )
     assert (await UserProfileProjectionBuilder(store).build()).preferred_form_of_address == "X"
     assert [row[1] for row in _receipts(store)] == ["set", "stop"]
+
+
+async def test_second_stop_retires_current_name_without_overwriting_previous_prohibition(l2_store_with_schema):
+    store = l2_store_with_schema
+    write = store.upsert_assertion_candidate
+    builder = UserProfileProjectionBuilder(store)
+    trait = "communication.address.disallowed"
+    first = await write(_candidate("stop", "e1", "小舟", trait))
+    current = await write(_candidate("set", "e2", "小周"))
+    second = await write(_candidate("stop", "e3", "小周", trait))
+    assert (await store.get_tom_assertion(assertion_id=current))["status"] == "superseded"
+    assert (await store.get_tom_assertion(assertion_id=second))["status"] == "shadow"
+    profile = await builder.build()
+    assert not profile.preferred_form_of_address
+    assert profile.communication["disallowed_forms_of_address"] == ["小舟"]
+    assert _receipts(store)[-1] == ("e3", "conflict", second, first)
+    await store.forget_source_events(["e3"], reason="user_delete_event")
+    assert (await builder.build()).communication["disallowed_forms_of_address"] == ["小舟"]

@@ -558,8 +558,6 @@ class AssertionWriter:
                         if action == "set" and existing and existing["trait_value"] != normalized_candidate["trait_value"]:
                             action = "change"
                         result = await self._write_profile_edit(db, existing, normalized_candidate, trait_name, now)
-                        if action == "stop":
-                            previous_id = await retire_forbidden_address(db, normalized_candidate, instruction, now)
                     elif policy.action == CorrectionPolicyAction.CREATE_SHADOW:
                         existing = await self._load_authoritative_assertion(db, policy)
                         result = await self._shadow_authoritative_conflict(
@@ -600,6 +598,8 @@ class AssertionWriter:
                                 trait_name=trait_name, now=now,
                             )
                     if instruction and result.persisted and result.changed:
+                        if instruction.action == "stop" and policy.action == CorrectionPolicyAction.ACCEPT_ACTIVE:
+                            previous_id = await retire_forbidden_address(db, normalized_candidate, instruction, now)
                         if result.governance_action == CorrectionPolicyAction.CREATE_SHADOW:
                             action = "conflict" if result.should_notify else None
                             previous_id = str(existing["assertion_id"])

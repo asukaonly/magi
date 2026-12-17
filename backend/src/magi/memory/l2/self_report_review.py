@@ -76,7 +76,9 @@ user. Copy the complete directive including its value verbatim in directive_quot
 - "change": a clear replacement of a previous choice going forward.
 - "correct": a stated correction supplying the actual replacement value.
 - "stop": an explicit prohibition against using this name from now on
-  (DISALLOWED_FORM_OF_ADDRESS, positive polarity).
+  (DISALLOWED_FORM_OF_ADDRESS, positive polarity). A correction contrasting
+  two spellings or names does not itself forbid one. Mark a proposed prohibition
+  unsupported unless the user actually asks to stop using that name.
 - "remember": explicitly asks to retain this fact. Prefer the more specific
   actions above where applicable. Do not decide whether anything is saved.
 
