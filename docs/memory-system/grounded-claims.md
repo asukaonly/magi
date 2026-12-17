@@ -52,6 +52,11 @@ independent confirmation or settings edit retains its separate authority.
 The content-free receipt references the admitted L1 event and Assertion and
 commits with the version change. Neither a model response nor a receipt can
 bypass receipt visibility and currentness checks.
+Unconfirmed address, communication and private profile observations follow
+evidence time even after an earlier same-time conflict archived a closed
+candidate. Conflicting values at the same instant leave a gap until a later
+unambiguous observation. Backfilled historical values retain their evidence
+without generating a current suggestion.
 
 Phase 1 `temporal_cue` records only explicit time wording in the supporting
 quote; it does not decide retention by itself. The model owns this linguistic

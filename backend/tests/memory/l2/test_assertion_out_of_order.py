@@ -252,3 +252,47 @@ async def test_repeated_withdrawal_forgetting_rebinds_live_receipts_idempotently
         assert current[0]["valid_from"] == start + 300
     finally:
         await store.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_late_name_cannot_displace_newer_candidate_after_earlier_time_conflict(tmp_path, monkeypatch):
+    from . import test_pipeline
+    from .test_claim_text_pipeline import _open_store, _response
+    from .test_preference_lifecycle import _ingest_response
+
+    review = test_pipeline.supported_review_response
+
+    def suggest(kwargs):
+        if review(kwargs) is not None:
+            return json.dumps({"reviews": [{
+                "claim_index": 0, "verdict": "supported", "chat_action": "suggest",
+                "directive_quote": content,
+            }]})
+
+    monkeypatch.setattr(test_pipeline, "supported_review_response", suggest)
+    store, adapter = await _open_store(tmp_path, "{}")
+    try:
+        start = time.time() - 500
+        # A conflict can archive a suggestion that had already been closed.
+        events = [("Ari", 200), ("Kim", 300), ("Sam", 200), ("Lee", 100), ("Paz", 300), ("Lou", 50)]
+        for index, (name, offset) in enumerate(events):
+            event_id = f"address-{index}"
+            content = f"请叫我{name}"
+            response = _response(
+                event_id=event_id, object_ref=name, evidence=content, entities=[],
+                predicate="PREFERRED_FORM_OF_ADDRESS", fact_kind="explicit_fact",
+            )
+            await _ingest_response(store, adapter, event_id, content, json.loads(response), observed_at=start + offset)
+            if index == 3:
+                current = await store.l2.list_current_assertions(entity_id="user:u1")
+                assert [(row["trait_value"], row["validation_state"]) for row in current] == [("Kim", "tentative")]
+                history = await _read(store, "SELECT * FROM tom_trait_assertions WHERE trait_value = 'Lee'")
+                assert history[0]["status"] == "superseded"
+                assert history[0]["valid_to"] == start + 200
+                assert json.loads(history[0]["evidence_events"]) == [event_id]
+        assert not await store.l2.list_current_assertions(entity_id="user:u1")
+        assert len(await store.l2.list_grounded_claims()) == len(events)
+        receipts = await _read(store, "SELECT event_id FROM l2_chat_changes WHERE action = 'suggest'")
+        assert {row["event_id"] for row in receipts} == {"address-0"}
+    finally:
+        await store.shutdown()

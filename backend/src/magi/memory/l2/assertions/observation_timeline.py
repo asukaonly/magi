@@ -14,6 +14,7 @@ from ..claims.outcomes import ClaimTargetOutcomeContext, append_claim_target_out
 from ..claims.route_selection import CURRENT_ENTITY_REF_VERSIONS_CTE, LATEST_ROUTE_ORDER_SQL
 from ..corrections.evidence_ledger import restore_claim_evidence
 from ..corrections.models import CorrectionTargetKind
+from ..profile_protection import requires_profile_confirmation
 from ..projection.governance import active_projection_event_predicate
 from ..storage.utils import max_evidence_event_ids
 from .support import active_assertion_evidence, assertion_evidence_records, link_assertion_evidence
@@ -132,10 +133,18 @@ async def rebuild_observation_timeline(
     candidate_policy = await evaluator.evaluate_assertion(db, candidate)
     if candidate_policy.action not in {CorrectionPolicyAction.ACCEPT_ACTIVE, CorrectionPolicyAction.ACCEPT_HISTORICAL}:
         return None
+    protected = requires_profile_confirmation(trait_name)
     for row in existing:
         if row["expires_at"] is not None and float(row["expires_at"]) <= now:
             return None
-        if row["valid_to"] is not None and row["status"] != "superseded":
+        # The query admits only archives reassigned by this reducer. A
+        # simultaneous conflict can archive an already closed suggestion.
+        # Its former end must not force later imports into arrival order.
+        reassigned_suggestion = (
+            protected and row["status"] == "archived"
+            and row["validation_state"] == "tentative" and not row["user_feedback"]
+        )
+        if row["valid_to"] is not None and row["status"] != "superseded" and not reassigned_suggestion:
             return None
         policy = await evaluator.evaluate_assertion(db, row)
         if policy.action not in {CorrectionPolicyAction.ACCEPT_ACTIVE, CorrectionPolicyAction.ACCEPT_HISTORICAL}:
@@ -282,7 +291,10 @@ async def rebuild_observation_timeline(
                    if incoming.intersection(item.claim_id for item in segment.observations)), None)
     return _AssertionWriteResult(
         assertion_id=target or deferred_target, claim_outcomes_written=True,
-        persisted=target is not None, should_notify=target is not None,
+        persisted=target is not None,
+        should_notify=target is not None and (
+            not protected or any(segment.end is None and identity == target for segment, identity in assigned)
+        ),
         reason_code=None if target is not None else "ambiguous_observation_time",
     )
 

@@ -52,7 +52,7 @@ def _claim_response(
     return result
 
 
-async def _ingest_response(store, adapter, event_id, text, response):
+async def _ingest_response(store, adapter, event_id, text, response, *, observed_at=None):
     adapter._responses = [json.dumps(response, ensure_ascii=False)]
     adapter._fallback_response = "{}"
     before = store.get_l2_pipeline_stats()["extract_completed"]
@@ -60,7 +60,7 @@ async def _ingest_response(store, adapter, event_id, text, response):
         {
             "id": event_id,
             "type": EventTypes.USER_MESSAGE,
-            "timestamp": time.time(),
+            "timestamp": time.time() if observed_at is None else observed_at,
             "source": "chat",
             "level": EventLevel.INFO.value,
             "data": {
