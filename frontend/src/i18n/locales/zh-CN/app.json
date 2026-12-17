@@ -1178,15 +1178,20 @@
     "disconnected": "未连接",
     "clear": "清空对话",
     "firstContextMemory": {
-      "processing": "正在查看刚才的回答形成了哪些记忆…",
-      "ready": "从你刚才分享的内容中整理到",
-      "pending": "暂未形成可核对的记忆，可以稍后再查看。",
       "error": "暂时无法读取这些记忆，请重试。",
       "refresh": "再查看一次",
       "recent": "近期情况 · 不代表长期特征",
       "tryRecall": "围绕这条聊聊",
       "question": "关于“{{value}}”，你记得哪些内容？",
-      "viewAll": "查看关于你的内容"
+      "setName": "设置称呼",
+      "name": "希望我怎么称呼你？",
+      "suggestName": "以后叫你「{{name}}」？",
+      "confirm": "确认",
+      "saving": "保存中…",
+      "edit": "修改",
+      "dismiss": "暂不设置称呼",
+      "saveFailed": "暂时无法确认称呼，请重试。",
+      "savedName": "已记住你的称呼「{{name}}」"
     },
     "firstContextSource": {
       "titleSources": "刚为你读到这些内容",
@@ -4447,6 +4452,7 @@
         },
         "empty": "未填写",
         "add": "点击补充",
+        "clearAddress": "清空称呼",
         "editField": "修改{{field}}",
         "completeFields": "补充 {{fields}}",
         "fieldSeparator": "、",

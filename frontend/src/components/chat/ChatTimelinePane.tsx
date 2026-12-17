@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -72,6 +72,7 @@ type ChatTimelinePaneProps = {
   messageContextMenu: MessageContextMenuState | null;
   messageContextMenuRef: RefObject<HTMLDivElement>;
   messagesEndRef?: RefObject<HTMLDivElement>;
+  replyFeedback?: ReactNode;
   timelineRef: RefObject<HTMLDivElement>;
   timelineContentRef: RefObject<HTMLDivElement>;
   /**
@@ -120,6 +121,7 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
   messageContextMenu,
   messageContextMenuRef,
   messagesEndRef,
+  replyFeedback,
   timelineRef,
   timelineContentRef,
   waitingForReply,
@@ -390,6 +392,7 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
           );
         })}
 
+        {replyFeedback}
         {showPendingBubble && (
           <PendingAssistantBubble
             assistantName={assistantName}

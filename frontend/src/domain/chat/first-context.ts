@@ -1,4 +1,5 @@
 import { centerLocalStorage } from '@/runtime/center-storage';
+import { isUnsuccessfulAssistantOutcome } from "./run-state";
 import type { ChatTimelineMessage } from "@/domain/chat/state";
 
 export const FIRST_CONTEXT_QUESTION_IDS = [
@@ -180,39 +181,32 @@ export function chooseAlternativeFirstContextQuestion(
   );
 }
 
+/** A receipt belongs to the final reply to the most recent user turn. */
+export function latestFirstContextReply(
+  messages: ChatTimelineMessage[],
+  waitingForReply: boolean,
+) {
+  const reply = messages[messages.length - 1];
+  if (waitingForReply || reply?.role !== "assistant" || reply.streaming
+    || reply.messageKind !== "assistant_final" || isUnsuccessfulAssistantOutcome(reply)) {
+    return null;
+  }
+  for (let index = messages.length - 2; index >= 0; index -= 1) {
+    const answer = messages[index];
+    if (answer.role !== "user") continue;
+    const questionId = readFirstContextQuestionId(answer);
+    if (!questionId || (reply.turnId && answer.turnId && reply.turnId !== answer.turnId)) return null;
+    return { questionId, messageId: answer.messageId || answer.id };
+  }
+  return null;
+}
+
 export function canOfferFirstContextContinuation(
   messages: ChatTimelineMessage[],
   waitingForReply: boolean,
 ): boolean {
-  if (waitingForReply) {
-    return false;
-  }
-  const answered = answeredFirstContextQuestionIds(messages);
-  if (answered.length === 0 || answered.length >= MAX_FIRST_CONTEXT_ANSWERS) {
-    return false;
-  }
-  let latestAnswerIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (readFirstContextQuestionId(messages[index])) {
-      latestAnswerIndex = index;
-      break;
-    }
-  }
-  if (latestAnswerIndex < 0) {
-    return false;
-  }
-  const messagesAfterAnswer = messages.slice(latestAnswerIndex + 1);
-  if (messagesAfterAnswer.some((message) => message.role === "user")) {
-    return false;
-  }
-  const lastMessage = messages[messages.length - 1];
-  return Boolean(
-    messagesAfterAnswer.some((message) => message.role === "assistant")
-      && lastMessage
-      && lastMessage.role === "assistant"
-      && !lastMessage.streaming
-      && lastMessage.messageKind !== "assistant_interim",
-  );
+  return latestFirstContextReply(messages, waitingForReply) !== null
+    && answeredFirstContextQuestionIds(messages).length < MAX_FIRST_CONTEXT_ANSWERS;
 }
 
 function continuationStorageKey(sessionId: string): string {

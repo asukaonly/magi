@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   answeredFirstContextQuestionIds,
   canOfferFirstContextContinuation,
+  latestFirstContextReply,
   chooseAlternativeFirstContextQuestion,
   chooseNextFirstContextQuestion,
 } from "@/domain/chat/first-context";
@@ -75,6 +76,21 @@ describe("first-context continuation", () => {
 
     expect(["easy_topic", "repeating_content"]).toContain(next);
     expect(next).not.toBe("current_interest");
+  });
+
+  it("links only the most recent answer, including the last guided question", () => {
+    const third = { ...firstContextAnswer("recent_feeling", 5), messageId: "three", turnId: "third" };
+    const conversation = [
+      firstContextAnswer("preferred_name", 1), assistantReply(2),
+      firstContextAnswer("current_interest", 3), assistantReply(4), third,
+    ];
+    const reply = { ...assistantReply(6), turnId: "third" };
+    expect(latestFirstContextReply([...conversation, reply], false)).toEqual({
+      questionId: "recent_feeling", messageId: "three",
+    });
+    expect(canOfferFirstContextContinuation([...conversation, reply], false)).toBe(false);
+    expect(latestFirstContextReply([...conversation, { ...reply, turnId: "other" }], false)).toBeNull();
+    expect(latestFirstContextReply([...conversation, { ...reply, streaming: true }], false)).toBeNull();
   });
 
   it("offers another question only after the assistant finishes replying", () => {

@@ -125,15 +125,23 @@ The pre-context persistence described above must use the scoped onboarding save 
 The optional follow-up and question switch share a compact composer row. A
 change of question or dismissal must preserve the draft and never send it.
 
-After a first-context answer and its assistant reply, the continuation offer
-shows at most two complete, current portrait items supported by that answer's
-chat event IDs. It excludes stale portraits, review candidates, unrelated facts
-and inferred traits; recent context is labeled separately from lasting traits.
-The preview checks at most six times automatically, then offers an explicit
-refresh without claiming that low-signal input became durable memory. Existing
-evidence and correction controls remain the owners of source inspection and
-editing. Follow-up actions only append a question to the composer and preserve
-any existing draft; they never send a message automatically.
+After a first-context answer, feedback appears below the completed reply to
+that turn, independently of the remaining question count. It checks only the
+latest answer's own chat event. Up to two current, complete, directly supported
+items can appear, with separate labels for recent context. Six bounded checks
+run quietly. Empty results never link to an empty portrait. A read failure
+offers retry. Existing evidence and correction controls own source inspection.
+Follow-up actions append a question to the composer and preserve any draft.
+
+For the preferred-name question, one tentative address with direct evidence
+from that answer can be offered for confirmation. The product never presents
+the suggestion as saved. Confirmation uses the existing Assertion feedback
+command and verifies the current profile. A manual name or edited suggestion
+updates only the preferred address through Personal Profile. Only the matching
+current portrait item can acknowledge the change. Its edit action opens the
+address field on About You. Clearing that field removes the active preference
+while retaining the original chat. No client-side name parsing or additional
+model call is needed.
 
 After the user enters the main application for the first time, there is no blocking post-onboarding modal; initial persona bootstrap waits only for session history resolution, and users who skipped first-context setup can add sources anytime from Memory → Sources. Missing vector-model guidance remains a non-blocking warning in first-run model setup and the first-context step.
 

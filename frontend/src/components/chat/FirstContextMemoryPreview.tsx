@@ -1,96 +1,68 @@
 import { useEffect, useState } from 'react';
+import { Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
-import { memoryApi } from '@/api/modules/memory';
-import { memoryPortraitSelfApi } from '@/api/modules/memoryPortraitSelf';
 import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenceButton';
 import { Button } from '@/components/ui/button';
-import { DEFAULT_USER_ID } from '@/constants';
 import { APP_EVENTS } from '@/constants/events';
 import { portraitEvidenceIds } from '@/domain/memory/evidence';
 import { useAppNavigate } from '@/hooks/useAppNavigate';
+import { PreferredNamePrompt } from './PreferredNamePrompt';
+import { readFirstContextReceipt, type AnswerRef, type Receipt } from './firstContextReceipt';
 
-const itemSchema = z.object({
-  id: z.string().min(1), text: z.string().trim().min(1), source: z.string(),
-  assertion_id: z.string().nullable(), updated_at: z.number().nullable().optional(),
-  display_status: z.enum(['complete', 'partial', 'unavailable']).optional(),
-  evidence_basis: z.enum(['direct_report', 'user_confirmed', 'inferred', 'unknown']).optional(),
-  basis_refs: z.array(z.string()),
-});
-const itemsSchema = z.object({ items: z.array(itemSchema) });
-const portraitSchema = z.object({
-  is_stale: z.boolean(),
-  self_view: z.object({ world: z.object({ groups: z.array(itemsSchema) }), recent: itemsSchema }),
-});
-const sourcesSchema = z.object({ items: z.array(z.object({
-  event_id: z.string().min(1), source_item_id: z.string().nullable(), source: z.string(),
-  author_type: z.string().nullable(), session_id: z.string().nullable(), user_id: z.string().nullable(),
-})) });
-type PreviewItem = z.infer<typeof itemSchema> & { recent: boolean };
-type PreviewState = { key: string; status: 'processing' | 'ready' | 'pending' | 'error'; items: PreviewItem[] };
+type Props = AnswerRef & { onAsk: (question: string) => void };
+const MAX_CHECKS = 6;
 
-export function FirstContextMemoryPreview({ sessionId, sourceMessageIds, onAsk }: {
-  sessionId: string;
-  sourceMessageIds: string[];
-  onAsk: (question: string) => void;
-}) {
+export function FirstContextMemoryPreview(props: Props) {
+  return <ReplyReceipt key={JSON.stringify([props.sessionId, props.messageId, props.questionId])} {...props} />;
+}
+
+function ReplyReceipt({ sessionId, messageId, questionId, onAsk }: Props) {
   const { t } = useTranslation('app');
   const navigate = useAppNavigate();
-  const sourceKey = JSON.stringify([...new Set(sourceMessageIds)].slice(-3));
-  const key = `${sessionId}:${sourceKey}`;
   const [attempt, setAttempt] = useState(0);
-  const [snapshot, setSnapshot] = useState<PreviewState>({ key, status: 'processing', items: [] });
-  const view = snapshot.key === key ? snapshot : { status: 'processing', items: [] };
+  const [savedId, setSavedId] = useState<string>();
+  const [view, setView] = useState<Receipt | 'error' | null>(null);
 
   useEffect(() => {
-    const ids = z.array(z.string()).parse(JSON.parse(sourceKey));
     let active = true;
     let blocked = false;
     let revision = 0;
-    let polls = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const update = (status: PreviewState['status'], items: PreviewItem[] = []) => setSnapshot({ key, status, items });
-    const poll = async () => {
-      if (!active || blocked || !ids.length) return;
+    const poll = async (checks = 1) => {
+      if (!active || blocked) return;
       clearTimeout(timer);
       const owner = ++revision;
-      update('processing');
-      if (polls++ >= 6) { update('pending'); return; }
       try {
-        const [rawPortrait, ...sources] = await Promise.all([
-          memoryPortraitSelfApi.get(DEFAULT_USER_ID),
-          ...ids.map((id) => memoryApi.getL1Events({ source: 'chat', source_item_id: id, session_id: sessionId, user_id: DEFAULT_USER_ID, limit: 1 })),
-        ]);
+        const receipt = await readFirstContextReceipt({ sessionId, messageId, questionId }, savedId);
         if (!active || owner !== revision) return;
-        const portrait = portraitSchema.parse(rawPortrait);
-        const refs = new Set(sources.flatMap((source, index) => sourcesSchema.parse(source).items
-          .filter((event) => event.source === 'chat' && event.author_type === 'user' && event.user_id === DEFAULT_USER_ID
-            && event.session_id === sessionId && event.source_item_id === ids[index])
-          .map((event) => `event:${event.event_id}`)));
-        const seen = new Set<string>();
-        const items = portrait.is_stale ? [] : [
-          ...portrait.self_view.world.groups.flatMap((group) => group.items.map((item) => ({ ...item, recent: false }))),
-          ...portrait.self_view.recent.items.map((item) => ({ ...item, recent: true })),
-        ].filter((item) => {
-          if (seen.has(item.id) || item.display_status !== 'complete'
-            || !['direct_report', 'user_confirmed'].includes(item.evidence_basis ?? '')
-            || !item.basis_refs.some((ref) => refs.has(ref))) return false;
-          seen.add(item.id);
-          return true;
-        }).slice(0, 2);
-        update(items.length ? 'ready' : polls < 6 ? 'processing' : 'pending', items);
-        if (!items.length && polls < 6) timer = setTimeout(() => { void poll(); }, 5000);
-      } catch { if (active && owner === revision) update('error'); }
+        if (receipt.items.length || receipt.suggestion) {
+          setView(receipt);
+        } else if (checks < MAX_CHECKS) {
+          setView(null);
+          timer = setTimeout(() => { void poll(checks + 1); }, 5000);
+        } else {
+          setView(savedId ? 'error' : receipt);
+        }
+      } catch {
+        if (active && owner === revision) setView('error');
+      }
     };
-    const invalidate = () => { blocked = true; revision += 1; clearTimeout(timer); update('pending'); };
+    const invalidate = () => {
+      blocked = true;
+      revision += 1;
+      clearTimeout(timer);
+      setView(null);
+    };
     const maintenance = (event: Event) => {
       const detail: unknown = event instanceof CustomEvent ? event.detail : null;
-      if (detail && typeof detail === 'object' && 'status' in detail && detail.status === 'idle') { blocked = false; void poll(); }
-      else invalidate();
+      if (detail && typeof detail === 'object' && 'status' in detail && detail.status === 'idle') {
+        blocked = false;
+        void poll();
+      } else invalidate();
     };
     const changed = (event: Event) => {
       const detail: unknown = event instanceof CustomEvent ? event.detail : null;
-      if (detail && typeof detail === 'object' && 'resource' in detail && detail.resource !== 'memory') return;
+      if (detail && typeof detail === 'object' && 'resource' in detail && !['memory', 'profile'].includes(String(detail.resource))) return;
       void poll();
     };
     void poll();
@@ -98,26 +70,52 @@ export function FirstContextMemoryPreview({ sessionId, sourceMessageIds, onAsk }
     window.addEventListener(APP_EVENTS.CENTER_MAINTENANCE, maintenance);
     window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, changed);
     return () => {
-      active = false; clearTimeout(timer);
+      active = false;
+      clearTimeout(timer);
       window.removeEventListener(APP_EVENTS.MEMORY_CLEAR_STARTED, invalidate);
       window.removeEventListener(APP_EVENTS.CENTER_MAINTENANCE, maintenance);
       window.removeEventListener(APP_EVENTS.CENTER_STATE_CHANGED, changed);
     };
-  }, [key, sessionId, sourceKey, attempt]);
+  }, [sessionId, messageId, questionId, attempt, savedId]);
 
-  if (sourceKey === '[]') return null;
-  return <section className="mb-3 rounded-xl border border-border bg-muted/20 p-4" data-testid="first-context-memory-preview">
-    <p role="status" className="text-sm font-medium">{t(`chat.firstContextMemory.${view.status}`)}</p>
-    {view.status !== 'ready' ? <Button type="button" size="sm" variant="ghost" onClick={() => setAttempt((value) => value + 1)}>{t('chat.firstContextMemory.refresh')}</Button>
-      : view.items.map((item) => <article key={item.id} className="mt-3 space-y-1">
-        <p className="text-sm leading-6">{item.text}</p>
-        {item.recent && <p className="text-xs text-muted-foreground">{t('chat.firstContextMemory.recent')}</p>}
-        <div className="flex flex-wrap gap-1">
-          <MemoryEvidenceButton target={{ title: item.text, recordRef: item.assertion_id ? { kind: 'assertion', id: item.assertion_id } : undefined,
-            eventIds: portraitEvidenceIds(item.basis_refs), source: item.source, occurredAt: item.updated_at }} onChanged={() => setAttempt((value) => value + 1)} />
-          <Button type="button" size="sm" variant="ghost" onClick={() => onAsk(t('chat.firstContextMemory.question', { value: item.text }))}>{t('chat.firstContextMemory.tryRecall')}</Button>
+  const refresh = () => { setView(null); setAttempt((value) => value + 1); };
+  if (!view || (view !== 'error' && !view.items.length && !view.canSetName)) return null;
+  return (
+    <section className="ml-10 space-y-1 text-sm text-muted-foreground" data-testid="first-context-memory-preview">
+      {view === 'error' ? (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span role="status">{t('chat.firstContextMemory.error')}</span>
+          <Button type="button" size="sm" variant="ghost" className="h-7 px-1 text-xs" onClick={refresh}>
+            {t('chat.firstContextMemory.refresh')}
+          </Button>
         </div>
-      </article>)}
-    <Button type="button" size="sm" variant="ghost" className="px-0 text-xs text-muted-foreground" onClick={() => navigate('/memory/portrait')}>{t('chat.firstContextMemory.viewAll')}</Button>
-  </section>;
+      ) : <>
+        {view.canSetName && <PreferredNamePrompt key={view.suggestion?.assertionId ?? 'manual'}
+          suggestion={view.suggestion} onSaved={(id) => { setView(null); setSavedId(id); }} />}
+        {view.items.map((item) => {
+          const name = !item.recent && item.correction_trait_name === 'communication.address.preferred'
+            && item.basis_refs.includes('profile:preferred_form_of_address') && item.correction_value;
+          return (
+            <article key={item.id} className="flex flex-wrap items-center gap-x-2 text-xs">
+              <span role="status" className="flex min-w-0 items-center gap-1.5 break-words">
+                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {name ? t('chat.firstContextMemory.savedName', { name }) : item.text}
+              </span>
+              {item.recent && <span>{t('chat.firstContextMemory.recent')}</span>}
+              {name ? (
+                <button type="button" className="h-7 hover:underline" onClick={() => navigate('/memory/portrait#preferred_form_of_address')}>
+                  {t('chat.firstContextMemory.edit')}
+                </button>
+              ) : <>
+                <MemoryEvidenceButton target={{ title: item.text, recordRef: item.assertion_id ? { kind: 'assertion', id: item.assertion_id } : undefined,
+                  eventIds: portraitEvidenceIds(item.basis_refs), source: item.source, occurredAt: item.updated_at }} onChanged={refresh} />
+                <Button type="button" size="sm" variant="ghost" className="h-7 px-1 text-xs"
+                  onClick={() => onAsk(t('chat.firstContextMemory.question', { value: item.text }))}>{t('chat.firstContextMemory.tryRecall')}</Button>
+              </>}
+            </article>
+          );
+        })}
+      </>}
+    </section>
+  );
 }

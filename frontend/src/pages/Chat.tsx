@@ -52,7 +52,7 @@ import { clearPersistedChatRetriesForTurn } from '@/hooks/chatRetryLifecycle';
 import { buildSystemSuggestionTriggerText, type ChatTimelineMessage } from '@/domain/chat/state';
 import { applyReasoningModifier, type ReasoningPreference } from '@/domain/chat/reasoning';
 import {
-  readFirstContextQuestionId,
+  latestFirstContextReply,
   canOfferFirstContextContinuation,
 } from '@/domain/chat/first-context';
 import { isTerminalRunState } from '@/domain/chat/turn-completion';
@@ -432,6 +432,11 @@ export const ChatPage: React.FC = () => {
     translate: t,
   });
 
+  const firstReply = latestFirstContextReply(messages, waitingForReply);
+  const stageMemoryQuestion = useTimelineEvent((question: string) => {
+    handleInputChangeWithMentions(inputValue.trim() ? `${inputValue}\n${question}` : question);
+    composerTextareaRef.current?.focus();
+  });
   const openTraceEvent = useTimelineEvent(openTraceDrawer);
   const handleLoadOlderHistoryEvent = useTimelineEvent(handleLoadOlderHistory);
   const requestRunCancelEvent = useTimelineEvent(requestRunCancel);
@@ -471,6 +476,14 @@ export const ChatPage: React.FC = () => {
         />
       )}
       <ChatTimelinePane
+        replyFeedback={currentSessionId && firstReply && !historyReadState?.stale ? (
+          <FirstContextMemoryPreview
+            sessionId={currentSessionId}
+            messageId={firstReply.messageId}
+            questionId={firstReply.questionId}
+            onAsk={stageMemoryQuestion}
+          />
+        ) : null}
         messages={messages}
         assistantName={aiName}
         assistantAvatar={aiAvatar}
@@ -604,21 +617,11 @@ export const ChatPage: React.FC = () => {
         ) : !recallFeedbackDraft
           && firstContextSelection?.mode !== 'dismissed'
           && canOfferFirstContextContinuation(messages, waitingForReply) ? (
-          <div>
-            {currentSessionId && <FirstContextMemoryPreview
-              sessionId={currentSessionId}
-              sourceMessageIds={messages.filter((message) => readFirstContextQuestionId(message)).map((message) => message.messageId ?? message.id)}
-              onAsk={(question) => {
-                handleInputChangeWithMentions(inputValue.trim() ? `${inputValue}\n${question}` : question);
-                composerTextareaRef.current?.focus();
-              }}
-            />}
-            <FirstContextContinuationCard
-              mode="offer"
-              onContinue={handleContinueFirstContext}
-              onDismiss={handleDismissFirstContext}
-            />
-          </div>
+          <FirstContextContinuationCard
+            mode="offer"
+            onContinue={handleContinueFirstContext}
+            onDismiss={handleDismissFirstContext}
+          />
         ) : !recallFeedbackDraft
           && !waitingForReply
           && firstChatSourceHandoff !== null

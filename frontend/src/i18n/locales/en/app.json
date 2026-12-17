@@ -1178,15 +1178,20 @@
     "disconnected": "Disconnected",
     "clear": "Clear Chat",
     "firstContextMemory": {
-      "processing": "Checking what is available from your answers…",
-      "ready": "From what you just shared",
-      "pending": "No usable memory is available yet. You can check again later.",
       "error": "Could not check this memory. Please try again.",
       "refresh": "Check again",
       "recent": "Recent context · not a lasting trait",
       "tryRecall": "Ask about this",
       "question": "What do you remember about “{{value}}”?",
-      "viewAll": "View what Magi knows about you"
+      "setName": "Set preferred name",
+      "name": "What should I call you?",
+      "suggestName": "Should I call you “{{name}}”?",
+      "confirm": "Confirm",
+      "saving": "Saving…",
+      "edit": "Edit",
+      "dismiss": "Skip setting a name",
+      "saveFailed": "Could not confirm your preferred name. Try again.",
+      "savedName": "I’ll call you “{{name}}”"
     },
     "firstContextSource": {
       "titleSources": "What Magi just read from your sources",
@@ -4449,6 +4454,7 @@
         },
         "empty": "Not set",
         "add": "Add",
+        "clearAddress": "Clear preferred name",
         "editField": "Edit {{field}}",
         "completeFields": "Add {{fields}}",
         "fieldSeparator": ", ",
