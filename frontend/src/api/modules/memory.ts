@@ -108,7 +108,7 @@ export type MemoryListQueryParams = PaginationParams & {
 };
 
 export type L2RelationsQueryParams = MemoryListQueryParams & { triple_id?: string };
-export type L2AssertionsQueryParams = MemoryListQueryParams & { assertion_id?: string };
+export type L2AssertionsQueryParams = MemoryListQueryParams & { assertion_id?: string; pending_group?: 'decision' | 'observation' };
 
 export interface L1EventQueryParams {
   limit?: number;
@@ -509,6 +509,11 @@ export const memoryApi = {
   getL2Assertions: async (params?: L2AssertionsQueryParams): Promise<PaginatedResponse<L2Assertion>> => {
     const result = unwrapMemoryResponse(await api.get<PaginatedResponse<L2Assertion>>('/memory/l2/assertions', { params }));
     result.items.forEach(validateAssertionDisplay);
+    if (params?.pending_group && result.items.some((item) =>
+      typeof item.private !== 'boolean' || !Number.isFinite(item.updated_at)
+    )) {
+      throw new Error('Invalid pending assertion visibility or version');
+    }
     return result;
   },
   listPendingReviews: async (limit = 100, offset = 0): Promise<{ items: L2PendingReview[]; total: number }> => {
@@ -531,8 +536,11 @@ export const memoryApi = {
       `/memory/l2/reviews/${encodeURIComponent(reviewId)}/resolve`,
       payload,
     )),
-  submitAssertionFeedback: async (assertionId: string, feedback: 'confirmed'): Promise<L2Assertion> => {
-    const result = unwrapMemoryResponse(await api.patch<L2Assertion>(`/memory/l2/assertions/${assertionId}/feedback`, { feedback }));
+  submitAssertionFeedback: async (assertionId: string, feedback: 'confirmed', expectedUpdatedAt?: number): Promise<L2Assertion> => {
+    const result = unwrapMemoryResponse(await api.patch<L2Assertion>(`/memory/l2/assertions/${assertionId}/feedback`, {
+      feedback,
+      expected_updated_at: expectedUpdatedAt,
+    }));
     validateAssertionDisplay(result);
     return result;
   },

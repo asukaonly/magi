@@ -2,6 +2,8 @@
 
 from typing import Literal
 
+from ..profile_protection import PRIVATE_PROFILE_FAMILIES
+
 KnowledgeStatusGroup = Literal["needsReview", "active", "conflicted", "deprecated"]
 
 # A cleared field still owns its slot to suppress stale reprojections.
@@ -30,3 +32,23 @@ def status_group_clause(
     if status_group is None:
         return "", []
     return f" AND ({expression}) = ?", [status_group]
+
+
+PendingAssertionGroup = Literal["decision", "observation"]
+
+
+def pending_assertion_clause(group: PendingAssertionGroup, now: float) -> tuple[str, list]:
+    """Apply the same subject-independent decision policy before list and count limits."""
+    families = sorted(PRIVATE_PROFILE_FAMILIES | {"communication"})
+    placeholders = ", ".join("?" for _ in families)
+    family = "lower(substr(trim(trait_name), 1, instr(trim(trait_name) || '.', '.') - 1))"
+    decision = f"(validation_state = 'contradicted' OR {family} IN ({placeholders}))"
+    condition = decision if group == "decision" else f"NOT {decision}"
+    return (
+        " AND validation_state IN ('tentative', 'contradicted')"
+        " AND COALESCE(user_feedback, '') NOT IN ('confirmed', 'rejected')"
+        " AND status NOT IN ('expired','deprecated','rejected')"
+        " AND (valid_from IS NULL OR valid_from <= ?) AND (valid_to IS NULL OR valid_to > ?)"
+        f" AND {condition}",
+        [now, now, *families],
+    )

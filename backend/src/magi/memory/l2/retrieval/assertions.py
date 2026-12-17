@@ -27,7 +27,14 @@ from .common import (
     select_bounded_committed_candidates,
     select_governed_range_rows,
 )
-from .knowledge_filters import ASSERTION_FACT_SQL, ASSERTION_STATUS_GROUP_SQL, KnowledgeStatusGroup, status_group_clause
+from .knowledge_filters import (
+    ASSERTION_FACT_SQL,
+    ASSERTION_STATUS_GROUP_SQL,
+    KnowledgeStatusGroup,
+    PendingAssertionGroup,
+    pending_assertion_clause,
+    status_group_clause,
+)
 
 _ASSERTION_SLOT_SQL = (
     "COALESCE(NULLIF(slot_key, ''), entity_type || char(31) || entity_id || char(31) "
@@ -678,6 +685,7 @@ class AssertionQueries:
         temporal_clause: Optional[tuple[str, list[Any]]] = None,
         query: str | None = None,
         status_group: KnowledgeStatusGroup | None = None,
+        pending_group: PendingAssertionGroup | None = None,
         assertion_id: str | None = None,
     ) -> int:
         """Count ToM assertions with the same filters as list_tom_assertions."""
@@ -719,6 +727,10 @@ class AssertionQueries:
         if assertion_id is not None:
             sql += " AND assertion_id = ?"
             args.append(assertion_id)
+        if pending_group:
+            pending_sql, pending_args = pending_assertion_clause(pending_group, time.time())
+            sql += pending_sql
+            args.extend(pending_args)
         group_sql, group_args = status_group_clause(ASSERTION_STATUS_GROUP_SQL, status_group)
         sql += group_sql
         args.extend(group_args)
@@ -746,6 +758,7 @@ class AssertionQueries:
         temporal_clause: Optional[tuple[str, list[Any]]] = None,
         query: str | None = None,
         status_group: KnowledgeStatusGroup | None = None,
+        pending_group: PendingAssertionGroup | None = None,
         assertion_id: str | None = None,
     ) -> List[Dict[str, Any]]:
         """List ToM assertions ordered by recency.
@@ -791,6 +804,10 @@ class AssertionQueries:
         if assertion_id is not None:
             query += " AND assertion_id = ?"
             args.append(assertion_id)
+        if pending_group:
+            pending_sql, pending_args = pending_assertion_clause(pending_group, time.time())
+            query += pending_sql
+            args.extend(pending_args)
         group_sql, group_args = status_group_clause(ASSERTION_STATUS_GROUP_SQL, status_group)
         query += group_sql
         args.extend(group_args)

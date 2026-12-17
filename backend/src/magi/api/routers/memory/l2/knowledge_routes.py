@@ -8,7 +8,8 @@ from typing import Annotated
 from fastapi import HTTPException, Query, status
 
 from magi.memory.l2.corrections.service import MemoryCorrectionConflictError
-from magi.memory.l2.retrieval.knowledge_filters import KnowledgeStatusGroup
+from magi.memory.l2.profile_protection import is_private_trait
+from magi.memory.l2.retrieval.knowledge_filters import KnowledgeStatusGroup, PendingAssertionGroup
 
 from .. import dependencies
 from ..helpers import canonical_self_id, memory_t
@@ -78,30 +79,32 @@ async def list_l2_assertions(
     status_group: Annotated[KnowledgeStatusGroup | None, Query()] = None,
     entity_type: str | None = Query(default=None),
     assertion_id: str | None = Query(default=None),
+    pending_group: Annotated[PendingAssertionGroup | None, Query()] = None,
 ):
     """List ToM trait assertions."""
     unified_memory = dependencies._resolve_unified_memory()
     if not unified_memory or not unified_memory.l2:
         return {"items": [], "total": 0, "limit": limit, "offset": offset}
+    filters = {
+        "query": query,
+        "include_inactive": include_inactive,
+        "status_group": status_group,
+        "entity_type": entity_type,
+        "assertion_id": assertion_id,
+    }
+    if pending_group:
+        filters.update(
+            pending_group=pending_group, entity_id=canonical_self_id(unified_memory), entity_type="user",
+            include_inactive=False, include_expired=False,
+        )
     items, total = await asyncio.gather(
-        unified_memory.l2.list_tom_assertions(
-            limit=limit,
-            offset=offset,
-            query=query,
-            include_inactive=include_inactive,
-            status_group=status_group,
-            entity_type=entity_type,
-            assertion_id=assertion_id,
-        ),
-        unified_memory.l2.count_tom_assertions(
-            query=query,
-            include_inactive=include_inactive,
-            status_group=status_group,
-            entity_type=entity_type,
-            assertion_id=assertion_id,
-        ),
+        unified_memory.l2.list_tom_assertions(limit=limit, offset=offset, **filters),
+        unified_memory.l2.count_tom_assertions(**filters),
     )
     items = await unified_memory.l2.presentation.decorate_assertions(items)
+    if pending_group:
+        for item in items:
+            item["private"] = is_private_trait(item["trait_name"])
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 

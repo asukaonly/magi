@@ -39,6 +39,7 @@ export interface L2FactDisplay {
 }
 
 export interface L2Assertion extends L2FactDisplay {
+  private?: boolean;
   assertion_id: string;
   entity_id: string;
   entity_type: string;

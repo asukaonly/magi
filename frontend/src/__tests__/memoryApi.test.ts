@@ -311,6 +311,19 @@ describe('memory fact display response boundaries', () => {
     await expect(memoryApi.search('草莓')).rejects.toThrow();
   });
 
+  it('requires privacy and version fields for pending decisions and sends the displayed version', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(response({ items: [fact], total: 1 }));
+    await expect(memoryApi.getL2Assertions({ pending_group: 'decision' })).rejects.toThrow();
+    get.mockResolvedValue(response({ items: [{ ...fact, private: true, updated_at: 42.1 }], total: 1 }));
+    const result = await memoryApi.getL2Assertions({ pending_group: 'decision' });
+    expect(result.items[0].private).toBe(true);
+    const patch = vi.spyOn(api, 'patch').mockResolvedValue(response(fact));
+    await memoryApi.submitAssertionFeedback('a', 'confirmed', 42.1);
+    expect(patch).toHaveBeenCalledWith('/memory/l2/assertions/a/feedback', {
+      feedback: 'confirmed', expected_updated_at: 42.1,
+    });
+  });
+
   it('retains complete facts and their independent semantic correction values', async () => {
     const list = { items: [fact], total: 1, limit: 10, offset: 0 };
     vi.spyOn(api, 'get').mockResolvedValue({ success: true, message: 'ok', data: list });

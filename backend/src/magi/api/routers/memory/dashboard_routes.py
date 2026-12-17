@@ -11,6 +11,7 @@ from fastapi import HTTPException, Query, status
 
 from magi.memory.event_contracts import RetentionClass
 from magi.memory.l2.assertion_display import decorate_assertion_display
+from magi.memory.l2.profile_protection import is_private_trait
 
 from . import dependencies
 from .helpers import memory_t
@@ -111,6 +112,8 @@ async def _enrich_pending_assertions(l2: Any, items: list[dict[str, Any]]) -> li
     resolved = dict(zip(pending, resolved_successors, strict=True))
     for index, item in enumerate(items):
         assertion = dict(item)
+        if is_private_trait(_clean_text(item.get("trait_name"))):
+            assertion["private"] = True
         successor = resolved.get(index)
         if successor is not None:
             current_value = _clean_text(successor.get("trait_value"))
