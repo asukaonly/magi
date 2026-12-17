@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Coroutine
+from contextlib import aclosing
 from dataclasses import dataclass
 import sqlite3
 from typing import Any, TypeVar
@@ -133,11 +134,12 @@ async def _query(
     coverage: set[str] = set()
     try:
         blocks = search_blocks(scan) if isinstance(scan, HistoryScan) and scan.reader else scan.batches()
-        async for item in blocks:
-            if isinstance(item, SearchBlock):
-                coverage.add(await _rank_block(scan, session, ranking, item))
-            else:
-                coverage.add(await _rank_batch(scan, session, ranking, item))
+        async with aclosing(blocks):
+            async for item in blocks:
+                if isinstance(item, SearchBlock):
+                    coverage.add(await _rank_block(scan, session, ranking, item))
+                else:
+                    coverage.add(await _rank_batch(scan, session, ranking, item))
         ranked = await _ranking_step(asyncio.to_thread(ranking.finish))
     finally:
         ranking.close()

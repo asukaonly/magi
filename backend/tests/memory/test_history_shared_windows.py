@@ -133,3 +133,24 @@ async def test_cancelled_compaction_cannot_leak_budget_or_publish(local, monkeyp
     assert not index._packing and not index.used
     assert (await discover(owner, query="京都", include_archived=True))["candidates"]
     assert index.used
+
+
+@pytest.mark.parametrize("anchor", [False, True])
+async def test_retained_scoring_failure_does_not_block_next_reader(local, monkeypatch, anchor):
+    from magi.memory import history_discovery
+    from magi.memory.history_link_vectors import AnchorVectors
+
+    memory, *_ = local
+    owner = PersonalHistory(memory, user_id="u1", client_id="local-owner")
+    await _add(memory, "start", 1)
+    await _add(memory, "other", 2)
+    request = {"anchor_event_id": "start"} if anchor else {"query": "京都"}
+    with monkeypatch.context() as patch:
+        target, method = (AnchorVectors, "score") if anchor else (history_discovery, "_rank_block")
+        patch.setattr(target, method, AsyncMock(side_effect=ValueError("scoring failed")))
+        with pytest.raises(ValueError, match="scoring failed") as caught:
+            await discover(owner, include_archived=True, **request)
+    # Service logs may keep the entire failed stack alive during the retry.
+    assert not memory.history_index.used
+    retry = await asyncio.wait_for(discover(owner, include_archived=True, **request), 5)
+    assert caught.traceback and retry["candidates"]

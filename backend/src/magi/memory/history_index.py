@@ -272,7 +272,7 @@ class _ArchiveStream:
             self.head = await anext(self.rows, None)
 
 
-async def history_blocks(scan: HistoryScan, *, links: bool) -> AsyncIterator[LiveBlock | list[Event]]:
+async def history_blocks(scan: HistoryScan, *, links: bool) -> AsyncGenerator[LiveBlock | list[Event], None]:
     """Combine exact live deltas, complete indexed windows and retained originals in order."""
     index: HistoryIndex = scan.history.memory.history_index
     if scan.reader is not None:
@@ -335,13 +335,15 @@ async def history_blocks(scan: HistoryScan, *, links: bool) -> AsyncIterator[Liv
         scan.partial |= tail.partial
 
 
-async def search_blocks(scan: HistoryScan) -> AsyncIterator[SearchBlock | list[Event]]:
-    async for block in history_blocks(scan, links=False):
-        assert not isinstance(block, LinkBlock)
-        yield block
+async def search_blocks(scan: HistoryScan) -> AsyncGenerator[SearchBlock | list[Event], None]:
+    async with aclosing(history_blocks(scan, links=False)) as blocks:
+        async for block in blocks:
+            assert not isinstance(block, LinkBlock)
+            yield block
 
 
-async def link_blocks(scan: HistoryScan) -> AsyncIterator[LinkBlock | list[Event]]:
-    async for block in history_blocks(scan, links=True):
-        assert not isinstance(block, SearchBlock)
-        yield block
+async def link_blocks(scan: HistoryScan) -> AsyncGenerator[LinkBlock | list[Event], None]:
+    async with aclosing(history_blocks(scan, links=True)) as blocks:
+        async for block in blocks:
+            assert not isinstance(block, SearchBlock)
+            yield block

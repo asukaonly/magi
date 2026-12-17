@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from array import array
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from heapq import nlargest
 
@@ -118,45 +119,46 @@ async def related_to(
     relations = await AnchorRelations.load(scan, anchor)
     probe, words = describe(anchor)
     query = None
-    async for page in link_blocks(scan):
-        if isinstance(page, LinkBlock):
-            if query is None:
-                query = await AnchorVectors.load(scan, session, anchor)
-            ids = [row.key for row in page.records]
-            if not anchor.get("archived") and origin not in ids:
-                ids.append(origin)
-            links = await relations.links(ids)
-            if floor is not None and page.postings is None:
-                # An earlier coverage proof cannot bound a new anchor's cosine.
-                scores, state = await query.score(scan, session, page, None)
-                selected = await asyncio.to_thread(page.contenders, probe, words, links, scores, floor)
+    async with aclosing(link_blocks(scan)) as blocks:
+        async for page in blocks:
+            if isinstance(page, LinkBlock):
+                if query is None:
+                    query = await AnchorVectors.load(scan, session, anchor)
+                ids = [row.key for row in page.records]
+                if not anchor.get("archived") and origin not in ids:
+                    ids.append(origin)
+                links = await relations.links(ids)
+                if floor is not None and page.postings is None:
+                    # An earlier coverage proof cannot bound a new anchor's cosine.
+                    scores, state = await query.score(scan, session, page, None)
+                    selected = await asyncio.to_thread(page.contenders, probe, words, links, scores, floor)
+                else:
+                    selected = await asyncio.to_thread(page.candidates, probe, words, links)
+                    candidates = None if neighbors else [row.key for row, _, _ in selected]
+                    scores, state = await query.score(scan, session, page, candidates)
+                if neighbors:
+                    await asyncio.to_thread(neighbors.add_scores, scores, origin)
+                edges = await asyncio.to_thread(score_candidates, probe, selected, links, relations.rejected, scores)
             else:
-                selected = await asyncio.to_thread(page.candidates, probe, words, links)
-                candidates = None if neighbors else [row.key for row, _, _ in selected]
-                scores, state = await query.score(scan, session, page, candidates)
-            if neighbors:
-                await asyncio.to_thread(neighbors.add_scores, scores, origin)
-            edges = await asyncio.to_thread(score_candidates, probe, selected, links, relations.rejected, scores)
-        else:
-            # Mixed archive and custom policy scopes require authoritative rows.
-            rows = [anchor, *(row for row in page if row["event_id"] != origin)]
-            links = await relations.links([r["event_id"] for r in rows if not r.get("archived")])
-            raw, _, state = await read_vectors(scan.history, rows, session=session)
-            vectors = await asyncio.to_thread(Similarities.build, raw)
-            if neighbors:
-                await asyncio.to_thread(neighbors.add, vectors, origin)
-            edges = await asyncio.to_thread(
-                linked_pairs, rows, links, vectors, anchors=[origin], unrelated=relations.rejected,
-            )
-        coverage.add(state)
-        pairs.update((edge[1], edge) for edge in edges)
-        if edges and len(pairs) >= limit:
-            direct, context, clues = _tiers(sorted(pairs.values(), key=lambda edge: -edge[3]))
-            # Even a lower-scoring direct link would displace an episode-only result.
-            if 0 < limit <= len(direct):
-                floor = direct[limit - 1][3]
-            if len(pairs) > limit * 2:
-                pairs = {edge[1]: edge for edge in (direct + context + clues)[:limit]}
+                # Mixed archive and custom policy scopes require authoritative rows.
+                rows = [anchor, *(row for row in page if row["event_id"] != origin)]
+                links = await relations.links([r["event_id"] for r in rows if not r.get("archived")])
+                raw, _, state = await read_vectors(scan.history, rows, session=session)
+                vectors = await asyncio.to_thread(Similarities.build, raw)
+                if neighbors:
+                    await asyncio.to_thread(neighbors.add, vectors, origin)
+                edges = await asyncio.to_thread(
+                    linked_pairs, rows, links, vectors, anchors=[origin], unrelated=relations.rejected,
+                )
+            coverage.add(state)
+            pairs.update((edge[1], edge) for edge in edges)
+            if edges and len(pairs) >= limit:
+                direct, context, clues = _tiers(sorted(pairs.values(), key=lambda edge: -edge[3]))
+                # Even a lower-scoring direct link would displace an episode-only result.
+                if 0 < limit <= len(direct):
+                    floor = direct[limit - 1][3]
+                if len(pairs) > limit * 2:
+                    pairs = {edge[1]: edge for edge in (direct + context + clues)[:limit]}
 
     ranked = _matches(sorted(pairs.values(), key=lambda pair: -pair[3]))[:limit]
     # Reverse checks can only add clues, after direct and context slots. Retained

@@ -1,7 +1,7 @@
 """Stream owner-authorized originals with a fixed high-water mark."""
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass, replace
 import json
 
@@ -162,7 +162,7 @@ class HistoryScan:
 
     async def batches(
         self, anchor: str | None = None, *, saved: AsyncIterator[Event] | None = None,
-    ) -> AsyncIterator[list[Event]]:
+    ) -> AsyncGenerator[list[Event], None]:
         """Drop ineligible rows before scoring and release each work unit after use."""
         pending: list[Event] = []
         chunks = size = 0
