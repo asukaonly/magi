@@ -56,3 +56,25 @@ async def test_pending_groups_are_current_self_only_before_pagination(l2_store_w
         assert optional["total"] == 1
         assert optional["items"][0]["trait_name"] == "preference.affinity"
         assert (await client.get("/l2/assertions?pending_group=bad")).status_code == 422
+
+
+@pytest.mark.parametrize("field", ["expires_at", "valid_to", "valid_from"])
+@pytest.mark.parametrize("decision", ["confirmed", "rejected"])
+async def test_stale_clock_rejects_pending_decisions_before_lifecycle_sweep(l2_store_with_schema, field, decision):
+    import sqlite3
+    import time
+
+    from magi.memory.l2.corrections.service import MemoryCorrectionConflictError
+    from memory.l2.test_profile_field_writes import _chat_address
+
+    store = l2_store_with_schema
+    aid = await store.upsert_assertion_candidate(_chat_address())
+    loaded = await store.get_tom_assertion(assertion_id=aid)
+    with sqlite3.connect(store.db_path) as db:
+        when = time.time() + (60 if field == "valid_from" else -1)
+        db.execute(f"UPDATE tom_trait_assertions SET {field} = ? WHERE assertion_id = ?", (when, aid))
+    with pytest.raises(MemoryCorrectionConflictError):
+        await store.apply_user_feedback(
+            assertion_id=aid, feedback=decision, expected_updated_at=loaded["updated_at"],
+        )
+    assert not (await store.get_tom_assertion(assertion_id=aid))["user_feedback"]

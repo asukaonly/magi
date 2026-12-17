@@ -27,7 +27,6 @@ from ..retrieval.assertions import AssertionQueries
 from ..retrieval.shadow_conflicts import ShadowConflictVersion
 from ..storage.database import CognitionDatabase
 from ..storage.rows import assertion_row_to_dict
-from .logging import assertion_value_log_preview
 from .settings import (
     CONFIDENCE_CEILING,
     USER_CONFIRMED_CONFIDENCE_FLOOR,
@@ -137,6 +136,8 @@ class AssertionFeedback:
             return None
         if expected_updated_at is not None and existing_assertion["updated_at"] != expected_updated_at:
             raise MemoryCorrectionConflictError("The assertion has changed")
+        if expected_updated_at is not None:
+            _ensure_decision_time(existing_assertion, time.time())
         if feedback == "rejected":
             if existing_assertion.get("status") == "user_rejected":
                 return existing_assertion
@@ -162,11 +163,10 @@ class AssertionFeedback:
         }:
             return existing_assertion
 
-        now = time.time()
-
         async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
+            now = time.time()
             async with db.execute(
                 "SELECT * FROM tom_trait_assertions WHERE assertion_id = ?",
                 (assertion_id,),
@@ -178,6 +178,7 @@ class AssertionFeedback:
             if expected_updated_at is not None and existing["updated_at"] != expected_updated_at:
                 raise MemoryCorrectionConflictError("The assertion has changed")
 
+            _ensure_decision_time(existing, now)
             current_confidence = float(existing["confidence_score"])
             current_state = str(existing["validation_state"])
             if str(existing["status"]) in {
@@ -429,7 +430,6 @@ class AssertionFeedback:
             entity_id=context.entity_id,
             entity_type=context.entity_type,
             trait_name=context.trait_name,
-            promoted_value_preview=assertion_value_log_preview(context.trait_value),
             new_confidence=promotion.new_confidence,
         )
 
@@ -438,6 +438,15 @@ class AssertionFeedback:
         result = await self._assertions.get_tom_assertion(assertion_id=shadow_id)
         await _notify_feedback_assertion_changed(self._notify_change, result)
         return result
+
+
+def _ensure_decision_time(row: aiosqlite.Row | dict[str, Any], now: float) -> None:
+    if (
+        (row["expires_at"] is not None and row["expires_at"] <= now)
+        or (row["valid_to"] is not None and row["valid_to"] <= now)
+        or (row["valid_from"] is not None and row["valid_from"] > now)
+    ):
+        raise MemoryCorrectionConflictError("The assertion is outside its effective period")
 
 
 async def _confirm_current(
@@ -485,7 +494,7 @@ async def _notify_feedback_assertion_changed(
             assertion_id=str(assertion.get("assertion_id", "")),
             entity_id=str(assertion.get("entity_id", "")),
             trait_name=str(assertion.get("trait_name", "")),
-            error=str(exc),
+            error_type=type(exc).__name__,
         )
 
 
@@ -628,5 +637,5 @@ async def _refresh_snapshot_after_shadow_confirmation(
             "L2 snapshot refresh after shadow confirmation failed",
             shadow_id=context.shadow_id,
             entity_id=context.entity_id,
-            error=str(exc),
+            error_type=type(exc).__name__,
         )
