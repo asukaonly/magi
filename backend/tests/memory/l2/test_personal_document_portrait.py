@@ -374,8 +374,11 @@ async def test_self_reports_reach_portrait_without_quoted_or_third_party_facts(t
         reviews = await memory.l2.list_pending_reviews(subject_id="user:local_user")
         assert [row["kind"] for row in reviews] == ["goal_currentness"]
         portrait = await UserPortraitProjectionBuilder(memory.l2).build("local_user")
-        assert len(portrait.prompt_summary) == 2
-        assert "尚未形成长期结论" in " ".join(portrait.prompt_summary)
+        assert len(portrait.prompt_summary) == 1
+        assert "尚未形成长期结论" in portrait.prompt_summary[0]
+        assert "DIIV" in portrait.prompt_summary[0]
+        assert all(name not in portrait.prompt_summary[0] for name in ("明日香", "小明"))
+        assert {"明日香", "小明"} <= {item["correction_value"] for item in portrait.review["items"]}
         for assertion in assertions:
             await memory.l2.apply_user_feedback(
                 assertion_id=assertion["assertion_id"], feedback="confirmed"
@@ -445,7 +448,9 @@ async def test_quote_only_edit_retires_prior_self_portrait(tmp_path):
         await workflow.project_and_link(entry=entry, predecessor_event_id=None)
         await memory.flush_l2_projection_jobs()
         await _wait(memory)
-        assert (await UserPortraitProjectionBuilder(memory.l2).build("local_user")).prompt_summary
+        before = await UserPortraitProjectionBuilder(memory.l2).build("local_user")
+        assert not before.prompt_summary
+        assert [item["correction_value"] for item in before.review["items"]] == ["明日香"]
         original_id = entry.l1_event_id
         quoted = replace(entry, body_doc=_doc(_NAME, kind="blockquote"))
         adapter._responses = [
@@ -467,8 +472,8 @@ async def test_quote_only_edit_retires_prior_self_portrait(tmp_path):
         assert quoted.l1_event_id != original_id
         assert (await memory.l1.get_event(original_id))["deleted_at"] is not None
         assert await memory.l2.list_current_assertions(entity_id="user:local_user") == []
-        assert not (
-            await UserPortraitProjectionBuilder(memory.l2).build("local_user")
-        ).prompt_summary
+        after = await UserPortraitProjectionBuilder(memory.l2).build("local_user")
+        assert not after.prompt_summary
+        assert not after.review["items"]
     finally:
         await memory.shutdown()

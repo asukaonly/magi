@@ -772,7 +772,13 @@ async def test_normalized_birth_date_retains_its_exact_source_span(tmp_path):
         assert len(assertions) == 1
         assert assertions[0]["trait_value"] == "1992-09-08"
         portrait = await UserPortraitProjectionBuilder(store.l2).build("u1")
-        assert any("1992-09-08" in line for line in portrait.prompt_summary)
+        assert not portrait.prompt_summary
+        assert portrait.review["items"][0]["correction_value"] == "1992-09-08"
+        await store.l2.apply_user_feedback(
+            assertion_id=assertions[0]["assertion_id"], feedback="confirmed"
+        )
+        confirmed = await UserPortraitProjectionBuilder(store.l2).build("u1")
+        assert any("1992-09-08" in line for line in confirmed.prompt_summary)
     finally:
         await store.shutdown()
 
