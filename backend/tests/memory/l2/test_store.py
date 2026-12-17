@@ -3516,7 +3516,7 @@ async def test_same_value_corroboration_keeps_same_id(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_structured_trait_value_formats_corroborate_without_superseding(tmp_path):
+async def test_structured_address_values_merge_without_granting_consent(tmp_path):
     """Equivalent structured values should merge evidence instead of superseding."""
     from magi.memory.l2.store import L2CognitionStore
 
@@ -3545,7 +3545,7 @@ async def test_structured_trait_value_formats_corroborate_without_superseding(tm
     a = await store.get_tom_assertion(assertion_id=id1)
     assert a is not None
     assert a["trait_value"] == '["子涵", "哈基米"]'
-    assert a["status"] == "corroborated"
+    assert a["status"] == "tentative"
     assert sorted(a["evidence_events"]) == ["evt-1", "evt-2"]
 
 
