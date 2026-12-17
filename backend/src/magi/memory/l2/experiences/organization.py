@@ -6,6 +6,8 @@ import json
 import time
 from typing import Any
 
+import aiosqlite
+
 from ....core.sqlite import sqlite_connection_async
 from ...history_governance import governance_revision
 from ...l1.maintenance_contracts import EvidenceBackfillQuery
@@ -13,6 +15,15 @@ from ...personal_history import PersonalHistory
 from .curation import CurationStore, digest, invalid, require_version, unrelated_token, verify_refs
 
 Row = dict[str, Any]
+
+# Use identical predicates to prove a surface has no omissions and to
+# identify the omitted originals within a batch.
+_FEEDBACK = """SELECT event_id FROM experience_feedback
+    WHERE owner_id=? AND kind NOT GLOB 'unrelated/*'
+      AND (? OR kind NOT GLOB 'less/*')"""
+_MEMBERS = """SELECT m.member_id FROM experience_members m JOIN experiences e USING(experience_id)
+    WHERE e.owner_id=? AND m.member_type='event'
+      AND (? OR e.status!='active' OR m.role='excluded')"""
 
 
 class OrganizationStore(CurationStore):
@@ -238,6 +249,14 @@ class OrganizationStore(CurationStore):
             )
         return [(row[0], row[1].partition("/")[0], json.loads(row[2])) for row in rows]
 
+    async def has_discovery_omissions(self, db: aiosqlite.Connection) -> bool:
+        """Check the explicit reader's surface within the caller's visibility snapshot."""
+        (row,) = await db.execute_fetchall(
+            f"SELECT EXISTS({_FEEDBACK}) OR EXISTS({_MEMBERS})",
+            (self.owner, False, self.owner, False),
+        )
+        return bool(row[0])
+
     async def omitted_previews(
         self, ids: list[str], *, unsaved_only: bool = False, calendar: bool = True
     ) -> set[str]:
@@ -246,16 +265,11 @@ class OrganizationStore(CurationStore):
             return set()
         async with sqlite_connection_async(self.path, profile="readonly") as db:
             rows = await db.execute_fetchall(
-                """
+                f"""
                 WITH requested AS (SELECT value AS id FROM json_each(?))
-                SELECT event_id FROM experience_feedback
-                WHERE owner_id=? AND event_id IN (SELECT id FROM requested)
-                  AND kind NOT GLOB 'unrelated/*'
-                  AND (? OR kind NOT GLOB 'less/*')
+                {_FEEDBACK} AND event_id IN (SELECT id FROM requested)
                 UNION
-                SELECT m.member_id FROM experience_members m JOIN experiences e USING(experience_id)
-                WHERE e.owner_id=? AND m.member_type='event' AND m.member_id IN (SELECT id FROM requested)
-                AND (? OR e.status!='active' OR m.role='excluded')
+                {_MEMBERS} AND m.member_id IN (SELECT id FROM requested)
                 """,
                 (json.dumps(ids), self.owner, calendar, self.owner, unsaved_only),
             )

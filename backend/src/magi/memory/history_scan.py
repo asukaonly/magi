@@ -7,7 +7,7 @@ import json
 
 from ..core.persistence_errors import PersistenceUnavailableError
 from .archives.ports import ArchiveGovernanceUnavailable
-from .history_governance import governed_history, search_visibility
+from .history_governance import SearchVisibility, govern_batch, governed_history, search_visibility
 from .hybrid_retrieval.retained_scope import current_retained_scope
 from .l1.ports import EventHistoryQuery, LocalHistoryReader
 from .l2.experiences.organization import OrganizationStore
@@ -38,7 +38,7 @@ class HistoryScan:
     partial: bool = False
     generation: int | None = None
     archive_revision: bytes | None = None
-    visibility: tuple[int, bool] | None = None
+    visibility: SearchVisibility | None = None
     reader: LocalHistoryReader | None = None
     revisions: tuple[int, int] | None = None
     vector_revision: tuple[object, ...] | None = None
@@ -46,7 +46,7 @@ class HistoryScan:
 
     async def pin_discovery(self) -> None:
         """Pin the feedback fence before inspecting event or archive membership."""
-        self.visibility = await search_visibility(self.history.memory)
+        self.visibility = await search_visibility(self.history.memory, self.store)
         if current_retained_scope() is None:
             self.reader = self.history.memory.l1.local_history_reader()
             if self.reader is not None:
@@ -73,7 +73,7 @@ class HistoryScan:
                 raise HistoryChanged
             if self.revisions[1] != (await self.reader.history_revisions())[1]:
                 raise HistoryChanged
-        if self.visibility is not None and self.visibility != await search_visibility(self.history.memory):
+        if self.visibility is not None and self.visibility != await search_visibility(self.history.memory, self.store):
             raise HistoryChanged
         if self.generation is not None and self.generation != (await self.history.memory.l1.history_watermark())[0]:
             raise HistoryChanged
@@ -150,13 +150,10 @@ class HistoryScan:
             pending = await anext(saved, None)
 
     async def _allowed(self, rows: list[Event], anchor: str | None) -> list[Event]:
-        if self.visibility and self.visibility[1]:
-            for row in rows:
-                row.update(correction_status="uncorrected", correction_event_id=None)
-            return rows
-        rows = await governed_history(self.history.memory, rows)
-        rows = [row for row in rows if row["correction_status"] == "uncorrected"]
-        if self.store:
+        rows = await govern_batch(self.history.memory, rows, self.visibility)
+        if self.visibility is None or self.visibility.corrections:
+            rows = [row for row in rows if row["correction_status"] == "uncorrected"]
+        if self.store and (self.visibility is None or self.visibility.omissions):
             omitted = await self.store.omitted_previews([row["event_id"] for row in rows], calendar=False)
             rows = [row for row in rows if row["event_id"] == anchor or row["event_id"] not in omitted]
         return rows

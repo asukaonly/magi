@@ -574,9 +574,14 @@ counter in the same transaction as changes to withdrawal, correction,
 feedback and experience membership. Discovery pins this value before it
 reads the corpus and checks it again before releasing results. Removing
 one restriction and adding another with the same count invalidates the
-read. An empty set of applicable barriers allows the reader to skip
-per-batch lineage and omission probes. Owner, device, source, watermark
-and final original checks still apply.
+read. In the same read transaction, Memory determines independently whether
+source lineage, time ranges, active corrections or preview omissions require
+batch checks. The experience owner applies the same predicates to this initial
+probe and to each selected batch. Calendar-only feedback, rejected pairs and
+active, included members do not suppress explicit discovery. Their calendar,
+association and offer rules still apply at the respective surfaces. Unknown
+correction evidence remains ineligible. Owner, device, source, watermark,
+final original and feedback checks still apply, including on cache hits.
 
 Shared memory revision `v74_history_relations` adds an independent counter
 for episode membership, activation and confirmed experience dependencies.
