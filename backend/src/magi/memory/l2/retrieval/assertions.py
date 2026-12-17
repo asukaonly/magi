@@ -31,7 +31,7 @@ from .knowledge_filters import (
     ASSERTION_FACT_SQL,
     ASSERTION_STATUS_GROUP_SQL,
     KnowledgeStatusGroup,
-    PendingAssertionGroup,
+    PendingAssertionScope,
     pending_assertion_clause,
     status_group_clause,
 )
@@ -685,7 +685,7 @@ class AssertionQueries:
         temporal_clause: Optional[tuple[str, list[Any]]] = None,
         query: str | None = None,
         status_group: KnowledgeStatusGroup | None = None,
-        pending_group: PendingAssertionGroup | None = None,
+        pending_group: PendingAssertionScope | None = None,
         assertion_id: str | None = None,
     ) -> int:
         """Count ToM assertions with the same filters as list_tom_assertions."""
@@ -758,7 +758,7 @@ class AssertionQueries:
         temporal_clause: Optional[tuple[str, list[Any]]] = None,
         query: str | None = None,
         status_group: KnowledgeStatusGroup | None = None,
-        pending_group: PendingAssertionGroup | None = None,
+        pending_group: PendingAssertionScope | None = None,
         assertion_id: str | None = None,
     ) -> List[Dict[str, Any]]:
         """List ToM assertions ordered by recency.

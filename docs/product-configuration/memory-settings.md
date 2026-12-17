@@ -58,8 +58,11 @@ with an editable opening. Only submitting it creates a manual entry. Formed
 dimensions show their actual summaries or items. Profile fields and portrait
 items reveal an evidence icon on hover or keyboard focus.
 
-Memory overview previews up to three reviews alongside recent stories. The link
-opens **Pending**. Its groups are filtered before pagination.
+Memory overview previews up to three current, non-private decisions about the
+user. The dashboard filters before pagination and returns the total for this
+preview subset. The link to **Pending** uses the shared sidebar count, including
+private decisions and two-version conflicts that need the dedicated review page.
+Optional items never enter the preview. Pending groups are filtered before pagination.
 
 - **Decisions** covers current, unconfirmed self-profile changes to communication
   preferences or private fields, contradicted judgments and live profile conflicts.

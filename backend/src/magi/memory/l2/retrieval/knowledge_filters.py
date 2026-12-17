@@ -35,15 +35,22 @@ def status_group_clause(
 
 
 PendingAssertionGroup = Literal["decision", "observation"]
+PendingAssertionScope = PendingAssertionGroup | Literal["preview"]
 
 
-def pending_assertion_clause(group: PendingAssertionGroup, now: float) -> tuple[str, list]:
+def pending_assertion_clause(group: PendingAssertionScope, now: float) -> tuple[str, list[float | str]]:
     """Apply the same subject-independent decision policy before list and count limits."""
-    families = sorted(PRIVATE_PROFILE_FAMILIES | {"communication"})
+    families = sorted(PRIVATE_PROFILE_FAMILIES)
     placeholders = ", ".join("?" for _ in families)
     family = "lower(substr(trim(trait_name), 1, instr(trim(trait_name) || '.', '.') - 1))"
-    decision = f"(validation_state = 'contradicted' OR {family} IN ({placeholders}))"
-    condition = decision if group == "decision" else f"NOT {decision}"
+    private = f"{family} IN ({placeholders})"
+    direct = f"(validation_state = 'contradicted' OR {family} = 'communication')"
+    decision = f"({direct} OR {private})"
+    condition = {
+        "decision": decision,
+        "observation": f"NOT {decision}",
+        "preview": f"{direct} AND NOT ({private})",
+    }[group]
     return (
         " AND validation_state IN ('tentative', 'contradicted')"
         " AND COALESCE(user_feedback, '') NOT IN ('confirmed', 'rejected')"

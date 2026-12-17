@@ -16,7 +16,6 @@ import type { MemoryCorrectionUiTarget } from '@/components/memory/correction/me
 import {
   memoryApi,
   type EmbeddingVectorStatus,
-  type L2PendingReview,
   type MemoryDashboard,
 } from '@/api/modules/memory';
 import {
@@ -32,7 +31,6 @@ import { OverviewPendingCallout, OverviewPendingSection } from './overview/Overv
 import { OverviewRecentStories } from './overview/OverviewRecentStories';
 import { OverviewSourceCoverage } from './overview/OverviewSourceCoverage';
 import { OverviewSummary } from './overview/OverviewSummary';
-import { PendingMemoryReviewEditDialog } from './pending/PendingMemoryReviewEditDialog';
 import {
   buildPendingItems,
   buildRecentStories,
@@ -42,7 +40,6 @@ import {
 
 const dashboardCache = createPageSnapshots<MemoryDashboard | null>(null);
 const storiesCache = createPageSnapshots<StoryItem[]>([]);
-const reviewsCache = createPageSnapshots<L2PendingReview[]>([]);
 const embeddingStatusCache = createPageSnapshots<EmbeddingVectorStatus | null>(null);
 
 export const MemoryOverviewPage = () => {
@@ -54,13 +51,11 @@ export const MemoryOverviewPage = () => {
   // Live source availability must be confirmed again when this view opens.
   const [sourceStatus, setSourceStatus] = useState<SourceStatusResponse | null>(null);
   const [stories, setStories] = usePageSnapshot(storiesCache, locale);
-  const [reviews, setReviews] = usePageSnapshot(reviewsCache, locale);
   const [loading, setLoading] = useState(!dashboard && !sourceStatus);
   const [error, setError] = useState<string | null>(null);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<MemoryCorrectionUiTarget | null>(null);
-  const [editingReview, setEditingReview] = useState<L2PendingReview | null>(null);
   const [embeddingStatus, setEmbeddingStatus] = usePageSnapshot(embeddingStatusCache, locale);
   const [localDownloadState, setLocalDownloadState] = useState<'idle' | 'downloading' | 'failed'>('idle');
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -78,25 +73,23 @@ export const MemoryOverviewPage = () => {
   const load = useCallback(async (silent = false) => {
       const isCurrent = beginRead('overview');
       if (!silent) setLoading(true);
-      const [reviewResult, dashboardResult, sourceResult, storyResult, embeddingResult] = await Promise.allSettled([
-        memoryApi.listPendingReviews(8),
-        memoryApi.getDashboard({ pending_limit: 8 }),
+      const [dashboardResult, sourceResult, storyResult, embeddingResult] = await Promise.allSettled([
+        memoryApi.getDashboard({ pending_limit: 3 }),
         sourcesApi.getStatus(),
         memoryStoriesApi.list({ limit: 12, offset: 0, surface: 'all' }),
         memoryApi.getEmbeddingVectorStatus(),
       ]);
       if (!isCurrent()) return;
-      if (reviewResult.status === 'fulfilled') setReviews(reviewResult.value.items);
       setDashboard(dashboardResult.status === 'fulfilled' ? dashboardResult.value : null);
       setSourceStatus(sourceResult.status === 'fulfilled' ? sourceResult.value : null);
       if (storyResult.status === 'fulfilled') setStories(storyResult.value.items);
       if (embeddingResult.status === 'fulfilled') setEmbeddingStatus(embeddingResult.value);
-      const coreResults = [reviewResult, dashboardResult, sourceResult, storyResult];
+      const coreResults = [dashboardResult, sourceResult, storyResult];
       const failures = coreResults.filter((result) => result.status === 'rejected').length;
       setError(failures ? String(failures) : null);
       setLoading(false);
       return failures === 0;
-  }, [beginRead, setDashboard, setSourceStatus, setStories, setReviews, setEmbeddingStatus]);
+  }, [beginRead, setDashboard, setSourceStatus, setStories, setEmbeddingStatus]);
 
   useEffect(() => {
     if (localDownloadState !== 'downloading') {
@@ -163,8 +156,8 @@ export const MemoryOverviewPage = () => {
     [dashboard?.source_counts, sourceStatus, t],
   );
   const pendingItems = useMemo(
-    () => buildPendingItems(dashboard, stories, reviews, dismissedIds, t),
-    [dashboard, stories, reviews, dismissedIds, t],
+    () => buildPendingItems(dashboard, dismissedIds, t),
+    [dashboard, dismissedIds, t],
   );
   const recentStories = useMemo(
     () => buildRecentStories(stories, t),
@@ -187,14 +180,9 @@ export const MemoryOverviewPage = () => {
 
   const handlePendingAction = async (
     item: PendingOverviewItem,
-    action: 'confirmed' | 'rejected' | 'edit',
+    action: 'confirmed' | 'rejected',
   ) => {
-    if (item.kind === 'review' && action === 'edit') {
-      setEditingReview(item.payload);
-      return;
-    }
-    if (action === 'edit') return;
-    if (item.kind === 'assertion' && action === 'rejected') {
+    if (action === 'rejected') {
       setCorrectionTarget({
         kind: 'assertion',
         id: item.payload.assertion_id,
@@ -208,39 +196,12 @@ export const MemoryOverviewPage = () => {
     }
     setActionBusyId(item.id);
     try {
-      if (item.kind === 'review') {
-        await memoryApi.resolvePendingReview(item.payload.review_id, {
-          action: action === 'confirmed' ? 'confirm' : 'reject',
-          expected_version: item.payload.version,
-        });
-      } else if (item.kind === 'assertion') {
-        await memoryApi.submitAssertionFeedback(item.payload.assertion_id, 'confirmed', item.payload.updated_at ?? undefined);
-        dispatchCustomAppEvent(APP_EVENTS.CENTER_STATE_CHANGED, { resource: 'memory' });
-      } else {
-        await memoryStoriesApi.review(item.payload.summary_id, { review_state: action });
-      }
+      await memoryApi.submitAssertionFeedback(item.payload.assertion_id, 'confirmed', item.payload.updated_at ?? undefined);
+      dispatchCustomAppEvent(APP_EVENTS.CENTER_STATE_CHANGED, { resource: 'memory' });
       dismissItem(item.id);
     } catch {
       toast.error(t('memory.pending.actionFailed'));
       await load(true);
-    } finally {
-      setActionBusyId(null);
-    }
-  };
-
-  const handleReviewEdit = async (edit: { trait_value: string }) => {
-    if (!editingReview) return;
-    const review = editingReview;
-    const id = `review:${review.review_id}`;
-    setActionBusyId(id);
-    try {
-      await memoryApi.resolvePendingReview(review.review_id, {
-        action: 'confirm_with_edit',
-        expected_version: review.version,
-        edit,
-      });
-      dismissItem(id);
-      setEditingReview(null);
     } finally {
       setActionBusyId(null);
     }
@@ -281,7 +242,7 @@ export const MemoryOverviewPage = () => {
           </section> : null}
           {pendingItems.length > 0 ? (
             <OverviewPendingSection
-              items={pendingItems.slice(0, 3)}
+              items={pendingItems}
               totalPendingCount={totalPendingCount}
               actionBusyId={actionBusyId}
               onAction={asEventHandler(handlePendingAction)}
@@ -368,14 +329,6 @@ export const MemoryOverviewPage = () => {
         }}
         onSaved={() => setReloadToken((current) => current + 1)}
         onConflict={() => setReloadToken((current) => current + 1)}
-      />
-      <PendingMemoryReviewEditDialog
-        review={editingReview}
-        busy={Boolean(editingReview && actionBusyId === `review:${editingReview.review_id}`)}
-        onOpenChange={(open) => {
-          if (!open && !actionBusyId) setEditingReview(null);
-        }}
-        onSubmit={asEventHandler(handleReviewEdit)}
       />
     </MemoryPageFrame>
   );

@@ -50,7 +50,6 @@ class _FakeL2Store:
     def __init__(self):
         self.count_assertion_kwargs: list[dict] = []
         self.list_assertion_kwargs = None
-        self.get_assertion_ids: list[str] = []
 
     async def count_relationships(self):
         return 4
@@ -68,11 +67,11 @@ class _FakeL2Store:
         return [
             {
                 "assertion_id": "assert-1",
-                "entity_id": "user:self",
+                "entity_id": "user:local_user",
                 "entity_type": "user",
                 "trait_family": "preference_profile",
-                "trait_name": "favorite_language",
-                "trait_value": "Python",
+                "trait_name": "communication.address.preferred",
+                "trait_value": "Ada",
                 "confidence_score": 0.3,
                 "evidence_events": ["evt-1"],
                 "validation_state": "tentative",
@@ -86,30 +85,6 @@ class _FakeL2Store:
                 "status": "tentative",
             }
         ]
-
-    async def get_tom_assertion(self, *, assertion_id: str):
-        self.get_assertion_ids.append(assertion_id)
-        if assertion_id == "assert-current":
-            return {
-                "assertion_id": "assert-current",
-                "entity_id": "user:self",
-                "entity_type": "user",
-                "trait_family": "preference_profile",
-                "trait_name": "favorite_language",
-                "trait_value": "TypeScript",
-                "confidence_score": 0.8,
-                "evidence_events": ["evt-2"],
-                "validation_state": "stable",
-                "volatility_index": 0.3,
-                "source_domain": "conversation",
-                "inference_depth": "semantic",
-                "first_inferred_at": 1710001000.0,
-                "last_validated_at": 1710001000.0,
-                "user_feedback": None,
-                "user_feedback_at": None,
-                "status": "stable",
-            }
-        return None
 
 
 class _FakeL3Store:
@@ -240,7 +215,9 @@ def test_memory_dashboard_reports_statistics_sources_and_pending(monkeypatch):
         },
     }
     assert {
-        "validation_states": ["tentative", "contradicted"],
+        "entity_id": "user:local_user",
+        "entity_type": "user",
+        "pending_group": "preview",
         "include_expired": False,
         "include_inactive": False,
     } in fake_memory.l2.count_assertion_kwargs
@@ -251,7 +228,9 @@ def test_memory_dashboard_reports_statistics_sources_and_pending(monkeypatch):
         for call in fake_memory.l2.count_assertion_kwargs
     )
     assert fake_memory.l2.list_assertion_kwargs == {
-        "validation_states": ["tentative", "contradicted"],
+        "entity_id": "user:local_user",
+        "entity_type": "user",
+        "pending_group": "preview",
         "include_expired": False,
         "include_inactive": False,
         "limit": 4,
@@ -259,7 +238,7 @@ def test_memory_dashboard_reports_statistics_sources_and_pending(monkeypatch):
     }
 
 
-def test_dashboard_pending_list_excludes_superseded_rows_from_real_store(tmp_path, monkeypatch):
+def test_dashboard_filters_observations_private_and_inactive_rows_before_pagination(tmp_path, monkeypatch):
     import asyncio
     import sqlite3
     from _shared.memory_schema import apply_memory_shared_schema
@@ -302,7 +281,15 @@ def test_dashboard_pending_list_excludes_superseded_rows_from_real_store(tmp_pat
                 (old_id,),
             )
         current_id = await store.upsert_assertion_candidate(candidate("Rust"))
-        pending_id = await store.upsert_assertion_candidate(candidate("Go", "secondary_language"))
+        pending_id = await store.upsert_assertion_candidate(candidate("Ada", "communication.address.preferred"))
+        other_id = await store.upsert_assertion_candidate({
+            **candidate("Grace", "communication.address.preferred"), "entity_id": "user:other",
+        })
+        optional_ids = {
+            await store.upsert_assertion_candidate(candidate(f"Go-{index}", f"interest.{index}"))
+            for index in range(10)
+        }
+        private_id = await store.upsert_assertion_candidate(candidate("1995", "identity.birth_year"))
         with sqlite3.connect(db_path) as db:
             db.execute(
                 "UPDATE tom_trait_assertions SET superseded_by=? WHERE assertion_id=?",
@@ -312,13 +299,17 @@ def test_dashboard_pending_list_excludes_superseded_rows_from_real_store(tmp_pat
                 "UPDATE tom_trait_assertions SET status='stable', validation_state='stable' WHERE assertion_id=?",
                 (current_id,),
             )
+            db.execute(
+                "UPDATE tom_trait_assertions SET validation_state='contradicted' WHERE assertion_id=?",
+                (private_id,),
+            )
         historical = await store.list_tom_assertions(
             validation_states=["tentative", "contradicted"],
             include_inactive=True,
             include_expired=False,
             limit=20,
         )
-        assert {row["assertion_id"] for row in historical} == {old_id, pending_id}
+        assert {row["assertion_id"] for row in historical} == {old_id, pending_id, private_id, other_id, *optional_ids}
         return pending_id
 
     pending_id = asyncio.run(seed())
@@ -331,7 +322,14 @@ def test_dashboard_pending_list_excludes_superseded_rows_from_real_store(tmp_pat
         _build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory"
     )
     with TestClient(app) as client:
-        response = client.get("/api/memory/dashboard", params={"pending_limit": 4})
+        response = client.get("/api/memory/dashboard", params={"pending_limit": 1})
+        assert client.get("/api/memory/l2/assertions?pending_group=decision").json()["total"] == 2
+        with sqlite3.connect(db_path) as db:
+            db.execute("UPDATE tom_trait_assertions SET validation_state='stable' WHERE assertion_id=?", (pending_id,))
+        after = client.get("/api/memory/dashboard", params={"pending_limit": 8}).json()
+        assert after["attention"]["pending_assertions"] == 0
+        assert after["pending_assertions"]["items"] == []
+        assert after["pending_assertions"]["total"] == 0
     assert response.status_code == 200
     pending = response.json()["pending_assertions"]
     assert pending["total"] == 1

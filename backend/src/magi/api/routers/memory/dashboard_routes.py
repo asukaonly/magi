@@ -14,7 +14,7 @@ from magi.memory.l2.assertion_display import decorate_assertion_display
 from magi.memory.l2.profile_protection import is_private_trait
 
 from . import dependencies
-from .helpers import memory_t
+from .helpers import canonical_self_id, memory_t
 from .l2.status import (
     build_background_pending_response,
     build_embedding_pending_from_store,
@@ -24,9 +24,6 @@ from .l2.status import (
 from .router import memory_router
 from .post_turn_status import with_post_turn_processing
 from .statistics import build_layer_statistics
-
-PENDING_ASSERTION_STATES = ["tentative", "contradicted"]
-MAX_SUPERSEDED_CHAIN_DEPTH = 8
 
 
 @dataclass(frozen=True)
@@ -70,74 +67,6 @@ def _project_source_count(row: dict[str, Any]) -> dict[str, Any]:
         "first_event_at": row.get("min_timestamp"),
         "last_event_at": row.get("max_timestamp"),
     }
-
-
-def _clean_text(value: Any) -> str:
-    return str(value or "").strip()
-
-
-async def _resolve_superseded_successor(
-    l2: Any, assertion: dict[str, Any]
-) -> dict[str, Any] | None:
-    get_assertion = getattr(l2, "get_tom_assertion", None)
-    if not callable(get_assertion):
-        return None
-
-    next_id = _clean_text(assertion.get("superseded_by"))
-    if not next_id:
-        return None
-
-    seen = {_clean_text(assertion.get("assertion_id"))}
-    successor: dict[str, Any] | None = None
-    for _ in range(MAX_SUPERSEDED_CHAIN_DEPTH):
-        if not next_id or next_id in seen:
-            break
-        seen.add(next_id)
-        candidate = await get_assertion(assertion_id=next_id)
-        if not candidate:
-            break
-        successor = dict(candidate)
-        next_id = _clean_text(successor.get("superseded_by"))
-    return successor
-
-
-async def _enrich_pending_assertions(l2: Any, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    enriched: list[dict[str, Any]] = []
-    successors: list[dict[str, Any]] = []
-    successor_positions: dict[int, int] = {}
-    pending = [i for i, item in enumerate(items) if _clean_text(item.get("superseded_by"))]
-    resolved_successors = await asyncio.gather(*(
-        _resolve_superseded_successor(l2, items[i]) for i in pending
-    ))
-    resolved = dict(zip(pending, resolved_successors, strict=True))
-    for index, item in enumerate(items):
-        assertion = dict(item)
-        if is_private_trait(_clean_text(item.get("trait_name"))):
-            assertion["private"] = True
-        successor = resolved.get(index)
-        if successor is not None:
-            current_value = _clean_text(successor.get("trait_value"))
-            if current_value:
-                assertion["conflict_context"] = {
-                    "kind": "superseded_by_assertion",
-                    "previous_assertion_id": _clean_text(assertion.get("assertion_id")),
-                    "previous_value": _clean_text(assertion.get("trait_value")),
-                    "current_assertion_id": _clean_text(successor.get("assertion_id")),
-                    "current_value": current_value,
-                }
-                successor_positions[len(enriched)] = len(successors)
-                successors.append(successor)
-        enriched.append(assertion)
-    displayed = await decorate_assertion_display(
-        getattr(l2, "db_path", None), [*enriched, *successors]
-    )
-    for previous_index, current_index in successor_positions.items():
-        assertion = displayed[previous_index]
-        assertion["conflict_context"]["previous_display_text"] = assertion["display_text"]
-        assertion["conflict_context"]["current_display_text"] = displayed[
-            len(enriched) + current_index
-        ]["display_text"]
-    return displayed[:len(enriched)]
 
 
 async def _default_projection_backlog() -> dict[str, int]:
@@ -216,6 +145,7 @@ async def _collect_dashboard_snapshot(
     l2 = stores.l2
     l3 = stores.l3
     l4 = stores.l4
+    subject_id = canonical_self_id(unified_memory)
     today_start = _start_of_local_today()
     pipeline_stats = (
         unified_memory.get_l2_pipeline_stats()
@@ -244,15 +174,19 @@ async def _collect_dashboard_snapshot(
         l4.count_skills() if l4 else _zero(),
         _projection_backlog_coro(unified_memory),
         _source_counts_coro(l1),
-        _pending_assertion_count_coro(l2),
-        _pending_assertion_items_coro(l2, pending_limit, pending_offset),
+        _pending_assertion_count_coro(l2, subject_id=subject_id),
+        _pending_assertion_items_coro(l2, pending_limit, pending_offset, subject_id=subject_id),
         l1.count_events(start_time=today_start) if l1 else _zero(),
         _l2_today_assertion_count_coro(l2, today_start),
         l3.count_summaries(start_time=today_start) if l3 else _zero(),
         _l2_edge_backlog_coro(unified_memory),
     )
     if l2:
-        pending_items = await _enrich_pending_assertions(l2, pending_items)
+        # Keep the privacy boundary even if an external store returns an unexpected row.
+        pending_items = await decorate_assertion_display(
+            getattr(l2, "db_path", None),
+            [item for item in pending_items if not is_private_trait(str(item.get("trait_name") or ""))],
+        )
     return _DashboardSnapshot(
         l1_count=l1_count,
         l2_relation_count=l2_rel_count,
@@ -292,25 +226,28 @@ def _source_counts_coro(l1: Any):
     )
 
 
-def _pending_assertion_count_coro(l2: Any):
+def _preview_filters(subject_id: str) -> dict[str, Any]:
+    """Limit both totals and preview rows to current non-private self decisions."""
+    return {
+        "entity_id": subject_id,
+        "entity_type": "user",
+        "pending_group": "preview",
+        "include_expired": False,
+        "include_inactive": False,
+    }
+
+
+def _pending_assertion_count_coro(l2: Any, *, subject_id: str):
     if not l2:
         return _zero()
-    return l2.count_tom_assertions(
-        validation_states=PENDING_ASSERTION_STATES,
-        include_expired=False,
-        include_inactive=False,
-    )
+    return l2.count_tom_assertions(**_preview_filters(subject_id))
 
 
-def _pending_assertion_items_coro(l2: Any, pending_limit: int, offset: int = 0):
+def _pending_assertion_items_coro(l2: Any, pending_limit: int, offset: int, *, subject_id: str):
     if not l2:
         return _empty_list()
     return l2.list_tom_assertions(
-        validation_states=PENDING_ASSERTION_STATES,
-        include_expired=False,
-        include_inactive=False,
-        limit=pending_limit,
-        offset=offset,
+        **_preview_filters(subject_id), limit=pending_limit, offset=offset,
     )
 
 

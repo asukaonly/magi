@@ -1,43 +1,19 @@
 import type {
   L2Assertion,
-  L2PendingReview,
   MemoryDashboard,
   MemorySourceCount,
 } from '@/api/modules/memory';
 import type { SourceStatusItem, SourceStatusResponse } from '@/api/modules/sources';
 import type { StoryItem } from '@/api/modules/memoryStories';
-import { getPendingAssertionCopy, getPendingReviewCopy } from '@/utils/memory-assertion-copy';
+import { getPendingAssertionCopy } from '@/utils/memory-assertion-copy';
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
-import { isMemoryUpdateStory } from '../storyFilters';
 
-export type PendingOverviewItem =
-  | {
-      kind: 'review';
-      id: string;
-      title: string;
-      body: string;
-      status: string;
-      updatedAt: number;
-      payload: L2PendingReview;
-    }
-  | {
-      kind: 'assertion';
-      id: string;
-      title: string;
-      body: string;
-      status: string;
-      updatedAt: number;
-      payload: L2Assertion;
-    }
-  | {
-      kind: 'story';
-      id: string;
-      title: string;
-      body: string;
-      status: string;
-      updatedAt: number;
-      payload: StoryItem;
-    };
+export interface PendingOverviewItem {
+  id: string;
+  title: string;
+  body: string;
+  payload: L2Assertion;
+}
 
 export const BUILTIN_EVENT_SOURCE_KEYS = new Set(['chat', 'chat_projector', 'conversation', 'manual_journal', 'manual_entry']);
 
@@ -216,54 +192,16 @@ export const combinedSourceStatus = (sources: SourceStatusItem[]): string => {
 
 export const buildPendingItems = (
   dashboard: MemoryDashboard | null,
-  stories: StoryItem[],
-  reviews: L2PendingReview[],
   dismissedIds: Set<string>,
   t: OverviewTranslateFn,
-): PendingOverviewItem[] => {
-  const reviewItems: PendingOverviewItem[] = reviews.map((review) => {
-    const copy = getPendingReviewCopy(review, t);
-    return {
-      kind: 'review',
-      id: `review:${review.review_id}`,
-      title: copy.title,
-      body: copy.body,
-      status: review.status,
-      updatedAt: review.updated_at,
-      payload: review,
-    };
-  });
-  const assertionItems: PendingOverviewItem[] = (dashboard?.pending_assertions.items || []).filter((item) => !item.private).map((assertion) => {
-    const copy = getPendingAssertionCopy(assertion, t);
-    return {
-      kind: 'assertion',
-      id: `assertion:${assertion.assertion_id}`,
-      title: copy.title,
-      body: copy.body,
-      status: assertion.validation_state,
-      updatedAt: assertion.last_validated_at || assertion.first_inferred_at || 0,
-      payload: assertion,
-    };
-  });
-  const storyItems: PendingOverviewItem[] = stories
-    .filter((story) => story.review_state === 'pending_confirmation' && isMemoryUpdateStory(story))
-    .map((story) => ({
-      kind: 'story',
-      id: `story:${story.summary_id}`,
-      title: storyDisplayTitle(story, t),
-      body: sanitizeMemoryText(story.detail_lead_text || story.content, t),
-      status: story.review_state,
-      updatedAt: story.display_timestamp || 0,
-      payload: story,
-    }));
-  return [...reviewItems, ...assertionItems, ...storyItems]
-    .filter((item) => !dismissedIds.has(item.id))
-    .sort((left, right) => {
-      const leftPriority = left.kind === 'review' ? 0 : left.kind === 'assertion' && left.status === 'contradicted' ? 1 : left.kind === 'story' ? 2 : 3;
-      const rightPriority = right.kind === 'review' ? 0 : right.kind === 'assertion' && right.status === 'contradicted' ? 1 : right.kind === 'story' ? 2 : 3;
-      return leftPriority - rightPriority || right.updatedAt - left.updatedAt;
-    });
-};
+): PendingOverviewItem[] => (dashboard?.pending_assertions.items ?? [])
+  .filter((item) => !item.private)
+  .map((payload) => ({
+    id: `assertion:${payload.assertion_id}:${payload.updated_at}`,
+    ...getPendingAssertionCopy(payload, t),
+    payload,
+  }))
+  .filter((item) => !dismissedIds.has(item.id));
 
 export const buildRecentStories = (stories: StoryItem[], t: OverviewTranslateFn): StoryItem[] => {
   const seen = new Set<string>();

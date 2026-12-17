@@ -211,9 +211,9 @@ const dashboardPayload = {
         entity_id: 'user:self',
         entity_type: 'user',
         trait_family: 'preference_profile',
-        trait_name: 'favorite_language',
-        trait_value: 'Python',
-        display_text: 'The user is interested in Python.', display_status: 'complete' as const,
+        trait_name: 'communication.response_style.preferred',
+        trait_value: 'concise',
+        display_text: 'The user prefers concise answers.', display_status: 'complete' as const,
         confidence_score: 0.3,
         evidence_events: ['evt-1'],
         validation_state: 'tentative',
@@ -662,10 +662,10 @@ describe('MemoryOverviewPage', () => {
     expect(screen.getByText('Screen Time')).toBeInTheDocument();
     expect(screen.getByText('Safari History')).toBeInTheDocument();
     expect(screen.queryByText('chat_projector')).not.toBeInTheDocument();
-    expect(screen.getByText('The user is interested in Python.')).toBeInTheDocument();
+    expect(screen.getByText('The user prefers concise answers.')).toBeInTheDocument();
     expect(screen.getByText('Is this judgment right?')).toBeInTheDocument();
-    expect(screen.queryByText('favorite_language')).not.toBeInTheDocument();
-    expect(screen.getByText('Sleep changed')).toBeInTheDocument();
+    expect(screen.queryByText('communication.response_style.preferred')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sleep changed')).not.toBeInTheDocument();
     expect(screen.queryByText('Trend observed')).not.toBeInTheDocument();
     expect(screen.queryByText('Sustained interest: Codex and DeepSeek.')).not.toBeInTheDocument();
     const summary = screen.getByTestId('memory-overview-summary');
@@ -680,8 +680,8 @@ describe('MemoryOverviewPage', () => {
     expect(within(leadStory).getByText('Daily summary')).toBeInTheDocument();
     expect(screen.getAllByText('A normal Chat day.')).toHaveLength(1);
     expect(screen.queryByText(/chat projector/i)).not.toBeInTheDocument();
-    expect(memoryApi.getDashboard).toHaveBeenCalledWith({ pending_limit: 8 });
-    expect(memoryApi.listPendingReviews).toHaveBeenCalledWith(8);
+    expect(memoryApi.getDashboard).toHaveBeenCalledWith({ pending_limit: 3 });
+    expect(memoryApi.listPendingReviews).not.toHaveBeenCalled();
     expect(sourcesApi.getStatus).toHaveBeenCalled();
     expect(memoryStoriesApi.list).toHaveBeenCalledWith({ limit: 12, offset: 0, surface: 'all' });
   });
@@ -818,7 +818,7 @@ describe('MemoryOverviewPage', () => {
     expect(screen.queryByText('memory.overview.empty.pending')).not.toBeInTheDocument();
   });
 
-  it('links directly to outstanding reviews from other categories', async () => {
+  it('links directly to private decisions or conflicts without an inline preview', async () => {
     usePendingMemoryCountStore.setState({ totalCount: 30 });
     vi.mocked(memoryApi.getDashboard).mockResolvedValue({ ...dashboardPayload, pending_assertions: { items: [], total: 0, limit: 8, offset: 0 } } as never);
     vi.mocked(memoryStoriesApi.list).mockResolvedValue({ ...storyPayload, items: [] } as never);
@@ -829,71 +829,41 @@ describe('MemoryOverviewPage', () => {
     expect(screen.queryByRole('heading', { name: 'Pending review' })).not.toBeInTheDocument();
   });
 
-  it('routes pending item actions to their owning memory APIs', async () => {
+  it('confirms the displayed decision version and dismisses it', async () => {
     const user = userEvent.setup();
     renderOverview();
 
-    await screen.findByText('The user is interested in Python.');
+    await screen.findByText('The user prefers concise answers.');
     await user.click(screen.getByRole('button', { name: 'Confirm assertion' }));
 
     expect(memoryApi.submitAssertionFeedback).toHaveBeenCalledWith('assert-1', 'confirmed', 1710000020);
 
     await waitFor(() => {
-      expect(screen.queryByText('favorite_language')).not.toBeInTheDocument();
+      expect(screen.queryByText('The user prefers concise answers.')).not.toBeInTheDocument();
     });
-
-    await user.click(screen.getByRole('button', { name: 'Confirm memory update' }));
-
-    expect(memoryStoriesApi.review).toHaveBeenCalledWith('story-1', { review_state: 'confirmed' });
+    expect(memoryStoriesApi.review).not.toHaveBeenCalled();
   });
 
-  it('includes pre-materialization reviews in the overview decision list', async () => {
-    vi.mocked(memoryApi.listPendingReviews).mockResolvedValue({
-      items: [
-        {
-          review_id: 'review-1',
-          subject_id: 'user:self',
-          kind: 'goal_currentness',
-          slot_key: 'goal-slot:seaside',
-          value_fingerprint: 'goal-value:seaside',
-          semantic_lineage_key: 'goal-lineage:seaside',
-          claim_ids: ['claim-1'],
-          reason_code: 'goal_ambiguous_time',
-          proposed: {
-            trait_value: 'Visit the seaside in autumn',
-            natural_summary: 'The user plans to visit the seaside in autumn; the year is unclear.',
-            display_text: 'The user plans to visit the seaside in autumn; the year is unclear.',
-            display_status: 'complete',
-          },
-          route_contract_version: 5,
-          evidence_rule_version: 2,
-          source_generation: 0,
-          status: 'pending',
-          version: 1,
-          created_at: 1710000000,
-          updated_at: 1710000100,
-        },
-      ],
-      total: 1,
-    });
-    const user = userEvent.setup();
+  it('keeps optional reviews and stories out of the zero-decision overview', async () => {
+    usePendingMemoryCountStore.setState({ totalCount: 0 });
+    vi.mocked(memoryApi.getDashboard).mockResolvedValue({
+      ...dashboardPayload,
+      pending_assertions: { items: [], total: 0, limit: 3, offset: 0 },
+    } as never);
     renderOverview();
 
-    expect(await screen.findByText('The user plans to visit the seaside in autumn; the year is unclear.')).toBeInTheDocument();
-    expect(screen.getByText('Memory to confirm')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Confirm this memory' }));
-
-    expect(memoryApi.resolvePendingReview).toHaveBeenCalledWith('review-1', {
-      action: 'confirm',
-      expected_version: 1,
-    });
+    expect(await screen.findByText('Latest summaries')).toBeInTheDocument();
+    expect(memoryApi.listPendingReviews).not.toHaveBeenCalled();
+    expect(screen.queryByText('Pending review')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sleep changed')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('memory-overview-pending-callout')).not.toBeInTheDocument();
   });
 
   it('opens governed correction instead of rejecting an assertion through feedback', async () => {
     const user = userEvent.setup();
     renderOverview();
 
-    await screen.findByText('The user is interested in Python.');
+    await screen.findByText('The user prefers concise answers.');
     await user.click(screen.getByRole('button', { name: 'Reject assertion' }));
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -972,13 +942,14 @@ describe('MemoryOverviewPage', () => {
 });
 
 
-it('renders complete facts for stored and pre-materialization overview items', () => {
-  const items = buildPendingItems({ pending_assertions: { items: [strawberryAssertion] } } as never, [], [{
-    review_id: 'review-blueberry', proposed: { ...strawberryAssertion, natural_summary: '用户喜欢蓝莓。', display_text: '用户喜欢蓝莓。', display_status: 'complete' as const },
-    status: 'pending', updated_at: 1,
-  }] as never, new Set(), (key) => key);
-  render(<MemoryRouter><OverviewPendingSection items={items} actionBusyId={null} onAction={vi.fn()} /></MemoryRouter>);
+it('protects private facts while linking to the shared decision count', () => {
+  const items = buildPendingItems({ pending_assertions: { items: [
+    { ...strawberryAssertion, validation_state: 'contradicted' },
+    { ...strawberryAssertion, assertion_id: 'private', private: true, display_text: '用户喜欢蓝莓。' },
+  ] } } as never, new Set(), (key) => key);
+  render(<MemoryRouter><OverviewPendingSection items={items} totalPendingCount={2} actionBusyId={null} onAction={vi.fn()} /></MemoryRouter>);
   expect(screen.getByText('用户喜欢草莓。')).toBeInTheDocument();
-  expect(screen.getByText('用户喜欢蓝莓。')).toBeInTheDocument();
+  expect(screen.queryByText('用户喜欢蓝莓。')).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'View all (2)' })).toHaveAttribute('href', '/memory/pending');
   expect(screen.queryByText(/记住.*like|判断.*like/)).not.toBeInTheDocument();
 });
