@@ -7,16 +7,10 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from ...memory.provider import get_unified_memory
-from ...user_profile import (
-    ProfileUpdatePatch,
-    UserProfileCommandService,
-    UserProfileQueryService,
-)
-from ...user_profile.models import DEFAULT_USER_ID, UserProfileProjection
-from ...user_profile.portrait_projection_builder import UserPortraitProjectionBuilder
-from ...user_profile.portrait_projection_repository import UserPortraitProjectionRepository
-from ...user_profile.projection_builder import UserProfileProjectionBuilder
-from ...user_profile.projection_repository import UserProfileProjectionRepository
+from ...user_profile import UserProfileCommandService, UserProfileQueryService
+from ...user_profile.models import DEFAULT_USER_ID, ProfileUpdatePatch, UserProfileProjection
+from ..services.profile_services import build_profile_services
+
 
 def _resolve_unified_memory():
     try:
@@ -39,7 +33,7 @@ profile_router = APIRouter(
 )
 
 
-def _build_services():
+def _build_services() -> tuple[UserProfileQueryService, UserProfileCommandService]:
     unified_memory = _resolve_unified_memory()
     l2 = getattr(unified_memory, "l2", None) if unified_memory is not None else None
     if unified_memory is None or l2 is None:
@@ -53,18 +47,7 @@ def _build_services():
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Memory profile database is not initialized",
         )
-    repository = UserProfileProjectionRepository(db_path)
-    builder = UserProfileProjectionBuilder(l2)
-    portrait_repository = UserPortraitProjectionRepository(db_path)
-    portrait_builder = UserPortraitProjectionBuilder(l2)
-    query_service = UserProfileQueryService(repository=repository, builder=builder)
-    command_service = UserProfileCommandService(
-        unified_memory=unified_memory,
-        query_service=query_service,
-        portrait_repository=portrait_repository,
-        portrait_builder=portrait_builder,
-    )
-    return query_service, command_service
+    return build_profile_services(unified_memory)
 
 
 @profile_router.get("/me", response_model=UserProfileProjection)

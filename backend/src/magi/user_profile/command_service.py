@@ -7,6 +7,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from ..memory.l2.chat_changes import ChatAddressEdit
     from ..memory.unified_store import UnifiedMemoryStore
 
 from ..core.logger import get_logger
@@ -46,8 +47,11 @@ class UserProfileCommandService:
         patch: ProfileUpdatePatch,
         *,
         user_id: str = DEFAULT_USER_ID,
+        chat_edit: ChatAddressEdit | None = None,
     ) -> UserProfileProjection:
         updates = patch.model_dump(exclude_unset=True)
+        if chat_edit and set(updates) != {"preferred_form_of_address"}:
+            raise ValueError("A chat edit must only change the preferred address")
         if not updates:
             return await self._query_service.get_current_profile(user_id)
 
@@ -61,6 +65,8 @@ class UserProfileCommandService:
         if not event_id:
             raise ValueError("Profile update requires retained audit evidence")
         for candidate in candidates:
+            if chat_edit:
+                candidate["chat_edit"] = chat_edit
             await l2.save_profile_assertion({**candidate, "evidence_events": [event_id]})
         return await self.refresh_from_memory(user_id)
 

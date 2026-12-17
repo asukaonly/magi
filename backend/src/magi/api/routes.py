@@ -61,6 +61,8 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/l2/relations": {"GET"},
         "/l2/assertions": {"GET"},
         "/l2/assertions/{assertion_id}/feedback": {"PATCH"},
+        "/l2/chat-changes": {"GET"},
+        "/l2/chat-changes/{change_id}/resolve": {"POST"},
         "/l2/reviews": {"GET"},
         "/l2/reviews/{review_id}/resolve": {"POST"},
         "/l2/corrections": {"GET", "POST"},

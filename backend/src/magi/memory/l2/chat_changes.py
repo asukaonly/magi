@@ -154,10 +154,15 @@ class ChatChangeRepository:
                         manual = ChatChange(event_id, receipt_key(event_id, None, "manual"), "manual")
                         return "ready", [manual]
         specific = any(row["target_id"] for row in rows)
+        # A single rename may yield both a new name and a prohibition of the old one.
+        renamed = any(
+            row["trait_name"] == "communication.address.preferred" and row["action"] in {"set", "change", "correct"}
+            for row in rows
+        )
         changes = []
         now = time.time()
         for row in rows:
-            if row["dismissed_at"] is not None:
+            if row["dismissed_at"] is not None or (renamed and row["action"] == "stop"):
                 continue
             if not row["target_id"]:
                 if not specific and row["action"] == "remember":

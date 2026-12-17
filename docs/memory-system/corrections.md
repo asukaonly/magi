@@ -597,3 +597,17 @@ an original event can also produce a receipt without a profile assertion.
 Projection retries preserve dismissals. A completed projection is required
 before a receipt can be shown. A source tombstone removes its receipts and
 clearing L2 clears all receipts. They are never a source of facts for recall.
+
+`GET /api/memory/l2/chat-changes` takes an exact session and user message
+ID. It joins the visible chat message, governed L1 original and completed L2
+work. Status is pending, failed, empty or ready. Standalone save commands
+already have a host receipt. Other original-only receipts require factual
+recall eligibility. A protected proposal links to review without exposing
+the value. Only the guided preferred-name question can offer manual entry
+when there is no matching change or previous name.
+
+`POST /api/memory/l2/chat-changes/{change_id}/resolve` rechecks the source,
+the decision offered, and the expected version. Confirmation and rejection
+use assertion feedback or the existing two-sided conflict service. An edited
+name follows the same audited command as profile settings. Stale decisions
+return 409. Closing a receipt hides only the hint on that turn.
