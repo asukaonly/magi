@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Annotated
+from typing import Annotated, TypedDict
 
 from fastapi import HTTPException, Query, status
 
@@ -70,6 +70,17 @@ async def list_l2_relations(
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
+class _AssertionFilters(TypedDict, total=False):
+    query: str | None
+    include_inactive: bool
+    include_expired: bool
+    status_group: KnowledgeStatusGroup | None
+    entity_type: str | None
+    entity_id: str
+    assertion_id: str | None
+    pending_group: PendingAssertionGroup
+
+
 @memory_router.get("/l2/assertions")
 async def list_l2_assertions(
     limit: int = Query(default=50, ge=1, le=500),
@@ -85,7 +96,7 @@ async def list_l2_assertions(
     unified_memory = dependencies._resolve_unified_memory()
     if not unified_memory or not unified_memory.l2:
         return {"items": [], "total": 0, "limit": limit, "offset": offset}
-    filters = {
+    filters: _AssertionFilters = {
         "query": query,
         "include_inactive": include_inactive,
         "status_group": status_group,
@@ -93,10 +104,13 @@ async def list_l2_assertions(
         "assertion_id": assertion_id,
     }
     if pending_group:
-        filters.update(
-            pending_group=pending_group, entity_id=canonical_self_id(unified_memory), entity_type="user",
-            include_inactive=False, include_expired=False,
-        )
+        filters.update({
+            "pending_group": pending_group,
+            "entity_id": canonical_self_id(unified_memory),
+            "entity_type": "user",
+            "include_inactive": False,
+            "include_expired": False,
+        })
     items, total = await asyncio.gather(
         unified_memory.l2.list_tom_assertions(limit=limit, offset=offset, **filters),
         unified_memory.l2.count_tom_assertions(**filters),

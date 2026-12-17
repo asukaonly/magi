@@ -6,7 +6,7 @@ import asyncio
 import json
 import os
 from collections.abc import Awaitable, Callable
-from typing import Literal, Optional
+from typing import TYPE_CHECKING, Literal, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query, status
 from pydantic import BaseModel
@@ -23,6 +23,9 @@ from magi.memory.l2.corrections.service import MemoryCorrectionConflictError
 from magi.memory.l2.profile_protection import is_private_trait
 from magi.memory.l2.retrieval.shadow_conflicts import ShadowConflictPair
 from .memory.helpers import canonical_self_id
+
+if TYPE_CHECKING:
+    from magi.memory.unified_store import UnifiedMemoryStore
 
 _USER_ID = str(CANONICAL_LOCAL_USER)
 
@@ -64,7 +67,7 @@ class ResolveConflictResponse(BaseModel):
 def build_default_notifications_router(
     *,
     service_dep: Callable[[], NotificationService],
-    unified_memory_dep: "Callable[[], object] | None" = None,
+    unified_memory_dep: Callable[[], UnifiedMemoryStore | None] | None = None,
     profile_conflict_suppression_dep: "Callable[[], Awaitable[bool]] | None" = None,
 ) -> APIRouter:
     router = APIRouter()
@@ -114,7 +117,7 @@ def build_default_notifications_router(
 def _list_notifications_endpoint(
     service_dep: Callable[[], NotificationService],
     profile_conflict_suppression_dep: "Callable[[], Awaitable[bool]] | None",
-    unified_memory_dep: "Callable[[], object] | None",
+    unified_memory_dep: Callable[[], UnifiedMemoryStore | None] | None,
 ):
     async def list_notifications(
         limit: int = Query(default=50, ge=1, le=500),
@@ -160,7 +163,7 @@ def _list_notifications_endpoint(
         unread = result["unread_count"] - sum(item.status == "unread" and item.id in hidden for item in conflicts)
         page = items[offset:offset + limit]
         decisions = [item for item in page if item.id in visible]
-        if decisions and profile_conflicts_only:
+        if decisions and profile_conflicts_only and store is not None:
             descriptions = await render_profile_conflict_notifications(
                 db_path=store.db_path, pairs=[visible[item.id] for item in decisions],
             )
@@ -277,7 +280,7 @@ def _action_endpoint(service_dep: Callable[[], NotificationService]):
 
 def _resolve_conflict_endpoint(
     service_dep: Callable[[], NotificationService],
-    unified_memory_dep: "Callable[[], object] | None",
+    unified_memory_dep: Callable[[], UnifiedMemoryStore | None] | None,
     suppression_dep: Callable[[], Awaitable[bool]] | None,
 ):
     async def resolve_conflict(
@@ -301,7 +304,7 @@ async def _resolve_profile_conflict_notification(
     notification_id: int,
     body: ResolveConflictRequest,
     service_dep: Callable[[], NotificationService],
-    unified_memory_dep: "Callable[[], object] | None",
+    unified_memory_dep: Callable[[], UnifiedMemoryStore | None] | None,
 ) -> ResolveConflictResponse:
     svc = service_dep()
     row = svc._store.get(notification_id)
@@ -338,7 +341,7 @@ async def _resolve_profile_conflict_notification(
     return ResolveConflictResponse(status="resolved", action=body.action, resolved=True)
 
 
-def _resolve_unified_memory(unified_memory_dep: "Callable[[], object] | None"):
+def _resolve_unified_memory(unified_memory_dep: Callable[[], UnifiedMemoryStore | None] | None):
     get_unified_memory = (
         unified_memory_dep if unified_memory_dep is not None else _default_unified_memory_dep
     )
@@ -358,7 +361,7 @@ def _default_service() -> NotificationService:
     return NotificationService(store=get_notification_store(), record_dismissal=record_dismissal)
 
 
-def _default_unified_memory_dep():
+def _default_unified_memory_dep() -> UnifiedMemoryStore | None:
     try:
         from magi.memory.provider import get_unified_memory
 
