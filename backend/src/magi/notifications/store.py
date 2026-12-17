@@ -5,6 +5,7 @@ runtime_notifications; its retention is independent (see runtime_operational_gc)
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -119,25 +120,33 @@ class NotificationStore:
             conn.execute("BEGIN IMMEDIATE")
             for row in rows:
                 prior = conn.execute(
-                    "SELECT id, payload_json, created_at_ms FROM user_notifications "
+                    "SELECT * FROM user_notifications "
                     "WHERE user_id=? AND kind=? AND dedupe_key=? ORDER BY id DESC LIMIT 1",
                     (row.user_id, row.kind, row.dedupe_key),
                 ).fetchone()
+                previous = None
                 if prior:
                     if prior["payload_json"] == row.payload_json or prior["created_at_ms"] > row.created_at_ms:
                         continue
+                    key = json.loads(row.payload_json).get("decision_key")
+                    if key and json.loads(prior["payload_json"]).get("decision_key") == key:
+                        previous = self._to_row(prior)
                     conn.execute(
                         "UPDATE user_notifications SET status='actioned', actioned_at_ms=? WHERE id=?",
                         (_now_ms(), prior["id"]),
                     )
+                state = previous or row
                 conn.execute(
                     "INSERT INTO user_notifications "
-                    "(user_id,kind,dedupe_key,title,body,payload_json,status,created_at_ms) "
-                    "VALUES (?,?,?,?,?,?,?,?)",
+                    "(user_id,kind,dedupe_key,title,body,payload_json,status,created_at_ms,"
+                    "read_at_ms,dismissed_at_ms,dismiss_kind,actioned_at_ms) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (row.user_id, row.kind, row.dedupe_key, row.title, row.body,
-                     row.payload_json, row.status, row.created_at_ms),
+                     row.payload_json, state.status, state.created_at_ms, state.read_at_ms,
+                     state.dismissed_at_ms, state.dismiss_kind, state.actioned_at_ms),
                 )
-                emitted += 1
+                if previous is None:
+                    emitted += 1
         return emitted
 
     def retire_versions(self, *, user_id: str, ids: Sequence[int]) -> None:

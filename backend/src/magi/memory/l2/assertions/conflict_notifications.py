@@ -28,11 +28,22 @@ async def materialize_shadow_conflict_notifications(
     proposals: dict[str, str] = {}
     for pair in scan.pairs:
         version = ShadowConflictVersion.from_pair(pair)
-        if version is None or pair.shadow is None:
+        if version is None or pair.shadow is None or pair.authoritative is None:
             continue
         slot = json.dumps([pair.shadow["slot_key"], pair.shadow["scope_key"]])
         key = "profile_conflict:" + hashlib.sha256(slot.encode()).hexdigest()
-        proposals.setdefault(key, json.dumps({"conflict_type": "profile_conflict", **asdict(version)}))
+        if key in proposals:
+            continue
+        # Extra evidence changes the optimistic token but leaves the choice intact.
+        identity = json.dumps([
+            version.authoritative_id, pair.authoritative["claim_fingerprint"],
+            version.shadow_id, pair.shadow["claim_fingerprint"],
+        ])
+        proposals[key] = json.dumps({
+            "conflict_type": "profile_conflict",
+            "decision_key": hashlib.sha256(identity.encode()).hexdigest(),
+            **asdict(version),
+        })
     emitted = 0
     if proposals:
         emitted = await asyncio.to_thread(

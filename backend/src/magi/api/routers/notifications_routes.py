@@ -133,7 +133,7 @@ def _list_notifications_endpoint(
         memory = None if suppress_profile_conflicts else (unified_memory_dep or _default_unified_memory_dep)()
         store = memory.l2 if memory else None
         subject_id = canonical_self_id(memory)
-        if store is not None and not deferred:
+        if store is not None:
             await materialize_shadow_conflict_notifications(
                 store, service, user_id=_USER_ID, entity_id=subject_id,
             )

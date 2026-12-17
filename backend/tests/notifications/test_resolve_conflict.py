@@ -202,6 +202,33 @@ async def test_defer_restore_and_replace_versions(setup):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("deferred", [False, True])
+async def test_evidence_refresh_does_not_repeat_a_decision(setup, deferred):
+    client, ns, store, notif_id, shadow_id, _ = setup
+    if deferred:
+        assert client.post(f"/notifications/{notif_id}/dismiss").status_code == 200
+    else:
+        assert client.post("/notifications/mark-read", json={"ids": [notif_id]}).status_code == 200
+    new_id = await store.upsert_assertion_candidate({
+        **_CANDIDATE_BASE,
+        "trait_value": "omnivore",
+        "source_domain": "external_activity",
+        "evidence_events": ["extra-evidence"],
+        "last_validated_at": 1_710_000_200.0,
+    })
+    assert new_id == shadow_id
+    page = client.get("/notifications", params={"profile_conflicts_only": True, "deferred": deferred}).json()
+    assert page["total"] == 1
+    assert page["unread_count"] == 0
+    item = page["items"][0]
+    assert item["id"] != notif_id
+    assert item["status"] == ("dismissed" if deferred else "read")
+    assert item["created_at_ms"] == ns.get(notif_id).created_at_ms
+    assert client.post(f"/notifications/{notif_id}/resolve-conflict", json={"action": "confirm"}).status_code == 409
+    assert client.get("/notifications").json()["total"] == int(not deferred)
+
+
+@pytest.mark.asyncio
 async def test_new_candidate_in_same_slot_invalidates_old_notification(setup):
     client, ns, l2_store, notif_id, shadow_id, auth_id = setup
     new_id = await l2_store.upsert_assertion_candidate({
