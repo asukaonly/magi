@@ -269,6 +269,16 @@ def render_phase1_extract_prompt(
             parts.append(
                 f"- [#{ref_labels.get(event_id, event_id)}] question_id={context['question_id']}: {context['question_text']}"
             )
+            if context["question_id"] == "preferred_name":
+                parts.append(
+                    "  For this answer, distinguish choosing a form of address from asking about a name. "
+                    "A nickname offered in reply, including a polite request seeking agreement "
+                    '("叫我小舟？", "Could you call me Robin?"), asserts PREFERRED_FORM_OF_ADDRESS '
+                    "(assertion_mode=asserted, fact_kind=explicit_fact). Use the exact offered name as "
+                    "object_ref and the user's own reply as evidence. This alone does not establish REAL_NAME. "
+                    "Do not infer a preference from a refusal, a request for advice, a recall question, "
+                    "a name for the assistant or someone else, or an undecided choice."
+                )
         parts.append("")
 
     # Focal subject

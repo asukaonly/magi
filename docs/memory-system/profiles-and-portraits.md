@@ -189,6 +189,10 @@ batch it promptly, suppress one-turn episode or relationship derivation, and
 consume the persona's one-shot opening state, but it must not create a parallel
 profile write path. Empty or low-signal extraction is a valid outcome and must
 not be presented as a successful durable memory.
+For a validated preferred-name question, extraction distinguishes offering a
+nickname (including a polite request) from asking about a name. Only the user's
+answer supplies evidence. An offer establishes a form of address, not a legal
+name. The usual assertion, scope and exact-evidence checks still apply.
 Recent portrait lines remain tentative, while durable lines have already passed
 the normal assertion promotion boundary. A completed source backfill triggers
 the L2 derive task. Graph-derived assertions use the span of their original

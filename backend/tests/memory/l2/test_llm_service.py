@@ -321,6 +321,34 @@ def test_phase1_prompt_uses_validated_first_context_question_as_non_evidence():
     assert "must never be extracted as evidence" in prompt
 
 
+@pytest.mark.parametrize(
+    "question, enabled",
+    [
+        ("希望 Magi 平时怎么称呼你？昵称就可以。", True),
+        ("What would you like Magi to call you? A nickname is perfectly fine.", True),
+        ("Unregistered question", False),
+    ],
+)
+def test_address_guidance_is_scoped_to_validated_first_context(question, enabled):
+    from magi.memory.l2.models import L2BatchEvent, L2EventWindow
+    from magi.memory.l2.pipeline.prompts import render_phase1_extract_prompt
+
+    prompt = render_phase1_extract_prompt(
+        event_window=L2EventWindow(events=[L2BatchEvent(
+            event_id="evt-nickname",
+            content="叫我asuka？",
+            metadata_json={
+                "interaction_kind": "first_context_story",
+                "first_context": {"question_id": "preferred_name", "question_text": question},
+            },
+        )]),
+        focal_subject={"entity_ref": "user:u1", "entity_type": "user"},
+    )
+    assert ("A nickname offered in reply" in prompt) is enabled
+    assert ("Do not infer a preference from a refusal" in prompt) is enabled
+    assert "叫我asuka？" in prompt
+
+
 def test_phase1_prompt_rejects_unregistered_first_context_question_text():
     from magi.memory.l2.models import L2BatchEvent, L2EventWindow
     from magi.memory.l2.pipeline.prompts import render_phase1_extract_prompt
