@@ -34,6 +34,21 @@ a standing instruction. A response to the first preferred-name question offers
 a suggestion pending confirmation. These host-bound directives are absent from
 the model-facing Claim schema. No additional model call is required.
 
+The Assertion writer rechecks the admitted source ID, scope, horizon, current
+version and correction policy in its existing transaction. A clear standing
+address or style instruction can take effect immediately. Specific subsequent
+changes and corrections supersede the prior value. A prohibition retires only
+the matching active address. An explicitly remembered, durable preference can
+be affirmed without changing the target of an existing confirmed preference.
+Sensitive identity statements and proposals still require a decision, and a
+conflict with an authoritative version is bound to that exact version. Repeated
+evidence alone produces no new change. A chat directive has user-authored
+provenance, so losing its final supporting source removes its authority. An
+independent confirmation or settings edit retains its separate authority.
+The content-free receipt references the admitted L1 event and Assertion and
+commits with the version change. Neither a model response nor a receipt can
+bypass receipt visibility and currentness checks.
+
 Phase 1 `temporal_cue` records only explicit time wording in the supporting
 quote; it does not decide retention by itself. The model owns this linguistic
 judgment. A missing or invalid cue rejects that candidate; a valid typed cue is

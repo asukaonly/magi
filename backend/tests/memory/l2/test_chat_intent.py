@@ -108,3 +108,33 @@ async def test_explicit_remember_event_requires_authored_current_chat_but_no_pro
     assert result.remember_event_ids == ("user",)
     assert not result.fact_claims
     assert not adapter.review_calls
+
+
+@pytest.mark.asyncio
+async def test_temporary_qualifier_in_full_message_vetoes_unbounded_name():
+    payload = _preferred_address_phase1_response(temporal_cue="unspecified")
+    adapter = _FakeAdapter(
+        payload,
+        review_responses=[
+            json.dumps(
+                {
+                    "reviews": [
+                        {"claim_index": 0, "verdict": "supported", "chat_action": "temporary"}
+                    ],
+                }
+            )
+        ],
+    )
+    result = await L2LLMService(_FakeScenarioPool(adapter)).extract_phase1(
+        event_window=L2EventWindow(
+            events=[
+                L2BatchEvent(
+                    event_id="evt-address",
+                    content="今天就叫我明日香",
+                    source="chat",
+                )
+            ]
+        ),
+        focal_subject={"entity_ref": "user:self"},
+    )
+    assert not result.fact_claims

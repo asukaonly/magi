@@ -71,7 +71,8 @@ async def remove_assertion_evidence(
         async with db.execute(
             """
             SELECT evidence_events, first_inferred_at, last_validated_at, confidence_score,
-                   validation_state, status, trait_name, user_feedback, authority_ref
+                   validation_state, status, trait_name, user_feedback, authority_ref,
+                   source_domain, inference_depth
             FROM tom_trait_assertions WHERE assertion_id = ?
               AND (COALESCE(claim_fingerprint, '') = '' OR claim_fingerprint = ?)
             """,
@@ -112,10 +113,24 @@ async def remove_assertion_evidence(
             (claim.record_id, claim.claim_fingerprint, json.dumps(sorted(forgotten))),
         )
         retained = [event_id for event_id in active_ids if event_id not in forgotten]
+        # A standing chat instruction is authoritative for use, but is not a
+        # separate settings edit or manual confirmation of its source evidence.
+        feedback = row["user_feedback"]
+        if (
+            feedback == "confirmed"
+            and row["source_domain"] == "user_authored"
+            and row["inference_depth"] == "explicit"
+            and not retained
+        ):
+            feedback = None
+            await db.execute(
+                """UPDATE tom_trait_assertions SET user_feedback = NULL, user_feedback_at = NULL
+                   WHERE assertion_id = ?""", (claim.record_id,),
+            )
         if claim.record_id in preserve_lifecycle_for and row["status"] in ACTIVE_VALIDATION_STATES:
             # The routed materializer owns scoring from its contributing Claims in this transaction.
             if not await has_independent_assertion_authority(
-                db, authority_ref=row["authority_ref"], user_feedback=row["user_feedback"],
+                db, authority_ref=row["authority_ref"], user_feedback=feedback,
                 forgotten_event_ids=forgotten,
             ):
                 await db.execute(
@@ -131,7 +146,7 @@ async def remove_assertion_evidence(
             independent = await has_independent_assertion_authority(
                 db,
                 authority_ref=row["authority_ref"],
-                user_feedback=row["user_feedback"],
+                user_feedback=feedback,
                 forgotten_event_ids=forgotten,
             )
             status = row["status"] if independent else "archived"
@@ -158,7 +173,7 @@ async def remove_assertion_evidence(
                 evidence_count=independent_count,
                 time_span_hours=max(0.0, (end - start) / 3600.0),
                 trait_name=row["trait_name"],
-                user_feedback=row["user_feedback"],
+                user_feedback=feedback,
             )
             status = validation_state if row["status"] in ACTIVE_VALIDATION_STATES else row["status"]
             display_ids = [event_id for event_id in retained if event_id in keys][-max_evidence_event_ids():]

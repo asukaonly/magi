@@ -14,6 +14,7 @@ import aiosqlite
 from ....core.logger import get_logger
 from ....core.sqlite import sqlite_connection_async
 from ..batch_models import L2ProjectionLease
+from ..chat_changes import check_chat_edit, record_chat_change, record_chat_edit
 from ..claims.outcomes import (
     ClaimTargetOutcomeContext,
     append_claim_target_outcomes_on_connection,
@@ -39,6 +40,7 @@ from ..projection.fencing import (
 )
 from ..storage.database import CognitionDatabase
 from ..storage.utils import max_evidence_event_ids
+from .chat_directives import can_apply_instruction, governed_instruction, retire_forbidden_address
 from .candidate_normalization import (
     canonicalize_trait_value,
     coerce_assertion_expires_at,
@@ -537,8 +539,27 @@ class AssertionWriter:
                     )
                 else:
                     existing = await self._fetch_active_assertion(db, normalized_candidate)
+                    instruction = governed_instruction(normalized_candidate)
+                    previous_id = str(existing["assertion_id"]) if existing else None
+                    action = None
                     if profile_edit:
+                        edit = candidate.get("chat_edit")
+                        if edit is not None:
+                            await check_chat_edit(db, edit=edit, current=existing)
                         result = await self._write_profile_edit(db, existing, normalized_candidate, trait_name, now)
+                        if edit is not None:
+                            await record_chat_edit(db, edit=edit, assertion_id=result.assertion_id, now=now)
+                    elif (
+                        instruction is not None
+                        and policy.action == CorrectionPolicyAction.ACCEPT_ACTIVE
+                        and await can_apply_instruction(db, instruction, normalized_candidate, existing)
+                    ):
+                        action = instruction.action
+                        if action == "set" and existing and existing["trait_value"] != normalized_candidate["trait_value"]:
+                            action = "change"
+                        result = await self._write_profile_edit(db, existing, normalized_candidate, trait_name, now)
+                        if action == "stop":
+                            previous_id = await retire_forbidden_address(db, normalized_candidate, instruction, now)
                     elif policy.action == CorrectionPolicyAction.CREATE_SHADOW:
                         existing = await self._load_authoritative_assertion(db, policy)
                         result = await self._shadow_authoritative_conflict(
@@ -577,6 +598,18 @@ class AssertionWriter:
                             result = await self._merge_existing_assertion(
                                 db=db, existing=existing, candidate=normalized_candidate,
                                 trait_name=trait_name, now=now,
+                            )
+                    if instruction and result.persisted and result.changed:
+                        if result.governance_action == CorrectionPolicyAction.CREATE_SHADOW:
+                            action = "conflict" if result.should_notify else None
+                            previous_id = str(existing["assertion_id"])
+                        elif action is None and existing is None:
+                            action = "suggest"
+                        if action:
+                            await record_chat_change(
+                                db, event_id=instruction.event_id, action=action, now=now,
+                                assertion_id=result.assertion_id,
+                                previous_assertion_id=previous_id if previous_id != result.assertion_id else None,
                             )
                 changes_before_evidence = db.total_changes
                 await append_claim_evidence_event_ids(
@@ -642,18 +675,20 @@ class AssertionWriter:
                 result = await self._supersede_assertion(db, existing, candidate, trait_name, merge, now)
             else:
                 result = await self._merge_authoritative_evidence(db, existing=existing, merge_context=merge, now=now)
+        instruction = governed_instruction(candidate)
+        confirmed_at = instruction.occurred_at if instruction else now
         await db.execute(
             """
             UPDATE tom_trait_assertions SET user_feedback = 'confirmed', user_feedback_at = ?,
                 confidence_score = MAX(confidence_score, ?), validation_state = 'stable', status = 'stable',
-                source_domain = 'settings_profile', inference_depth = 'explicit', temporal_scope = 'stable',
+                source_domain = ?, inference_depth = 'explicit', temporal_scope = 'stable',
                 decay_policy = NULL, decay_anchor_at = ?, expires_at = NULL, memory_subdomain = 'semantic',
                 natural_summary = '', updated_at = ?
             WHERE assertion_id = ?
             """,
             (
-                now, assertion_float_setting("user_confirmed_confidence_floor", USER_CONFIRMED_CONFIDENCE_FLOOR),
-                now, now, result.assertion_id,
+                confirmed_at, assertion_float_setting("user_confirmed_confidence_floor", USER_CONFIRMED_CONFIDENCE_FLOOR),
+                candidate["source_domain"], now, now, result.assertion_id,
             ),
         )
         await db.execute(
@@ -967,7 +1002,7 @@ class AssertionWriter:
             """
             SELECT * FROM tom_trait_assertions
             WHERE slot_key = ? AND scope_key = ? AND claim_fingerprint = ?
-              AND status = 'shadow'
+              AND status = 'shadow' AND previous_version_id = ?
             ORDER BY updated_at DESC
             LIMIT 1
             """,
@@ -975,6 +1010,7 @@ class AssertionWriter:
                 candidate["slot_key"],
                 candidate["scope_key"],
                 candidate["claim_fingerprint"],
+                str(existing["assertion_id"]),
             ),
         ) as cursor:
             existing_shadow = await cursor.fetchone()

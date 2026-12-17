@@ -111,6 +111,12 @@ def materialize_assertion(material: MaterializationInput) -> MaterializationDeci
     if route.family in _PROFILE_FAMILIES and route.subject_id != material.self_entity_id:
         return _terminal(base, action="event_only", reason_code="non_self_profile_subject")
 
+    if route.family == "communication_profile" and any(
+        claim.temporal_cue in {L2TemporalCue.ONE_OFF, L2TemporalCue.RECENT}
+        for claim in material.claims
+    ):
+        return _terminal(base, action="event_only", reason_code="temporary_communication_instruction")
+
     if route.family == "goal_profile":
         goal_reason = _goal_terminal_reason(material)
         if goal_reason is not None:
@@ -202,6 +208,15 @@ def materialize_assertion(material: MaterializationInput) -> MaterializationDeci
         "semantic_lineage_key": route.goal_lineage_key or "",
         "target_window": target_window or {},
     }
+    instructions = {
+        claim.chat_instruction
+        for claim in material.claims
+        if claim.chat_instruction
+        and claim.chat_instruction.event_id in claim.supporting_event_ids
+        and claim.chat_instruction.event_id in material.occurrence_stats.supporting_event_ids
+    }
+    if instructions and promotion.horizon is PromotionHorizon.DURABLE:
+        candidate["chat_instruction"] = max(instructions, key=lambda item: (item.occurred_at, item.event_id))
     return MaterializationDecision(
         action="write",
         reason_code=promotion.reason,

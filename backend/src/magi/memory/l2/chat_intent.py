@@ -71,6 +71,8 @@ def reviewed_chat_instruction(
     ):
         return ChatInstruction("suggest", event.event_id, event.timestamp)
     action = review.get("chat_action")
+    if predicate in {"REAL_NAME", "BIRTH_DATE", "BIRTH_YEAR", "STATED_AGE"}:
+        return ChatInstruction("suggest", event.event_id, event.timestamp)
     if not isinstance(action, str) or action not in {
         "set",
         "change",

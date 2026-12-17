@@ -64,8 +64,10 @@ statement. Apply these contrastive examples to any subject/object:
 Ask whether the USER actually commits to the relationship or its negation before
 choosing supported. A claim about what an assistant said/guessed cannot satisfy it.
 For supported facts also classify the user's speech act in chat_action. Default
-to "none" for ordinary facts, preferences, quoted material or temporary/task-only
-instructions. Only label a directive about THIS exact candidate from the current
+to "none" for ordinary facts, preferences or quoted material. For a temporary
+address or style limited to today, this session or the current task, label
+"temporary" even if the candidate omits the limitation. Only label a directive
+about THIS exact candidate from the current
 user. Copy the complete directive including its value verbatim in directive_quote.
 - "set": a clear standing instruction for future address or reply style.
 - "suggest": one specific proposed name or style seeking assent ("叫我小舟？").
@@ -294,8 +296,12 @@ async def review_self_report_claims(
     for review in payload["reviews"]:
         if review["verdict"] == "supported":
             index = review["claim_index"]
-            accepted.add(index)
             claim = result.fact_claims[index]
+            if review.get("chat_action") == "temporary" and claim.predicate in {
+                "PREFERRED_FORM_OF_ADDRESS", "PREFERRED_COMMUNICATION_STYLE", "DISALLOWED_FORM_OF_ADDRESS",
+            }:
+                continue
+            accepted.add(index)
             claim.chat_instruction = reviewed_chat_instruction(claim, review, event_window)
     result.fact_claims = [
         claim
