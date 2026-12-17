@@ -752,6 +752,20 @@ async def test_ungrounded_literal_never_reaches_persisted_memory_or_portrait(
         await store.shutdown()
 
 
+async def _assert_private_scalar_review(
+    store: UnifiedMemoryStore, assertion_id: str, canonical: str, *, surface: str | None = None,
+) -> None:
+    portrait = await UserPortraitProjectionBuilder(store.l2).build("u1")
+    assert not portrait.prompt_summary
+    assert str(portrait.review["items"][0]["correction_value"]) == canonical
+    await store.l2.apply_user_feedback(assertion_id=assertion_id, feedback="confirmed")
+    confirmed = await UserPortraitProjectionBuilder(store.l2).build("u1")
+    assert any(
+        canonical in line or (surface is not None and surface in line)
+        for line in confirmed.prompt_summary
+    ), confirmed.prompt_summary
+
+
 @pytest.mark.asyncio
 async def test_normalized_birth_date_retains_its_exact_source_span(tmp_path):
     event_id = "evt-normalized-birthday"
@@ -771,14 +785,7 @@ async def test_normalized_birth_date_retains_its_exact_source_span(tmp_path):
         assertions = await store.l2.list_current_assertions(entity_id="user:u1")
         assert len(assertions) == 1
         assert assertions[0]["trait_value"] == "1992-09-08"
-        portrait = await UserPortraitProjectionBuilder(store.l2).build("u1")
-        assert not portrait.prompt_summary
-        assert portrait.review["items"][0]["correction_value"] == "1992-09-08"
-        await store.l2.apply_user_feedback(
-            assertion_id=assertions[0]["assertion_id"], feedback="confirmed"
-        )
-        confirmed = await UserPortraitProjectionBuilder(store.l2).build("u1")
-        assert any("1992-09-08" in line for line in confirmed.prompt_summary)
+        await _assert_private_scalar_review(store, assertions[0]["assertion_id"], "1992-09-08")
     finally:
         await store.shutdown()
 
@@ -811,8 +818,7 @@ async def test_scalar_source_value_and_route_identity_are_consistent(
         assertions = await store.l2.list_current_assertions(entity_id="user:u1")
         assert len(assertions) == 1
         assert str(assertions[0]["trait_value"]) == canonical
-        portrait = await UserPortraitProjectionBuilder(store.l2).build("u1")
-        assert portrait.prompt_summary
+        await _assert_private_scalar_review(store, assertions[0]["assertion_id"], canonical, surface=surface)
         assert len(adapter.calls) == 1
     finally:
         await store.shutdown()
