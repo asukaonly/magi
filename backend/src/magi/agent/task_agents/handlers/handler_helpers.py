@@ -20,7 +20,12 @@ def build_attachment_preparation_guidance_block(selected_tools: list[str]) -> st
     return "\n".join(lines)
 
 
-MEMORY_WITHDRAWAL_GUIDANCE = (
+MEMORY_CHANGE_GUIDANCE = (
+    "Acknowledge the substance of a memory request or correction naturally. The host reports memory changes "
+    "separately. Without a host receipt, do not claim persistence, failure or ask the user to resend. "
+    "Do not narrate internal checks. If asked about storage status, distinguish unknown from failure. "
+    "Use a requested form of address as directed. Never adopt a real name, someone else's nickname, "
+    "a joke or a tentative choice as an ongoing preference. "
     "Only confirm a memory withdrawal after the host reports success for this request. "
     "For an unconfirmed withdrawal, suggest a standalone command such as "
     "'Forget my <topic>' or '忘记我的<主题>'."
@@ -38,7 +43,6 @@ MEMORY_QUERY_GUIDANCE_BLOCK = "\n".join(
         "Skip memory lookup for general questions, casual conversation or tasks that do not need personal records. "
         "Respect requests not to look up memory.",
         "If the user is asking about a prior explicit save and the initial lookup did not resolve it, call memory_query with query='explicitly saved memory', query_mode='exact_fact', and retrieval_policy='memory_only' to check what the user asked to remember. Use only relevant, current evidence.",
-        "Only a host-issued save receipt confirms an explicit memory. For a save and another action in the same message, ask for a separate standalone remember request for the detail.",
         "Prompt memory is selective; an omission is not proof that no record exists. If lookup fails or coverage is partial, state the limitation plainly.",
         "Follow the host's fact_guidance for the original question. Use only delivered quotes in context. "
         "Keep qualifications, clarify only a material ambiguity, and leave unsupported details open. "

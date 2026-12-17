@@ -573,6 +573,10 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   chat can search the explicit-save label with the existing memory-only factual
   query. L2 extraction remains asynchronous. Forgetting the source also retires
   the saved memory;
+- for conversational memory requests, the reply can acknowledge what the
+  user said. The host independently reports committed changes beneath the
+  reply. The agent cannot conclude that a save succeeded or failed from the
+  absence of a receipt. A provisional address is not a durable choice;
 - a standalone “forget my …” or “忘记我的…” request identifies a personal topic.
   The handler verifies the committed user message and withdraws the matching
   original chat evidence by event ID, including earlier values in other
