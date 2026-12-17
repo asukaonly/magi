@@ -307,6 +307,9 @@ class BatchExtractor:
         phase1_flow = await self._run_phase1_extraction(batch)
         await self.claims.assert_current_projection_attempt(batch)
         await self._persist_phase1_outputs(batch, phase1_flow)
+        requests = phase1_flow.phase1_result.remember_event_ids
+        if requests and self.state.cognition_store is not None:
+            await self.state.cognition_store.chat_changes.record_requests(requests, leases=batch.projection_leases)
         if not phase1_flow.phase1_result.has_content:
             return await self._empty_phase1_result(batch, phase1_flow)
 

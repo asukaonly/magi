@@ -95,6 +95,7 @@ MEMORY_SHARED_MIGRATIONS: tuple[str, ...] = (
     "v72_managed_images.py",
     "v73_search_visibility.py",
     "v74_history_relations.py",
+    "v75_chat_changes.py",
 )
 
 

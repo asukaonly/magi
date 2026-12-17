@@ -587,3 +587,13 @@ Shared memory revision `v74_history_relations` adds an independent counter
 for episode membership, activation and confirmed experience dependencies.
 These affect direct association evidence, while ordinary description
 search continues to use the visibility counter alone.
+
+### Chat change receipts
+
+Shared memory revision `v75_chat_changes` retains only event and assertion
+references, action, timestamps and a stable receipt ID. The assertion writer
+records a change inside the write transaction. Explicit requests to remember
+an original event can also produce a receipt without a profile assertion.
+Projection retries preserve dismissals. A completed projection is required
+before a receipt can be shown. A source tombstone removes its receipts and
+clearing L2 clears all receipts. They are never a source of facts for recall.

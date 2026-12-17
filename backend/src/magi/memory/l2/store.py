@@ -29,6 +29,7 @@ from .assertions.reconcile import AssertionReconciler
 from .assertions.snapshots import SnapshotMaterializer
 from .assertions.write import AssertionWriter
 from .batch_models import L2ProjectionLease
+from .chat_changes import ChatChangeRepository
 from .claims.outcomes import ClaimTargetOutcomeContext
 from .claims.repository import GroundedClaimRepository
 from .claims.self_reports import SelfReportRepository
@@ -95,6 +96,7 @@ class L2CognitionStore:
         )
         self._initialized = False
         database = CognitionDatabase(self.db_path, self.initialize)
+        self.chat_changes = ChatChangeRepository(database)
         self.claims = GroundedClaimRepository(database)
         self.entity_links = EventEntityLinkOutbox(database)
         self.facets = EntityFacetRepository(database)
@@ -721,6 +723,7 @@ class L2CognitionStore:
 
 
 L2_USER_CONTENT_TABLES = (
+    "l2_chat_changes",
     "l2_preference_exclusion_effects",
     "l2_pending_reviews",
     "l2_claim_projection_outcomes",
