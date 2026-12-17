@@ -600,8 +600,11 @@ class AssertionWriter:
                         if instruction.action == "stop" and policy.action == CorrectionPolicyAction.ACCEPT_ACTIVE:
                             previous_id = await retire_forbidden_address(db, normalized_candidate, instruction, now)
                         if result.governance_action == CorrectionPolicyAction.CREATE_SHADOW:
-                            action = "conflict" if result.should_notify else None
+                            if existing is None:
+                                raise RuntimeError("A profile conflict requires a current assertion")
+                            # A stop can retire a name while conflicting with an earlier prohibition.
                             previous_id = str(existing["assertion_id"])
+                            action = "conflict" if result.should_notify else None
                         elif action is None and existing is None and result.should_notify:
                             action = "suggest"
                         if action:
