@@ -19,6 +19,7 @@ from ..claims.route_selection import (
 from ..corrections.fingerprints import assertion_claim_fingerprint
 from ..corrections.forget_governance import ForgottenClaim, decode_evidence_event_ids
 from ..storage.utils import max_evidence_event_ids
+from .chat_directives import has_chat_choice_provenance
 from .occurrence_stats import (
     ClaimOccurrenceStats,
     ClaimRouteValueKey,
@@ -189,7 +190,7 @@ async def reconcile_assertion_promotion_after_forget(
                validation_state, confidence_score, evidence_events,
                first_inferred_at, last_validated_at, temporal_scope,
                decay_policy, decay_anchor_at, expires_at, memory_subdomain,
-               authority_ref, user_feedback
+               authority_ref, user_feedback, source_domain, inference_depth, valid_from
         FROM tom_trait_assertions
         WHERE assertion_id IN (
             SELECT CAST(value AS TEXT) FROM json_each(?)
@@ -217,6 +218,15 @@ async def reconcile_assertion_promotion_after_forget(
             continue
         keys = route_keys_by_assertion[assertion_id]
         stats = stats_by_key.get(next(iter(keys))) if len(keys) == 1 else None
+        # Route statistics span all periods of the same value. Earlier periods
+        # cannot restore a chat choice that just lost its final source.
+        if (
+            stats is not None and has_chat_choice_provenance(row)
+            and row["valid_from"] is not None and stats.last_observed_at is not None
+            and stats.last_observed_at < row["valid_from"]
+            and set(stats.supporting_event_ids) == set(stats.trusted_event_ids)
+        ):
+            stats = None
         decision = _promotion_after_forget(row=row, stats=stats) if stats is not None else None
         if (
             decision is not None

@@ -15,6 +15,11 @@ _FORBIDDEN = "communication.address.disallowed"
 _STYLE = "communication.response_style.preferred"
 
 
+def has_chat_choice_provenance(row: aiosqlite.Row | dict[str, Any]) -> bool:
+    """Identify a chat-applied choice, including after its last source is withdrawn."""
+    return row["source_domain"] == "user_authored" and row["inference_depth"] == "explicit"
+
+
 def governed_instruction(candidate: dict[str, Any]) -> ChatInstruction | None:
     """Recheck scope and source after withdrawal and lifecycle filtering."""
     instruction = candidate.get("chat_instruction")

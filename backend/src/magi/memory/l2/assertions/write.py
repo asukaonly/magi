@@ -568,8 +568,14 @@ class AssertionWriter:
                             now,
                         )
                     elif existing is not None and existing["user_feedback"] == "confirmed":
+                        from .observation_timeline import backfill_before_chat_choice
                         confirmed_merge = build_assertion_merge_context(existing, normalized_candidate)
-                        if confirmed_merge.value_changed:
+                        historical = await backfill_before_chat_choice(
+                            db, normalized_candidate, claim_outcome_context, confirmed=existing, now=now,
+                        )
+                        if historical is not None:
+                            result = historical
+                        elif confirmed_merge.value_changed:
                             result = await self._shadow_authoritative_conflict(
                                 db, existing, normalized_candidate, trait_name, confirmed_merge, now,
                             )

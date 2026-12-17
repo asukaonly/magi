@@ -10,6 +10,7 @@ from typing import Any
 import aiosqlite
 
 from .candidate_normalization import canonicalize_trait_value
+from .chat_directives import has_chat_choice_provenance
 from ..claims.outcomes import ClaimTargetOutcomeContext, append_claim_target_outcomes_on_connection
 from ..claims.route_selection import CURRENT_ENTITY_REF_VERSIONS_CTE, LATEST_ROUTE_ORDER_SQL
 from ..corrections.evidence_ledger import restore_claim_evidence
@@ -75,6 +76,52 @@ def reduce_observations(
     return segments
 
 
+async def backfill_before_chat_choice(
+    db: aiosqlite.Connection,
+    candidate: dict[str, Any],
+    context: ClaimTargetOutcomeContext | None,
+    *,
+    confirmed: aiosqlite.Row,
+    now: float,
+) -> Any | None:
+    """Keep strictly older, reliably dated imports out of current chat decisions."""
+    if (
+        context is None or confirmed["authority_ref"] or confirmed["valid_from"] is None
+        or not has_chat_choice_provenance(confirmed)
+        or candidate.get("valid_to") is not None or candidate.get("valid_from") is None
+        or candidate["valid_from"] >= confirmed["valid_from"]
+    ):
+        return None
+    # The candidate start is the earliest support. Every admitted support must
+    # precede the choice, including the last one in a mixed import batch.
+    async with db.execute(
+        """SELECT COUNT(DISTINCT e.claim_id), MIN(CASE WHEN
+            e.source_type = 'history_import' AND e.timestamp_quality IN ('exact', 'calendar_anchor')
+            AND e.event_time > 0 AND e.event_time < ?
+            AND c.fact_valid_from IS NULL AND c.fact_valid_to IS NULL
+            THEN 1 ELSE 0 END)
+        FROM l2_claim_evidence e JOIN l2_grounded_claims c ON c.claim_id = e.claim_id
+        WHERE e.claim_id IN (SELECT value FROM json_each(?))
+          AND e.event_id IN (SELECT value FROM json_each(?)) AND e.link_role = 'supporting'""",
+        (confirmed["valid_from"], json.dumps(context.claim_ids), json.dumps(candidate["evidence_events"])),
+    ) as cursor:
+        support = await cursor.fetchone()
+    if not support or support[0] != len(context.claim_ids) or not support[1]:
+        return None
+    result = await rebuild_observation_timeline(
+        db, candidate, context, trait_name=candidate["trait_name"], now=now,
+        before_authority=True,
+    )
+    if result is not None:
+        return result
+    # Keep the grounded Claim when projecting it would cross another decision.
+    from .write import _AssertionWriteResult
+    return _AssertionWriteResult(
+        assertion_id=f"historical:{candidate['claim_fingerprint']}",
+        should_notify=False, persisted=False, changed=False, reason_code="precedes_chat_choice",
+    )
+
+
 async def rebuild_observation_timeline(
     db: aiosqlite.Connection,
     candidate: dict[str, Any],
@@ -82,6 +129,7 @@ async def rebuild_observation_timeline(
     *,
     trait_name: str,
     now: float,
+    before_authority: bool = False,
 ) -> Any | None:
     """Rebuild a Claim-backed unbounded slot inside its admitted write transaction.
 
@@ -106,7 +154,17 @@ async def rebuild_observation_timeline(
     ) as cursor:
         existing = [dict(row) for row in await cursor.fetchall()]
     authorities = [row for row in existing if row["authority_ref"] or row["user_feedback"] == "confirmed"]
-    if authorities:
+    boundary = None
+    if before_authority:
+        if not authorities or any(row["valid_from"] is None for row in authorities):
+            return None
+        boundary = min(authorities, key=lambda row: row["valid_from"])
+        existing = [
+            row for row in existing
+            if not row["authority_ref"] and row["user_feedback"] != "confirmed"
+            and row["valid_to"] is not None and row["valid_to"] <= boundary["valid_from"]
+        ]
+    elif authorities:
         return None
     # Calendar-bounded Claims are separate interval facts. Never rewrite them
     # merely because an unbounded observation shares their semantic slot.
@@ -152,13 +210,21 @@ async def rebuild_observation_timeline(
     observations, target_keys = await _observations(db, existing, candidate, context)
     if not observations or not set(context.claim_ids).issubset({item.claim_id for item in observations}):
         return None
+    if boundary and any(item.at >= boundary["valid_from"] for item in observations):
+        return None
     from ..claims.preference_exclusions import _eligible_negatives
     negatives = await _eligible_negatives(db, subject_id=candidate["entity_id"], now=now)
     exclusions = [
         (float(row["effective_at"]), "like" if row["canonical_predicate"] == "LIKES" else "dislike")
         for row in negatives if row["semantic_target_key"] in target_keys
     ] if candidate["scope_key"] == "global" else []
+    if boundary:
+        exclusions = [item for item in exclusions if item[0] < boundary["valid_from"]]
     segments = reduce_observations(observations, exclusions)
+    successor = None
+    if boundary and segments and segments[-1].end is None:
+        segments[-1].end = boundary["valid_from"]
+        successor = boundary["assertion_id"]
     incoming = set(context.claim_ids)
     # Retire current positions before assigning the rebuilt nonoverlapping runs.
     # Readers cannot observe this intermediate state inside the fenced transaction.
@@ -272,7 +338,7 @@ async def rebuild_observation_timeline(
         await db.execute(
             "UPDATE tom_trait_assertions SET version_root_id = ?, previous_version_id = ?, superseded_by = ? WHERE assertion_id = ?",
             (assigned[0][1], assigned[index-1][1] if index else None,
-             assigned[index+1][1] if index+1 < len(assigned) else None, identity),
+             assigned[index+1][1] if index+1 < len(assigned) else successor, identity),
         )
     assigned_claims = {item.claim_id for segment, _ in assigned for item in segment.observations}
     deferred_claims = {item.claim_id for item in observations} - assigned_claims
@@ -292,7 +358,7 @@ async def rebuild_observation_timeline(
     return _AssertionWriteResult(
         assertion_id=target or deferred_target, claim_outcomes_written=True,
         persisted=target is not None,
-        should_notify=target is not None and (
+        should_notify=boundary is None and target is not None and (
             not protected or any(segment.end is None and identity == target for segment, identity in assigned)
         ),
         reason_code=None if target is not None else "ambiguous_observation_time",

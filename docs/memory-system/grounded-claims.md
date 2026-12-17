@@ -58,6 +58,17 @@ candidate. Conflicting values at the same instant leave a gap until a later
 unambiguous observation. Backfilled historical values retain their evidence
 without generating a current suggestion.
 
+When a chat choice is already in force, an unbounded imported observation
+belongs to history only if every admitted supporting event has an exact time
+or calendar anchor strictly before that choice. Rebuild the observation
+intervals before the first authoritative version and close the last interval
+at that boundary. If an earlier decision would be crossed, keep the grounded
+Claim with a skipped Assertion receipt. Neither case opens a conflict or adds
+support to the current choice. Withdrawing the chat source cannot promote a
+previous period of the same value into its place. Simultaneous, newer, mixed
+or uncertain evidence still follows normal conflict policy. Settings edits,
+manual corrections and explicit calendar intervals keep their own rules.
+
 Phase 1 `temporal_cue` records only explicit time wording in the supporting
 quote; it does not decide retention by itself. The model owns this linguistic
 judgment. A missing or invalid cue rejects that candidate; a valid typed cue is

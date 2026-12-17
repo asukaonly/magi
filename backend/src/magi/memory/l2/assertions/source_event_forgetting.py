@@ -15,6 +15,7 @@ from ..corrections.evidence_ledger import (
 from ..corrections.forget_governance import ForgottenClaim, decode_evidence_event_ids
 from ..corrections.models import CorrectionTargetKind
 from ..storage.utils import max_evidence_event_ids
+from .chat_directives import has_chat_choice_provenance
 from .state_machine import ACTIVE_VALIDATION_STATES, compute_confidence, derive_validation_state
 from .support import active_assertion_evidence, assertion_evidence_records, link_assertion_evidence
 
@@ -116,12 +117,7 @@ async def remove_assertion_evidence(
         # A standing chat instruction is authoritative for use, but is not a
         # separate settings edit or manual confirmation of its source evidence.
         feedback = row["user_feedback"]
-        if (
-            feedback == "confirmed"
-            and row["source_domain"] == "user_authored"
-            and row["inference_depth"] == "explicit"
-            and not retained
-        ):
+        if feedback == "confirmed" and has_chat_choice_provenance(row) and not retained:
             feedback = None
             await db.execute(
                 """UPDATE tom_trait_assertions SET user_feedback = NULL, user_feedback_at = NULL
