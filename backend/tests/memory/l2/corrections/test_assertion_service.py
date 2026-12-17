@@ -810,6 +810,10 @@ async def test_rejected_feedback_creates_durable_correction(l2_store_with_schema
 async def test_confirmed_feedback_is_idempotent(l2_store_with_schema, monkeypatch):
     store = l2_store_with_schema
     assertion_id = await _seed_assertion(store)
+    with pytest.raises(MemoryCorrectionConflictError, match="assertion has changed"):
+        await store.apply_user_feedback(
+            assertion_id=assertion_id, feedback="confirmed", expected_updated_at=0.0,
+        )
 
     first = await store.apply_user_feedback(
         assertion_id=assertion_id,

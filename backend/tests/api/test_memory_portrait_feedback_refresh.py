@@ -18,7 +18,11 @@ class _FeedbackL2(PortraitInputStub):
         self.db_path = db_path
         self.feedback = []
 
-    async def apply_user_feedback(self, *, assertion_id: str, feedback: str):
+    async def apply_user_feedback(self, *, assertion_id: str, feedback: str, expected_updated_at: float | None):
+        if expected_updated_at is not None and expected_updated_at != 200.0:
+            from magi.memory.l2.corrections.service import MemoryCorrectionConflictError
+
+            raise MemoryCorrectionConflictError("Changed")
         self.feedback.append((assertion_id, feedback))
         return {
             "assertion_id": assertion_id,
@@ -87,6 +91,12 @@ async def test_feedback_route_schedules_user_portrait_projection_refresh(
     )
 
     client = TestClient(_app())
+    stale = client.patch(
+        "/api/memory/l2/assertions/assert-1/feedback",
+        json={"feedback": "confirmed", "expected_updated_at": 100.0},
+    )
+    assert stale.status_code == 409
+    assert not scheduled
     resp = client.patch(
         "/api/memory/l2/assertions/assert-1/feedback",
         json={"feedback": "confirmed"},

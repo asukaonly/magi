@@ -154,6 +154,7 @@ class GraphConflictRuleBody(BaseModel):
 
 class AssertionFeedbackRequest(BaseModel):
     feedback: Literal["confirmed"]
+    expected_updated_at: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 class MemoryCorrectionTarget(BaseModel):

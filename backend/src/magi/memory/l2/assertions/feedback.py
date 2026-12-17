@@ -79,6 +79,7 @@ class AssertionFeedback:
         assertion_id: str,
         feedback: str,
         audit_event_id: str | None = None,
+        expected_updated_at: float | None = None,
     ) -> Optional[Dict[str, Any]]:
         """Apply user confirmation or rejection to an assertion."""
         if feedback not in {"confirmed", "rejected"}:
@@ -88,6 +89,8 @@ class AssertionFeedback:
         existing_assertion = await self._assertions.get_tom_assertion(assertion_id=assertion_id)
         if existing_assertion is None:
             return None
+        if expected_updated_at is not None and existing_assertion["updated_at"] != expected_updated_at:
+            raise MemoryCorrectionConflictError("The assertion has changed")
         if feedback == "rejected":
             if existing_assertion.get("status") == "user_rejected":
                 return existing_assertion
@@ -97,6 +100,7 @@ class AssertionFeedback:
                 actor_id="local_user",
                 correction_kind=CorrectionKind.RECORD_ERROR,
                 audit_event_id=audit_event_id,
+                expected_updated_at=expected_updated_at,
             )
             if correction_result is None:
                 return None
@@ -116,6 +120,7 @@ class AssertionFeedback:
 
         async with sqlite_connection_async(self._database.db_path) as db:
             db.row_factory = aiosqlite.Row
+            await db.execute("BEGIN IMMEDIATE")
             async with db.execute(
                 "SELECT * FROM tom_trait_assertions WHERE assertion_id = ?",
                 (assertion_id,),
@@ -124,10 +129,14 @@ class AssertionFeedback:
 
             if existing is None:
                 return None
+            if expected_updated_at is not None and existing["updated_at"] != expected_updated_at:
+                raise MemoryCorrectionConflictError("The assertion has changed")
 
             current_confidence = float(existing["confidence_score"])
             current_state = str(existing["validation_state"])
             if str(existing["status"]) in {
+                "shadow",
+                "invalidated",
                 "archived",
                 "expired",
                 "superseded",

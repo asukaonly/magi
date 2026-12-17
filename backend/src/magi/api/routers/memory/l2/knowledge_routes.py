@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import HTTPException, Query, status
 
+from magi.memory.l2.corrections.service import MemoryCorrectionConflictError
 from magi.memory.l2.retrieval.knowledge_filters import KnowledgeStatusGroup
 
 from .. import dependencies
@@ -113,10 +114,14 @@ async def submit_assertion_feedback(assertion_id: str, body: AssertionFeedbackRe
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=memory_t("memory.errors.l2_store_uninitialized", "L2 store not initialized"),
         )
-    result = await unified_memory.l2.apply_user_feedback(
-        assertion_id=assertion_id,
-        feedback=body.feedback,
-    )
+    try:
+        result = await unified_memory.l2.apply_user_feedback(
+            assertion_id=assertion_id,
+            feedback=body.feedback,
+            expected_updated_at=body.expected_updated_at,
+        )
+    except MemoryCorrectionConflictError as exc:
+        raise HTTPException(status_code=409, detail="The assertion has changed") from exc
     if result is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
