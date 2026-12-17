@@ -41,7 +41,7 @@ export function PreferredNamePrompt({ suggestion, onSaved }: {
     }
   };
   return (
-    <form className="flex flex-wrap items-center gap-2 text-sm" onSubmit={(event) => {
+    <form className="flex flex-wrap items-center gap-x-1.5 gap-y-1" onSubmit={(event) => {
       event.preventDefault();
       void save();
     }}>
@@ -52,15 +52,17 @@ export function PreferredNamePrompt({ suggestion, onSaved }: {
             if (event.key === 'Escape' && !event.nativeEvent.isComposing) setDismissed(true);
           }} />
       ) : <span className="min-w-0 break-words">{t('suggestName', { name: draft })}</span>}
-      <Button type="submit" variant="outline" size="sm" className="h-7 text-xs" disabled={!draft.trim() || saving}>
-        {t(saving ? 'saving' : 'confirm')}
-      </Button>
-      {!editing && <Button type="button" variant="ghost" size="sm" className="h-7 px-1 text-xs text-muted-foreground"
-        disabled={saving} onClick={() => setEditing(true)}>{t('edit')}</Button>}
-      <Button type="button" variant="ghost" size="icon" aria-label={t('dismiss')} disabled={saving}
-        className="h-7 w-7 text-muted-foreground" onClick={() => setDismissed(true)}>
-        <X aria-hidden="true" className="h-3.5 w-3.5" />
-      </Button>
+      <div className="flex items-center gap-0.5">
+        <Button type="submit" variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={!draft.trim() || saving}>
+          {t(saving ? 'saving' : 'confirm')}
+        </Button>
+        {!editing && <Button type="button" variant="ghost" size="sm" className="h-7 px-1 text-xs text-muted-foreground"
+          disabled={saving} onClick={() => setEditing(true)}>{t('edit')}</Button>}
+        <Button type="button" variant="ghost" size="icon" aria-label={t('dismiss')} disabled={saving}
+          className="h-7 w-7 text-muted-foreground" onClick={() => setDismissed(true)}>
+          <X aria-hidden="true" className="h-3.5 w-3.5" />
+        </Button>
+      </div>
       {failed && <span role="alert" className="text-xs text-destructive">{t('saveFailed')}</span>}
     </form>
   );

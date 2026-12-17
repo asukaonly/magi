@@ -81,7 +81,7 @@ function ReplyReceipt({ sessionId, messageId, questionId, onAsk }: Props) {
   const refresh = () => { setView(null); setAttempt((value) => value + 1); };
   if (!view || (view !== 'error' && !view.items.length && !view.canSetName)) return null;
   return (
-    <section className="ml-10 space-y-1 text-sm text-muted-foreground" data-testid="first-context-memory-preview">
+    <section className="mt-1 w-full space-y-1 text-xs text-muted-foreground empty:hidden" data-testid="first-context-memory-preview">
       {view === 'error' ? (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span role="status">{t('chat.firstContextMemory.error')}</span>
@@ -97,7 +97,7 @@ function ReplyReceipt({ sessionId, messageId, questionId, onAsk }: Props) {
             && item.basis_refs.includes('profile:preferred_form_of_address') && item.correction_value;
           return (
             <article key={item.id} className="flex flex-wrap items-center gap-x-2 text-xs">
-              <span role="status" className="flex min-w-0 items-center gap-1.5 break-words">
+              <span role="status" className="flex min-w-0 items-center gap-1.5 wrap-anywhere">
                 <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {name ? t('chat.firstContextMemory.savedName', { name }) : item.text}
               </span>

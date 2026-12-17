@@ -60,7 +60,8 @@ defineChatPageSuite("ChatPage first-context continuation", () => {
     seedFirstContextConversation();
     const user = userEvent.setup();
     render(<ChatPage />);
-    await screen.findByText(firstContextItem.text);
+    const feedback = await screen.findByText(firstContextItem.text);
+    expect(screen.getByText('好，明日香。').closest('[data-chat-history-row]')).toContainElement(feedback);
     const input = screen.getByRole('textbox');
     await user.type(input, 'Existing draft');
     await user.click(screen.getByRole('button', { name: 'chat.firstContextMemory.tryRecall' }));

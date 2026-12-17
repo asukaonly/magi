@@ -350,6 +350,7 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
           const prev = index > 0 ? projectedMessages[index - 1] : null;
           const next = index < projectedMessages.length - 1 ? projectedMessages[index + 1] : null;
           const currentPersonaKey = String(projectedMessage.message.personaId || '').trim();
+          const isLastAssistant = projectedMessage.message.id === lastAssistantId;
           const isGroupedContinuation = Boolean(
             projectedMessage.surface === 'transcript'
             && projectedMessage.message.role === 'assistant'
@@ -380,7 +381,8 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
                   shouldReduceMotion={shouldReduceMotion}
                   execution={execution}
                   interactions={labelPopoverState && labelPopoverState.messageId === projectedMessage.message.messageId ? activeInteractions : transcriptInteractions}
-                  isLastAssistant={projectedMessage.message.id === lastAssistantId}
+                  isLastAssistant={isLastAssistant}
+                  replyFeedback={isLastAssistant ? replyFeedback : null}
                   isGroupedContinuation={isGroupedContinuation}
                   isGroupedWithNext={isGroupedWithNext}
                   isCorrected={correctedMessageIds.has(
@@ -392,7 +394,6 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
           );
         })}
 
-        {replyFeedback}
         {showPendingBubble && (
           <PendingAssistantBubble
             assistantName={assistantName}

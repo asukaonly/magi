@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { RotateCcw } from 'lucide-react';
 import { isInteractionExpired, remainingInteractionSeconds } from '@/components/control/interaction-expiry';
@@ -133,6 +133,7 @@ type TranscriptTimelineRowProps = TimelineRowSharedProps & {
   projectedMessage: Extract<ProjectedChatTimelineMessage, { surface: 'transcript' }>;
   interactions: TranscriptTimelineInteractions;
   isLastAssistant?: boolean;
+  replyFeedback?: ReactNode;
   isGroupedContinuation?: boolean;
   isGroupedWithNext?: boolean;
   isCorrected?: boolean;
@@ -145,6 +146,7 @@ export const TranscriptTimelineRow = memo(function TranscriptTimelineRow({
   execution,
   interactions,
   isLastAssistant = false,
+  replyFeedback,
   isGroupedContinuation = false,
   isGroupedWithNext = false,
   isCorrected = false,
@@ -355,6 +357,7 @@ export const TranscriptTimelineRow = memo(function TranscriptTimelineRow({
           )}
           belowBubble={(
             <>
+              {replyFeedback}
               {transcript.showRecalledMemories ? (
                 <RecalledMemoriesRow
                   memories={message.recalledMemories ?? []}
