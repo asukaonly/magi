@@ -353,9 +353,10 @@ read boundaries. Portrait tentative-Claim deduplication is scoped to the route
 slot and value recorded by an assertion's source attempt, never to the Claim ID
 alone, so a later route/value can become visible without reviving the old value.
 Only assertions already visible in portrait `world` or `recent` suppress the same
-tentative Claim line. A current Assertion that remains in portrait `review` keeps
-its grounded self-report Claim eligible for the explicitly uncertain prompt path;
-all current assertion values still participate in slot-conflict quarantine.
+tentative Claim line. A current interest or preference Assertion in portrait
+`review` keeps its grounded self-report Claim eligible for the explicitly
+uncertain prompt path. Identity and communication Claims never use this path.
+All current assertion values still participate in slot-conflict quarantine.
 Portrait freshness recomputes the current eligible top-two tentative selection
 with the same deterministic renderer used by the builder, even when the cached
 portrait contains no tentative line. It compares both rendered lines and explicit

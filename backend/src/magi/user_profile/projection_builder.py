@@ -77,7 +77,7 @@ class UserProfileProjectionBuilder:
             field_sources=field_sources,
         )
         _apply_birth_date_derivations(projection, field_sources=field_sources)
-        _apply_display_name(projection)
+        _apply_display_name(projection, communication.get("disallowed_forms_of_address", []))
         _finalize_projection(
             projection,
             communication=communication,
@@ -228,9 +228,14 @@ def _apply_birth_date_derivations(
     )
 
 
-def _apply_display_name(projection: UserProfileProjection) -> None:
-    projection.display_name = (
-        projection.preferred_form_of_address or projection.real_name or projection.display_name
+def _apply_display_name(projection: UserProfileProjection, disallowed: list[str]) -> None:
+    """Do not fall back to a real name that the user has expressly forbidden."""
+    if projection.preferred_form_of_address in disallowed:
+        projection.preferred_form_of_address = ""
+    projection.display_name = next(
+        (name for name in (projection.preferred_form_of_address, projection.real_name)
+         if name and name not in disallowed),
+        "",
     )
 
 

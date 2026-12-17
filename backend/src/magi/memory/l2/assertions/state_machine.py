@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+from ..profile_protection import requires_profile_confirmation
 from .settings import (
     CONFIDENCE_BASE,
     CONFIDENCE_CEILING,
@@ -108,6 +109,10 @@ def derive_validation_state(
     )
     if terminal_result is not None:
         return terminal_result
+
+    if requires_profile_confirmation(trait_name) and current_state == "tentative":
+        # Repetition can add evidence but cannot consent to a lasting profile choice.
+        return _tentative_state(current_confidence)
 
     thresholds = _ValidationThresholds.from_config()
     if is_temporary:
@@ -264,6 +269,10 @@ def _state_for_general_trait(
             "volatile_pattern",
         )
 
+    return _tentative_state(current_confidence)
+
+
+def _tentative_state(current_confidence: float) -> tuple[str, float, str]:
     return (
         "tentative",
         min(

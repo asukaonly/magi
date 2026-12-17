@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from ..memory.l2.profile_protection import requires_profile_confirmation
 from ..memory.l2.semantic_routing import ROUTE_CONTRACT_VERSION
 from .portrait_values import display_value
 
@@ -99,26 +100,7 @@ _WORLD_FAMILY_EXACT_TRAITS = {
     "routine_profile": frozenset({"routine", "habit", "workflow"}),
 }
 
-TENTATIVE_PORTRAIT_CLAIM_FAMILIES = frozenset(
-    {
-        "communication_profile",
-        "identity_profile",
-        "interest_profile",
-        "preference_profile",
-    }
-)
-
-_IDENTITY_CLAIM_LABELS = {
-    "identity.real_name": "真实姓名是",
-    "identity.birth_date": "生日是",
-    "identity.birth_year": "出生年份是",
-    "identity.age.stated": "年龄是",
-}
-_COMMUNICATION_CLAIM_LABELS = {
-    "communication.address.preferred": "希望被称呼为",
-    "communication.address.disallowed": "不希望被称呼为",
-    "communication.response_style.preferred": "偏好的沟通方式是",
-}
+TENTATIVE_PORTRAIT_CLAIM_FAMILIES = frozenset({"interest_profile", "preference_profile"})
 
 
 def assertion_portrait_role(assertion: Mapping[str, Any]) -> PortraitAssertionRole:
@@ -133,6 +115,10 @@ def classify_assertion_portrait(assertion: Mapping[str, Any]) -> PortraitSignalD
     claim_kind = _claim_kind_for_assertion(family=family, trait_name=trait_name)
     state = _assertion_state(assertion)
     temporal_scope = _text(assertion.get("temporal_scope")).casefold()
+    if requires_profile_confirmation(trait_name) and (
+        state in PORTRAIT_REVIEW_STATES or temporal_scope in PORTRAIT_RECENT_TEMPORAL_SCOPES
+    ):
+        return PortraitSignalDecision(role="review", claim_kind=claim_kind)
     if state == "contradicted":
         return PortraitSignalDecision(role="review", claim_kind=claim_kind)
     if family in PORTRAIT_RECENT_FAMILIES or temporal_scope in PORTRAIT_RECENT_TEMPORAL_SCOPES:
@@ -261,12 +247,6 @@ def _tentative_claim_statement(
         return ""
     if family == "interest_profile" and trait_code == "interest.attention":
         return f"对{quoted}感兴趣" if predicate == "INTERESTED_IN" else ""
-    if family == "identity_profile":
-        label = _IDENTITY_CLAIM_LABELS.get(trait_code)
-        return f"{label}{quoted}" if label else ""
-    if family == "communication_profile":
-        label = _COMMUNICATION_CLAIM_LABELS.get(trait_code)
-        return f"{label}{quoted}" if label else ""
     return ""
 
 

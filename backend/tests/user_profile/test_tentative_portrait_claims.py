@@ -247,13 +247,13 @@ def _patch_portrait_clock(monkeypatch, clock: list[float]) -> None:
             "本地 AI",
             "对「本地 AI」感兴趣",
         ),
-        ("REAL_NAME", "identity_profile", "identity.real_name", "明日香", "真实姓名是「明日香」"),
+        ("REAL_NAME", "identity_profile", "identity.real_name", "明日香", None),
         (
             "PREFERRED_COMMUNICATION_STYLE",
             "communication_profile",
             "communication.response_style.preferred",
             "先讲结论",
-            "偏好的沟通方式是「先讲结论」",
+            None,
         ),
     ],
 )
@@ -262,7 +262,7 @@ def test_tentative_claim_renderer_uses_only_typed_claim_and_route_fields(
     family: str,
     trait_code: str,
     value: str,
-    expected: str,
+    expected: str | None,
 ) -> None:
     decision = classify_tentative_portrait_claim(
         {
@@ -284,6 +284,9 @@ def test_tentative_claim_renderer_uses_only_typed_claim_and_route_fields(
         },
     )
 
+    if expected is None:
+        assert decision is None
+        return
     assert decision is not None
     assert decision.statement == expected
     assert tentative_portrait_prompt_line(decision.statement) == (
@@ -383,7 +386,7 @@ async def test_tentative_portrait_hydrates_catalog_name_across_reload_without_ch
             assert db.execute("SELECT * FROM l2_grounded_claims WHERE claim_id = 'clm_apple'").fetchone() == original
 
 
-async def test_tentative_portrait_drops_unresolved_identity_but_preserves_literal_address(tmp_path):
+async def test_tentative_portrait_drops_unresolved_identity_and_unconfirmed_address(tmp_path):
     db_path = str(tmp_path / "memory.db")
     await apply_memory_shared_schema(db_path)
     for claim_id, predicate, family, trait in (
@@ -403,9 +406,7 @@ async def test_tentative_portrait_drops_unresolved_identity_but_preserves_litera
             )
     store = _store(db_path, visible_event_ids={"event-clm_unresolved", "event-clm_address"})
     candidates = await list_tentative_portrait_claims(store, user_id="local_user")
-    assert len(candidates) == 1
-    assert candidates[0].claim_id == "clm_address"
-    assert candidates[0].prompt_line == "用户曾自述：希望被称呼为「opaque-identity」（尚未形成长期结论）"
+    assert candidates == []
 
 
 @pytest.mark.parametrize("name", ["小舟", ""])
@@ -422,14 +423,16 @@ async def test_profile_edit_retires_an_unprojected_tentative_address(tmp_path, n
     )
     store = _store(db_path, visible_event_ids={"chat", "edit"})
     before = await UserPortraitProjectionBuilder(store).build("local_user")
-    assert len(await list_tentative_portrait_claims(store, user_id="local_user")) == 1
+    assert await list_tentative_portrait_claims(store, user_id="local_user") == []
+    assert "asuka" not in " ".join(before.prompt_summary)
     command = UserProfileCommandService(unified_memory=None, query_service=None)
     candidate, = command._build_assertion_candidates(
         user_id="local_user", updates={"preferred_form_of_address": name}, evidence_event_ids=["edit"],
     )
     await store.save_profile_assertion(candidate)
     assert await list_tentative_portrait_claims(store, user_id="local_user") == []
-    assert await portrait_projection_is_stale(before, user_id="local_user", l2_store=store)
+    # Clearing an already hidden proposal has no visible effect on the portrait.
+    assert await portrait_projection_is_stale(before, user_id="local_user", l2_store=store) is bool(name)
     after = await UserPortraitProjectionBuilder(store).build("local_user")
     assert "asuka" not in " ".join(after.prompt_summary)
     assert not await portrait_projection_is_stale(after, user_id="local_user", l2_store=store)
@@ -542,16 +545,12 @@ async def test_builder_limits_visible_self_reports_deterministically(
 
     assert projection.prompt_summary == [
         "用户曾自述：喜欢「没有人声的音乐」（尚未形成长期结论）",
-        "用户曾自述：偏好的沟通方式是「先讲结论」（尚未形成长期结论）",
     ]
     assert projection.generated_by == "rule"
     assert projection.evidence_refs == [
         "event:event-like",
-        "event:event-style",
         "tentative:claim:claim-like",
         "tentative:event:event-like",
-        "tentative:claim:claim-style",
-        "tentative:event:event-style",
     ]
     assert "用户讨厌所有音乐" not in "\n".join(projection.prompt_summary)
     assert "不可见内容" not in "\n".join(projection.prompt_summary)

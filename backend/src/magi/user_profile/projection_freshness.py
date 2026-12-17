@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..memory.l2.profile_protection import requires_profile_confirmation
 from .models import (
     PROFILE_ASSERTION_FAMILIES,
     PROFILE_ASSERTION_STATES,
@@ -100,8 +101,8 @@ async def list_current_profile_assertions(
 
 
 def _eligible_profile_field(assertion: dict[str, Any]) -> bool:
-    """Keep suggested and temporary names out of the user's active address."""
-    if assertion.get("trait_name") != "communication.address.preferred":
+    """Only durable, global decisions may shape identity and future replies."""
+    if not requires_profile_confirmation(str(assertion.get("trait_name") or "")):
         return True
     return (
         assertion.get("validation_state") in PORTRAIT_WORLD_STATES

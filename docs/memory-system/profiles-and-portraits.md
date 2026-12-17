@@ -95,7 +95,7 @@ selected record's description. Assertion list search and its matching count also
 resolve authoritative subject and target names, so a corrected fact remains
 findable by its object when its previous summary has been invalidated.
 This display rule does not make review Assertions prompt
-facts: only their independently grounded Claim may use the tentative path above.
+facts. Only independently grounded interest and preference Claims may use the tentative path.
 Profile-conflict notifications use this same structured fact renderer. Their
 read projection rebuilds both sides from the retained assertions, so previously
 stored enum-based titles and bodies do not bypass the display contract. Missing,
@@ -210,3 +210,12 @@ in review, and a recent suggestion cannot set the display name. Portrait prompt
 contract v4 presents the active address once in identity, with the originating
 Assertion and event references attached to the editable field. The communication
 dictionary and the same Assertion must not add extra copies in working style.
+
+Portrait prompt contract v5 excludes tentative identity and communication Claims
+even when their associated Assertion is still in review. Only interest and
+preference Claims can enter the provisional self-report lines. Temporary
+instructions and unconfirmed protected fields cannot set the user profile or
+direct future replies. Repetition alone does not promote a protected tentative
+field. Explicit standing communication instructions and manual confirmations
+use the governed stable field. A forbidden address cannot become the fallback
+display name through the user's real name.
