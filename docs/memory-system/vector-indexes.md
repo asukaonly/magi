@@ -4,6 +4,20 @@
 
 `L2` embedding uses a shared embedding pipeline across all layers; each layer defines its own text builder, chunk strategy, parent-table status writeback, and retrieval collapse logic. The entity catalog uses single-entity-single-vector without chunking. All L2 parent tables record unified embedding observation fields (`embedding_status`, `embedding_profile_id`, `last_embedded_at`); `knowledge_graph` also records these fields for relation-edge vectors. Runtime settings expose a persistent vector rebuild job for `L1`, `L2` entities, `L2` edges, `L3`, and `L4`.
 
+## L2 entity queries
+
+During extraction preparation, history and candidates may share one successful
+query encoding for the same original in the same task. Reuse requires identical
+text, model profile, recipient, policy and execution generation. A cache hit
+rechecks the source and query permissions. The catalog always ranks again with
+the caller's own limit. An empty catalog needs no encoding. Mention resolution
+uses its own source set and does not inherit a batch-wide authorization.
+
+The embedding service checks remote mode and recipient identity at dispatch,
+including after limiter waits. Off mode never selects the remote adapter.
+Usage remains in the embedding category, with separate purposes for entity
+queries, resolution and index writes. No query text is recorded in these tags.
+
 ## Recipient privacy
 
 The chat model, embedding adapter and Chroma endpoint are separate recipients.

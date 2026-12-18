@@ -286,3 +286,49 @@ async def test_embedding_limit_uses_embedding_family_key(monkeypatch: pytest.Mon
     key, limit = limiter.calls[0]
     assert key.endswith("::embedding")
     assert limit == 7
+
+
+@pytest.mark.parametrize("mode", ["off", "local"])
+async def test_remote_embeddings_stop_after_queue_or_authorization(
+    mode: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from magi.memory.embedding.embedding_service import MemoryEmbeddingService
+
+    settings = SimpleNamespace(mode="remote")
+    config = SimpleNamespace(agent=SimpleNamespace(memory=SimpleNamespace(embedding=settings)))
+    monkeypatch.setattr("magi.memory.embedding.embedding_service.get_config", lambda: config)
+    adapter = SimpleNamespace(
+        supports_embeddings=True, base_url="https://embedding.invalid",
+        get_embedding_with_usage=AsyncMock(return_value=([1.0], 7)),
+        get_embeddings_with_usage=AsyncMock(return_value=([[1.0]], 7)),
+    )
+    service = MemoryEmbeddingService(_EmbeddingScenarioPool(adapter))
+    monkeypatch.setattr(service, "_publish_embedding_usage", AsyncMock())
+
+    async def switch_while_queued(*, adapter, operation):
+        settings.mode = mode
+        return await operation()
+
+    with monkeypatch.context() as queue:
+        queue.setattr(service, "_run_with_embedding_concurrency_limit", switch_while_queued)
+        assert await service.embed_text("ordinary query") is None
+        settings.mode = "remote"
+        assert await service.embed_texts(["ordinary chunk"]) == [None]
+
+    async def authorize(positions):
+        settings.mode = mode
+        return positions
+
+    settings.mode = "remote"
+    recipient = service.recipient(remote_storage=False)
+    assert await service.embed_for_recipient(["chunk"], recipient, authorize=authorize) == [None]
+    settings.mode = "off"
+    assert await service.embed_text("ordinary query") is None
+    assert await service.embed_texts(["ordinary chunk"]) == [None]
+    assert service.recipient(remote_storage=False).adapter is None
+    adapter.get_embedding_with_usage.assert_not_awaited()
+    adapter.get_embeddings_with_usage.assert_not_awaited()
+    service._publish_embedding_usage.assert_not_awaited()

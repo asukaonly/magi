@@ -28,6 +28,7 @@ from ...evidence import (
     classify_event_evidence,
     resolve_l2_extraction_policy,
 )
+from ..entities.catalog.query_encoding import entity_query_preparation, entity_query_sources
 from ..model_egress import bind_recipient, extraction_policy, prepare_window, review_source_metadata
 from ..extraction_profiles import resolve_extraction_profile
 from ..models import (
@@ -296,11 +297,12 @@ class BatchExtractor:
             await self.links.replace_event_entity_links_with_empty(job.projection_leases)
             return policy_skip
 
-        batch = await self._prepare_extraction_batch(
-            extraction_plan,
-            primary_decision,
-            job=job,
-        )
+        with entity_query_preparation():
+            batch = await self._prepare_extraction_batch(
+                extraction_plan,
+                primary_decision,
+                job=job,
+            )
         structured_only_result = await self._maybe_structured_only(batch)
         if structured_only_result is not None:
             await self.links.replace_event_entity_links_with_empty(batch.projection_leases)
@@ -546,9 +548,10 @@ class BatchExtractor:
                 )
             seen_ids: set[str] = set()
             for evidence_event in event_window.events:
-                candidates = await self.state.entity_catalog.resolve_query_entities(
-                    evidence_event.content, limit=30
-                )
+                with entity_query_sources([evidence_event]):
+                    candidates = await self.state.entity_catalog.resolve_query_entities(
+                        evidence_event.content, limit=30
+                    )
                 for candidate in candidates:
                     entity_id = str(candidate["entity_id"])
                     if entity_id not in seen_ids:

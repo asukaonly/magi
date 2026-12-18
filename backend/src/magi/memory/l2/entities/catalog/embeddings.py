@@ -24,6 +24,7 @@ from ....embedding.embedding_service import EmbeddingProfile, MemoryEmbeddingSer
 from ....embedding.embedding_text_builders import build_l2_entity_embedding_text
 from ....embedding.ports import VectorIndex
 from ...embedding_evidence import entity_evidence
+from .query_encoding import encode_entity_query
 
 logger = logging.getLogger("magi.memory.l2.entities.catalog")
 
@@ -398,7 +399,15 @@ class L2EntityCatalogEmbeddingMixin:
         if not query_text:
             return []
         try:
-            embedding = await host._embedding_service.embed_text(query_text)
+            # Only an empty catalog can rule out all semantic candidates.
+            # Pending entities must still have the opportunity to catch up.
+            async with sqlite_connection_async(host.db_path) as db:
+                async with db.execute("SELECT 1 FROM entity_catalog LIMIT 1") as cursor:
+                    if await cursor.fetchone() is None:
+                        return []
+            embedding = await encode_entity_query(
+                host._embedding_service, query_text, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
+            )
             if embedding is None:
                 return []
             embedding = host._embedding_service.result_for_index(

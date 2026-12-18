@@ -15,6 +15,7 @@ from magi.memory.l2.pipeline.utils import ProjectionValues
 from .....core.logger import get_logger
 from .....events.events import EventTypes
 from ....event_contracts import MemoryEvent
+from ...entities.catalog.query_encoding import entity_query_sources
 from ...entities.identity import entity_hint_id, normalized_entity_name
 from ...entity_names import valid_entity_name
 from ...entity_types import EXTRACTABLE_ENTITY_TYPES
@@ -261,12 +262,17 @@ class EntityResolver:
                 if context_only_mention is not None:
                     context_only_mentions.append(context_only_mention)
                 continue
-            await self._resolve_phase1_entity_candidate_locally(
-                pending_item,
-                event=event,
-                llm_batch_items=llm_batch_items,
-                projection_leases=projection_leases,
-            )
+            sources = [
+                source for source in evidence_events or [event]
+                if source.event_id in pending_item.source_event_ids
+            ]
+            with entity_query_sources(sources, resolution=True):
+                await self._resolve_phase1_entity_candidate_locally(
+                    pending_item,
+                    event=event,
+                    llm_batch_items=llm_batch_items,
+                    projection_leases=projection_leases,
+                )
             pending.append(pending_item)
         return pending, llm_batch_items, context_only_mentions
 

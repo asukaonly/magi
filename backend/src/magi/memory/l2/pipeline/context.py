@@ -21,6 +21,7 @@ from ..batch_models import source_metadata
 from ..context_bundle import ContextBundle, ResolvedContextRef
 from ..context_collector import collect_context_bundle
 from ..entities.catalog.lookup import get_canonical_names
+from ..entities.catalog.query_encoding import entity_query_sources
 from ..models import L2BatchJob, L2FocalEntityRef, L2HistoryContext
 
 DEFAULT_L2_HISTORY_ENTITY_MATCH_LIMIT = 3
@@ -383,7 +384,8 @@ class ProjectionContext:
         if not query_text:
             return []
 
-        entity_matches = await self._resolve_history_entity_matches(query_text)
+        with entity_query_sources(batch_events):
+            entity_matches = await self._resolve_history_entity_matches(query_text)
         if not entity_matches:
             return []
 

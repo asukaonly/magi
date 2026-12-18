@@ -11,11 +11,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, TypeVar
 
 from ...config import get_config
+from ...config.embedding_coordination import get_embedding_execution_generation
 from ...config.models import EmbeddingMode
 from ...llm import LLMScenario, ScenarioLLMPool, get_llm_concurrency_limiter
 from ...runtime_trace.usage_tracing import publish_llm_usage_span
 from ..model_egress import MemoryModelEgress
 from .egress import ChunkFilter, EmbeddingRecipient, SourceReader
+from .usage import embedding_event_context
 
 T = TypeVar("T")
 
@@ -223,10 +225,13 @@ class MemoryEmbeddingService:
             return [None] * len(texts)
         return await self._embed_texts_local(texts)
 
-    async def embed_text(self, text: str) -> Optional[EmbeddingResult]:
+    async def embed_text(
+        self, text: str, *, authorize: Callable[[MemoryModelEgress], bool] | None = None,
+    ) -> Optional[EmbeddingResult]:
+        """Encode a query, rechecking optional source permissions just before transmission."""
         if self._is_local_mode():
             return await self._embed_text_local(text)
-        return await self._embed_text_remote(text)
+        return await self._embed_text_remote(text, authorize=authorize)
 
     async def embed_texts(self, texts: list[str]) -> list[Optional[EmbeddingResult]]:
         if self._is_local_mode():
@@ -283,7 +288,9 @@ class MemoryEmbeddingService:
 
     # ── Remote embedding ────────────────────────────────────────────────
 
-    async def _embed_text_remote(self, text: str) -> Optional[EmbeddingResult]:
+    async def _embed_text_remote(
+        self, text: str, *, authorize: Callable[[MemoryModelEgress], bool] | None,
+    ) -> Optional[EmbeddingResult]:
         normalized_text = text.strip()
         adapter = self._get_adapter()
         if not normalized_text or adapter is None:
@@ -291,8 +298,15 @@ class MemoryEmbeddingService:
         if not bool(getattr(adapter, "supports_embeddings", False)):
             return None
 
+        generation = get_embedding_execution_generation()
+
         async def send() -> tuple[list[float] | None, int] | None:
-            if MemoryModelEgress.for_adapter(adapter).prepare_text(normalized_text) != normalized_text:
+            if generation != get_embedding_execution_generation() or self._get_adapter() is not adapter:
+                return None
+            policy = MemoryModelEgress.for_adapter(adapter)
+            if authorize is not None and not authorize(policy):
+                return None
+            if policy.prepare_text(normalized_text) != normalized_text:
                 return None
             vector, tokens = await adapter.get_embedding_with_usage(normalized_text)
             return vector, tokens
@@ -337,6 +351,7 @@ class MemoryEmbeddingService:
             return [None] * len(texts)
 
         # Sub-batch to stay within provider per-request input limits.
+        generation = get_embedding_execution_generation()
         all_vectors: list[Optional[list[float]]] = [None] * len(normalized_texts)
         batch_sz = self._REMOTE_EMBED_BATCH_SIZE
         for start in range(0, len(normalized_texts), batch_sz):
@@ -345,6 +360,9 @@ class MemoryEmbeddingService:
             async def send(positions: list[int] = positions) -> tuple[list[list[float] | None], int]:
                 if authorize is not None:
                     positions[:] = await authorize(positions)
+                if generation != get_embedding_execution_generation() or self._get_adapter() is not adapter:
+                    positions.clear()
+                    return [], 0
                 policy = MemoryModelEgress.for_adapter(adapter)
                 positions[:] = [
                     i for i in positions if normalized_texts[i]
@@ -401,7 +419,7 @@ class MemoryEmbeddingService:
         return results
 
     def _get_adapter(self):
-        if self._scenario_llm_pool is None:
+        if self._scenario_llm_pool is None or get_config().agent.memory.embedding.mode != EmbeddingMode.REMOTE:
             return None
         try:
             return self._scenario_llm_pool.get(LLMScenario.EMBEDDING)
@@ -466,7 +484,7 @@ class MemoryEmbeddingService:
                 prompt_tokens=prompt_tokens,
                 total_tokens=prompt_tokens,
                 usage_available=(prompt_tokens > 0),
-                event_context={"agent_id": "memory:embedding"},
+                event_context=embedding_event_context(),
             )
         except Exception:
             logger.debug("Embedding usage publication failed", exc_info=True)
