@@ -545,6 +545,7 @@ class ProjectionQueueClaimingMixin:
             f"""
             UPDATE l2_projection_jobs
             SET status = 'queued',
+                chat_followup_of = NULL,
                 attempt_count = attempt_count + 1,
                 lease_token = lower(hex(randomblob(16))),
                 lease_heartbeat_at = NULL,

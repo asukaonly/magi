@@ -87,6 +87,14 @@ source policies, including catch-up batching.
 - A fresh undismissed suggestion makes the adjacent user reply eligible
   individually. Eligibility grants no right to accept, retract or change a
   fact. The [spoken reply checks](corrections.md) still apply.
+- A single distinct user message arriving within 15 seconds of the preceding
+  turn's completed, still-effective profile change gets a three-second soft
+  deadline from its own arrival. The L1 comparison reads only the same
+  session's adjacent messages. The queue retains just the predecessor event
+  ID until claim or forgetting (`v76_chat_followup`). Claiming rechecks the
+  scope, ordering, receipt and assertion. Dismissed, withdrawn, expired or
+  unavailable evidence, repeats and retries keep normal scheduling. A second
+  pending message restores burst batching. Earlier hints and shorter caps win.
 - A timely [shared analysis](attention.md) hint can lower the existing ready
   threshold for its own pending turn. Earlier compatible messages in that
   batch can run with it. Repeating the exact preceding request does not
@@ -103,7 +111,10 @@ source policies, including catch-up batching.
 
 These are eligibility times. They exclude waiting for worker capacity, model
 inference, retries and writeback. A standalone save still acknowledges its
-durable L1 entry without waiting for L2.
+durable L1 entry without waiting for L2. The `L2 chat prefix selected` log
+records the scheduling reason and queue age (`waited_ms`) without message
+content. `change_followup` distinguishes the three-second deadline from a
+post-turn `analysis_hint`.
 
 ### Background batch policy
 

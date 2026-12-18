@@ -31,7 +31,7 @@ from .diagnostics import (
 from .failure_management import ProjectionFailureManagementMixin
 from .fencing import assert_bound_projection_attempt
 from .governance import active_projection_event_predicate
-from .chat_schedule import MAX_WAIT_SECONDS
+from .chat_schedule import FOLLOWUP_WINDOW_SECONDS, MAX_WAIT_SECONDS
 
 DEFAULT_L2_CATCH_UP_PENDING_THRESHOLD = 300
 DEFAULT_L2_STEADY_STATE_MAX_WAIT_SECONDS = 45.0
@@ -95,6 +95,7 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
         max_events: int | None = None,
         min_ready_events: int | None = None,
         max_wait_seconds: float | None = None,
+        chat_followup_of: str | None = None,
     ) -> bool:
         """Insert one pending projection job if it does not already exist."""
         normalized_event_id = str(event_id or "").strip()
@@ -113,6 +114,7 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
                     max_events,
                     min_ready_events,
                     max_wait_seconds,
+                    chat_followup_of,
                     status,
                     attempt_count,
                     lease_token,
@@ -129,6 +131,13 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
                     updated_at
                 )
                 SELECT ?, ?, ?, ?, ?, ?, ?, ?,
+                       CASE WHEN ? IS NOT NULL THEN (
+                           SELECT p.event_id FROM l2_projection_jobs p
+                           WHERE p.event_id = ? AND p.batch_owner = ? AND p.status = 'completed'
+                             AND p.completed_at BETWEEN ? AND ?
+                             AND EXISTS (SELECT 1 FROM l2_chat_changes c WHERE c.event_id = p.event_id
+                                         AND c.dismissed_at IS NULL AND c.assertion_id IS NOT NULL)
+                       ) END,
                        'pending', 0, NULL, NULL, NULL, ?, NULL,
                        NULL, NULL, NULL, NULL, NULL, ?, ?
                 WHERE {active_projection_event_predicate('?')}
@@ -142,6 +151,11 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
                     max_events,
                     min_ready_events,
                     max_wait_seconds,
+                    chat_followup_of,
+                    chat_followup_of,
+                    batch_owner,
+                    now - FOLLOWUP_WINDOW_SECONDS,
+                    now,
                     DEFAULT_L2_PROJECTION_MAX_ATTEMPTS,
                     now,
                     now,
@@ -186,6 +200,7 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
                         """
                         UPDATE l2_projection_jobs
                         SET status = 'pending', attempt_count = 0,
+                            chat_followup_of = NULL,
                             max_events = CASE WHEN ? THEN 1 ELSE max_events END,
                             min_ready_events = CASE WHEN ? THEN 1 ELSE min_ready_events END,
                             lease_token = NULL, lease_heartbeat_at = NULL,

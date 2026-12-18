@@ -9,13 +9,17 @@ from unittest.mock import AsyncMock
 import aiosqlite
 import pytest
 
+from _shared.memory_stores import build_memory_store
 from magi.events.events import EventTypes
 from magi.memory.l2.batch_models import L2BatchJob
 from magi.memory.l2.pipeline.buffers import ExtractionQueue
 from magi.memory.l2.projection.chat_schedule import chat_owner
 from magi.memory.l2.projection.queue import ProjectionJobQueue
 from magi.memory.l2.store import L2CognitionStore
+from magi.memory.layer_protocol import FanOutContext
 from magi.memory.store_ingestion import MemoryIngestionMixin
+from memory.l2.test_chat_directives import _candidate
+from memory.layers._helpers import make_event
 
 OWNER = chat_owner("user", "session")
 
@@ -42,6 +46,130 @@ async def add(queue, key, *, age=0, owner=OWNER, status="pending", direct=False)
 
 async def take(queue, **kwargs):
     return [row["event_id"] for row in await queue.claim_ready(consumer_name="worker", limit=60, **kwargs)]
+
+
+async def queue_followup(queue, *, age=1, repeat=False, unavailable=False):
+    memory = MemoryIngestionMixin()
+    memory.l1 = AsyncMock()
+    memory.l2 = L2CognitionStore(db_path=queue.db_path)
+    memory.l4 = None
+    user = "local_user"
+    owner = chat_owner(user, "session")
+    await add(queue, "prior", status="completed", age=28, owner=owner)
+    await memory.l2.upsert_assertion_candidate(_candidate("set", "prior", "小舟"))
+    async with aiosqlite.connect(queue.db_path) as db:
+        await db.execute(
+            "UPDATE l2_projection_jobs SET completed_at=? WHERE event_id='prior'", (time.time() - age,),
+        )
+        await db.commit()
+    event = make_event(event_id="new", event_type=EventTypes.USER_MESSAGE)
+    event.session_id, event.user_id, event.turn_id, event.session_seq = "session", user, "turn2", 2
+    request = "以后叫我小舟"
+    event.content = request if repeat else "写错了，是小周"
+    lookup = memory.l1.query_session_event_window
+    lookup.return_value = [
+        dict(event_type=EventTypes.USER_MESSAGE, event_id="prior", content=request, turn_id="turn1"),
+        dict(event_type=EventTypes.AI_RESPONSE, event_id="bot", content=event.content),
+        dict(event_type=EventTypes.USER_MESSAGE, event_id="new", content=event.content, turn_id="turn2"),
+    ]
+    if unavailable:
+        lookup.side_effect = RuntimeError("read failed")
+    layer = next(layer for layer in memory._build_layers_in_order() if layer.layer_name == "l2")
+    result = await layer.ingest(event, FanOutContext(markers={"stored_event_id": "new"}))
+    assert result.markers["l2_job_enqueued"]
+    lookup.assert_awaited_once_with(
+        user_id=user, session_id="session", center_session_seq=1, window=1,
+        include_metadata_json=False, include_embedding_fields=False,
+    )
+    return owner
+
+
+@pytest.mark.asyncio
+async def test_distinct_followup_uses_completion_window_and_survives_restart(runtime_paths_with_schema, monkeypatch):
+    paths = runtime_paths_with_schema
+    memory = build_memory_store(
+        l1_db_path=str(paths.l1_memory_db_path), memory_db_path=str(paths.memory_db_path),
+        persist_dir=str(paths.memory_dir), enable_l0=False, enable_l1=True, enable_l2=True,
+        enable_l3=False, enable_l4=False, scenario_llm_pool=None,
+    )
+    await memory.initialize(start_projection_workers=False)
+    try:
+        for key, seq, message in [("prior", 0, "以后叫我小舟"), ("new", 2, "写错了，是小周")]:
+            event = make_event(event_id=key, event_type=EventTypes.USER_MESSAGE, idempotency_key=key)
+            event.user_id, event.turn_id, event.session_seq = "local_user", key, seq
+            event.content = message
+            event.timestamp = event.created_at = time.time()
+            assert (await memory.ingest_event(event))["l2_job_enqueued"]
+            if key == "prior":
+                await memory.l2.upsert_assertion_candidate(_candidate("set", "prior", "小舟"))
+                async with aiosqlite.connect(paths.memory_db_path) as db:
+                    await db.execute(
+                        """UPDATE l2_projection_jobs SET status='completed', created_at=?, completed_at=?
+                           WHERE event_id='prior'""", (time.time() - 28, time.time()),
+                    )
+                    await db.commit()
+    finally:
+        await memory.shutdown()
+    queue = ProjectionJobQueue(db_path=str(paths.memory_db_path))
+    async with aiosqlite.connect(queue.db_path) as db:
+        [arrival, prior] = await (await db.execute(
+            "SELECT created_at, chat_followup_of FROM l2_projection_jobs WHERE event_id='new'"
+        )).fetchone()
+    assert prior == "prior"
+    deadlines = []
+    assert await take(queue, on_deferred_until=deadlines.append) == []
+    assert deadlines == [arrival + 3]
+    monkeypatch.setattr(time, "time", lambda: arrival + 3)
+    assert await take(queue) == ["new"]
+    assert await take(queue) == []
+    async with aiosqlite.connect(queue.db_path) as db:
+        assert (await (await db.execute(
+            "SELECT chat_followup_of FROM l2_projection_jobs WHERE event_id='new'"
+        )).fetchone())[0] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("options", [{"age": 16}, {"age": -1}, {"repeat": True}, {"unavailable": True}])
+async def test_followup_must_be_distinct_recent_and_readable(queue, options):
+    await queue_followup(queue, **options)
+    deadlines = []
+    start = time.time()
+    assert await take(queue, on_deferred_until=deadlines.append) == []
+    assert start + 6 < deadlines[0] <= time.time() + 7
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mutation", [
+    "UPDATE l2_chat_changes SET dismissed_at=1",
+    "UPDATE l2_chat_changes SET action='conflict'",
+    "UPDATE tom_trait_assertions SET status='superseded'",
+    "UPDATE tom_trait_assertions SET expires_at=1",
+    "UPDATE l2_projection_jobs SET attempt_count=1 WHERE event_id='new'",
+    "INSERT INTO memory_source_event_tombstones(event_id,reason,created_at) VALUES ('prior','forgotten',1)",
+])
+async def test_followup_rechecks_the_exact_change_at_claim_time(queue, mutation):
+    await queue_followup(queue)
+    async with aiosqlite.connect(queue.db_path) as db:
+        await db.execute(mutation)
+        if mutation.startswith("INSERT"):
+            assert (await (await db.execute(
+                "SELECT chat_followup_of FROM l2_projection_jobs WHERE event_id='new'"
+            )).fetchone())[0] is None
+        await db.commit()
+    deadlines = []
+    assert await take(queue, on_deferred_until=deadlines.append) == []
+    assert 6 < deadlines[0] - time.time() <= 7
+
+
+@pytest.mark.asyncio
+async def test_followup_keeps_earlier_hints_and_does_not_split_a_burst(queue):
+    owner = await queue_followup(queue)
+    await add(queue, "next", owner=owner)
+    deadlines = []
+    assert await take(queue, on_deferred_until=deadlines.append) == []
+    assert 11 < deadlines[0] - time.time() <= 12
+    assert await queue.expedite_chat(event_id="next", owner=owner)
+    assert await take(queue) == ["new", "next"]
 
 
 @pytest.mark.asyncio

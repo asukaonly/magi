@@ -64,6 +64,7 @@ async def test_l2_projection_dispatch_preserves_explicit_batching_contract(
         max_events=int(maximum),
         min_ready_events=minimum,
         max_wait_seconds=float(wait),
+        chat_followup_of=None,
     )
     assert result.layer_name == "l2"
     assert result.ok is True

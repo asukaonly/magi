@@ -69,6 +69,29 @@ class MemoryIngestionMixin:
                 }
             return await self._ingest_memory_event(memory_event)
 
+    async def _previous_chat_messages(self, event: MemoryEvent) -> list[dict[str, Any]]:
+        """Read just the preceding user/assistant window in the same session."""
+        if event.session_seq is None or event.session_seq < 1:
+            return []
+        rows = await self.l1.query_session_event_window(
+            user_id=event.user_id, session_id=event.session_id, center_session_seq=event.session_seq - 1,
+            window=1, include_metadata_json=False, include_embedding_fields=False,
+        )
+        return [
+            row for row in rows
+            if row.get("event_type") == EventTypes.USER_MESSAGE and row.get("event_id") != event.event_id
+        ]
+
+    async def _chat_followup_of(self, event: MemoryEvent) -> str | None:
+        """Bind an optional timing hint without duplicating a message or its hash."""
+        prior = await self._previous_chat_messages(event)
+        if not prior or not event.content or any(row.get("content") == event.content for row in prior):
+            return None
+        previous = prior[-1]
+        if not previous.get("content") or previous.get("turn_id") == event.turn_id:
+            return None
+        return previous.get("event_id")
+
     async def expedite_chat_projection(self, *, user_id: str, session_id: str, turn_id: str) -> bool:
         """Apply a timing hint under the post-turn caller's memory operation guard."""
         if not (user_id and session_id and turn_id and self.l1 and self.l2 and self.l2_pipeline):
@@ -89,20 +112,9 @@ class MemoryIngestionMixin:
         if len(matches) != 1:
             return False
         event = events[matches[0]]
-        if event.session_seq is not None and event.session_seq > 1:
-            # Repeating a request need not split another batch. Keep every
-            # original and its normal extraction, including genuine corrections.
-            prior = await self.l1.query_session_event_window(
-                user_id=user_id, session_id=session_id, center_session_seq=event.session_seq - 1,
-                window=1, include_metadata_json=False, include_embedding_fields=False,
-            )
-            if any(
-                row.get("event_type") == EventTypes.USER_MESSAGE
-                and row.get("event_id") != event.event_id
-                and row.get("content") == event.content
-                for row in prior
-            ):
-                return False
+        # Repeated requests keep their normal extraction without splitting another batch.
+        if any(row.get("content") == event.content for row in await self._previous_chat_messages(event)):
+            return False
         advanced = await self.l2.projection_jobs.expedite_chat(event_id=matches[0], owner=owner)
         if advanced:
             self.l2_pipeline.notify_projection_work()
@@ -313,6 +325,7 @@ class MemoryIngestionMixin:
                 events = None
             layer = L2ProjectionLayer(
                 self.l2,
+                chat_followup_of=self._chat_followup_of,
                 batch_flush_interval_seconds=getattr(self, "_l2_batch_flush_interval_seconds", None),
             )
             for event_id in event_ids:
@@ -353,6 +366,7 @@ class MemoryIngestionMixin:
             L1Layer(self.l1),
             L2ProjectionLayer(
                 self.l2,
+                chat_followup_of=self._chat_followup_of,
                 batch_flush_interval_seconds=getattr(
                     self, "_l2_batch_flush_interval_seconds", None
                 ),

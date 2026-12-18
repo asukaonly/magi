@@ -111,6 +111,7 @@ class ProjectionJobs:
         max_events: int | None = None,
         min_ready_events: int | None = None,
         max_wait_seconds: float | None = None,
+        chat_followup_of: str | None = None,
     ) -> bool:
         """Insert one pending L2 projection job if it does not already exist."""
         await self._database.initialize()
@@ -123,6 +124,7 @@ class ProjectionJobs:
             max_events=max_events,
             min_ready_events=min_ready_events,
             max_wait_seconds=max_wait_seconds,
+            chat_followup_of=chat_followup_of,
         )
 
     async def expedite_chat(self, *, event_id: str, owner: str) -> bool:

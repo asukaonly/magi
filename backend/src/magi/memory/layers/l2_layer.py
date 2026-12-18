@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ...events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
@@ -49,8 +50,15 @@ class L2ProjectionLayer:
     required_for_acceptance = False
     accepts_event_types = WILDCARD_EVENT_TYPES
 
-    def __init__(self, store: Any, *, batch_flush_interval_seconds: int | None = None) -> None:
+    def __init__(
+        self,
+        store: Any,
+        *,
+        batch_flush_interval_seconds: int | None = None,
+        chat_followup_of: Callable[[MemoryEvent], Awaitable[str | None]] | None = None,
+    ) -> None:
         self._store = store
+        self._chat_followup_of = chat_followup_of
         self._batch_flush_interval_seconds = (
             int(batch_flush_interval_seconds) if batch_flush_interval_seconds is not None else None
         )
@@ -84,6 +92,7 @@ class L2ProjectionLayer:
         max_wait_seconds = _coerce(metadata, "l2_batch_max_wait_seconds", float)
         min_ready_events = _coerce(metadata, "l2_batch_min_ready_events", int)
         interactive_owner = live_chat_owner(event)
+        followup_of = None
         if interactive_owner:
             batch_owner = interactive_owner
             guided = (metadata or {}).get("interaction_kind") == FIRST_CONTEXT_STORY_INTERACTION_KIND
@@ -93,6 +102,12 @@ class L2ProjectionLayer:
                 max_events = DEFAULT_L2_MAX_EVENTS_PER_BATCH
                 min_ready_events = None
                 max_wait_seconds = min(float(self._effective_max_wait_seconds()), MAX_WAIT_SECONDS)
+                if self._chat_followup_of is not None and stored_event_id == event.event_id:
+                    try:
+                        followup_of = await self._chat_followup_of(event)
+                    except Exception as exc:
+                        # Timing hints are optional. Never drop the normal projection obligation.
+                        logger.warning("Chat follow-up lookup unavailable | error=%s", type(exc).__name__)
         elif batch_owner is None and self._batching_enabled():
             batch_owner = _default_batch_owner(event)
             if batch_owner is not None:
@@ -109,6 +124,7 @@ class L2ProjectionLayer:
             max_events=max_events,
             min_ready_events=min_ready_events,
             max_wait_seconds=max_wait_seconds,
+            chat_followup_of=followup_of,
         )
         return LayerIngestResult(
             layer_name=self.layer_name,
