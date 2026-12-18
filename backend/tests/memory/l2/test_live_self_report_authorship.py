@@ -89,9 +89,12 @@ def _report(name, pool, service, **result):
         (target / f"{name}.json").write_text(
             json.dumps(
                 {
-                "extraction_provider": selected.provider_id,
-                "extraction_model": selected.model_id,
-                "review_model": pool.resolve(LLMScenario.CORE).context.model_id,
+                    "extraction_provider": selected.provider_id,
+                    "extraction_model": selected.model_id,
+                    "review_model": next(
+                        (r["model"] for r in service.responses if r["request_kind"] == "memory:l2_self_report_review"),
+                        None,
+                    ),
                     "corpus_sha256": hashlib.sha256(
                         (_FIXTURES / "self_report_authorship.json").read_bytes()
                     ).hexdigest(),
@@ -172,6 +175,51 @@ async def test_live_authorship(case, source, live_pool):
     except Exception as exc:
         _report(f"{source}-{case['id']}-failure", live_pool, service, error_type=type(exc).__name__)
         raise
+
+
+@pytest.mark.parametrize(
+    "case_id,reply,expected",
+    [
+        ("replacement", "我说的阿澄是澄清的澄，你记错了，以后叫我阿澄。", "阿澄"),
+        ("missing-value", "你确实记错了。", None),
+    ],
+)
+async def test_live_correction_after_followup(case_id, reply, expected, live_pool):
+    event = L2BatchEvent(
+        event_id="answer", content=reply, source="chat", author_type="user",
+        event_type=EventTypes.USER_MESSAGE, session_id=case_id, user_id="synthetic_user",
+    )
+    profile = resolve_extraction_profile(
+        SimpleNamespace(**event.to_dict()),
+        profile_registry=build_extraction_profile_registry(_profiles()),
+    )
+    service = _RecordingService(live_pool)
+    result = await asyncio.wait_for(
+        service.extract_phase1(
+            event_window=L2EventWindow(events=[event]),
+            focal_subject={"entity_ref": "user:self"},
+            context_messages=[
+                {"role": "user", "content": "你记错了。", "event_id": "prior", "session_seq": 0},
+                {"role": "assistant", "content": "你想让我怎么称呼你？", "event_id": "ask", "session_seq": 1},
+            ],
+            extraction_instructions=profile.extraction_instructions,
+        ),
+        timeout=120,
+    )
+    _report(
+        f"correction-{case_id}", live_pool, service,
+        claims=[c.to_dict() for c in result.fact_claims],
+        instructions=[asdict(c.chat_instruction) for c in result.fact_claims if c.chat_instruction],
+    )
+    instructions = [c for c in result.fact_claims if c.chat_instruction]
+    if expected is None:
+        assert not instructions
+        return
+    claim, = instructions
+    assert claim.predicate == "PREFERRED_FORM_OF_ADDRESS" and claim.object_ref == expected
+    assert claim.evidence_mode.value == "direct" and not claim.antecedent_event_ids
+    assert claim.evidence_text == reply
+    assert claim.chat_instruction.action in {"set", "change", "correct"}
 
 
 @pytest.mark.parametrize(
