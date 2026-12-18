@@ -6,7 +6,8 @@ import { setCenterStorageScope } from '@/runtime/center-storage';
 import { recoverPendingCenterMaintenance } from '@/hooks/clearAllMemory';
 import { ConnectionOnboarding } from '@/components/onboarding/ConnectionOnboarding';
 import { connectionErrorKey } from '@/components/connections/connectionErrors';
-import { listConnectionProfiles, type ConnectionProfile } from '@/runtime/connections';
+import { listConnectionProfiles, selectConnectionProfile, type ConnectionProfile } from '@/runtime/connections';
+import { FirstConnectionHandoff } from './firstConnectionHandoff';
 import { invalidateOfflineConnection, confirmOfflineConnection, openOfflineConnection, readOfflineConnection, type OfflineConnection } from '@/runtime/offline-connection';
 import { OfflineChatView } from './OfflineChatView';
 import { ClientResetAction } from './ClientResetAction';
@@ -100,7 +101,6 @@ export const RuntimeBootstrap: React.FC = () => {
       if (!profiles.state.active_profile_id) { setConnectionEntry('welcome'); startupOutcome = 'ready'; return; }
       profile = profiles.state.profiles.find((item) => item.id === profiles.state.active_profile_id);
       if (!profile) throw new Error('Active connection profile is missing');
-      setConnectionEntry(null);
       failurePhase = 'connecting';
       connectionStarted = true;
       const runtime = await measureStartupStep('desktop.connection', () => initializeRuntime((p) => { if (current()) { failurePhase = p; setPhase(p); } }));
@@ -170,6 +170,7 @@ export const RuntimeBootstrap: React.FC = () => {
     } catch (err) {
       if (!current()) return;
       startupOutcome = 'failed';
+      setConnectionEntry(null);
       const message = getErrorMessage(err)
         ?? (typeof err === 'string' ? err : i18n.t('bootstrap.initializeFailedFallback', { ns: 'app' }));
       const failedAtMs = Date.now();
@@ -203,6 +204,13 @@ export const RuntimeBootstrap: React.FC = () => {
       if (current()) { setConnecting(false); retryPending.current = false; }
     }
   }, []);
+
+  const startFirstConnection = async (profileId: string) => {
+    const owner = bootstrapGeneration.current;
+    await selectConnectionProfile(profileId);
+    if (owner === bootstrapGeneration.current) await bootstrap();
+  };
+  const finishFirstConnection = useCallback(() => setConnectionEntry(null), []);
 
   const reconnect = useCallback(() => {
     if (retryPending.current || connecting) return;
@@ -258,7 +266,26 @@ export const RuntimeBootstrap: React.FC = () => {
     }
   }, [diagnostics?.logExcerpt, error]);
 
-  if (connectionEntry) return <PreAppWindowFrame><ConnectionOnboarding initialStep={connectionEntry} onBack={error ? () => setConnectionEntry(null) : undefined} /></PreAppWindowFrame>;
+  if (connectionEntry || ready) {
+    return <>
+      {connectionEntry && <PreAppWindowFrame>
+        <ConnectionOnboarding
+          initialStep={connectionEntry}
+          onBack={error ? () => setConnectionEntry(null) : undefined}
+          onActivate={connectionEntry === 'welcome' ? startFirstConnection : undefined}
+          progress={ready ? 'preparing' : connecting ? 'connecting' : undefined}
+        />
+      </PreAppWindowFrame>}
+      {ready && <CenterMaintenanceBoundary gate={fullDataClearGate} onRetry={() => {
+        markFullDataClearRetrying();
+        void recoverPendingCenterMaintenance(true).catch(() => { /* The maintenance owner exposes the retry result. */ });
+      }}>
+        <FirstConnectionHandoff.Provider value={connectionEntry ? finishFirstConnection : null}>
+          <div hidden={Boolean(connectionEntry)}><App /></div>
+        </FirstConnectionHandoff.Provider>
+      </CenterMaintenanceBoundary>}
+    </>;
+  }
 
   if (offlineOpen && offline) return <PreAppWindowFrame><OfflineChatView
     key={`${offline.descriptor.profileId}:${offline.descriptor.contentEpoch}`}
@@ -267,13 +294,6 @@ export const RuntimeBootstrap: React.FC = () => {
     onReconnect={reconnect}
     onChangeConnection={changeConnection}
   /></PreAppWindowFrame>;
-
-  if (ready) {
-    return <CenterMaintenanceBoundary gate={fullDataClearGate} onRetry={() => {
-      markFullDataClearRetrying();
-      void recoverPendingCenterMaintenance(true).catch(() => { /* The maintenance owner exposes the retry result. */ });
-    }}><App /></CenterMaintenanceBoundary>;
-  }
 
   if (error) {
     const hasLogExcerpt = Boolean(report?.logExcerpt.trim());

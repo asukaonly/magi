@@ -15,7 +15,7 @@ export interface RemoteConnectionDraft {
 }
 
 /** Share connection ownership between initial setup and connection management. */
-export function useConnectionSetup() {
+export function useConnectionSetup(activate = activateConnection) {
   const { t } = useTranslation('app');
   const [profiles, setProfiles] = useState<ConnectionProfiles | null>(null);
   const [draft, setDraft] = useState<RemoteConnectionDraft>({ address: '', name: '', deviceName: '', token: '' });
@@ -63,14 +63,14 @@ export function useConnectionSetup() {
     }
   };
 
-  const connect = (profileId: string) => run(() => activateConnection(profileId));
+  const connect = (profileId: string) => run(() => activate(profileId));
   const pair = () => run(async () => {
     const profile = await pairCenter(draft.address.trim(), draft.token.trim(), draft.name.trim(), draft.deviceName.trim());
     if (!mounted.current) return;
     setDraft((value) => ({ ...value, token: '' }));
     // A paired device is saved even if activation fails; allow retrying that profile.
     setRevision((value) => value + 1);
-    await activateConnection(profile.id);
+    await activate(profile.id);
   });
   return { profiles, draft, setDraft, busy, error, clearError: () => setError(null), retry, connect, pair };
 }

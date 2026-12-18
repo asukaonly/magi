@@ -44,7 +44,11 @@ reveals two choices; it does not start the local runtime implicitly:
   decides whether to open the app or continue configuration. An unavailable status
   is an error, never a reason to create fresh configuration.
 
-Existing active profiles reconnect without repeating the device welcome. Center
+On first connection, the selected location or pairing form stays mounted with
+progress in its primary action while the service starts, the center status is
+checked, and any required setup template loads. Navigation and resubmission are
+disabled until the destination or a recoverable error is ready. Existing active
+profiles reconnect without repeating the device welcome. Center
 configuration starts at model setup and marks runtime location as complete, so
 the connection handoff never displays a second welcome. Model setup can return to
 location selection; Previous from there returns to the welcome screen, so backward

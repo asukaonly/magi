@@ -20,10 +20,13 @@ export async function listConnectionProfiles(): Promise<ConnectionProfiles> {
 export async function pairCenter(address: string, pairingToken: string, name: string, deviceName: string): Promise<ConnectionProfile> {
   return profileSchema.parse(await invoke<unknown>('pair_center', { address, pairingToken, name, deviceName }));
 }
-export async function activateConnection(profileId: string): Promise<void> {
+export async function selectConnectionProfile(profileId: string): Promise<void> {
   await invoke('select_connection_profile', { profileId });
   advanceBrowserContentGeneration();
   resetRuntimeInitialization();
+}
+export async function activateConnection(profileId: string): Promise<void> {
+  await selectConnectionProfile(profileId);
   window.location.replace('/');
 }
 export async function forgetConnection(profileId: string, discardPending = false): Promise<void> {

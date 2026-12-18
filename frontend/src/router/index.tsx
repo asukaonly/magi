@@ -1,4 +1,5 @@
 import { useDeveloperMode } from '@/hooks/useDeveloperMode';
+import { useFirstPageReady } from '@/components/connections/firstConnectionHandoff';
 /**
  * Router configuration.
  */
@@ -121,6 +122,7 @@ const OnboardingGuard: React.FC<{
   const status = snapshot.requireCompleted === requireCompleted
     ? snapshot.status
     : 'loading';
+  useFirstPageReady(status === 'error' || (requireCompleted && status === 'complete'));
 
   const check = React.useCallback(async () => {
     sanitizeOnboardingProgressStorage(STORAGE_KEYS.ONBOARDING_STATE);
@@ -175,6 +177,7 @@ const OnboardingGuard: React.FC<{
 };
 
 function RouteErrorFallback() {
+  useFirstPageReady(true);
   const { t } = useTranslation('app');
   const error = useRouteError();
   const message = isRouteErrorResponse(error)

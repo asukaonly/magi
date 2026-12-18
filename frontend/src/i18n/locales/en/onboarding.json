@@ -75,6 +75,8 @@
   },
   "location": {
     "title": "Where would you like Magi to run?",
+    "starting": "Starting Magi…",
+    "preparing": "Loading settings…",
     "description": "Choose where your conversations, memories, and tasks are stored and run.",
     "local": {
       "title": "This computer",

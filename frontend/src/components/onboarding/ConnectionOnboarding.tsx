@@ -17,11 +17,15 @@ interface ConnectionOnboardingProps {
   initialLocation?: 'local' | 'remote';
   onBack?: () => void;
   onUseActive?: () => void;
+  onActivate?: (profileId: string) => Promise<void>;
+  progress?: 'connecting' | 'preparing';
   onLanguageChange?: (language: 'zh' | 'en') => void;
 }
 
 /** Device-owned introduction, available before any center runtime is started. */
-export function ConnectionOnboarding({ initialStep = 'welcome', initialLocation = 'local', onBack, onUseActive, onLanguageChange }: ConnectionOnboardingProps) {
+export function ConnectionOnboarding({
+  initialStep = 'welcome', initialLocation = 'local', onBack, onUseActive, onActivate, progress, onLanguageChange,
+}: ConnectionOnboardingProps) {
   const { t, i18n } = useTranslation('onboarding');
   const { t: appT } = useTranslation('app');
   const [managed, setManaged] = useState<{ profile: Extract<ConnectionProfile, { mode: 'remote' }>; action: 'repair' | 'forget' } | null>(null);
@@ -30,7 +34,10 @@ export function ConnectionOnboarding({ initialStep = 'welcome', initialLocation 
   const [language, setLanguage] = useState(resolveInitialLanguage);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const formId = useId();
-  const { profiles, draft, setDraft, busy, error, retry, connect, pair } = useConnectionSetup();
+  const { profiles, draft, setDraft, busy: submitting, error, retry, connect, pair } = useConnectionSetup(onActivate);
+  const busy = submitting || progress !== undefined;
+  const progressLabel = progress === 'preparing' ? t('location.preparing')
+    : location === 'local' ? t('location.starting') : appT('connections.connecting');
 
   useEffect(() => {
     if (step !== 'welcome') headingRef.current?.focus({ preventScroll: true });
@@ -67,12 +74,16 @@ export function ConnectionOnboarding({ initialStep = 'welcome', initialLocation 
       scrollable
       footer={<div className="flex items-center justify-between gap-3">
         <Button variant="ghost" className={ONBOARDING_SECONDARY_ACTION_CLASS} onClick={back} disabled={busy}><ArrowLeft className="h-4 w-4" aria-hidden="true" />{t('actions.previous')}</Button>
-        {step === 'remote' ? <Button type="submit" form={formId} className={ONBOARDING_PRIMARY_ACTION_CLASS} disabled={busy || !isRemoteConnectionDraftComplete(draft)}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}{appT(busy ? 'connections.connecting' : 'connections.pair')}
-        </Button> : <Button className={ONBOARDING_PRIMARY_ACTION_CLASS} disabled={busy || !profiles || (location === 'remote' && !profiles.supports_remote)} onClick={() => {
+        {step === 'remote' ? <Button type="submit" form={formId} className={ONBOARDING_PRIMARY_ACTION_CLASS} aria-busy={busy} disabled={busy || !isRemoteConnectionDraftComplete(draft)}>
+          {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+          <span aria-live="polite">{busy ? progressLabel : appT('connections.pair')}</span>
+        </Button> : <Button className={ONBOARDING_PRIMARY_ACTION_CLASS} aria-busy={busy} disabled={busy || !profiles || (location === 'remote' && !profiles.supports_remote)} onClick={() => {
           if (location === 'remote') setStep('remote');
           else connectProfile('local');
-        }}>{busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}{busy ? appT('connections.connecting') : t('actions.next')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></Button>}
+        }}>
+          <span aria-live="polite">{busy ? progressLabel : t('actions.next')}</span>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <ArrowRight className="h-4 w-4" aria-hidden="true" />}
+        </Button>}
       </div>}
     >
       <div className="w-full">
@@ -89,7 +100,8 @@ export function ConnectionOnboarding({ initialStep = 'welcome', initialLocation 
               return <label key={value} className={cn(
                 'relative flex cursor-pointer flex-col rounded-xl border p-6 transition-colors focus-within:ring-2 focus-within:ring-primary/30 sm:row-span-4 sm:grid sm:grid-rows-subgrid',
                 location === value ? 'border-primary/60 bg-card shadow-xs' : 'border-border bg-card/40 hover:border-foreground/25',
-                (busy || !profiles || unavailable) && 'cursor-default opacity-50',
+                (busy || !profiles || unavailable) && 'cursor-default',
+                (!profiles || unavailable || (busy && location !== value)) && 'opacity-50',
               )}>
                 <input type="radio" name="runtime-location" value={value} checked={location === value} onChange={() => setLocation(value)} disabled={unavailable} className="sr-only" aria-label={t(`location.${value}.title`)} />
                 <div className="mb-6 flex items-center justify-between"><Icon className="h-7 w-7 text-foreground/75" aria-hidden="true" /><span className={cn('flex h-5 w-5 items-center justify-center rounded-full border', location === value ? 'border-primary bg-primary text-primary-foreground' : 'border-border')} aria-hidden="true">{location === value ? <Check className="h-3.5 w-3.5" /> : null}</span></div>

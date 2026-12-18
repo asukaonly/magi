@@ -75,6 +75,8 @@
   },
   "location": {
     "title": "你想在哪里运行 Magi？",
+    "starting": "正在启动 Magi…",
+    "preparing": "正在读取配置…",
     "description": "选择对话、记忆和任务的保存与运行位置。",
     "local": {
       "title": "这台电脑",

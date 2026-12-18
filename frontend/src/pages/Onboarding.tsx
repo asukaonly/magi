@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import { useFirstPageReady } from '@/components/connections/firstConnectionHandoff';
 import OnboardingLoadError from '@/components/onboarding/OnboardingLoadError';
 import { PluginInstallPanel } from '@/components/plugins/PluginInstallPanel';
 import { DesktopTitleBar } from '@/components/layout/DesktopTitleBar';
@@ -32,6 +33,7 @@ const OnboardingPage: React.FC = () => {
   const requestIdRef = useRef(0);
   const navigate = useNavigate();
   const { t } = useTranslation('onboarding');
+  useFirstPageReady(config !== null || loadFailed);
 
   const redirectIfCompleted = useCallback(async (): Promise<boolean> => {
     try {
