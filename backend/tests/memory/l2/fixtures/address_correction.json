@@ -1,0 +1,110 @@
+[
+  {
+    "message": "以后叫我小舟。",
+    "extraction": {
+      "remember_requests": [],
+      "person_alias_declarations": [],
+      "entities": [],
+      "fact_claims": [
+        {
+          "subject_ref": "user:self",
+          "subject_type": "user",
+          "predicate": "PREFERRED_FORM_OF_ADDRESS",
+          "object_ref": "小舟",
+          "object_type": "concept",
+          "fact_kind": "explicit_fact",
+          "temporal_cue": "stable",
+          "raw_time_expression": "以后",
+          "calendar_expression": null,
+          "polarity": "positive",
+          "specificity": "concrete",
+          "evidence_ref": "E1.S1",
+          "confidence": 0.99,
+          "assertion_mode": "asserted",
+          "evidence_mode": "direct",
+          "antecedent_event_ids": []
+        }
+      ],
+      "resolved_refs": [],
+      "diagnostics": {
+        "entity_status": "none"
+      }
+    },
+    "review": {
+      "reviews": [
+        {
+          "claim_index": 0,
+          "verdict": "supported",
+          "chat_action": "set",
+          "directive_ref": "E1.S1"
+        }
+      ]
+    }
+  },
+  {
+    "message": "你记错了，我希望你一直叫我小周，不是小舟。",
+    "extraction": {
+      "remember_requests": [],
+      "person_alias_declarations": [],
+      "entities": [],
+      "fact_claims": [
+        {
+          "subject_ref": "user:self",
+          "subject_type": "user",
+          "predicate": "PREFERRED_FORM_OF_ADDRESS",
+          "object_ref": "小周",
+          "object_type": "concept",
+          "fact_kind": "explicit_fact",
+          "temporal_cue": "stable",
+          "raw_time_expression": "一直",
+          "calendar_expression": null,
+          "polarity": "positive",
+          "specificity": "concrete",
+          "evidence_ref": "E1.S1",
+          "confidence": 0.99,
+          "assertion_mode": "asserted",
+          "evidence_mode": "direct",
+          "antecedent_event_ids": []
+        },
+        {
+          "subject_ref": "user:self",
+          "subject_type": "user",
+          "predicate": "DISALLOWED_FORM_OF_ADDRESS",
+          "object_ref": "小舟",
+          "object_type": "concept",
+          "fact_kind": "explicit_fact",
+          "temporal_cue": "unspecified",
+          "raw_time_expression": "",
+          "calendar_expression": null,
+          "polarity": "positive",
+          "specificity": "concrete",
+          "evidence_ref": "E1.S1",
+          "confidence": 0.99,
+          "assertion_mode": "asserted",
+          "evidence_mode": "direct",
+          "antecedent_event_ids": []
+        }
+      ],
+      "resolved_refs": [],
+      "diagnostics": {
+        "entity_status": "none"
+      }
+    },
+    "review": {
+      "reviews": [
+        {
+          "claim_index": 0,
+          "verdict": "supported",
+          "chat_action": "correct",
+          "directive_ref": "E1.S1"
+        },
+        {
+          "claim_index": 1,
+          "verdict": "unsupported",
+          "chat_action": "none",
+          "directive_ref": ""
+        }
+      ]
+    }
+  }
+]
