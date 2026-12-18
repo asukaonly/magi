@@ -10,7 +10,8 @@ import pytest
 
 from magi.memory.embedding.embedding_service import EmbeddingResult, EmbeddingProfile
 from magi.memory.embedding.sqlite_vec_index import SqliteVecIndex
-from magi.memory.l2.edge_embedding_drain import EdgeEmbeddingDrainer, L2EdgeEmbeddingWorker
+from magi.memory.l2.edge_embedding_drain import EdgeEmbeddingDrainer
+from magi.memory.l2.embedding_worker import L2EmbeddingWorker
 
 
 class _EmbeddingProvider:
@@ -91,15 +92,21 @@ async def test_drainer_persists_exact_vector_profile_and_finishes_worker(
     drainer = EdgeEmbeddingDrainer(
         db_path=store.db_path, embedding_service=provider, edge_vector_index=index
     )
-    worker = L2EdgeEmbeddingWorker(drainer=drainer, idle_interval_seconds=0.01)
+    completed = asyncio.Event()
+
+    class ObservedDrain:
+        async def drain_once(self, *, batch_limit: int, raise_on_error: bool) -> int:
+            count = await drainer.drain_once(batch_limit=batch_limit, raise_on_error=raise_on_error)
+            completed.set()
+            return count
+
+    worker = L2EmbeddingWorker(drainer=ObservedDrain(), idle_interval_seconds=0.01)
     try:
         if worker_mode:
             await worker.start()
             task = worker._task
             assert task is not None
-            async with asyncio.timeout(2):
-                while await store.get_pending_edge_embeddings(limit=10):
-                    await asyncio.sleep(0.01)
+            await asyncio.wait_for(completed.wait(), timeout=2)
             await worker.stop()
             assert task.done() and worker._task is None
         else:

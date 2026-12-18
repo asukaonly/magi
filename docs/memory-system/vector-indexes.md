@@ -163,6 +163,37 @@ worker state directly.
 Each embedding request retains its session and tokenizer through all sub-batches,
 including when the idle timer unloads the manager's current model.
 
+## L2 background publication
+
+Chat feedback still requires a committed projection with validated evidence.
+An entity vector is a derived search index and does not gate a profile change
+or the corresponding receipt. Queries used for grounding and disambiguation
+remain on the read path.
+
+With asynchronous embeddings enabled, catalog writes record `pending` in
+the source transaction. The partial index on pending entity IDs doubles as
+the recovery queue (`v77_entity_index`). Name, type, alias or attribution
+changes invalidate the old vector and advance a per-write nonce, including
+edits that return to the original text. Repeated mention timestamps do not
+invalidate a ready input. The catalog tracks both the configured input profile
+and the actual published vector identity because dimensions can be resolved
+at encoding time. Explicitly writing a skipped row rechecks eligibility.
+
+A separate entity worker coalesces wake-ups for 100 ms, pages 64 identities
+at a time and checks for missed work on startup and every 30 seconds. An
+unpublished row remains pending across cancellation and provider failure.
+A policy rejection removes the vector before setting the skipped state.
+Entity and edge workers use the same clear barrier and lifecycle. Owners
+without a worker process their own writes inline.
+
+A semantic reader joins any active entity batch and attempts to catch up
+the pending set before ranking. The pass is bounded by the initial backlog
+and does not hold a database transaction across model calls. If the index
+cannot catch up, a warning records reduced coverage. Only ready rows matching
+the query profile can be returned. If a stale hit took a candidate slot,
+a scoped search reranks the eligible rows. Switching models may still require
+an online rebuild for full coverage.
+
 Committed graph writes wake the L2 edge embedding worker. Its indexed fallback
 scan defaults to 30 seconds, and provider failures back off while pending edges
 remain eligible for recovery.

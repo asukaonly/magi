@@ -27,6 +27,7 @@ from .embeddings import (
     EMBEDDING_TEXT_BUILDER_VERSION,
     L2EntityCatalogEmbeddingMixin,
 )
+from .pending_embeddings import PendingEntityEmbeddings
 from .queries import L2EntityCatalogQueryMixin
 from .source_event_governance import L2EntitySourceEventGovernanceMixin
 from ...ontology import coerce_unknown_entity_type
@@ -88,6 +89,9 @@ class L2EntityCatalog(
         self._default_vector_enabled = bool(vector_enabled and embedding_service is not None)
         self._vector_index = indexes.create("l2_entities")
         self._edge_vector_index = indexes.create("l2_edges")
+        self.pending_embeddings = PendingEntityEmbeddings(
+            db_path=self.db_path, enabled=self._vectors_enabled, publish=self._publish_pending_entities,
+        )
         self._initialized = False
 
     @property
@@ -108,6 +112,7 @@ class L2EntityCatalog(
         self._initialized = True
 
     async def close(self) -> None:
+        await self.pending_embeddings.worker.stop()
         self._name_index_cache = None
         await self._vector_index.close()
         await self._edge_vector_index.close()
@@ -135,6 +140,7 @@ class L2EntityCatalog(
         if bool(source_namespace) != bool(source_key):
             raise ValueError("Source namespace and key must be provided together")
         now = time.time()
+        profile_id = await self._active_input_profile_id()
         lease_items = normalize_projection_leases(projection_leases, required=False)
         async with sqlite_connection_async(self.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
@@ -287,8 +293,10 @@ class L2EntityCatalog(
                     evidence_event_ids=active_event_ids,
                     now=now,
                 )
+            pending = await self.pending_embeddings.enqueue(db, normalized_entity_id, profile_id=profile_id)
             await db.commit()
-        await self._maybe_embed_entity(normalized_entity_id)
+        if pending:
+            await self.pending_embeddings.committed(normalized_entity_id)
         return normalized_entity_id
 
     async def add_alias(
@@ -303,6 +311,7 @@ class L2EntityCatalog(
         await self.initialize()
         now = time.time()
         normalized_alias = _normalize_alias(alias_text)
+        profile_id = await self._active_input_profile_id()
         lease_items = normalize_projection_leases(projection_leases, required=False)
         async with sqlite_connection_async(self.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
@@ -371,8 +380,10 @@ class L2EntityCatalog(
                     event_ids=active_event_ids,
                     now=now,
                 )
+            pending = await self.pending_embeddings.enqueue(db, entity_id, profile_id=profile_id)
             await db.commit()
-        await self._maybe_embed_entity(entity_id)
+        if pending:
+            await self.pending_embeddings.committed(entity_id)
 
     async def person_alias_owners(self, surface: str) -> dict[str, str]:
         """Return the current person identities that own an exact nickname."""

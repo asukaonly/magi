@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 import aiosqlite
 
@@ -17,7 +16,6 @@ from ..embedding.embedding_text_builders import (
     L2_EDGE_EMBEDDING_TEXT_BUILDER_VERSION,
     build_l2_edge_embedding_text,
 )
-from ..operation_barrier import optional_operation_guard
 from .embedding_evidence import edge_evidence
 
 logger = get_logger(__name__)
@@ -315,65 +313,3 @@ class EdgeEmbeddingDrainer:
 
     def _vector_source_write_lock(self) -> AbstractAsyncContextManager[None]:
         return self._edge_vector_index.source_write_guard()
-
-
-class L2EdgeEmbeddingWorker:
-    """Owns a background loop that drains pending edge embeddings (#86)."""
-
-    def __init__(
-        self,
-        *,
-        drainer: EdgeEmbeddingDrainer,
-        idle_interval_seconds: float = 30.0,
-        pending_event: asyncio.Event | None = None,
-        batch_limit: int = 200,
-    ) -> None:
-        self._drainer = drainer
-        self._pending = pending_event or asyncio.Event()
-        self._idle_interval = max(0.01, float(idle_interval_seconds))
-        self._batch_limit = int(batch_limit)
-        self._running = False
-        self._task: asyncio.Task | None = None
-        self._operation_guard_factory: Callable[[], Any] | None = None
-
-    def set_operation_guard_factory(self, factory: Callable[[], Any]) -> None:
-        """Bind the unified clear barrier used by each drain batch."""
-        self._operation_guard_factory = factory
-
-    async def start(self) -> None:
-        if self._running:
-            return
-        self._running = True
-        self._task = asyncio.create_task(self._run_loop())
-
-    async def stop(self) -> None:
-        self._running = False
-        if self._task is not None:
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
-            self._task = None
-
-    async def _run_loop(self) -> None:
-        backoff = self._idle_interval
-        while self._running:
-            self._pending.clear()
-            try:
-                async with optional_operation_guard(self._operation_guard_factory):
-                    n = await self._drainer.drain_once(batch_limit=self._batch_limit, raise_on_error=True)
-                backoff = self._idle_interval
-                if n >= self._batch_limit:
-                    continue  # likely more pending — drain again immediately
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                logger.warning("edge embedding drain loop error: %s", exc)
-                backoff = min(backoff * 6, 300.0)
-                await asyncio.sleep(backoff)
-                continue
-            try:
-                await asyncio.wait_for(self._pending.wait(), timeout=self._idle_interval)
-            except asyncio.TimeoutError:
-                pass

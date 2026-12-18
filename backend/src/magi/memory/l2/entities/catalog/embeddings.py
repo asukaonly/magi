@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from magi.memory.embedding.sqlite_visibility import sqlite_entity_visibility
-
 import asyncio
-from contextlib import AbstractAsyncContextManager
 import logging
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional, Protocol, cast
 
 import aiosqlite
 
-from .....config.models import EmbeddingBackend
+from .....config.embedding_coordination import get_embedding_execution_generation
+from .....config.models import EmbeddingBackend, EmbeddingMode
 from .....core.sqlite import sqlite_connection_async
 from ....embedding.chunking import ChunkedText
 from ....embedding.embedding_pipeline import (
@@ -22,8 +22,12 @@ from ....embedding.embedding_pipeline import (
 )
 from ....embedding.embedding_service import EmbeddingProfile, MemoryEmbeddingService
 from ....embedding.embedding_text_builders import build_l2_entity_embedding_text
-from ....embedding.ports import VectorIndex
+from ....embedding.ports import VectorIndex, VectorSearchHit
+from ....embedding.scoped_search import ScopedParents, search_scoped_vectors
+from ....embedding.sqlite_visibility import sqlite_entity_visibility
+from ....embedding.usage import embedding_usage
 from ...embedding_evidence import entity_evidence
+from .pending_embeddings import PendingEntityEmbeddings
 from .query_encoding import encode_entity_query
 
 logger = logging.getLogger("magi.memory.l2.entities.catalog")
@@ -40,7 +44,7 @@ class _EntityEmbeddingSnapshot:
     entity_type: str
     aliases: tuple[str, ...]
     text: str
-    updated_at: float
+    revision: bytes | float
     embedding_status: str
     embedding_profile_id: str | None
     last_embedded_at: float | None
@@ -48,6 +52,7 @@ class _EntityEmbeddingSnapshot:
 
 class _EntityCatalogEmbeddingHostProtocol(Protocol):
     db_path: str
+    pending_embeddings: PendingEntityEmbeddings
     _embedding_service: MemoryEmbeddingService | None
     _memory_config_getter: Callable[[], Any] | None
     _default_vector_enabled: bool
@@ -134,9 +139,12 @@ class L2EntityCatalogEmbeddingMixin:
             return False
         config = self._current_memory_config()
         if config is None:
-            return host._default_vector_enabled
+            return host._memory_config_getter is None and host._default_vector_enabled
+        if not hasattr(config, "embedding"):
+            return False
         return bool(
-            config.embedding.backend == EmbeddingBackend.SQLITE_VEC
+            getattr(config.embedding, "mode", None) != EmbeddingMode.OFF
+            and config.embedding.backend == EmbeddingBackend.SQLITE_VEC
             and config.l2.enabled
             and config.l2.vectors_enabled
         )
@@ -150,17 +158,31 @@ class L2EntityCatalogEmbeddingMixin:
         except Exception:
             return None
 
+    async def _active_input_profile_id(self) -> str | None:
+        service = self._embedding_host()._embedding_service
+        if not self._vectors_enabled() or not isinstance(service, MemoryEmbeddingService):
+            return None
+        try:
+            profile = await service.get_active_profile(text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)
+            return profile.profile_id if profile else None
+        except Exception as exc:
+            logger.warning("Entity index profile unavailable: %s", type(exc).__name__)
+            return None
+
+    async def _publish_pending_entities(self, entity_ids: list[str]) -> int:
+        return await self._embed_entities_if_current(entity_ids, pending_only=True)
+
     async def _maybe_embed_entity(self, entity_id: str) -> bool:
         try:
             return await self._embed_entity_if_current(entity_id)
         except Exception as exc:
-            logger.debug("Failed to embed L2 entity %s: %s", entity_id, exc)
+            logger.debug("Failed to embed L2 entity: %s", type(exc).__name__)
             return False
 
     async def _embed_entity_if_current(self, entity_id: str) -> bool:
         return await self._embed_entities_if_current([entity_id]) > 0
 
-    async def _embed_entities_if_current(self, entity_ids: list[str]) -> int:
+    async def _embed_entities_if_current(self, entity_ids: list[str], *, pending_only: bool = False) -> int:
         host = self._embedding_host()
         if not self._vectors_enabled():
             return 0
@@ -171,6 +193,7 @@ class L2EntityCatalogEmbeddingMixin:
             snapshot
             for entity_id in dict.fromkeys(entity_ids)
             if (snapshot := await self._load_entity_embedding_snapshot(entity_id)) is not None
+            and (not pending_only or snapshot.embedding_status == "pending")
             and snapshot.text
         ]
         if not snapshots:
@@ -190,35 +213,43 @@ class L2EntityCatalogEmbeddingMixin:
             text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
             evidence_reader=evidence,
         )
-        results = await pipeline.prepare_items(
-            [
-                EmbeddingPipelineItem(
-                    parent_id=snapshot.entity_id,
-                    chunks=[
-                        ChunkedText(
-                            chunk_id=snapshot.entity_id,
-                            text=snapshot.text,
-                            chunk_index=0,
-                            char_start=0,
-                            char_end=len(snapshot.text),
-                            token_estimate=max(1, len(snapshot.text) // 4),
-                        )
-                    ],
-                    metadata={"kind": "entity"},
-                    payload=snapshot,
-                )
-                for snapshot in snapshots
-            ]
-        )
+        generation = get_embedding_execution_generation()
+        with embedding_usage("entity_index"):
+            results = await pipeline.prepare_items(
+                [
+                    EmbeddingPipelineItem(
+                        parent_id=snapshot.entity_id,
+                        chunks=[
+                            ChunkedText(
+                                chunk_id=snapshot.entity_id,
+                                text=snapshot.text,
+                                chunk_index=0,
+                                char_start=0,
+                                char_end=len(snapshot.text),
+                                token_estimate=max(1, len(snapshot.text) // 4),
+                            )
+                        ],
+                        metadata={"kind": "entity"},
+                        payload=snapshot,
+                    )
+                    for snapshot in snapshots
+                ]
+            )
+        if not self._vectors_enabled() or generation != get_embedding_execution_generation():
+            return 0
         if pipeline.policy_skips:
             async with self._entity_vector_write_lock():
                 for snapshot in snapshots:
                     if snapshot.entity_id not in pipeline.policy_skips:
                         continue
-                    if await self._update_entity_embedding_state(
+                    if not await self._entity_snapshot_matches(snapshot):
+                        continue
+                    # A failed deletion must remain recoverable on the next drain.
+                    await vector_index.delete_entity(entity_id=snapshot.entity_id)
+                    await self._update_entity_embedding_state(
                         snapshot=snapshot, status="skipped", profile_id=None, embedded_at=None,
-                    ):
-                        await vector_index.delete_entity(entity_id=snapshot.entity_id)
+                        input_profile_id=None, generation=generation,
+                    )
         if not results:
             return 0
         async with self._entity_vector_write_lock():
@@ -250,6 +281,8 @@ class L2EntityCatalogEmbeddingMixin:
                     status=EMBEDDING_STATUS_READY,
                     profile_id=profile.profile_id,
                     embedded_at=result.embedded_at,
+                    input_profile_id=result.execution_snapshot.profile_id,
+                    generation=generation,
                 ):
                     updated += 1
                 else:
@@ -275,7 +308,7 @@ class L2EntityCatalogEmbeddingMixin:
     ) -> _EntityEmbeddingSnapshot | None:
         async with db.execute(
             """
-            SELECT entity_id, canonical_name, entity_type, updated_at,
+            SELECT entity_id, canonical_name, entity_type, embedding_revision, updated_at,
                    embedding_status, embedding_profile_id, last_embedded_at
             FROM entity_catalog
             WHERE entity_id = ?
@@ -309,7 +342,9 @@ class L2EntityCatalogEmbeddingMixin:
             entity_type=entity_type,
             aliases=aliases,
             text=str(text),
-            updated_at=float(entity["updated_at"]),
+            # Pending rows have a content revision, independent of mention timestamps.
+            # Rebuilds of disabled or ready records must still fence source updates.
+            revision=entity["embedding_revision"] or float(entity["updated_at"]),
             embedding_status=str(entity["embedding_status"] or EMBEDDING_STATUS_DISABLED),
             embedding_profile_id=(
                 str(entity["embedding_profile_id"])
@@ -353,6 +388,8 @@ class L2EntityCatalogEmbeddingMixin:
         status: str,
         profile_id: str | None,
         embedded_at: float | None,
+        input_profile_id: str | None,
+        generation: int,
     ) -> bool:
         host = self._embedding_host()
         async with sqlite_connection_async(host.db_path) as db:
@@ -363,17 +400,17 @@ class L2EntityCatalogEmbeddingMixin:
                     db,
                     snapshot.entity_id,
                 )
-                if current != snapshot:
+                if current != snapshot or generation != get_embedding_execution_generation():
                     await db.rollback()
                     return False
                 cursor = await db.execute(
                     """
                     UPDATE entity_catalog
                     SET embedding_status = ?, embedding_profile_id = ?,
-                        last_embedded_at = ?, updated_at = updated_at
+                        last_embedded_at = ?, embedding_input_profile_id = ?, embedding_revision = NULL
                     WHERE entity_id = ?
                     """,
-                    (status, profile_id, embedded_at, snapshot.entity_id),
+                    (status, profile_id, embedded_at, input_profile_id, snapshot.entity_id),
                 )
                 await db.commit()
                 return int(cursor.rowcount) == 1
@@ -405,6 +442,7 @@ class L2EntityCatalogEmbeddingMixin:
                 async with db.execute("SELECT 1 FROM entity_catalog LIMIT 1") as cursor:
                     if await cursor.fetchone() is None:
                         return []
+            generation = get_embedding_execution_generation()
             embedding = await encode_entity_query(
                 host._embedding_service, query_text, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
             )
@@ -414,24 +452,62 @@ class L2EntityCatalogEmbeddingMixin:
                 embedding,
                 text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
             )
-            hits = await host._vector_index.search(embedding=embedding, limit=limit)
+            profile_id = embedding.index_identity
+            if not profile_id:
+                return []
+            try:
+                caught_up = await host.pending_embeddings.catch_up()
+            except Exception as exc:
+                logger.warning("Entity index catch-up failed: %s", type(exc).__name__)
+                caught_up = False
+            if not caught_up:
+                logger.warning("Entity semantic search has pending vectors; using current rows only")
+            if generation != get_embedding_execution_generation() or not self._vectors_enabled():
+                return []
+            async with self._entity_vector_write_lock():
+                hits = await host._vector_index.search(embedding=embedding, limit=limit)
+                entities = await self._ready_entities(hits, profile_id)
+                if len(entities) < len(hits):
+                    # A pending or withdrawn vector must not consume a top-k slot.
+                    hits = await search_scoped_vectors(
+                        host._vector_index, embedding=embedding, limit=limit,
+                        parents=ScopedParents(self._ready_pages(profile_id)),
+                    )
+                    entities = await self._ready_entities(hits, profile_id)
+            if generation != get_embedding_execution_generation():
+                return []
+            return entities[:limit]
         except Exception as exc:
-            logger.debug("L2 entity semantic search failed: %s", exc)
-            return []
-        if not hits:
+            logger.debug("L2 entity semantic search failed: %s", type(exc).__name__)
             return []
 
-        hit_ids = [hit.entity_id for hit in hits]
-        distance_by_id = {hit.entity_id: hit.distance for hit in hits}
+    async def _ready_pages(self, profile_id: str) -> AsyncIterator[dict[str, str]]:
+        after = ""
+        while True:
+            async with sqlite_connection_async(self._embedding_host().db_path) as db:
+                async with db.execute(
+                    """SELECT entity_id FROM entity_catalog
+                       WHERE embedding_status='ready' AND embedding_profile_id=? AND entity_id>?
+                       ORDER BY entity_id LIMIT 2048""", (profile_id, after),
+                ) as cursor:
+                    ids = [str(row[0]) for row in await cursor.fetchall()]
+            if not ids:
+                return
+            yield {key: key for key in ids}
+            after = ids[-1]
+
+    async def _ready_entities(self, hits: list[VectorSearchHit], profile_id: str) -> list[dict[str, Any]]:
+        if not hits:
+            return []
+        distances = {hit.entity_id: hit.distance for hit in hits}
+        rows = await self._embedding_host()._list_entities(limit=len(hits), entity_ids=list(distances))
         entities = [
-            entity
-            for entity in await host._list_entities(limit=len(hit_ids), entity_ids=hit_ids)
-            if entity.get("embedding_status") == EMBEDDING_STATUS_READY
+            dict(row, distance=distances[row["entity_id"]]) for row in rows
+            if row["embedding_status"] == EMBEDDING_STATUS_READY
+            and row["embedding_profile_id"] == profile_id
+            and row["entity_id"] in distances
         ]
-        for entity in entities:
-            entity["distance"] = distance_by_id.get(entity["entity_id"])
-        entities.sort(key=lambda item: item.get("distance") or float("inf"))
-        return entities[:limit]
+        return sorted(entities, key=lambda item: item["distance"])
 
     def _embedding_host(self) -> _EntityCatalogEmbeddingHostProtocol:
         return cast(_EntityCatalogEmbeddingHostProtocol, self)

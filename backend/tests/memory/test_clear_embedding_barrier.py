@@ -9,7 +9,7 @@ import pytest
 
 from magi.events.events import Event, EventLevel, EventTypes
 from magi.memory.event_contracts import normalize_runtime_event
-from magi.memory.l2.edge_embedding_drain import L2EdgeEmbeddingWorker
+from magi.memory.l2.embedding_worker import L2EmbeddingWorker
 from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.l3.models import L3Candidate
 from magi.memory.l3.summary_store import L3SummaryStore
@@ -685,7 +685,7 @@ async def test_l2_edge_worker_finishes_active_drain_before_clear(tmp_path) -> No
             new_processed.set()
             return 0
 
-    worker = L2EdgeEmbeddingWorker(
+    worker = L2EmbeddingWorker(
         drainer=Drainer(),  # type: ignore[arg-type]
         idle_interval_seconds=0.01,
         batch_limit=1,

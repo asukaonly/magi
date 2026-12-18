@@ -19,7 +19,8 @@ from .l0.working_memory import L0WorkingMemoryStore
 from .l1.event_store import L1EventStore
 from .l1.ports import MemoryEventRepository
 from .storage_usage import MemoryStorageUsage
-from .l2.edge_embedding_drain import EdgeEmbeddingDrainer, L2EdgeEmbeddingWorker
+from .l2.edge_embedding_drain import EdgeEmbeddingDrainer
+from .l2.embedding_worker import L2EmbeddingWorker
 from .l2.entities.catalog import L2EntityCatalog
 from .l2.llm_service import L2LLMService
 from .l2.pipeline import L2Pipeline
@@ -274,7 +275,8 @@ class UnifiedMemoryStore(
         for store in (self.l1, self.l3, self.l4):
             if store is not None:
                 store.set_operation_guard_factory(self.memory_operation_guard)
-        self._edge_embedding_worker.set_operation_guard_factory(self.memory_operation_guard)
+        for worker in self._l2_embedding_workers():
+            worker.set_operation_guard_factory(self.memory_operation_guard)
 
     def _initialize_layer_slots(
         self,
@@ -341,6 +343,8 @@ class UnifiedMemoryStore(
             memory_config_getter=context.memory_config_getter,
             vector_enabled=context.tuning.enable_l2_vectors,
         )
+        if context.tuning.async_embeddings:
+            self._entity_embedding_worker = self.l2_entity_catalog.pending_embeddings.worker
         self.l2.set_edge_vector_index(self.l2_entity_catalog.edge_vector_index)
         self.l2_promotion_counter = L2PromotionCounter(db_path=context.paths.shared_memory_db_path)
         self.l2_llm_service = L2LLMService(context.scenario_llm_pool)
@@ -387,7 +391,7 @@ class UnifiedMemoryStore(
                 else None
             ),
         )
-        self._edge_embedding_worker = L2EdgeEmbeddingWorker(
+        self._edge_embedding_worker = L2EmbeddingWorker(
             drainer=self._edge_embedding_drainer,
             idle_interval_seconds=drain_interval,
             pending_event=self.l2.edge_embedding_changed if self.l2 is not None else None,

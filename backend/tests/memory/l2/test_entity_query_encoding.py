@@ -66,7 +66,10 @@ async def test_extraction_reuses_encoding_but_reads_live_candidates_twice(tmp_pa
         if limit == 3:
             return []
         async with sqlite_connection_async(path) as db:
-            await db.execute("UPDATE entity_catalog SET embedding_status='ready'")
+            await db.execute(
+                "UPDATE entity_catalog SET embedding_status='ready', embedding_profile_id=?",
+                (embedding.index_identity,),
+            )
             await db.commit()
         return [SimpleNamespace(entity_id="instrument", distance=0.25)]
 

@@ -15,6 +15,7 @@ from ..core.sqlite import secure_compact_sqlite
 from .archives.ports import ArchiveWriter
 from .clear_generation import current_memory_clear_generation
 from .forgetting.redactions import repair_withdrawn_sources
+from .l2.embedding_worker import L2EmbeddingWorker
 from .l2.projection.entity_links import (
     begin_event_entity_link_projection_clear,
     clear_event_entity_link_projection_recovery,
@@ -51,7 +52,8 @@ class UnifiedMemoryLifecycleMixin:
     l3: Any
     l4: Any
     _edge_embedding_drainer: Any
-    _edge_embedding_worker: Any
+    _edge_embedding_worker: L2EmbeddingWorker | None
+    _entity_embedding_worker: L2EmbeddingWorker | None = None
     _portrait_projection_scheduler: Any
     _archive_storage: ArchiveWriter
     _write_lock: Any
@@ -62,6 +64,10 @@ class UnifiedMemoryLifecycleMixin:
     history_index: Any
     history_preparation: Any
     _initialized: bool
+
+    def _l2_embedding_workers(self) -> tuple[L2EmbeddingWorker, ...]:
+        workers = (self._entity_embedding_worker, self._edge_embedding_worker)
+        return tuple(worker for worker in workers if worker is not None)
 
     async def initialize(
         self,
@@ -102,14 +108,14 @@ class UnifiedMemoryLifecycleMixin:
         if start_workers and start_projection_workers and self.l2_pipeline is not None:
             await self.l2_pipeline.start()
 
-        # Start the L2 edge-embedding drain only when vectors are enabled.
+        # Recovery must finish before either index owner publishes new vectors.
         if (
             start_workers
-            and self._edge_embedding_worker is not None
             and self.l2_entity_catalog is not None
             and self.l2_entity_catalog.embedding_service is not None
         ):
-            await self._edge_embedding_worker.start()
+            for worker in self._l2_embedding_workers():
+                await worker.start()
 
         if start_workers and recover_pending:
             await self.vector_indexes.start_recovery()
@@ -126,8 +132,8 @@ class UnifiedMemoryLifecycleMixin:
             await self.l2_pipeline.shutdown()
         if self._portrait_projection_scheduler is not None:
             await self._portrait_projection_scheduler.shutdown()
-        if self._edge_embedding_worker is not None:
-            await self._edge_embedding_worker.stop()
+        for worker in self._l2_embedding_workers():
+            await worker.stop()
         if self.l2_entity_catalog is not None:
             await self.l2_entity_catalog.close()
         for store in (self.l0, self.l1, self.l3, self.l4):
@@ -157,10 +163,7 @@ class UnifiedMemoryLifecycleMixin:
                         self.l2_pipeline is not None
                         and self.l2_pipeline.is_running
                     )
-                    edge_worker_was_running = bool(
-                        self._edge_embedding_worker is not None
-                        and getattr(self._edge_embedding_worker, "_running", False)
-                    )
+                    running_indexes = tuple(worker for worker in self._l2_embedding_workers() if worker.running)
                     l3_embedding_was_running = self._embedding_worker_is_running(self.l3)
                     l4_embedding_was_running = self._embedding_worker_is_running(self.l4)
                     l1_embedding_was_running = bool(
@@ -231,7 +234,7 @@ class UnifiedMemoryLifecycleMixin:
                     try:
                         await self._resume_memory_writers(
                             pipeline_was_running=pipeline_was_running,
-                            edge_worker_was_running=edge_worker_was_running,
+                            running_indexes=running_indexes,
                             l1_embedding_was_running=l1_embedding_was_running,
                             l3_embedding_was_running=l3_embedding_was_running,
                             l4_embedding_was_running=l4_embedding_was_running,
@@ -294,10 +297,7 @@ class UnifiedMemoryLifecycleMixin:
                         self.l2_pipeline is not None
                         and self.l2_pipeline.is_running
                     )
-                    edge_worker_was_running = bool(
-                        self._edge_embedding_worker is not None
-                        and getattr(self._edge_embedding_worker, "_running", False)
-                    )
+                    running_indexes = tuple(worker for worker in self._l2_embedding_workers() if worker.running)
                     l1_embedding_was_running = bool(
                         self.l1 is not None and getattr(self.l1, "_embedding_workers", None)
                     )
@@ -315,7 +315,7 @@ class UnifiedMemoryLifecycleMixin:
                     try:
                         await self._resume_memory_writers(
                             pipeline_was_running=pipeline_was_running,
-                            edge_worker_was_running=edge_worker_was_running,
+                            running_indexes=running_indexes,
                             l1_embedding_was_running=l1_embedding_was_running,
                             l3_embedding_was_running=l3_embedding_was_running,
                             l4_embedding_was_running=l4_embedding_was_running,
@@ -360,10 +360,7 @@ class UnifiedMemoryLifecycleMixin:
                         self.l2_pipeline is not None
                         and self.l2_pipeline.is_running
                     )
-                    edge_worker_was_running = bool(
-                        self._edge_embedding_worker is not None
-                        and getattr(self._edge_embedding_worker, "_running", False)
-                    )
+                    running_indexes = tuple(worker for worker in self._l2_embedding_workers() if worker.running)
                     l1_embedding_was_running = bool(
                         self.l1 is not None and getattr(self.l1, "_embedding_workers", None)
                     )
@@ -375,7 +372,7 @@ class UnifiedMemoryLifecycleMixin:
                         try:
                             await self._resume_memory_writers(
                                 pipeline_was_running=pipeline_was_running,
-                                edge_worker_was_running=edge_worker_was_running,
+                                running_indexes=running_indexes,
                                 l1_embedding_was_running=l1_embedding_was_running,
                                 l3_embedding_was_running=l3_embedding_was_running,
                                 l4_embedding_was_running=l4_embedding_was_running,
@@ -416,8 +413,8 @@ class UnifiedMemoryLifecycleMixin:
             await self.l2_pipeline.abort_for_clear()
         if self._portrait_projection_scheduler is not None:
             await self._portrait_projection_scheduler.shutdown()
-        if self._edge_embedding_worker is not None:
-            await self._edge_embedding_worker.stop()
+        for worker in self._l2_embedding_workers():
+            await worker.stop()
         for store in (self.l1, self.l3, self.l4):
             if store is not None and hasattr(store, "abort_for_clear"):
                 await store.abort_for_clear()
@@ -426,7 +423,7 @@ class UnifiedMemoryLifecycleMixin:
         self,
         *,
         pipeline_was_running: bool,
-        edge_worker_was_running: bool,
+        running_indexes: tuple[L2EmbeddingWorker, ...],
         l1_embedding_was_running: bool,
         l3_embedding_was_running: bool,
         l4_embedding_was_running: bool,
@@ -438,8 +435,8 @@ class UnifiedMemoryLifecycleMixin:
             operations.append(("l3_embedding", self.l3.initialize))
         if l1_embedding_was_running and self.l1 is not None:
             operations.append(("l1_embedding", self.l1.initialize))
-        if edge_worker_was_running and self._edge_embedding_worker is not None:
-            operations.append(("l2_edge_embedding", self._edge_embedding_worker.start))
+        for worker in running_indexes:
+            operations.append(("l2_embedding", worker.start))
         if pipeline_was_running and self.l2_pipeline is not None:
             operations.append(("l2_pipeline", self.l2_pipeline.start))
         failures: list[tuple[str, Exception]] = []
