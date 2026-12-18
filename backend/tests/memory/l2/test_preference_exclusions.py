@@ -59,9 +59,7 @@ async def _say(
     content = f'我{raw}{"不再" if negative else "一直"}{phrase}苹果'
     adapter._responses.append(
         _response(
-            event_id=event_id,
             object_ref=APPLE_ID,
-            evidence=content,
             entities=[_entity("苹果", "苹果", "other", resolved_id=APPLE_ID)],
             predicate=predicate,
             polarity="negative" if negative else "positive",

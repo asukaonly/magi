@@ -62,7 +62,7 @@ def test_phase1_render_keeps_each_event_timezone_and_utc_fallback():
     )
     headers = [line for line in prompt.splitlines() if line.startswith("### [USER]")]
     assert headers == [
-        "### [USER] [#evt-0] 2026-07-01 09:00:00+08:00",
-        "### [USER] [#evt-1] 2026-06-30 21:00:00-04:00",
-        "### [USER] [#evt-2] 2026-07-01 01:00:00+00:00",
+        "### [USER] [#E1] 2026-07-01 09:00:00+08:00",
+        "### [USER] [#E2] 2026-06-30 21:00:00-04:00",
+        "### [USER] [#E3] 2026-07-01 01:00:00+00:00",
     ]

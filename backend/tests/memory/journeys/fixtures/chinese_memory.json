@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "cases": [
     {
       "id": "mixed_identity",
@@ -14,7 +14,6 @@
         "temporal_cue": "unspecified",
         "polarity": "positive",
         "specificity": "concrete",
-        "evidence_text": "我叫明日香2",
         "confidence": 0.96,
         "assertion_mode": "asserted"
       }
@@ -32,7 +31,6 @@
         "temporal_cue": "unspecified",
         "polarity": "negative",
         "specificity": "concrete",
-        "evidence_text": "我不是明日香3。",
         "confidence": 0.96,
         "assertion_mode": "asserted"
       }
@@ -50,7 +48,6 @@
         "temporal_cue": "one_off",
         "polarity": "positive",
         "specificity": "concrete",
-        "evidence_text": "今天吃了红烧肉，我觉得比上次好吃。",
         "confidence": 0.96,
         "assertion_mode": "asserted"
       }
@@ -68,7 +65,6 @@
         "temporal_cue": "stable",
         "polarity": "positive",
         "specificity": "concrete",
-        "evidence_text": "我一直很喜欢爵士乐。",
         "confidence": 0.96,
         "assertion_mode": "asserted"
       }
@@ -86,7 +82,6 @@
         "temporal_cue": "stable",
         "polarity": "positive",
         "specificity": "concrete",
-        "evidence_text": "我一直很喜欢 DIIV，最近又把《Oshin》听了几遍。",
         "confidence": 0.96,
         "assertion_mode": "asserted"
       }
@@ -104,7 +99,6 @@
         "temporal_cue": "recent",
         "polarity": "positive",
         "specificity": "concrete",
-        "evidence_text": "我最近喜欢听环境音乐。",
         "confidence": 0.96,
         "assertion_mode": "asserted"
       }
@@ -122,7 +116,6 @@
         "temporal_cue": "stable",
         "polarity": "positive",
         "specificity": "concrete",
-        "evidence_text": "如果我喜欢重金属，你会推荐什么？",
         "confidence": 0.96,
         "assertion_mode": "hypothetical"
       }
@@ -141,7 +134,6 @@
         "polarity": "positive",
         "specificity": "concrete",
         "assertion_mode": "asserted",
-        "evidence_text": "我蛮喜欢苹果的，你觉得苹果产品怎么样",
         "confidence": 0.9
       }
     },
@@ -159,7 +151,6 @@
         "polarity": "positive",
         "specificity": "concrete",
         "assertion_mode": "asserted",
-        "evidence_text": "我比较在意流畅度和软件生态吧",
         "confidence": 0.9
       }
     },
@@ -177,7 +168,6 @@
         "polarity": "positive",
         "specificity": "concrete",
         "assertion_mode": "asserted",
-        "evidence_text": "请叫我香香",
         "confidence": 0.9
       }
     }

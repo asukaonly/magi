@@ -45,9 +45,8 @@ def _external_interest_phase1() -> str:
                     "temporal_cue": "unspecified",
                     "polarity": "positive",
                     "specificity": "concrete",
-                    "evidence_text": "browsed rock climbing gear reviews",
+                    "evidence_ref": "E1.S1",
                     "confidence": 0.8,
-                    "supporting_event_ids": ["evt-ext-interest-1"],
                 }
             ],
             "resolved_refs": [],

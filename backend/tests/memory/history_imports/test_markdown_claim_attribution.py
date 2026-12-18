@@ -37,7 +37,7 @@ async def test_imported_document_preserves_prose_and_rejects_non_author_claims(
     markdown = tmp_path / "Personal notes.md"
     markdown.write_text(content, encoding="utf-8")
     payload = json.loads(_response(
-        event_id="current", object_ref="group:diiv", evidence=evidence,
+        object_ref="group:diiv",
         entities=[_entity("DIIV", "DIIV", "group", resolved_id="group:diiv")],
         object_type="group", temporal_cue="stable",
     ))
@@ -68,6 +68,10 @@ async def test_imported_document_preserves_prose_and_rejects_non_author_claims(
             included_source_ids=preview.included_source_ids,
         )
         await _wait_for_import_and_l2(service, memory, job_id=preview.job_id)
+        if kept or assertion_mode == "quoted":
+            assert evidence in adapter.sentences["E1.S1"]
+        else:
+            assert adapter.sentences == {}
         claims = await memory.l2.list_grounded_claims(user_id="local_user")
         assert len(claims) == kept
         portrait = await UserPortraitProjectionBuilder(memory.l2).build("local_user")

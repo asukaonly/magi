@@ -7,6 +7,7 @@ from collections.abc import Sequence
 
 from .....events.events import EventTypes
 from ....event_contracts import MemoryEvent
+from ...claim_text import grounded_reference_surface
 from ...entity_names import valid_entity_name
 from ...models import L2BatchEvent, L2Phase1Result
 from ...phase1_models import L2AssertionMode, PersonAliasDeclaration
@@ -51,13 +52,19 @@ def _recover_split_declaration(
         alias in (person.surface, *person.alias_signals) for person in people
     ):
         return None
+    if not isinstance(event, L2BatchEvent):
+        return None
+    start = len(event.content) - len(event.content.lstrip())
     if not any(
         claim.assertion_mode is L2AssertionMode.ASSERTED
         and claim.polarity == "positive"
         and event.event_id in claim.supporting_event_ids
         and claim.object_type == "person"
-        and name in claim.evidence_text
-        and claim.evidence_text.strip() == antecedent.strip()
+        and grounded_reference_surface(claim, result, role="object") == name
+        and claim.evidence_span is not None
+        and claim.evidence_span.start == start
+        and claim.evidence_span.end >= start + len(antecedent.rstrip())
+        and claim.evidence_span.locate(event, claim.evidence_text) is not None
         for claim in result.fact_claims
     ):
         return None

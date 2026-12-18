@@ -91,8 +91,8 @@ async def test_manual_denial_uses_resolved_source_identity(
             event_ids.append(event_id)
             raw_ref = EXTRACTED_REF if index else TARGET_ID
             adapter._responses = [_response(
-                event_id=event_id, object_ref=raw_ref, object_type="place",
-                fact_kind="explicit_fact", evidence=content,
+                object_ref=raw_ref, object_type="place",
+                fact_kind="explicit_fact",
                 entities=[_entity("上海", "上海", "place", resolved_id=raw_ref)],
                 predicate="LIVES_IN", polarity="negative" if index else "positive",
                 temporal_cue=cue if index else "stable",

@@ -30,7 +30,7 @@ async def test_calendar_meaning_uses_frozen_source_time_and_survives_restart(tmp
     anchor = datetime(2026, 8, 3, 12, tzinfo=zone).timestamp()
     evidence = f"我计划{raw}去海边"
     store, adapter = await _open_store(tmp_path, _response(
-        event_id="evt-calendar", object_ref="去海边", evidence=evidence, entities=[],
+        object_ref="去海边", entities=[],
         predicate="PLANS_TO", object_type="activity", fact_kind="future_intent",
         raw_time_expression=raw, calendar_expression=meaning,
     ))
@@ -81,7 +81,7 @@ async def test_calendar_meaning_uses_frozen_source_time_and_survives_restart(tmp
 async def test_unresolved_historical_preference_cannot_become_current_memory(tmp_path, meaning):
     text = "我在2020年9月一直喜欢苹果"
     store, _adapter = await _open_store(tmp_path, _response(
-        event_id="evt-unresolved-past", object_ref=APPLE_ID, evidence=text,
+        object_ref=APPLE_ID,
         entities=[_entity("苹果", "苹果", "other", resolved_id=APPLE_ID)],
         temporal_cue="stable", raw_time_expression="2020年9月", calendar_expression=meaning,
     ))
@@ -107,9 +107,7 @@ async def test_observation_preference_remains_current_without_invented_end(tmp_p
     store, _adapter = await _open_store(
         tmp_path,
         _response(
-            event_id="evt-observation",
             object_ref=APPLE_ID,
-            evidence=text,
             entities=[_entity("苹果", "苹果", "other", resolved_id=APPLE_ID)],
             temporal_cue="recent",
             raw_time_expression=raw,
@@ -141,7 +139,7 @@ async def test_bounded_preference_reaches_current_reads_only_inside_its_day(tmp_
     anchor = datetime(2026, 8, 3, 12, tzinfo=zone).timestamp()
     text = "我今天喜欢苹果"
     store, _adapter = await _open_store(tmp_path, _response(
-        event_id="evt-bounded-preference", object_ref=APPLE_ID, evidence=text,
+        object_ref=APPLE_ID,
         entities=[_entity("苹果", "苹果", "other", resolved_id=APPLE_ID)],
         temporal_cue="recent", raw_time_expression="今天",
         calendar_expression={"kind": "relative_period", "unit": "day", "offset": 0},
@@ -162,7 +160,7 @@ async def test_bounded_preference_reaches_current_reads_only_inside_its_day(tmp_
         assert stats["extract_completed"] == 1 and stats["extract_failed"] == 0
         for at, expected in ((anchor, True), (anchor + 86400, False)):
             with monkeypatch.context() as clock:
-                clock.setattr(time, "time", lambda: at)
+                clock.setattr(time, "time", lambda at=at: at)
                 assertions = await store.l2.list_current_assertions(entity_id="user:u1")
                 portrait = await UserPortraitProjectionBuilder(store.l2).build("u1")
                 assert bool(assertions) is expected

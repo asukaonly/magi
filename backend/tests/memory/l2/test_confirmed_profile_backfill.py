@@ -29,11 +29,11 @@ async def _address(store, adapter, monkeypatch, name, at, *, imported=None, even
         if review(kwargs) is not None:
             return json.dumps({"reviews": [{
                 "claim_index": 0, "verdict": "supported", "chat_action": "set",
-                "directive_quote": content,
+                "directive_ref": "E1.S1",
             }]})
 
     adapter._responses = [_response(
-        event_id=event_id, object_ref=name, evidence=content, entities=[],
+        object_ref=name, entities=[],
         predicate="PREFERRED_FORM_OF_ADDRESS", fact_kind="explicit_fact",
     )]
     before = store.get_l2_pipeline_stats()["extract_completed"]

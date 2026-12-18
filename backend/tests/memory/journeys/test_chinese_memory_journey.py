@@ -64,14 +64,13 @@ class ScriptedTransport:
             payload = json.loads(review_response)
         elif "## Messages to Analyze" in prompt:
             window = prompt.split("## Messages to Analyze", 1)[1].split("## Focal Subject", 1)[0]
-            entries = re.findall(
-                r"### \[USER\] \[#([^\]]+)\][^\n]*\n(.*?)(?=\n### |\Z)", window, re.S
-            )
-            claims = []
-            for event_id, content in entries:
-                for case in CASES:
-                    if case["text"] in content:
-                        claims.append({**case["claim"], "supporting_event_ids": [event_id]})
+            entries = re.findall(r"^\[(E\d+\.S\d+)\] (.+)$", window, re.MULTILINE)
+            claims = [
+                {**case["claim"], "evidence_ref": ref}
+                for ref, sentence in entries
+                for case in CASES
+                if case["text"] == sentence
+            ]
             entities = [
                 {
                     "referent_kind": "entity",

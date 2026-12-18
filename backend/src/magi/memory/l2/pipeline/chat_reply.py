@@ -15,9 +15,11 @@ if TYPE_CHECKING:
 ADDRESS_REPLY_INSTRUCTION = """
 A single proposed form of address from the previous USER turn is pending.
 Include this additional top-level JSON member even when no facts are extracted:
-"address_reply": {"choice":"accept|retract|none","name":"exact nickname from the previous user message","quote":"complete current user message verbatim"}.
+"address_reply": {"scope":"standing|temporary|unclear","choice":"accept|retract|none","name":"exact nickname from the previous user message","quote":"complete current user message verbatim"}.
 Judge the entire current user reply to their own proposal. Never accept
-an assistant guess.
+an assistant guess. Decide scope FIRST. A limit to this day, occasion, task or
+conversation is temporary and requires choice=none. Only standing use may
+accept a proposal. A direct instruction without a time limit can be standing.
 - retract: the user disowns the proposal, including saying it was a joke.
 - accept: the user directs you to use that name. Resolve an elliptical
   naming instruction against the pending name. It can omit the subject,

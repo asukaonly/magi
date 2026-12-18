@@ -16,25 +16,25 @@ from memory.l2.test_llm_service import (
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("source", "action", "quote", "cue", "first", "expected"),
+    ("source", "action", "directive_ref", "cue", "first", "expected"),
     [
-        ("chat", "set", "叫我明日香", "unspecified", False, "set"),
-        ("chat", "set", "叫我明日香", "unspecified", True, "suggest"),
-        ("chat", "suggest", "叫我明日香", "unspecified", False, "suggest"),
-        ("chat", "set", "叫我明日香", "one_off", False, None),
-        ("chat", "change", "叫我明日香", "recent", False, None),
-        ("chat", "stop", "叫我明日香", "stable", False, None),
-        ("chat", "set", "请叫我明日香", "stable", False, None),
-        ("chat", "set", "其他指令", "stable", False, None),
+        ("chat", "set", "E1.S1", "unspecified", False, "set"),
+        ("chat", "set", "E1.S1", "unspecified", True, "suggest"),
+        ("chat", "suggest", "E1.S1", "unspecified", False, "suggest"),
+        ("chat", "set", "E1.S1", "one_off", False, None),
+        ("chat", "change", "E1.S1", "recent", False, None),
+        ("chat", "stop", "E1.S1", "stable", False, None),
+        ("chat", "set", "E2.S1", "stable", False, None),
+        ("chat", "set", "E1.S2", "stable", False, None),
         ("chat", "set", "", "stable", False, None),
-        ("chat", "erase", "叫我明日香", "stable", False, None),
-        ("document", "set", "叫我明日香", "stable", False, None),
+        ("chat", "erase", "E1.S1", "stable", False, None),
+        ("document", "set", "E1.S1", "stable", False, None),
     ],
 )
 async def test_chat_instruction_needs_supported_direct_authored_claim(
     source,
     action,
-    quote,
+    directive_ref,
     cue,
     first,
     expected,
@@ -45,7 +45,7 @@ async def test_chat_instruction_needs_supported_direct_authored_claim(
         "claim_index": 0,
         "verdict": "supported",
         "chat_action": action,
-        "directive_quote": quote,
+        "directive_ref": directive_ref,
     }
     adapter = _FakeAdapter(
         json.dumps(payload), review_responses=[json.dumps({"reviews": [review]})]

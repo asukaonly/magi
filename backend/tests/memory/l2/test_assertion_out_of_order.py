@@ -149,7 +149,7 @@ async def test_observation_rebuild_preserves_calendar_bounded_assertion_identity
     try:
         text = "我在2020年9月喜欢苹果"
         await _ingest_response(store, adapter, "calendar", text, _claim_response(
-            "calendar", text, raw="2020年9月", cue="stable",
+            raw="2020年9月", cue="stable",
             calendar_expression={"kind": "absolute", "unit": "month", "year": 2020, "month": 9},
         ))
         before = (await _read(store, "SELECT assertion_id, valid_from, valid_to FROM tom_trait_assertions"))[0]
@@ -266,7 +266,7 @@ async def test_late_name_cannot_displace_newer_candidate_after_earlier_time_conf
         if review(kwargs) is not None:
             return json.dumps({"reviews": [{
                 "claim_index": 0, "verdict": "supported", "chat_action": "suggest",
-                "directive_quote": content,
+                "directive_ref": "E1.S1",
             }]})
 
     monkeypatch.setattr(test_pipeline, "supported_review_response", suggest)
@@ -279,7 +279,7 @@ async def test_late_name_cannot_displace_newer_candidate_after_earlier_time_conf
             event_id = f"address-{index}"
             content = f"请叫我{name}"
             response = _response(
-                event_id=event_id, object_ref=name, evidence=content, entities=[],
+                object_ref=name, entities=[],
                 predicate="PREFERRED_FORM_OF_ADDRESS", fact_kind="explicit_fact",
             )
             await _ingest_response(store, adapter, event_id, content, json.loads(response), observed_at=start + offset)

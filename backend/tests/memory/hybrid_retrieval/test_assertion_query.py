@@ -203,9 +203,7 @@ def test_structural_restrictions_override_unrestricted_slot_judgment(restriction
 )
 async def test_public_recall_returns_corrected_name_through_typed_intent(tmp_path, query):
     response = _response(
-        event_id="name-source",
         object_ref="明日香",
-        evidence="我叫明日香",
         entities=[],
         predicate="REAL_NAME",
         object_type="person",

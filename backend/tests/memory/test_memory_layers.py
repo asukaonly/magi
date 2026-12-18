@@ -41,9 +41,8 @@ _STRESS_PHASE1 = json.dumps({
             "temporal_cue": "recent",
             "polarity": "positive",
             "specificity": "concrete",
-            "evidence_text": "I have been really stressed about work lately.",
+            "evidence_ref": "E1.S1",
             "confidence": 0.90,
-            "supporting_event_ids": [],
         }
     ],
     "resolved_refs": [],
@@ -77,9 +76,8 @@ _PLACE_PHASE1 = json.dumps({
             "temporal_cue": "unspecified",
             "polarity": "positive",
             "specificity": "concrete",
-            "evidence_text": "我好喜欢魔都",
+            "evidence_ref": "E1.S1",
             "confidence": 0.96,
-            "supporting_event_ids": ["evt-place-1"],
         }
     ],
     "resolved_refs": [],

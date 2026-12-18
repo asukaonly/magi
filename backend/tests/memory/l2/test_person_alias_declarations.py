@@ -8,6 +8,8 @@ import pytest
 
 from magi.core.sqlite import sqlite_connection_async
 from magi.events.events import EventTypes
+from magi.memory.l2.claim_spans import ClaimSpanIndex
+from magi.memory.l2.batch_models import L2EventWindow
 from magi.memory.l2.entities.catalog import L2EntityCatalog
 from magi.memory.l2.models import L2BatchEvent, L2Phase1Entity, L2Phase1FactClaim, L2Phase1Result
 from magi.memory.l2.phase1_models import PersonAliasDeclaration
@@ -47,7 +49,9 @@ async def _project(pipeline, events, result):
     )
 
 
-def _split_result(event, name, old_id):
+def _split_result(event, name, old_id, *, ref="E1.S1"):
+    index = ClaimSpanIndex.build(L2EventWindow(events=[event]), {event.event_id: "E1"})
+    span = index.by_ref[ref]
     return L2Phase1Result(
         entities=[_candidate(name, is_new=False), _candidate("老林", resolved_id=old_id)],
         fact_claims=[
@@ -57,11 +61,20 @@ def _split_result(event, name, old_id):
                 object_type="person",
                 object_ref=name,
                 assertion_mode="asserted",
-                evidence_text=event.content.split("，")[0],
+                evidence_text=span.text,
+                evidence_span=span,
                 supporting_event_ids=[event.event_id],
             )
         ],
     )
+
+
+def test_later_same_name_cannot_authorize_an_earlier_alias():
+    event = _event("neighbor", "我的邻居叫林川，我平时也叫他老林。林川经常帮我收快递。")
+    assert not personal_alias_declarations([event], _split_result(event, "林川", "old", ref="E1.S2"))
+    wrong_object = _split_result(event, "林川", "old")
+    wrong_object.fact_claims[0].object_ref = "老林"
+    assert not personal_alias_declarations([event], wrong_object)
 
 
 @pytest.mark.asyncio
@@ -220,14 +233,13 @@ async def test_two_people_in_one_relationship_keep_their_own_persisted_endpoints
     content = "我的邻居叫林川，我平时也叫他老林。林舟认识林川。"
     payload = json.loads(
         _response(
-            event_id="E1",
+            evidence_ref="E1.S2",
             subject_ref=prior_id if conflicting_subject_id else "林舟",
             subject_type="person",
             object_ref="林川",
             object_type="person",
             predicate="KNOWS",
             fact_kind="explicit_fact",
-            evidence="林舟认识林川",
             entities=[
                 _entity("林川", "林川", "person", alias_signals=["老林"], resolved_id=prior_id),
             ],

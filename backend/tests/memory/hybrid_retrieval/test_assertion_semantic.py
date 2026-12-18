@@ -210,7 +210,7 @@ async def test_semantic_recall_respects_corrections_and_forgetting_before_sendin
                 adapter,
                 event,
                 text,
-                _claim_response(event, text, target=target, text_target=True),
+                _claim_response(target=target, text_target=True),
             )
         for name, overrides in [
             ("other", {"user_id": "other"}),
@@ -277,7 +277,7 @@ async def test_fact_forgotten_while_model_runs_cannot_return(tmp_path):
             adapter,
             "jazz",
             text,
-            _claim_response("jazz", text, target="爵士乐", text_target=True),
+            _claim_response(target="爵士乐", text_target=True),
         )
 
         class ForgettingBridge:

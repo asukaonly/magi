@@ -19,8 +19,6 @@ from .test_preference_exclusions import _open, _read, _say
 
 
 def _claim_response(
-    event_id,
-    text,
     *,
     target=APPLE_ID,
     negative=False,
@@ -32,9 +30,7 @@ def _claim_response(
 ):
     result = json.loads(
         _response(
-            event_id=event_id,
             object_ref=target,
-            evidence=text,
             entities=[]
             if text_target
             else [_entity("苹果", "苹果", "other", resolved_id=APPLE_ID)],
@@ -82,19 +78,19 @@ async def _ingest_response(store, adapter, event_id, text, response, *, observed
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "text,quote,target,expected",
+    "text,target,expected",
     [
-        ("今天吃了红烧肉，我觉得比上次好吃。", "今天吃了红烧肉，我觉得比上次好吃", "红烧肉", False),
-        ("最近练陶笛只是替朋友试一下。", "最近练陶笛", "陶笛", False),
-        ("我喜欢陶笛。", "我喜欢陶笛", "陶笛", True),
+        ("今天吃了红烧肉，我觉得比上次好吃。", "红烧肉", False),
+        ("最近练陶笛只是替朋友试一下。", "陶笛", False),
+        ("我喜欢陶笛。", "陶笛", True),
     ],
 )
 async def test_overconfident_extraction_cannot_promote_isolated_experiences(
-    tmp_path, text, quote, target, expected
+    tmp_path, text, target, expected
 ):
     store, adapter = await _open(tmp_path)
     try:
-        response = _claim_response("trial", quote, target=target, text_target=True, cue="stable")
+        response = _claim_response(target=target, text_target=True, cue="stable")
         await _ingest_response(store, adapter, "trial", text, response)
         assert (await store.l1.get_user_visible_event("trial"))["content"] == text
         assertions = await store.l2.list_current_assertions(entity_id="user:u1")
@@ -119,10 +115,10 @@ async def test_same_occurrence_conflict_stays_deferred_through_route_replay(
     store, adapter = await _open(tmp_path)
     try:
         text = "我之前喜欢苹果，但现在不再喜欢苹果了"
-        data = _claim_response("mixed", "我之前喜欢苹果", raw="之前")
+        data = _claim_response(raw="之前")
         data["fact_claims"][0]["fact_kind"] = "explicit_fact"
         data["fact_claims"].append(
-            _claim_response("mixed", "现在不再喜欢苹果了", negative=True, raw="现在", cue="recent", calendar_expression={"kind": "at_observation"})[
+            _claim_response(negative=True, raw="现在", cue="recent", calendar_expression={"kind": "at_observation"})[
                 "fact_claims"
             ][0]
         )
@@ -179,8 +175,6 @@ async def test_exact_text_target_can_be_withdrawn_and_restored(tmp_path, predica
             "text-positive",
             positive,
             _claim_response(
-                "text-positive",
-                positive,
                 target="安静的地方",
                 predicate=predicate,
                 text_target=True,
@@ -194,8 +188,6 @@ async def test_exact_text_target_can_be_withdrawn_and_restored(tmp_path, predica
             "text-negative",
             negative,
             _claim_response(
-                "text-negative",
-                negative,
                 target="安静的地方",
                 predicate=predicate,
                 text_target=True,
@@ -222,8 +214,6 @@ async def test_resolved_historical_interval_survives_projection_and_later_same_v
             "past",
             text,
             _claim_response(
-                "past",
-                text,
                 raw="2020年9月",
                 cue="stable",
                 calendar_expression={"kind": "absolute", "unit": "month", "year": 2020, "month": 9},
@@ -256,8 +246,6 @@ async def test_resolved_historical_interval_survives_projection_and_later_same_v
             "past-again",
             text,
             _claim_response(
-                "past-again",
-                text,
                 raw="2020年9月",
                 cue="stable",
                 calendar_expression={"kind": "absolute", "unit": "month", "year": 2020, "month": 9},
@@ -312,16 +300,12 @@ async def test_same_occurrence_explicit_past_and_present_negation_keep_history(t
         positive = "我在2020年9月喜欢苹果"
         negative = "现在不再喜欢苹果了"
         data = _claim_response(
-            "dated-mixed",
-            positive,
             raw="2020年9月",
             cue="stable",
             calendar_expression={"kind": "absolute", "unit": "month", "year": 2020, "month": 9},
         )
         data["fact_claims"].append(
             _claim_response(
-                "dated-mixed",
-                negative,
                 negative=True,
                 raw="现在",
                 cue="recent",

@@ -148,7 +148,7 @@ def _make_event_window(**overrides):  # type: ignore[no-untyped-def]
 
 
 def _phase1_response(
-    evidence_text: str | None,
+    evidence_ref: str | None,
     *,
     temporal_cue: str | None = "one_off",
 ) -> str:
@@ -163,12 +163,11 @@ def _phase1_response(
         "polarity": "positive",
         "specificity": "concrete",
         "confidence": 0.9,
-        "supporting_event_ids": ["evt-diiv"],
     }
     if temporal_cue is not None:
         claim["temporal_cue"] = temporal_cue
-    if evidence_text is not None:
-        claim["evidence_text"] = evidence_text
+    if evidence_ref is not None:
+        claim["evidence_ref"] = evidence_ref
     return json.dumps(
         {
             "entities": [],
@@ -181,7 +180,6 @@ def _phase1_response(
 
 def _preferred_address_phase1_response(
     *,
-    evidence_text: str = "叫我明日香",
     temporal_cue: str | None,
 ) -> str:
     claim = {
@@ -194,9 +192,8 @@ def _preferred_address_phase1_response(
         "fact_kind": "explicit_fact",
         "polarity": "positive",
         "specificity": "concrete",
-        "evidence_text": evidence_text,
+        "evidence_ref": "E1.S1",
         "confidence": 0.9,
-        "supporting_event_ids": ["evt-address"],
     }
     if temporal_cue is not None:
         claim["temporal_cue"] = temporal_cue
@@ -284,8 +281,8 @@ def test_phase1_prompt_includes_batch_window_events():
         focal_subject={"entity_ref": "user:u1", "entity_type": "user"},
     )
 
-    assert "evt-1" in prompt
-    assert "evt-2" in prompt
+    assert "[E1.S1]" in prompt
+    assert "[E2.S1]" in prompt
     assert "Alice likes ramen" in prompt
     assert "She eats it every week" in prompt
     assert "## Messages to Analyze" in prompt
@@ -570,18 +567,18 @@ def test_invalid_resolution_response_is_retried_once_with_original_context(inval
 
 
 @pytest.mark.parametrize(
-    "case_evidence_quote",
+    "case_evidence_ref",
     [
-        pytest.param(None, id="phase1_missing_evidence_quote_drops_only_the_candidate"),
+        pytest.param(None, id="phase1_missing_evidence_ref_drops_only_the_candidate"),
         pytest.param(
-            "我很喜欢 DIIV", id="phase1_nonmatching_evidence_quote_drops_only_the_candidate"
+            "E1.S2", id="phase1_nonmatching_evidence_ref_drops_only_the_candidate"
         ),
     ],
 )
-def test_missing_or_ungrounded_quote_drops_only_its_candidate(case_evidence_quote):
+def test_missing_or_invalid_ref_drops_only_its_candidate(case_evidence_ref):
     from magi.memory.l2.llm_service import L2LLMService
 
-    adapter = _FakeAdapter(_phase1_response(case_evidence_quote))
+    adapter = _FakeAdapter(_phase1_response(case_evidence_ref))
     service = L2LLMService(_FakeScenarioPool(adapter))
     result = asyncio.run(
         service.extract_phase1(
@@ -605,7 +602,7 @@ def test_phase1_confidence_is_independent_of_unrelated_batch_events() -> None:
     ):
         window = _phase1_event_window()
         window = L2EventWindow(events=[*window.events, *extra_events])
-        payload = json.loads(_phase1_response("昨晚我去看了 DIIV 演出"))
+        payload = json.loads(_phase1_response("E1.S1"))
         payload["fact_claims"][0].update(predicate="ATTENDED", fact_kind="explicit_fact")
         service = L2LLMService(_FakeScenarioPool(_FakeAdapter(json.dumps(payload))))
         result = asyncio.run(
@@ -620,13 +617,13 @@ def test_phase1_confidence_is_independent_of_unrelated_batch_events() -> None:
             (claim.predicate, claim.confidence, claim.supporting_event_ids, claim.evidence_text)
         )
 
-    assert results == [("ATTENDED", 0.9, ["evt-diiv"], "昨晚我去看了 DIIV 演出")] * 2
+    assert results == [("ATTENDED", 0.9, ["evt-diiv"], "昨晚我去看了 DIIV 演出，但暂时谈不上喜欢。")] * 2
 
 
 def test_phase1_keeps_valid_claim_when_a_peer_claim_has_bad_evidence():
     from magi.memory.l2.llm_service import L2LLMService
 
-    payload = json.loads(_phase1_response("昨晚我去看了 DIIV 演出"))
+    payload = json.loads(_phase1_response("E1.S1"))
     payload["fact_claims"][0].update(predicate="ATTENDED", fact_kind="explicit_fact")
     invalid_claim = dict(payload["fact_claims"][0])
     invalid_claim["predicate"] = "VISITED"
@@ -642,7 +639,7 @@ def test_phase1_keeps_valid_claim_when_a_peer_claim_has_bad_evidence():
         )
     )
 
-    assert [claim.evidence_text for claim in result.fact_claims] == ["昨晚我去看了 DIIV 演出"]
+    assert [claim.evidence_text for claim in result.fact_claims] == ["昨晚我去看了 DIIV 演出，但暂时谈不上喜欢。"]
     assert result.diagnostics["rejected_fact_claim_count"] == 1
     assert len(adapter.calls) == 1
 
@@ -688,9 +685,8 @@ def test_phase1_applies_language_and_entity_grounding_contract(
                         "raw_time_expression": "",
                         "polarity": "positive",
                         "specificity": "concrete",
-                        "evidence_text": evidence,
+                        "evidence_ref": "E1.S1",
                         "confidence": 0.9,
-                        "supporting_event_ids": ["evt-walk"],
                         "evidence_mode": "direct",
                         "antecedent_event_ids": [],
                     }
@@ -738,7 +734,7 @@ def test_phase1_short_reply_does_not_reuse_prior_user_text_as_current_evidence()
     from magi.memory.l2.llm_service import L2LLMService
     from magi.memory.l2.models import L2BatchEvent, L2EventWindow
 
-    payload = json.loads(_phase1_response("我最近在听 DIIV 的专辑", temporal_cue="recent"))
+    payload = json.loads(_phase1_response("C1.S1", temporal_cue="recent"))
     payload["entities"] = [
         {
             "referent_kind": "entity",
@@ -811,7 +807,7 @@ def test_missing_or_invalid_temporal_cue_drops_without_retry(case_temporal_cue):
     from magi.memory.l2.llm_service import L2LLMService
 
     adapter = _FakeAdapter(
-        [_phase1_response("昨晚我去看了 DIIV 演出", temporal_cue=case_temporal_cue)]
+        [_phase1_response("E1.S1", temporal_cue=case_temporal_cue)]
     )
     service = L2LLMService(_FakeScenarioPool(adapter))
     result = asyncio.run(
@@ -830,7 +826,7 @@ def test_phase1_typed_cue_is_not_reclassified_by_grounding():
 
     adapter = _FakeAdapter(
         [
-            _phase1_response("昨晚我去看了 DIIV 演出", temporal_cue="stable"),
+            _phase1_response("E1.S1", temporal_cue="stable"),
         ]
     )
     service = L2LLMService(_FakeScenarioPool(adapter))
@@ -854,7 +850,7 @@ def test_preferred_address_preserves_typed_time_cue_without_retry(text, cue):
 
     adapter = _FakeAdapter(
         [
-            _preferred_address_phase1_response(evidence_text=text, temporal_cue=cue),
+            _preferred_address_phase1_response(temporal_cue=cue),
         ]
     )
     service = L2LLMService(_FakeScenarioPool(adapter))

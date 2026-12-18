@@ -21,7 +21,7 @@ def test_text_is_sliced_from_snapshot_without_normalizing_or_splitting_correctio
     event = L2BatchEvent("current", text + " \r\n  My name is Zoë. 今後はユキです！  ")
     index = _index(event)
     assert list(index.by_ref) == ["E1.S1", "E1.S2", "E1.S3"]
-    assert [s.text for s in index.by_event["current"]] == [text, "My name is Zoë.", "今後はユキです！"]
+    assert [s.text for s in index.by_ref.values()] == [text, "My name is Zoë.", "今後はユキです！"]
     for span in index.by_ref.values():
         assert span.locate(event, span.text) == (span.start, span.end)
         assert event.content[span.start:span.end] == span.text
@@ -64,3 +64,46 @@ def test_later_duplicate_keeps_the_selected_occurrence_and_never_rebinds():
     with pytest.raises(ValueError, match="changed"):
         _selected_range(first, span, quote)
     assert ground_phase1_fact_claims(result, L2EventWindow(events=[first]))["rejected"] == 1
+
+
+def test_quoted_english_sentence_does_not_swallow_the_users_instruction():
+    event = L2BatchEvent("chat", "My friend wrote: “Call me Alex.” Please call me Robin.")
+    index = _index(event)
+    assert index.by_ref["E1.S2"].text == "Please call me Robin."
+
+
+def test_adjacent_trial_cannot_invalidate_a_preference_in_another_sentence():
+    event = L2BatchEvent("chat", "咖啡是我的最爱。明天打算帮朋友试试红茶。")
+    span = _index(event).by_ref["E1.S1"]
+    claim = L2Phase1FactClaim(
+        subject_ref="user:self", predicate="LIKES", object_ref="咖啡", object_type="food",
+        evidence_text=span.text, supporting_event_ids=["chat"], evidence_span=span,
+    )
+    result = L2Phase1Result(fact_claims=[claim])
+    assert ground_phase1_fact_claims(result, L2EventWindow(events=[event]))["kept"] == 1
+
+
+@pytest.mark.parametrize("target,authorized", [("抹茶", False), ("咖啡", True)])
+async def test_directive_requires_the_entity_surface_in_its_own_sentence(target, authorized):
+    from magi.memory.l2.self_report_review import review_self_report_claims
+    from magi.memory.l2.models import L2Phase1Entity
+
+    event = L2BatchEvent("chat", "请记住我喜欢咖啡。同事喜欢抹茶。", source="chat")
+    span = _index(event).by_ref["E1.S1"]
+    claim = L2Phase1FactClaim(
+        subject_ref="user:self", predicate="LIKES", object_ref="food:42", object_type="food",
+        evidence_text=span.text, supporting_event_ids=["chat"], evidence_span=span,
+    )
+    entity = L2Phase1Entity(surface=target, entity_type="food", resolved_id="food:42")
+    result = L2Phase1Result(entities=[entity], fact_claims=[claim])
+
+    async def supported(**kwargs):
+        return {"reviews": [{
+            "claim_index": 0, "verdict": "supported", "chat_action": "remember", "directive_ref": span.ref,
+        }]}
+
+    await review_self_report_claims(
+        generate_json=supported, result=result, event_window=L2EventWindow(events=[event]), context_messages=[],
+    )
+    assert bool(result.fact_claims) == authorized
+    assert (claim.chat_instruction is not None) == authorized

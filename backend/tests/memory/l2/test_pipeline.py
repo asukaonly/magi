@@ -4,6 +4,7 @@ from _shared.db_schema import apply_chain_schema
 from _shared.memory_stores import build_l1_store, build_memory_store
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -585,9 +586,8 @@ async def test_ingest_returns_before_extraction_and_shutdown_drains_owned_work(
                     "temporal_cue": "stable",
                     "polarity": "positive",
                     "specificity": "concrete",
-                    "evidence_text": "My real name is Asuka.",
+                    "evidence_ref": "E1.S1",
                     "confidence": 0.95,
-                    "supporting_event_ids": ["evt-gated"],
                 }
             ],
             "resolved_refs": [],
@@ -1023,9 +1023,8 @@ async def test_extract_worker_records_mentions_and_resolved_graph_edge():
                         "temporal_cue": "unspecified",
                         "polarity": "positive",
                         "specificity": "concrete",
-                        "evidence_text": "我好喜欢魔都",
+                        "evidence_ref": "E1.S1",
                         "confidence": 0.96,
-                        "supporting_event_ids": ["evt-graph-1"],
                     }
                 ],
                 "resolved_refs": [],
@@ -1128,9 +1127,8 @@ async def test_short_reply_context_error_does_not_fail_or_create_false_mentions(
                     "temporal_cue": "recent",
                     "polarity": "positive",
                     "specificity": "concrete",
-                    "evidence_text": "我最近在听 DIIV 的专辑，好好听",
+                    "evidence_ref": "C1.S1",
                     "confidence": 0.95,
-                    "supporting_event_ids": ["evt-user-prior"],
                 }
             ],
             "resolved_refs": [],
@@ -1246,9 +1244,8 @@ async def test_graph_projection_needs_no_wording_model_call(
                     "temporal_cue": "unspecified",
                     "polarity": "positive",
                     "specificity": "concrete",
-                    "evidence_text": "我好喜欢魔都",
+                    "evidence_ref": "E1.S1",
                     "confidence": 0.96,
-                    "supporting_event_ids": ["evt-phase2-degraded"],
                 }
             ],
             "resolved_refs": [],
@@ -1352,10 +1349,9 @@ async def test_goal_materialization_needs_no_wording_model_call():
                     "raw_time_expression": "",
                     "polarity": "positive",
                     "specificity": "concrete",
-                    "evidence_text": "我计划去海边",
+                    "evidence_ref": "E1.S1",
                     "evidence_mode": "direct",
                     "confidence": 0.96,
-                    "supporting_event_ids": ["evt-goal-phase2-degraded"],
                 }
             ],
             "resolved_refs": [],
@@ -1465,11 +1461,10 @@ async def test_goal_text_is_materialized_without_creating_an_activity_entity():
                     "raw_time_expression": "",
                     "polarity": "positive",
                     "specificity": "concrete",
-                    "evidence_text": "我计划去海边",
+                    "evidence_ref": "E1.S1",
                     "evidence_mode": "direct",
                     "antecedent_event_ids": [],
                     "confidence": 0.96,
-                    "supporting_event_ids": ["evt-materialized-goal"],
                 }
             ],
             "resolved_refs": [],
@@ -1586,9 +1581,8 @@ async def test_extract_worker_plumbs_place_and_type_hints_into_episode():
                         "temporal_cue": "unspecified",
                         "polarity": "positive",
                         "specificity": "concrete",
-                        "evidence_text": "我好喜欢魔都",
+                        "evidence_ref": "E1.S1",
                         "confidence": 0.96,
-                        "supporting_event_ids": ["evt-episode-hint-1"],
                     }
                 ],
                 "resolved_refs": [],
@@ -2167,9 +2161,8 @@ async def test_extract_worker_materializes_routed_assertions():
                         "temporal_cue": "recent",
                         "polarity": "positive",
                         "specificity": "concrete",
-                        "evidence_text": "I am stressed about work today.",
+                        "evidence_ref": "E1.S1",
                         "confidence": 0.94,
-                        "supporting_event_ids": ["evt-stress-1"],
                     }
                 ],
                 "resolved_refs": [],
@@ -2313,9 +2306,8 @@ async def test_projection_preserves_unrelated_existing_assertions():
                                 "temporal_cue": "recent",
                                 "polarity": "positive",
                                 "specificity": "concrete",
-                                "evidence_text": "I feel calm and relaxed now.",
+                                "evidence_ref": "E1.S1",
                                 "confidence": 0.88,
-                                "supporting_event_ids": ["evt-calm-1"],
                             }
                         ],
                         "resolved_refs": [],
@@ -2538,9 +2530,8 @@ async def test_assistant_quote_does_not_add_new_evidence_weight():
                             "temporal_cue": "recent",
                             "polarity": "positive",
                             "specificity": "concrete",
-                            "evidence_text": "I am stressed about work today.",
+                            "evidence_ref": "E1.S1",
                             "confidence": 0.88,
-                            "supporting_event_ids": ["evt-user-stress-1"],
                         }
                     ],
                     "resolved_refs": [],
@@ -2648,9 +2639,8 @@ async def test_unified_extraction_normalizes_food_and_persists_dislikes_edge():
                             "temporal_cue": "unspecified",
                             "polarity": "positive",
                             "specificity": "concrete",
-                            "evidence_text": "但我讨厌吃西湖醋鱼",
+                            "evidence_ref": "E1.S1",
                             "confidence": 0.88,
-                            "supporting_event_ids": ["evt-unified-food-1"],
                         }
                     ],
                     "resolved_refs": [],
@@ -2735,9 +2725,8 @@ async def test_preference_claim_projects_graph_and_assertion_without_special_sup
                             "temporal_cue": "unspecified",
                             "polarity": "positive",
                             "specificity": "concrete",
-                            "evidence_text": "但我讨厌吃西湖醋鱼",
+                            "evidence_ref": "E1.S1",
                             "confidence": 0.88,
-                            "supporting_event_ids": ["evt-unified-food-dup-1"],
                         }
                     ],
                     "resolved_refs": [],
@@ -2805,9 +2794,9 @@ async def test_contributed_profile_gates_real_assertion_projection_and_reports_c
     monkeypatch.setattr(workers.logger, "info", log)
     event_id = "evt-profile"
     claims = []
-    for predicate, object_ref, object_type, temporal_cue, evidence in [
-        ("VISITED", "Shanghai", "place", "one_off", "Visited Shanghai today"),
-        ("REAL_NAME", "Asuka", "concept", "stable", "My real name is Asuka"),
+    for predicate, object_ref, object_type, temporal_cue, evidence_ref in [
+        ("VISITED", "Shanghai", "place", "one_off", "E1.S2"),
+        ("REAL_NAME", "Asuka", "concept", "stable", "E1.S1"),
     ]:
         claims.append(
             {
@@ -2820,9 +2809,8 @@ async def test_contributed_profile_gates_real_assertion_projection_and_reports_c
                 "temporal_cue": temporal_cue,
                 "polarity": "positive",
                 "specificity": "concrete",
-                "evidence_text": evidence,
+                "evidence_ref": evidence_ref,
                 "confidence": 0.95,
-                "supporting_event_ids": [event_id],
             }
         )
     adapter = _FakeAdapter(
@@ -2878,7 +2866,18 @@ async def test_contributed_profile_gates_real_assertion_projection_and_reports_c
         assert [
             (row["trait_name"], row["trait_value"], row["evidence_events"]) for row in assertions
         ] == ([("identity.real_name", "Asuka", [event_id])] if allow_assertion else [])
-        assert len(await store.l2.list_grounded_claims()) == 2
+        grounded = await store.l2.list_grounded_claims()
+        assert len(grounded) == 2
+        quotes = {}
+        for claim in grounded:
+            persisted = await store.l2.get_grounded_claim(claim["claim_id"])
+            link, = persisted["evidence"]
+            assert link["event_id"] == event_id
+            locator = link["evidence_locator"]
+            quote = event.content[locator["start"]:locator["end"]]
+            assert locator["quote_hash"] == hashlib.sha256(quote.encode()).hexdigest()
+            quotes[claim["canonical_predicate"]] = quote
+        assert quotes == {"REAL_NAME": "My real name is Asuka.", "VISITED": "Visited Shanghai today."}
         completed = [
             call.kwargs
             for call in log.call_args_list
@@ -3478,9 +3477,8 @@ async def test_structured_and_model_graph_projections_preserve_independent_suppo
                         "temporal_cue": "one_off",
                         "polarity": "positive",
                         "specificity": "concrete",
-                        "evidence_text": "Visited Shanghai today",
+                        "evidence_ref": "E1.S2",
                         "confidence": 0.95,
-                        "supporting_event_ids": ["evt-double-write-check-1"],
                     }
                 ],
                 "resolved_refs": [],

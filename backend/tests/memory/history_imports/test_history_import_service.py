@@ -294,7 +294,11 @@ async def test_confirmed_markdown_persists_one_author_document_and_one_prompt_oc
             focal_subject={"entity_ref": "user:local-user", "entity_type": "user"},
             extraction_instructions=profile.phase1_instructions,
         )
-        assert prompt.count(body) == 1
+        lines = [line for line in body.splitlines() if line]
+        assert [line for line in prompt.splitlines() if line.startswith("[E1.S")] == [
+            f"[E1.S{i}] {line}" for i, line in enumerate(lines, 1)
+        ]
+        assert all(prompt.count(line) == 1 for line in lines)
         assert "historical documents, not live chat turns" in prompt
     finally:
         await service.stop()

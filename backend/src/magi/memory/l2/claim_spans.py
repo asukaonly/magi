@@ -14,7 +14,7 @@ from .document_policy import is_personal_document
 from .pipeline.history_markdown import HistoryDocumentSpanKind, classify_history_document_spans
 
 # Keep corrections, comparisons and negation together, including comma clauses.
-_BOUNDARY = re.compile(r"(?:[。！？!?；;]+[”’」』】）)]*|[.](?=\s|$)|\r?\n+)")
+_BOUNDARY = re.compile(r"""(?:[。！？；]+[”’」』】）)]*|[.!?;]+[”’"')]*(?=\s|$)|\r?\n+)""")
 _REDACTION = re.compile(r"\[REDACTED(?:_\w+)?\]", re.IGNORECASE)
 
 
@@ -73,30 +73,67 @@ class ClaimSpanIndex:
     """One immutable lookup shared by prompt rendering and response normalization."""
 
     by_ref: Mapping[str, ClaimSpan]
-    by_event: Mapping[str, tuple[ClaimSpan, ...]]
+    _lines: Mapping[str, tuple[str, ...]]
+
+    def bind(self, candidate: dict[str, object]) -> bool:
+        """Resolve a single wire reference. The provider cannot supply host fields."""
+        ref = candidate.pop("evidence_ref", None)
+        span = self.by_ref.get(ref) if isinstance(ref, str) else None
+        if span is None or not candidate.keys().isdisjoint({
+            "evidence_text", "supporting_event_ids", "_evidence_span", "evidence_span",
+        }):
+            return False
+        candidate.update(
+            evidence_text=span.text, supporting_event_ids=[span.event_id], _evidence_span=span,
+        )
+        return True
+
+    def render_event(self, event: L2BatchEvent) -> tuple[str, ...]:
+        """Return exactly the labeled lines built with the reference table."""
+        return self._lines.get(event.event_id, ())
 
     @classmethod
     def build(cls, window: L2EventWindow, labels: Mapping[str, str]) -> ClaimSpanIndex:
         counts = Counter(event.event_id for event in window.events)
-        by_event: dict[str, tuple[ClaimSpan, ...]] = {}
+        lines: dict[str, tuple[str, ...]] = {}
         by_ref: dict[str, ClaimSpan] = {}
         for event in window.events:
             if not event.event_id or counts[event.event_id] != 1:
                 continue
-            content = event.content
-            digest = _digest(content)
-            provenance = event.source, event.event_type, event.author_type
-            spans = []
-            for left, right in _ranges(event):
-                for start, end in _sentences(content, left, right):
-                    raw = content[start:end]
-                    text = raw.strip()
-                    if not text or _REDACTION.search(text):
-                        continue
-                    start += len(raw) - len(raw.lstrip())
-                    ref = f"{labels[event.event_id]}.S{len(spans) + 1}"
-                    span = ClaimSpan(ref, event.event_id, start, start + len(text), text, digest, provenance)
-                    spans.append(span)
-                    by_ref[ref] = span
-            by_event[event.event_id] = tuple(spans)
-        return cls(MappingProxyType(by_ref), MappingProxyType(by_event))
+            rendered = []
+            for item in _event_parts(event, labels[event.event_id]):
+                if isinstance(item, ClaimSpan):
+                    by_ref[item.ref] = item
+                    rendered.append(f"[{item.ref}] {item.text}")
+                else:
+                    rendered.append(item)
+            lines[event.event_id] = tuple(rendered)
+        return cls(MappingProxyType(by_ref), MappingProxyType(lines))
+
+
+def _event_parts(event: L2BatchEvent, label: str) -> Iterator[ClaimSpan | str]:
+    """Only eligible sentences get references. Other visible text stays context."""
+    content = event.content
+    if event.author_type.strip().casefold() == "assistant":
+        yield content
+        return
+    digest = _digest(content)
+    provenance = event.source, event.event_type, event.author_type
+    sequence = 0
+    for left, right in _ranges(event):
+        if left or right < len(content):
+            yield f"[source characters {left}:{right}, structural material excluded]"
+        for start, end in _sentences(content, left, right):
+            raw = content[start:end]
+            text = raw.strip()
+            if not text:
+                continue
+            if _REDACTION.search(text):
+                yield f"[context only] {text}"
+                continue
+            start += len(raw) - len(raw.lstrip())
+            sequence += 1
+            yield ClaimSpan(
+                f"{label}.S{sequence}", event.event_id, start, start + len(text),
+                text, digest, provenance,
+            )

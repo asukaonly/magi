@@ -90,7 +90,7 @@ def _extraction_payload() -> dict[str, object]:
                 "temporal_cue": "unspecified",
                 "polarity": "positive",
                 "specificity": "concrete",
-                "evidence_text": quote,
+                "target_sentence": quote,
                 "confidence": 0.99,
             }
         )
@@ -220,9 +220,10 @@ async def test_same_note_uses_full_body_for_prompt_claims_and_persisted_locators
             else:
                 pytest.fail("Source note did not complete L2 extraction")
 
-        for prose in _NOTE.split("> 我叫苏眠。"):
-            assert prose.strip() in adapter.calls[0]["prompt"]
-        assert "> 我叫苏眠。" not in adapter.calls[0]["prompt"]
+        assert list(adapter.sentences.values()) == [
+            _TITLE, *(["今天整理了一些资料，记录阅读过程。"] * 40), _TOOL_QUOTE, _NAME_QUOTE,
+        ]
+        assert _QUOTED_NAME not in adapter.calls[0]["prompt"]
         raw_events = await memory.l1.query_events()
         assert len(raw_events) == 1
         raw = raw_events[0]

@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 
+from magi.memory.l2.claim_spans import ClaimSpanIndex
+from magi.memory.l2.prompt_evidence_refs import evidence_ref_labels
 from magi.memory.l2.models import (
     L2BatchEvent,
     L2ClaimEvidenceMode,
@@ -24,6 +26,12 @@ from magi.memory.l2.pipeline.claim_persistence import _evidence_locator
 def _window(*events: tuple[str, str]) -> L2EventWindow:
     return L2EventWindow(
         events=[L2BatchEvent(event_id=event_id, content=content) for event_id, content in events]
+    )
+
+
+def _normalize(payload, window):
+    return normalize_phase1_claim_contract(
+        payload, window, claim_spans=ClaimSpanIndex.build(window, evidence_ref_labels(window, None)),
     )
 
 
@@ -175,21 +183,20 @@ def test_history_document_contract_normalizer_rejects_quoted_evidence() -> None:
                 "predicate": "LIKES",
                 "object_ref": "DIIV",
                 "object_type": "group",
-                "evidence_text": "I really like DIIV.",
+                "evidence_ref": "E1.S1",
                 "temporal_cue": "unspecified",
-                "supporting_event_ids": ["evt-history"],
             }
         ]
     }
 
-    normalizations = normalize_phase1_claim_contract(
+    normalizations = _normalize(
         payload,
         _history_window("> I really like DIIV.\n"),
     )
 
     assert payload["fact_claims"] == []
     assert payload["diagnostics"] == {"rejected_fact_claim_count": 1}
-    assert any("missing exact current evidence" in item for item in normalizations)
+    assert any("invalid evidence reference" in item for item in normalizations)
 
 
 @pytest.mark.parametrize(
@@ -452,9 +459,11 @@ def test_direct_self_preference_requires_its_own_evidence(message, predicate, po
         predicate=predicate, polarity=polarity, fact_kind="stable_preference",
         temporal_cue="unspecified", supporting_event_ids=["evt"],
     )
-    payload = {"fact_claims": [claim.to_dict()]}
+    wire = claim.to_dict()
+    del wire["evidence_text"], wire["supporting_event_ids"]
+    payload = {"fact_claims": [{**wire, "evidence_ref": "E1.S1"}]}
     window = _window(("evt", message))
-    changes = normalize_phase1_claim_contract(payload, window)
+    changes = _normalize(payload, window)
     assert bool(payload["fact_claims"]) is keep
     if not keep:
         assert any("experience alone" in change for change in changes)
@@ -493,13 +502,12 @@ def test_grounding_preserves_explicit_temporal_scope_and_fact_kind(scope, text):
                 "object_type": "food",
                 "fact_kind": kind,
                 "temporal_cue": scope,
-                "evidence_text": text,
-                "supporting_event_ids": ["evt-scope"],
+                "evidence_ref": "E1.S1",
             }
         ]
     }
     window = _window(("evt-scope", text))
-    normalize_phase1_claim_contract(payload, window)
+    _normalize(payload, window)
     result = L2Phase1Result.from_dict(payload)
     assert ground_phase1_fact_claims(result, window) == {"kept": 1, "rejected": 0, "rebound": 0}
     claim = result.fact_claims[0]
@@ -537,9 +545,9 @@ def test_grounding_obeys_typed_assertion_mode_without_guessing_from_prose(mode, 
 def test_missing_assertion_mode_cannot_default_to_a_self_report():
     payload = {"fact_claims": [{
         "subject_ref": "user:self", "predicate": "LIKES", "object_ref": "DIIV",
-        "object_type": "group", "temporal_cue": "unspecified", "evidence_text": "我喜欢 DIIV",
+        "object_type": "group", "temporal_cue": "unspecified", "evidence_ref": "E1.S1",
     }]}
-    normalizations = normalize_phase1_claim_contract(payload, _window(("evt-1", "我喜欢 DIIV")))
+    normalizations = _normalize(payload, _window(("evt-1", "我喜欢 DIIV")))
     assert payload["fact_claims"] == []
     assert any("non_asserted_proposition:unknown" in value for value in normalizations)
 

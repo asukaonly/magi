@@ -50,9 +50,8 @@ def _chinese_language():
 
 def _response(
     *,
-    event_id: str,
     object_ref: str,
-    evidence: str,
+    evidence_ref: str = "E1.S1",
     entities: list[dict[str, object]],
     predicate: str = "LIKES",
     object_type: str = "other",
@@ -82,11 +81,10 @@ def _response(
                 "calendar_expression": calendar_expression,
                 "polarity": polarity,
                 "specificity": "concrete",
-                "evidence_text": evidence,
+                "evidence_ref": evidence_ref,
                 "evidence_mode": evidence_mode,
                 "antecedent_event_ids": antecedent_event_ids or [],
                 "confidence": 0.9,
-                "supporting_event_ids": [event_id],
             }],
             "resolved_refs": [],
             "diagnostics": {"entity_status": "found" if entities else "none"},
@@ -140,7 +138,7 @@ async def test_entity_claim_name_survives_pipeline_restart_and_portrait(
     evidence = f"我蛮喜欢{surface}的"
     content = f"{evidence}，你觉得苹果产品怎么样"
     response = _response(
-        event_id=event_id, object_ref=raw_ref, evidence=evidence,
+        object_ref=raw_ref,
         entities=[_entity(surface, surface, "other", resolved_id=APPLE_ID if existing else None)],
     )
     store, adapter = await _open_store(tmp_path, response)
@@ -162,7 +160,7 @@ async def test_entity_claim_name_survives_pipeline_restart_and_portrait(
         assert claim["object_surface"] == surface
         assert claim["subject_ref"] == "user:u1"
         assert claim["temporal_cue"] == "unspecified"
-        assert claim["extractor_contract_version"] == 13
+        assert claim["extractor_contract_version"] == 14
         hydrated_claim = await store.l2.get_grounded_claim(claim["claim_id"])
         assert hydrated_claim is not None
         evidence_rows = hydrated_claim["evidence"]
@@ -172,8 +170,8 @@ async def test_entity_claim_name_survives_pipeline_restart_and_portrait(
         assert evidence_row["author_type"] == "user"
         assert evidence_row["evidence_class"] == "user_self_report"
         locator = evidence_row["evidence_locator"]
-        assert content[locator["start"]:locator["end"]] == evidence
-        assert locator["quote_hash"] == hashlib.sha256(evidence.encode("utf-8")).hexdigest()
+        assert content[locator["start"]:locator["end"]] == content
+        assert locator["quote_hash"] == hashlib.sha256(content.encode("utf-8")).hexdigest()
         refs = await store.l2.list_claim_entity_refs(claim_id=claim["claim_id"])
         object_refs = [ref for ref in refs if ref["ref_role"] == "object"]
         assert len(object_refs) == 1
@@ -258,9 +256,7 @@ async def test_literal_claim_values_are_not_entity_references(
     store, adapter = await _open_store(
         tmp_path,
         _response(
-            event_id=event_id,
             object_ref=literal,
-            evidence=evidence,
             entities=[],
             predicate=predicate,
             object_type=object_type,
@@ -307,7 +303,7 @@ async def test_dislike_retains_explicit_recent_wording_and_source(tmp_path: Path
     event_id = "evt-dislike-apple"
     evidence = "我最近不喜欢苹果"
     store, adapter = await _open_store(tmp_path, _response(
-        event_id=event_id, object_ref=APPLE_ID, evidence=evidence,
+        object_ref=APPLE_ID,
         entities=[_entity("苹果", "苹果", "other", resolved_id=APPLE_ID)],
         predicate="DISLIKES", temporal_cue="recent", raw_time_expression="最近",
         calendar_expression={"kind": "at_observation"},
@@ -341,7 +337,7 @@ async def test_other_person_claim_does_not_become_self_profile(
 ) -> None:
     event_id = "evt-other-person-apple"
     store, adapter = await _open_store(tmp_path, _response(
-        event_id=event_id, object_ref=APPLE_ID, evidence="小李喜欢苹果",
+        object_ref=APPLE_ID,
         entities=[_entity("苹果", "苹果", "other", resolved_id=APPLE_ID)] + (
             [_entity("小李", "小李", "person", resolved_id=subject_id)]
             if subject_type == "person" else []
@@ -383,7 +379,7 @@ async def test_other_person_claim_does_not_become_self_profile(
 async def test_unresolved_grounded_name_remains_evidence_without_fabricated_entity(tmp_path: Path) -> None:
     event_id = "evt-unresolved-name"
     store, adapter = await _open_store(tmp_path, _response(
-        event_id=event_id, object_ref="那家小店", evidence="我喜欢那家小店", entities=[],
+        object_ref="那家小店", entities=[],
     ))
     try:
         await _ingest(store, event_id=event_id, content="我喜欢那家小店")
@@ -415,7 +411,7 @@ async def test_unresolved_grounded_name_remains_evidence_without_fabricated_enti
 async def test_negative_polarity_claim_keeps_evidence_without_positive_summary(tmp_path: Path) -> None:
     event_id = "evt-negative-apple"
     store, adapter = await _open_store(tmp_path, _response(
-        event_id=event_id, object_ref=APPLE_ID, evidence="我不喜欢苹果",
+        object_ref=APPLE_ID,
         entities=[_entity("苹果", "苹果", "other", resolved_id=APPLE_ID)],
         polarity="negative",
     ))
@@ -685,7 +681,7 @@ async def test_contextual_confirmation_resolves_catalog_without_new_mention_evid
     antecedent_id = "evt-assistant-apple"
     confirmation = "是的，我就是很喜欢它"
     store, adapter = await _open_store(tmp_path, _response(
-        event_id=event_id, object_ref=APPLE_ID, evidence=confirmation,
+        object_ref=APPLE_ID,
         entities=[_entity("苹果", "苹果", "other", resolved_id=APPLE_ID)],
         evidence_mode="confirmation", antecedent_event_ids=[antecedent_id],
     ))
@@ -739,7 +735,7 @@ async def test_ungrounded_literal_never_reaches_persisted_memory_or_portrait(
 ):
     event_id = "evt-ungrounded-literal"
     store, _adapter = await _open_store(tmp_path, _response(
-        event_id=event_id, object_ref=value, evidence=evidence, entities=[],
+        object_ref=value, entities=[],
         predicate=predicate, object_type=object_type, fact_kind=fact_kind,
     ))
     try:
@@ -771,7 +767,7 @@ async def test_normalized_birth_date_retains_its_exact_source_span(tmp_path):
     event_id = "evt-normalized-birthday"
     evidence = "我出生于1992年9月8日"
     store, _adapter = await _open_store(tmp_path, _response(
-        event_id=event_id, object_ref="1992-09-08", evidence=evidence, entities=[],
+        object_ref="1992-09-08", entities=[],
         predicate="BIRTH_DATE", object_type="concept", fact_kind="explicit_fact",
     ))
     try:
@@ -804,7 +800,7 @@ async def test_scalar_source_value_and_route_identity_are_consistent(
 ):
     event_id = "evt-scalar-source"
     store, adapter = await _open_store(tmp_path, _response(
-        event_id=event_id, object_ref=value, evidence=evidence, entities=[],
+        object_ref=value, entities=[],
         predicate=predicate, object_type="concept", fact_kind="explicit_fact",
     ))
     try:

@@ -36,7 +36,10 @@ def restore_evidence_refs(payload: dict[str, Any], labels: dict[str, str]) -> No
         for item in items:
             if not isinstance(item, dict):
                 continue
-            for key in ("supporting_event_ids", "antecedent_event_ids"):
+            keys = ("antecedent_event_ids",) if family == "fact_claims" else (
+                "supporting_event_ids", "antecedent_event_ids",
+            )
+            for key in keys:
                 values = item.get(key)
                 if isinstance(values, list):
                     item[key] = [reverse.get(str(value).lstrip("#"), value) for value in values]

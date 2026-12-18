@@ -41,8 +41,8 @@ async def _say_relation(
     )
     content = f'我{raw}{"不再" if negative else "一直"}{verb}{name}。'
     payload = json.loads(_response(
-        event_id=event_id, object_ref=TARGET_ID, object_type=object_type,
-        fact_kind="explicit_fact", evidence=content,
+        object_ref=TARGET_ID, object_type=object_type,
+        fact_kind="explicit_fact",
         entities=[_entity(name, name, object_type, resolved_id=TARGET_ID)],
         predicate=predicate, polarity="negative" if negative else "positive",
         temporal_cue=cue, raw_time_expression=raw,

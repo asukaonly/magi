@@ -13,6 +13,7 @@ from ..models import (
     L2Phase1Result,
 )
 from ..phase1_models import L2AssertionMode, L2TemporalCue
+from ..claim_spans import ClaimSpanIndex
 from ..claim_text import claim_object_is_literal
 from ..literal_grounding import grounded_literal_surface
 from .claim_evidence import locate_claim
@@ -112,8 +113,12 @@ def _unsupported_experience_preference(
     ):
         return False
     start, end = occurrence
-    before = _SENTENCE_END.split(event.content[max(0, start - 64):start])[-1]
-    after = _SENTENCE_END.split(event.content[end:end + 64], maxsplit=1)[0]
+    # Only a clipped internal quote needs its surrounding clause restored. A
+    # selected sentence already contains its terminator and all comma clauses.
+    before = after = ""
+    if claim.evidence_span is None:
+        before = _SENTENCE_END.split(event.content[max(0, start - 64):start])[-1]
+        after = _SENTENCE_END.split(event.content[end:end + 64], maxsplit=1)[0]
     quote = event.content[start:end]
     if not _EXPERIENCE_CUE.search(before + quote + after):
         return False
@@ -138,9 +143,10 @@ def normalize_phase1_claim_contract(
     event_window: L2EventWindow,
     *,
     context_messages: list[dict[str, object]] | None = None,
+    claim_spans: ClaimSpanIndex,
 ) -> list[str]:
     """Normalize safe metadata and drop invalid claims without failing the batch."""
-    normalizations = normalize_phase1_claim_raw_time_expressions(payload)
+    normalizations: list[str] = []
     raw_claims = payload.get("fact_claims")
     if not isinstance(raw_claims, list):
         return normalizations
@@ -155,6 +161,10 @@ def normalize_phase1_claim_contract(
             normalizations.append(f"fact_claims[{index}]: dropped non-object candidate")
             continue
         candidate = dict(claim)
+        if not claim_spans.bind(candidate):
+            rejected_count += 1
+            normalizations.append(f"fact_claims[{index}]: dropped candidate (invalid evidence reference)")
+            continue
         raw_cue = candidate.get("temporal_cue")
         if not isinstance(raw_cue, str) or raw_cue not in {cue.value for cue in L2TemporalCue}:
             rejected_count += 1
@@ -205,6 +215,7 @@ def normalize_phase1_claim_contract(
         kept_claims.append(candidate)
 
     payload["fact_claims"] = kept_claims
+    normalizations.extend(normalize_phase1_claim_raw_time_expressions(payload))
     diagnostics = payload.get("diagnostics")
     if not isinstance(diagnostics, dict):
         diagnostics = {}

@@ -25,9 +25,9 @@ def test_evidence_labels_do_not_rewrite_quotes_or_cross_request_identity():
     assert "[USER] [#E1]" in prompt
     assert "durable-uuid" not in prompt
     assert "I like E1." in prompt
-    payload = {"fact_claims": [{"supporting_event_ids": ["#E1"], "antecedent_event_ids": ["C1"], "evidence_text": "I like E1."}]}
+    payload = {"fact_claims": [{"evidence_ref": "E1.S1", "antecedent_event_ids": ["C1"]}]}
     restore_evidence_refs(payload, labels)
     claim = payload["fact_claims"][0]
-    assert claim["supporting_event_ids"] == ["durable-uuid"]
+    assert "supporting_event_ids" not in claim
     assert claim["antecedent_event_ids"] == ["prior-uuid"]
-    assert claim["evidence_text"] == "I like E1."
+    assert claim["evidence_ref"] == "E1.S1"

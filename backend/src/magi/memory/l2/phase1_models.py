@@ -315,6 +315,8 @@ class AddressReply:
     def parse(cls, data: object) -> AddressReply | None:
         if not isinstance(data, dict) or data.get("choice") not in ("accept", "retract"):
             return None
+        if data["choice"] == "accept" and data.get("scope") != "standing":
+            return None
         if not all(isinstance(data.get(k), str) and data[k].strip() for k in ("name", "quote")):
             return None
         return cls(data["choice"], data["name"].strip(), data["quote"].strip())

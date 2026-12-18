@@ -8,6 +8,7 @@ from typing import Any
 
 from ...core.logger import get_logger
 from ...utils.diagnostic_logging import full_content_logging_enabled
+from .claim_spans import ClaimSpanIndex
 from .chat_intent import ground_remember_requests
 from .model_egress import bind_recipient, prepare_window
 from .models import L2EventWindow, L2Phase1Result
@@ -82,7 +83,9 @@ class L2LLMExtractionMixin:
         )
         user_language = _effective_user_language()
         ref_labels = evidence_ref_labels(event_window, context_messages)
+        spans = ClaimSpanIndex.build(event_window, ref_labels)
         prompt = render_phase1_extract_prompt(
+            claim_spans=spans,
             event_window=event_window,
             focal_subject=focal_subject,
             existing_entities=existing_entities,
@@ -117,6 +120,7 @@ class L2LLMExtractionMixin:
                 event_window,
                 context_messages=context_messages,
                 ref_labels=ref_labels,
+                claim_spans=spans,
             ),
         )
         result = L2Phase1Result.from_dict(payload)
@@ -170,14 +174,16 @@ def _normalize_phase1_contract(
     event_window: L2EventWindow,
     *,
     context_messages: list[dict[str, object]] | None = None,
-    ref_labels: dict[str, str] | None = None,
+    ref_labels: dict[str, str],
+    claim_spans: ClaimSpanIndex,
 ) -> list[str]:
-    restore_evidence_refs(payload, ref_labels or {})
+    restore_evidence_refs(payload, ref_labels)
     normalizations = normalize_phase1_entity_contract(payload, event_window)
     normalizations.extend(
         normalize_phase1_claim_contract(
             payload,
             event_window,
+            claim_spans=claim_spans,
             context_messages=context_messages,
         )
     )

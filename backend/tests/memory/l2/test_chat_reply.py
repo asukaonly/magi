@@ -39,7 +39,7 @@ async def test_spoken_choice_requires_single_current_proposal_and_complete_quote
     await apply_address_reply(store, batch, proposal, AddressReply(choice, "Aya", "that's"))
     await apply_address_reply(store, batch, proposal, AddressReply(choice, "Mika", batch.stored_event.content))
     assert (await store.get_tom_assertion(assertion_id=assertion_id))["status"] == "tentative"
-    reply = AddressReply.parse({"choice": choice, "name": "Aya", "quote": batch.stored_event.content})
+    reply = AddressReply.parse({"choice": choice, "scope": "standing", "name": "Aya", "quote": batch.stored_event.content})
     assert reply is not None
     await apply_address_reply(store, batch, proposal, reply)
     assert (await store.get_tom_assertion(assertion_id=assertion_id))["status"] == status
@@ -69,3 +69,11 @@ async def test_new_turn_or_dismissal_during_projection_makes_reply_ineligible(l2
 @pytest.mark.parametrize("payload", [None, {}, {"choice": "accept"}, {"choice": "yes", "name": "Aya", "quote": "ok"}])
 def test_invalid_choice_is_not_a_decision(payload):
     assert AddressReply.parse(payload) is None
+
+
+@pytest.mark.parametrize("scope", [None, "temporary", "unclear", "sometimes"])
+def test_limited_or_unknown_address_scope_cannot_confirm_a_proposal(scope):
+    data = {"choice": "accept", "name": "小雨", "quote": "就今天这么叫。"}
+    if scope is not None:
+        data["scope"] = scope
+    assert AddressReply.parse(data) is None

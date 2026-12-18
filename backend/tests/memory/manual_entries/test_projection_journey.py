@@ -22,7 +22,7 @@ async def test_manual_fact_reaches_self_portrait_and_recovery_is_idempotent(
     entry = ManualEntry(entry_id='manual-self-name', created_at=time.time(),
                         event_at=time.time(), body='我叫明日香')
     # E1 identifies the input event in each single-event extraction request.
-    response = _response(event_id='E1', object_ref='明日香', evidence=entry.body,
+    response = _response(object_ref='明日香',
                          entities=[], predicate='REAL_NAME', object_type='person',
                          fact_kind='explicit_fact')
     memory, _ = await _open_store(tmp_path, response)

@@ -11,7 +11,8 @@ from magi.events.first_context import first_context_from_metadata
 from magi.utils.calendar_timezone import calendar_timezone_id_from_metadata
 from ...models import L2EventWindow
 from ...entity_types import render_entity_type_instructions
-from ..history_markdown import classify_history_document_spans, HistoryDocumentSpanKind
+from ...claim_spans import ClaimSpanIndex
+from ...prompt_evidence_refs import evidence_ref_labels
 from .workflows import (
     BATCH_ENTITY_RESOLUTION_SYSTEM_PROMPT,
     ENTITY_RESOLUTION_SYSTEM_PROMPT,
@@ -64,14 +65,14 @@ Distinguish identity from addressing by the proposition: a plain self-introducti
     In remember_requests, cite each current user chat message explicitly asking to remember specific information for later, even if no fact claim fits. Include an exact quote of the request WITH its content. Do not count recall questions, reminders to do something, hypotheticals, quoted examples, or requests not to remember.
 12. Explicit self-profile facts such as real name, birthday, birth year, age, preferred language, or preferred communication style should use the matching profile-signal predicate, not graph predicates.
 13. A concrete object_ref should also appear in entities when it names a reusable catalog object. Assertion-only literal values and complete `PLANS_TO` action text do not require an entity. For a goal, keep the complete planned action in `object_ref`; extract only independently reusable nested places, software, projects, skills, or other named objects as entities. A context-only entity may be used only by its Existing Entity ID; do not create a new entity from Recent Context or History Context.
-14. Every fact claim must include `evidence_text` as an exact quote copied from a current message under Messages to Analyze. `supporting_event_ids` must contain only the current message IDs that contain that exact quote. Every claim must also declare one `evidence_mode`:
+14. For each fact choose one `evidence_ref` from the sentence labels under Messages to Analyze (e.g. E1.S1, without brackets). Never output a quote, offset or supporting IDs for facts. Interpret the complete message including surrounding sentences, attribution and negation. Multiple facts may cite the same sentence. Do not cite context, examples or labels inside source text. Every claim must also declare one `evidence_mode`:
     - `direct`: the current quote states the complete claim. `antecedent_event_ids` must be empty.
     - `confirmation`: the current user quote explicitly and unambiguously confirms or denies a proposition in the immediately preceding assistant message. It may confirm only one clause: extract that clause independently, not the entire assistant message. Cite exactly that assistant event in `antecedent_event_ids`. Weak acknowledgements such as "嗯", "maybe", or "可能吧" are not confirmation. A separate complete self-report in the same reply uses `direct`.
     - `clarification`: the current short reply adds a concrete detail to the immediately preceding user statement, optionally through the immediately following assistant question. Cite the nearest user event and the immediately preceding assistant event, in chronological order, in `antecedent_event_ids`.
    Recent Context is interpretation context, not standalone evidence. Never use older context, History Context, or assistant wording without explicit current user confirmation. If the current message does not authorize the claim under one of these modes, omit it.
-   A confirmed profile literal (such as a name) may be copied from its cited antecedent even when that value is absent from the short current reply. This is not a new entity from context. For example, assistant "你叫陈晨，而且喜欢 Muse，对吗？" followed by user "名字没错，但我不喜欢 Muse。" supports TWO independent claims: REAL_NAME=陈晨 (quote="名字没错", assertion_mode=asserted, evidence_mode=confirmation, cite assistant) and DISLIKES=Muse (quote="我不喜欢 Muse。", assertion_mode=asserted, evidence_mode=direct, no antecedent). Preserve the positive identity confirmation even when a later clause denies a preference.
+   A confirmed profile literal (such as a name) may be copied from its cited antecedent even when that value is absent from the short current reply. This is not a new entity from context. For example, assistant "你叫陈晨，而且喜欢 Muse，对吗？" followed by user "名字没错，但我不喜欢 Muse。" supports TWO independent claims: REAL_NAME=陈晨 (same evidence_ref, assertion_mode=asserted, evidence_mode=confirmation, cite assistant) and DISLIKES=Muse (same evidence_ref, assertion_mode=asserted, evidence_mode=direct, no antecedent). Preserve the positive identity confirmation even when a later clause denies a preference.
 15. Every fact claim must include `temporal_cue`, grounded in explicit wording only: `one_off` for explicitly single-use wording, `recent` for wording such as recently/currently/these days, `recurring` for often/every week/repeatedly, `stable` for always/for years/long-term, and `unspecified` when no linguistic time cue is present. Do not infer a stable cue from the predicate or fact kind. Do not use temporal_cue to choose retention, expiry, or lifecycle; the host owns that policy.
-16. Every fact claim must include `raw_time_expression`. Copy only the exact time phrase from `evidence_text` (for example `明天`, `2026-08-15`, or `next month`), preserving its original text. Use an empty string when the evidence has no explicit time phrase. Never calculate dates, add a year, or rewrite a relative expression; the host owns deterministic resolution.
+16. Every fact claim must include `raw_time_expression`. Copy only the exact time phrase for this fact from its cited sentence (for example `明天`, `2026-08-15`, or `next month`), preserving its original text. Use an empty string when the evidence has no explicit time phrase. Never calculate dates, add a year, or rewrite a relative expression; the host owns deterministic resolution.
 
 17. Every fact claim must include `calendar_expression`: null when the time phrase has no precise calendar meaning, or exactly one typed operation below. Interpret only `raw_time_expression` in its local clause; do not calculate dates from a message timestamp. The host supplies the trusted source date, timezone, and all date arithmetic. Never emit timestamps, timezone IDs, validity bounds, or an invented year.
     - `{"kind":"at_observation"}`: a fact explicitly true at the source observation, with an open end and no known onset. This is not a whole calendar day, a past fact, or a goal schedule.
@@ -117,9 +118,8 @@ Return JSON only:
       "calendar_expression": null,
       "polarity": "positive|negative",
       "specificity": "concrete|underspecified",
-      "evidence_text": "supporting quote",
+      "evidence_ref": "E1.S1",
       "confidence": 0.0,
-      "supporting_event_ids": ["current event IDs"],
       "assertion_mode": "asserted|quoted|hypothetical|conditional|question|request|uncertain",
       "evidence_mode": "direct|clarification|confirmation",
       "antecedent_event_ids": ["bounded Recent Context event IDs"]
@@ -212,10 +212,12 @@ def render_phase1_extract_prompt(
     user_language: str | None = None,
     evidence_scripts: tuple[str, ...] = (),
     event_ref_labels: dict[str, str] | None = None,
+    claim_spans: ClaimSpanIndex | None = None,
 ) -> str:
     """Render a Markdown-formatted Phase 1 extraction prompt."""
     parts: list[str] = []
-    ref_labels = event_ref_labels or {}
+    ref_labels = event_ref_labels or evidence_ref_labels(event_window, context_messages)
+    index = claim_spans or ClaimSpanIndex.build(event_window, ref_labels)
 
     if extraction_instructions:
         parts.append("## Source-Specific Instructions")
@@ -231,7 +233,7 @@ def render_phase1_extract_prompt(
     parts.append(f"- Letter scripts detected in current evidence: {script_label}.")
     parts.append(
         "- Keep JSON keys, enum values, and protocol identifiers in English. Keep "
-        "`surface`, `normalized_name`, `object_ref`, `evidence_text`, and "
+        "`surface`, `normalized_name`, `object_ref`, and "
         "`raw_time_expression` in the current evidence language and script."
     )
     parts.append(
@@ -245,18 +247,8 @@ def render_phase1_extract_prompt(
     for event in event_window.events:
         role = str(event.author_type or "user").upper()
         ts = _format_ts(event.timestamp, metadata=event.metadata_json)
-        spans = classify_history_document_spans(event.content) if role == "USER" else ()
-        has_exclusions = any(span.kind is not HistoryDocumentSpanKind.AUTHOR_PROSE for span in spans)
-        parts.append(f"### [{role}] [#{ref_labels.get(event.event_id, event.event_id)}] {ts}")
-        if has_exclusions:
-            parts.append("Structural quotes/code are excluded. Inspect ALL remaining exact prose spans independently:")
-            for span in spans:
-                if span.kind is HistoryDocumentSpanKind.AUTHOR_PROSE:
-                    parts.append(f"[source characters {span.start}:{span.end}]")
-                    parts.append(event.content[span.start:span.end])
-            parts.append("Still check prose attribution and task material semantically. Do not join separate spans into a quote.")
-        else:
-            parts.append(event.content)
+        parts.append(f"### [{role}] [#{ref_labels[event.event_id]}] {ts}")
+        parts.extend(index.render_event(event))
         parts.append("")
 
     first_context_questions: list[tuple[str, dict[str, str]]] = []

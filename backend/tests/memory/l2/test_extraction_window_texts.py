@@ -67,7 +67,7 @@ def test_body_is_bound_by_event_id_and_shared_without_rewriting_raw_events() -> 
         focal_subject={"entity_ref": "user:local_user"},
     )
     assert "我叫小明。" in prompt
-    assert "### [USER] [#note]" in prompt
+    assert "### [USER] [#E2]" in prompt
     assert evidence_script_names(window) == ("Han", "Latin")
     result = _result("我叫小明。")
     assert (

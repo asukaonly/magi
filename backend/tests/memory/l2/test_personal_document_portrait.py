@@ -148,7 +148,7 @@ def _payload():
             "LIKES",
             "爵士乐",
             "concept",
-            "我喜欢爵士乐。",
+            "转录 Alice 的原话：我喜欢爵士乐。",
             "stable_preference",
             "quoted",
             "user:self",
@@ -190,7 +190,7 @@ def _payload():
                 temporal_cue=cue,
                 polarity=polarity,
                 specificity="concrete",
-                evidence_text=quote,
+                target_sentence=quote,
                 confidence=0.99,
                 raw_time_expression="2099 年秋天" if quote == _PLAN else "",
             )
@@ -341,8 +341,8 @@ async def test_self_reports_reach_portrait_without_quoted_or_third_party_facts(t
             receipt = await memory.ingest_event(_source_event(ingress, _NOTE))
             assert receipt["l2_job_enqueued"] is True
             await _wait(memory)
-        assert _NAME in adapter.calls[0]["prompt"]
-        assert "> 我叫苏眠。" not in adapter.calls[0]["prompt"]
+        assert list(adapter.sentences.values()).count(_NAME) == 1
+        assert "我叫苏眠。" not in adapter.calls[0]["prompt"]
         claims = await memory.l2.list_grounded_claims(user_id="local_user")
         assert len(claims) == 6
         assert {row["object_value"] for row in claims}.isdisjoint(
@@ -435,9 +435,7 @@ async def test_quote_only_edit_retires_prior_self_portrait(tmp_path):
         )
         adapter._responses = [
             _response(
-                event_id=projector.event_id_for(entry, predecessor_event_id=None),
                 object_ref="明日香",
-                evidence=_NAME,
                 entities=[],
                 predicate="REAL_NAME",
                 object_type="person",
@@ -455,9 +453,7 @@ async def test_quote_only_edit_retires_prior_self_portrait(tmp_path):
         quoted = replace(entry, body_doc=_doc(_NAME, kind="blockquote"))
         adapter._responses = [
             _response(
-                event_id=projector.event_id_for(quoted, predecessor_event_id=original_id),
                 object_ref="明日香",
-                evidence=_NAME,
                 entities=[],
                 predicate="REAL_NAME",
                 object_type="person",

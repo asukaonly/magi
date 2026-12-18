@@ -119,7 +119,7 @@ async def test_strict_cloud_reviewer_cannot_receive_local_only_draft(monkeypatch
         "object_ref": "lighthouse reading club", "object_type": "topic", "fact_kind": "stable_preference",
         "specificity": "concrete", "polarity": "positive", "temporal_cue": "unspecified",
         "assertion_mode": "asserted", "evidence_mode": "direct",
-        "evidence_text": PUBLIC, "confidence": 0.95, "supporting_event_ids": ["E1"],
+        "evidence_ref": "E1.S1", "confidence": 0.95,
     }
     async with (
         model(local=True, responses=[{**EMPTY, "fact_claims": [claim]}] * 2) as (auxiliary, local_requests),

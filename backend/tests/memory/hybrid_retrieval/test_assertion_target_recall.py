@@ -20,7 +20,7 @@ from memory.l2.test_claim_text_pipeline import _open_store, _response
 async def _say_literal(store, adapter, event_id, target, *, negative=False):
     content = f"我{'不再' if negative else '一直'}喜欢{target}"
     adapter._responses = [_response(
-        event_id=event_id, object_ref=target, evidence=content,
+        object_ref=target,
         entities=[], object_type="concept", polarity="negative" if negative else "positive",
     )]
     adapter._fallback_response = "{}"

@@ -9,7 +9,7 @@ from typing import Any
 from ...config import get_config
 from ...config.models import LLMScenario
 from ...events.first_context import first_context_from_metadata
-from .chat_intent import reviewed_chat_instruction
+from .chat_intent import directive_target_is_grounded, reviewed_chat_instruction
 from .llm_priority import l2_llm_priority_for_event_window
 from .models import L2BatchEvent, L2EventWindow, L2Phase1Result
 from .ontology import PROFILE_SIGNAL_PREDICATES
@@ -69,8 +69,9 @@ Separately classify the user's speech act in chat_action. Default
 to "none" for ordinary facts, preferences or quoted material. For a temporary
 address or style limited to today, this session or the current task, label
 "temporary" even if the candidate omits the limitation. Only label a directive
-about THIS exact candidate from the current
-user. Copy the complete directive including its value verbatim in directive_quote.
+about THIS exact candidate from the current user. For a directive, return its
+candidate's evidence_ref in directive_ref only when that cited sentence contains
+the directive and its value. Otherwise leave directive_ref empty. Never copy text.
 - "set": a clear standing instruction for future address or reply style.
 - "suggest": one specific proposed name or style seeking assent ("叫我小舟？").
   A single proposed form of address is supported as a proposal, even phrased as
@@ -84,7 +85,7 @@ user. Copy the complete directive including its value verbatim in directive_quot
 - "remember": explicitly asks to retain this fact. Prefer the more specific
   actions above where applicable. Do not decide whether anything is saved.
 
-Return JSON only: {"reviews":[{"claim_index":0,"verdict":"supported","chat_action":"none","directive_quote":""}]}.
+Return JSON only: {"reviews":[{"claim_index":0,"verdict":"supported","chat_action":"none","directive_ref":""}]}.
 Copy each candidate's integer claim_index exactly once. Never omit a candidate.
 """
 
@@ -227,6 +228,7 @@ async def review_self_report_claims(
     candidates = [
         {
             "claim_index": index,
+            "evidence_ref": claim.evidence_span.ref if claim.evidence_span else None,
             **{
                 key: value
                 for key, value in claim.to_dict().items()
@@ -304,6 +306,8 @@ async def review_self_report_claims(
             if review.get("chat_action") == "temporary" and claim.predicate in {
                 "PREFERRED_FORM_OF_ADDRESS", "PREFERRED_COMMUNICATION_STYLE", "DISALLOWED_FORM_OF_ADDRESS",
             }:
+                continue
+            if not directive_target_is_grounded(claim, review, result):
                 continue
             accepted.add(index)
             claim.chat_instruction = reviewed_chat_instruction(claim, review, event_window)

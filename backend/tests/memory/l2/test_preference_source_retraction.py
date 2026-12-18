@@ -257,8 +257,8 @@ async def test_forget_chat_with_two_preferences_keeps_only_the_confirmed_one(
     try:
         event_id = "two-preferences"
         text = "我喜欢安静的地方，也喜欢苦咖啡。"
-        response = _claim_response(event_id, text, target="安静的地方", text_target=True)
-        other = _claim_response(event_id, text, target="苦咖啡", text_target=True)
+        response = _claim_response(target="安静的地方", text_target=True)
+        other = _claim_response(target="苦咖啡", text_target=True)
         response["fact_claims"].extend(other["fact_claims"])
         await _ingest_response(memory, adapter, event_id, text, response)
         store = memory.l2

@@ -57,7 +57,7 @@ async def test_explicit_user_facts_reach_portrait_but_other_roles_and_quotes_do_
             {
                 **payload["fact_claims"][0],
                 "object_ref": name,
-                "evidence_text": f"我叫{name}。",
+                "target_sentence": f"我叫{name}。",
             }
         )
     # Even a model that labels quoted entities as authored must fail grounding.
@@ -172,7 +172,8 @@ async def test_explicit_user_facts_reach_portrait_but_other_roles_and_quotes_do_
         else:
             await memory.ingest_event(documents._source_event(ingress, content))
             await documents._wait(memory)
-        assert documents._NAME in adapter.calls[0]["prompt"]
+        assert list(adapter.sentences.values()).count(documents._NAME) == 1
+        assert all(f"我叫{name}。" not in adapter.sentences.values() for name in [*_EXCLUDED, "助手", "工具"])
         assert all(text not in adapter.calls[0]["prompt"] for text in _EXCLUDED.values())
         claims = await memory.l2.list_grounded_claims(user_id="local_user")
         assert len(claims) == 6

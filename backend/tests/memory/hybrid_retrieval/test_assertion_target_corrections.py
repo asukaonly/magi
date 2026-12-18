@@ -37,7 +37,7 @@ async def text_preference(tmp_path):
         text = f"我喜欢{_TARGET}"
         await _ingest_response(
             store, adapter, _SOURCE, text,
-            _claim_response(_SOURCE, text, target=_TARGET, text_target=True),
+            _claim_response(target=_TARGET, text_target=True),
         )
         yield store
     finally:

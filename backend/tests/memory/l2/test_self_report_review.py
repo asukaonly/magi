@@ -25,6 +25,16 @@ _FAILURES = json.loads(
 )
 
 
+def _replay(case):
+    """Replay the recorded semantic errors against their single eligible sentence."""
+    response = json.loads(json.dumps(case["response"]))
+    for claim in response["fact_claims"]:
+        claim.pop("supporting_event_ids")
+        claim.pop("evidence_text")
+        claim["evidence_ref"] = "E1.S1"
+    return response
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", _FAILURES, ids=lambda case: case["id"])
 @pytest.mark.parametrize("self_ref", ["user:self", "user:local_user"])
@@ -40,7 +50,7 @@ async def test_live_misattribution_replay_is_reviewed_before_storage(case, self_
             for index in range(len(case["response"]["fact_claims"]))
         ]
     }
-    response = json.loads(json.dumps(case["response"]))
+    response = _replay(case)
     for claim in response["fact_claims"]:
         claim["subject_ref"] = self_ref
     adapter = _FakeAdapter(json.dumps(response), review_responses=[json.dumps(reviews)])
@@ -95,7 +105,7 @@ def test_complete_reviews_can_arrive_out_of_order():
 @pytest.mark.parametrize("response", ["{}", '{"reviews":[]}', RuntimeError("Provider unavailable")])
 async def test_review_failure_prevents_extraction_success(response):
     case = _FAILURES[0]
-    adapter = _FakeAdapter(json.dumps(case["response"]), review_responses=[response, response])
+    adapter = _FakeAdapter(json.dumps(_replay(case)), review_responses=[response, response])
     with pytest.raises((RuntimeError, ValueError)):
         await L2LLMService(_FakeScenarioPool(adapter)).extract_phase1(
             event_window=L2EventWindow(
@@ -220,7 +230,7 @@ async def test_strict_core_self_report_review_opt_in_routes_to_core_thinking(mon
 @pytest.mark.parametrize("verdict", ["quoted_or_task_material", "malformed", "unavailable"])
 async def test_rejected_or_failed_review_cannot_write_claims_or_portrait(tmp_path, verdict):
     case = next(case for case in _FAILURES if case["id"] == "translation_request")
-    payload = {**case["response"], "entities": []}
+    payload = {**_replay(case), "entities": []}
     review = (
         RuntimeError("Provider unavailable")
         if verdict == "unavailable"

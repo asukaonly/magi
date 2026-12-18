@@ -15,7 +15,7 @@ import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
 from magi.memory import MemoryStoreTuning, UnifiedMemoryStore
-from magi.memory.history_imports import import_content, import_previews
+from magi.memory.history_imports import import_content
 from magi.memory.history_imports.import_contracts import HISTORY_IMPORT_SOURCE
 from magi.memory.history_imports.service import HistoryImportService
 from magi.memory.history_imports.store import HistoryImportStore
@@ -27,6 +27,7 @@ class _QualityAdapter:
         self._phase1_payload = phase1_payload
         self.calls: list[dict[str, object]] = []
         self.review_calls: list[dict[str, object]] = []
+        self.sentences: dict[str, str] = {}
         self.provider_name = "openai"
         self.model_name = "history-import-quality-test"
         self._client = SimpleNamespace(
@@ -53,11 +54,20 @@ class _QualityAdapter:
         else:
             self.calls.append({"prompt": prompt, "system_prompt": system_prompt})
         if review_response is None and len(self.calls) == 1:
-            event_ids = re.findall(r"\bE[0-9]+\b", prompt)
-            assert len(set(event_ids)) == 1
+            assert re.findall(r"^### \[\w+\] \[#(E\d+)\]", prompt, re.MULTILINE) == ["E1"]
+            spans = re.findall(r"^\[(E\d+\.S\d+)\] (.+)$", prompt, re.MULTILINE)
+            self.sentences = dict(spans)
+            assert len(self.sentences) == len(spans)
             payload = json.loads(json.dumps(self._phase1_payload, ensure_ascii=False))
             for claim in payload["fact_claims"]:
-                claim["supporting_event_ids"] = [event_ids[0]]
+                assert "supporting_event_ids" not in claim and "evidence_text" not in claim
+                if "target_sentence" in claim:
+                    # Script a bad reference when a fixture targets omitted or invented text.
+                    target = claim.pop("target_sentence")
+                    refs = [ref for ref, sentence in spans if sentence == target]
+                    assert len(refs) <= 1, f"Ambiguous fixture sentence: {target}"
+                    claim["evidence_ref"] = refs[0] if refs else "E1.S9999"
+                assert "evidence_ref" in claim
             response_text = json.dumps(payload, ensure_ascii=False)
         elif review_response is None:
             response_text = json.dumps({"summaries": []})
@@ -139,7 +149,7 @@ async def test_personal_markdown_reaches_l1_and_governed_l2_outputs(
                 "temporal_cue": "unspecified",
                 "polarity": "positive",
                 "specificity": "concrete",
-                "evidence_text": "我叫明日香，朋友平时也这样称呼我。",
+                "target_sentence": "我叫明日香，朋友平时也这样称呼我。",
                 "confidence": 0.99,
             },
             {
@@ -153,7 +163,7 @@ async def test_personal_markdown_reaches_l1_and_governed_l2_outputs(
                 "temporal_cue": "stable",
                 "polarity": "positive",
                 "specificity": "concrete",
-                "evidence_text": "我一直很喜欢 DIIV，最近又把《Oshin》听了几遍。",
+                "target_sentence": "我一直很喜欢 DIIV，最近又把《Oshin》听了几遍。",
                 "confidence": 0.98,
             },
             {
@@ -167,7 +177,7 @@ async def test_personal_markdown_reaches_l1_and_governed_l2_outputs(
                 "temporal_cue": "one_off",
                 "polarity": "positive",
                 "specificity": "concrete",
-                "evidence_text": ("今天第一次在陌生街区闲逛，最喜欢的是随便找早餐店的过程。"),
+                "target_sentence": "今天第一次在陌生街区闲逛，最喜欢的是随便找早餐店的过程。",
                 "confidence": 0.92,
             },
             {
@@ -182,7 +192,7 @@ async def test_personal_markdown_reaches_l1_and_governed_l2_outputs(
                 "raw_time_expression": "2099 年秋天",
                 "polarity": "positive",
                 "specificity": "concrete",
-                "evidence_text": "我计划 2099 年秋天去一次海边。",
+                "target_sentence": "我计划 2099 年秋天去一次海边。",
                 "confidence": 0.96,
             },
         ],

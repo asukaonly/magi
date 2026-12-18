@@ -46,7 +46,7 @@ from .source_time_policy import resolve_event_time_semantics
 from .temporal_claims import resolve_claim_temporal_fields
 
 logger = get_logger("magi.memory.l2.pipeline")
-EXTRACTOR_CONTRACT_VERSION = 13
+EXTRACTOR_CONTRACT_VERSION = 14
 EVIDENCE_RULE_VERSION = 3
 ENTITY_RESOLUTION_VERSION = 1
 
