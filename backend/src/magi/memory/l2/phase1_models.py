@@ -7,6 +7,7 @@ from enum import Enum
 from typing import Any, cast
 
 from .calendar_expression import ClaimCalendarExpression
+from .claim_spans import ClaimSpan
 from .phase_model_utils import _optional_text
 
 
@@ -179,11 +180,14 @@ class L2Phase1FactClaim:
     subject_surface: str | None = None
     subject_binding_blocked: bool = False
     chat_instruction: ChatInstruction | None = None
+    evidence_span: ClaimSpan | None = None
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "L2Phase1FactClaim":
+        span = payload.get("_evidence_span")
         return cls(
             claim_id="",
+            evidence_span=span if isinstance(span, ClaimSpan) else None,
             subject_ref=payload.get("subject_ref", ""),
             subject_type=payload.get("subject_type", "user"),
             predicate=payload.get("predicate", ""),
@@ -234,6 +238,7 @@ class L2Phase1FactClaim:
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
         payload.pop("chat_instruction")
+        payload.pop("evidence_span")
         payload["calendar_expression"] = self.calendar_expression.to_dict() if self.calendar_expression else None
         payload["assertion_mode"] = L2AssertionMode(self.assertion_mode).value
         payload["temporal_cue"] = cast(L2TemporalCue, self.temporal_cue).value

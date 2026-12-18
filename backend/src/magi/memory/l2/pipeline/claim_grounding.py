@@ -15,7 +15,7 @@ from ..models import (
 from ..phase1_models import L2AssertionMode, L2TemporalCue
 from ..claim_text import claim_object_is_literal
 from ..literal_grounding import grounded_literal_surface
-from .claim_evidence import find_claim_evidence_occurrence
+from .claim_evidence import locate_claim
 
 _CONTEXTUAL_CLAIM_CONFIDENCE_CAP = 0.75
 _SENTENCE_END = re.compile(r"[。！？.!?；;\n]")
@@ -85,11 +85,8 @@ def _grounded_event_ids(
 ) -> tuple[list[str], str | None]:
     grounded = []
     reason = "missing exact current evidence"
-    for event, content in eligible_events:
-        occurrence = find_claim_evidence_occurrence(
-            content, claim.evidence_text,
-            event_type=event.event_type, source=event.source, author_type=event.author_type,
-        )
+    for event, _ in eligible_events:
+        occurrence = locate_claim(claim, event)
         if occurrence is None:
             continue
         if _unsupported_experience_preference(claim, event, occurrence):

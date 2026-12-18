@@ -12,7 +12,7 @@ from magi.memory.l2.pipeline.state import PipelineState
 from ..models import L2BatchEvent, L2Phase1FactClaim, L2Phase1Result
 from ..ontology import PROFILE_SIGNAL_PREDICATES
 from ..ontology_aliases import canonicalize_predicate
-from .claim_evidence import find_claim_evidence_occurrence
+from .claim_evidence import locate_claim
 
 _GENERIC_PREFERENCE_OBJECT_SUFFIXES = {
     "weather",
@@ -206,10 +206,7 @@ class ProjectionValues:
                 filtered_claims.append(claim)
                 continue
             if any(
-                find_claim_evidence_occurrence(
-                    event.content, claim.evidence_text,
-                    event_type=event.event_type, source=event.source, author_type=event.author_type,
-                ) is not None
+                locate_claim(claim, event) is not None
                 for event in user_events
             ):
                 filtered_claims.append(claim)

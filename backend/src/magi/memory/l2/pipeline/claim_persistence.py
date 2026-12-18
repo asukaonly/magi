@@ -20,6 +20,7 @@ from ...event_contracts import MemoryEvent
 from ...evidence import EvidenceClassification, classify_event_evidence
 from ...evidence.independence import independent_evidence_key
 from ...l1.event_store import L1EventStore
+from ..claim_spans import ClaimSpan
 from ..claim_text import claim_object_is_literal, grounded_reference_surface, load_claim_texts
 from ..claims.identity import derive_claim_identity_key
 from ..claims.models import (
@@ -30,7 +31,7 @@ from ..claims.models import (
 )
 from ..claims.reprojection_write import apply_occurrence_conflict
 from ..document_policy import is_personal_document
-from ..models import L2Phase1FactClaim, ResolvedEntityMention
+from ..models import L2BatchEvent, L2Phase1FactClaim, ResolvedEntityMention
 from ..ontology_aliases import canonicalize_predicate
 from ..semantic_routing import (
     ROUTE_CONTRACT_VERSION,
@@ -167,6 +168,7 @@ def _claim_event_links(
                         _evidence_locator(
                             batch_event.content,
                             claim.evidence_text,
+                            selected=_selected_range(batch_event, claim.evidence_span, claim.evidence_text),
                             event_type=batch_event.event_type,
                             source=batch_event.source,
                             author_type=batch_event.author_type,
@@ -256,6 +258,17 @@ def _event_memory_domain(batch: _PreparedExtractionBatch, event_id: str) -> str 
     return None
 
 
+def _selected_range(
+    event: L2BatchEvent, span: ClaimSpan | None, quote: str,
+) -> tuple[int, int] | None:
+    if span is None:
+        return None
+    occurrence = span.locate(event, quote)
+    if occurrence is None:
+        raise ValueError("Selected claim evidence changed after grounding")
+    return occurrence
+
+
 def _evidence_locator(
     content: str,
     evidence_text: str,
@@ -263,12 +276,13 @@ def _evidence_locator(
     event_type: str = "",
     source: str = "",
     author_type: str = "user",
+    selected: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     quote = str(evidence_text or "")
     requires_authored_prose = author_type.strip().casefold() == "user" or is_personal_document(
         source=source, event_type=event_type
     )
-    occurrence = find_claim_evidence_occurrence(
+    occurrence = selected or find_claim_evidence_occurrence(
         content, quote, event_type=event_type, source=source, author_type=author_type
     )
     start, end = occurrence if occurrence is not None else (-1, -1)

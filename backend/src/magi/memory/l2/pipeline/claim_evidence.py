@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ...event_contracts import MemoryEvent
 from ...evidence import EvidenceClassification, PolicyDecision
+from ..batch_models import L2BatchEvent
 from ..phase1_models import L2AssertionMode, L2Phase1FactClaim
 from ..document_policy import is_personal_document
 from .history_markdown import find_history_document_author_occurrence
@@ -29,6 +30,16 @@ def find_claim_evidence_occurrence(
     ):
         return find_history_document_author_occurrence(content, evidence_text)
     return find_canonical_occurrence(content, evidence_text)
+
+
+def locate_claim(claim: L2Phase1FactClaim, event: L2BatchEvent) -> tuple[int, int] | None:
+    """Never rebind selected evidence to a matching occurrence elsewhere."""
+    if claim.evidence_span is not None:
+        return claim.evidence_span.locate(event, claim.evidence_text)
+    return find_claim_evidence_occurrence(
+        event.content, claim.evidence_text,
+        event_type=event.event_type, source=event.source, author_type=event.author_type,
+    )
 
 
 def grounded_claim_evidence_class(
