@@ -113,8 +113,11 @@ class LLMProviderBridge:
         self,
         llm_adapter: LLMAdapter,
         concurrency_limiter: LLMConcurrencyLimiter | None = None,
+        *,
+        before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ):
         self.llm = llm_adapter
+        self._before_dispatch = before_dispatch
         self._concurrency_limiter = concurrency_limiter or get_llm_concurrency_limiter()
         self._operations = _ProviderBridgeOperations(self)
 
@@ -581,6 +584,10 @@ class _ProviderBridgeOperations(
 ):
     def __init__(self, host: LLMProviderBridge):
         self._host = host
+
+    async def check_dispatch(self) -> None:
+        if self._host._before_dispatch is not None:
+            await self._host._before_dispatch()
 
     @property
     def llm(self) -> LLMAdapter:

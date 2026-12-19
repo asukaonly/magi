@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING, cast
@@ -74,6 +75,7 @@ class _RunModelResources:
     context: ModelContextProfile
     bridge: LLMProviderBridge | None
     compactor: ContextCompactor
+    before_dispatch: Callable[[], Awaitable[None]] | None = None
 
 
 class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
@@ -363,7 +365,10 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
                 current,
                 adapter=resolved.adapter,
                 context=resolved.context,
-                bridge=(current.bridge if resolved.adapter is current.adapter else LLMProviderBridge(resolved.adapter)),
+                bridge=(
+                    current.bridge if resolved.adapter is current.adapter
+                    else LLMProviderBridge(resolved.adapter, before_dispatch=current.before_dispatch)
+                ),
             ))
         if self.llm is None or self.provider_bridge is None:
             raise ValueError("FunctionCallingOrchestrator requires an LLM adapter or llm_pool")
@@ -371,8 +376,14 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
 
     async def run(self, request: AgentRunRequest) -> ExecutionOutcome:
         """Run one bounded LLM/tool lifecycle through the only engine entry."""
+        # A shared adapter can serve several turns concurrently. Bind any
+        # authorization check to this run's bridge, including model switches.
+        current = self._current_model_resources()
+        bridge = current.bridge
+        if current.adapter is not None and request.before_dispatch is not current.before_dispatch:
+            bridge = LLMProviderBridge(current.adapter, before_dispatch=request.before_dispatch)
         model_token = self._model_resources.set(replace(
-            self._current_model_resources(), compactor=self._new_context_compactor(),
+            current, compactor=self._new_context_compactor(), bridge=bridge, before_dispatch=request.before_dispatch,
         ))
         try:
             async with task_execution_budget_scope():

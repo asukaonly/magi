@@ -34,6 +34,8 @@ class _PluginResponseProviderProtocol(Protocol):
 class _ProviderBridgeRequestHostProtocol(Protocol):
     llm: Any
 
+    async def check_dispatch(self) -> None: ...
+
     def is_anthropic(self) -> bool: ...
 
     def _convert_messages_to_anthropic(
@@ -195,6 +197,7 @@ class ProviderBridgeRequestMixin:
             raise BackgroundBudgetExceededError(budget_decision)
         if before_dispatch is not None:
             await before_dispatch()
+        await host.check_dispatch()
         if getattr(host.llm, "is_plugin_provider", False) is True:
             return await cast(_PluginResponseProviderProtocol, host.llm).invoke_response(
                 system_prompt=system_prompt,
@@ -382,6 +385,7 @@ class ProviderBridgeRequestMixin:
         )
         if not budget_decision.allowed:
             raise BackgroundBudgetExceededError(budget_decision)
+        await host.check_dispatch()
         if getattr(host.llm, "is_plugin_provider", False) is True:
             return await cast(_PluginResponseProviderProtocol, host.llm).invoke_response(
                 system_prompt=system_prompt,

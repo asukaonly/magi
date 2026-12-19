@@ -137,6 +137,8 @@ class ProviderBridgeStreamingHostProtocol(Protocol):
 
     def _resolve_chat_concurrency_limit(self) -> int: ...
 
+    async def check_dispatch(self) -> None: ...
+
     def _limit_concurrency(
         self,
         *,

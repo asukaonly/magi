@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -68,6 +69,7 @@ class AgentRunRequest:
     allow_memory_lookup: bool = True
 
     control: RunControl | None = None
+    before_dispatch: Callable[[], Awaitable[None]] | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         self.system_prompt = require_stable_system_prompt(self.system_prompt)
