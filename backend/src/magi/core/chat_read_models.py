@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from magi_plugin_sdk.storage_models.chat_reads import (
     ChatAttachmentLocation as ChatAttachmentLocation,
+    ChatMessageSearchHit as ChatMessageSearchHit,
     ChatSessionSummary as ChatSessionSummary,
     ChatSessionRenameResult as ChatSessionRenameResult,
     SessionWorkspaceUpdateResult as SessionWorkspaceUpdateResult,

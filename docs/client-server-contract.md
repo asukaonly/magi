@@ -273,3 +273,31 @@ Only reads may be retried automatically on another route. An uncertain write
 retains its exact operation identity and uses the existing receipt protocol
 before any replay. Route switching never implies a new logical connection or
 a business-data epoch change. Event reconnection preserves the replay cursor.
+
+### Speech product endpoints and cross-session message search
+
+`contracts/api/client-product.json` includes the product-facing speech routes
+(`/api/speech/asr/status`, `/api/speech/asr/transcriptions/{request_id}`,
+`/api/speech/asr/transcriptions/{request_id}/cancel`,
+`GET /api/speech/tts/settings`, and `/api/speech/tts/syntheses*`) while keeping
+ASR/TTS model management and configuration writes on the management surface.
+
+`GET /api/messages/search` performs bounded, authenticated full-text search
+over active visible conversation messages (`user_text`, `ask_response`,
+`command_invocation`, and visible assistant messages), excluding deleted or
+archived sessions, replaced messages, and internal status records.
+
+### Pairing QR payload
+
+When a paired desktop presents a one-time pairing grant, it may also display a
+QR code carrying a versioned JSON payload:
+
+```json
+{"v":1,"code":"<64 lowercase hex characters>","addresses":["https://magi.example:8443"]}
+```
+
+`addresses` contains only known non-loopback candidate endpoints (never a
+loopback-only URL); it may be empty when only a local loopback address is known,
+allowing the scanner to populate the one-time pairing code without overwriting
+or fabricating a service address. The QR payload is scoped to the open pairing
+dialog and cleared on close or expiry.

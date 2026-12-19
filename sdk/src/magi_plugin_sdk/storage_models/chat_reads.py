@@ -50,6 +50,30 @@ class ChatSessionSummary:
 
 
 @dataclass(slots=True)
+class ChatMessageSearchHit:
+    """One visible message match returned by cross-session search."""
+
+    message_id: str
+    session_id: str
+    session_title: str
+    role: str
+    message_kind: str
+    snippet: str
+    timestamp: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "message_id": self.message_id,
+            "session_id": self.session_id,
+            "session_title": self.session_title,
+            "role": self.role,
+            "message_kind": self.message_kind,
+            "snippet": self.snippet,
+            "timestamp": self.timestamp,
+        }
+
+
+@dataclass(slots=True)
 class ChatSessionRenameResult:
     """Typed rename result for session title updates."""
 

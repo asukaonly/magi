@@ -1,0 +1,262 @@
+"""Tests for cross-session message search and exported speech/search contracts."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from _shared.chat_stores import build_chat_reader
+from magi.api.routers import messages_sessions
+from magi.api.routers.messages import user_messages_router
+from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+from magi.chat.storage.schema import CHAT_STORE_SCHEMA_SQL
+from magi.chat.storage.sqlite_database import SqliteChatReadDatabase
+
+
+def _init_db(db_path: Path) -> None:
+    conn = sqlite3.connect(str(db_path))
+    conn.executescript(CHAT_STORE_SCHEMA_SQL)
+    conn.commit()
+    conn.close()
+
+
+def _insert_session(
+    db_path: Path,
+    *,
+    session_id: str,
+    user_id: str = "u1",
+    title: str = "Session",
+    deleted_at: int | None = None,
+    archived_at: int | None = None,
+) -> None:
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        """
+        INSERT INTO chat_sessions (
+            session_id, user_id, title, title_overridden, summary, created_at_ms, updated_at_ms,
+            last_message_at_ms, last_user_message_at_ms, last_message_preview,
+            last_user_message_preview, message_count, history_version, workspace_path,
+            archived_at_ms, deleted_at_ms
+        ) VALUES (?, ?, ?, 0, '', 1000, 1000, 1000, 1000, '', '', 0, 0, NULL, ?, ?)
+        """,
+        (session_id, user_id, title, archived_at, deleted_at),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _insert_message(
+    db_path: Path,
+    *,
+    message_id: str,
+    session_id: str,
+    user_id: str = "u1",
+    role: str = "user",
+    message_kind: str = "user_text",
+    content_text: str,
+    created_at_ms: int,
+    sequence_no: int = 1,
+    is_visible: int = 1,
+    replaced_by_message_id: str | None = None,
+) -> None:
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        """
+        INSERT INTO chat_messages (
+            message_id, session_id, turn_id, user_id, role, message_kind,
+            content_text, payload_json, is_final, is_visible, created_at_ms,
+            sequence_no, replaces_message_id, replaced_by_message_id
+        ) VALUES (?, ?, 't1', ?, ?, ?, ?, '{}', 1, ?, ?, ?, NULL, ?)
+        """,
+        (
+            message_id,
+            session_id,
+            user_id,
+            role,
+            message_kind,
+            content_text,
+            is_visible,
+            created_at_ms,
+            sequence_no,
+            replaced_by_message_id,
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_search_route_is_public_router_reachable_and_filters_visibility(tmp_path, monkeypatch):
+    db_path = tmp_path / "chat.db"
+    _init_db(db_path)
+
+    _insert_session(db_path, session_id="s-active", title="Trip Planning")
+    _insert_session(db_path, session_id="s-other", title="Work Notes")
+    _insert_session(db_path, session_id="s-deleted", title="Deleted")
+    _insert_session(db_path, session_id="s-archived", title="Archived")
+    _insert_session(db_path, session_id="s-foreign", user_id="u2", title="Other User")
+
+    _insert_message(
+        db_path,
+        message_id="m-user",
+        session_id="s-active",
+        role="user",
+        message_kind="user_text",
+        content_text="Book Kyoto hotel 100%_confirmed near station",
+        created_at_ms=2000,
+        sequence_no=1,
+    )
+    _insert_message(
+        db_path,
+        message_id="m-assistant",
+        session_id="s-other",
+        role="assistant",
+        message_kind="assistant_final",
+        content_text=("prefix " * 30) + "Kyoto itinerary review ready" + (" suffix" * 30),
+        created_at_ms=3000,
+        sequence_no=2,
+    )
+    _insert_message(
+        db_path,
+        message_id="m-status",
+        session_id="s-active",
+        role="assistant",
+        message_kind="status_note",
+        content_text="Kyoto internal status",
+        created_at_ms=4000,
+    )
+    _insert_message(
+        db_path,
+        message_id="m-replaced",
+        session_id="s-active",
+        role="assistant",
+        message_kind="assistant_final",
+        content_text="Kyoto obsolete draft",
+        created_at_ms=4500,
+        replaced_by_message_id="m-assistant",
+    )
+    _insert_message(
+        db_path,
+        message_id="m-hidden",
+        session_id="s-active",
+        role="user",
+        message_kind="user_text",
+        content_text="Kyoto invisible",
+        created_at_ms=4600,
+        is_visible=0,
+    )
+    _insert_message(
+        db_path,
+        message_id="m-deleted-session",
+        session_id="s-deleted",
+        role="user",
+        message_kind="user_text",
+        content_text="Kyoto deleted",
+        created_at_ms=5000,
+    )
+    _insert_message(
+        db_path,
+        message_id="m-archived-session",
+        session_id="s-archived",
+        role="user",
+        message_kind="user_text",
+        content_text="Kyoto archived",
+        created_at_ms=5100,
+    )
+    _insert_message(
+        db_path,
+        message_id="m-other-user",
+        session_id="s-foreign",
+        user_id="u2",
+        role="user",
+        message_kind="user_text",
+        content_text="Kyoto secret",
+        created_at_ms=5200,
+    )
+
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("UPDATE chat_sessions SET deleted_at_ms = 9999 WHERE session_id = 's-deleted'")
+    conn.execute("UPDATE chat_sessions SET archived_at_ms = 9999 WHERE session_id = 's-archived'")
+    conn.commit()
+    conn.close()
+
+    reader = build_chat_reader(database=SqliteChatReadDatabase(db_path))
+    monkeypatch.setattr(messages_sessions, "require_chat_read_service", lambda: reader)
+
+    public = _build_public_router(user_messages_router, _PUBLIC_ROUTE_METHODS["messages"])
+    assert "/search" in {route.path for route in public.routes}
+
+    app = FastAPI()
+    app.include_router(public, prefix="/api/messages")
+    client = TestClient(app)
+
+    # Cross-session search returns only visible, active, non-replaced user/assistant hits newest-first.
+    res = client.get("/api/messages/search", params={"query": "kyoto", "user_id": "u1", "limit": 1})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["count"] == 1
+    assert body["has_more"] is True
+    assert body["next_offset"] == 1
+    assert body["hits"][0]["message_id"] == "m-assistant"
+    assert body["hits"][0]["session_title"] == "Work Notes"
+    assert "Kyoto itinerary" in body["hits"][0]["snippet"]
+    assert body["hits"][0]["snippet"].startswith("…")
+    assert body["hits"][0]["snippet"].endswith("…")
+
+    # Second page returns the older hit.
+    page2 = client.get(
+        "/api/messages/search",
+        params={"query": "kyoto", "user_id": "u1", "limit": 1, "offset": 1},
+    )
+    assert page2.status_code == 200
+    body2 = page2.json()
+    assert [hit["message_id"] for hit in body2["hits"]] == ["m-user"]
+    assert body2["has_more"] is False
+    assert body2["next_offset"] is None
+
+    # Wildcard characters are escaped literally rather than matching arbitrary text.
+    escaped = client.get(
+        "/api/messages/search",
+        params={"query": "100%_confirmed", "user_id": "u1"},
+    )
+    assert escaped.status_code == 200
+    assert [hit["message_id"] for hit in escaped.json()["hits"]] == ["m-user"]
+
+    no_wildcard = client.get(
+        "/api/messages/search",
+        params={"query": "100%Xconfirmed", "user_id": "u1"},
+    )
+    assert no_wildcard.status_code == 200
+    assert no_wildcard.json()["hits"] == []
+
+    # Optional session scoping narrows hits to one session.
+    scoped = client.get(
+        "/api/messages/search",
+        params={"query": "kyoto", "user_id": "u1", "session_id": "s-active"},
+    )
+    assert scoped.status_code == 200
+    assert [hit["message_id"] for hit in scoped.json()["hits"]] == ["m-user"]
+
+    # Blank query is rejected.
+    blank = client.get("/api/messages/search", params={"query": "   ", "user_id": "u1"})
+    assert blank.status_code == 400
+
+
+def test_exported_product_contract_includes_search_and_speech_product_routes():
+    root = Path(__file__).resolve().parents[3]
+    product = json.loads((root / "contracts/api/client-product.json").read_text())
+    paths = product["paths"]
+
+    assert "get" in paths["/api/messages/search"]
+    assert "get" in paths["/api/speech/asr/status"]
+    assert {"post", "get"} <= set(paths["/api/speech/asr/transcriptions/{request_id}"])
+    assert "post" in paths["/api/speech/asr/transcriptions/{request_id}/cancel"]
+    assert set(paths["/api/speech/tts/settings"]) == {"get"}
+    assert "post" in paths["/api/speech/tts/syntheses"]
+    assert "get" in paths["/api/speech/tts/syntheses/{job_id}"]
+    assert {"get", "post"} <= set(paths["/api/speech/tts/syntheses/{job_id}/segments/{seq}"])
+    assert "/api/speech/asr/models" not in paths
+    assert "/api/speech/tts/models" not in paths

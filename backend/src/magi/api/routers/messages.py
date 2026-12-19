@@ -36,6 +36,7 @@ from .messages_sessions import (
     list_sessions,
     message_sessions_router,
     rename_session,
+    search_messages,
     update_session_workspace,
 )
 
@@ -73,6 +74,7 @@ __all__ = [
     "get_session",
     "list_sessions",
     "rename_session",
+    "search_messages",
     "send_user_message",
     "set_message_label",
     "update_session_workspace",

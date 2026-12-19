@@ -17,6 +17,7 @@ from ...core.chat_read_models import ChatSessionSummary
 from .messages_common import get_default_chat_workspace_path, require_session_id
 from .messages_models import (
     DeleteSessionResponse,
+    MessageSearchResponse,
     RenameSessionRequest,
     UpdateSessionWorkspaceRequest,
     SessionPageResponse,
@@ -207,6 +208,29 @@ async def list_sessions(
         raise HTTPException(status_code=503, detail="Conversation sessions unavailable") from exc
 
 
+@message_sessions_router.get("/search", response_model=MessageSearchResponse)
+async def search_messages(
+    query: Annotated[str, Query(min_length=1, max_length=256)],
+    user_id: str = DEFAULT_USER_ID,
+    session_id: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+):
+    """Search visible conversation messages across active sessions."""
+    normalized = " ".join(query.split())
+    if not normalized:
+        raise HTTPException(status_code=400, detail="Search query is required")
+    try:
+        read_service = require_chat_read_service()
+        return await read_service.asearch_messages(
+            user_id, normalized, limit, offset, session_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail="Conversation search unavailable") from exc
+
+
 __all__ = [
     "create_new_session",
     "delete_session",
@@ -214,5 +238,6 @@ __all__ = [
     "get_session",
     "message_sessions_router",
     "rename_session",
+    "search_messages",
     "update_session_workspace",
 ]
