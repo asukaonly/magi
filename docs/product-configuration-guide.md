@@ -24,6 +24,14 @@ handoff to another modal removes the outgoing layer immediately and leaves
 focus with the new one. Honor reduced motion and restore focus on ordinary
 dismissal. Private data invalidation always takes priority over transitions.
 
+Use [ConfirmDialog](../frontend/src/components/ui/confirm-dialog.tsx)
+for destructive decisions. Editors supply their own dirty check, saving
+state and editing identity to
+[useDiscardGuard](../frontend/src/components/ui/discard-changes-dialog.tsx).
+Only the confirmed action may run. Continuing to edit, switching objects
+or resetting content invalidates the previous destination. While a blocking
+write is pending, lock Escape and outside clicks along with the buttons.
+
 Portal content stays under the document body to avoid clipping. The active
 module supplies its theme through `OverlaySurfaceProvider`. A dialog or sheet
 can override `surface` for the controls it contains. Use the shared popover,
@@ -37,6 +45,20 @@ when search or groups are required. Both share the trigger, menu and option
 styles with the other Magi pickers. [DateTimeField](../frontend/src/components/ui/date-time-field.tsx)
 accepts local dates, times or both. Keep calendar-only values independent
 from timezone conversions. Let the owning form validate domain rules.
+
+For an ordinary setting, use [FieldRow](../frontend/src/components/ui/field-row.tsx)
+to bind its label, hint and error to the focusable control. Use the input and
+textarea density presets (`compact`, `default` and `comfortable`). Keep secret
+visibility local to each [SecretField](../frontend/src/components/ui/secret-field.tsx).
+Use a switch for a binary setting, a checkbox for an independent selection
+and a segmented control for one choice. Use tabs when switching content panels.
+If selecting a tab changes configuration, let arrow keys move focus and
+require activation to change the value.
+
+Use the shared button's `busy` state while its action runs. Give icon buttons
+a localized name. Use `PanelStatus` for loading or empty content and
+`InlineLoadError` for a retryable read failure. Retain confirmed content on
+an ordinary failed refresh only while its ownership is still valid.
 
 ## Configuration Areas
 
