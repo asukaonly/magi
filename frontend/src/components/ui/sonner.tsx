@@ -2,17 +2,10 @@ import { Toaster } from 'sonner';
 import { CheckCircle2 } from 'lucide-react';
 import type { CSSProperties } from 'react';
 
-const lightToastVariables = {
+const toastVariables = {
   '--normal-bg': 'hsl(var(--settings-shell-elevated))',
   '--normal-border': 'hsl(var(--settings-subnav-border) / 0.16)',
   '--normal-text': 'hsl(var(--foreground))',
-  '--success-bg': 'hsl(var(--settings-shell-elevated))',
-  '--success-border': 'hsl(var(--primary) / 0.2)',
-  '--success-text': 'hsl(var(--primary))',
-} as CSSProperties;
-
-const darkToastVariables = {
-  ...lightToastVariables,
   '--normal-bg-hover': 'hsl(var(--muted))',
   '--info-bg': 'var(--normal-bg)',
   '--info-text': 'var(--normal-text)',
@@ -32,16 +25,16 @@ export function AppToaster({ theme }: { theme: 'light' | 'dark' }): JSX.Element 
       position="top-right"
       richColors
       closeButton
-      style={theme === 'dark' ? darkToastVariables : lightToastVariables}
+      style={toastVariables}
       icons={{
-        success: <CheckCircle2 className="h-5 w-5 text-primary dark:text-current" />,
+        success: <CheckCircle2 className="h-5 w-5 text-current" />,
       }}
       toastOptions={{
         classNames: {
           toast:
             'border-0! shadow-[0_18px_46px_hsl(var(--shadow-color)/0.12),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.16)]!',
           title: 'font-semibold!',
-          icon: 'text-primary! dark:text-current!',
+          icon: 'text-current!',
           closeButton:
             'border-0! shadow-[0_6px_16px_hsl(var(--shadow-color)/0.08),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.2)]! hover:text-foreground!',
         },

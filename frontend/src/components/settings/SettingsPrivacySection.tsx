@@ -600,11 +600,8 @@ export function SettingsPrivacySection({
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge
-                      variant={testResult.action === 'allow' ? 'secondary' : 'default'}
-                      className={cn(
-                        testResult.action === 'drop' && 'bg-destructive text-destructive-foreground',
-                        testResult.action === 'local_only' && 'bg-amber-600 text-white dark:status-warning',
-                      )}
+                      variant={testResult.action === 'local_only' ? 'warning' : testResult.action === 'allow' ? 'secondary' : 'default'}
+                      className={testResult.action === 'drop' ? 'bg-destructive text-destructive-foreground' : undefined}
                     >
                       {t(`settings.privacy.tester.actions.${testResult.action}`)}
                     </Badge>

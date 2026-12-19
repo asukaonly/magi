@@ -164,7 +164,7 @@ describe('SettingsPrivacySection', () => {
     const resultBox = await screen.findByTestId('privacy-rule-tester-result');
     expect(resultBox).toHaveTextContent('settings.privacy.tester.evaluatedDraft');
     expect(resultBox).toHaveTextContent('settings.privacy.tester.ingestionQuestion');
-    expect(resultBox).toHaveTextContent('settings.privacy.tester.actions.local_only');
+    expect(screen.getByText('settings.privacy.tester.actions.local_only')).toHaveClass('status-warning');
     expect(resultBox).toHaveTextContent('settings.privacy.tester.matchedRule:*.bank');
     expect(resultBox).toHaveTextContent('settings.privacy.tester.cloudEgressQuestion');
     expect(resultBox).toHaveTextContent('settings.privacy.tester.egressOutcomes.blocked_local_only');
