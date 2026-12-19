@@ -311,6 +311,8 @@ def _render_single_finding(item: dict[str, Any], *, max_text_chars: int) -> str:
     author = str(item.get("author_type") or "").strip()
     if author:
         meta_parts.append(f"speaker={author}")
+    if item.get("chat_relation") in ("answers", "resumes", "continues"):
+        meta_parts.append("possibly related turn, verify the connection from the original wording")
     evidence_class = str(item.get("evidence_class") or "").strip()
     if evidence_class:
         meta_parts.append(f"evidence={evidence_class}")

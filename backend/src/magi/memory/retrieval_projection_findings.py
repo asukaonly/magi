@@ -214,19 +214,22 @@ def _attach_conversation_evidence(
         if finding.get("kind") != "event":
             continue
         event_id = str(finding.get("feedback_ref") or "").removeprefix("event:")
-        for bundle in payload.l1_evidence_bundles:
-            if event_id not in bundle.get("hit_event_ids", []):
-                continue
-            context = _drop_echo_findings(_project_events(
-                bundle.get("answer_events", []), mode=mode,
-                explicit_chat_source=_chat_requested(request),
-            ), request=request)
-            if context:
-                finding["conversation_context"] = context
-                ids = {str(item.get("feedback_ref") or "").removeprefix("event:") for item in context}
-                finding["timeline"] = [item for item in payload.l1_timeline_summary
-                    if set(item.get("supporting_event_ids") or []) <= ids]
-            break
+        bundles = [bundle for bundle in payload.l1_evidence_bundles if event_id in bundle.get("hit_event_ids", [])]
+        if not bundles:
+            continue
+        rows = bundles[0].get("answer_events", [])
+        if any(bundle.get("linked_chat") for bundle in bundles):
+            unique = {row["event_id"]: row for bundle in bundles
+                      for row in bundle.get("answer_events", []) if row.get("event_id")}
+            rows = sorted(unique.values(), key=lambda row: float(row.get("timestamp") or 0))
+        context = _drop_echo_findings(_project_events(
+            rows, mode=mode, explicit_chat_source=_chat_requested(request),
+        ), request=request)
+        if context:
+            finding["conversation_context"] = context
+            ids = {str(item.get("feedback_ref") or "").removeprefix("event:") for item in context}
+            finding["timeline"] = [item for item in payload.l1_timeline_summary
+                if set(item.get("supporting_event_ids") or []) <= ids]
 
 
 def _project_payload_findings(
@@ -842,7 +845,7 @@ def _project_events(
             "updated_at": item.get("timestamp") or item.get("created_at"),
             "_retrieval_score": float(item.get("score") or item.get("retrieval_score") or 0.0),
         }
-        for field in ("author_type", "evidence_class"):
+        for field in ("author_type", "evidence_class", "chat_relation", "chat_direction"):
             value = _normalized(item.get(field))
             if value:
                 finding[field] = value

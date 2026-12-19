@@ -407,6 +407,17 @@ conversation modes label corrected records; fact modes exclude them. Raw debug
 bundles are never prompt input, and source/account restrictions discard unproven
 bundles. Projection follows the resolved retrieval mode when the caller uses auto.
 
+Up to four ranked native chat originals, including direct original reads, can
+each add one inferred link to a different turn in the same session. Expansion
+has a shared 150 ms ceiling and respects the remaining fallback deadline.
+The linked pair is reauthorized for the receiver, checked against the query
+scope and capped at 3,000 characters. An unavailable, incomplete or corrected
+pair adds nothing. Links stay on their own hit, merge with overlapping neighbors
+by event ID and never seed another lookup. Historical conversation modes label
+the speakers and the inferred connection. Fact modes admit only eligible user
+statements. A link cannot promote an assistant reply into evidence of a user
+claim or affect the original ranking.
+
 Current implicit injection remains conservative:
 
 - Only the bounded active subset of `L0` that passes confidence and salience

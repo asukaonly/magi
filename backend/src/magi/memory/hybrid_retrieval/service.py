@@ -473,6 +473,9 @@ class HybridRetrievalService(
             recall_shape=recall_shape,
             payload=payload,
         )
+        from ..recall_events import attach_linked_chat_context
+
+        await attach_linked_chat_context(self._memory, payload, request)
         payload = self._apply_llm_egress_privacy(request=request, payload=payload)
         if fact_subject and payload.l1_events and mentions_fact_subject(request.query, fact_subject):
             await self._record_fact_subject_evidence(payload, fact_subject)

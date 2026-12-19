@@ -1,12 +1,15 @@
 """Scope and correction checks for originals, context and summaries used in recall."""
 
+import asyncio
 from collections.abc import Collection
 import logging
+import time
 from typing import Any
 
 from .archives.models import ArchiveEventFilter, ArchivedL1Evidence
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .evidence.policy import is_profile_audit_source
+from .evidence.recall import select_evidence
 from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
 from .hybrid_retrieval.intent_time import event_bounds
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
@@ -119,6 +122,87 @@ async def govern_recall_events(
     ]
 
 
+async def attach_linked_chat_context(
+    memory: Any, payload: RetrievalPayload, request: RetrievalQuery,
+) -> None:
+    """Expand only ranked originals, once. Keep inferred links scoped to their own hit."""
+    read_links = getattr(memory, "linked_chat_events", None)
+    if not callable(read_links) or not request.user_id or not payload.l1_events:
+        return
+    budget = 0.15
+    if request.fallback_deadline is not None:
+        budget = min(budget, request.fallback_deadline - time.monotonic())
+    if budget <= 0:
+        return
+    try:
+        await asyncio.wait_for(_expand_chat_hits(memory, payload, request), timeout=budget)
+    except Exception as exc:
+        logger.debug("Chat context expansion unavailable (error_type=%s)", type(exc).__name__)
+
+
+async def _expand_chat_hits(
+    memory: Any, payload: RetrievalPayload, request: RetrievalQuery,
+) -> None:
+    local = request.is_local_llm if request.is_local_llm is not None else is_active_chat_llm_local()
+    accept = recall_event_filter(request, USER_VISIBLE_L1_RETRIEVAL_SCOPES)
+    anchors: dict[str, dict[str, Any]] = {}
+    for event in payload.l1_events:
+        if (
+            event.get("source") == "chat" and event.get("session_id") and event.get("turn_id")
+            and event.get("correction_status") != "later_corrected"
+            and accept(event)
+        ):
+            anchors[event["event_id"]] = event
+            if len(anchors) == 4:
+                break
+    if not anchors:
+        return
+    links = await memory.linked_chat_events(
+        user_id=request.user_id, event_ids=list(anchors), limit_per_event=1, is_local_llm=local,
+    )
+    if not links:
+        return
+    valid: list[tuple[str, list[dict[str, Any]]]] = []
+    for key, anchor in anchors.items():
+        pair = links.get(key, [])
+        if (
+            [row.get("author_type") for row in pair] == ["user", "assistant"]
+            and pair[0].get("turn_id") and pair[0]["turn_id"] != anchor["turn_id"]
+            and pair[0]["turn_id"] == pair[1].get("turn_id")
+            and sum(len(row.get("content") or "") for row in pair) <= 3000
+            and all(
+                row.get("source") == "chat" and row.get("session_id") == anchor["session_id"]
+                and accept(row) for row in pair
+            )
+        ):
+            valid.append((key, pair))
+    if not valid:
+        return
+    governed = await govern_recall_events(
+        memory, [*anchors.values(), *(row for _, pair in valid for row in pair)], request,
+        time_range=payload.trace.get("resolved_time_range") or request.time_range, historical=True,
+    )
+    permitted = {row["event_id"] for row in governed if row.get("correction_status") != "later_corrected"}
+    mode = request.query_mode or payload.trace.get("query_mode")
+    historical = mode in {"episode_recall", "experience_recall", "event_stream"}
+    for key, pair in valid:
+        if key not in permitted or not all(row["event_id"] in permitted for row in pair):
+            continue
+        rows = [
+            {**row, "evidence_semantics": "historical_record"}
+            for row in pair if historical or (
+                row["author_type"] == "user" and row["l1_retrieval_scope"] == "fact_authoritative"
+            )
+        ]
+        if not historical:
+            rows = select_evidence(rows, "", include_conversation=False)
+        if rows:
+            payload.l1_evidence_bundles.append({
+                "session_id": anchors[key]["session_id"], "hit_event_ids": [key],
+                "events": [], "answer_events": rows, "linked_chat": True,
+            })
+
+
 async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPayload:
     """Read an authorized original in bounded chunks, with governed neighbors."""
     from .hybrid_retrieval.intent_time import parse_raw_time_range
@@ -191,6 +275,7 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
     bundle = {"hit_event_ids": [event["event_id"]], "answer_events": neighbors, "events": neighbors}
     payload.l1_evidence_bundles = [bundle]
     payload.l1_timeline_summary = build_timeline_summary(question=request.query, evidence_bundles=[bundle])
+    await attach_linked_chat_context(memory, payload, request)
     privacy_cfg = resolve_privacy_filter_settings()
     if (not is_local) and privacy_cfg.enabled and privacy_cfg.redact_cloud_egress:
         payload.l1_events, redacted_events = redact_structured_for_cloud(payload.l1_events)
