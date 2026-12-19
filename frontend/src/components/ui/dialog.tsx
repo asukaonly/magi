@@ -29,11 +29,13 @@ const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     hideClose?: boolean;
+    /** Block pointer and keyboard dismissal while a blocking operation is pending. */
+    dismissLocked?: boolean;
     disableOutsidePointerEvents?: boolean;
     overlayClassName?: string;
     closeLabel?: string;
   }
->(({ className, children, hideClose = false, disableOutsidePointerEvents, overlayClassName, closeLabel, ...props }, ref) => {
+>(({ className, children, hideClose = false, dismissLocked = false, disableOutsidePointerEvents, overlayClassName, closeLabel, ...props }, ref) => {
   const { t } = useTranslation('app');
   return (
   <DialogPortal>
@@ -48,9 +50,11 @@ const DialogContent = React.forwardRef<
         className
       )}
       {...props}
+      onEscapeKeyDown={dismissLocked ? event => event.preventDefault() : props.onEscapeKeyDown}
+      onInteractOutside={dismissLocked ? event => event.preventDefault() : props.onInteractOutside}
     >
       {children}
-      {!hideClose ? (
+      {!hideClose && !dismissLocked ? (
         <DialogPrimitive.Close
           className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-lg focus-visible:ring-2 focus-visible:ring-ring text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:right-4 sm:top-4"
         >

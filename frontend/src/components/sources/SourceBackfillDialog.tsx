@@ -129,7 +129,7 @@ export const SourceBackfillDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[460px] overflow-hidden rounded-lg p-0" hideClose={isSubmitting}>
+      <DialogContent className="max-w-[460px] overflow-hidden rounded-lg p-0" dismissLocked={isSubmitting} aria-busy={isSubmitting}>
         <DialogHeader className="border-b border-border/55 bg-background px-5 py-4 pr-12">
           <DialogTitle className="text-base leading-6">{t('sourceBackfill.title')}</DialogTitle>
           <DialogDescription className="mt-1 leading-5">

@@ -1,6 +1,6 @@
-import { sourceRangeStart } from '@/components/sources/SourceBackfillDialog';
+import { SourceBackfillDialog, sourceRangeStart } from '@/components/sources/SourceBackfillDialog';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { pluginsApi } from '@/api/modules/plugins';
@@ -453,4 +453,25 @@ it('anchors history to the service date including a DST change', () => {
   const at = new Date('2026-03-10T02:00:00Z');
   expect(sourceRangeStart(at, 'America/New_York', 7)).toBe('2026-03-03');
   expect(sourceRangeStart(at, 'Asia/Shanghai', 7)).toBe('2026-03-04');
+});
+
+it('locks every dismissal path only while the backfill request is being accepted', async () => {
+  const user = userEvent.setup();
+  const onOpenChange = vi.fn();
+  const onConfirm = vi.fn();
+  const dialog = (busy: boolean) => <SourceBackfillDialog open sourceLabel="Calendar"
+    scopes={['last_7_days']} isSubmitting={busy} onOpenChange={onOpenChange} onConfirm={onConfirm} />;
+  const view = render(dialog(true));
+  expect(screen.getByRole('button', { name: 'sourceBackfill.cancel' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'common.close' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'sourceBackfill.submit' }));
+  await user.keyboard('{Escape}');
+  fireEvent.pointerDown(document.body);
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(onConfirm).not.toHaveBeenCalled();
+  view.rerender(dialog(false));
+  fireEvent.pointerDown(document.body);
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  await user.keyboard('{Escape}');
+  expect(onOpenChange).toHaveBeenCalledTimes(2);
 });
