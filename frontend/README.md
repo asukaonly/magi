@@ -14,6 +14,15 @@ npm test -- src/__tests__/timeline/QuickEntrySheet.test.tsx
 
 跨页面状态、异步操作和类型检查规则见[前端状态与类型边界](../docs/project-overview.md#frontend-state-and-type-boundaries)。
 
+调整输入框、选择器或主题时，可额外运行 [WebKit 设置页对比度检查](scripts/check-settings-contrast.py)。在 `frontend/` 运行 `npm run dev`，另开终端，使用已安装后端依赖的 Python 环境执行以下命令。首次使用时需要安装 Playwright 的 WebKit。
+
+```bash
+python -m playwright install webkit
+python scripts/check-settings-contrast.py --port 5173
+```
+
+检查使用独立浏览器上下文、真实设置窗口和固定的接口样本，无需启动 Magi 服务。它在 1000 × 700 和 1280 × 860 下检查深浅两种主题，测量工具权限、代码代理和插件市场控件的边框及键盘焦点，要求对比度至少为 3∶1。它还验证两个选择器用 Esc 关闭后会返回焦点。此项需要浏览器环境，独立于 `npm run check:full`。
+
 ## 运行桌面应用
 
 按[完整桌面开发指南](../CONTRIBUTING.md#full-desktop-development)准备好环境后，在仓库根目录运行：
