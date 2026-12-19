@@ -105,6 +105,45 @@ Acceptance checks for the batch:
 - Reject a missing timestamp once, before writing data or advancing progress.
   Show localized plugin update guidance and retain retries for transient errors.
 
+### Right drawer motion, form consistency and accidental draft loss
+
+**Open · first-run testing · batch follow-up**
+
+In a 1280 × 860 light WebKit fixture with normal motion, the real
+[task editor](../frontend/src/pages/tasks-pages/components/PersonalTaskEditor.tsx)
+and [source picker](../frontend/src/components/sources/AddSourceSheet.tsx)
+measured 576 and 512 CSS px wide. Both touched the top, bottom and right
+edges. Both appeared at the final position on every sampled frame and
+disappeared before the first frame after close. The shared
+[Sheet](../frontend/src/components/ui/sheet.tsx) declares a 200 ms transition,
+but it mounts open. The [task page](../frontend/src/pages/tasks-pages/PersonalTasksPage.tsx)
+also unmounts the editor on close. Entering a title, pressing Escape and
+reopening lost the unsaved title. In the source picker, the search box
+scrolled out of view with the simulated catalog.
+
+The task editor mixed 22 px native selects with 40 px inputs and a 198 px
+empty notes field. Production TSX contains 25 native selects in 17 files and
+18 explicit date, time or datetime-local inputs. The existing
+[Select](../frontend/src/components/ui/select.tsx) and
+[searchable field](../frontend/src/components/config-forms/fields.tsx)
+use different triggers and menus. Settings adds further style overrides.
+
+Acceptance checks for the batch:
+
+- Exercise both flows through a shared drawer shell with inset edges, content
+  width presets, consistent header, scrolling body and optional action bar.
+  Keep search available while browsing. Preserve non-modal chat side panels.
+- Verify intermediate frames on entry and exit, reduced motion, focus return
+  and a single active overlay when switching from source selection to setup.
+  Escape dismisses the innermost picker first. Closing a modified form via
+  Escape, backdrop, cancel or close must allow the user to keep editing.
+- Verify shared field styling, keyboard access, menus and calendars across
+  both themes, both languages and narrow windows. Test empty selections,
+  existing project links, arbitrary reminder minutes, clearing values and
+  [independent due dates and reminders](product-configuration/tasks-and-delivery.md#personal-tasks).
+  Check the remaining call sites and guard against new unreviewed native
+  pickers outside the shared controls.
+
 ## Related references
 
 For external message and question delivery,
