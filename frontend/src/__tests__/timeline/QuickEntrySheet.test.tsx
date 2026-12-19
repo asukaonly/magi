@@ -475,7 +475,7 @@ describe("QuickEntrySheet", () => {
     const { container } = render(<QuickEntrySheet open onClose={() => {}} />);
 
     await user.type(screen.getByPlaceholderText(/写下/), "同一段正文");
-    await user.click(screen.getByRole("tab", { name: "长文" }));
+    await user.click(screen.getByRole("radio", { name: "timeline.manualEntry.modeLong" }));
     await user.click(screen.getByRole("button", { name: "structured doc a" }));
 
     const save = screen.getByRole("button", { name: "保存" });
@@ -608,7 +608,7 @@ describe("QuickEntrySheet", () => {
 
     // Type in quick mode first, then upgrade via the segmented toggle.
     await user.type(screen.getByPlaceholderText(/写下/), "一念之间");
-    await user.click(screen.getByRole("tab", { name: "长文" }));
+    await user.click(screen.getByRole("radio", { name: "timeline.manualEntry.modeLong" }));
 
     // After promotion, the mock RichTextEditor (textarea-shim) is mounted;
     // its onChange wraps the body into a ProseMirror doc on the next keystroke.
@@ -624,6 +624,20 @@ describe("QuickEntrySheet", () => {
       content: [{ type: "paragraph" }],
     });
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it.each([true, false])("retains formatting until plain text changes (edited=%s)", async (edited) => {
+    const user = userEvent.setup();
+    render(<QuickEntrySheet open onClose={() => {}} />);
+    await user.click(screen.getByRole("radio", { name: "timeline.manualEntry.modeLong" }));
+    await user.type(screen.getByPlaceholderText(/写下/), "记一笔");
+    await user.click(screen.getByRole("radio", { name: "timeline.manualEntry.modeQuick" }));
+    if (edited) await user.type(screen.getByPlaceholderText(/写下/), "!");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(createMock).toHaveBeenCalled());
+    const payload = createMock.mock.calls[0][0];
+    if (edited) expect(payload.body_doc).toBeUndefined();
+    else expect(payload.body_doc).toMatchObject({ type: "doc" });
   });
 
   it("picking a mood from the popover applies it to the save payload", async () => {

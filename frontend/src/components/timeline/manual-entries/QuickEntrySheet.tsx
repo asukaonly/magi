@@ -1,3 +1,4 @@
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { asEventHandler } from '@/utils/as-event-handler';
 import type { TFunction } from 'i18next';
 import { getErrorMessage } from '@/utils/error-handler';
@@ -574,23 +575,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     [handleSave],
   );
 
-  /** Promote a quick capture to long mode. The current plain body is
-   *  preserved via RichTextEditor's fallbackPlainText — the editor
-   *  wraps it in a single paragraph so the user picks up exactly where
-   *  they left off, just with formatting available. */
-  const switchToLong = useCallback(() => {
-    setBodyDoc(null); // force editor to seed from fallbackPlainText
-    setMode('long');
-  }, []);
-
-  /** Drop back to quick mode. Lossy by definition — formatting that
-   *  doesn't survive plain-text flatten is gone. We don't prompt; the
-   *  user explicitly clicked. */
-  const switchToQuick = useCallback(() => {
-    setBodyDoc(null);
-    setMode('quick');
-  }, []);
-
   /** Chip row JSX — mood / time / location / weather. Extracted as a
    *  variable so we can render it ABOVE the editor (where the user
    *  wanted it — set the context first, then write). Quick and long
@@ -954,50 +938,17 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
                 : t('timeline.manualEntry.createTitle', { defaultValue: '写下…' })}
             </DialogTitle>
             <div className="flex-1" />
-            {/* Segmented toggle — two equal pills, the active one
-                filled. Both labels use the same noun shape so the
-                pairing is obvious. */}
-            <div
-              role="tablist"
-              aria-label={t('timeline.manualEntry.modeToggleAria', {
-                defaultValue: '编辑模式',
-              })}
-              className="flex shrink-0 items-center rounded-md bg-[hsl(var(--app-chrome-surface)/0.72)] p-0.5 text-[11px] shadow-[inset_0_0_0_1px_hsl(var(--border)/0.34)]"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'quick'}
-                onClick={switchToQuick}
-                className={cn(
-                  // Icon + label parallels the long-mode pill so the
-                  // pair reads as a balanced segmented control instead
-                  // of a text-only side and an icon-bearing side.
-                  'flex h-7 items-center gap-1 rounded px-2.5 transition-colors',
-                  mode === 'quick'
-                    ? 'bg-[hsl(var(--app-chrome-elevated))] text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <Pencil className="h-3 w-3" />
-                {t('timeline.manualEntry.modeQuick', { defaultValue: '简单' })}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'long'}
-                onClick={switchToLong}
-                className={cn(
-                  'flex h-7 items-center gap-1 rounded px-2.5 transition-colors',
-                  mode === 'long'
-                    ? 'bg-[hsl(var(--app-chrome-elevated))] text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <FileText className="h-3 w-3" />
-                {t('timeline.manualEntry.modeLong', { defaultValue: '长文' })}
-              </button>
-            </div>
+            <SegmentedControl<EditorMode>
+              label={t('timeline.manualEntry.modeToggleAria')}
+              size="sm"
+              value={mode}
+              disabled={saving}
+              onChange={setMode}
+              options={[
+                { value: 'quick', label: <><Pencil className="size-3" aria-hidden />{t('timeline.manualEntry.modeQuick')}</> },
+                { value: 'long', label: <><FileText className="size-3" aria-hidden />{t('timeline.manualEntry.modeLong')}</> },
+              ]}
+            />
           </div>
         </DialogHeader>
 
@@ -1036,7 +987,11 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             <textarea
               ref={textareaRef}
               value={body}
-              onChange={(e) => setBody(e.target.value)}
+              onChange={(e) => {
+                // Merely switching modes must not flatten the rich-text draft.
+                setBodyDoc(null);
+                setBody(e.target.value);
+              }}
               onPaste={handleQuickTextareaPaste}
               onKeyDown={handleQuickTextareaKeyDown}
               placeholder={t('timeline.manualEntry.placeholder', {
