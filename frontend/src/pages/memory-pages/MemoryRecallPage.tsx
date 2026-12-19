@@ -1,8 +1,10 @@
+import { cn } from '@/lib/utils';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { useMemory } from '@/hooks/useMemory';
@@ -500,52 +502,39 @@ export const MemoryRecallPage = () => {
   );
 
   return (
-    <MemoryPageFrame
-      title={t('memory.recall.title')}
-      description={t('memory.recall.subtitle')}
-      hideHeader
-      subToolbar={(
-        <div role="tablist" aria-label={t('memory.recall.title')} className="inline-flex items-center gap-1">
-          {(['active', 'history'] as const).map((tab) => (
-            <button
-              key={tab}
-              id={`recall-tab-${tab}`}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab}
-              aria-controls="recall-panel"
-              tabIndex={activeTab === tab ? 0 : -1}
-              className={memoryToolbarItemClass(activeTab === tab)}
-              onClick={() => changeTab(tab)}
-              onKeyDown={(event) => {
-                let next: typeof tab;
-                switch (event.key) {
-                  case 'Home': next = 'active'; break;
-                  case 'End': next = 'history'; break;
-                  case 'ArrowLeft':
-                  case 'ArrowRight': next = tab === 'active' ? 'history' : 'active'; break;
-                  default: return;
-                }
-                event.preventDefault();
-                changeTab(next);
-                document.getElementById(`recall-tab-${next}`)?.focus();
-              }}
-            >
-              {t(tab === 'active' ? 'memory.recall.history.active' : 'memory.recall.history.tab')}
-            </button>
-          ))}
-        </div>
-      )}
-    >
-      <div id="recall-panel" role="tabpanel" aria-labelledby={`recall-tab-${activeTab}`} tabIndex={0}>
-        {activeTab === 'history' ? <MemoryArchiveHistory /> : activeSearch}
-      </div>
-      <QuickEntrySheet
-        open={entrySheetOpen}
-        onClose={() => setEntrySheetOpen(false)}
-        onSaved={() => setEntrySheetOpen(false)}
-      />
-    </MemoryPageFrame>
+    <Tabs className="h-full" value={activeTab} onValueChange={value => {
+      if (value === 'active' || value === 'history') changeTab(value);
+    }}>
+      <MemoryPageFrame
+        title={t('memory.recall.title')}
+        description={t('memory.recall.subtitle')}
+        hideHeader
+        subToolbar={(
+          <TabsList aria-label={t('memory.recall.title')} className="h-auto gap-1 bg-transparent p-0">
+            {(['active', 'history'] as const).map((tab) => (
+              <TabsTrigger
+                key={tab}
+                value={tab}
+                className={cn(
+                  memoryToolbarItemClass(activeTab === tab),
+                  'py-0 data-[state=active]:bg-[hsl(var(--memory-accent-soft)/0.62)] data-[state=active]:text-[hsl(var(--memory-title))] data-[state=active]:shadow-none',
+                )}
+              >
+                {t(tab === 'active' ? 'memory.recall.history.active' : 'memory.recall.history.tab')}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        )}
+      >
+        <TabsContent value="active" className="mt-0">{activeSearch}</TabsContent>
+        <TabsContent value="history" className="mt-0"><MemoryArchiveHistory /></TabsContent>
+        <QuickEntrySheet
+          open={entrySheetOpen}
+          onClose={() => setEntrySheetOpen(false)}
+          onSaved={() => setEntrySheetOpen(false)}
+        />
+      </MemoryPageFrame>
+    </Tabs>
   );
 };
 
