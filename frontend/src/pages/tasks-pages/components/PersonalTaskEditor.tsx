@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Bell, CalendarClock, CalendarDays, CircleDot, Folder, Layers, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/ui/select';
+import { TaskProjectPicker } from './TaskProjectPicker';
 import { TaskInstantField } from './TaskInstantField';
 import { taskInstant, unresolvedInstant } from '../utils/taskInstant';
 import { DateTimeField } from '@/components/ui/date-time-field';
@@ -15,7 +16,7 @@ import { personalTaskStatuses, personalTasksApi, type PersonalItem, type Persona
 
 interface Props {
   item: PersonalItem | null;
-  projects: PersonalItem[];
+  projectRevision: number;
   parentId?: string;
   onClose: () => void;
   onSaved: (item: PersonalItem) => void;
@@ -47,7 +48,7 @@ function Property({icon: Icon, label, children}: {icon: LucideIcon; label: strin
   );
 }
 
-export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}: Props) {
+export function PersonalTaskEditor({item, projectRevision, parentId, onClose, onSaved}: Props) {
   const {t} = useTranslation('app');
   const exit = useSheetExit();
   const [initial] = useState(() => initialFields(item, parentId));
@@ -63,13 +64,6 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
   const update = (patch: Partial<Draft>) => setDraft(previous => ({...previous, ...patch}));
   const canRemind = status === 'active' || status === 'waiting';
   const reminderValid = !canRemind || !unresolvedInstant(reminder);
-  const projectOptions = projects.filter(project => project.id !== item?.id)
-    .map(project => ({value: project.id, label: project.title}));
-  if (parent && !projectOptions.some(project => project.value === parent)) {
-    projectOptions.unshift({value: parent, label: t('personalTasks.currentProject')});
-  }
-  projectOptions.unshift({value: '', label: t('personalTasks.noProject')});
-
   function requestClose() {
     if (pending || !exit.open) return;
     if (Object.entries(initial).some(([key, value]) => draft[key as keyof Draft] !== value)) setConfirmDiscard(true);
@@ -147,7 +141,7 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
                     onChange={value => update({status: value})} />
                 </Property>
                 {kind === 'action' && <Property icon={Folder} label={t('personalTasks.project')}>
-                  <ChoiceField ariaLabel={t('personalTasks.project')} value={parent} options={projectOptions}
+                  <TaskProjectPicker value={parent} excludeId={item?.id} revision={projectRevision}
                     disabled={pending} onChange={value => update({parent: value})} />
                 </Property>}
               </div>

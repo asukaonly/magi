@@ -27,7 +27,6 @@ const primaryViews = ['next', 'inbox', 'projects', 'review'];
 const moreViews = ['waiting', 'someday', 'all', 'completed', 'cancelled'];
 
 const pageCache = createPageSnapshots<PersonalItemPage | null>(null);
-const projectsCache = createPageSnapshots<PersonalItem[]>([]);
 
 export const PersonalTasksPage = () => {
   const {t, i18n} = useTranslation('app');
@@ -41,7 +40,6 @@ export const PersonalTasksPage = () => {
   const scope = JSON.stringify([view, search, offset, i18n.language]);
   const [page, setPage] = usePageSnapshot(pageCache, scope);
   const [detail, setDetail] = useState<PersonalItemDetail | null>(null);
-  const [projects, setProjects] = usePageSnapshot(projectsCache, i18n.language);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(!page);
   const [error, setError] = useState(false);
@@ -88,22 +86,6 @@ export const PersonalTasksPage = () => {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [view, search, offset, revision, scope, setPage]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const load = async () => {
-      const items: PersonalItem[] = [];
-      let next: number | null = 0;
-      while (next !== null && !controller.signal.aborted) {
-        const result = await personalTasksApi.list({view: 'projects', limit: 100, offset: next}, controller.signal);
-        items.push(...result.items);
-        next = result.next_offset;
-      }
-      if (!controller.signal.aborted) setProjects(items);
-    };
-    void load().catch(() => undefined);
-    return () => controller.abort();
-  }, [projectRevision, setProjects]);
 
   useEffect(() => {
     if (!selected) { setDetail(null); return; }
@@ -328,7 +310,7 @@ export const PersonalTasksPage = () => {
         </SheetBody> : null}
       </SheetContent>
     </Sheet>
-    {editor ? <PersonalTaskEditor key={editor.item?.id ?? 'new'} item={editor.item} parentId={editor.parentId} projects={projects} onClose={() => setEditor(null)} onSaved={(item) => { setEditor(null); select(item.id); refresh(); }} /> : null}
+    {editor ? <PersonalTaskEditor key={editor.item?.id ?? 'new'} item={editor.item} parentId={editor.parentId} projectRevision={projectRevision} onClose={() => setEditor(null)} onSaved={(item) => { setEditor(null); select(item.id); refresh(); }} /> : null}
     <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !pending) setDeleting(null); }}>
       <DialogContent onCloseAutoFocus={(event) => {
         event.preventDefault();

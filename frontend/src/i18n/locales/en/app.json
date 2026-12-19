@@ -7036,6 +7036,8 @@
     }
   },
   "personalTasks": {
+    "projectsFailed": "Couldn’t load projects",
+    "projectSearch": "Search projects",
     "repeatedTime": "This time occurs twice. Choose the UTC offset.",
     "moreViews": "More views",
     "heading": "My to-dos",

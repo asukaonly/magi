@@ -123,12 +123,12 @@ it('ignores stale search results after the user changes the query', async () => 
 it('keeps the draft on a version conflict and reuses the request ID for a retry', async () => {
   const saved = vi.fn();
   mocks.mutate.mockRejectedValueOnce({status: 409}).mockResolvedValue({item: personalItem({version: 2}), deleted_ids: [], replayed: true, reminders_pending: false});
-  render(<PersonalTaskEditor item={personalItem({parent_id: 'closed-project'})} projects={[]} onSaved={saved} onClose={vi.fn()} />);
+  render(<PersonalTaskEditor item={personalItem({parent_id: 'closed-project'})} projectRevision={0} onSaved={saved} onClose={vi.fn()} />);
   fireEvent.change(screen.getByRole('textbox', {name: 'personalTasks.title'}), {target: {value: 'My edit'}});
   fireEvent.click(screen.getByRole('button', {name: 'personalTasks.save'}));
   await screen.findByRole('alert');
   expect(screen.getByRole('textbox', {name: 'personalTasks.title'})).toHaveValue('My edit');
-  expect(screen.getByRole('combobox', {name: 'personalTasks.project'})).toHaveTextContent('personalTasks.currentProject');
+  expect(screen.getByRole('button', {name: 'personalTasks.project', expanded: false})).toHaveTextContent('personalTasks.currentProject');
   expect(mocks.mutate.mock.calls[0][0].fields.parent_id).toBe('closed-project');
   fireEvent.click(screen.getByRole('button', {name: 'personalTasks.save'}));
   await waitFor(() => expect(saved).toHaveBeenCalled());
@@ -139,7 +139,7 @@ it('does not apply a saved draft after the editor has unmounted', async () => {
   let resolveSave!: (value: unknown) => void;
   mocks.mutate.mockImplementation(() => new Promise((resolve) => {resolveSave = resolve;}));
   const saved = vi.fn();
-  const view = render(<PersonalTaskEditor item={personalItem()} projects={[]} onSaved={saved} onClose={vi.fn()} />);
+  const view = render(<PersonalTaskEditor item={personalItem()} projectRevision={0} onSaved={saved} onClose={vi.fn()} />);
   fireEvent.click(screen.getByRole('button', {name: 'personalTasks.save'}));
   view.unmount();
   await act(async () => resolveSave({item: personalItem(), deleted_ids: [], replayed: false, reminders_pending: false}));
@@ -150,7 +150,7 @@ it('uses the device timezone when assigning the first date to an undated item', 
   const currentOptions = new Intl.DateTimeFormat().resolvedOptions();
   const options = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({...currentOptions, timeZone: 'Asia/Shanghai'});
   try {
-    render(<PersonalTaskEditor item={personalItem({due: null, timezone: 'UTC'})} projects={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+    render(<PersonalTaskEditor item={personalItem({due: null, timezone: 'UTC'})} projectRevision={0} onSaved={vi.fn()} onClose={vi.fn()} />);
     fireEvent.click(screen.getByLabelText('personalTasks.defer'));
     fireEvent.change(screen.getByLabelText('controls.date'), {target: {value: '2030-01-05'}});
     fireEvent.click(screen.getByRole('button', {name: 'controls.apply'}));
@@ -182,7 +182,7 @@ it('keeps secondary views selectable and resets the picker when returning to a p
 it('keeps edited fields through Escape, cancel and close until explicitly discarded', async () => {
   const user = userEvent.setup();
   const onClose = vi.fn();
-  render(<PersonalTaskEditor item={null} projects={[]} onSaved={vi.fn()} onClose={onClose} />);
+  render(<PersonalTaskEditor item={null} projectRevision={0} onSaved={vi.fn()} onClose={onClose} />);
   const title = screen.getByRole('textbox', {name: 'personalTasks.title'});
   await user.type(title, 'My draft');
   await user.click(screen.getByRole('button', {name: 'personalTasks.reminder'}));
@@ -208,9 +208,9 @@ it('keeps edited fields through Escape, cancel and close until explicitly discar
 it('retains a separate reminder when changing only the due day and clearing the project', async () => {
   const user = userEvent.setup();
   const item = personalItem({parent_id: 'archived', remind_at: '2030-05-01T01:37:42Z'});
-  render(<PersonalTaskEditor item={item} projects={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
-  await user.click(screen.getByRole('combobox', {name:'personalTasks.project'}));
-  await user.click(await screen.findByRole('option', {name: 'personalTasks.noProject'}));
+  render(<PersonalTaskEditor item={item} projectRevision={0} onSaved={vi.fn()} onClose={vi.fn()} />);
+  await user.click(screen.getByRole('button', {name:'personalTasks.project', expanded: false}));
+  await user.click(await screen.findByRole('button', {name: 'personalTasks.noProject'}));
   await user.click(screen.getByLabelText('personalTasks.due'));
   fireEvent.change(screen.getByLabelText('controls.date'), {target:{value: '2030-04-12'}});
   await user.click(screen.getByRole('button', {name: 'controls.apply'}));
@@ -218,4 +218,34 @@ it('retains a separate reminder when changing only the due day and clearing the 
   expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({fields: expect.objectContaining({
     parent_id: null, due: '2030-04-12', remind_at: item.remind_at,
   })}));
+});
+
+it('fetches project pages only for the action editor and searches beyond the first page', async () => {
+  const user = userEvent.setup();
+  const first = personalItem({id: 'project-1', kind: 'project', title: 'First'});
+  const later = personalItem({id: 'project-2', kind: 'project', title: 'Second'});
+  mocks.list.mockImplementation(async ({view, offset}) => view !== 'projects' ? page()
+    : offset === 0 ? {...page([first]), next_offset: 1} : page([later]));
+  renderPage(false);
+  await screen.findByText('Prepare quote');
+  expect(mocks.list.mock.calls.filter(([args]) => args.view === 'projects')).toHaveLength(0);
+  await user.click(screen.getByRole('button', {name: 'personalTasks.create'}));
+  await user.click(screen.getByRole('button', {name: 'personalTasks.project', expanded: false}));
+  await user.type(screen.getByRole('textbox', {name: 'personalTasks.projectSearch'}), 'cond');
+  expect(screen.queryByRole('button', {name: 'First'})).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', {name: 'Second'}));
+  await user.type(screen.getByRole('textbox', {name: 'personalTasks.title'}), 'Action');
+  await user.click(screen.getByRole('button', {name: 'personalTasks.save'}));
+  expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({fields: expect.objectContaining({parent_id: later.id})}));
+});
+
+it('can retry a failed project lookup without replacing the selected project or saving the draft', async () => {
+  const user = userEvent.setup();
+  mocks.list.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(page([personalItem({kind:'project', id:'p', title:'Project'})]));
+  render(<PersonalTaskEditor item={personalItem({parent_id:'p'})} projectRevision={0} onSaved={vi.fn()} onClose={vi.fn()} />);
+  await screen.findByText('personalTasks.projectsFailed');
+  expect(screen.getByRole('button', {name:'personalTasks.project', expanded: false})).toHaveTextContent('personalTasks.currentProject');
+  await user.click(screen.getByRole('button', {name:'common.retry'}));
+  await screen.findByText('Project');
+  expect(mocks.mutate).not.toHaveBeenCalled();
 });

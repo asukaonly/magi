@@ -11,8 +11,9 @@ Touch devices show the action directly. Both the row and task details open the
 same confirmation before deleting.
 
 The item editor only requires a title. Its type, status, project, notes,
-defer date, due date and reminder are optional. An existing project reference
-remains selected even when the project is absent from the current options.
+defer date, due date and reminder are optional. Project choices are loaded on demand in
+the action editor. Search covers all returned pages. An existing project
+reference remains selected even if the project is absent or a lookup fails.
 Closing an edited draft asks whether to keep editing or discard it. Escape
 inside a picker cancels that selection first. Saving a different field
 preserves the original date and reminder precision.
