@@ -11,14 +11,39 @@ export type PointMenuAnchor = {
 
 const EDGE = 8;
 
-export function pointMenuTriggerProps(onOpen?: (anchor: PointMenuAnchor) => void): HTMLAttributes<HTMLElement> {
+/** Keep the browser's copy action when a pointer lands on selected text. */
+function hitsSelection(trigger: HTMLElement, x: number, y: number) {
+  const selection = trigger.ownerDocument.getSelection();
+  if (!selection || selection.isCollapsed) return false;
+  for (let i = 0; i < selection.rangeCount; i++) {
+    const range = selection.getRangeAt(i);
+    if (!range.intersectsNode(trigger)) continue;
+    // Check individual lines so a click in the gap beside a short line still opens the menu.
+    for (const rect of range.getClientRects()) {
+      if (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom) return true;
+    }
+  }
+  return false;
+}
+
+export function usePointMenuTrigger(onOpen?: (anchor: PointMenuAnchor) => void): HTMLAttributes<HTMLElement> {
+  const pressedSelection = useRef<boolean | null>(null);
   if (!onOpen) return {};
   return {
     tabIndex: 0,
     role: 'group',
     'aria-haspopup': 'menu',
     'aria-keyshortcuts': 'Shift+F10',
+    onMouseDown(event) {
+      // WebKit can select a word between mousedown and contextmenu on a plain right click.
+      pressedSelection.current = event.button === 2 || event.ctrlKey
+        ? hitsSelection(event.currentTarget, event.clientX, event.clientY)
+        : null;
+    },
     onContextMenu(event) {
+      const selected = pressedSelection.current ?? hitsSelection(event.currentTarget, event.clientX, event.clientY);
+      pressedSelection.current = null;
+      if (selected || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();
       onOpen({ trigger: event.currentTarget, x: event.clientX, y: event.clientY, keyboard: false });

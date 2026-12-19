@@ -147,6 +147,10 @@ Expected behavior:
 
 The [chat page](../../frontend/src/pages/Chat.tsx) binds the timeline and composer to the active session. [Turn recovery](../../frontend/src/hooks/useChatPendingTurnRecovery.ts) reconciles interrupted streams with persisted turns. [Chat commands](../../frontend/src/hooks/useChatPageCommands.ts) handle slash commands, tool and skill selection, and history clearing. The [history viewport](../../frontend/src/hooks/useChatHistoryViewport.ts) owns scroll position and loading older messages.
 
+Right-clicking inside a selected text fragment in a user or assistant message
+keeps native selection actions available. Elsewhere in the message, right-click,
+Shift+F10 and the context-menu key open the whole-message actions.
+
 ### Citation freshness
 
 Offline chat snapshots keep independent messages and omit recall citations

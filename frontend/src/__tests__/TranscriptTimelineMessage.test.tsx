@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/runtime/desktop', () => ({
@@ -9,6 +9,58 @@ import { TranscriptTimelineMessage } from '@/components/chat/TranscriptTimelineM
 import type { ChatTimelineMessage } from '@/domain/chat/state';
 
 describe('TranscriptTimelineMessage', () => {
+  it.each(['user', 'assistant'] as const)('preserves selected %s text without losing whole-message actions', (role) => {
+    const onOpen = vi.fn();
+    const content = 'Select this fragment and leave the rest.';
+    render(
+      <TranscriptTimelineMessage
+        message={{ id: role, role, kind: role, content, timestamp: 1 }}
+        assistantName="Magi"
+        userNameLabel="You"
+        timestampLabel="16:20"
+        shouldReduceMotion
+        avatar={null}
+        onOpenContextMenu={onOpen}
+      />,
+    );
+    const trigger = screen.getByTestId('transcript-message-body');
+    const paragraph = screen.getByText(content);
+    const text = paragraph.firstChild!;
+    const selection = document.getSelection()!;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, 20);
+    Object.defineProperty(range, 'getClientRects', {
+      value: () => [new DOMRect(10, 10, 120, 20), new DOMRect(10, 30, 40, 20)],
+    });
+    const inside = { button: 2, clientX: 20, clientY: 20 };
+    const besideLastLine = { button: 2, clientX: 90, clientY: 40 };
+    selection.removeAllRanges();
+    try {
+      selection.addRange(range);
+      fireEvent.mouseDown(paragraph, inside);
+      expect(fireEvent.contextMenu(paragraph, inside)).toBe(true);
+      expect(selection.toString()).toBe('Select this fragment');
+      expect(onOpen).not.toHaveBeenCalled();
+
+      fireEvent.mouseDown(paragraph, besideLastLine);
+      expect(fireEvent.contextMenu(paragraph, besideLastLine)).toBe(false);
+      expect(onOpen).toHaveBeenCalledWith({ trigger, x: 90, y: 40, keyboard: false });
+
+      // WebKit can select the word under the pointer after a plain mouse press.
+      selection.removeAllRanges();
+      fireEvent.mouseDown(paragraph, inside);
+      selection.addRange(range);
+      expect(fireEvent.contextMenu(paragraph, inside)).toBe(false);
+      expect(onOpen).toHaveBeenCalledWith({ trigger, x: 20, y: 20, keyboard: false });
+
+      fireEvent.keyDown(trigger, { key: 'F10', shiftKey: true });
+      expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ keyboard: true }));
+    } finally {
+      selection.removeAllRanges();
+    }
+  });
+
   it('does not render a standalone streaming caret after markdown content', () => {
     const message: ChatTimelineMessage = {
       id: 'msg-streaming-content',

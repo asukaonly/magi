@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from 'react';
-import { pointMenuTriggerProps, type PointMenuAnchor } from '@/components/ui/point-menu';
+import { usePointMenuTrigger, type PointMenuAnchor } from '@/components/ui/point-menu';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { AssistantRuntimePanel } from './AssistantRuntimePanel';
@@ -57,6 +57,7 @@ export const TranscriptTimelineMessage = ({
   belowBubble,
   onOpenContextMenu,
 }: TranscriptTimelineMessageProps) => {
+  const contextMenuTrigger = usePointMenuTrigger(onOpenContextMenu);
   const renderedContent = typeof content === 'string' ? content : message.content;
   // Drip-animate streaming assistant content so the chunk-burst arrival
   // pattern (~500ms IPC poll batches) reveals as a continuous typewriter
@@ -129,7 +130,7 @@ export const TranscriptTimelineMessage = ({
         </div>
         <div
           data-testid="transcript-message-body"
-          {...pointMenuTriggerProps(onOpenContextMenu)}
+          {...contextMenuTrigger}
           className={isUserMessage
             ? 'w-fit max-w-full rounded-2xl rounded-tr-md bg-[hsl(var(--chat-user-background)/0.82)] px-4 py-2.5 text-[hsl(var(--chat-user-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--chat-user-border)/0.36)]'
             : 'w-full max-w-none bg-transparent py-0.5 text-foreground'}
