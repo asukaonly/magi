@@ -357,7 +357,7 @@ describe("PeriodCard", () => {
     });
   });
 
-  it("uploads a custom local image and uses a wider picker", async () => {
+  it("uploads a custom local image in the shared medium drawer", async () => {
     const user = userEvent.setup();
     const onChangeCover = vi.fn().mockResolvedValue(undefined);
     const onUploadCover = vi.fn().mockResolvedValue("manual-entry-asset://custom-cover.jpg");
@@ -384,7 +384,7 @@ describe("PeriodCard", () => {
 
     await user.click(screen.getByRole("button", { name: "更换封面" }));
     const sheet = screen.getByRole("dialog", { name: "更换封面" });
-    expect(sheet).toHaveClass("w-[560px]");
+    expect(sheet).toHaveClass("magi-sheet", "w-[600px]");
 
     const file = new File(["cover"], "cover.jpg", { type: "image/jpeg" });
     await user.upload(within(sheet).getByTestId("timeline-cover-upload-input"), file);
