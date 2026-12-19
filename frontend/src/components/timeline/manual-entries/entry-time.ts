@@ -1,3 +1,5 @@
+import { format, isValid, parseISO } from 'date-fns';
+
 export type TimeShift =
   | { kind: 'now' }
   | { kind: 'minus-hour'; hours: number }
@@ -25,4 +27,17 @@ export function shiftToEventAt(shift: TimeShift, anchor: Date = new Date()): num
     case 'custom':
       return shift.eventAt;
   }
+}
+
+/** Round-trip the local fields to reject missing dates and skipped local times. */
+export function backfillTimestamp({ date, time }: { date: string; time: string }): number | null {
+  if (!date || !time) return null;
+  const value = `${date}T${time}`;
+  const local = parseISO(value);
+  if (!isValid(local) || format(local, "yyyy-MM-dd'T'HH:mm") !== value) return null;
+  return local.getTime() / 1000;
+}
+
+export function isFutureEntry(eventAt: number, now: Date): boolean {
+  return eventAt * 1000 > now.getTime();
 }

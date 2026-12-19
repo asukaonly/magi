@@ -1135,3 +1135,36 @@ it('waits for an explicit local time when adding a note to a past day', async ()
     event_at: new Date(2024,2,18,14,37).getTime()/1000, location_label:null,
   }));
 });
+
+it('checks the local day and time in the shared backfill controls and again before sending', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 19, 11, 35));
+  const user = userEvent.setup();
+  try {
+    render(<QuickEntrySheet open onClose={vi.fn()} initialDate="2026-12-18" />);
+    await user.type(screen.getByRole('textbox'), 'Trip');
+    const button = (name: string) => screen.getByRole('button', { name });
+    await user.click(button('timeline.readDay.noteDay'));
+    const day = screen.getByRole('textbox', { name: 'controls.date' });
+    await user.clear(day);
+    await user.type(day, '2026-12-22');
+    expect(button('controls.apply')).toBeDisabled();
+    await user.clear(day);
+    await user.type(day, '2026-12-19');
+    await user.click(button('controls.apply'));
+    await user.click(button('timeline.readDay.noteTime'));
+    const time = screen.getByRole('textbox', { name: 'controls.time' });
+    await user.type(time, '11:36');
+    expect(button('controls.apply')).toBeDisabled();
+    await user.clear(time);
+    await user.type(time, '11:35');
+    await user.click(button('controls.apply'));
+    expect(button('保存')).toBeEnabled();
+    vi.setSystemTime(new Date(2026, 11, 19, 11, 34));
+    await user.click(button('保存'));
+    expect(createMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).toHaveBeenCalledWith('timeline.readDay.futureTime');
+  } finally {
+    vi.useRealTimers();
+  }
+});

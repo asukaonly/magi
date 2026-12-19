@@ -5,7 +5,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { pickerMenu, pickerOption, pickerTrigger } from '@/components/ui/picker-styles';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
-import { shiftToEventAt, type TimeShift } from './entry-time';
+import { isFutureEntry, shiftToEventAt, type TimeShift } from './entry-time';
 
 const PRESETS = [
   { value: { kind: 'now' }, labelKey: 'timeline.manualEntry.timeShift.now', defaultLabel: '刚才' },
@@ -25,6 +25,7 @@ interface EntryTimePickerProps {
 export function EntryTimePicker({ value, onChange }: EntryTimePickerProps) {
   const { t, i18n } = useTranslation('app');
   const [open, setOpen] = useState(false);
+  const now = new Date();
   const selected = value.kind === 'custom' ? new Date(value.eventAt * 1000) : undefined;
   const preset = PRESETS.find(item => item.value.kind === value.kind);
   const label = preset ? t(preset.labelKey, { defaultValue: preset.defaultLabel })
@@ -58,11 +59,12 @@ export function EntryTimePicker({ value, onChange }: EntryTimePickerProps) {
               key={item.value.kind}
               type="button"
               aria-pressed={item === preset}
+              disabled={isFutureEntry(shiftToEventAt(item.value, now), now)}
               onClick={() => {
                 onChange(item.value);
                 setOpen(false);
               }}
-              className={cn(pickerOption, 'w-auto px-2 text-xs aria-pressed:bg-accent aria-pressed:text-accent-foreground')}
+              className={cn(pickerOption, 'w-auto px-2 text-xs aria-pressed:bg-accent aria-pressed:text-accent-foreground disabled:opacity-50')}
             >
               {t(item.labelKey, { defaultValue: item.defaultLabel })}
             </button>
@@ -81,6 +83,8 @@ export function EntryTimePicker({ value, onChange }: EntryTimePickerProps) {
             <Calendar
               mode="single"
               selected={selected}
+              disabled={{ after: now }}
+              toMonth={now}
               onSelect={day => { if (day) select(day, selected.getHours(), selected.getMinutes()); }}
               initialFocus
             />
@@ -88,13 +92,15 @@ export function EntryTimePicker({ value, onChange }: EntryTimePickerProps) {
               <ClockOptions
                 label={t('timeline.manualEntry.hour')}
                 unit="hour"
-                selected={selected.getHours()}
+                selected={selected}
+                now={now}
                 onSelect={hour => select(selected, hour, selected.getMinutes())}
               />
               <ClockOptions
                 label={t('timeline.manualEntry.minute')}
                 unit="minute"
-                selected={selected.getMinutes()}
+                selected={selected}
+                now={now}
                 onSelect={minute => select(selected, selected.getHours(), minute)}
               />
             </div>
@@ -108,13 +114,21 @@ export function EntryTimePicker({ value, onChange }: EntryTimePickerProps) {
 interface ClockOptionsProps {
   label: string;
   unit: 'hour' | 'minute';
-  selected: number;
+  selected: Date;
+  now: Date;
   onSelect: (value: number) => void;
 }
 
-function ClockOptions({ label, unit, selected, onSelect }: ClockOptionsProps) {
+function ClockOptions({ label, unit, selected, now, onSelect }: ClockOptionsProps) {
   const isHour = unit === 'hour';
   const values = isHour ? HOURS : MINUTES;
+  const active = isHour ? selected.getHours() : selected.getMinutes();
+  function unavailable(value: number) {
+    const candidate = new Date(selected);
+    const hour = isHour ? value : selected.getHours();
+    candidate.setHours(hour, isHour ? 0 : value, 0, 0);
+    return candidate > now || candidate.getHours() !== hour;
+  }
   return (
     <fieldset>
       <legend className="mb-1.5 text-xs text-muted-foreground">{label}</legend>
@@ -123,9 +137,13 @@ function ClockOptions({ label, unit, selected, onSelect }: ClockOptionsProps) {
           <button
             key={value}
             type="button"
-            aria-pressed={value === selected}
+            aria-pressed={value === active}
+            disabled={unavailable(value)}
             onClick={() => onSelect(value)}
-            className="h-8 rounded-md text-xs tabular-nums hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+            className={cn(
+              'h-8 rounded-md text-xs tabular-nums focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
+              value === active ? 'bg-primary text-primary-foreground' : 'enabled:hover:bg-muted',
+            )}
           >
             {isHour ? '' : ':'}{String(value).padStart(2, '0')}
           </button>

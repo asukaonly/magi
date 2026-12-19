@@ -4,6 +4,7 @@ import { getErrorMessage } from '@/utils/error-handler';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useTranslation } from 'react-i18next';
+import { format } from 'date-fns';
 import { ChevronDown, FileText, Image, MapPin, Pencil, Smile } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -31,7 +32,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { EntryTimePicker } from './EntryTimePicker';
-import { shiftToEventAt, type TimeShift } from './entry-time';
+import { backfillTimestamp, isFutureEntry, shiftToEventAt, type TimeShift } from './entry-time';
 import { RichTextEditor } from './RichTextEditor';
 import { EntryAttachmentPreviews } from './EntryAttachmentPreviews';
 import { useEntryAttachments } from './useEntryAttachments';
@@ -367,11 +368,12 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const requestClose = () => guard.request(onClose);
 
   const hasContent = body.trim().length > 0 || attachments.length > 0;
-  const localDate = backfill ? new Date(backfill.date + 'T' + backfill.time) : null;
-  const validTime = !backfill || Boolean(backfill.date && backfill.time && localDate
-    && localDate.toTimeString().slice(0, 5) === backfill.time);
-  const backfillAt = localDate ? localDate.getTime() / 1000 : undefined;
-  const canSave = hasContent && validTime && attachments.every((draft) => draft.status === 'ready') && !saving && !editConflict;
+  const now = new Date();
+  const today = backfill ? format(now, 'yyyy-MM-dd') : undefined;
+  const backfillAt = backfill ? backfillTimestamp(backfill) : null;
+  const hasTime = !backfill || backfillAt !== null;
+  const future = hasTime && isFutureEntry(backfillAt ?? shiftToEventAt(timeShift, now), now);
+  const canSave = hasContent && hasTime && !future && attachments.every((draft) => draft.status === 'ready') && !saving && !editConflict;
   const moodHint = useCallback(
     (value: MoodValence) => {
       const hint = MOOD_HINT[value];
@@ -389,12 +391,10 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 
   const handleSave = useCallback(async () => {
     if (!canSave) return;
-    const isCurrent = beginEditRequest('edit');
-    const original = editBaseline.current;
-    setSaving(true);
     const refs = attachments.map((draft) => draft.assetRef);
-    const chosenTime: TimeShift = backfillAt == null ? timeShift : {kind:'custom', eventAt:backfillAt};
-    const requestedEventAt = shiftToEventAt(chosenTime);
+    const chosenTime: TimeShift = backfillAt === null ? timeShift : { kind: 'custom', eventAt: backfillAt };
+    const submittedAt = new Date();
+    const requestedEventAt = shiftToEventAt(chosenTime, submittedAt);
     const createAsNew = !existingEntry || editRetryAsNewRef.current;
     let createAttempt: CreateAttempt | null = null;
     if (createAsNew) {
@@ -417,6 +417,14 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       }
     }
     const eventAt = createAttempt?.eventAt ?? requestedEventAt;
+    // Relative presets and retries must still be valid after midnight or a clock change.
+    if (isFutureEntry(eventAt, submittedAt)) {
+      toast.error(t('timeline.readDay.futureTime'));
+      return;
+    }
+    const isCurrent = beginEditRequest('edit');
+    const original = editBaseline.current;
+    setSaving(true);
     const payload = {
       body: body.trim(),
       event_at: eventAt,
@@ -634,21 +642,23 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       {backfill ? <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex items-center gap-1">
           <span>{t('timeline.readDay.noteDay')}</span>
-          <DateTimeField label={t('timeline.readDay.noteDay')} required className="w-auto" value={backfill.date}
+          <DateTimeField label={t('timeline.readDay.noteDay')} required className="w-auto" value={backfill.date} max={today}
             onChange={date => setBackfill({...backfill, date})}/>
         </div>
         <div className="inline-flex items-center gap-1">
           <span>{t('timeline.readDay.noteTime')}</span>
           <DateTimeField label={t('timeline.readDay.noteTime')} mode="time" required className="w-auto" value={backfill.time}
+            max={backfill.date === today ? format(now, 'HH:mm') : undefined}
             onChange={time => setBackfill({...backfill, time})}/>
         </div>
         <button type="button" className="text-primary hover:underline" onClick={() => setBackfill(null)}>
           {t('timeline.readDay.noteNow')}
         </button>
-        {backfill.time && !validTime && <span role="alert">{t('timeline.readDay.invalidTime')}</span>}
+        {backfill.time && !hasTime && <span role="alert">{t('timeline.readDay.invalidTime')}</span>}
       </div> : (
         <EntryTimePicker key={draftScope} value={timeShift} onChange={setTimeShift} />
       )}
+      {future && <span role="alert" className="text-xs text-destructive">{t('timeline.readDay.futureTime')}</span>}
 
       {/* Location chip */}
       {editingLocation ? (

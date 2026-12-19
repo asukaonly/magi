@@ -95,6 +95,11 @@ Expected product behavior:
   upcoming plans from entries whose attendance is unconfirmed. Recurring
   events sharing the same meeting link remain separate occurrences.
 - Manual entry editors keep the primary actions visible while the body scrolls.
+  Manual entries record past or present events. The local calendar, custom
+  clock and backfill fields share that boundary and the editor checks the
+  final timestamp again before submission. Calendar labels follow the app
+  language without changing the recorded instant. Tasks and reminders can
+  still be scheduled for the future.
   Closing a changed draft or reloading a conflicting revision requires a discard
   decision. Keeping the draft preserves its edits and attachments. Opening the
   editor or switching modes alone does not prompt. A memory clear immediately

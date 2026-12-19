@@ -176,6 +176,37 @@ describe("TimelinePage (immersive)", () => {
     }
   });
 
+  it("limits timeline notes to the present, including a late time carried over from another day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 19, 8, 35));
+    const user = userEvent.setup();
+    try {
+      renderPage();
+      await user.click(await screen.findByRole("button", { name: "记一笔" }));
+      await user.keyboard("note");
+      await user.click(screen.getByRole("button", { name: "刚才" }));
+      const picker = within(await screen.findByRole("dialog", { name: "选择时间" }));
+      expect(picker.getByRole("button", { name: "今早" })).toBeDisabled();
+      await user.click(picker.getByRole("button", { name: "自定义…" }));
+      const day = (name: string) => picker.getByText(name, { selector: "table button" });
+      const hour = (name: string) => within(picker.getByRole("group", { name: "时" })).getByRole("button", { name });
+      expect(day("22")).toBeDisabled();
+      expect(hour("09")).toBeDisabled();
+      expect(picker.getByRole("button", { name: ":45" })).toBeDisabled();
+      await user.click(day("18"));
+      await user.click(hour("23"));
+      await user.click(day("19"));
+      await user.keyboard("{Escape}");
+      expect(await screen.findByRole("alert")).toHaveTextContent("手记时间不能晚于现在");
+      expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+      await user.click(screen.getByRole("textbox", { name: "写下…" }));
+      await user.keyboard("{Control>}{Enter}{/Control}");
+      expect(manualEntriesApi.create).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("defaults to day scale on today (current local day) on mount", async () => {
     renderPage();
 
