@@ -1,6 +1,7 @@
-import { useRef, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from './button';
+import { useDialogReturnFocus } from './useDialogReturnFocus';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './dialog';
 
 interface ConfirmDialogProps {
@@ -23,25 +24,14 @@ export function ConfirmDialog({
   onCancel, onConfirm, onCloseAutoFocus, 'data-testid': testId,
 }: ConfirmDialogProps) {
   const { t } = useTranslation('app');
-  const previous = useRef<HTMLElement | null>(null);
+  const returnFocus = useDialogReturnFocus(onCloseAutoFocus);
   return (
     <Dialog open={open} onOpenChange={next => { if (!next && !busy) onCancel(); }}>
       <DialogContent
         hideClose dismissLocked={busy} aria-busy={busy} data-testid={testId}
         {...(description == null ? { 'aria-describedby': undefined } : {})}
         className="flex max-h-[90dvh] w-[calc(100vw-2rem)] max-w-md flex-col"
-        onOpenAutoFocus={() => {
-          previous.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        }}
-        onCloseAutoFocus={event => {
-          onCloseAutoFocus?.(event);
-          if (event.defaultPrevented) return;
-          event.preventDefault();
-          const target = previous.current;
-          if (!target?.isConnected || target === document.body || target.closest('[role="dialog"][data-state="closed"]')) return;
-          const activeDialog = document.activeElement?.closest('[role="dialog"][data-state="open"]');
-          if (!activeDialog || activeDialog.contains(target)) target.focus({ preventScroll: true });
-        }}
+        {...returnFocus}
       >
         <DialogHeader className="min-h-0 overflow-y-auto pb-6 wrap-anywhere">
           <DialogTitle className="text-base leading-6">{title}</DialogTitle>
