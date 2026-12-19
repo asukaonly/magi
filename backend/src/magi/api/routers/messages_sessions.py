@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Annotated, Any, Dict
+from typing import TYPE_CHECKING, Annotated, Any, Dict
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -23,6 +23,9 @@ from .messages_models import (
     SessionPageResponse,
 )
 from ...core.chat_read_models import InvalidPageCursor, StalePageCursor
+
+if TYPE_CHECKING:
+    from magi_plugin_sdk.storage_ports.chat_reads import ChatQueryRepository
 
 message_sessions_router = APIRouter()
 
@@ -60,7 +63,8 @@ async def get_session(
 ) -> dict[str, Any]:
     """Read one owned active session independently of the recent-session page."""
     try:
-        summary = await require_chat_read_service().aget_session_summary(
+        read_service: ChatQueryRepository = require_chat_read_service()
+        summary = await read_service.aget_session_summary(
             user_id, require_session_id(session_id)
         )
     except RuntimeError as exc:
@@ -198,7 +202,7 @@ async def list_sessions(
 ):
     """List recent chat sessions for the given user."""
     try:
-        read_service = require_chat_read_service()
+        read_service: ChatQueryRepository = require_chat_read_service()
         return await read_service.alist_session_page(user_id, limit, before, known_revision)
     except StalePageCursor as exc:
         raise HTTPException(status_code=409, detail={"code": "stale_page_cursor", "message": str(exc)}) from exc
@@ -220,7 +224,7 @@ async def search_messages(
     if not normalized:
         raise HTTPException(status_code=400, detail="Search query is required")
     try:
-        read_service = require_chat_read_service()
+        read_service: ChatQueryRepository = require_chat_read_service()
         return await read_service.asearch_messages(
             DEFAULT_USER_ID, normalized, limit, before,
             require_session_id(session_id) if session_id is not None else None,
