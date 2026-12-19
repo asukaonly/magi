@@ -3,11 +3,17 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
 import { FieldRow } from '@/components/ui/field-row';
+import { elevatedField } from '@/components/ui/field-styles';
 import { Input } from '@/components/ui/input';
 import { SecretField } from '@/components/ui/secret-field';
 import { Textarea } from '@/components/ui/textarea';
 
 describe('Field controls', () => {
+  it('retains the full placeholder color for examples on elevated surfaces', () => {
+    render(<Input className={elevatedField} placeholder="http://127.0.0.1:8880/v1" />);
+    expect(screen.getByRole('textbox')).toHaveClass('placeholder:text-muted-foreground');
+  });
+
   it('connects errors and hints to the input without changing its identity', async () => {
     const user = userEvent.setup();
     const field = (error?: string) => (
