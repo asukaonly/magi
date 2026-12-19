@@ -8,6 +8,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { LLMConfig, TestLLMProviderConnectionResponse } from '@/api/modules/config';
@@ -16,6 +17,8 @@ import { SelectField } from '@/components/config-forms/fields';
 import { LLMProviderTestStatus } from '@/components/config-forms/LLMProviderTestStatus';
 import { ProviderIcon } from '@/components/config-forms/provider-icons';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useDiscardGuard } from '@/components/ui/discard-changes-dialog';
 import { FieldRow } from '@/components/ui/field-row';
 import { SecretField } from '@/components/ui/secret-field';
 import { cn } from '@/lib/utils';
@@ -78,6 +81,7 @@ export function LLMSetupStep({
     catalogResolutionError,
     providerChooserOpen,
     setProviderChooserOpen,
+    hasProviderDraft,
     providerCards,
     activeProviderCard,
     activeProviderTitle,
@@ -86,6 +90,12 @@ export function LLMSetupStep({
     handleActiveProviderPlanChange,
     handleActiveProviderPlanEndpointChange,
   } = useOnboardingProviderSelection({ value, onChange, onValid, onConnectionConfigPendingChange });
+  const apiKeyField = useRef<HTMLInputElement>(null);
+  const changeProvider = useDiscardGuard({
+    dirty: hasProviderDraft,
+    busy: disabled || catalogResolutionPending,
+    scope: selectedCardId,
+  });
   const selectedOff = memoryModelStatus === 'selectedOff';
   const layerDisabled = memoryModelStatus === 'layerDisabled';
   const showEmbeddingHint = selectedOff || layerDisabled || memoryModelStatus === 'missing';
@@ -181,7 +191,10 @@ export function LLMSetupStep({
                     type="button"
                     data-testid={`llm-setup-provider-${card.id}`}
                     aria-pressed={selected}
-                    onClick={() => handleSelectCard(card)}
+                    onClick={() => {
+                      if (selected) setProviderChooserOpen(false);
+                      else changeProvider.request(() => handleSelectCard(card));
+                    }}
                     whileHover={shouldReduceMotion ? undefined : { y: -1 }}
                     whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
                     transition={{ duration: shouldReduceMotion ? 0 : 0.14 }}
@@ -310,6 +323,7 @@ export function LLMSetupStep({
                       <div className="min-w-0 flex-1">
                         <SecretField
                           {...attrs}
+                          ref={apiKeyField}
                           data-testid="llm-setup-api-key"
                           aria-label={t('llmSetup.apiKeyLabel')}
                           className={ONBOARDING_FIELD_CLASS}
@@ -410,6 +424,26 @@ export function LLMSetupStep({
           </motion.section>
         ) : null}
       </AnimatePresence>
+      <ConfirmDialog
+        open={changeProvider.dialog.open}
+        busy={changeProvider.dialog.busy}
+        title={t('llmSetup.switchProviderTitle')}
+        description={t('llmSetup.switchProviderBody')}
+        cancelLabel={t('llmSetup.backToProviderConfig')}
+        confirmLabel={t('llmSetup.changeProvider')}
+        destructive
+        onCancel={() => {
+          changeProvider.dialog.onKeep();
+          setProviderChooserOpen(false);
+        }}
+        onConfirm={changeProvider.dialog.onDiscard}
+        onCloseAutoFocus={(event) => {
+          if (apiKeyField.current) {
+            event.preventDefault();
+            apiKeyField.current.focus();
+          }
+        }}
+      />
     </fieldset>
   );
 }

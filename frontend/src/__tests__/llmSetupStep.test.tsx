@@ -364,6 +364,58 @@ describe('LLMSetupStep', () => {
     expect(await screen.findByTestId('llm-setup-api-key')).toHaveValue('sk-kept');
   });
 
+  it('preserves a draft when reselecting a provider or cancelling, then switches without reusing credentials', async () => {
+    const user = userEvent.setup();
+    const onChangeSpy = vi.fn();
+    render(<Harness onChangeSpy={onChangeSpy} />);
+    const select = async (id: string) => {
+      await user.click(screen.getByTestId('llm-setup-provider-change'));
+      await user.click(await screen.findByTestId('llm-setup-provider-' + id));
+    };
+
+    await user.click(await screen.findByTestId('llm-setup-provider-openai'));
+    await user.type(await screen.findByTestId('llm-setup-api-key'), 'fixture-key');
+    onChangeSpy.mockClear();
+    await select('openai');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByTestId('llm-setup-api-key')).toHaveValue('fixture-key');
+
+    await select('anthropic');
+    const prompt = await screen.findByRole('dialog', { name: 'llmSetup.switchProviderTitle' });
+    expect(prompt).not.toHaveTextContent('fixture-key');
+    expect(within(prompt).getByRole('button', { name: 'llmSetup.backToProviderConfig' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(await screen.findByTestId('llm-setup-api-key')).toHaveValue('fixture-key');
+    await waitFor(() => expect(screen.getByTestId('llm-setup-api-key')).toHaveFocus());
+    expect(onChangeSpy).not.toHaveBeenCalled();
+
+    await select('anthropic');
+    const confirmation = await screen.findByRole('dialog');
+    await user.click(within(confirmation).getByRole('button', { name: 'llmSetup.changeProvider' }));
+    expect(await screen.findByTestId('llm-setup-api-key')).toHaveValue('');
+    expect(screen.getByTestId('llm-setup-base-url')).toHaveValue('https://api.anthropic.com/v1');
+    expect(onChangeSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(onChangeSpy.mock.calls)).not.toContain('fixture-key');
+
+    await select('openai');
+    expect(await screen.findByTestId('llm-setup-api-key')).toHaveValue('');
+  });
+
+  it('guards endpoint edits even when a provider has no key', async () => {
+    const user = userEvent.setup();
+    reducedMotionMock.mockReturnValue(true);
+    render(<Harness />);
+    await user.click(await screen.findByTestId('llm-setup-provider-openai'));
+    const endpoint = await screen.findByTestId('llm-setup-base-url');
+    await user.clear(endpoint);
+    await user.type(endpoint, 'https://example.test');
+    await user.click(screen.getByTestId('llm-setup-provider-change'));
+    await user.click(await screen.findByTestId('llm-setup-provider-anthropic'));
+    const prompt = await screen.findByRole('dialog');
+    await user.click(within(prompt).getByRole('button', { name: 'llmSetup.backToProviderConfig' }));
+    expect(await screen.findByTestId('llm-setup-base-url')).toHaveValue('https://example.test');
+  });
+
   it('keeps provider switching usable when motion is reduced', async () => {
     const user = userEvent.setup();
     reducedMotionMock.mockReturnValue(true);

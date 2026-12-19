@@ -64,6 +64,8 @@ export function useOnboardingProviderSelection({ value, onChange, onValid, onCon
   const initialProvidersRef = useRef(value.providers);
   const activeProviderId = getActiveProviderId(value);
   const activeProvider = activeProviderId ? value.providers?.[activeProviderId] : undefined;
+  // A recovered provider may already contain an endpoint, models or credentials.
+  const [hasProviderDraft, setHasProviderDraft] = useState(Boolean(activeProvider));
   const [providerChooserOpen, setProviderChooserOpen] = useState(() => !activeProviderId);
   const activeProviderMeta = activeProvider?.provider_type === 'custom'
     ? undefined
@@ -229,6 +231,7 @@ export function useOnboardingProviderSelection({ value, onChange, onValid, onCon
       return;
     }
 
+    setHasProviderDraft(false);
     if (card.providerType === 'custom') {
       const existing = findExistingProviderByType(value, 'custom');
       const providerId = existing?.[0] || 'custom';
@@ -261,6 +264,7 @@ export function useOnboardingProviderSelection({ value, onChange, onValid, onCon
     }
     const nextProvider = cloneProvider(activeProvider);
     updater(nextProvider);
+    setHasProviderDraft(true);
     commitProvider(activeProviderId, nextProvider, overrides);
   };
 
@@ -284,6 +288,7 @@ export function useOnboardingProviderSelection({ value, onChange, onValid, onCon
         nextProvider.services.image_generation.enabled = selectedPlan.image_generation_models.length > 0;
       }
     }
+    setHasProviderDraft(true);
     void commitProviderWithResolvedRegistry(activeProviderId, nextProvider, {
       core: selectedPlan?.default_model || undefined,
       auxiliary: selectedPlan?.default_classify_model || selectedPlan?.default_model || undefined,
@@ -321,6 +326,7 @@ export function useOnboardingProviderSelection({ value, onChange, onValid, onCon
     catalogResolutionError,
     providerChooserOpen,
     setProviderChooserOpen,
+    hasProviderDraft,
     providerCards,
     activeProviderCard,
     activeProviderTitle,

@@ -222,6 +222,8 @@
     "customRelayDesc": "For OpenRouter, OneAPI, NewAPI, or a self-hosted compatible endpoint.",
     "selectedProvider": "Selected provider",
     "changeProvider": "Change provider",
+    "switchProviderTitle": "Switch model providers?",
+    "switchProviderBody": "Switching clears the current API key, endpoint and model choices.",
     "backToProviderConfig": "Back to current setup",
     "builtinSelectedHint": "Enter your API key to continue. You can keep the default models and endpoint.",
     "customRelaySelectedHint": "Enter a Base URL and model ID. API key is optional for local or private OpenAI-compatible services.",

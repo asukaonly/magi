@@ -222,6 +222,8 @@
     "customRelayDesc": "适合 OpenRouter、OneAPI、NewAPI 或自托管兼容端点。",
     "selectedProvider": "已选择的服务商",
     "changeProvider": "更换服务商",
+    "switchProviderTitle": "更换模型服务商？",
+    "switchProviderBody": "更换后，当前填写的 API Key、地址和模型设置将被清空。",
     "backToProviderConfig": "返回当前配置",
     "builtinSelectedHint": "填入 API Key 即可继续。下方的模型和地址可以保留默认值。",
     "customRelaySelectedHint": "填写 API 地址和模型 ID。兼容 OpenAI 的本地服务可以不填 API Key。",
