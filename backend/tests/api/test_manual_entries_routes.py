@@ -1720,6 +1720,33 @@ async def test_public_rich_text_only_update_replaces_evidence(real_manual_routes
 
 
 @pytest.mark.asyncio
+async def test_public_plain_edit_of_formatted_entry_replaces_recall_text(real_manual_routes):
+    from memory.manual_entries.test_evidence import _doc
+
+    app = real_manual_routes
+    path = "/api/memory/manual-entries"
+    created = await app.client.post(path, json={
+        "entry_id": "me-plain-edit", "body": "one",
+        "body_doc": _doc("one", marks=[{"type": "bold"}]),
+    })
+    assert created.status_code == 200
+    original = created.json()
+    path += "/me-plain-edit"
+    updated = await app.client.patch(path, json={
+        "expected_revision": original["revision"], "body": "two", "clear_body_doc": True,
+    })
+    assert updated.status_code == 200
+    current = (await app.client.get(path)).json()
+    assert current["body"] == "two" and current["body_doc"] is None
+    assert current["l1_event_id"] != original["l1_event_id"]
+    event = await app.memory.l1.get_event(current["l1_event_id"])
+    assert event["content"] == "two"
+    assert event["cognition_eligible"]
+    rows = await _manual_projection_rows(app.memory, "me-plain-edit")
+    assert [row[0] for row in rows if row[2] is None] == [current["l1_event_id"]]
+
+
+@pytest.mark.asyncio
 async def test_staged_image_is_device_bound_and_expires_without_an_owner(real_manual_routes):
     runtime = real_manual_routes
     client = runtime.client

@@ -640,6 +640,62 @@ describe("QuickEntrySheet", () => {
     else expect(payload.body_doc).toMatchObject({ type: "doc" });
   });
 
+  const formattedEntry = {
+    revision: "a".repeat(64), entry_id: "me-formatted", body: "one", attachments: [],
+    event_at: 100, created_at: 50, kind: "rich" as const, mood: null,
+    location_label: null, location_lat: null, location_lng: null, exclude_from_llm: false,
+    user_pinned: false, deleted_at: null, l1_event_id: "event-1", weather: null,
+    body_doc: { type: "doc", content: [{ type: "paragraph", content: [
+      { type: "text", text: "one", marks: [{ type: "bold" }] },
+    ] }] },
+  };
+
+  it("retains a saved rich document through mode changes and metadata edits", async () => {
+    const user = userEvent.setup();
+    updateMock.mockResolvedValue({ ...formattedEntry, mood: "warm" });
+    render(<QuickEntrySheet open existingEntry={formattedEntry} onClose={() => {}} />);
+    for (const mode of ["Quick", "Long", "Quick"]) {
+      await user.click(screen.getByRole("radio", { name: "timeline.manualEntry.mode" + mode }));
+    }
+    await user.click(screen.getByRole("button", { name: /心情/ }));
+    await user.click(await screen.findByRole("button", { name: "舒适 / 放松" }));
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    const patch = updateMock.mock.calls[0][1];
+    expect(patch).toMatchObject({ body: "one", body_doc: formattedEntry.body_doc, mood: "warm" });
+    expect(patch).not.toHaveProperty("clear_body_doc");
+  });
+
+  it("clears stale formatting on a plain edit and only accepts a consistent snapshot", async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    const saved = { ...formattedEntry, body: "two", body_doc: null, revision: "b".repeat(64) };
+    const actual = await vi.importActual<typeof import("@/api/modules/manualEntries")>("@/api/modules/manualEntries");
+    updateMock.mockImplementation(actual.manualEntriesApi.update);
+    const patch = vi.spyOn(api, "patch")
+      .mockResolvedValueOnce({ success: true, message: "", data: { ...saved, body_doc: formattedEntry.body_doc } })
+      .mockResolvedValueOnce({ success: true, message: "", data: saved });
+    try {
+      render(<QuickEntrySheet open existingEntry={formattedEntry} onSaved={onSaved} onClose={() => {}} />);
+      await user.click(screen.getByRole("radio", { name: "timeline.manualEntry.modeQuick" }));
+      const editor = screen.getByRole("textbox");
+      await user.clear(editor);
+      await user.type(editor, "two");
+      const save = screen.getByRole("button", { name: "保存" });
+      await user.click(save);
+      expect(onSaved).not.toHaveBeenCalled();
+      expect(editor).toHaveValue("two");
+      expect(patch.mock.calls[0][1]).toMatchObject({
+        body: "two", expected_revision: formattedEntry.revision, clear_body_doc: true,
+      });
+      expect(patch.mock.calls[0][1]).not.toHaveProperty("body_doc");
+      await user.click(save);
+      expect(patch.mock.calls[1]).toEqual(patch.mock.calls[0]);
+      expect(onSaved).toHaveBeenCalledExactlyOnceWith(saved);
+    } finally {
+      patch.mockRestore();
+    }
+  });
+
   it("picking a mood from the popover applies it to the save payload", async () => {
     const user = userEvent.setup();
     render(<QuickEntrySheet open onClose={() => {}} />);

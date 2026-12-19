@@ -406,10 +406,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     const original = editBaseline.current;
     setSaving(true);
     const refs = attachments.map((draft) => draft.assetRef);
-    // Only attach body_doc when we actually have one — sending null
-    // would pollute quick-mode saves with an explicit empty document.
-    // The backend's reader treats absent and null identically (falls
-    // back to plain body), so omitting is the cleaner signal.
     const chosenTime: TimeShift = backfillAt == null ? timeShift : {kind:'custom', eventAt:backfillAt};
     const requestedEventAt = shiftToEventAt(chosenTime);
     const createAsNew = !existingEntry || editRetryAsNewRef.current;
@@ -448,17 +444,13 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       if (existingEntry && !createAsNew) {
         if (!original || original.entry_id !== existingEntry.entry_id) throw new Error('Manual entry edit baseline is unavailable');
         result = await manualEntriesApi.update(existingEntry.entry_id, {
+          ...payload,
           expected_revision: original.revision,
-          body: payload.body,
-          // Include the rich-text doc so formatting survives an edit.
-          // Same conditional-attach as create — only send when we have
-          // a doc; the backend treats absent / null identically.
-          ...(bodyDoc ? { body_doc: bodyDoc } : {}),
-          event_at: payload.event_at,
+          // An omitted document in PATCH preserves the previous formatted snapshot.
+          ...(original.body_doc && !payload.body_doc ? { clear_body_doc: true } : {}),
           mood: mood ?? '',
           location_label: location ?? '',
           ...(original.weather && !weather ? { clear_weather: true } : {}),
-          attachment_refs: payload.attachment_refs,
         });
         if (!isCurrent()) return;
         editBaseline.current = result;

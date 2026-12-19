@@ -177,6 +177,9 @@ export const manualEntriesApi = {
       patch,
     );
     const entry = requireEntry(unwrapGatewayPayload(response), entryId);
+    if (patch.clear_body_doc && entry.body_doc !== null) {
+      throw new Error('Manual entry update did not clear formatted content');
+    }
     if (patch.clear_weather && entry.weather !== null) {
       throw new Error('Manual entry update did not clear weather');
     }

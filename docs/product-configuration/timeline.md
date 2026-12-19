@@ -92,6 +92,11 @@ Expected product behavior:
 - A calendar entry describes a plan. Day rows and evidence distinguish
   upcoming plans from entries whose attendance is unconfirmed. Recurring
   events sharing the same meeting link remain separate occurrences.
+- Switching a manual entry between quick and long editors preserves its
+  formatting. Editing the plain text replaces the formatted draft. When
+  saving over a formatted entry, send the new document if available, or
+  explicitly clear the old document so reopening and memory projection
+  read the same text.
 - `hour` should reveal raw evidence and fine-grained events
 - selecting a day activity opens a wide detail column or a full-width reading
   view in narrower windows, backed by the shared context bundle. Back/Escape
