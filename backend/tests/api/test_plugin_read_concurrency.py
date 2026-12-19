@@ -40,7 +40,9 @@ async def test_plugin_reads_keep_public_routes_responsive_during_startup(
     manager._lifecycle_write_lock = threading.RLock()
     manager._package_states = {}
     manager.connection_store = SimpleNamespace(
-        get=lambda _: SimpleNamespace(plugin_id="sample", enabled=True)
+        get=lambda _: SimpleNamespace(
+            plugin_id="sample", enabled=True, settings={"sources": {"sample": {"enabled": True}}}
+        )
     )
 
     def list_packages():
