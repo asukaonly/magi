@@ -807,7 +807,8 @@ def test_public_sync_history_is_bounded_and_connection_scoped(monkeypatch):
     monkeypatch.setattr(registry, "resolve_source", resolve_two_accounts)
     monkeypatch.setattr(sources_module, "resolve_source_registry", lambda: registry)
     error = "PermissionError: browser data access denied: " + "nested-folder/" * 35 + "History"
-    errors = {CONNECTION_ID: error, other_id: "Only the home account failed"}
+    errors = {CONNECTION_ID: error, other_id: "Source omitted the observation time"}
+    codes = {CONNECTION_ID: "file_access_denied", other_id: "missing_observation_time"}
 
     async def seed():
         original = await repository.get_schedule("source-sync:screen-account:screen_time")
@@ -835,7 +836,7 @@ def test_public_sync_history_is_bounded_and_connection_scoped(monkeypatch):
                 retry_delay_seconds=0,
                 max_attempts=1,
                 scheduler_job_id=None,
-                failure={"code": "file_access_denied", "platform": "darwin"},
+                failure={"code": codes[connection_id], "platform": "darwin"},
             )
             ids[connection_id] = admitted.job_id
         return ids
@@ -850,7 +851,7 @@ def test_public_sync_history_is_bounded_and_connection_scoped(monkeypatch):
         assert payload["total"] == 1
         assert [item["job_id"] for item in payload["items"]] == [ids[connection_id]]
         assert payload["items"][0]["failure"] == {
-            "code": "file_access_denied",
+            "code": codes[connection_id],
             "platform": "darwin",
         }
         assert payload["items"][0]["error"] == errors[connection_id]

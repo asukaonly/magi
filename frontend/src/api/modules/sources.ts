@@ -39,10 +39,11 @@ export interface SourceSyncActivity {
   failure?: SourceSyncFailure | null;
 }
 
-export interface SourceSyncFailure {
-  code: 'file_access_denied' | 'permission_required' | 'sync_failed';
-  platform: string;
-}
+const syncFailureSchema = z.object({
+  code: z.enum(['file_access_denied', 'permission_required', 'missing_observation_time', 'sync_failed']),
+  platform: z.string(),
+});
+export type SourceSyncFailure = z.infer<typeof syncFailureSchema>;
 
 const syncHistorySchema = z.object({
   source_name: z.string(), connection_id: z.string(), total: z.number().int().nonnegative(),
@@ -51,7 +52,7 @@ const syncHistorySchema = z.object({
     created_at: z.number().nullable(), started_at: z.number().nullable(), finished_at: z.number().nullable(),
     attempt_count: z.number().int().nonnegative(), next_attempt_at: z.number().nullable(),
     error: z.string().nullable(),
-    failure: z.object({ code: z.enum(['file_access_denied', 'permission_required', 'sync_failed']), platform: z.string() }).nullable(),
+    failure: syncFailureSchema.nullable(),
   })),
 });
 export type SourceSyncHistory = z.infer<typeof syncHistorySchema>;

@@ -6692,6 +6692,9 @@
   },
   "sourceRecovery": {
     "failed": "同步失败",
+    "missingTimeTitle": "来源插件未提供记录时间",
+    "updatePluginHelp": "这批记录未导入，之前的进度已保留。请在插件市场更新此来源插件，再回到来源页面同步。",
+    "updatePluginAfterSetup": "这批记录未导入。可以先跳过，完成设置后在「设置 → 插件市场」更新此来源插件，再到「记忆 → 来源」同步。",
     "permissionTitle": "需要访问权限",
     "macFiles": "请在系统设置 → 隐私与安全性 → 文件与文件夹中，允许 Magi 访问对应应用的数据，开启后返回重试。",
     "macFullDiskAccess": "请在系统设置 → 隐私与安全性 → 完全磁盘访问权限中，允许 Magi 读取该应用的本地数据，开启后返回重试。",

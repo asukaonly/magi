@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import { sourceSettingsSeed } from '@/hooks/useConnectionSettings';
 import { useSourceSync } from '@/hooks/useSourceSync';
 import { getErrorMessage } from '@/utils/error-handler';
+import { sourceSyncRecovery } from '@/utils/source-sync-recovery';
 import { calendarPicker, calendarSelectionUpdates, hasCalendarSelection } from '@/utils/calendar-selection';
 import { mergeConnectionSettings } from '@/utils/plugin-connection-settings';
 import { getTimelineSourceDescription, getTimelineSourceDisplayName } from '@/utils/timeline-source-copy';
@@ -313,6 +314,9 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
     : detailFields;
   const showPullSupportHint = !source.supports_pull_sync
     || Boolean(source.last_error && !retrying);
+  const errorHint = sourceSyncRecovery(source.sync_activity?.failure)?.action === 'updatePlugin'
+    ? t('sourceRecovery.updatePluginHelp')
+    : source.last_error;
 
   const capabilityDisplayName = source.capability_display_name_translated
     || source.capability_display_name || getTimelineSourceDisplayName(t, source);
@@ -429,7 +433,7 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
         {selectionRequired ? <p className="text-sm">{t('settings.timeline.activation.calendarSelectionRequired')}</p> : null}
         {draft.dirty ? <p className="text-xs text-muted-foreground">{t('plugins.connections.saveBeforeAction')}</p> : null}
         {showPullSupportHint || unavailableReason ? <p role="alert" className="text-destructive">
-          {unavailableReason || source.last_error || t('settings.timeline.workspace.pushOnly')}
+          {unavailableReason || errorHint || t('settings.timeline.workspace.pushOnly')}
         </p> : null}
       </div>
 

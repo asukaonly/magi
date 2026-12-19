@@ -3,6 +3,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { sourcesApi, type SourceStatusItem } from '../api/modules/sources';
 import { pluginsApi } from '../api/modules/plugins';
 import { usePluginInstallPanelStore } from '../stores/pluginInstallPanel';
+import { useChatShellStore } from '../stores/chat-shell';
 import { PluginInstallPanel } from '../components/plugins/PluginInstallPanel';
 
 import { planFor } from './fixtures/pluginInstallPlan';
@@ -99,6 +100,51 @@ describe('PluginInstallPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'app:sourceRecovery.skip' }));
     expect(usePluginInstallPanelStore.getState().open).toBe(false);
   });
+
+  it.each(['source_marketplace', 'first_context'] as const)(
+    'offers a plugin update instead of replaying a missing timestamp in %s', async (context) => {
+      const source: SourceStatusItem = {
+        source_name: 'chrome_history', plugin_id: 'chrome-history', connection_id: 'chrome-history-connection',
+        connection_display_name: 'Chrome', connection_revision: 1, contribution_id: 'chrome_history',
+        display_name: 'Chrome', description: '', fields: [], current_settings: {}, enabled: true,
+        sync_mode: 'interval', sync_interval_minutes: 30, storage_mode: 'local', fetch_page_content: false,
+        edge_whitelist: [], supports_pull_sync: true,
+      };
+      vi.spyOn(sourcesApi, 'getStatus').mockResolvedValueOnce({ sources: [source] }).mockResolvedValue({
+        sources: [{ ...source, sync_activity: {
+          job_id: 'invalid', mode: 'latest', status: 'failed', error: 'Raw technical diagnostic',
+          failure: { code: 'missing_observation_time', platform: 'darwin' },
+        } }],
+      });
+      const request = vi.spyOn(sourcesApi, 'requestSync').mockResolvedValue({
+        queued: true, connection_id: source.connection_id, source_name: source.source_name,
+      });
+      const onDone = vi.fn();
+      render(<PluginInstallPanel />);
+      act(() => usePluginInstallPanelStore.getState().openPanel('chrome-history', { context, onDone }));
+      if (context === 'first_context') {
+        fireEvent.click(await screen.findByRole('button', { name: 'pluginInstallPanel.connect' }));
+      }
+      expect(await screen.findByText('sourceRecovery.missingTimeTitle', {}, { timeout: 8000 })).toBeVisible();
+      expect(screen.getByText('Raw technical diagnostic')).not.toBeVisible();
+      expect(screen.queryByRole('button', { name: 'pluginInstallPanel.errorRetry' })).not.toBeInTheDocument();
+      const marketplace = screen.queryByRole('button', { name: 'settings.timeline.actions.browseMarketplace' });
+      if (context === 'first_context') {
+        expect(screen.getByText('sourceRecovery.updatePluginAfterSetup')).toBeVisible();
+        expect(marketplace).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'app:sourceRecovery.skip' }));
+      } else {
+        expect(screen.getByText('sourceRecovery.updatePluginHelp')).toBeVisible();
+        fireEvent.click(marketplace!);
+        expect(useChatShellStore.getState().activePanel).toBe('settings');
+        expect(useChatShellStore.getState().settingsNavigationIntent?.section).toBe('pluginsMarketplace');
+        useChatShellStore.getState().resetPanel();
+      }
+      expect(usePluginInstallPanelStore.getState().open).toBe(false);
+      expect(request).toHaveBeenCalledOnce();
+      expect(onDone).not.toHaveBeenCalled();
+    },
+  );
 
   it('shows the calendar picker after authorization and never syncs an empty selection', async () => {
     const packages = await pluginsApi.list();

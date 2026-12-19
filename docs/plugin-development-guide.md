@@ -1573,6 +1573,11 @@ The browser, music, media, calendar, photo and Git source contracts require
 an observation timestamp on every incoming upsert, including live updates.
 Browser visits also require their original URL. A missing field fails the
 page before queueing or journaling, leaving its cursor available for a
-corrected read. Policy exclusions can advance progress. Display names of
+corrected read. For a missing required timestamp, the pull executor ends
+that job immediately with `failure.code = "missing_observation_time"` in
+source status and sync history. Update the source plugin and start a new
+sync. The host never substitutes a time from the payload or collection
+clock. Transient collection errors retain their retry budget.
+Policy exclusions can advance progress. Display names of
 attached resources participate in the path policy. A source deletion must
 carry neither a payload nor attached resources.

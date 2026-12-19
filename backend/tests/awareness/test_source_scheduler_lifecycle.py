@@ -18,10 +18,10 @@ from magi.awareness.source_output import (
 )
 from magi.awareness.scheduler_contrib import SourceSchedulerContrib
 from magi.awareness.source_sync import PullSource, SourceSyncContext
-from magi.awareness.source_ranges import freeze_backfill
+from magi.awareness.source_ranges import MissingObservationTimeError, freeze_backfill
 from magi.awareness.source_store import SourceStore, SourceCheckpointConflict
 from magi_plugin_sdk.context import PluginContext
-from magi_plugin_sdk.runtime import PluginConnection, SourceChangeBatch
+from magi_plugin_sdk.runtime import PluginConnection, SourceChange, SourceChangeBatch
 from types import SimpleNamespace
 from magi.bootstrap.context import RuntimeBootstrapContext
 from magi.memory.source_ingestion import SourceIngestionBoundary
@@ -494,6 +494,58 @@ async def test_manual_and_backfill_schedules_preserve_due_time_and_payload(
             assert call["metadata"] == expected_payload
     finally:
         await module.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source_type", ["chrome_history", "netease_music"])
+async def test_missing_time_rejects_entire_page_and_corrected_plugin_resumes(tmp_path, source_type):
+    source = _PullHistorySource()
+    source.source_type = source_type
+    source.bind_plugin_context(connection=CONNECTION, context=PluginContext(
+        CONNECTION, tmp_path / "state", tmp_path / "resources", MagicMock(),
+    ))
+    metadata = {"default_settings": {"initial_sync_policy": "full"}}
+    if source_type == "chrome_history":
+        metadata["capability_id"] = "browser_history"
+    registry = MagicMock()
+    registry.resolve_source.return_value = (
+        CONNECTION.plugin_id, source.source_id, source,
+        SourceSpec(source_id=source.source_id, display_name="History", metadata=metadata),
+    )
+    gateway = _FakeIngestionGateway()
+    contrib = SourceSchedulerContrib(
+        scheduler_service=_FakeSchedulerService(), source_registry=registry, plugin_manager=_FakePluginManager(),
+        runtime_paths=RuntimePaths(tmp_path / "runtime"), get_config=lambda: None, ingestion_gateway=gateway,
+    )
+
+    def record(item_id: str, when: float) -> SourceChange:
+        return SourceChange(object_id=item_id, version="v1", occurred_at=when, payload={
+            "item_id": item_id, "title": "Test", "timestamp": when, "visit_time": when,
+            "url": "https://example.org", "profile": "Default",
+        })
+
+    first, second, third = record("a", 100), record("b", 200), record("c", 300)
+    source.collect_items = AsyncMock(side_effect=[
+        SourceChangeBatch(changes=[first], next_cursor="1", complete=False),
+        SourceChangeBatch(changes=[second, third.model_copy(update={"occurred_at": None})], next_cursor="2"),
+        SourceChangeBatch(changes=[second, third], next_cursor="2"),
+    ])
+    job = {
+        "source_type": source_type, "target_key": build_source_target_key(CONNECTION_ID, source_type),
+        "target_type": ScheduledTargetType.SOURCE_SYNC.value, "schedule_id": "sync", "manual": True,
+        "payload": {"connection_id": CONNECTION_ID},
+    }
+    assert (await contrib.execute_source_sync_job(job)).success
+    with pytest.raises(MissingObservationTimeError):
+        await contrib.execute_source_sync_job(job)
+    checkpoint = await contrib.source_store.checkpoint(CONNECTION, source.source_id, source_type)
+    assert checkpoint.cursor == "1"
+    assert await contrib.source_store.pending(checkpoint) is None
+    assert len(gateway.items) == 1
+    assert (await contrib.execute_source_sync_job(job)).success
+    assert [call.args[0].last_cursor for call in source.collect_items.await_args_list] == [None, "1", "1"]
+    assert (await contrib.source_store.checkpoint(CONNECTION, source.source_id, source_type)).cursor == "2"
+    assert len(gateway.items) == 3
 
 
 @pytest.mark.asyncio

@@ -10,6 +10,7 @@ import pytest
 from magi.plugins.process_runtime import PluginPermissionError
 
 from magi.awareness.lifecycle import SourceSyncExecutorModule
+from magi.awareness.source_ranges import MissingObservationTimeError
 from magi.awareness.source_sync_executor import (
     SourceSyncExecutor,
     SourceSyncExecutorState,
@@ -124,11 +125,12 @@ class _StoppingExecutor:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error", [
-    PermissionError(1, "Operation not permitted", "/protected/History"),
-    PluginPermissionError("PermissionError: access denied", code="file_access_denied"),
+@pytest.mark.parametrize(("error", "code"), [
+    (PermissionError(1, "Operation not permitted", "/protected/History"), "file_access_denied"),
+    (PluginPermissionError("PermissionError: access denied", code="file_access_denied"), "file_access_denied"),
+    (MissingObservationTimeError("Missing event time"), "missing_observation_time"),
 ])
-async def test_permission_failure_is_terminal_and_history_survives_retry(tmp_path, error):
+async def test_terminal_failure_preserves_history_and_allows_a_new_sync(tmp_path, error, code):
     repository = ScheduleRepository(tmp_path / "scheduler.db")
     await repository.initialize()
     schedule = _build_source_schedule()
@@ -145,7 +147,7 @@ async def test_permission_failure_is_terminal_and_history_survives_retry(tmp_pat
     try:
         failed = await _wait_for_job_status(repository, job_id, "failed")
         assert failed["attempt_count"] == 1
-        assert failed["stats"]["failure"]["code"] == "file_access_denied"
+        assert failed["stats"]["failure"]["code"] == code
         should_fail = False
         retry_id = await _enqueue_job(repository, schedule)
         await _wait_for_job_status(repository, retry_id, "success")
@@ -154,6 +156,7 @@ async def test_permission_failure_is_terminal_and_history_survives_retry(tmp_pat
         assert rows[0]["job_id"] == retry_id
         rows, _ = await repository.list_source_sync_jobs(schedule.target_key, limit=1, offset=1)
         assert rows[0]["status"] == "failed"
+        assert rows[0]["stats"]["failure"]["code"] == code
         assert rows[0]["error"] == str(error)
         assert await repository.list_source_sync_jobs("another-connection") == ([], 0)
     finally:
@@ -941,7 +944,8 @@ async def test_source_sync_executor_recovers_recent_running_job_on_startup(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_source_sync_executor_retries_transient_failure_until_success(tmp_path):
+@pytest.mark.parametrize("error", [RuntimeError("temporary source failure"), ValueError("temporary parse failure")])
+async def test_source_sync_executor_retries_transient_failure_until_success(tmp_path, error):
     db_path = tmp_path / "scheduler.db"
     repository = ScheduleRepository(db_path)
     await repository.initialize()
@@ -956,7 +960,7 @@ async def test_source_sync_executor_retries_transient_failure_until_success(tmp_
         nonlocal attempt_count
         attempt_count += 1
         if attempt_count == 1:
-            raise RuntimeError("temporary source failure")
+            raise error
         return ScheduledExecutionResult(
             success=True,
             message="recovered",

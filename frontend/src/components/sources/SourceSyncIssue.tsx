@@ -7,6 +7,8 @@ import { getRuntimeConfig } from '@/runtime/config';
 import { openExternalUrl } from '@/runtime/desktop';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { getErrorMessage } from '@/utils/error-handler';
+import { sourceSyncRecovery } from '@/utils/source-sync-recovery';
+import { useChatShellStore } from '@/stores/chat-shell';
 
 type MacPrivacyPane = 'all_files' | 'calendars' | 'photos' | 'files_and_folders';
 
@@ -49,20 +51,34 @@ function resolveMacPrivacyPane(sourceName?: string | null): MacPrivacyPane {
   return 'files_and_folders';
 }
 
-export function SourceSyncIssue({ message, failure, sourceName, onAuthorize }: {
+export function SourceSyncIssue({ message, failure, sourceName, onAuthorize, firstContext, onLeave }: {
   message: string;
   failure?: SourceSyncFailure | null;
   sourceName?: string | null;
   onAuthorize?: () => Promise<void>;
+  firstContext?: boolean;
+  onLeave?: () => void;
 }) {
   const { t } = useTranslation('app');
   const [actionError, setActionError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const begin = useRequestOwner(JSON.stringify([message, failure, sourceName]));
-  const permission = failure?.code === 'file_access_denied' || failure?.code === 'permission_required';
+  const recovery = sourceSyncRecovery(failure);
+  const permission = recovery?.action === 'authorize';
   const macFiles = failure?.code === 'file_access_denied' && failure.platform === 'darwin';
   const macPane = resolveMacPrivacyPane(sourceName);
   const remote = getRuntimeConfig().mode === 'remote';
+  const openMarketplace = () => {
+    onLeave?.();
+    const shell = useChatShellStore.getState();
+    shell.setSettingsNavigationIntent({ section: 'pluginsMarketplace' });
+    shell.setActivePanel('settings');
+  };
+  const guidance = recovery?.action === 'updatePlugin'
+    ? t(firstContext ? 'sourceRecovery.updatePluginAfterSetup' : 'sourceRecovery.updatePluginHelp')
+    : permission
+      ? t(remote ? 'sourceRecovery.remote' : macFiles ? MAC_PRIVACY_COPY_KEYS[macPane] : 'sourceRecovery.permissionHelp')
+      : message;
   const act = async () => {
     const current = begin('recovery');
     setPending(true);
@@ -84,14 +100,17 @@ export function SourceSyncIssue({ message, failure, sourceName, onAuthorize }: {
       <div className="flex items-start gap-3">
         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
         <div className="min-w-0 flex-1 space-y-2">
-          <p className="font-medium">{t(permission ? 'sourceRecovery.permissionTitle' : 'sourceRecovery.failed')}</p>
-          <p className="wrap-break-word text-muted-foreground wrap-anywhere">
-            {permission ? t(remote ? 'sourceRecovery.remote' : macFiles ? MAC_PRIVACY_COPY_KEYS[macPane] : 'sourceRecovery.permissionHelp') : message}
-          </p>
-          {permission ? <details className="text-xs text-muted-foreground">
+          <p className="font-medium">{t(recovery?.title ?? 'sourceRecovery.failed')}</p>
+          <p className="wrap-break-word text-muted-foreground wrap-anywhere">{guidance}</p>
+          {recovery ? <details className="text-xs text-muted-foreground">
             <summary className="w-fit cursor-pointer py-1">{t('sourceRecovery.details')}</summary>
             <p className="mt-1 whitespace-pre-wrap wrap-break-word wrap-anywhere">{message}</p>
           </details> : null}
+          {recovery?.action === 'updatePlugin' && !firstContext ? (
+            <Button type="button" size="sm" variant="outline" onClick={openMarketplace}>
+              {t('settings.timeline.actions.browseMarketplace')}
+            </Button>
+          ) : null}
           {permission && !remote && (macFiles || onAuthorize) ? (
             <Button size="sm" variant="outline" disabled={pending} onClick={() => void act()}>
               <ExternalLink className="mr-2 h-3.5 w-3.5" aria-hidden="true" />

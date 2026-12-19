@@ -8,6 +8,7 @@ import {
   type SourceTodaySummaryResponse,
 } from '@/api/modules/sources';
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
+import { sourceSyncRecovery } from '@/utils/source-sync-recovery';
 import {
   BUILTIN_EVENT_SOURCE_KEYS,
   sourceStatusLabel,
@@ -230,7 +231,9 @@ export const notifyBackfillResult = (
   if (activity?.status === 'failed' || source?.status === 'error') {
     toast.error(t('memory.sourcesPage.feedback.backfillFailed', {
       source: displayName,
-      message: activity?.error || source?.last_error || t('memory.sourcesPage.unknown'),
+      message: sourceSyncRecovery(activity?.failure)?.action === 'updatePlugin'
+        ? t('sourceRecovery.updatePluginHelp')
+        : activity?.error || source?.last_error || t('memory.sourcesPage.unknown'),
     }));
     return;
   }

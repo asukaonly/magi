@@ -18,6 +18,7 @@ from ..scheduler.contracts import (
     ScheduledTargetType,
 )
 from ..scheduler.repository import ScheduleRepository
+from .source_ranges import MissingObservationTimeError
 
 logger = get_logger(__name__)
 
@@ -26,6 +27,17 @@ SourceStateFlushRunner = Callable[..., Awaitable[dict[str, Any]]]
 _ResultT = TypeVar("_ResultT")
 
 _POST_SYNC_L3_BACKFILL_MAX_PERIODS = 4
+
+
+def _terminal_failure_code(error: Exception) -> str | None:
+    """Identify failures that require an external change before another attempt."""
+    if isinstance(error, MissingObservationTimeError):
+        return "missing_observation_time"
+    if isinstance(error, PluginPermissionError):
+        return error.code
+    if isinstance(error, PermissionError):
+        return "file_access_denied" if error.filename else "permission_required"
+    return None
 
 
 class SourceSyncExecutorState(str, Enum):
@@ -383,20 +395,15 @@ class SourceSyncExecutor:
             self._retry_max_seconds,
             self._retry_base_seconds * (2 ** min(attempt_count - 1, 16)),
         )
+        terminal_code = _terminal_failure_code(error)
         requeued = await self._repository.settle_source_sync_job_failure(
             str(job["job_id"]),
             error=str(error),
             failed_at=finished_at,
             retry_delay_seconds=retry_delay_seconds,
-            max_attempts=1 if isinstance(error, PermissionError) else self._max_attempts,
+            max_attempts=1 if terminal_code else self._max_attempts,
             scheduler_job_id=scheduler_job_id,
-            failure={
-                "code": error.code if isinstance(error, PluginPermissionError) else (
-                    "file_access_denied" if isinstance(error, PermissionError) and error.filename
-                    else "permission_required" if isinstance(error, PermissionError) else "sync_failed"
-                ),
-                "platform": sys.platform,
-            },
+            failure={"code": terminal_code or "sync_failed", "platform": sys.platform},
         )
         if requeued:
             logger.warning(

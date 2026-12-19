@@ -82,6 +82,21 @@ describe('source sync recovery', () => {
     fireEvent.click(screen.getByText('sourceRecovery.permissionTitle'));
     expect(screen.getByText('PermissionError: protected History database')).toBeVisible();
   });
+  it('validates the missing-time code and localizes its history summary', async () => {
+    const response = history();
+    response.items[0].failure = { code: 'missing_observation_time', platform: 'linux' };
+    response.items[0].error = 'Untranslated diagnostic';
+    const get = vi.spyOn(api, 'get').mockResolvedValue({ success: true, message: '', data: response });
+    render(<SourceSyncHistory sourceName="chrome" connectionId="account-a" refreshKey="failed" />);
+    const summary = await screen.findByText('sourceRecovery.missingTimeTitle');
+    expect(screen.getByText('Untranslated diagnostic')).not.toBeVisible();
+    fireEvent.click(summary);
+    expect(screen.getByText('Untranslated diagnostic')).toBeVisible();
+    get.mockResolvedValue({ success: true, message: '', data: {
+      ...response, items: [{ ...response.items[0], failure: { code: 'unknown', platform: 'linux' } }],
+    } });
+    await expect(sourcesApi.getSyncHistory('chrome', 'account-a')).rejects.toThrow();
+  });
   it('does not let a late previous connection overwrite the current history', async () => {
     let resolve!: (value: SyncHistory) => void;
     vi.spyOn(sourcesApi, 'getSyncHistory').mockReturnValueOnce(new Promise(yes => { resolve = yes; }))

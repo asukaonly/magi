@@ -6694,6 +6694,9 @@
   },
   "sourceRecovery": {
     "failed": "Sync failed",
+    "missingTimeTitle": "The source plugin omitted a record’s timestamp",
+    "updatePluginHelp": "This batch was not imported. Your previous progress is saved. Update the source plugin in the marketplace, then return to Sources and sync again.",
+    "updatePluginAfterSetup": "This batch was not imported. Skip this step, finish setup, then update the source plugin in Settings → Marketplace and sync again under Memory → Sources.",
     "permissionTitle": "Access required",
     "macFiles": "In System Settings → Privacy & Security → Files & Folders, allow Magi to access the app’s data, then return and retry.",
     "macFullDiskAccess": "In System Settings → Privacy & Security → Full Disk Access, allow Magi to read this app’s local database, then return and retry.",

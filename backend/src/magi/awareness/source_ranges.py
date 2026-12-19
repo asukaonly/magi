@@ -19,6 +19,10 @@ _DAYS = {"last_7_days": 7, "last_30_days": 30}
 _BROWSER = "browser_history"
 
 
+class MissingObservationTimeError(ValueError):
+    """A timed source returned an upsert without its required event time."""
+
+
 def collection_scope(source_type: str, metadata: dict[str, Any], *, pushed: bool = False) -> str:
     """Select the host policy from the registered contribution, never from its payload."""
     if metadata.get("capability_id") == _BROWSER:
@@ -114,7 +118,7 @@ def check_source_scope(
             continue
         item = change.payload
         if source_type in _TIMED_SOURCES and change.occurred_at is None:
-            raise ValueError("Source omitted the observation time. Check the source plugin before retrying.")
+            raise MissingObservationTimeError("Source omitted the observation time (SourceChange.occurred_at).")
         if source_type == _BROWSER:
             url = item.get("url")
             if not isinstance(url, str) or not url.strip():

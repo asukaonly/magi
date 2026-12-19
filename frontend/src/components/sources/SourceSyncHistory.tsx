@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { getErrorMessage } from '@/utils/error-handler';
+import { sourceSyncRecovery } from '@/utils/source-sync-recovery';
 
 export function SourceSyncHistory({ sourceName, connectionId, refreshKey }: {
   sourceName: string; connectionId: string; refreshKey: string;
@@ -55,7 +56,7 @@ export function SourceSyncHistory({ sourceName, connectionId, refreshKey }: {
             </td>
             <td className="min-w-48 py-3">
               {item.error ? <details>
-                <summary className="cursor-pointer text-muted-foreground">{t(item.failure?.code === 'file_access_denied' || item.failure?.code === 'permission_required' ? 'sourceRecovery.permissionTitle' : 'sourceRecovery.details')}</summary>
+                <summary className="cursor-pointer text-muted-foreground">{t(sourceSyncRecovery(item.failure)?.title ?? 'sourceRecovery.details')}</summary>
                 <p className="mt-2 max-w-2xl whitespace-pre-wrap wrap-break-word text-xs leading-5 text-muted-foreground wrap-anywhere">{item.error}</p>
               </details> : <span className="text-muted-foreground">—</span>}
             </td>

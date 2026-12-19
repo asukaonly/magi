@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { dispatchAppEvent } from '@/constants/events';
 import { localizedPluginText } from '@/utils/plugin-display-groups';
 import { SourceSyncIssue } from '@/components/sources/SourceSyncIssue';
+import { sourceSyncRecovery } from '@/utils/source-sync-recovery';
 
 /** "netease-music" → "Netease Music" — fallback when no name is provided. */
 function humanizePluginId(pluginId: string): string {
@@ -63,7 +64,7 @@ const seedFieldValues = (
  *   - awaiting_fields → the field form (reused PluginSettingsFields + required gate)
  *   - loading / running / done → the InstallStepper with dynamic labels
  *   - unsupported → an honest "can't one-click connect yet" message (no silent no-op)
- *   - error → the message + a retry action
+ *   - error → recovery guidance or a retry action
  */
 export function PluginInstallPanel(): JSX.Element | null {
   const { t, i18n } = useTranslation('onboarding');
@@ -297,6 +298,7 @@ export function PluginInstallPanel(): JSX.Element | null {
       ? t('pluginInstallPanel.closeBackground')
       : t('pluginInstallPanel.close');
   const closeDisabled = flow.phase === 'loading' || flow.phase === 'running';
+  const needsPluginUpdate = sourceSyncRecovery(flow.syncFailure?.failure)?.action === 'updatePlugin';
   if (!open) {
     return null;
   }
@@ -393,6 +395,8 @@ export function PluginInstallPanel(): JSX.Element | null {
                   message={flow.error}
                   failure={flow.syncFailure.failure}
                   sourceName={flow.sourceName}
+                  firstContext={isFirstContext}
+                  onLeave={closePanel}
                   onAuthorize={
                     flow.sourceName && flow.connectionId
                       ? async () => {
@@ -424,14 +428,12 @@ export function PluginInstallPanel(): JSX.Element | null {
             </Button>
           ) : flow.phase === 'error' ? (
             <>
-            <Button type="button" variant="ghost" onClick={closePanel}>{t('app:sourceRecovery.skip')}</Button>
-            <button
-              type="button"
-              className="min-w-22 rounded-md border border-primary/40 px-3 py-1.5 text-center text-xs font-medium text-primary transition hover:bg-primary/10"
-              onClick={flow.retry}
-            >
-              {t('pluginInstallPanel.errorRetry')}
-            </button>
+              <Button type="button" variant="ghost" onClick={closePanel}>{t('app:sourceRecovery.skip')}</Button>
+              {!needsPluginUpdate ? (
+                <Button type="button" variant="outline" onClick={flow.retry}>
+                  {t('pluginInstallPanel.errorRetry')}
+                </Button>
+              ) : null}
             </>
           ) : (
             <button
