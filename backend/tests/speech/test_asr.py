@@ -18,13 +18,13 @@ from magi.speech.asr.models import ASRModelStore
 from magi.speech.asr.service import ASRService, MAX_ACTIVE
 
 
-def wav(rate=16000, channels=1):
+def wav(rate=16000, channels=1, seconds=1):
     output = io.BytesIO()
     with wave.open(output, "wb") as f:
         f.setnchannels(channels)
         f.setsampwidth(2)
         f.setframerate(rate)
-        f.writeframes(b"\x01\x00" * rate * channels)
+        f.writeframes(b"\x01\x00" * rate * channels * seconds)
     return output.getvalue()
 
 
@@ -272,6 +272,52 @@ async def test_public_routes_authenticate_and_reconcile(service, monkeypatch):
         assert (
             await client.get(path, headers={**headers, "x-magi-data-epoch": "old"})
         ).status_code == 409
+
+
+async def test_product_audio_contract_and_recording_limits(service, monkeypatch):
+    from magi.api.routers import asr, tts
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+
+    monkeypatch.setenv("MAGI_DATA_EPOCH", "epoch")
+    monkeypatch.setattr(asr, "get_asr_service", lambda: service)
+    app = FastAPI()
+    for family, router in [("asr", asr.asr_router), ("tts", tts.tts_router)]:
+        app.include_router(
+            _build_public_router(router, _PUBLIC_ROUTE_METHODS[family]), prefix=f"/api/speech/{family}"
+        )
+    paths = app.openapi()["paths"]
+    base = "/api/speech/asr/transcriptions/"
+    audio = paths[base + "{request_id}"]["post"]
+    schema = audio["requestBody"]["content"]["audio/wav"]["schema"]
+    assert schema["maxLength"] == 2 * 1024 * 1024
+    assert schema["x-max-duration-seconds"] == 60
+    assert schema["x-channels"] == 1 and schema["x-sample-rate-hz"] == 16000
+    segment = paths["/api/speech/tts/syntheses/{job_id}/segments/{seq}"]["get"]
+    assert "audio/wav" in segment["responses"]["200"]["content"]
+    for route in [audio, paths[base + "{request_id}"]["get"], paths[base + "{request_id}/cancel"]["post"]]:
+        headers = {item["name"] for item in route["parameters"] if item["in"] == "header" and item["required"]}
+        assert headers == {"x-magi-data-epoch", "x-magi-asr-runtime", "x-magi-asr-config"}
+        assert any(p["name"] == "request_id" and "pattern" in p["schema"] for p in route["parameters"])
+    headers = {
+        "x-magi-client-id": "a", "x-magi-data-epoch": "epoch",
+        "x-magi-asr-runtime": service.runtime_id, "x-magi-asr-config": service.revision(),
+        "content-type": "audio/wav",
+    }
+    monkeypatch.setattr(
+        service.local, "transcribe",
+        lambda *_: TranscriptResult(text="Recorded", no_speech=False, engine="local", model="test"),
+    )
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as client:
+        assert (await client.post(base + str(uuid.uuid4()), headers=headers, content=wav())).status_code == 422
+        for seconds, expected in [(61, 422), (120, 413)]:
+            response = await client.post(base + request_id(), headers=headers, content=wav(seconds=seconds))
+            assert response.status_code == expected
+        identity = request_id()
+        response = await client.post(base + identity, headers=headers, content=wav(seconds=60))
+        assert response.status_code == 202
+        await terminal(service, "a", identity)
+        assert (await client.get(base + identity, headers=headers)).json()["result"]["text"] == "Recorded"
+        assert (await client.post(base + identity + "/cancel", headers=headers)).json()["state"] == "cancelled"
 
 
 def test_config_roundtrip_masks_asr_credentials():

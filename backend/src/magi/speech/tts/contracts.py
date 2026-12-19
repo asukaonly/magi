@@ -49,8 +49,8 @@ class SynthesisJob(BaseModel):
     speed: float
     content_hash: str
     cleaner_version: str = "1"
-    total_segments: int
-    ready_segments: int = 0
+    total_segments: int = Field(ge=0, le=4096)
+    ready_segments: int = Field(default=0, ge=0, le=4096)
     expires_at: float
     error: str | None = None
 

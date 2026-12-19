@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import os
+from typing import Annotated
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Header, Path, Request
 from fastapi.routing import APIRoute
 from starlette.responses import JSONResponse
-from magi_plugin_sdk.audio import MAX_AUDIO_BYTES
+from magi_plugin_sdk.audio import MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS
 
-from ...speech.asr.contracts import ASRError, ASRJob, ASRModel, ASRModels, ASRStatus
+from ...speech.asr.contracts import (
+    ASRError, ASRJob, ASRModel, ASRModels, ASRStatus, CHANNELS, REQUEST_ID_PATTERN, SAMPLE_RATE_HZ,
+)
 from ...speech.asr.service import get_asr_service
 
 
@@ -43,19 +46,43 @@ def _identity(request: Request) -> str:
     return peer
 
 
-def _runtime(request: Request) -> str:
-    return request.headers.get("x-magi-asr-runtime", "")
+RequestID = Annotated[str, Path(pattern=REQUEST_ID_PATTERN)]
+Runtime = Annotated[str, Header(alias="x-magi-asr-runtime", min_length=1)]
+Revision = Annotated[str, Header(alias="x-magi-asr-config", min_length=1)]
+# ASRRoute authenticates this header before FastAPI parameter validation.
+_EPOCH_HEADER = {
+    "parameters": [{
+        "in": "header", "name": "x-magi-data-epoch", "required": True,
+        "schema": {"type": "string", "minLength": 1},
+    }],
+}
 
 
-@asr_router.get("/status", response_model=ASRStatus)
+@asr_router.get("/status", response_model=ASRStatus, openapi_extra=_EPOCH_HEADER)
 async def status() -> ASRStatus:
     return await get_asr_service().status()
 
 
-@asr_router.post("/transcriptions/{request_id}", response_model=ASRJob, status_code=202)
-async def transcribe(request_id: str, request: Request) -> ASRJob:
+@asr_router.post(
+    "/transcriptions/{request_id}",
+    response_model=ASRJob,
+    status_code=202,
+    openapi_extra={
+        **_EPOCH_HEADER,
+        # Keep streaming admission: FastAPI must not buffer an unbounded body.
+        "requestBody": {
+            "required": True,
+            "content": {"audio/wav": {"schema": {
+                "type": "string", "format": "binary", "maxLength": MAX_AUDIO_BYTES,
+                "x-max-duration-seconds": MAX_AUDIO_SECONDS, "x-sample-rate-hz": SAMPLE_RATE_HZ,
+                "x-channels": CHANNELS, "x-encoding": "pcm-s16le",
+            }}},
+        },
+    },
+)
+async def transcribe(request_id: RequestID, request: Request, runtime: Runtime, config: Revision) -> ASRJob:
     service = get_asr_service()
-    service.check_runtime(_runtime(request))
+    service.check_runtime(runtime)
     if request.headers.get("content-type", "").split(";", 1)[0] != "audio/wav":
         raise ASRError("invalid_audio", 415)
     audio = bytearray()
@@ -64,22 +91,19 @@ async def transcribe(request_id: str, request: Request) -> ASRJob:
             raise ASRError("audio_too_large", 413)
         audio.extend(chunk)
     return await service.submit(
-        _identity(request),
-        _runtime(request),
-        request_id,
-        bytes(audio),
-        config_revision=request.headers.get("x-magi-asr-config", ""),
+        _identity(request), runtime, request_id, bytes(audio), config_revision=config,
     )
 
 
-@asr_router.get("/transcriptions/{request_id}", response_model=ASRJob)
-async def get_transcription(request_id: str, request: Request) -> ASRJob:
-    return get_asr_service().get(_identity(request), _runtime(request), request_id)
+# Receipt reads and cancellation remain valid after a configuration change.
+@asr_router.get("/transcriptions/{request_id}", response_model=ASRJob, openapi_extra=_EPOCH_HEADER)
+async def get_transcription(request_id: RequestID, request: Request, runtime: Runtime, _config: Revision) -> ASRJob:
+    return get_asr_service().get(_identity(request), runtime, request_id)
 
 
-@asr_router.post("/transcriptions/{request_id}/cancel", response_model=ASRJob)
-async def cancel_transcription(request_id: str, request: Request) -> ASRJob:
-    return get_asr_service().cancel(_identity(request), _runtime(request), request_id)
+@asr_router.post("/transcriptions/{request_id}/cancel", response_model=ASRJob, openapi_extra=_EPOCH_HEADER)
+async def cancel_transcription(request_id: RequestID, request: Request, runtime: Runtime, _config: Revision) -> ASRJob:
+    return get_asr_service().cancel(_identity(request), runtime, request_id)
 
 
 @asr_router.get("/models", response_model=ASRModels)

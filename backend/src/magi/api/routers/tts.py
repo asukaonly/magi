@@ -3,6 +3,8 @@
 import asyncio
 from uuid import UUID
 
+from magi_plugin_sdk.audio import MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, Query
 
 from magi.config.loader import config_write_guard, get_config, save_config
@@ -133,7 +135,14 @@ async def cancel(job_id: UUID, owner: str = Depends(caller)) -> SynthesisJob:
         raise api_error(exc) from exc
 
 
-@tts_router.get("/syntheses/{job_id}/segments/{seq}", response_class=Response)
+@tts_router.get(
+    "/syntheses/{job_id}/segments/{seq}",
+    response_class=Response,
+    responses={200: {"content": {"audio/wav": {"schema": {
+        "type": "string", "format": "binary", "maxLength": MAX_AUDIO_BYTES,
+        "x-max-duration-seconds": MAX_AUDIO_SECONDS, "x-encoding": "pcm-s16le",
+    }}}}},
+)
 async def audio(job_id: UUID, seq: int, owner: str = Depends(caller)) -> Response:
     try:
         clip = await service().segment(owner, str(job_id), seq)
