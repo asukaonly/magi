@@ -4,6 +4,7 @@ import { getErrorMessage } from '@/utils/error-handler';
 import React, {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -123,6 +124,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   initialConfig,
 }) => {
   const { t, i18n } = useTranslation("onboarding");
+  const storyNoticeId = useId();
   const runtimeConfig = getRuntimeConfig();
   const shouldReduceMotion = useReducedMotion();
   const navigate = useNavigate();
@@ -1046,6 +1048,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             {previousLabel}
           </Button> : null}
+          {isFirstContextQuestionRoute && (
+            <p id={storyNoticeId} className="min-w-0 max-w-2xl text-xs leading-5 text-muted-foreground">
+              {t("firstContext.story.privacyNote")}
+            </p>
+          )}
           <div className="flex items-center gap-2">
             {historyImportAwaitingConfirmation ? (
               <Button
@@ -1066,6 +1073,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   ? "first-context-story-submit"
                   : undefined
               }
+              aria-describedby={isFirstContextQuestionRoute ? storyNoticeId : undefined}
               className={ONBOARDING_PRIMARY_ACTION_CLASS}
               onClick={asEventHandler(handleNext)}
               disabled={nextDisabled || writeIssue !== null}

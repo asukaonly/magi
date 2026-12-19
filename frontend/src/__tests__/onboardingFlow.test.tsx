@@ -832,6 +832,12 @@ describe("OnboardingFlow (linear 5-step)", () => {
 
     await user.click(questionRoute);
     const input = await screen.findByTestId("first-context-story-input");
+    const footer = within(screen.getByRole("contentinfo"));
+    expect(footer.getByTestId("first-context-story-submit")).toHaveAccessibleDescription(
+      "firstContext.story.privacyNote",
+    );
+    expect(footer.getByText("firstContext.story.privacyNote")).toBeVisible();
+    expect(input).toHaveAttribute("rows", "2");
     expect(
       screen.getByTestId("first-context-question-preferred_name"),
     ).toHaveTextContent("firstContext.story.questions.preferred_name");

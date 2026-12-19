@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { cn } from "@/lib/utils";
 
 import type {
   InstallableCatalogMode,
@@ -96,7 +97,7 @@ function RouteOptionCard({
         <span className="mt-1 block text-sm leading-6 text-muted-foreground">
           {body}
         </span>
-        <span className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground/75">
+        <span className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {meta.map((entry, index) => (
             <span key={entry} className="inline-flex items-center gap-2">
               {index > 0 ? (
@@ -244,7 +245,7 @@ export function FirstContextStep({
         />
       </div>
 
-      <p className="text-xs leading-5 text-muted-foreground/75">
+      <p className="text-xs leading-5 text-muted-foreground">
         {t("firstContext.routes.note")}
       </p>
     </div>
@@ -329,14 +330,18 @@ export function FirstContextStep({
             ref={storyTextareaRef}
             id="first-context-story"
             data-testid="first-context-story-input"
-            rows={5}
+            rows={2}
             value={storyDraft}
             onChange={(event) => onStoryDraftChange(event.target.value)}
             placeholder={t(`firstContext.story.placeholders.${questionId}`)}
             disabled={storySubmitting || storyLocked}
             aria-invalid={Boolean(storyError)}
             aria-describedby={describedBy || undefined}
-            className={`mt-4 min-h-[132px] resize-y px-4 py-3 leading-6 disabled:opacity-60 ${ONBOARDING_FIELD_CLASS}`}
+            className={cn(
+              ONBOARDING_FIELD_CLASS,
+              "mt-4 field-sizing-content max-h-48 resize-y px-4 py-3 leading-6 disabled:opacity-60",
+              questionId === "preferred_name" ? "min-h-18" : "min-h-24",
+            )}
           />
           {storyError ? (
             <p
@@ -348,16 +353,15 @@ export function FirstContextStep({
               <span>{storyError}</span>
             </p>
           ) : (
-            <p className="mt-2 text-right text-xs text-muted-foreground/70">
+            <p className="mt-2 text-right text-xs text-muted-foreground">
               {t("firstContext.story.shortHint")}
             </p>
           )}
         </div>
 
-        <div className="rounded-lg bg-accent/40 px-4 py-3 text-xs leading-5 text-muted-foreground">
-          <p>{t("firstContext.story.contextNote")}</p>
-          <p className="mt-1 opacity-80">{t("firstContext.story.privacyNote")}</p>
-        </div>
+        <p className="text-sm leading-6 text-muted-foreground">
+          {t("firstContext.story.contextNote")}
+        </p>
 
         {storyLocked && !storySubmitted && storyError ? (
           <div className="flex justify-end">

@@ -85,7 +85,10 @@ search, and footer remain fixed. Nested form or panel containers must not impose
 leaves an empty strip beside the content. Explanatory paragraphs may keep a
 readable line length within their full-width parent.
 Long forms scroll without displacing the footer, and preview conversations keep
-their own scrolling area. Completion uses the same footer for Enter Magi instead
+their own scrolling area. The first personal answer starts with a compact
+input. Its chat storage and deletion notice stays next to the submit action
+in the fixed footer and describes that action to assistive technology.
+Completion uses the same footer for Enter Magi instead
 of introducing an action inside a separate card. The welcome screen remains a
 centered introduction before the guided steps begin.
 
