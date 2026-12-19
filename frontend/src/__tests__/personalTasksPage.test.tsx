@@ -240,6 +240,49 @@ it('fetches project pages only for the action editor and searches beyond the fir
   expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({fields: expect.objectContaining({parent_id: later.id})}));
 });
 
+it('retains the project while its options load and allows unrelated fields to be saved', async () => {
+  const user = userEvent.setup();
+  mocks.list.mockReturnValueOnce(new Promise(() => {}));
+  render(<PersonalTaskEditor item={personalItem({parent_id: 'linked'})} projectRevision={0} onSaved={vi.fn()} onClose={vi.fn()} />);
+  const picker = screen.getByRole('button', {name: 'personalTasks.project'});
+  expect(picker).toBeDisabled();
+  await user.click(picker);
+  expect(screen.queryByRole('button', {name: 'personalTasks.loading'})).not.toBeInTheDocument();
+  await user.type(screen.getByRole('textbox', {name: 'personalTasks.title'}), ' updated');
+  await user.click(screen.getByRole('button', {name: 'personalTasks.save'}));
+  expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({fields: expect.objectContaining({parent_id: 'linked'})}));
+});
+
+it('navigates only real project matches and returns focus on cancellation', async () => {
+  const user = userEvent.setup();
+  mocks.list.mockResolvedValueOnce(page([personalItem({kind:'project', id:'p', title:'春节草稿'})]))
+    .mockReturnValueOnce(new Promise(() => {}));
+  const editor = (revision: number) => <PersonalTaskEditor item={personalItem({parent_id:'linked'})}
+    projectRevision={revision} onSaved={vi.fn()} onClose={vi.fn()} />;
+  const view = render(editor(0));
+  const picker = screen.getByRole('button', {name: 'personalTasks.project'});
+  await waitFor(() => expect(picker).toBeEnabled());
+  await user.click(picker);
+  await user.type(screen.getByRole('textbox', {name: 'personalTasks.projectSearch'}), 'no match');
+  await user.keyboard('{ArrowDown}{Enter}');
+  expect(screen.queryByRole('button', {name: 'personalTasks.noProject'})).not.toBeInTheDocument();
+  expect(mocks.mutate).not.toHaveBeenCalled();
+  await user.keyboard('{Escape}');
+  expect(picker).toHaveFocus();
+  expect(picker).toHaveTextContent('personalTasks.currentProject');
+  await user.tab();
+  expect(screen.getByRole('button', {name: 'personalTasks.defer'})).toHaveFocus();
+  await user.click(picker);
+  await user.type(screen.getByRole('textbox', {name: 'personalTasks.projectSearch'}), '春节');
+  view.rerender(editor(1));
+  expect(screen.getByRole('textbox', {name: 'personalTasks.projectSearch'})).toHaveValue('春节');
+  await user.keyboard('{ArrowDown}');
+  expect(screen.getByRole('button', {name: '春节草稿'})).toHaveFocus();
+  await user.keyboard('{Enter}');
+  await user.click(screen.getByRole('button', {name: 'personalTasks.save'}));
+  expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({fields: expect.objectContaining({parent_id: 'p'})}));
+});
+
 it('can retry a failed project lookup without replacing the selected project or saving the draft', async () => {
   const user = userEvent.setup();
   mocks.list.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(page([personalItem({kind:'project', id:'p', title:'Project'})]));

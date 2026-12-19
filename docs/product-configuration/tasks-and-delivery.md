@@ -14,6 +14,9 @@ The item editor only requires a title. Its type, status, project, notes,
 defer date, due date and reminder are optional. Project choices are loaded on demand in
 the action editor. Search covers all returned pages. An existing project
 reference remains selected even if the project is absent or a lookup fails.
+The project picker is disabled during initial loading. Searching only offers
+matching projects. Clear the search and select the standalone option to
+remove an existing association.
 Closing an edited draft asks whether to keep editing or discard it. Escape
 inside a picker cancels that selection first. Saving a different field
 preserves the original date and reminder precision.

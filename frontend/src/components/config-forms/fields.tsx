@@ -57,7 +57,7 @@ export function SelectField({
   const menuRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef(false);
   const showSearch = searchable && options.length > searchThreshold;
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const normalizedQuery = showSearch ? searchQuery.trim().toLowerCase() : '';
   const visibleOptions = normalizedQuery
     ? options.filter((opt) => {
         const label = opt.label.toLowerCase();
@@ -71,10 +71,11 @@ export function SelectField({
   );
 
   useEffect(() => {
-    if (!open && searchQuery) {
+    if (disabled && open) setOpen(false);
+    if ((!open || !showSearch) && searchQuery) {
       setSearchQuery('');
     }
-  }, [open, searchQuery]);
+  }, [disabled, open, searchQuery, showSearch]);
 
   const focusInitialChoice = () => {
     returnFocusRef.current = false;
@@ -177,7 +178,7 @@ export function SelectField({
               />
             </div>
           ) : null}
-          {allowEmpty && (
+          {allowEmpty && !normalizedQuery && (
             <button
               type="button"
               data-select-option=""

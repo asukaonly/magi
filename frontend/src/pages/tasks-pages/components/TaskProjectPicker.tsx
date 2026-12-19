@@ -42,7 +42,8 @@ export function TaskProjectPicker({value, excludeId, disabled, revision, onChang
       setProjects([...options.values()]);
       setStatus('ready');
     };
-    setStatus('loading');
+    // A background refresh must not dismiss an open project search.
+    setStatus(previous => previous === 'ready' ? previous : 'loading');
     void load().catch(() => {
       if (!signal.aborted) {
         setProjects([]);
@@ -54,11 +55,12 @@ export function TaskProjectPicker({value, excludeId, disabled, revision, onChang
 
   const options = value && !projects.some(option => option.value === value)
     ? [{value, label: t('personalTasks.currentProject')}, ...projects] : projects;
+  const loading = status === 'loading';
   return <>
     <SelectField ariaLabel={t('personalTasks.project')} value={value} options={options}
       searchable searchThreshold={0} searchPlaceholder={t('personalTasks.projectSearch')}
-      placeholder={t(status === 'loading' ? 'personalTasks.loading' : 'personalTasks.noProject')}
-      disabled={disabled || status === 'loading' && !options.length} onChange={onChange} />
+      placeholder={t(loading ? 'personalTasks.loading' : 'personalTasks.noProject')}
+      allowEmpty={!loading} disabled={disabled || loading} onChange={onChange} />
     {status === 'failed' && <InlineLoadError message={t('personalTasks.projectsFailed')} onRetry={() => setRetry(n => n + 1)} />}
   </>;
 }
