@@ -323,12 +323,17 @@ describe('P1-D1 source detail forgetting and portrait correction history', () =>
     );
 
     const historyBtn = await screen.findByLabelText(/查看 Likes indie rock 的修正记录/);
-    fireEvent.click(historyBtn);
+    const user = userEvent.setup();
+    await user.click(historyBtn);
 
     await screen.findByText('memory.portrait.world.historyDrawerTitle');
     await waitFor(() => {
       expect(memoryApi.getCorrectionHistory).toHaveBeenCalledWith('assertion', 'assert-1');
     });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(historyBtn).toHaveFocus());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(historyBtn);
     const revertBtn = await screen.findByRole('button', { name: '撤销这次修正' });
     fireEvent.click(revertBtn);
     const confirmRevertBtn = await screen.findByRole('button', { name: '确认撤销' });

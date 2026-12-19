@@ -539,46 +539,47 @@ export const MemoryGovernancePage = () => {
         setIdentityRevision((value) => value + 1);
         await loadCategoryRecords(activeLayer, currentPageParams());
       }} /> : null}
-      <RecordDrawer
-        record={selectedRecord}
-        open={selectedRecord !== null && identityTarget === null && !correctionDialogOpen && destructiveAction === null}
-        onOpenChange={(open) => {
-          if (!open) setSelectedRecord(null);
-        }}
-        label={label}
-        actionLoading={memory.l2ActionLoading || recordActionLoading}
-        correctionTarget={correctionTarget}
-        onChangeEntityIdentity={selectedRecord?.categoryId === 'entities' && memory.l2Entities.some((item) => item.entity_id === selectedRecord.id && canChangeEntityIdentity(item)) ? () => {
-          const entity = memory.l2Entities.find((item) => item.entity_id === selectedRecord.id);
-          if (entity) setIdentityTarget({ entity });
-        } : undefined}
-        onReplay={() => void handleReplaySelected()}
-        onCorrect={() => {
-          setCorrectionSaved(false);
-          setCorrectionConflict(false);
-          setCorrectionDialogOpen(true);
-        }}
-        onCorrectionReverted={async () => {
-          const refreshed = await refreshSelectedCorrectionTarget();
-          setSelectedRecord(null);
-          toast.success(t('memory.correction.history.revertSuccess', { defaultValue: '已撤销这次修正' }));
-          if (refreshed === false) {
-            toast.warning(t('memory.correction.refreshFailed', { defaultValue: '修正已撤销，但列表暂时没有刷新。' }));
-          }
-        }}
-        onCorrectionConflict={async () => {
-          await refreshSelectedCorrectionTarget();
-        }}
-        onDelete={() => {
-          setDestructiveActionError(null);
-          setDestructiveAction('delete_event');
-        }}
-        onCascadeForget={() => {
-          setDeleteRawEntityEvents(false);
-          setDestructiveActionError(null);
-          setDestructiveAction('forget_entity');
-        }}
-      />
+      {selectedRecord ? (
+        <RecordDrawer
+          key={selectedRecord.id}
+          record={selectedRecord}
+          handoff={identityTarget !== null || correctionDialogOpen || destructiveAction !== null}
+          onClose={() => setSelectedRecord(null)}
+          label={label}
+          actionLoading={memory.l2ActionLoading || recordActionLoading}
+          correctionTarget={correctionTarget}
+          onChangeEntityIdentity={selectedRecord.categoryId === 'entities' && memory.l2Entities.some((item) => item.entity_id === selectedRecord.id && canChangeEntityIdentity(item)) ? () => {
+            const entity = memory.l2Entities.find((item) => item.entity_id === selectedRecord.id);
+            if (entity) setIdentityTarget({ entity });
+          } : undefined}
+          onReplay={() => void handleReplaySelected()}
+          onCorrect={() => {
+            setCorrectionSaved(false);
+            setCorrectionConflict(false);
+            setCorrectionDialogOpen(true);
+          }}
+          onCorrectionReverted={async () => {
+            const refreshed = await refreshSelectedCorrectionTarget();
+            setSelectedRecord(null);
+            toast.success(t('memory.correction.history.revertSuccess', { defaultValue: '已撤销这次修正' }));
+            if (refreshed === false) {
+              toast.warning(t('memory.correction.refreshFailed', { defaultValue: '修正已撤销，但列表暂时没有刷新。' }));
+            }
+          }}
+          onCorrectionConflict={async () => {
+            await refreshSelectedCorrectionTarget();
+          }}
+          onDelete={() => {
+            setDestructiveActionError(null);
+            setDestructiveAction('delete_event');
+          }}
+          onCascadeForget={() => {
+            setDeleteRawEntityEvents(false);
+            setDestructiveActionError(null);
+            setDestructiveAction('forget_entity');
+          }}
+        />
+      ) : null}
       <GovernanceDestructiveActionDialog
         action={destructiveAction}
         record={selectedRecord}

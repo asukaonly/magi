@@ -385,6 +385,10 @@ describe('MemoryGovernancePage', () => {
     expect(within(drawer).queryByRole('button', { name: '修正这条记忆' })).not.toBeInTheDocument();
     expect(within(drawer).getByText('这是历史记录，可查看修正历史或撤销最新修正。')).toBeInTheDocument();
     expect(memoryApi.getCorrectionHistory).toHaveBeenCalledWith('assertion', 'assert_1');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(recordButton).toHaveFocus());
+    await user.click(recordButton);
+    expect(await screen.findByRole('dialog', { name: '记录详情' })).toBeVisible();
   });
 
   it('shows an invalidated assertion as historical without offering another correction', async () => {

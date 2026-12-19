@@ -14,6 +14,7 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
+  useSheetExit,
 } from '@/components/ui/sheet';
 import MemoryCorrectionDialog from '@/components/memory/correction/MemoryCorrectionDialog';
 import MemoryCorrectionHistory from '@/components/memory/correction/MemoryCorrectionHistory';
@@ -275,38 +276,50 @@ export const MemoryPortraitPage = () => {
           }
         }}
       />
-      <Sheet
-        open={historyTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setHistoryTarget(null);
-        }}
-      >
-        <SheetContent size="md">
-          <SheetHeader>
-            <SheetTitle>{t('memory.portrait.world.historyDrawerTitle')}</SheetTitle>
-            {historyTarget ? (
-              <SheetDescription>{historyTarget.displaySentence}</SheetDescription>
-            ) : null}
-          </SheetHeader>
-          {historyTarget ? (
-            <SheetBody>
-              <MemoryCorrectionHistory
-                target={historyTarget}
-                refreshKey={historyRefreshKey}
-                onReverted={async () => {
-                  toast.success(t('memory.correction.history.revertSuccess', { defaultValue: '已撤销这次修正' }));
-                  await loadPortrait(true);
-                }}
-                onConflict={async () => {
-                  await loadPortrait(true);
-                }}
-              />
-            </SheetBody>
-          ) : null}
-        </SheetContent>
-      </Sheet>
+      {historyTarget ? (
+        <PortraitHistorySheet
+          key={historyTarget.id}
+          target={historyTarget}
+          refreshKey={historyRefreshKey}
+          onClose={() => setHistoryTarget(null)}
+          refreshPortrait={() => loadPortrait(true)}
+        />
+      ) : null}
     </MemoryPageFrame>
   );
 };
+
+function PortraitHistorySheet({ target, refreshKey, onClose, refreshPortrait }: {
+  target: MemoryCorrectionUiTarget;
+  refreshKey: number;
+  onClose: () => void;
+  refreshPortrait: () => Promise<boolean>;
+}) {
+  const { t } = useTranslation('app');
+  const exit = useSheetExit();
+  return (
+    <Sheet open={exit.open} onOpenChange={(open) => { if (!open) exit.close(onClose); }}>
+      <SheetContent size="md" onCloseAutoFocus={exit.onCloseAutoFocus}>
+        <SheetHeader>
+          <SheetTitle>{t('memory.portrait.world.historyDrawerTitle')}</SheetTitle>
+          <SheetDescription>{target.displaySentence}</SheetDescription>
+        </SheetHeader>
+        <SheetBody>
+          <MemoryCorrectionHistory
+            target={target}
+            refreshKey={refreshKey}
+            onReverted={async () => {
+              toast.success(t('memory.correction.history.revertSuccess', { defaultValue: '已撤销这次修正' }));
+              await refreshPortrait();
+            }}
+            onConflict={async () => {
+              await refreshPortrait();
+            }}
+          />
+        </SheetBody>
+      </SheetContent>
+    </Sheet>
+  );
+}
 
 export default MemoryPortraitPage;
