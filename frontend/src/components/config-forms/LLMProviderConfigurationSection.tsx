@@ -483,7 +483,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
             <DialogDescription className="max-w-2xl text-sm leading-6 text-muted-foreground">{t('llm.providerConfiguration.editorDesc')}</DialogDescription>
           </DialogHeader>
 
-          <div className="min-h-0 flex-auto space-y-7 overflow-y-auto px-7 pb-7">
+          <div className="min-h-0 flex-auto scroll-py-8 space-y-7 overflow-y-auto px-7 pb-7">
             {editorMode === 'add' ? (
               <div className="space-y-3">
                 <div className="text-sm font-semibold leading-6 text-foreground">{t('llm.providerConfiguration.providerTemplate')}</div>
