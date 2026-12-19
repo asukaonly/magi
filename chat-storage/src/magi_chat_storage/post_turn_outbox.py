@@ -247,6 +247,8 @@ class PostTurnOutbox:
             previous = json.loads(rows[0][0])
             if previous["analysis"]["turns"] != analysis["analysis"]["turns"]:
                 raise ValueError("A post-turn attention refresh cannot change frozen personality effects")
+            if previous.get("chat_links", []) != analysis.get("chat_links", []):
+                raise ValueError("A post-turn attention refresh cannot change frozen chat links")
             await db.execute("UPDATE chat_post_turn_batches SET analysis_json=? WHERE batch_id=?",
                              (json.dumps(analysis, ensure_ascii=False), lease.batch_id))
             await db.commit()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..openai_transport import create_completion
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Protocol, cast
 
@@ -179,6 +180,7 @@ class ProviderBridgeRequestMixin:
         timeout_seconds: Optional[float],
         event_context: Optional[Dict[str, Any]],
         cache_system: bool = False,
+        before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> ProviderResponse:
         host = cast(_ProviderBridgeRequestHostProtocol, self)
         request_kind = (
@@ -191,6 +193,8 @@ class ProviderBridgeRequestMixin:
         )
         if not budget_decision.allowed:
             raise BackgroundBudgetExceededError(budget_decision)
+        if before_dispatch is not None:
+            await before_dispatch()
         if getattr(host.llm, "is_plugin_provider", False) is True:
             return await cast(_PluginResponseProviderProtocol, host.llm).invoke_response(
                 system_prompt=system_prompt,

@@ -585,3 +585,35 @@ async def test_clear_marker_fences_before_physical_source_deletion(runtime, scop
     assert await reopened.claim_post_turn_batch((key,)) is None
     await _sql(store.db_path, "UPDATE chat_post_turn_batches SET state='failed'")
     assert await reopened.retry_failed_post_turn_batches() == 0
+
+
+@pytest.mark.asyncio
+async def test_link_retry_preserves_settled_primary_effects_and_frozen_targets(runtime, monkeypatch):
+    from magi.agent import post_turn_batch
+    from magi.memory.chat_turn_links import ChatTurnLink
+
+    store = ChatStore(db_path=str(runtime.paths.chat_db_path))
+    await accept_chat_outcome(store, execution_mode="agent_run")
+    original = post_turn_batch.analyze_interaction_batch
+    link = ChatTurnLink("turn-one", "turn-prior", "answers")
+
+    async def analyze(batch, **kwargs):
+        return replace(await original(batch, **kwargs), chat_links=(link,))
+
+    write = AsyncMock(side_effect=[RuntimeError("Unavailable index"), 1])
+    monkeypatch.setattr(post_turn_batch, "analyze_interaction_batch", analyze)
+    monkeypatch.setattr(runtime.memory, "store_chat_turn_links", write)
+    service = runtime.service(store)
+    await _drain(service)
+    assert (await service.get_status())["pending"] == 1
+    assert await _sql(runtime.paths.growth_db_path, "SELECT total_interactions FROM relationships") == [(1,)]
+    assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM l0_attention_items") == [(1,)]
+    await service.shutdown(flush=False)
+    await _sql(store.db_path, "UPDATE chat_post_turn_batches SET next_attempt_at_ms=0")
+    restarted = runtime.service()
+    await _drain(restarted)
+    assert (await restarted.get_status())["pending"] == 0
+    assert write.await_count == 2 and write.await_args_list[0] == write.await_args_list[1]
+    write.assert_awaited_with(user_id="user", session_id="session", links=[link])
+    assert len(runtime.calls) == 1
+    assert await _sql(runtime.paths.growth_db_path, "SELECT total_interactions FROM relationships") == [(1,)]

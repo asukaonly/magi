@@ -201,3 +201,30 @@ Attention patches use `action` and current `source_turn_ids`, plus
 `target_item_id` for every operation except add. Observer entries use
 `kind` and nested `arguments`. Invalid optional effects are discarded and
 counted in diagnostics without recording the model content.
+
+### Optional links to earlier dialogue
+
+When a batch contains only ordinary user chat for one owner and L1 is available,
+the same model call can propose one earlier reference per current turn.
+The host locates the first source turn in that session's L1 sequence. It considers
+up to five complete user/assistant pairs in the preceding 31 event slots,
+excluding the current batch, corrected or withdrawn originals, and pairs that
+cannot be shared with the selected analysis adapter. Missing or ambiguous
+originals reduce coverage. Outbox replay never samples the newest conversation
+tail. The prompt uses the shared multilingual estimator and retains both ends of
+each long exchange to a combined 128-token target, with a 1024-token envelope
+for history. These are provider-independent estimates.
+
+H labels refer only to the supplied history and B labels to earlier rows of the
+same validated batch. Neither namespace is an evidence ID. References use
+`answers`, `continues`, or `resumes`. They are optional navigation hints,
+never instructions, relationship evidence, or permission to close a task.
+Each link needs a literal excerpt of the current user statement and a unique
+excerpt of the referenced pair. Quotes are checked in memory and discarded.
+A pre-dispatch check after model queueing and a post-response check drop the
+attempt when historical sources have become unavailable or restricted.
+Only current rows can support attention patches and observations. The outbox
+freezes resolved source-turn IDs and relationship types without saving the
+historical text. A revision refresh can replace only attention. Link settlement
+is independently acknowledged, with a fresh original-source check on retry.
+See [L1 facts](event-facts.md) and [retrieval](retrieval.md) for storage and use.

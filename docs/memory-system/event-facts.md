@@ -55,7 +55,9 @@ resolve both turn IDs against the configured L1 provider. Each turn must have
 one user message followed by one assistant message, both with the same owner
 and session and exact chat message identities. The earlier response must
 precede the later user message in session sequence and cannot have a later
-timestamp. Missing, ambiguous and multi-bubble pairs are skipped.
+timestamp. Missing or ambiguous pairs, including multiple L1 assistant
+originals for one turn, are skipped. Several display bubbles represented by one
+canonical assistant original can still qualify.
 
 The shared memory database stores the four event IDs, two sequence numbers
 and the inferred relation (`answers`, `continues` or `resumes`). The index

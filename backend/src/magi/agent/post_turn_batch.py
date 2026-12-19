@@ -21,6 +21,7 @@ from magi.memory.l0.working.source_forgetting import (
     forgotten_attention_turn_cutoffs,
 )
 from magi.memory.post_turn_contracts import PostTurnBatchLease, PostTurnLeaseLost, PostTurnOutbox
+from magi.memory.post_turn_history import PostTurnHistory, load_post_turn_history
 from magi.memory.source_event_governance import (
     chat_session_source_reference,
     latest_post_turn_forget_cutoff,
@@ -189,6 +190,7 @@ class PostTurnBatchProcessor:
         active_outcomes = tuple(pair[1] for pair in active_pairs)
         milestone_conditions = await self._load_milestone_conditions(features, persona_id=active_outcomes[0].persona_id)
         current_attention = list(snapshot.get("items") or [])
+        analysis: BatchInteractionAnalysis | None
         if lease.analysis is not None:
             analysis = decode_interaction_analysis(lease.analysis, batch=active_batch)
             milestone_conditions = lease.analysis.get("milestone_conditions")
@@ -209,9 +211,10 @@ class PostTurnBatchProcessor:
                 await self._outbox.replace_post_turn_attention(lease, refreshed_payload)
         else:
             async with self._analysis_semaphore:
+                history = await self._history_for_analysis(active_outcomes, cutoff=forget_cutoff_at)
                 analysis = await analyze_interaction_batch(
                     active_batch, current_attention=current_attention,
-                    milestone_conditions=milestone_conditions,
+                    milestone_conditions=milestone_conditions, history=history,
                 )
         if analysis is None:
             return False
@@ -329,6 +332,7 @@ class PostTurnBatchProcessor:
             await self._outbox.settle_post_turn_effect(lease, "l0")
 
         if not personality_enabled:
+            await self._settle_links(analysis, outcomes, lease)
             return True
         session_batch = tuple(
             SessionStateOutcome(
@@ -384,7 +388,54 @@ class PostTurnBatchProcessor:
                     lease=lease,
                 )
                 await self._outbox.settle_post_turn_effect(lease, f"observations:{outcome.outcome_id}")
+        await self._settle_links(analysis, outcomes, lease)
         return True
+
+    async def _settle_links(
+        self, analysis: BatchInteractionAnalysis, outcomes: tuple[AcceptedConversationOutcome, ...],
+        lease: PostTurnBatchLease,
+    ) -> None:
+        # Complete primary consumers before attempting this independently replayable index.
+        if not analysis.chat_links or "chat_links" in lease.settled:
+            return
+        await self._outbox.ensure_post_turn_lease(lease)
+        # Resolve against the still-live accepted scope, including on replay.
+        same_owner = all(self._eligible_chat(item, outcomes[0]) for item in outcomes)
+        current = {item.source_turn_id for item in outcomes}
+        links = [link for link in analysis.chat_links if link.source_turn_id in current]
+        if same_owner and links and self._unified_memory is not None:
+            await self._unified_memory.store_chat_turn_links(
+                user_id=outcomes[0].user_id, session_id=outcomes[0].session_id, links=links,
+            )
+        await self._outbox.settle_post_turn_effect(lease, "chat_links")
+
+    @staticmethod
+    def _eligible_chat(item: AcceptedConversationOutcome, first: AcceptedConversationOutcome) -> bool:
+        return (
+            bool(item.user_id) and item.user_id == first.user_id and item.session_id == first.session_id
+            and item.incoming_fact_kind == "user_message" and item.execution_mode == "agent_run"
+            and not item.task_id
+        )
+
+    async def _history_for_analysis(
+        self, outcomes: tuple[AcceptedConversationOutcome, ...], *, cutoff: float | None,
+    ) -> PostTurnHistory | None:
+        memory = self._unified_memory
+        first = outcomes[0]
+        if getattr(memory, "l1", None) is None or not all(self._eligible_chat(item, first) for item in outcomes):
+            return None
+        try:
+            async with memory.memory_operation_guard():
+                if memory.memory_operation_epoch() != first.epoch:
+                    return None
+                return await load_post_turn_history(
+                    memory, user_id=first.user_id, session_id=first.session_id,
+                    current=tuple(item.source_turn_id for item in outcomes), cutoff=cutoff,
+                )
+        except Exception as exc:
+            # A missing optional reference must not prevent normal attention updates.
+            logger.warning("Skipped unavailable L1 post-turn history", error_type=type(exc).__name__)
+            return None
 
     async def _expedite_chat_projection(self, outcome: AcceptedConversationOutcome) -> None:
         """Pass only the accepted chat scope to memory. Scheduling is best effort."""

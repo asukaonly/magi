@@ -6,6 +6,7 @@ This module centralizes API differences between OpenAI-compatible models
 """
 
 import time
+from collections.abc import Awaitable, Callable
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 from ..base import LLMAdapter
@@ -175,6 +176,7 @@ class LLMProviderBridge:
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
         *,
         cache_system: bool = False,
+        before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> str:
         """
         Unified non-tool chat call with system prompt.
@@ -191,6 +193,7 @@ class LLMProviderBridge:
             thinking_depth=depth,
             priority=priority,
             cache_system=cache_system,
+            before_dispatch=before_dispatch,
         )
         return response.content
 
@@ -207,6 +210,7 @@ class LLMProviderBridge:
         thinking_depth: ThinkingDepth | None = None,
         cache_system: bool = False,
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
+        before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> ProviderResponse:
         """
         Unified plain-chat call that still returns normalized ProviderResponse.
@@ -236,6 +240,7 @@ class LLMProviderBridge:
                 event_context=event_context,
                 cache_system=cache_system,
                 priority=priority,
+                before_dispatch=before_dispatch,
             )
             await self._record_chat_success(
                 provider_response, started_at, depth, event_context, messages
@@ -353,6 +358,7 @@ class LLMProviderBridge:
         event_context: Optional[Dict[str, Any]],
         cache_system: bool,
         priority: LLMRequestPriority | str | int | None,
+        before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> ProviderResponse:
         return await self._operations._run_with_concurrency_limit(
             request_family="chat",
@@ -368,6 +374,7 @@ class LLMProviderBridge:
                 timeout_seconds=timeout_seconds,
                 event_context=event_context,
                 cache_system=cache_system,
+                before_dispatch=before_dispatch,
             ),
         )
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import partial
 import json
 import math
 import time
@@ -10,6 +11,9 @@ from typing import Any
 
 from magi.core.logger import get_logger
 from magi.llm.background_budget import BackgroundBudgetExceededError
+from magi.memory.chat_turn_links import ChatTurnLink
+from magi.memory.post_turn_history import PostTurnHistory
+from magi.memory.privacy_filter import is_local_llm_endpoint
 from magi.memory.l0.attention import AttentionActionType, AttentionUpdateAction
 from magi.memory.l0.attention_update_scheduler import (
     AttentionBatch,
@@ -27,6 +31,7 @@ from .interaction_analyzer import (
     _with_memory_observations,
     parse_analysis,
 )
+from .interaction_links import LINK_INSTRUCTIONS, LinkView, build_link_view
 
 logger = get_logger(__name__)
 
@@ -117,6 +122,7 @@ class BatchInteractionAnalysis:
     attention_actions: tuple[AttentionUpdateAction, ...]
     # A wake-up opportunity for this analysis only, excluded from durable effects.
     interactive_turn_id: str | None = None
+    chat_links: tuple[ChatTurnLink, ...] = ()
 
 
 async def analyze_interaction_batch(
@@ -125,6 +131,7 @@ async def analyze_interaction_batch(
     current_attention: list[dict[str, Any]],
     stp_rules: list[dict[str, str]] | None = None,
     milestone_conditions: dict[str, str] | None = None,
+    history: PostTurnHistory | None = None,
 ) -> BatchInteractionAnalysis | None:
     """Analyze accepted turns and one attention delta with a single LLM call."""
 
@@ -134,26 +141,40 @@ async def analyze_interaction_batch(
     if bridge is None:
         return None
 
+    view = None
+    recheck = None
+    if history is not None:
+        adapter = bridge.llm
+        local = not getattr(adapter, "is_plugin_provider", False) and is_local_llm_endpoint(
+            getattr(adapter, "base_url", None)
+        )
+        view = build_link_view(history, local=local)
+        if view and view.targets and history.recheck:
+            recheck = partial(history.recheck, local, frozenset(view.targets.values()))
     prompt = _build_batch_prompt(
         batch,
         current_attention=current_attention,
         stp_rules=stp_rules,
         milestone_conditions=milestone_conditions,
+        link_view=view,
     )
     started_at = time.monotonic()
     try:
         raw = await bridge.chat(
-            system_prompt=_SYSTEM_PROMPT,
+            system_prompt=_SYSTEM_PROMPT + (LINK_INSTRUCTIONS if view else ""),
             messages=[{"role": "user", "content": prompt}],
             max_tokens=8_192,
             temperature=0.1,
             json_mode=True,
             disable_thinking=True,
+            before_dispatch=recheck,
             event_context={
                 "request_kind": "memory:shared_post_turn_understanding",
                 "agent_id": "memory:l0_attention_updater",
             },
         )
+        if recheck:
+            await recheck()
         parsed = parse_interaction_batch(
             raw,
             batch=batch,
@@ -161,6 +182,7 @@ async def analyze_interaction_batch(
             stp_rules=stp_rules,
             require_complete=True,
             milestone_conditions=milestone_conditions,
+            link_view=view,
         )
     except BackgroundBudgetExceededError:
         raise
@@ -213,6 +235,7 @@ def parse_interaction_batch(
     stp_rules: list[dict[str, str]] | None = None,
     require_complete: bool = False,
     milestone_conditions: dict[str, str] | None = None,
+    link_view: LinkView | None = None,
 ) -> BatchInteractionAnalysis | None:
     """Parse and constrain one untrusted shared-understanding response."""
 
@@ -293,6 +316,13 @@ def parse_interaction_batch(
         for raw_action in raw_actions[:12]:
             if not isinstance(raw_action, dict):
                 continue
+            if require_complete:
+                sources = raw_action.get("source_turn_ids")
+                if not isinstance(sources, list) or not sources or not all(
+                    isinstance(source, str) and source in allowed_turn_set for source in sources
+                ):
+                    # Removing a historical alias would incorrectly reattribute a mixed patch.
+                    continue
             action = AttentionUpdateAction.from_payload(
                 raw_action,
                 allowed_turn_ids=allowed_turn_ids,
@@ -339,6 +369,7 @@ def parse_interaction_batch(
         turn_analyses=analyses,
         attention_actions=tuple(actions),
         interactive_turn_id=interactive_turn_id,
+        chat_links=link_view.resolve(rows, batch) if require_complete and link_view else (),
     )
 
 
@@ -348,6 +379,7 @@ def _build_batch_prompt(
     current_attention: list[dict[str, Any]],
     stp_rules: list[dict[str, str]] | None,
     milestone_conditions: dict[str, str] | None,
+    link_view: LinkView | None = None,
 ) -> str:
     per_turn_budget = max(
         400,
@@ -396,6 +428,8 @@ def _build_batch_prompt(
         "persona_trigger_rules": list(stp_rules or []),
         "milestone_conditions": dict(milestone_conditions or {}),
     }
+    if link_view is not None:
+        payload["Earlier"] = link_view.earlier
     return json.dumps(payload, ensure_ascii=False)
 
 

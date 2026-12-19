@@ -1,9 +1,10 @@
 """Bounded serialization of validated shared post-turn analysis."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 from typing import Any
 
+from magi.memory.chat_turn_links import ChatTurnLink
 from magi.memory.l0.attention_update_scheduler import AttentionBatch
 from .interaction_batch_analyzer import BatchInteractionAnalysis, parse_interaction_batch
 
@@ -12,6 +13,7 @@ def encode_interaction_analysis(analysis: BatchInteractionAnalysis, *, snapshot:
     return {
         "attention_revision": int(snapshot.get("revision") or 0),
         "attention_base": list(snapshot.get("items") or []),
+        "chat_links": [asdict(link) for link in analysis.chat_links],
         "analysis": {
             "turns": [
                 {"turn_id": key, "sentiment": value.sentiment, "engagement": value.engagement.value,
@@ -40,4 +42,16 @@ def decode_interaction_analysis(payload: dict[str, Any], *, batch: AttentionBatc
     result = parse_interaction_batch(json.dumps(raw), batch=batch, current_attention=base)
     if result is None:
         raise ValueError("Stored post-turn analysis could not be decoded")
-    return result
+    links = payload.get("chat_links", [])
+    if not isinstance(links, list) or len(links) > len(batch):
+        raise ValueError("Invalid frozen chat link collection")
+    validated = []
+    for link in links:
+        if (
+            not isinstance(link, dict)
+            or not all(isinstance(link.get(key), str) and link[key] for key in ("source_turn_id", "target_turn_id"))
+            or link.get("relation") not in ("answers", "continues", "resumes")
+        ):
+            raise ValueError("Invalid frozen chat link")
+        validated.append(ChatTurnLink(link["source_turn_id"], link["target_turn_id"], link["relation"]))
+    return replace(result, chat_links=tuple(validated))

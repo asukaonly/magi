@@ -18,7 +18,8 @@ COMMITTED_EXIT_CODE = 73
 
 
 async def accept_chat_outcome(
-    store: SqliteChatRepository, *, suffix: str = "one", persona_id: str = "original"
+    store: SqliteChatRepository, *, suffix: str = "one", persona_id: str = "original",
+    execution_mode: str = "direct_llm",
 ) -> str:
     now = int(time.time() * 1000)
     turn_id = f"turn-{suffix}"
@@ -43,7 +44,7 @@ async def accept_chat_outcome(
     result = await store.commit_user_turn_assistant_outcome(
         turn_id=turn_id, delivery_attempt_no=created.delivery_attempt_no, command_id=1,
         messages=[message], attachment_payloads_by_message_id={}, trace_id=None,
-        execution_mode="direct_llm", ux_plan={}, response_mode="final_only", started_at_ms=now,
+        execution_mode=execution_mode, ux_plan={}, response_mode="final_only", started_at_ms=now,
         completed_at_ms=now + 1, run_id=None, run_revision=0, run_disposition=None,
     )
     assert result
