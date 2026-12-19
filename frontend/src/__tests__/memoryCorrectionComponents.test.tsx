@@ -333,9 +333,15 @@ describe('MemoryCorrectionDialog request safety', () => {
     await user.clear(valueInput);
     await user.type(valueInput, '简洁');
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('你填写的内容还在');
+    const feedback = await within(dialog).findByRole('alert');
+    expect(feedback).toHaveTextContent('你填写的内容还在');
+    const retry = within(dialog).getByRole('button', { name: '保存修正' });
+    expect(feedback.closest('fieldset')).toBeNull();
+    expect(retry.parentElement).toContainElement(feedback);
+    expect(retry).toHaveAccessibleDescription(/你填写的内容还在/);
+    expect(valueInput).toHaveValue('简洁');
 
-    await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
+    await user.click(retry);
     await waitFor(() => expect(memoryApi.applyCorrection).toHaveBeenCalledTimes(2));
     const firstRequestId = vi.mocked(memoryApi.applyCorrection).mock.calls[0][0].request_id;
     const retryRequestId = vi.mocked(memoryApi.applyCorrection).mock.calls[1][0].request_id;
@@ -343,6 +349,7 @@ describe('MemoryCorrectionDialog request safety', () => {
 
     await user.clear(valueInput);
     await user.type(valueInput, '更简洁');
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
     await waitFor(() => expect(memoryApi.applyCorrection).toHaveBeenCalledTimes(3));
     expect(vi.mocked(memoryApi.applyCorrection).mock.calls[2][0].request_id).not.toBe(firstRequestId);

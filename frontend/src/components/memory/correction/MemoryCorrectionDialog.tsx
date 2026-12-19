@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toApiClientError } from '@/api/client';
@@ -102,6 +102,7 @@ export function MemoryCorrectionDialog({
   const [requestId, setRequestId] = useState(createMemoryCorrectionRequestId);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const feedbackId = useId();
   const [submitted, setSubmitted] = useState(false);
   const [result, setResult] = useState<MemoryCorrectionCommandResponse | null>(null);
   const [conflicted, setConflicted] = useState(false);
@@ -395,6 +396,7 @@ export function MemoryCorrectionDialog({
 
   if (!effectiveTarget || !draft) return null;
 
+  const feedback = error || validationMessage;
   const isAssertion = effectiveTarget.kind === 'assertion';
   const isRecordError = draft.correctionKind === 'record_error';
   const isSituationChanged = draft.correctionKind === 'situation_changed';
@@ -647,20 +649,21 @@ export function MemoryCorrectionDialog({
                       })}
               </div>
 
-              {validationMessage || error ? (
-                <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm leading-5 text-red-700 dark:bg-red-950/30 dark:text-red-300">
-                  {error || validationMessage}
-                </p>
-              ) : null}
             </fieldset>
 
-            <DialogFooter className="shrink-0 bg-card px-5 sm:px-6">
+            <DialogFooter className="shrink-0 flex-wrap bg-card px-5 sm:px-6">
+              {feedback && (
+                <p id={feedbackId} role="alert" className="status-error flex-auto basis-full wrap-anywhere rounded-lg px-3 py-2 text-sm leading-5 sm:basis-56">
+                  {feedback}
+                </p>
+              )}
               <Button type="button" variant="ghost" className="min-h-11" onClick={requestClose} disabled={submitting}>
                 {t('memory.correction.cancel', { defaultValue: '取消' })}
               </Button>
               <Button
                 type="button"
                 className="min-h-11"
+                aria-describedby={feedback ? feedbackId : undefined}
                 onClick={() => conflicted ? requestClose() : void handleSubmit()}
                 disabled={submitting || (
                   isScopeRefinement
