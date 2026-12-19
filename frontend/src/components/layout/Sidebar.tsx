@@ -43,6 +43,16 @@ import { formatChatClockTime } from '@/domain/chat/timestamps';
 import { PersonaHeader } from './PersonaHeader';
 
 const USER_ID = DEFAULT_USER_ID;
+const persistSessionId = (sessionId: string | null) => {
+  const key = CHAT_SESSION_KEY(USER_ID);
+  try {
+    if (sessionId) window.localStorage.setItem(key, sessionId);
+    else window.localStorage.removeItem(key);
+  } catch {
+    // Keep the in-memory selection authoritative when persistence fails.
+  }
+};
+
 const formatSessionTime = (timestamp: number, locale: string): string => {
   return formatChatClockTime(timestamp, locale);
 };
@@ -171,17 +181,6 @@ export default function Sidebar() {
         return window.localStorage.getItem(sessionStorageKey);
       } catch {
         return null;
-      }
-    };
-    const persistSessionId = (sessionId: string | null) => {
-      try {
-        if (sessionId) {
-          window.localStorage.setItem(sessionStorageKey, sessionId);
-        } else {
-          window.localStorage.removeItem(sessionStorageKey);
-        }
-      } catch {
-        // ignore persistence failures and keep the in-memory selection
       }
     };
 
@@ -331,7 +330,7 @@ export default function Sidebar() {
       if (result.session_id) {
         invalidateChatReadCache(result.session_id);
         activateRealtimeChatSession(result.session_id);
-        window.localStorage.setItem(CHAT_SESSION_KEY(USER_ID), result.session_id);
+        persistSessionId(result.session_id);
         await refreshSessions(result.session_id);
         if (!operationIsCurrent()) {
           return;
@@ -413,20 +412,20 @@ export default function Sidebar() {
       return;
     }
 
-    const wasCurrentSession = (
-      useConversationStore.getState().currentSessionId === targetSessionId
-    );
-    deletedRowIndex.current = useConversationStore.getState().orderedSessionIds.indexOf(targetSessionId);
+    const selection = useConversationStore.getState();
+    const index = selection.orderedSessionIds.indexOf(targetSessionId);
+    deletedRowIndex.current = index;
     completeChatSessionDeletion(targetSessionId);
+    if (selection.currentSessionId === targetSessionId) {
+      // Give the composer a draft owner before reopening input. A background
+      // refresh must still honor any later selection the user makes.
+      const remaining = useConversationStore.getState().orderedSessionIds;
+      const next = remaining[index] ?? remaining[remaining.length - 1] ?? null;
+      setCurrentSessionId(next);
+      persistSessionId(next);
+    }
     if (cleanupPending) {
       toast.warning(t('shell.deleteSessionCleanupPending'));
-    }
-    if (wasCurrentSession) {
-      try {
-        window.localStorage.removeItem(CHAT_SESSION_KEY(USER_ID));
-      } catch {
-        // Keep the in-memory selection authoritative when persistence fails.
-      }
     }
     setDeleteTargetSession(null);
     try {
@@ -437,7 +436,7 @@ export default function Sidebar() {
     } finally {
       setActionPending(false);
     }
-  }, [deleteTargetSession, refreshSessions, t]);
+  }, [deleteTargetSession, refreshSessions, setCurrentSessionId, t]);
 
   const sessionRows = useMemo(() => {
     if (orderedSessionIds.length > 0) {
@@ -526,7 +525,7 @@ export default function Sidebar() {
                   timeLabel={formatSessionTime(session.last_timestamp, i18n.language)}
                   unreadCount={unreadBySession[session.session_id] || 0}
                   onSelect={() => {
-                    window.localStorage.setItem(CHAT_SESSION_KEY(USER_ID), session.session_id);
+                    persistSessionId(session.session_id);
                     setCurrentSessionId(session.session_id);
                     openConversation();
                   }}

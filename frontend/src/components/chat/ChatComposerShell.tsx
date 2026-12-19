@@ -119,7 +119,7 @@ export const ChatComposerShell = ({
   const { t } = useTranslation();
   const feedbackMode = recallFeedbackDraft !== null;
   const effectiveWaitingForReply = waitingForReply && !feedbackMode;
-  const inputDisabled = effectiveWaitingForReply || choiceOnlyAsk;
+  const inputDisabled = !sessionId || effectiveWaitingForReply || choiceOnlyAsk;
   const hasContextSnapshot = useContextUsageStore((state) => Boolean(sessionId && state.usage[sessionId]));
   const hasActionableContent = (
     Boolean(inputValue.trim())
@@ -173,13 +173,15 @@ export const ChatComposerShell = ({
           onChange={(event) => onInputChange(event.target.value)}
           onCompositionStart={onCompositionStart}
           onCompositionEnd={onCompositionEnd}
-          placeholder={effectiveWaitingForReply
-            ? t('chat.waitingForReply')
-            : choiceOnlyAsk
-              ? t('chat.askChoiceOnlyPlaceholder')
-            : feedbackMode
-              ? t('chat.recallFeedback.inputPlaceholder')
-              : inputPlaceholder || t('chat.inputPlaceholder')}
+          placeholder={!sessionId
+            ? t('chat.sessionRequired')
+            : effectiveWaitingForReply
+              ? t('chat.waitingForReply')
+              : choiceOnlyAsk
+                ? t('chat.askChoiceOnlyPlaceholder')
+                : feedbackMode
+                  ? t('chat.recallFeedback.inputPlaceholder')
+                  : inputPlaceholder || t('chat.inputPlaceholder')}
           onKeyDown={onKeyDown}
           onPaste={feedbackMode || answeringAsk ? undefined : onPaste}
           disabled={inputDisabled}
@@ -206,7 +208,7 @@ export const ChatComposerShell = ({
             onOpenChange={onAttachmentMenuOpenChange}
             onPickImage={onPickImage}
             onPickFile={onPickFile}
-            disabled={feedbackMode || answeringAsk || attachmentsDisabled}
+            disabled={!sessionId || feedbackMode || answeringAsk || attachmentsDisabled}
           />
           <div className="relative">
             <SessionSafetyControl sessionId={sessionId} />
@@ -214,7 +216,7 @@ export const ChatComposerShell = ({
           <ComposerReasoningControl
             value={reasoningPreference}
             onChange={onReasoningPreferenceChange}
-            disabled={feedbackMode || answeringAsk || effectiveWaitingForReply}
+            disabled={!sessionId || feedbackMode || answeringAsk || effectiveWaitingForReply}
           />
         </div>
         <div data-testid="chat-composer-primary-action" className="flex items-center gap-2">
@@ -230,7 +232,8 @@ export const ChatComposerShell = ({
             type="button"
             onClick={onPrimaryAction}
             disabled={
-              sendingMessage
+              !sessionId
+              || sendingMessage
               || stoppingReply
               || (choiceOnlyAsk && !validChoiceSelected)
             }

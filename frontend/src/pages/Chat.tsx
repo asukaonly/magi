@@ -519,14 +519,14 @@ export const ChatPage: React.FC = () => {
         onStartRecallFeedback={startRecallFeedback}
       />
 
-      <QuietThoughtSuggestion busy={sendingMessage || waitingForReply || Boolean(inputValue || activePendingAsk || recallFeedbackDraft || activeFirstContextQuestion)} onDiscuss={setInputValue} />
-      <SuggestedChatDraft disabled={sendingMessage || Boolean(activePendingAsk || recallFeedbackDraft || activeFirstContextQuestion)}
+      <QuietThoughtSuggestion busy={!currentSessionId || sendingMessage || waitingForReply || Boolean(inputValue || activePendingAsk || recallFeedbackDraft || activeFirstContextQuestion)} onDiscuss={setInputValue} />
+      <SuggestedChatDraft disabled={!currentSessionId || sendingMessage || Boolean(activePendingAsk || recallFeedbackDraft || activeFirstContextQuestion)}
         onInsert={(text) => setInputValue(inputValue ? `${inputValue}\n${text}` : text)} />
       <ChatComposerPane
         deliverySlot={<ComposerDeliveryControl
           value={deliveryTargets}
           onChange={setDeliveryTargets}
-          disabled={sendingMessage || Boolean(pendingResponseTurnId || activePendingAsk || recallFeedbackDraft || activeFirstContextQuestion)}
+          disabled={!currentSessionId || sendingMessage || Boolean(pendingResponseTurnId || activePendingAsk || recallFeedbackDraft || activeFirstContextQuestion)}
         />}
         voiceSlot={activePendingAsk && !activePendingAsk.allowFreeText ? null : <ComposerVoiceRecorder
           ref={voiceRecorderRef}
@@ -534,7 +534,7 @@ export const ChatPage: React.FC = () => {
           draft={inputValue}
           textareaRef={composerTextareaRef}
           onInsert={handleInputChangeWithMentions}
-          disabled={sendingMessage || waitingForReply || Boolean(activePendingAsk && !activePendingAsk.allowFreeText)}
+          disabled={!currentSessionId || sendingMessage || waitingForReply || Boolean(activePendingAsk && !activePendingAsk.allowFreeText)}
         />}
         composerRef={composerRef}
         textareaRef={composerTextareaRef}

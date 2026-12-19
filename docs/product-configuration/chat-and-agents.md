@@ -12,6 +12,10 @@ loaded window without moving a reader back to the latest message.
 When the server confirms a conversation deletion, its row disappears immediately
 even if the next refresh fails. Focus moves to the next conversation, the
 preceding one at the end of the list, or **New chat** when the list is empty.
+Deleting the selected conversation activates that adjacent conversation and
+its draft before refreshing the list. Deleting another row leaves the active
+conversation intact. The composer requires a selected conversation so edits
+cannot be lost or reassigned while a session list is loading.
 Cancelling the dialog returns focus to the original row.
 
 Previously read chat content may appear from a bounded device-local snapshot

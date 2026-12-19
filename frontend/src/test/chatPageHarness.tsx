@@ -170,6 +170,7 @@ vi.mock('@/api/modules/personas', async () => {
     ...actual,
     personasApi: {
       ...actual.personasApi,
+      getActive: vi.fn().mockResolvedValue({ success: true, persona_id: null }),
       list: vi.fn().mockResolvedValue({ success: true, data: [] }),
       getGreeting: vi.fn().mockResolvedValue({
         success: true,
@@ -215,7 +216,10 @@ vi.mock('@/api/modules/systemSuggestions', async () => {
 });
 
 vi.mock('@/api', () => ({
+  backgroundTasksApi: { list: vi.fn().mockResolvedValue({ active_count: 0 }) },
   messagesApi: {
+    listSessions: vi.fn(),
+    deleteSession: vi.fn(),
     getTrace: vi.fn(),
     uploadAttachment: vi.fn(),
     updateSessionWorkspace: vi.fn(),
