@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import { ChatRoleAvatar } from '@/components/chat/ChatRoleAvatar';
@@ -20,9 +20,10 @@ const computeCompanionDays = (createdAtSeconds: number): number => {
 
 export interface PersonaHeaderProps {
   onCreateChat?: () => void;
+  createChatRef?: Ref<HTMLButtonElement>;
 }
 
-export const PersonaHeader = ({ onCreateChat }: PersonaHeaderProps) => {
+export const PersonaHeader = ({ onCreateChat, createChatRef }: PersonaHeaderProps) => {
   const { t, i18n } = useTranslation('app');
   const { persona } = useActivePersona();
 
@@ -75,6 +76,7 @@ export const PersonaHeader = ({ onCreateChat }: PersonaHeaderProps) => {
       )}
       {onCreateChat ? (
         <button
+          ref={createChatRef}
           type="button"
           onClick={onCreateChat}
           aria-label={t('shell.newChat')}

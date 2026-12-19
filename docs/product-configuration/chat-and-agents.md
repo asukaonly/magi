@@ -9,6 +9,11 @@ starts with recent messages and offers **Load earlier messages**. Loading older
 messages preserves the reading position. Background refresh reconciles the
 loaded window without moving a reader back to the latest message.
 
+When the server confirms a conversation deletion, its row disappears immediately
+even if the next refresh fails. Focus moves to the next conversation, the
+preceding one at the end of the list, or **New chat** when the list is empty.
+Cancelling the dialog returns focus to the original row.
+
 Previously read chat content may appear from a bounded device-local snapshot
 while the current center is checked. A saved-content label and last-checked time
 distinguish stale transcripts; a failed read does not blank the conversation or

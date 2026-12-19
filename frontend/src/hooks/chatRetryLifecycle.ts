@@ -100,7 +100,9 @@ export const completeChatSessionDeletion = (sessionId: string): void => {
   useDelegationsStore.getState().clearSession(normalizedSessionId);
   const conversation = useConversationStore.getState();
   conversation.clearSessionHistory(normalizedSessionId);
+  // The active composer checks the current selection during synchronous cleanup.
   dispatchAppEvent.chatSessionDeleted(normalizedSessionId);
+  conversation.removeSessionFromList(normalizedSessionId);
 };
 
 export interface CompleteMemoryClearResult {

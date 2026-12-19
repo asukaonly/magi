@@ -87,6 +87,7 @@ type ConversationState = {
   setCurrentSessionId: (sessionId: string | null) => void;
   hydrateSessions: (sessions: ChatSessionListItem[], currentSessionId?: string | null) => void;
   upsertSession: (session: ChatSessionListItem) => void;
+  removeSessionFromList: (sessionId: string) => void;
   receiveHistory: (sessionId: string, messages: ChatTimelineMessage[], historyVersion?: number | null) => void;
   upsertMessage: (sessionId: string, message: ChatTimelineMessage) => void;
   appendPendingTurn: (payload: PendingTurnPayload) => void;
@@ -631,6 +632,18 @@ export const useConversationStore = create<ConversationState>((set) => ({
         ...state.unreadBySession,
         [normalizedSessionId]: 0,
       },
+    };
+  }),
+  removeSessionFromList: (sessionId) => set((state) => {
+    const sessionsById = { ...state.sessionsById };
+    const unreadBySession = { ...state.unreadBySession };
+    delete sessionsById[sessionId];
+    delete unreadBySession[sessionId];
+    return {
+      sessionsById,
+      unreadBySession,
+      orderedSessionIds: state.orderedSessionIds.filter((id) => id !== sessionId),
+      currentSessionId: state.currentSessionId === sessionId ? null : state.currentSessionId,
     };
   }),
   upsertTraceSummary: (sessionId, turnId, summary) => set((state) => ({

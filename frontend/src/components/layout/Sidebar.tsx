@@ -79,6 +79,7 @@ function RecentSessionRow({
     >
       <button
         type="button"
+        data-recent-session
         onClick={onSelect}
         {...menuTrigger}
         aria-label={displayLabel}
@@ -137,7 +138,20 @@ export default function Sidebar() {
   const [deleteTargetSession, setDeleteTargetSession] = useState<ChatSessionListItem | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [actionPending, setActionPending] = useState(false);
-  const sessionDialogFocus = useDialogReturnFocus();
+  const createChatRef = useRef<HTMLButtonElement>(null);
+  const recentSessionsRef = useRef<HTMLDivElement>(null);
+  const deletedRowIndex = useRef<number | null>(null);
+  const sessionDialogFocus = useDialogReturnFocus((event) => {
+    const index = deletedRowIndex.current;
+    if (index === null) return;
+    deletedRowIndex.current = null;
+    event.preventDefault();
+    if (document.activeElement !== document.body) return;
+    // The opener was removed. Prefer its successor, then the previous row, then New chat.
+    const rows = recentSessionsRef.current?.querySelectorAll<HTMLButtonElement>('[data-recent-session]');
+    const next = rows?.[index] ?? rows?.[rows.length - 1] ?? createChatRef.current;
+    next?.focus();
+  });
   const refreshRequestIdRef = useRef(0);
   const sessionCreationPromiseRef = useRef<Promise<string | null> | null>(null);
 
@@ -402,12 +416,12 @@ export default function Sidebar() {
     const wasCurrentSession = (
       useConversationStore.getState().currentSessionId === targetSessionId
     );
+    deletedRowIndex.current = useConversationStore.getState().orderedSessionIds.indexOf(targetSessionId);
     completeChatSessionDeletion(targetSessionId);
     if (cleanupPending) {
       toast.warning(t('shell.deleteSessionCleanupPending'));
     }
     if (wasCurrentSession) {
-      setCurrentSessionId(null);
       try {
         window.localStorage.removeItem(CHAT_SESSION_KEY(USER_ID));
       } catch {
@@ -423,7 +437,7 @@ export default function Sidebar() {
     } finally {
       setActionPending(false);
     }
-  }, [deleteTargetSession, refreshSessions, setCurrentSessionId, t]);
+  }, [deleteTargetSession, refreshSessions, t]);
 
   const sessionRows = useMemo(() => {
     if (orderedSessionIds.length > 0) {
@@ -497,7 +511,7 @@ export default function Sidebar() {
 
       <div className="flex min-h-0 flex-1 flex-col px-3 py-1">
         {sessionReadState?.stale && <p role="status" className="px-3 pb-2 text-xs text-muted-foreground">{t('shell.cachedSessions')}</p>}
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
+        <div ref={recentSessionsRef} className="min-h-0 flex-1 overflow-y-auto pr-1 scrollbar-thin scrollbar-thumb-border scrollbar-track-transparent">
           {sessionRows.length === 0 ? (
             <div className="rounded-md bg-[hsl(var(--sidebar-tool))] px-3 py-2.5 text-xs leading-5 text-[hsl(var(--sidebar-muted))]">
               {loading ? t('shell.loadingSessions') : t('shell.emptySessions')}
@@ -556,7 +570,7 @@ export default function Sidebar() {
           </DropdownMenuItem>
         </PointMenu>
       ) : null}
-      <PersonaHeader onCreateChat={() => { void handleCreateSession(); }} />
+      <PersonaHeader createChatRef={createChatRef} onCreateChat={() => { void handleCreateSession(); }} />
       <nav className="mx-3 mb-4 mt-2 space-y-0.5 border-b border-border/50 pb-3">
         {navButton(t('shell.conversation'), <MessageCircle size={16} />, isConversationRoute, openConversation, totalConversationUnread)}
         {navButton(t('shell.timeline'), <Activity size={16} />, location.pathname === '/timeline' || location.pathname.startsWith('/timeline/'), () => openModule('timeline', '/timeline'))}

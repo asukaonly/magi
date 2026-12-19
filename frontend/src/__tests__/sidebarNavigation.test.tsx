@@ -814,7 +814,7 @@ describe('sidebar navigation', () => {
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: '杭州天气' })).not.toBeInTheDocument()
     );
-    expect(screen.getByRole('button', { name: '西湖路线' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: '西湖路线' })).toHaveFocus());
     expect(loadRetryableChatSends().has('session-a')).toBe(false);
     expect(loadRetryableChatSends().has('session-b')).toBe(true);
     expect([...loadRetryableInlineSkillOperations().values()].some(
@@ -964,6 +964,38 @@ describe('sidebar navigation', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it('focuses the preceding row after keyboard deletion of the last row and keeps the active chat', async () => {
+    const user = userEvent.setup();
+    const sessions = ['First', 'Second', 'Third'].map((title, index) => ({
+      session_id: title, title, last_message_preview: title, last_timestamp: 10 - index, message_count: 1,
+    }));
+    vi.mocked(messagesApi.listSessions)
+      .mockResolvedValueOnce({
+        sessions, user_id: 'local_user', revision: 'test:1', not_modified: false, has_more: false,
+        next_before: null, count: sessions.length,
+      })
+      .mockRejectedValueOnce(new Error('refresh failed'));
+    vi.mocked(messagesApi.deleteSession).mockResolvedValue({
+      success: true, user_id: 'local_user', deleted_session_id: 'Third', cleanup_pending: false,
+    });
+    useConversationStore.getState().hydrateSessions(sessions, 'First');
+    render(<MemoryRouter initialEntries={['/chat']}><Sidebar /></MemoryRouter>);
+
+    const trigger = await screen.findByRole('button', { name: 'Third' });
+    trigger.focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}{ArrowDown}{Enter}');
+    await screen.findByRole('button', { name: 'shell.confirmDeleteSession' });
+    await user.keyboard('{Tab}{Enter}');
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Second' })).toHaveFocus());
+    expect(screen.queryByRole('button', { name: 'Third' })).not.toBeInTheDocument();
+    const store = useConversationStore.getState();
+    expect(store.currentSessionId).toBe('First');
+    expect(store.orderedSessionIds).toEqual(['First', 'Second']);
+    expect(store.sessionsById.Third).toBeUndefined();
+    expect(store.unreadBySession.Third).toBeUndefined();
+  });
+
   it('keeps a confirmed deletion committed when the session list refresh fails', async () => {
     const user = userEvent.setup();
     const sessionA = {
@@ -1014,6 +1046,8 @@ describe('sidebar navigation', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
     expect(toast.error).not.toHaveBeenCalledWith('shell.deleteSessionFailed');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'shell.newChat' })).toHaveFocus());
+    expect(screen.queryByRole('button', { name: '杭州天气' })).not.toBeInTheDocument();
     expect(loadRetryableChatSends().has('session-a')).toBe(false);
     expect([...loadRetryableInlineSkillOperations().values()].some(
       (operation) => operation.request.session_id === 'session-a',
