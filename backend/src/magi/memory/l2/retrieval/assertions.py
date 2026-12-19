@@ -56,23 +56,13 @@ def _assertion_list_search_clause(search_query: str | None) -> tuple[str, list[A
     """Search assertion content and catalog names with identical list/count filters."""
     raw_clause, raw_args = build_like_search_clause(
         [
-            "assertion_id",
-            "entity_id",
-            "entity_type",
-            "trait_family",
-            "trait_name",
-            "trait_value",
-            "evidence_events",
-            "source_domain",
-            "inference_depth",
-            "validation_state",
+            "assertion_id", "entity_id", "entity_type",
+            "trait_family", "trait_name", "trait_value",
+            "evidence_events", "source_domain", "inference_depth", "validation_state",
             "target_entity_id", "target_entity_type", "target_scope",
-            "temporal_scope",
-            "context_ref_id",
-            "status",
-            "superseded_by",
-            "memory_subdomain",
-            "natural_summary",
+            "temporal_scope", "context_ref_id",
+            "status", "superseded_by",
+            "memory_subdomain", "natural_summary",
         ],
         search_query,
     )
@@ -874,11 +864,7 @@ class AssertionQueries:
                 rows = await cursor.fetchall()
         return [assertion_row_to_dict(row) for row in rows]
 
-    async def expire_session_decay_assertions(
-        self,
-        *,
-        entity_ids: List[str],
-    ) -> int:
+    async def expire_session_decay_assertions(self, *, entity_ids: List[str]) -> int:
         """Mark tentative session-decay assertions as expired for the given entities."""
         if not entity_ids:
             return 0

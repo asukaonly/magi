@@ -100,8 +100,7 @@ class EntityResolver:
             owned_sources=owned_sources,
         )
         llm_results = await self._resolve_phase1_entity_batch(
-            llm_batch_items,
-            source=event.source,
+            llm_batch_items, source=event.source,
         )
         if llm_results is None:
             degraded_stages = phase1_result.diagnostics.get("degraded_stages")
