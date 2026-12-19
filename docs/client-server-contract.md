@@ -53,13 +53,19 @@ The export also contains optional plugin management and device observation
 operations for clients presenting those surfaces. Inclusion is not a permission
 grant: collector credentials retain their existing source-only restrictions.
 
-## Versioned task and inbox writes
+## Versioned task, inbox and chat writes
 
 Send the captured `x-magi-data-epoch` with `POST /api/personal-tasks/mutations`,
-`POST /api/notifications/mark-read`, `POST /api/notifications/dismiss-all` and
-`POST /api/notifications/{notification_id}/dismiss`. The header is optional for
+`POST /api/notifications/mark-read`, `POST /api/notifications/dismiss-all`,
+`POST /api/notifications/{notification_id}/dismiss`,
+`DELETE /api/messages/session/{session_id}/message/{message_id}` and
+`POST /api/messages/session/{session_id}/detach-run`. The header is optional for
 unconditional requests. When supplied, a stale epoch returns 409 before a write.
 Discard stale snapshots and keep earlier pending commands isolated.
+
+A successful message deletion with `cleanup_pending: true` means the message
+has been removed and cleanup is still pending. A detach response with
+`success: false` means there was no active run to detach.
 
 Persist the exact task mutation and request ID before dispatch. A task mutation
 with the same owner, request ID and command resolves its stored receipt in the

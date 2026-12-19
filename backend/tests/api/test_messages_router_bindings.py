@@ -1087,3 +1087,33 @@ def test_public_send_validates_explicit_targets_before_admission(monkeypatch, un
         assert response.status_code == 200
         assert dispatch.await_args.kwargs["delivery_targets"] == (endpoint,)
         assert "delivery_targets" not in dispatch.await_args.kwargs["metadata"]
+
+
+@pytest.mark.parametrize("epoch", ["active", None])
+def test_public_chat_writes_reject_stale_epoch_before_calling_runtime(
+    monkeypatch: pytest.MonkeyPatch, epoch: str | None,
+) -> None:
+    monkeypatch.setenv("MAGI_DATA_EPOCH", "active")
+    forgetting = MagicMock()
+    delete = forgetting.return_value.delete_message = AsyncMock(return_value=True)
+    monkeypatch.setattr(messages_mutations, "require_chat_forgetting_service", forgetting)
+    runtime = MagicMock()
+    agent = MagicMock()
+    agent.request_session_detach = AsyncMock(return_value={"turn_id": "turn-1"})
+    runtime.return_value.get_task_agent_manager.return_value.ensure_agent = AsyncMock(return_value=agent)
+    monkeypatch.setattr(messages_run_control, "require_agent_runtime", runtime)
+
+    base = "/api/messages/session/session-1"
+    with _public_message_client() as client:
+        stale = {"x-magi-data-epoch": "stale"}
+        assert client.delete(f"{base}/message/message-1", headers=stale).status_code == 409
+        assert client.post(f"{base}/detach-run", headers=stale, json={"turn_id": "turn-1"}).status_code == 409
+        forgetting.assert_not_called()
+        runtime.assert_not_called()
+
+        headers = {"x-magi-data-epoch": epoch} if epoch is not None else {}
+        assert client.delete(f"{base}/message/message-1", headers=headers).json()["success"] is True
+        response = client.post(f"{base}/detach-run", headers=headers, json={"turn_id": "turn-1"})
+        assert response.json()["success"] is True
+        delete.assert_awaited_once()
+        agent.request_session_detach.assert_awaited_once()
