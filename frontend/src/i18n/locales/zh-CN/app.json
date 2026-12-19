@@ -3887,14 +3887,22 @@
       "subtitle": "看看 Magi 现在记住了什么、从哪里来，以及哪些内容需要你判断。",
       "summaryLabel": "记忆概况",
       "semanticSearch": {
-        "readyLocal": "语义检索已就绪（本地）",
-        "readyRemote": "语义检索已就绪（云端）",
+        "readyLocal": "已启用本地语义检索",
+        "readyRemote": "已启用云端语义检索",
         "indexing": "正在后台补齐语义索引… {{percent}}%",
-        "keywordOnly": "当前仅使用关键词检索，启用轻量本地模型即可开启语义理解",
+        "keywordOnly": "语义检索已关闭，当前使用关键词检索。",
         "enableLocal": "一键启用本地语义检索",
         "downloading": "正在后台下载本地语义模型…",
         "failed": "本地模型下载失败，关键词检索不受影响",
-        "retry": "重试"
+        "retry": "重试启用本地模型",
+        "selectedOff": "当前使用关键词检索。已选的云端模型 {{model}} 尚未启用。",
+        "remoteSettings": "设置云端语义检索",
+        "modelSettings": "设置向量模型",
+        "layerDisabled": "已在开发者设置的「事件记忆」中关闭语义检索。",
+        "unavailable": "语义检索暂不可用，请检查向量模型设置。",
+        "noIndex": "已启用语义检索，暂无已索引的原始记录。",
+        "manageIndex": "管理向量索引",
+        "unconfirmed": "无法确认本地模型是否已启用，请检查设置。"
       },
       "metrics": {
         "sourceRecords": "原始记录",

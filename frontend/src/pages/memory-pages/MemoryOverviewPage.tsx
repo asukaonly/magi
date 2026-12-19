@@ -4,9 +4,9 @@ import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { APP_EVENTS, dispatchCustomAppEvent } from '@/constants/events';
 import { toast } from 'sonner';
 import { asEventHandler } from '@/utils/as-event-handler';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CheckCircle2, Download, Loader2, Search } from 'lucide-react';
+import { OverviewSemanticSearch } from './overview/OverviewSemanticSearch';
 import { Button } from '@/components/ui/button';
 import type { MemoryFailureFilter } from '@/components/memory/MemoryFailureRecords';
 import { MemoryProcessingStatus } from '@/components/memory/MemoryProcessingStatus';
@@ -18,10 +18,6 @@ import {
   type EmbeddingVectorStatus,
   type MemoryDashboard,
 } from '@/api/modules/memory';
-import {
-  localEmbeddingApi,
-  RECOMMENDED_LOCAL_EMBEDDING_MODEL_ID,
-} from '@/api/modules/local-embedding';
 import { sourcesApi, type SourceStatusResponse } from '@/api/modules/sources';
 import { memoryStoriesApi, type StoryItem } from '@/api/modules/memoryStories';
 import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS } from './MemoryPageFrame';
@@ -40,7 +36,6 @@ import {
 
 const dashboardCache = createPageSnapshots<MemoryDashboard | null>(null);
 const storiesCache = createPageSnapshots<StoryItem[]>([]);
-const embeddingStatusCache = createPageSnapshots<EmbeddingVectorStatus | null>(null);
 
 export const MemoryOverviewPage = () => {
   const { t, i18n } = useTranslation('app');
@@ -56,19 +51,8 @@ export const MemoryOverviewPage = () => {
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(() => new Set());
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
   const [correctionTarget, setCorrectionTarget] = useState<MemoryCorrectionUiTarget | null>(null);
-  const [embeddingStatus, setEmbeddingStatus] = usePageSnapshot(embeddingStatusCache, locale);
-  const [localDownloadState, setLocalDownloadState] = useState<'idle' | 'downloading' | 'failed'>('idle');
-  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [embeddingStatus, setEmbeddingStatus] = useState<EmbeddingVectorStatus | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
   const beginRead = useRequestOwner();
   const load = useCallback(async (silent = false) => {
       const isCurrent = beginRead('overview');
@@ -83,7 +67,7 @@ export const MemoryOverviewPage = () => {
       setDashboard(dashboardResult.status === 'fulfilled' ? dashboardResult.value : null);
       setSourceStatus(sourceResult.status === 'fulfilled' ? sourceResult.value : null);
       if (storyResult.status === 'fulfilled') setStories(storyResult.value.items);
-      if (embeddingResult.status === 'fulfilled') setEmbeddingStatus(embeddingResult.value);
+      setEmbeddingStatus(embeddingResult.status === 'fulfilled' ? embeddingResult.value : null);
       const coreResults = [dashboardResult, sourceResult, storyResult];
       const failures = coreResults.filter((result) => result.status === 'rejected').length;
       setError(failures ? String(failures) : null);
@@ -91,64 +75,8 @@ export const MemoryOverviewPage = () => {
       return failures === 0;
   }, [beginRead, setDashboard, setSourceStatus, setStories, setEmbeddingStatus]);
 
-  useEffect(() => {
-    if (localDownloadState !== 'downloading') {
-      return undefined;
-    }
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const status = await localEmbeddingApi.getDownloadStatus(RECOMMENDED_LOCAL_EMBEDDING_MODEL_ID);
-        if (cancelled || !mountedRef.current) {
-          return;
-        }
-        if (status.status === 'completed') {
-          setLocalDownloadState('idle');
-          void load(true);
-        } else if (status.status === 'failed' || status.status === 'cancelled') {
-          setDownloadError(status.error);
-          setLocalDownloadState('failed');
-        }
-      } catch {
-        // Keep polling while transfer finishes.
-      }
-    };
-    const interval = window.setInterval(() => {
-      void poll();
-    }, 1500);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
-  }, [localDownloadState, load]);
-
-  const handleEnableLocalSemantic = useCallback(async () => {
-    setDownloadError(null);
-    setLocalDownloadState('downloading');
-    try {
-      const status = await localEmbeddingApi.downloadModel(
-        RECOMMENDED_LOCAL_EMBEDDING_MODEL_ID,
-        undefined,
-        { autoEnable: true },
-      );
-      if (!mountedRef.current) {
-        return;
-      }
-      if (status.status === 'completed') {
-        setLocalDownloadState('idle');
-        await load(true);
-      } else if (status.status === 'failed' || status.status === 'cancelled') {
-        setDownloadError(status.error);
-        setLocalDownloadState('failed');
-      }
-    } catch {
-      if (mountedRef.current) {
-        setLocalDownloadState('failed');
-      }
-    }
-  }, [load]);
   useEffect(() => { void load(!!dashboardCache.cache.get(locale)); }, [load, reloadToken, locale]);
-  useCenterRefresh(() => load(true), ["memory", "sources", "plugins", "notifications"]);
+  useCenterRefresh(() => load(true), ["memory", "sources", "plugins", "notifications", "config"]);
 
   const sourceCoverageReady = dashboard !== null && sourceStatus !== null;
   const sourceRows = useMemo(
@@ -207,21 +135,9 @@ export const MemoryOverviewPage = () => {
     }
   };
 
-  const l1Identity = embeddingStatus?.active_identities?.l1 ?? null;
-  const activeRebuildJob =
-    embeddingStatus?.latest_job && !embeddingStatus.latest_job.terminal
-      ? embeddingStatus.latest_job
-      : null;
-  const rebuildPercent = useMemo(() => {
-    if (!activeRebuildJob || activeRebuildJob.total_items <= 0) {
-      return 0;
-    }
-    return Math.min(100, Math.round((activeRebuildJob.processed_items / activeRebuildJob.total_items) * 100));
-  }, [activeRebuildJob]);
-  const semanticSearchReady = Boolean(
-    l1Identity && (l1Identity.mode === 'remote' || (l1Identity.mode === 'local' && l1Identity.identity_known)),
+  const semanticStatus = embeddingStatus && (
+    <OverviewSemanticSearch status={embeddingStatus} onStatus={setEmbeddingStatus} />
   );
-
   return (
     <MemoryPageFrame title={t('memory.overview.title')} description={t('memory.overview.subtitle')} hideHeader>
       <h1 className="sr-only">{t('memory.overview.title')}</h1>
@@ -233,7 +149,10 @@ export const MemoryOverviewPage = () => {
           </div>
         </section>
       ) : !loading && !hasOverviewContent && !error ? (
-        <OverviewEmptyState diskUsageBytes={dashboard?.statistics.disk_usage_bytes} />
+        <>
+          <OverviewEmptyState diskUsageBytes={dashboard?.statistics.disk_usage_bytes} />
+          {semanticStatus}
+        </>
       ) : (
         <div className="space-y-6">
           {error ? <section role="alert" className={MEMORY_EMPTY_PANEL_CLASS}>
@@ -271,51 +190,7 @@ export const MemoryOverviewPage = () => {
           />
           {(dashboard || embeddingStatus) && <footer className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-[hsl(var(--memory-divider)/0.45)] px-1 pt-4">
             {dashboard ? <OverviewSummary dashboard={dashboard} sourceCount={sourceCoverageReady ? sourceRows.length : null} /> : null}
-            {embeddingStatus ? (
-              <section
-                data-testid="memory-overview-semantic-status"
-                className="flex max-w-full flex-wrap items-center gap-2 px-1 text-xs"
-              >
-                <div className="flex items-center gap-2 text-muted-foreground">
-                  {activeRebuildJob || localDownloadState === 'downloading' ? (
-                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-foreground" aria-hidden="true" />
-                  ) : semanticSearchReady ? (
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                  ) : (
-                    <Search className="h-3.5 w-3.5 shrink-0 opacity-75" aria-hidden="true" />
-                  )}
-                  <span>
-                    {localDownloadState === 'downloading'
-                      ? t('memory.overview.semanticSearch.downloading')
-                      : localDownloadState === 'failed'
-                        ? t('memory.overview.semanticSearch.failed')
-                        : activeRebuildJob
-                          ? t('memory.overview.semanticSearch.indexing', { percent: rebuildPercent })
-                          : semanticSearchReady
-                            ? l1Identity?.mode === 'local'
-                              ? t('memory.overview.semanticSearch.readyLocal')
-                              : t('memory.overview.semanticSearch.readyRemote')
-                            : t('memory.overview.semanticSearch.keywordOnly')}
-                  </span>
-                  {localDownloadState === 'failed' && downloadError && <span role="alert" className="break-words text-destructive">{downloadError}</span>}
-                </div>
-                {!semanticSearchReady && localDownloadState !== 'downloading' ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    data-testid="memory-overview-enable-local-embedding"
-                    className="h-7 px-2.5 text-xs"
-                    onClick={() => void handleEnableLocalSemantic()}
-                  >
-                    <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    {localDownloadState === 'failed'
-                      ? t('memory.overview.semanticSearch.retry')
-                      : t('memory.overview.semanticSearch.enableLocal')}
-                  </Button>
-                ) : null}
-              </section>
-            ) : null}
+            {semanticStatus}
           </footer>}
 
         </div>

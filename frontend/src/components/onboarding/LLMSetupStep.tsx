@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -14,12 +14,12 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 
 import type { LLMConfig, TestLLMProviderConnectionResponse } from '@/api/modules/config';
-import { localEmbeddingApi, RECOMMENDED_LOCAL_EMBEDDING_MODEL_ID } from '@/api/modules/local-embedding';
+import type { useLocalEmbeddingActivation } from '@/hooks/useLocalEmbeddingActivation';
 import { SelectField } from '@/components/config-forms/fields';
 import { LLMProviderTestStatus } from '@/components/config-forms/LLMProviderTestStatus';
 import { ProviderIcon } from '@/components/config-forms/provider-icons';
 import { cn } from '@/lib/utils';
-import { getMemoryModelStatus } from './memoryModelStatus';
+import type { MemoryModelStatus } from './memoryModelStatus';
 import { ONBOARDING_FIELD_CLASS, ONBOARDING_SELECTED_SURFACE_CLASS } from './onboardingStyles';
 
 import { OnboardingModelFields } from './OnboardingModelFields';
@@ -30,6 +30,8 @@ import { useOnboardingProviderSelection } from './useOnboardingProviderSelection
 export interface LLMSetupStepProps {
   disabled?: boolean;
   value: LLMConfig;
+  memoryModelStatus: MemoryModelStatus;
+  localEmbedding: ReturnType<typeof useLocalEmbeddingActivation>;
   onChange: (next: LLMConfig) => void;
   onValid?: (valid: boolean) => void;
   connectionTestState: LLMConnectionTestState;
@@ -54,6 +56,8 @@ const PROVIDER_TRANSITION_EASE = [0.22, 1, 0.36, 1] as const;
 export function LLMSetupStep({
   disabled = false,
   value,
+  memoryModelStatus,
+  localEmbedding,
   onChange,
   onValid,
   connectionTestState,
@@ -62,9 +66,7 @@ export function LLMSetupStep({
 }: LLMSetupStepProps): JSX.Element {
   const { t } = useTranslation('onboarding');
   const [showApiKey, setShowApiKey] = useState(false);
-  const [localEmbeddingState, setLocalEmbeddingState] = useState<'idle' | 'downloading' | 'ready' | 'failed'>('idle');
-  const [localEmbeddingPercent, setLocalEmbeddingPercent] = useState<number | null>(null);
-  const localEmbeddingMountedRef = useRef(true);
+  const { state: localEmbeddingState, percent: localEmbeddingPercent } = localEmbedding;
   const shouldReduceMotion = useReducedMotion();
   const {
     activeProvider,
@@ -91,80 +93,16 @@ export function LLMSetupStep({
     handleActiveProviderPlanChange,
     handleActiveProviderPlanEndpointChange,
   } = useOnboardingProviderSelection({ value, onChange, onValid, onConnectionConfigPendingChange });
-  useEffect(() => {
-    localEmbeddingMountedRef.current = true;
-    return () => {
-      localEmbeddingMountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (localEmbeddingState !== 'downloading') {
-      return undefined;
-    }
-    let cancelled = false;
-    const poll = async () => {
-      try {
-        const status = await localEmbeddingApi.getDownloadStatus(RECOMMENDED_LOCAL_EMBEDDING_MODEL_ID);
-        if (cancelled || !localEmbeddingMountedRef.current) {
-          return;
-        }
-        const total = status.download?.total_bytes ?? 0;
-        const done = status.download?.downloaded_bytes ?? 0;
-        if (total > 0) {
-          setLocalEmbeddingPercent(Math.min(100, Math.round((done / total) * 100)));
-        }
-        if (status.status === 'completed') {
-          setLocalEmbeddingState('ready');
-          setLocalEmbeddingPercent(100);
-        } else if (status.status === 'failed' || status.status === 'cancelled') {
-          setLocalEmbeddingState('failed');
-        }
-      } catch {
-        // Keep polling transiently until download finishes or user retries.
-      }
-    };
-    const interval = window.setInterval(() => {
-      void poll();
-    }, 1500);
-    return () => {
-      cancelled = true;
-      window.clearInterval(interval);
-    };
-  }, [localEmbeddingState]);
-
-  const handleEnableLocalEmbedding = useCallback(async () => {
-    setLocalEmbeddingState('downloading');
-    setLocalEmbeddingPercent(null);
-    try {
-      const status = await localEmbeddingApi.downloadModel(
-        RECOMMENDED_LOCAL_EMBEDDING_MODEL_ID,
-        undefined,
-        { autoEnable: true },
-      );
-      if (!localEmbeddingMountedRef.current) {
-        return;
-      }
-      if (status.status === 'completed') {
-        setLocalEmbeddingState('ready');
-        setLocalEmbeddingPercent(100);
-      } else if (status.status === 'failed' || status.status === 'cancelled') {
-        setLocalEmbeddingState('failed');
-      }
-    } catch {
-      if (localEmbeddingMountedRef.current) {
-        setLocalEmbeddingState('failed');
-      }
-    }
-  }, []);
-
-  const memoryModelStatus = getMemoryModelStatus(value);
-  const memoryModelMissingTitleKey = activeProvider?.provider_plan
-    ? 'llmSetup.memoryModelPlanMissingTitle'
-    : 'llmSetup.memoryModelMissingTitle';
-  const memoryModelMissingBodyKey = activeProvider?.provider_plan
-    ? 'llmSetup.memoryModelPlanMissingBody'
-    : 'llmSetup.memoryModelMissingBody';
+  const selectedOff = memoryModelStatus === 'selectedOff';
+  const layerDisabled = memoryModelStatus === 'layerDisabled';
+  const showEmbeddingHint = selectedOff || layerDisabled || memoryModelStatus === 'missing';
+  const failed = localEmbeddingState === 'failed' || localEmbeddingState === 'unconfirmed';
+  const titleKey = selectedOff || layerDisabled
+    ? 'llmSetup.semanticSearchOff'
+    : activeProvider?.provider_plan ? 'llmSetup.memoryModelPlanMissingTitle' : 'llmSetup.memoryModelMissingTitle';
+  const bodyKey = layerDisabled ? 'llmSetup.layerDisabled'
+    : selectedOff ? 'llmSetup.selectedEmbeddingOff'
+    : activeProvider?.provider_plan ? 'llmSetup.memoryModelPlanMissingBody' : 'llmSetup.memoryModelMissingBody';
 
   const renderSecretInput = () => (
     <div className="relative">
@@ -439,68 +377,64 @@ export function LLMSetupStep({
                 ) : null}
               </OnboardingModelFields>
 
-              {memoryModelStatus === 'missing' ? (
+              {localEmbeddingState === 'ready' ? (
+                <div role="status" data-testid="llm-setup-local-embedding-ready" className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                  {t('llmSetup.localEmbedding.ready')}
+                </div>
+              ) : showEmbeddingHint ? (
                 <div
                   data-testid="llm-setup-embedding-row"
                   role="status"
                   className="flex flex-col gap-2.5 rounded-lg bg-secondary/55 px-3 py-2.5 text-secondary-foreground"
                 >
                   <div className="flex items-start gap-2.5">
-                    {localEmbeddingState === 'ready' ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                    ) : (
-                      <Info className="mt-0.5 h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
-                    )}
+                    <Info className="mt-0.5 h-4 w-4 shrink-0 opacity-80" aria-hidden="true" />
                     <span className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                      <span className="shrink-0 text-sm font-medium">{t(memoryModelMissingTitleKey)}</span>
-                      <span className="text-xs leading-5 text-secondary-foreground/70">
-                        {t(memoryModelMissingBodyKey)}
+                      <span className="shrink-0 text-sm font-medium">{t(titleKey)}</span>
+                      <span className="break-words text-xs leading-5 text-secondary-foreground/80">
+                        {t(bodyKey, { model: value.selections.embedding.model })}
                       </span>
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 pl-6">
-                    {localEmbeddingState === 'ready' ? (
-                      <span
-                        data-testid="llm-setup-local-embedding-ready"
-                        className="text-xs font-medium text-emerald-700 dark:text-emerald-300"
-                      >
-                        {t('llmSetup.localEmbedding.ready')}
-                      </span>
-                    ) : localEmbeddingState === 'downloading' ? (
-                      <span
-                        data-testid="llm-setup-local-embedding-downloading"
-                        className="inline-flex items-center gap-1.5 text-xs text-secondary-foreground/80"
-                      >
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        {localEmbeddingPercent !== null
-                          ? t('llmSetup.localEmbedding.downloadingPercent', { percent: localEmbeddingPercent })
-                          : t('llmSetup.localEmbedding.downloading')}
-                      </span>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          data-testid="llm-setup-enable-local-embedding"
-                          disabled={disabled}
-                          onClick={() => void handleEnableLocalEmbedding()}
-                          className="inline-flex h-7 items-center gap-1.5 rounded-md bg-background/80 px-2.5 text-xs font-medium text-foreground shadow-xs ring-1 ring-border/60 transition hover:bg-background disabled:opacity-60"
+                  {!layerDisabled && (
+                    <div className="flex flex-wrap items-center gap-2 pl-6">
+                      {localEmbeddingState === 'downloading' ? (
+                        <span
+                          data-testid="llm-setup-local-embedding-downloading"
+                          className="inline-flex items-center gap-1.5 text-xs text-secondary-foreground/80"
                         >
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                          {localEmbeddingState === 'failed'
-                            ? t('llmSetup.localEmbedding.retry')
-                            : t('llmSetup.localEmbedding.enableCta')}
-                        </button>
-                        {localEmbeddingState === 'failed' ? (
-                          <span
-                            data-testid="llm-setup-local-embedding-failed"
-                            className="text-xs text-destructive"
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          {localEmbeddingPercent !== null
+                            ? t('llmSetup.localEmbedding.downloadingPercent', { percent: localEmbeddingPercent })
+                            : t('llmSetup.localEmbedding.downloading')}
+                        </span>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            data-testid="llm-setup-enable-local-embedding"
+                            disabled={disabled}
+                            onClick={() => void localEmbedding.activate()}
+                            className="inline-flex h-7 items-center gap-1.5 rounded-md bg-background/80 px-2.5 text-xs font-medium text-foreground shadow-xs ring-1 ring-border/60 transition hover:bg-background disabled:opacity-60"
                           >
-                            {t('llmSetup.localEmbedding.failed')}
-                          </span>
-                        ) : null}
-                      </>
-                    )}
-                  </div>
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            {failed
+                              ? t('llmSetup.localEmbedding.retry')
+                              : t('llmSetup.localEmbedding.enableCta')}
+                          </button>
+                          {failed ? (
+                            <span
+                              data-testid="llm-setup-local-embedding-failed"
+                              className="text-xs text-destructive"
+                            >
+                              {t(localEmbeddingState === 'unconfirmed' ? 'llmSetup.localEmbedding.unconfirmed' : 'llmSetup.localEmbedding.failed')}
+                            </span>
+                          ) : null}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : null}
             </div>

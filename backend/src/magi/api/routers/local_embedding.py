@@ -23,6 +23,7 @@ from ...memory.onnx_variants import (
 )
 from ...utils.runtime import RuntimePaths
 from ...config import get_config, save_config
+from ...config.loader import config_write_guard
 from ...config.memory_models import EmbeddingMode
 from ...memory.embedding.vector_admin import (
     EmbeddingRebuildPausedError,
@@ -170,8 +171,8 @@ async def download_model(
     Optional ``variant`` query parameter selects a specific ONNX quantization
     variant (e.g. ``fp32``, ``fp16``, ``quantized``). When omitted, the
     platform-preferred default from the registry is used. When ``auto_enable``
-    is true, the model is automatically activated as the managed local
-    embedding model once ready and triggers background vector backfill.
+    is true, a ready model can activate an eligible, still-disabled setup
+    and trigger background vector backfill.
     """
     async with _download_locks.setdefault(model_id, asyncio.Lock()):
         meta = await asyncio.to_thread(_registered_model, model_id)
@@ -396,6 +397,21 @@ def _variant_allow_patterns(
     ]
 
 
+def _enable_local_if_off(model_id: str) -> bool:
+    """Do not replace an explicit model choice made while the download ran."""
+    with config_write_guard():
+        memory = get_config().agent.memory
+        if not memory.l1.enabled or not memory.l1.vectors_enabled:
+            return False
+        if memory.embedding.mode != EmbeddingMode.OFF:
+            return False
+        return save_config({
+            "agent.memory.embedding.mode": EmbeddingMode.LOCAL.value,
+            "agent.memory.embedding.local.model_source": "managed",
+            "agent.memory.embedding.local.managed_model_id": model_id,
+        })
+
+
 async def _finalize_local_embedding_activation(
     model_id: str,
     *,
@@ -404,14 +420,8 @@ async def _finalize_local_embedding_activation(
     """Optionally activate a downloaded managed model and backfill existing vectors."""
     if auto_enable:
         try:
-            await run_download_mutation(
-                save_config,
-                {
-                    "agent.memory.embedding.mode": EmbeddingMode.LOCAL.value,
-                    "agent.memory.embedding.local.model_source": "managed",
-                    "agent.memory.embedding.local.managed_model_id": model_id,
-                }
-            )
+            if not await run_download_mutation(_enable_local_if_off, model_id):
+                return
         except Exception as exc:
             logger.warning(
                 "Failed to auto-enable local embedding model %s: %s",
@@ -428,7 +438,7 @@ async def _finalize_local_embedding_activation(
         cfg.mode == EmbeddingMode.LOCAL
         and str(cfg.local.managed_model_id or "").strip() == model_id
     )
-    if not (auto_enable or is_active_local):
+    if not is_active_local:
         return
 
     unified_memory = memory_dependencies._resolve_unified_memory()

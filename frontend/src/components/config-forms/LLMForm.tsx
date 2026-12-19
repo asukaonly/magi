@@ -40,6 +40,7 @@ import { LLMModelSelectionSection } from './LLMModelSelectionSection';
 import { LLMProviderConfigurationSection } from './LLMProviderConfigurationSection';
 
 interface LLMFormProps {
+  initialScenario?: LLMScenario;
   quickMode?: boolean;
   view?: 'all' | 'providers' | 'models';
   value: LLMConfig;
@@ -87,6 +88,7 @@ const areSelectionsEquivalent = (
 });
 
 const LLMForm: React.FC<LLMFormProps> = ({
+  initialScenario,
   quickMode = false,
   view = 'all',
   value,
@@ -737,6 +739,7 @@ const LLMForm: React.FC<LLMFormProps> = ({
 
       {view !== 'providers' ? (
         <LLMModelSelectionSection
+          initialScenario={initialScenario}
           registry={registry}
           value={currentValue}
           quickMode={quickMode}

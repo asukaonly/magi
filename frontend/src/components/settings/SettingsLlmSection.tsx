@@ -1,5 +1,6 @@
 import type { SystemConfig } from '@/api/modules/config';
 import LLMForm from '@/components/config-forms/LLMForm';
+import { useChatShellStore } from '@/stores/chat-shell';
 
 interface SettingsLlmSectionProps {
   view: 'providers' | 'models';
@@ -14,6 +15,7 @@ export function SettingsLlmSection({
   patchDraftConfig,
   syncNormalizedLlmConfig,
 }: SettingsLlmSectionProps) {
+  const modelTab = useChatShellStore((state) => state.settingsNavigationIntent?.modelTab);
   if (view === 'providers') {
     return (
       <div className="h-full min-h-0">
@@ -37,6 +39,7 @@ export function SettingsLlmSection({
       <LLMForm
         quickMode={false}
         view="models"
+        initialScenario={modelTab}
         surface="settings"
         showSectionIntro={false}
         value={draftConfig.llm}

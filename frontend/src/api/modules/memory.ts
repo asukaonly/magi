@@ -412,7 +412,14 @@ export interface EmbeddingRebuildJob {
   layers: EmbeddingRebuildJobLayer[];
 }
 
+const embeddingConfiguration = z.object({
+  mode: z.enum(['off', 'local', 'remote']),
+  l1_enabled: z.boolean(),
+  remote_model: z.string().trim().min(1).nullable(),
+});
+
 export interface EmbeddingVectorStatus {
+  configuration: z.infer<typeof embeddingConfiguration>;
   ready_counts: Record<VectorLayerId, number>;
   ready_total: number;
   active_identities: Record<VectorLayerId, EmbeddingVectorIdentity | null>;
@@ -657,8 +664,10 @@ export const memoryApi = {
   },
   getStatistics: async (): Promise<MemoryStatistics> =>
     unwrapMemoryResponse(await api.get<MemoryStatistics>('/memory/statistics')),
-  getEmbeddingVectorStatus: async (): Promise<EmbeddingVectorStatus> =>
-    unwrapMemoryResponse(await api.get<EmbeddingVectorStatus>('/memory/embeddings/status')),
+  getEmbeddingVectorStatus: async (): Promise<EmbeddingVectorStatus> => {
+    const result = unwrapMemoryResponse(await api.get<EmbeddingVectorStatus>('/memory/embeddings/status'));
+    return { ...result, configuration: embeddingConfiguration.parse(result.configuration) };
+  },
   startEmbeddingRebuild: async (layers?: VectorLayerId[]): Promise<EmbeddingRebuildJob> =>
     unwrapMemoryResponse(await api.post<EmbeddingRebuildJob>('/memory/embeddings/rebuild', { layers })),
   getEmbeddingRebuildJob: async (jobId: string): Promise<EmbeddingRebuildJob> =>

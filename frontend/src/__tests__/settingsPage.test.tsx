@@ -709,6 +709,7 @@ describe('settings page draft saving', () => {
       plan_approval_required: nextSettings.plan_approval_required ?? false,
     }));
     vi.mocked(memoryApi.getEmbeddingVectorStatus).mockResolvedValue({
+      configuration: { mode: 'off', l1_enabled: true, remote_model: null },
       ready_counts: {
         l1: 0,
         l2_entities: 0,

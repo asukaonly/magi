@@ -1,19 +1,46 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
-from magi.api.routers.memory import memory_router, maintenance_routes
+from magi.api.routers.memory import memory_router, maintenance_routes, embedding_routes
+from magi.config.models import AppConfig, LLMProviderSettings
+from magi.memory.embedding import vector_admin
 from magi.config.memory_models import MemorySettings
 from magi.scheduler import SchedulerService, ScheduledTargetType, ScheduledExecutionResult
 from magi.memory.l1.maintenance_schedule import SCHEDULE_ID_L1_MAINTENANCE
 from magi.memory.l3.summary_schedule import SCHEDULE_ID_L3_HOUR
 
 from _shared.memory_api import MemoryApiStub
+
+
+def test_vector_status_distinguishes_selected_remote_model_from_activation(monkeypatch):
+    config = AppConfig()
+    config.llm.providers["openai"] = LLMProviderSettings(api_key="test-key")
+    config.llm.selections["embedding"].provider_id = "openai"
+    config.llm.selections["embedding"].model = "text-embedding-3-small"
+    monkeypatch.setattr("magi.config.loader.get_config", lambda: config)
+    monkeypatch.setattr(vector_admin, "collect_vector_ready_counts", AsyncMock(return_value={"l1": 4}))
+    monkeypatch.setattr(embedding_routes._embedding_rebuild_manager, "get_latest_job", AsyncMock(return_value=None))
+    app = FastAPI()
+    app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
+    client = TestClient(app)
+    response = client.get("/api/memory/embeddings/status")
+    assert response.status_code == 200
+    assert "test-key" not in response.text
+    status = response.json()
+    assert status["configuration"] == {"mode": "off", "l1_enabled": True, "remote_model": "text-embedding-3-small"}
+    assert status["active_identities"]["l1"] is None
+    config.llm.providers["openai"].services.embedding.enabled = False
+    config.agent.memory.l1.vectors_enabled = False
+    assert client.get("/api/memory/embeddings/status").json()["configuration"] == {
+        "mode": "off", "l1_enabled": False, "remote_model": None,
+    }
 
 
 @pytest.mark.asyncio

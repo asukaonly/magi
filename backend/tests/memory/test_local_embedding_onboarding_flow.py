@@ -21,7 +21,7 @@ from magi.config.local_embedding_registry import (
     LocalEmbeddingVariantMeta,
     get_local_embedding_registry,
 )
-from magi.config.memory_models import EmbeddingMode, EmbeddingSettings
+from magi.config.memory_models import EmbeddingMode, EmbeddingSettings, MemorySettings
 from magi.memory.embedding.embedding_service import EmbeddingResult, MemoryEmbeddingService
 from magi.memory.event_contracts import (
     IngestTarget,
@@ -40,6 +40,18 @@ def test_example_config_matches_embedding_default_and_registry_has_recommended_p
     example_data = yaml.safe_load(example_path.read_text(encoding="utf-8"))
     assert example_data["agent"]["memory"]["embedding"]["mode"] == EmbeddingSettings().mode.value
     assert get_local_embedding_registry().recommended_default_id() == "bge-small-zh-v1.5"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", [EmbeddingMode.REMOTE, EmbeddingMode.LOCAL])
+async def test_finishing_local_download_preserves_a_newer_model_choice(mode, monkeypatch):
+    memory = MemorySettings()
+    memory.embedding.mode = mode
+    save = MagicMock()
+    monkeypatch.setattr(router_mod, "get_config", lambda: SimpleNamespace(agent=SimpleNamespace(memory=memory)))
+    monkeypatch.setattr(router_mod, "save_config", save)
+    await router_mod._finalize_local_embedding_activation("bge-small-zh-v1.5", auto_enable=True)
+    save.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -69,6 +81,8 @@ async def test_auto_enable_download_activates_local_model_and_triggers_rebuild(
 
     def fake_save_config(updates: dict[str, object]) -> bool:
         saved_updates.update(updates)
+        fake_cfg.agent.memory.embedding.mode = EmbeddingMode.LOCAL
+        fake_cfg.agent.memory.embedding.local.managed_model_id = meta.id
         return True
 
     async def fake_download(repo_id, patterns, local_dir, tracker, proxy_url):
@@ -84,14 +98,7 @@ async def test_auto_enable_download_activates_local_model_and_triggers_rebuild(
 
     fake_cfg = SimpleNamespace(
         network=SimpleNamespace(proxy_url=lambda: None),
-        agent=SimpleNamespace(
-            memory=SimpleNamespace(
-                embedding=SimpleNamespace(
-                    mode=EmbeddingMode.LOCAL,
-                    local=SimpleNamespace(managed_model_id=meta.id),
-                )
-            )
-        ),
+        agent=SimpleNamespace(memory=MemorySettings()),
     )
 
     tasks: dict[str, asyncio.Task[None]] = {}

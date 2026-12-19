@@ -3888,14 +3888,22 @@
       "subtitle": "See what Magi remembers, where it came from, and what needs your judgment.",
       "summaryLabel": "Memory summary",
       "semanticSearch": {
-        "readyLocal": "Semantic search ready (local)",
-        "readyRemote": "Semantic search ready (remote)",
+        "readyLocal": "Local semantic search is enabled",
+        "readyRemote": "Remote semantic search is enabled",
         "indexing": "Indexing semantic memory… {{percent}}%",
-        "keywordOnly": "Keyword search only — enable a lightweight local model for semantic recall",
+        "keywordOnly": "Semantic search is off. Search uses keywords.",
         "enableLocal": "Enable local semantic search",
         "downloading": "Downloading local model in background…",
         "failed": "Local model download failed — keyword search remains active",
-        "retry": "Retry"
+        "retry": "Retry local activation",
+        "selectedOff": "Search uses keywords. The selected remote model {{model}} is off.",
+        "remoteSettings": "Set up remote semantic search",
+        "modelSettings": "Embedding settings",
+        "layerDisabled": "Semantic search is disabled under Event Memory in developer settings.",
+        "unavailable": "Semantic search is unavailable. Check the embedding settings.",
+        "noIndex": "Semantic search is enabled. No original records are indexed yet.",
+        "manageIndex": "Manage vector index",
+        "unconfirmed": "Could not verify local model activation. Check the settings."
       },
       "metrics": {
         "sourceRecords": "Source records",

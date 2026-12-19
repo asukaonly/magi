@@ -175,12 +175,25 @@ async def build_embedding_vector_status(manager: "EmbeddingRebuildManager") -> d
     from ...config.loader import get_config
 
     runtime_config = get_config()
+    selection = runtime_config.llm.selections.get("embedding")
+    provider = runtime_config.llm.providers.get(selection.provider_id) if selection else None
+    remote_model = (
+        selection.model.strip() or None
+        if selection and provider and provider.enabled and provider.services.embedding.enabled
+        else None
+    )
+    configuration = {
+        "mode": runtime_config.agent.memory.embedding.mode.value,
+        "l1_enabled": _layer_vectors_enabled(runtime_config, "l1"),
+        "remote_model": remote_model,
+    }
     ready_counts, identities, latest_job = await asyncio.gather(
         collect_vector_ready_counts(),
         asyncio.to_thread(build_layer_vector_identities, runtime_config),
         manager.get_latest_job(),
     )
     return {
+        "configuration": configuration,
         "ready_counts": ready_counts,
         "ready_total": sum(int(value) for value in ready_counts.values()),
         "active_identities": _identity_map_to_dict(identities),

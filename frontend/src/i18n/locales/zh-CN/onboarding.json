@@ -200,11 +200,15 @@
   },
   "llmSetup": {
     "embeddingFallbackHint": "这个服务商没有向量模型，请之后单独配置一个。",
+    "semanticSearchOff": "语义检索已关闭",
+    "selectedEmbeddingOff": "已选 {{model}}，当前仅按关键词查找。可在「设置 → 模型选择 → 向量模型」开启云端检索，允许发送的记录和查询会交给服务商处理。也可以使用本地模型。",
+    "layerDisabled": "原始记录的语义检索已关闭，可稍后在记忆设置中调整。",
     "memoryModelMissingTitle": "暂未配置向量模型",
     "memoryModelMissingBody": "聊天可以正常使用。之后可在设置中添加；配置前，记忆将暂时使用关键词检索。",
     "memoryModelPlanMissingTitle": "这个套餐仅用于聊天",
     "memoryModelPlanMissingBody": "记忆整理、时间线、向量和生图仍需普通 API 服务商；配置前，记忆将使用关键词检索。",
     "localEmbedding": {
+      "unconfirmed": "暂时无法确认本地模型是否已启用，可稍后在记忆总览查看。",
       "enableCta": "一键启用本地语义检索（约 24 MB）",
       "downloading": "正在后台下载本地语义模型…",
       "downloadingPercent": "正在后台下载本地语义模型… {{percent}}%",
@@ -872,7 +876,8 @@
       "embedding": {
         "title": "向量模型",
         "desc": "将文本转为向量以实现语义搜索和记忆召回，启用后可大幅提升记忆检索的准确性。是否启用由上方的「向量模式」控制。",
-        "offHint": "向量模型当前未启用。启用后 AI 将获得语义记忆检索能力，能更准确地理解和召回历史对话与知识。建议在「记忆检索」相关场景下开启。"
+        "remoteHint": "保存后，允许发送的记录和搜索内容会交给所选向量服务商处理，可能产生费用。旧记录可在「记忆与备份 → 数据与备份」中重建向量。",
+        "offHint": "当前仅按关键词查找。选择本地模型可在 Magi 运行的设备上计算向量。选择云端模型后，允许发送的记录和查询会交给服务商处理，可能产生费用。"
       },
       "image_generation": {
         "title": "生图模型",

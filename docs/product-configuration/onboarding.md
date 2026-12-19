@@ -164,6 +164,23 @@ The follow-up action appends a question to the composer and preserves any draft.
 
 After the user enters the main application for the first time, there is no blocking post-onboarding modal; initial persona bootstrap waits only for session history resolution, and users who skipped first-context setup can add sources anytime from Memory → Sources. Missing vector-model guidance remains a non-blocking warning in first-run model setup and the first-context step.
 
+The onboarding template mirrors the center's embedding mode and L1 eligibility
+switches for display. Selecting a provider can preselect a remote embedding
+model while semantic search stays off. Model setup and the activity route
+explain keyword search, the remote recipient and the path to enable it.
+Onboarding saves leave these switches unchanged. An explicit local download
+is a separate action and only shows activation after the center confirms a
+local identity. The action remains available from Memory → Overview. Finishing
+a download may activate a local model only while the mode is still off and
+the L1 switches permit it. An intervening model choice takes precedence.
+
+Overview distinguishes a selected model, an enabled mode, a disabled L1
+layer and an empty index. The remote shortcut opens the embedding tab in
+Settings without changing the mode. The user chooses the mode and saves
+through the usual preflight. For earlier records, use vector maintenance in
+Data & Backup. [Recipient privacy](../memory-system/vector-indexes.md#recipient-privacy)
+applies to both new records and rebuilds.
+
 Users can send a message while the persona generates its opening. Before
 publishing, the chat service checks under the session mutation lock that the
 session still belongs to the user, is available and has its original empty

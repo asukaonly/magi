@@ -12,6 +12,14 @@ import {
 const MAGI_CONTEXT_ID = `ctx_project_${'a'.repeat(64)}`;
 
 describe('memoryApi endpoints', () => {
+  it('rejects ambiguous vector activation settings', async () => {
+    const configuration = { mode: 'off', l1_enabled: true, remote_model: 'text-embedding-3-small' };
+    const get = vi.spyOn(api, 'get').mockResolvedValue({ success: true, message: 'ok', data: { configuration } });
+    expect((await memoryApi.getEmbeddingVectorStatus()).configuration).toEqual(configuration);
+    get.mockResolvedValueOnce({ success: true, message: 'ok', data: { configuration: { ...configuration, mode: 'auto' } } });
+    await expect(memoryApi.getEmbeddingVectorStatus()).rejects.toThrow();
+  });
+
   it('sends exact governed assertion and relationship identifiers as list filters', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue({
       success: true, message: 'ok', data: { items: [], total: 0, limit: 1, offset: 0 },

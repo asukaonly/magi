@@ -14,10 +14,12 @@ import { sourcesApi } from '@/api/modules/sources';
 import { memoryStoriesApi } from '@/api/modules/memoryStories';
 import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
 import { APP_EVENTS } from '@/constants/events';
+import { useChatShellStore } from '@/stores/chat-shell';
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
+  useTranslation: (_ns: string, config?: { keyPrefix: string }) => ({
     t: (key: string, options?: Record<string, unknown>) => {
+      if (config?.keyPrefix) key = `${config.keyPrefix}.${key}`;
       const translations: Record<string, string> = {
         'memory.sourcesPage.unknown': 'Unknown',
         'memory.sourcesPage.unknownTime': 'Time unknown',
@@ -128,6 +130,7 @@ vi.mock('@/api/modules/memory', async () => {
       submitAssertionFeedback: vi.fn(),
       applyCorrection: vi.fn(),
       getEmbeddingVectorStatus: vi.fn().mockResolvedValue({
+        configuration: { mode: 'off', l1_enabled: true, remote_model: null },
         ready_counts: { l1: 0, l2_entities: 0, l2_edges: 0, l3: 0, l4: 0 },
         ready_total: 0,
         active_identities: { l1: null, l2_entities: null, l2_edges: null, l3: null, l4: null },
@@ -880,6 +883,48 @@ describe('MemoryOverviewPage', () => {
     expect(vi.mocked(memoryApi.applyCorrection).mock.calls[0][0]).not.toHaveProperty('replacement');
   });
 
+  it('opens the selected remote model settings without opting the user in', async () => {
+    const download = vi.spyOn(localEmbeddingApi, 'downloadModel');
+    vi.mocked(memoryApi.getEmbeddingVectorStatus).mockResolvedValueOnce({
+      configuration: { mode: 'off', l1_enabled: true, remote_model: 'text-embedding-3-small' },
+      ready_counts: { l1: 4, l2_entities: 0, l2_edges: 0, l3: 0, l4: 0 },
+      ready_total: 4,
+      active_identities: { l1: null, l2_entities: null, l2_edges: null, l3: null, l4: null },
+    });
+    renderOverview();
+    expect(await screen.findByText('memory.overview.semanticSearch.selectedOff')).toBeInTheDocument();
+    expect(screen.getByTestId('memory-overview-enable-local-embedding')).toBeEnabled();
+    await userEvent.setup().click(screen.getByText('memory.overview.semanticSearch.remoteSettings'));
+    expect(useChatShellStore.getState().settingsNavigationIntent).toEqual({ section: 'llmModels', modelTab: 'embedding' });
+    expect(useChatShellStore.getState().activePanel).toBe('settings');
+    expect(download).not.toHaveBeenCalled();
+    useChatShellStore.getState().resetPanel();
+    download.mockRestore();
+  });
+
+  it('does not claim a downloaded model was activated while the center still reports off', async () => {
+    const download = vi.spyOn(localEmbeddingApi, 'downloadModel').mockResolvedValue({
+      model_id: RECOMMENDED_LOCAL_EMBEDDING_MODEL_ID, status: 'completed', download: null, error: null,
+    });
+    renderOverview();
+    await userEvent.setup().click(await screen.findByTestId('memory-overview-enable-local-embedding'));
+    expect(await screen.findByText('memory.overview.semanticSearch.unconfirmed')).toBeInTheDocument();
+    expect(screen.queryByText('memory.overview.semanticSearch.readyLocal')).not.toBeInTheDocument();
+    download.mockRestore();
+  });
+
+  it('respects disabled event vectors independently of the model choice', async () => {
+    vi.mocked(memoryApi.getEmbeddingVectorStatus).mockResolvedValueOnce({
+      configuration: { mode: 'off', l1_enabled: false, remote_model: 'text-embedding-3-small' },
+      ready_counts: { l1: 0, l2_entities: 0, l2_edges: 0, l3: 0, l4: 0 },
+      ready_total: 0,
+      active_identities: { l1: null, l2_entities: null, l2_edges: null, l3: null, l4: null },
+    });
+    renderOverview();
+    expect(await screen.findByText('memory.overview.semanticSearch.layerDisabled')).toBeInTheDocument();
+    expect(screen.queryByTestId('memory-overview-enable-local-embedding')).not.toBeInTheDocument();
+  });
+
   it('displays semantic search status and enables recommended local ONNX model in one click', async () => {
     const user = userEvent.setup();
     const downloadSpy = vi.spyOn(localEmbeddingApi, 'downloadModel').mockResolvedValue({
@@ -890,12 +935,14 @@ describe('MemoryOverviewPage', () => {
     });
     vi.mocked(memoryApi.getEmbeddingVectorStatus)
       .mockResolvedValueOnce({
+        configuration: { mode: 'off', l1_enabled: true, remote_model: null },
         ready_counts: { l1: 0, l2_entities: 0, l2_edges: 0, l3: 0, l4: 0 },
         ready_total: 0,
         active_identities: { l1: null, l2_entities: null, l2_edges: null, l3: null, l4: null },
         latest_job: null,
       })
       .mockResolvedValueOnce({
+        configuration: { mode: 'local', l1_enabled: true, remote_model: null },
         ready_counts: { l1: 12, l2_entities: 0, l2_edges: 0, l3: 0, l4: 0 },
         ready_total: 12,
         active_identities: {

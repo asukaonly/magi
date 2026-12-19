@@ -200,11 +200,15 @@
   },
   "llmSetup": {
     "embeddingFallbackHint": "This provider has no vector model. Configure one separately later.",
+    "semanticSearchOff": "Semantic search is off",
+    "selectedEmbeddingOff": "{{model}} is selected. Search uses keywords until you enable remote search in Settings → Model Selection → Embedding Model. The provider processes permitted records and queries. You can also use a local model.",
+    "layerDisabled": "Semantic search for original records is off. You can change this later in Memory settings.",
     "memoryModelMissingTitle": "No vector model yet",
     "memoryModelMissingBody": "Chat will still work. You can add one later in Settings; until then, memory will use keyword search.",
     "memoryModelPlanMissingTitle": "This plan is for chat only",
     "memoryModelPlanMissingBody": "Memory organization, Timeline, embeddings, and image generation still need a standard API provider. Until then, memory will use keyword search.",
     "localEmbedding": {
+      "unconfirmed": "Could not verify local model activation. Check Memory Overview later.",
       "enableCta": "Enable local semantic search (~24 MB)",
       "downloading": "Downloading local model in background…",
       "downloadingPercent": "Downloading local model… {{percent}}%",
@@ -872,7 +876,8 @@
       "embedding": {
         "title": "Embedding Model",
         "desc": "Converts text into vectors for semantic search and memory retrieval, significantly improving recall accuracy when enabled. Enablement is controlled by the Embedding Mode selector above.",
-        "offHint": "Embedding is currently disabled. When enabled, AI gains semantic memory retrieval — much better at understanding and recalling past conversations and knowledge. Recommended for any memory-related scenario."
+        "remoteHint": "After saving, permitted records and queries go to the selected embedding provider and may incur charges. Rebuild vectors in Memory & Backup → Data & Backup for earlier records.",
+        "offHint": "Search currently uses keywords. Local models compute vectors on the device running Magi. Remote models send permitted records and queries to the provider and may incur charges."
       },
       "image_generation": {
         "title": "Image Generation",

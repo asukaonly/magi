@@ -592,6 +592,10 @@ async def get_onboarding_template(request: Request):
     with config_write_guard():
         snapshot = _build_onboarding_snapshot()
     template.llm = snapshot.llm
+    # These flags inform setup hints only. Onboarding writes never own memory settings.
+    template.memory.embedding.mode = snapshot.memory.embedding.mode
+    template.memory.l1.enabled = snapshot.memory.l1.enabled
+    template.memory.l1.vectors_enabled = snapshot.memory.l1.vectors_enabled
     template.preferences.language = snapshot.preferences.language
     template.revision = snapshot.revision
     return OnboardingTemplateResponse(

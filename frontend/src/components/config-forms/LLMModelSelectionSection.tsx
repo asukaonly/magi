@@ -1,5 +1,5 @@
 import { asEventHandler } from '@/utils/as-event-handler';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AlertCircle, Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -18,6 +18,7 @@ import { LLMScenarioAdvancedSettings } from './LLMScenarioAdvancedSettings';
 import { isPluginModelSelection, isProviderAllowedForScenario } from './llm-form-state';
 
 interface LLMModelSelectionSectionProps {
+  initialScenario?: LLMScenario;
   registry: LLMProviderRegistry;
   value: LLMConfig;
   quickMode?: boolean;
@@ -67,6 +68,7 @@ const compareOptionLabels = (left: { label: string; value: string }, right: { la
 };
 
 export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> = ({
+  initialScenario = 'core',
   registry,
   value,
   quickMode = false,
@@ -204,19 +206,6 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
     );
   }, [enabledImageGenerationProviders, registry]);
 
-  // Auto-correct: if mode is 'remote' but no remote embedding models are available, switch to 'off'
-  useEffect(() => {
-    if (
-      embeddingConfig?.mode === 'remote' &&
-      allEmbeddingModels.length === 0 &&
-      onEmbeddingConfigChange
-    ) {
-      onEmbeddingConfigChange((emb) => {
-        emb.mode = 'off';
-      });
-    }
-  }, [embeddingConfig?.mode, allEmbeddingModels.length, onEmbeddingConfigChange]);
-
   const hasPluginSelection = Object.values(value.selections).some(
     (selection) => isPluginModelSelection(value, selection.provider_id)
   );
@@ -276,7 +265,7 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
               allowEmpty={false}
               options={[
                 { label: tApp('settings.options.off'), value: 'off' },
-                ...(allEmbeddingModels.length > 0 ? [{ label: tApp('settings.options.remote'), value: 'remote' }] : []),
+                ...(allEmbeddingModels.length > 0 || embeddingConfig.mode === 'remote' ? [{ label: tApp('settings.options.remote'), value: 'remote' }] : []),
                 { label: tApp('settings.options.local'), value: 'local' },
               ]}
               onChange={(val) => onEmbeddingConfigChange((emb) => {
@@ -286,6 +275,9 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
           </label>
         ) : null}
 
+        {embeddingConfig?.mode === 'remote' && (
+          <p className="mb-3 text-xs leading-5 text-muted-foreground">{t('llm.scenarios.embedding.remoteHint')}</p>
+        )}
         {embeddingConfig?.mode === 'off' ? (
           <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900/50 dark:bg-amber-950/30">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
@@ -449,7 +441,7 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
         </div>
       ) : null}
 
-      <Tabs defaultValue="core">
+      <Tabs defaultValue={initialScenario}>
         <TabsList className="w-full justify-start">
           {visibleTabs.map((tab) => (
             <TabsTrigger key={tab} value={tab} className="gap-1">

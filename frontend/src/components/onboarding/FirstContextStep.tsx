@@ -15,7 +15,6 @@ import type {
   InstallableCatalogMode,
   InstallableItem,
 } from "@/api/modules/systemSuggestions";
-import type { LLMConfig } from "@/api/modules/config";
 import { EmptyStateAvailableSources } from "@/components/empty-state/EmptyStateAvailableSources";
 import { AppSourceCatalog } from "./AppSourceCatalog";
 import { OnboardingScrollPane } from "./OnboardingFrame";
@@ -26,7 +25,7 @@ import {
   isFirstContextQuestionId,
   type FirstContextQuestionId,
 } from "@/domain/chat/first-context";
-import { getMemoryModelStatus } from "./memoryModelStatus";
+import type { MemoryModelStatus } from "./memoryModelStatus";
 import HistoryImportFlow, {
   type HistoryImportFlowActionState,
   type HistoryImportFlowHandle,
@@ -119,7 +118,8 @@ function RouteOptionCard({
 }
 
 interface FirstContextStepProps {
-  llmConfig: LLMConfig;
+  memoryModelStatus: MemoryModelStatus;
+  embeddingModel: string;
   route: FirstContextRoute;
   questionId: FirstContextQuestionId;
   storyDraft: string;
@@ -147,7 +147,8 @@ interface FirstContextStepProps {
 }
 
 export function FirstContextStep({
-  llmConfig,
+  memoryModelStatus,
+  embeddingModel,
   route,
   questionId,
   storyDraft,
@@ -177,7 +178,8 @@ export function FirstContextStep({
   const storyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const routeHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const previousRouteRef = useRef<FirstContextRoute>(route);
-  const memoryModelMissing = getMemoryModelStatus(llmConfig) === "missing";
+  const selectedOff = memoryModelStatus === "selectedOff";
+  const memoryModelMissing = memoryModelStatus === "missing";
 
   useEffect(() => {
     const previousRoute = previousRouteRef.current;
@@ -384,7 +386,7 @@ export function FirstContextStep({
         <p className={BODY_CLASS}>{t("firstContext.activity.body")}</p>
       </div>
 
-      {memoryModelMissing ? (
+      {memoryModelMissing || selectedOff ? (
         <div
           data-testid="first-context-memory-warning"
           className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
@@ -392,10 +394,10 @@ export function FirstContextStep({
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <span className="space-y-1">
             <span className="block font-medium">
-              {t("firstContext.memoryWarningTitle")}
+              {t(selectedOff ? "llmSetup.semanticSearchOff" : "firstContext.memoryWarningTitle")}
             </span>
             <span className="block text-xs leading-5 opacity-80">
-              {t("firstContext.memoryWarningBody")}
+              {t(selectedOff ? "llmSetup.selectedEmbeddingOff" : "firstContext.memoryWarningBody", { model: embeddingModel })}
             </span>
           </span>
         </div>

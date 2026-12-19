@@ -12,6 +12,7 @@ export interface SourceInstallCompletion {
 
 export interface SettingsNavigationIntent {
   section?: string | null;
+  modelTab?: 'embedding';
   source?: string | null;
   origin?: 'memory_sources' | null;
   onSourceInstallDone?: (

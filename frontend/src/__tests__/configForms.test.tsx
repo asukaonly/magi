@@ -4,7 +4,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@te
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-import { configApi, type LLMConfig } from '../api/modules/config';
+import { configApi, DEFAULT_SYSTEM_CONFIG, type LLMConfig } from '../api/modules/config';
 import LLMForm from '../components/config-forms/LLMForm';
 import { buildRegistryFromCatalog, normalizeLLMConfig } from '../components/config-forms/llm-form-state';
 import { LLMRerankerModelPanel } from '../components/config-forms/LLMRerankerModelPanel';
@@ -1878,6 +1878,15 @@ describe('config forms', () => {
       const latest = onChange.mock.calls[onChange.mock.calls.length - 1]?.[0];
       expect(latest.selections.embedding.embedding_dimension).toBe(512);
     });
+  });
+
+  it('opens the embedding tab directly and keeps activation explicit', async () => {
+    const onMode = vi.fn();
+    render(<LLMFormHarness initialValue={llmValue} surface="settings" view="models" initialScenario="embedding"
+      embeddingConfig={DEFAULT_SYSTEM_CONFIG.memory.embedding} onEmbeddingConfigChange={onMode} />);
+    expect(await screen.findByRole('tab', { name: 'llm.scenarios.embedding.title' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('llm.scenarios.embedding.offHint')).toBeInTheDocument();
+    expect(onMode).not.toHaveBeenCalled();
   });
 
   it('includes override-promoted embedding models in the embedding selection list', async () => {

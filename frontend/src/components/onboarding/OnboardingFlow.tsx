@@ -42,6 +42,8 @@ import { getRuntimeConfig } from "@/runtime/config";
 import CompletionScreen from "./CompletionScreen";
 import FirstContextStep from "./FirstContextStep";
 import LLMSetupStep from "./LLMSetupStep";
+import { getMemoryModelStatus } from "./memoryModelStatus";
+import { useLocalEmbeddingActivation } from "@/hooks/useLocalEmbeddingActivation";
 import {
   PersonaPreviewChat,
   type CustomPersonaDraft,
@@ -179,6 +181,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     setConnectionConfigPending: setLlmConnectionConfigPending,
     testConnection: testLlmConnection,
   } = llmSetup;
+  const localEmbedding = useLocalEmbeddingActivation();
+  const memoryModelStatus = getMemoryModelStatus(llmValue, initialConfig.memory);
   // True while a custom persona is being generated on the persona step.
   const [personaGenerating, setPersonaGenerating] = useState(false);
   const [installableItems, setInstallableItems] = useState<InstallableItem[]>(
@@ -868,6 +872,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         <LLMSetupStep
           disabled={saving}
           value={llmValue}
+          memoryModelStatus={memoryModelStatus}
+          localEmbedding={localEmbedding}
           onChange={handleLlmChange}
           onValid={setLlmValid}
           connectionTestState={llmConnectionTestState}
@@ -946,7 +952,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     if (current === FIRST_CONTEXT_STEP) {
       return (
         <FirstContextStep
-          llmConfig={llmValue}
+          memoryModelStatus={localEmbedding.state === 'ready' || localEmbedding.state === 'downloading' ? null : memoryModelStatus}
+          embeddingModel={llmValue.selections.embedding.model}
           route={firstContextProgress.route}
           questionId={firstContextProgress.questionId}
           storyDraft={firstContextProgress.draft}

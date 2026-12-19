@@ -165,6 +165,9 @@ def test_onboarding_template_recovers_only_masked_backend_llm_draft(
             "***" if mask_secrets else "sk-draft-secret",
         )
         config.preferences.language = "en"
+        config.memory.embedding.mode = "local"
+        config.memory.l1.vectors_enabled = False
+        config.memory.retention_days = 444
         return config
 
     monkeypatch.setattr(config_module, "_build_system_config", _build_recovered_config)
@@ -175,6 +178,9 @@ def test_onboarding_template_recovers_only_masked_backend_llm_draft(
     assert calls == [False]
     payload = response.json()["data"]["config"]
     assert payload["preferences"]["language"] == "en"
+    assert payload["memory"]["embedding"]["mode"] == "local"
+    assert not payload["memory"]["l1"]["vectors_enabled"]
+    assert payload["memory"]["retention_days"] != 444
     assert payload["llm"]["providers"]["openai"]["api_key"] == "***"
     for service_name in ("chat", "embedding", "image_generation", "tts"):
         assert payload["llm"]["providers"]["openai"]["services"][service_name][

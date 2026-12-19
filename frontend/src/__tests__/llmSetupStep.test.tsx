@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { memoryApi } from '@/api/modules/memory';
+import { useLocalEmbeddingActivation } from '@/hooks/useLocalEmbeddingActivation';
+import { getMemoryModelStatus } from '@/components/onboarding/memoryModelStatus';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -256,21 +259,26 @@ function emptyValue(): LLMConfig {
 
 function Harness({
   initial = emptyValue(),
+  memory = DEFAULT_SYSTEM_CONFIG.memory,
   onValid,
   onChangeSpy,
   connectionTestState = { loading: false, error: null, result: null },
   onTestConnection = async () => true,
 }: {
   initial?: LLMConfig;
+  memory?: typeof DEFAULT_SYSTEM_CONFIG.memory;
   onValid?: (valid: boolean) => void;
   onChangeSpy?: (value: LLMConfig) => void;
   connectionTestState?: LLMConnectionTestState;
   onTestConnection?: (force?: boolean) => Promise<boolean>;
 }) {
   const [value, setValue] = useState(initial);
+  const local = useLocalEmbeddingActivation();
   return (
     <LLMSetupStep
       value={value}
+      memoryModelStatus={getMemoryModelStatus(value, memory)}
+      localEmbedding={local}
       onValid={onValid}
       connectionTestState={connectionTestState}
       onTestConnection={onTestConnection}
@@ -655,6 +663,27 @@ describe('LLMSetupStep', () => {
     });
   });
 
+  it('explains that selecting an OpenAI embedding model still leaves keyword search on', async () => {
+    const user = userEvent.setup();
+    const download = vi.spyOn(localEmbeddingApi, 'downloadModel');
+    render(<Harness />);
+    await user.click(await screen.findByTestId('llm-setup-provider-openai'));
+    expect(await screen.findByText('llmSetup.semanticSearchOff')).toBeInTheDocument();
+    expect(screen.getByText('llmSetup.selectedEmbeddingOff')).toBeInTheDocument();
+    expect(screen.getByTestId('llm-setup-enable-local-embedding')).toBeEnabled();
+    expect(download).not.toHaveBeenCalled();
+    download.mockRestore();
+  });
+
+  it.each(['remote', 'local'] as const)('does not offer to replace an existing %s mode', async (mode) => {
+    const memory = structuredClone(DEFAULT_SYSTEM_CONFIG.memory);
+    memory.embedding.mode = mode;
+    render(<Harness memory={memory} />);
+    await userEvent.setup().click(await screen.findByTestId('llm-setup-provider-openai'));
+    expect(screen.queryByTestId('llm-setup-enable-local-embedding')).not.toBeInTheDocument();
+    expect(screen.queryByText('llmSetup.semanticSearchOff')).not.toBeInTheDocument();
+  });
+
   it('shows the vector-model row when the selected provider has no native vector model', async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -675,7 +704,7 @@ describe('LLMSetupStep', () => {
     render(<Harness />);
 
     await user.click(await screen.findByTestId('llm-setup-provider-glm'));
-    expect(screen.queryByTestId('llm-setup-embedding-row')).not.toBeInTheDocument();
+    expect(await screen.findByText('llmSetup.selectedEmbeddingOff')).toBeInTheDocument();
 
     await user.click(screen.getByText('llm.providerPlans.default'));
     await user.click(await screen.findByText('Z.ai CodePlan'));
@@ -708,6 +737,16 @@ describe('LLMSetupStep', () => {
 
   it('enables the recommended local ONNX embedding model with one click and allows retry on failure', async () => {
     const user = userEvent.setup();
+    const statusSpy = vi.spyOn(memoryApi, 'getEmbeddingVectorStatus').mockResolvedValue({
+      configuration: { mode: 'local', l1_enabled: true, remote_model: null },
+      ready_counts: { l1: 0, l2_entities: 0, l2_edges: 0, l3: 0, l4: 0 },
+      ready_total: 0,
+      active_identities: {
+        l1: { layer: 'l1', mode: 'local', text_builder_version: 'v1', hard_key: 'local:test',
+          label: 'test', dimension: 512, identity_known: true, provenance: {} },
+        l2_entities: null, l2_edges: null, l3: null, l4: null,
+      },
+    });
     const downloadSpy = vi
       .spyOn(localEmbeddingApi, 'downloadModel')
       .mockRejectedValueOnce(new Error('network error'))
@@ -734,6 +773,8 @@ describe('LLMSetupStep', () => {
 
     await user.click(screen.getByTestId('llm-setup-enable-local-embedding'));
     expect(await screen.findByTestId('llm-setup-local-embedding-ready')).toBeInTheDocument();
+    expect(screen.queryByText('llmSetup.memoryModelMissingTitle')).not.toBeInTheDocument();
+    statusSpy.mockRestore();
     downloadSpy.mockRestore();
   });
 });
