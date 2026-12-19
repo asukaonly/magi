@@ -224,6 +224,7 @@ describe('sidebar navigation', () => {
     const primary = screen.getByRole('navigation');
     const conversation = within(primary).getByRole('button', { name: 'shell.conversation' });
     expect(conversation).not.toHaveAttribute('aria-current');
+    expect(conversation).not.toHaveClass('dark:hover:bg-[hsl(var(--sidebar-active))]');
     expect(within(primary).getByRole('button', { name: 'shell.timeline' })).toHaveAttribute('aria-current', 'page');
     expect(within(primary).getByRole('button', { name: 'shell.memory' })).toBeInTheDocument();
     expect(within(primary).getByRole('button', { name: 'shell.tasks.label' })).toBeInTheDocument();
@@ -232,7 +233,11 @@ describe('sidebar navigation', () => {
     await user.click(conversation);
     expect(screen.getByTestId('location')).toHaveTextContent('/chat');
     expect(conversation).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('button', { name: 'selected' })).toHaveAttribute('aria-current', 'page');
+    expect(conversation).toHaveClass('dark:hover:bg-[hsl(var(--sidebar-active))]');
+    const selected = screen.getByRole('button', { name: 'selected' });
+    expect(selected).toHaveAttribute('aria-current', 'page');
+    expect(selected.parentElement).toHaveClass('dark:text-foreground');
+    expect(selected.parentElement?.className).toContain('var(--sidebar-subactive)');
     expect(useConversationStore.getState().currentSessionId).toBe('selected');
     expect(messagesApi.createNewSession).not.toHaveBeenCalled();
   });

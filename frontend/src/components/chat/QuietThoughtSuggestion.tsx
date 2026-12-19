@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { personaThoughtsApi, type PersonaThought } from '@/api/modules/personaThoughts';
 import { Button } from '@/components/ui/button';
 import { APP_EVENTS } from '@/constants/events';
+import { composerSuggestionClass } from './chat-styles';
 
 export function QuietThoughtSuggestion({ busy, onDiscuss }: { busy: boolean; onDiscuss: (text: string) => void }) {
   const { t } = useTranslation('app');
@@ -48,7 +49,7 @@ export function QuietThoughtSuggestion({ busy, onDiscuss }: { busy: boolean; onD
     <div className="mx-auto mb-2.5 w-full max-w-[760px] px-2">
       <aside
         aria-label={t('personality.thoughts.title')}
-        className="rounded-xl border border-border/55 bg-[hsl(var(--composer-background)/0.88)] px-4 py-3 shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]"
+        className={composerSuggestionClass}
       >
         <p className="text-sm leading-6 text-foreground/90">{thought.content}</p>
         <div className="mt-2 flex gap-2">

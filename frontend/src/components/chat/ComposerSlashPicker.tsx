@@ -110,7 +110,7 @@ export const ComposerSlashPicker = ({
                   /{item.name}
                   {item.source !== 'skill' && item.dangerous ? (
                     <AlertTriangle
-                      className="h-3 w-3 text-amber-500"
+                      className="h-3 w-3 text-amber-500 dark:text-status-warning"
                       aria-label={t('chat.commands.dangerous')}
                     />
                   ) : null}
@@ -133,7 +133,7 @@ export const ComposerSlashPicker = ({
                   {item.description}
                 </div>
               </div>
-              <span className="text-xs text-muted-foreground/70">{kindLabel}</span>
+              <span className="text-xs text-muted-foreground/70 dark:text-muted-foreground">{kindLabel}</span>
             </li>
           );
         })}

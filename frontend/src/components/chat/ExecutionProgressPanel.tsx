@@ -31,11 +31,11 @@ const PLAN_STEP_STYLE_BY_STATUS = {
   },
   completed: {
     dot: 'bg-emerald-500',
-    container: 'border-emerald-200 bg-emerald-50/60',
+    container: 'border-emerald-200 bg-emerald-50/60 dark:border-[hsl(var(--trace-status-completed-border))] dark:bg-[hsl(var(--trace-status-completed-bg))]',
   },
   failed: {
     dot: 'bg-rose-500',
-    container: 'border-rose-200 bg-rose-50/70',
+    container: 'border-rose-200 bg-rose-50/70 dark:border-[hsl(var(--trace-status-failed-border))] dark:bg-[hsl(var(--trace-status-failed-bg))]',
   },
 } as const;
 
@@ -58,15 +58,15 @@ export const ExecutionProgressPanel = ({
   const indicator = (() => {
     switch (presentation.indicator) {
       case 'completed':
-        return <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />;
+        return <Check className="h-4 w-4 text-emerald-600 dark:text-status-success" aria-hidden="true" />;
       case 'failed':
-        return <X className="h-4 w-4 text-rose-600" aria-hidden="true" />;
+        return <X className="h-4 w-4 text-rose-600 dark:text-status-error" aria-hidden="true" />;
       case 'blocked':
-        return <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />;
+        return <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-status-warning" aria-hidden="true" />;
       case 'cancelled':
         return <X className="h-4 w-4 text-muted-foreground" aria-hidden="true" />;
       case 'interrupted':
-        return <Pause className="h-4 w-4 text-amber-600" aria-hidden="true" />;
+        return <Pause className="h-4 w-4 text-amber-600 dark:text-status-warning" aria-hidden="true" />;
       case 'merged':
         return <GitMerge className="h-4 w-4 text-primary" aria-hidden="true" />;
       default:
@@ -109,7 +109,7 @@ export const ExecutionProgressPanel = ({
             {t('chat.trace.done', { count: presentation.traceStats.completedSteps })}
           </span>
           {presentation.traceStats.failedSteps > 0 && (
-            <span className="rounded-full bg-rose-50 px-2.5 py-1 text-rose-600">
+            <span className="rounded-full bg-rose-50 px-2.5 py-1 text-rose-600 dark:status-error">
               {t('chat.trace.failedCount', { count: presentation.traceStats.failedSteps })}
             </span>
           )}

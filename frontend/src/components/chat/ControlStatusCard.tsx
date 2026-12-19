@@ -18,6 +18,7 @@ import {
 } from '@/domain/chat/presentation';
 import type { ChatTimelineMessage } from '@/domain/chat/state';
 import { useConversationStore } from '@/stores';
+import { composerNoticeClass } from './chat-styles';
 
 type ControlStatusCardProps = {
   message: ChatTimelineMessage;
@@ -36,9 +37,9 @@ const cardMotionProps = (shouldReduceMotion: boolean) => ({
 
 const toneClassNameByTone = {
   neutral: 'border-border/60 bg-muted/40 text-muted-foreground',
-  warning: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300',
-  danger: 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-300',
-  success: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300',
+  warning: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:status-warning dark:border-status-warning/30',
+  danger: 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:status-error dark:border-status-error/30',
+  success: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:status-success dark:border-status-success/30',
 } as const;
 
 type BackgroundTaskPendingPresentation = Extract<
@@ -118,7 +119,7 @@ const BackgroundTaskPendingCard = ({
       key={message.id}
       className="mb-5 flex w-full"
     >
-      <div className="flex w-full flex-col gap-2 rounded-xl border border-border/55 bg-[hsl(var(--composer-background))] px-4 py-3 shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]">
+      <div className={`${composerNoticeClass} flex w-full flex-col gap-2 px-4 py-3`}>
         <div className="flex items-center gap-2">
           <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-muted-foreground" />
           <span className="text-xs font-medium text-muted-foreground">
@@ -217,7 +218,7 @@ const PermissionRequestCard = ({
 
   return (
     <motion.div {...cardMotionProps(shouldReduceMotion)} key={message.id} className="mb-5 flex w-full">
-      <div className="flex w-full flex-col gap-3 rounded-xl border border-border/55 bg-[hsl(var(--composer-background))] px-4 py-3.5 shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]">
+      <div className={`${composerNoticeClass} flex w-full flex-col gap-3 px-4 py-3.5`}>
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="text-xs font-medium text-muted-foreground">
@@ -316,7 +317,7 @@ export const ControlStatusCard = ({ message, shouldReduceMotion }: ControlStatus
 
       return (
         <motion.div {...cardMotionProps(shouldReduceMotion)} key={message.id} className="mb-5 flex w-full">
-          <div className="flex w-full flex-col gap-2 rounded-xl border border-border/55 bg-[hsl(var(--composer-background))] px-4 py-3 shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]">
+          <div className={`${composerNoticeClass} flex w-full flex-col gap-2 px-4 py-3`}>
             <div className="flex items-center gap-2">
               <span className="text-xs font-medium text-muted-foreground">
                 {t('tasks.chatCard.eyebrow')}
@@ -365,7 +366,7 @@ export const ControlStatusCard = ({ message, shouldReduceMotion }: ControlStatus
     case 'plan_state': {
       return (
         <motion.div {...cardMotionProps(shouldReduceMotion)} key={message.id} className="mb-5 flex w-full">
-          <div className="flex w-full flex-col gap-3 rounded-xl border border-border/55 bg-[hsl(var(--composer-background))] px-4 py-3 shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]">
+          <div className={`${composerNoticeClass} flex w-full flex-col gap-3 px-4 py-3`}>
             <div className="flex items-center gap-2">
               <span className="text-xs font-medium text-muted-foreground">
                 {presentation.active ? t('control:plan.badge_active') : t('control:plan.badge_inactive')}

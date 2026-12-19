@@ -1,6 +1,7 @@
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { transcriptActionClass } from './chat-styles';
 
 type QuickLabelActionProps = {
   isOpen: boolean;
@@ -41,7 +42,7 @@ export const QuickLabelAction = ({
         aria-label={t('chat.label.action')}
         title={t('chat.label.action')}
         onClick={onToggle}
-        className="inline-flex items-center text-[11px] font-medium text-muted-foreground/55 transition-colors hover:text-muted-foreground"
+        className={transcriptActionClass}
       >
         {t('chat.label.action')}
       </button>
@@ -49,7 +50,7 @@ export const QuickLabelAction = ({
         <div
           ref={popoverRef}
           data-testid="chat-label-popover"
-          className="fixed z-95 w-84 rounded-2xl border border-border/70 bg-background/95 p-3 shadow-[0_18px_40px_rgba(15,23,42,0.14)] backdrop-blur-sm"
+          className="fixed z-95 w-84 rounded-2xl border border-border/70 bg-background/95 p-3 shadow-[0_18px_40px_rgba(15,23,42,0.14)] dark:shadow-[0_18px_40px_hsl(var(--shadow-color)/0.34)] backdrop-blur-sm"
           style={{
             left: position?.x ?? 16,
             top: position?.y ?? 16,
@@ -82,7 +83,7 @@ export const QuickLabelAction = ({
                 onChange={(event) => onDraftChange(event.target.value)}
                 onCompositionStart={onDraftCompositionStart}
                 onCompositionEnd={(event) => onDraftCompositionEnd(event.currentTarget.value)}
-                className="h-10 flex-1 rounded-xl border border-border/60 bg-background px-3 text-sm text-foreground outline-hidden transition-colors focus:border-primary/45"
+                className="h-10 flex-1 rounded-xl border border-border/60 bg-background px-3 text-sm text-foreground outline-hidden transition-colors focus:border-primary/45 dark:focus:border-ring"
               />
               <Button
                 type="button"

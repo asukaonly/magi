@@ -217,16 +217,18 @@ const outputPreview = (node: NormalizedExecutionTraceNode): string => {
   );
 };
 
+const traceLabelClass = 'text-xs font-medium text-muted-foreground/70 dark:text-muted-foreground';
+
 const DetailField = ({ label, value }: { label: string; value: string }) => (
   <div className="min-w-0 border-l border-border/60 pl-3">
-    <div className="text-xs font-medium text-muted-foreground/70">{label}</div>
+    <div className={traceLabelClass}>{label}</div>
     <div className="mt-1 truncate text-sm font-medium text-foreground">{value || '--'}</div>
   </div>
 );
 
 const PreviewBlock = ({ label, children }: { label: string; children: string }) => (
   <div className="min-w-0">
-    <div className="mb-2 text-xs font-medium text-muted-foreground/70">{label}</div>
+    <div className={cn('mb-2', traceLabelClass)}>{label}</div>
     <pre className="max-h-56 overflow-auto rounded-md border border-border/50 bg-background/80 p-3 text-xs leading-6 text-muted-foreground whitespace-pre-wrap wrap-break-word">
       {children}
     </pre>
@@ -237,7 +239,7 @@ const TokenList = ({ label, items }: { label: string; items: string[] }) => {
   if (!items.length) return null;
   return (
     <div>
-      <div className="mb-2 text-xs font-medium text-muted-foreground/70">{label}</div>
+      <div className={cn('mb-2', traceLabelClass)}>{label}</div>
       <div className="flex flex-wrap gap-1.5">
         {items.map((item) => (
           <span key={item} className="rounded-full border border-border/60 bg-background/80 px-2 py-0.5 text-xs text-foreground">
@@ -316,7 +318,7 @@ const NodeDetails = ({ node }: { node: NormalizedExecutionTraceNode }) => {
       )}
 
       <details className="mt-4 rounded-md border border-border/50 bg-background/70" open={metadataDefaultOpen}>
-        <summary className="flex cursor-pointer select-none items-center gap-2 px-4 py-3 text-xs font-medium text-muted-foreground/70">
+        <summary className={cn('flex cursor-pointer select-none items-center gap-2 px-4 py-3', traceLabelClass)}>
           <Clock3 className="h-3.5 w-3.5" />
           {t('chat.trace.metadata')}
         </summary>
@@ -331,7 +333,7 @@ const NodeDetails = ({ node }: { node: NormalizedExecutionTraceNode }) => {
 };
 
 const ContinuationNotice = ({ children }: { children: React.ReactNode }) => (
-  <div className="rounded-md border border-amber-300/40 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/40 dark:bg-amber-950/20 dark:text-amber-100">
+  <div className="rounded-md border border-amber-300/40 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 dark:status-warning dark:border-status-warning/30">
     {children}
   </div>
 );
@@ -380,12 +382,12 @@ const ContextSentPanel = ({
               : t('chat.trace.contextSent.cloudProvider')}
           </span>
           {contextSent.redacted && (
-            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-700 dark:text-emerald-300">
+            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-700 dark:status-success dark:border-status-success/30">
               {t('chat.trace.contextSent.redactedBadge')}
             </span>
           )}
           {contextSent.excludedLocalOnlyCount > 0 && (
-            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 dark:status-warning dark:border-status-warning/30">
               {t('chat.trace.contextSent.excludedCount', {
                 count: contextSent.excludedLocalOnlyCount,
               })}
@@ -401,7 +403,7 @@ const ContextSentPanel = ({
         <div className="space-y-4 border-t border-border/40 bg-muted/15 px-4 py-4">
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <div className="mb-2 text-xs font-medium text-muted-foreground/70">
+              <div className={cn('mb-2', traceLabelClass)}>
                 {t('chat.trace.contextSent.recentActivity')}
               </div>
               {contextSent.recentLifeBriefItems.length > 0 ? (
@@ -420,7 +422,7 @@ const ContextSentPanel = ({
             </div>
 
             <div>
-              <div className="mb-2 text-xs font-medium text-muted-foreground/70">
+              <div className={cn('mb-2', traceLabelClass)}>
                 {t('chat.trace.contextSent.recalledMemory')}
               </div>
               {contextSent.recalledMemoryItems.length > 0 ? (
@@ -441,7 +443,7 @@ const ContextSentPanel = ({
 
           {sections.length > 0 && (
             <div>
-              <div className="mb-2 text-xs font-medium text-muted-foreground/70">
+              <div className={cn('mb-2', traceLabelClass)}>
                 {t('chat.trace.contextSent.sections', { count: sections.length })}
               </div>
               <div className="space-y-2">
@@ -553,17 +555,17 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
 
               <div className="flex shrink-0 flex-wrap gap-x-8 gap-y-2 border-b border-border/45 px-6 py-3">
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-muted-foreground/70">{t('chat.trace.summaryStatus')}</div>
+                  <div className={traceLabelClass}>{t('chat.trace.summaryStatus')}</div>
                   <div className="mt-0.5 text-sm font-medium capitalize text-foreground">
                     {formatTraceStatus(snapshot.summary.status, t)}
                   </div>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-muted-foreground/70">{t('chat.trace.summaryDuration')}</div>
+                  <div className={traceLabelClass}>{t('chat.trace.summaryDuration')}</div>
                   <div className="mt-0.5 text-sm font-medium text-foreground">{formatDuration(snapshot.summary.durationSeconds)}</div>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-muted-foreground/70">{t('chat.trace.summarySteps')}</div>
+                  <div className={traceLabelClass}>{t('chat.trace.summarySteps')}</div>
                   <div className="mt-0.5 text-sm font-medium text-foreground">
                     {t('chat.trace.summaryStepsValue', {
                       completed: snapshot.summary.completedSteps,
@@ -572,7 +574,7 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
                   </div>
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-muted-foreground/70">{t('chat.trace.summaryTokens')}</div>
+                  <div className={traceLabelClass}>{t('chat.trace.summaryTokens')}</div>
                   <div className="mt-0.5 text-sm font-medium text-foreground">
                     {formatTokenCount(
                       snapshot.summary.totalInputTokens,

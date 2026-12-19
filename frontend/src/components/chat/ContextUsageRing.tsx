@@ -67,7 +67,7 @@ const ContextUsageRingInner: React.FC<{
         <Tooltip>
           <TooltipTrigger asChild>
             <div
-              className="relative flex h-8 w-8 items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2"
+              className="relative flex h-8 w-8 items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40 dark:focus-visible:ring-ring focus-visible:ring-offset-2"
               role="status"
               aria-label={t('chat.contextUsage.unavailableLabel', {
                 defaultValue: '最近一次回答上下文：{{usage}}',
@@ -86,7 +86,7 @@ const ContextUsageRingInner: React.FC<{
                   className="text-muted-foreground/15"
                 />
               </svg>
-              <span className="absolute text-[9px] font-semibold leading-none text-muted-foreground/80">
+              <span className="absolute text-[9px] font-semibold leading-none text-muted-foreground/80 dark:text-muted-foreground">
                 —
               </span>
             </div>
@@ -134,7 +134,7 @@ const ContextUsageRingInner: React.FC<{
       <Tooltip>
         <TooltipTrigger asChild>
           <div
-            className="relative flex h-8 w-8 items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2"
+            className="relative flex h-8 w-8 items-center justify-center rounded-full focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40 dark:focus-visible:ring-ring focus-visible:ring-offset-2"
             role="meter"
             aria-valuenow={usedTokens}
             aria-valuemin={0}

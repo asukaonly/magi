@@ -65,6 +65,8 @@ describe('RecalledMemoriesRow', () => {
       'relative',
       'items-center',
       'py-1',
+      'dark:text-muted-foreground',
+      'dark:hover:text-foreground',
       'after:-inset-y-1.5',
       "after:content-['']",
     );

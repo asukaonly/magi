@@ -1,6 +1,7 @@
 import { ArrowRight, Lightbulb, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { SuggestionProposal } from '../../api/modules/systemSuggestions';
+import { composerNoticeClass } from './chat-styles';
 
 export interface SystemSuggestionTopBarProps {
   proposal: SuggestionProposal | null;
@@ -20,7 +21,7 @@ export function SystemSuggestionTopBar({
 
   return (
     <div className="mx-auto w-full max-w-[760px] px-2 pt-1">
-      <div className="flex items-center gap-2.5 rounded-xl border border-border/55 bg-[hsl(var(--composer-background))] px-3.5 py-2 text-[13px] text-foreground shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]">
+      <div className={`${composerNoticeClass} flex items-center gap-2.5 px-3.5 py-2 text-[13px] text-foreground`}>
         <Lightbulb aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primary" />
         <button
           type="button"

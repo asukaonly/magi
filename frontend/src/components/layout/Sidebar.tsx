@@ -465,8 +465,10 @@ export default function Sidebar() {
 
   const navButton = (label: string, icon: ReactNode, active: boolean, onClick: () => void, count = 0) => (
     <button type="button" onClick={onClick} aria-label={label} aria-current={active ? 'page' : undefined}
-      className={cn('flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-[13px] font-medium hover:bg-[hsl(var(--sidebar-hover)/0.56)] focus-visible:ring-2 focus-visible:ring-ring',
-        active && 'bg-[hsl(var(--sidebar-active)/0.68)] text-[hsl(var(--sidebar-active-foreground))]')}>
+      className={cn(
+        'flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-[13px] font-medium hover:bg-[hsl(var(--sidebar-hover)/0.56)] focus-visible:ring-2 focus-visible:ring-ring',
+        active && 'bg-[hsl(var(--sidebar-active)/0.68)] text-[hsl(var(--sidebar-active-foreground))] dark:bg-[hsl(var(--sidebar-active)/0.74)] dark:font-semibold dark:hover:bg-[hsl(var(--sidebar-active))]',
+      )}>
       {icon}<span className="flex-1">{label}</span>
       {count > 0 && <span className="text-xs tabular-nums text-muted-foreground">{Math.min(count, 99)}</span>}
     </button>
@@ -502,8 +504,8 @@ export default function Sidebar() {
                     className={cn(
                       'group/session relative flex h-9 items-center rounded-lg transition-colors duration-150 ease-out',
                       active
-                        ? 'bg-[hsl(var(--sidebar-active)/0.62)] text-[hsl(var(--sidebar-active-foreground))]'
-                        : 'text-[hsl(var(--sidebar-foreground)/0.88)] hover:bg-[hsl(var(--sidebar-hover)/0.52)] hover:text-[hsl(var(--sidebar-active-foreground))]'
+                        ? 'bg-[hsl(var(--sidebar-active)/0.62)] text-[hsl(var(--sidebar-active-foreground))] dark:bg-[hsl(var(--sidebar-subactive)/0.84)] dark:text-foreground'
+                        : 'text-[hsl(var(--sidebar-foreground)/0.88)] hover:bg-[hsl(var(--sidebar-hover)/0.52)] hover:text-[hsl(var(--sidebar-active-foreground))] dark:hover:text-foreground'
                     )}
                   >
                     <button
@@ -519,7 +521,7 @@ export default function Sidebar() {
                       }}
                       aria-label={displayLabel}
                       aria-current={active ? 'page' : undefined}
-                      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-left text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)]"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-left text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)] dark:focus-visible:ring-inset dark:focus-visible:ring-ring"
                       title={displayLabel}
                     >
                       <span className={cn('min-w-0 flex-1 truncate', active ? 'font-semibold' : 'font-normal')}>
@@ -565,7 +567,7 @@ export default function Sidebar() {
               setRenameValue(getSessionDisplayLabel(sessionMenuSession, t('shell.newChatTitle')));
               setSessionMenu(null);
             }}
-            className="flex w-full items-center rounded-md px-3 py-2 text-left text-sm text-[hsl(var(--sidebar-active-foreground))] transition-colors hover:bg-[hsl(var(--sidebar-hover))]"
+            className="flex w-full items-center rounded-md px-3 py-2 text-left text-sm text-[hsl(var(--sidebar-active-foreground))] transition-colors hover:bg-[hsl(var(--sidebar-hover))] dark:text-foreground"
           >
             {t('shell.renameSession')}
           </button>

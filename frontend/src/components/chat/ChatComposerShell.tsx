@@ -132,7 +132,13 @@ export const ChatComposerShell = ({
   return (
     <div
       ref={composerRef}
-      className="rounded-xl bg-[hsl(var(--composer-background))] shadow-[0_2px_10px_-2px_hsl(var(--foreground)/0.05),inset_0_0_0_1px_hsl(var(--composer-border)/0.72)] transition-shadow duration-200 focus-within:shadow-[0_6px_20px_-4px_hsl(var(--foreground)/0.08),inset_0_0_0_1px_hsl(var(--primary)/0.34)]"
+      className={cn(
+        'rounded-xl bg-[hsl(var(--composer-background))] transition-shadow duration-200',
+        'shadow-[0_2px_10px_-2px_hsl(var(--shadow-color)/0.05),inset_0_0_0_1px_hsl(var(--composer-border)/0.72)]',
+        'focus-within:shadow-[0_6px_20px_-4px_hsl(var(--shadow-color)/0.08),inset_0_0_0_1px_hsl(var(--primary)/0.34)]',
+        'dark:shadow-[0_6px_21px_hsl(var(--shadow-color)/0.08),inset_0_0_0_1px_hsl(var(--composer-border))]',
+        'dark:focus-within:shadow-[0_6px_21px_hsl(var(--shadow-color)/0.12),inset_0_0_0_1px_hsl(var(--ring)/0.75)]',
+      )}
     >
       {recallFeedbackDraft && onCancelRecallFeedback && onConvertRecallFeedbackToNormal ? (
         <ComposerRecallFeedbackBanner
@@ -178,11 +184,11 @@ export const ChatComposerShell = ({
           onPaste={feedbackMode || answeringAsk ? undefined : onPaste}
           disabled={inputDisabled}
           minHeight={48}
-          className="max-h-64 resize-none border-0 bg-transparent p-0 text-[15px] leading-7 shadow-none placeholder:text-muted-foreground/45 focus-visible:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-muted-foreground"
+          className="max-h-64 resize-none border-0 bg-transparent p-0 text-[15px] leading-7 shadow-none placeholder:text-muted-foreground/45 dark:placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:bg-transparent disabled:text-muted-foreground"
         />
       </div>
       {draftSaveWarning && !answeringAsk && !feedbackMode ? (
-        <p role="status" className="px-4 pb-1.5 text-xs text-amber-700 dark:text-amber-300">
+        <p role="status" className="px-4 pb-1.5 text-xs text-amber-700 dark:text-status-warning">
           {t(draftSaveWarning === 'clear_failed' ? 'offline.draftClearUnsaved'
             : draftSaveWarning === 'unavailable' ? 'offline.draftUnavailable' : 'offline.draftUnsaved')}
         </p>
@@ -229,7 +235,7 @@ export const ChatComposerShell = ({
               || (choiceOnlyAsk && !validChoiceSelected)
             }
             className={cn(
-              'flex h-8 w-8 items-center justify-center rounded-lg transition-[background-color,box-shadow,color] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/25 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:bg-[hsl(var(--muted))] disabled:text-muted-foreground disabled:shadow-none',
+              'flex h-8 w-8 items-center justify-center rounded-lg transition-[background-color,box-shadow,color] duration-150 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/25 dark:focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:bg-[hsl(var(--muted))] disabled:text-muted-foreground disabled:shadow-none',
               hasActionableContent
                 ? 'bg-primary text-primary-foreground shadow-[0_4px_12px_hsl(var(--primary)/0.16)] hover:bg-[hsl(var(--primary)/0.92)]'
                 : 'bg-[hsl(var(--secondary))] text-muted-foreground hover:bg-[hsl(var(--sidebar-hover))] hover:text-foreground',

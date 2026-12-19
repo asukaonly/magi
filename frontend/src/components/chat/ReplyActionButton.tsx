@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { transcriptActionClass } from './chat-styles';
 
 type ReplyActionButtonProps = {
   onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
@@ -13,7 +14,7 @@ export const ReplyActionButton = ({ onClick }: ReplyActionButtonProps) => {
       aria-label={t('chat.reply.action')}
       title={t('chat.reply.action')}
       onClick={onClick}
-      className="inline-flex items-center text-[11px] font-medium text-muted-foreground/55 transition-colors hover:text-muted-foreground"
+      className={transcriptActionClass}
     >
       {t('chat.reply.action')}
     </button>

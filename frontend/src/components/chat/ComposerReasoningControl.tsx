@@ -34,7 +34,7 @@ export const ComposerReasoningControl = ({
           aria-label={t('chat.reasoning.controlLabel')}
           title={t('chat.reasoning.controlTitle', { mode: label })}
           className={cn(
-            'flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 disabled:cursor-not-allowed disabled:opacity-45',
+            'flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 dark:focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45',
             value === 'auto' ? 'text-muted-foreground' : 'text-primary',
           )}
         >
@@ -46,7 +46,7 @@ export const ComposerReasoningControl = ({
         side="top"
         sideOffset={8}
         data-testid="composer-reasoning-menu"
-        className="w-64 rounded-xl border-border/75 bg-card p-1.5 text-card-foreground shadow-[0_18px_48px_hsl(var(--foreground)/0.16)]"
+        className="w-64 rounded-xl border-border/75 bg-card p-1.5 text-card-foreground shadow-[0_18px_48px_hsl(var(--shadow-color)/0.16)]"
       >
         {OPTIONS.map((option) => (
           <DropdownMenuItem
@@ -57,7 +57,7 @@ export const ComposerReasoningControl = ({
             <Check className={`mt-0.5 h-4 w-4 ${value === option ? 'opacity-100' : 'opacity-0'}`} />
             <span className="flex flex-col gap-0.5">
               <span>{t(`chat.reasoning.${option}.label`)}</span>
-              <span className={`text-xs leading-5 ${value === option ? 'text-accent-foreground/70' : 'text-muted-foreground'}`}>
+              <span className={`text-xs leading-5 ${value === option ? 'text-accent-foreground/70 dark:text-accent-foreground' : 'text-muted-foreground'}`}>
                 {t(`chat.reasoning.${option}.description`)}
               </span>
             </span>

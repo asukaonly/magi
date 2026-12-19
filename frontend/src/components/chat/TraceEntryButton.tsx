@@ -1,5 +1,6 @@
 import type { MouseEvent } from 'react';
 import type { ProjectedTraceEntryPresentation } from '@/domain/chat/presentation';
+import { transcriptActionClass } from './chat-styles';
 
 type TraceEntryButtonProps = {
   traceEntry: ProjectedTraceEntryPresentation;
@@ -29,7 +30,7 @@ export const TraceEntryButton = ({
         event.stopPropagation();
         onOpenTraceDrawer(turnId);
       }}
-      className="inline-flex items-center text-[11px] font-medium text-muted-foreground/55 transition-colors hover:text-muted-foreground"
+      className={transcriptActionClass}
     >
       {label}
     </button>

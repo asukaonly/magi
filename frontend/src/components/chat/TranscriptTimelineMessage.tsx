@@ -8,6 +8,7 @@ import { normalizeAssistantMarkdownContent } from '@/domain/chat/markdown';
 import { readReasoningPreference } from '@/domain/chat/reasoning';
 import { createMarkdownComponents } from '@/components/ui/markdown-components';
 import { useStreamingText } from '@/hooks/useStreamingText';
+import { assistantNameClass } from './chat-styles';
 
 type TranscriptTimelineMessageProps = {
   message: ChatTimelineMessage;
@@ -84,7 +85,7 @@ export const TranscriptTimelineMessage = ({
     </span>
   ) : null;
   const headerTime = (
-    <span className="text-[11px] tabular-nums text-muted-foreground/70 opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 group-focus-within/message:opacity-100">
+    <span className="text-[11px] tabular-nums text-muted-foreground/70 dark:text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 group-focus-within/message:opacity-100">
       {timestampLabel}
     </span>
   );
@@ -92,10 +93,10 @@ export const TranscriptTimelineMessage = ({
   const headerName = (
     <span
       className={isUserMessage
-        ? 'text-[12px] font-medium text-[hsl(var(--foreground)/0.5)] opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 group-focus-within/message:opacity-100'
+        ? 'text-[12px] font-medium text-[hsl(var(--foreground)/0.5)] dark:text-muted-foreground opacity-0 transition-opacity duration-150 group-hover/message:opacity-100 group-focus-within/message:opacity-100'
         : suppressAssistantIdentity
           ? 'sr-only'
-          : 'text-[12.5px] font-medium text-[hsl(var(--foreground)/0.58)]'}
+          : assistantNameClass}
     >
       {displayName}
     </span>

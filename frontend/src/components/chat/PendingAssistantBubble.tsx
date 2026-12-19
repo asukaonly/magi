@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion';
 import { ChatRoleAvatar } from './ChatRoleAvatar';
 import { ChatProgressDots } from './ChatProgressDots';
+import { assistantNameClass } from './chat-styles';
 
 type PendingAssistantBubbleProps = {
   assistantName: string;
@@ -41,7 +42,7 @@ export const PendingAssistantBubble = ({
       />
       <div className="flex min-w-0 flex-1 flex-col items-start">
         <div className="mb-1 flex items-center gap-2">
-          <span className="text-[12.5px] font-medium text-[hsl(var(--foreground)/0.58)]">{assistantName}</span>
+          <span className={assistantNameClass}>{assistantName}</span>
         </div>
         <div className="w-fit max-w-full py-1.5">
           <ChatProgressDots shouldReduceMotion={shouldReduceMotion} />

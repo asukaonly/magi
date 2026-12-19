@@ -162,7 +162,7 @@ export const ToolArgsDialog = ({
           <DialogTitle className="flex items-center gap-2">
             /{descriptor.name}
             {descriptor.dangerous ? (
-              <AlertTriangle className="h-4 w-4 text-amber-500" />
+              <AlertTriangle className="h-4 w-4 text-amber-500 dark:text-status-warning" />
             ) : null}
           </DialogTitle>
           <DialogDescription>
@@ -190,7 +190,7 @@ export const ToolArgsDialog = ({
                     ) : null}
                   </span>
                   {p.description ? (
-                    <span className="mb-1 block text-xs text-muted-foreground/80">{p.description}</span>
+                    <span className="mb-1 block text-xs text-muted-foreground/80 dark:text-muted-foreground">{p.description}</span>
                   ) : null}
                   {p.type === 'boolean' ? (
                     <Switch
@@ -227,7 +227,7 @@ export const ToolArgsDialog = ({
           )}
 
           {descriptor.dangerous ? (
-            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700 dark:text-amber-400">
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-700 dark:status-warning dark:border-status-warning/30">
               {t('chat.commands.dangerousNotice', {
                 defaultValue: 'This is a dangerous tool. You will be prompted to approve it.',
               })}
