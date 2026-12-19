@@ -1,3 +1,4 @@
+import type { PointMenuAnchor } from '@/components/ui/point-menu';
 import type { RefObject } from 'react';
 import type { ChatTimelineMessage, ChatTimelineReplyPreview } from '@/domain/chat/state';
 import type { LabelPopoverState } from '@/hooks/useChatMessageOverlays';
@@ -36,7 +37,7 @@ export type TranscriptTimelineInteractions = {
   onCloseLabelPopover: () => void;
   onCloseMessageContextMenu: () => void;
   onOpenLabelPopover: (messageId: string, position: { x: number; y: number }) => void;
-  onOpenMessageContextMenu: (message: ChatTimelineMessage, position: { x: number; y: number }) => void;
+  onOpenMessageContextMenu: (message: ChatTimelineMessage, anchor: PointMenuAnchor) => void;
   onApplyLabelToMessage: (message: ChatTimelineMessage, nextLabel: { kind: string; text: string }) => void;
   onLabelDraftChange: (value: string) => void;
   onLabelDraftCompositionStart: () => void;

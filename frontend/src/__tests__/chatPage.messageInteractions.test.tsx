@@ -1280,23 +1280,52 @@ defineChatPageSuite('ChatPage message interactions', () => {
 
     render(<ChatPage />);
 
+    const body = screen.getAllByTestId('transcript-message-body')[1];
+    expect(body).toHaveAttribute('aria-haspopup', 'menu');
+    body.focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    expect(screen.getByRole('menuitem', { name: 'chat.context.reply' })).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'chat.context.copyMarkdown' })).toHaveFocus());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(body).toHaveFocus());
+    expect(screen.queryByRole('menu', { name: 'chat.context.menu' })).not.toBeInTheDocument();
+
+    await user.keyboard('{ContextMenu}');
+    const composer = screen.getByPlaceholderText('chat.inputPlaceholder');
+    await user.click(composer);
+    expect(composer).toHaveFocus();
+    expect(screen.queryByRole('menu', { name: 'chat.context.menu' })).not.toBeInTheDocument();
+
     fireEvent.contextMenu(screen.getByText('Answer'));
+    fireEvent.scroll(window);
+    expect(screen.queryByRole('menu', { name: 'chat.context.menu' })).not.toBeInTheDocument();
 
-    const menu = screen.getByTestId('chat-message-context-menu');
-    expect(within(menu).getByRole('button', { name: 'chat.context.reply' })).toBeInTheDocument();
-    expect(within(menu).getByRole('button', { name: 'chat.context.copyMarkdown' })).toBeInTheDocument();
-    expect(within(menu).getByRole('button', { name: 'chat.context.copyPlain' })).toBeInTheDocument();
-    expect(within(menu).getByRole('button', { name: 'chat.context.delete' })).toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByText('Answer'), { clientX: window.innerWidth, clientY: window.innerHeight });
+    const menu = screen.getByRole('menu', { name: 'chat.context.menu' });
+    fireEvent.scroll(menu);
+    expect(within(menu).getByRole('menuitem', { name: 'chat.context.reply' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'chat.context.copyMarkdown' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'chat.context.copyPlain' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'chat.context.delete' })).toBeInTheDocument();
 
-    await user.click(within(menu).getByRole('button', { name: 'chat.context.copyPlain' }));
+    let resolveCopy!: () => void;
+    const pendingCopy = new Promise<void>((resolve) => { resolveCopy = resolve; });
+    clipboardWriteText.mockReturnValueOnce(pendingCopy);
+    await user.click(within(menu).getByRole('menuitem', { name: 'chat.context.copyPlain' }));
+    expect(menu).not.toBeInTheDocument();
     expect(clipboardWriteText).toHaveBeenCalledWith('Answer from AI');
 
     fireEvent.contextMenu(screen.getByText('Answer'));
-    await user.click(screen.getByRole('button', { name: 'chat.context.reply' }));
+    await act(async () => {
+      resolveCopy();
+      await pendingCopy;
+    });
+    await user.click(screen.getByRole('menuitem', { name: 'chat.context.reply' }));
     expect(screen.getByTestId('chat-composer-reply-preview')).toHaveTextContent('**Answer** from AI');
 
     fireEvent.contextMenu(screen.getByText('Answer'));
-    await user.click(screen.getByRole('button', { name: 'chat.context.delete' }));
+    await user.click(screen.getByRole('menuitem', { name: 'chat.context.delete' }));
 
     await waitFor(() => {
       expect(messagesApi.deleteMessage).toHaveBeenCalledWith('local_user', 'session-1', 'msg-assistant-context');
@@ -1345,7 +1374,7 @@ defineChatPageSuite('ChatPage message interactions', () => {
     expect(await screen.findByRole('button', { name: 'chat.stop' })).toBeInTheDocument();
 
     fireEvent.contextMenu(pendingMessage);
-    await user.click(screen.getByRole('button', { name: 'chat.context.delete' }));
+    await user.click(screen.getByRole('menuitem', { name: 'chat.context.delete' }));
 
     await waitFor(() => {
       expect(messagesApi.deleteMessage).toHaveBeenCalledWith(
@@ -1429,7 +1458,7 @@ defineChatPageSuite('ChatPage message interactions', () => {
     expect(await screen.findByRole('button', { name: 'chat.stop' })).toBeInTheDocument();
 
     fireEvent.contextMenu(pendingMessage);
-    await user.click(screen.getByRole('button', { name: 'chat.context.delete' }));
+    await user.click(screen.getByRole('menuitem', { name: 'chat.context.delete' }));
 
     await waitFor(() => {
       expect(messagesApi.deleteMessage).toHaveBeenCalledWith(

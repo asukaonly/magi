@@ -190,7 +190,6 @@ export const ChatPage: React.FC = () => {
     labelPopoverDraft,
     messageContextMenu,
     labelPopoverRef,
-    messageContextMenuRef,
     closeLabelPopover,
     closeMessageContextMenu,
     openLabelPopover,
@@ -428,7 +427,6 @@ export const ChatPage: React.FC = () => {
     clearPendingResponseTurn,
     clearComposerReferenceToMessage,
     closeLabelPopover,
-    closeMessageContextMenu,
     normalizeCopyText: toPlainText,
     translate: t,
   });
@@ -503,7 +501,6 @@ export const ChatPage: React.FC = () => {
         labelPopoverDraft={labelPopoverDraft}
         labelPopoverRef={labelPopoverRef}
         messageContextMenu={messageContextMenu}
-        messageContextMenuRef={messageContextMenuRef}
         timelineRef={timelineScrollRef}
         timelineContentRef={timelineContentRef}
         waitingForReply={waitingForReply}

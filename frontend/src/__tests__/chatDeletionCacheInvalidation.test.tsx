@@ -69,7 +69,7 @@ function renderMutations() {
     currentSessionId: sessionId, activeLabelMessageId: null,
     applyMessageLabel: vi.fn(), removeMessage: vi.fn(), clearRetryableTurn: vi.fn(),
     clearPendingResponseTurn: vi.fn(), clearComposerReferenceToMessage: vi.fn(),
-    closeLabelPopover: vi.fn(), closeMessageContextMenu: vi.fn(),
+    closeLabelPopover: vi.fn(),
     normalizeCopyText: (value) => value, translate: (key) => key,
   }));
 }

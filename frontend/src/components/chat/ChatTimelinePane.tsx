@@ -1,3 +1,4 @@
+import type { PointMenuAnchor } from '@/components/ui/point-menu';
 import type { ReactNode, RefObject } from 'react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -70,7 +71,6 @@ type ChatTimelinePaneProps = {
   labelPopoverDraft: string;
   labelPopoverRef: RefObject<HTMLDivElement>;
   messageContextMenu: MessageContextMenuState | null;
-  messageContextMenuRef: RefObject<HTMLDivElement>;
   messagesEndRef?: RefObject<HTMLDivElement>;
   replyFeedback?: ReactNode;
   timelineRef: RefObject<HTMLDivElement>;
@@ -93,7 +93,7 @@ type ChatTimelinePaneProps = {
   onCloseLabelPopover: () => void;
   onCloseMessageContextMenu: () => void;
   onOpenLabelPopover: (messageId: string, position: { x: number; y: number }) => void;
-  onOpenMessageContextMenu: (message: ChatTimelineMessage, position: { x: number; y: number }) => void;
+  onOpenMessageContextMenu: (message: ChatTimelineMessage, anchor: PointMenuAnchor) => void;
   onApplyLabelToMessage: (message: ChatTimelineMessage, nextLabel: { kind: string; text: string }) => void;
   onLabelDraftChange: (value: string) => void;
   onLabelDraftCompositionStart: () => void;
@@ -119,7 +119,6 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
   labelPopoverDraft,
   labelPopoverRef,
   messageContextMenu,
-  messageContextMenuRef,
   messagesEndRef,
   replyFeedback,
   timelineRef,
@@ -329,7 +328,6 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
     >
       <ChatMessageContextMenuOverlay
         messageContextMenu={messageContextMenu}
-        messageContextMenuRef={messageContextMenuRef}
         onSetReplyTarget={onSetReplyTarget}
         onCloseMessageContextMenu={onCloseMessageContextMenu}
         onCopyMessage={onCopyMessage}

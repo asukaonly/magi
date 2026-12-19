@@ -1,4 +1,5 @@
-import { memo, type MouseEventHandler, type ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
+import { pointMenuTriggerProps, type PointMenuAnchor } from '@/components/ui/point-menu';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { AssistantRuntimePanel } from './AssistantRuntimePanel';
@@ -23,7 +24,7 @@ type TranscriptTimelineMessageProps = {
   bubbleFooter?: ReactNode;
   runtimePanel?: ReactNode;
   belowBubble?: ReactNode;
-  onContextMenu?: MouseEventHandler<HTMLDivElement>;
+  onOpenContextMenu?: (anchor: PointMenuAnchor) => void;
 };
 
 // Main chat transcript renders assistant markdown at the ``comfortable`` density
@@ -54,7 +55,7 @@ export const TranscriptTimelineMessage = ({
   bubbleFooter,
   runtimePanel,
   belowBubble,
-  onContextMenu,
+  onOpenContextMenu,
 }: TranscriptTimelineMessageProps) => {
   const renderedContent = typeof content === 'string' ? content : message.content;
   // Drip-animate streaming assistant content so the chunk-burst arrival
@@ -128,7 +129,7 @@ export const TranscriptTimelineMessage = ({
         </div>
         <div
           data-testid="transcript-message-body"
-          onContextMenu={onContextMenu}
+          {...pointMenuTriggerProps(onOpenContextMenu)}
           className={isUserMessage
             ? 'w-fit max-w-full rounded-2xl rounded-tr-md bg-[hsl(var(--chat-user-background)/0.82)] px-4 py-2.5 text-[hsl(var(--chat-user-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--chat-user-border)/0.36)]'
             : 'w-full max-w-none bg-transparent py-0.5 text-foreground'}

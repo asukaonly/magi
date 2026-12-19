@@ -32,7 +32,6 @@ type UseChatMessageMutationsOptions = {
   clearPendingResponseTurn: (expected?: Partial<PendingResponseTurnIdentity>) => void;
   clearComposerReferenceToMessage: (messageId: string) => void;
   closeLabelPopover: () => void;
-  closeMessageContextMenu: () => void;
   normalizeCopyText: (content: string) => string;
   translate: (key: string, options?: Record<string, unknown>) => string;
 };
@@ -46,7 +45,6 @@ export function useChatMessageMutations({
   clearPendingResponseTurn,
   clearComposerReferenceToMessage,
   closeLabelPopover,
-  closeMessageContextMenu,
   normalizeCopyText,
   translate,
 }: UseChatMessageMutationsOptions) {
@@ -133,7 +131,6 @@ export function useChatMessageMutations({
           turnId: message.turnId,
         });
       }
-      closeMessageContextMenu();
       if (activeLabelMessageId === messageId) {
         closeLabelPopover();
       }
@@ -151,7 +148,6 @@ export function useChatMessageMutations({
     clearComposerReferenceToMessage,
     clearRetryableTurn,
     closeLabelPopover,
-    closeMessageContextMenu,
     currentSessionId,
     removeMessage,
     translate,
@@ -164,11 +160,10 @@ export function useChatMessageMutations({
     try {
       const text = mode === 'markdown' ? message.content : normalizeCopyText(message.content);
       await navigator.clipboard.writeText(text);
-      closeMessageContextMenu();
     } catch {
       toast.error(translate('chat.context.copyFailed'));
     }
-  }, [closeMessageContextMenu, normalizeCopyText, translate]);
+  }, [normalizeCopyText, translate]);
 
   return {
     applyLabelToMessage,

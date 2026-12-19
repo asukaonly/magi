@@ -1352,6 +1352,7 @@
       "send": "发送"
     },
     "context": {
+      "menu": "消息操作",
       "reply": "回复",
       "copyMarkdown": "复制 Markdown",
       "copyPlain": "复制纯文本",

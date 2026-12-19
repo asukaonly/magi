@@ -400,17 +400,8 @@ export const TranscriptTimelineRow = memo(function TranscriptTimelineRow({
               ) : null}
             </>
           )}
-          onContextMenu={(event) => {
-            if (message.messageKind === 'ask_request') {
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            interactions.onCloseLabelPopover();
-            interactions.onOpenMessageContextMenu(message, {
-              x: Math.max(16, event.clientX),
-              y: Math.max(16, event.clientY),
-            });
+          onOpenContextMenu={message.messageKind === 'ask_request' ? undefined : (anchor) => {
+            interactions.onOpenMessageContextMenu(message, anchor);
           }}
         />
       )}

@@ -38,7 +38,6 @@ const renderMutations = () => {
   const clearRetryableTurn = vi.fn();
   const clearComposerReferenceToMessage = vi.fn();
   const closeLabelPopover = vi.fn();
-  const closeMessageContextMenu = vi.fn();
   const removeMessage = vi.fn();
   const result = renderHook(() => useChatMessageMutations({
     currentSessionId: 'session-1',
@@ -49,7 +48,6 @@ const renderMutations = () => {
     clearPendingResponseTurn,
     clearComposerReferenceToMessage,
     closeLabelPopover,
-    closeMessageContextMenu,
     normalizeCopyText: (value) => value,
     translate: (key) => key,
   }));
@@ -58,7 +56,6 @@ const renderMutations = () => {
     clearPendingResponseTurn,
     clearRetryableTurn,
     clearComposerReferenceToMessage,
-    closeMessageContextMenu,
     removeMessage,
   };
 };

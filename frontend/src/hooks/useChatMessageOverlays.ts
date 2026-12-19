@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PointMenuAnchor } from '@/components/ui/point-menu';
 import type { ChatTimelineMessage } from '@/domain/chat/state';
 
 const MAX_CUSTOM_LABEL_LENGTH = 4;
@@ -7,8 +8,7 @@ const truncateCustomLabel = (value: string): string => Array.from(value || '').s
 
 export type MessageContextMenuState = {
   message: ChatTimelineMessage;
-  x: number;
-  y: number;
+  anchor: PointMenuAnchor;
 };
 
 export type LabelPopoverState = {
@@ -22,7 +22,6 @@ export function useChatMessageOverlays(currentSessionId: string | null) {
   const [labelPopoverDraft, setLabelPopoverDraft] = useState('');
   const [messageContextMenu, setMessageContextMenu] = useState<MessageContextMenuState | null>(null);
   const labelPopoverRef = useRef<HTMLDivElement>(null);
-  const messageContextMenuRef = useRef<HTMLDivElement>(null);
   const labelInputComposingRef = useRef(false);
 
   const closeLabelPopover = useCallback(() => {
@@ -43,13 +42,10 @@ export function useChatMessageOverlays(currentSessionId: string | null) {
     setLabelPopoverDraft('');
   }, []);
 
-  const openMessageContextMenu = useCallback((message: ChatTimelineMessage, position: { x: number; y: number }) => {
-    setMessageContextMenu({
-      message,
-      x: position.x,
-      y: position.y,
-    });
-  }, []);
+  const openMessageContextMenu = useCallback((message: ChatTimelineMessage, anchor: PointMenuAnchor) => {
+    closeLabelPopover();
+    setMessageContextMenu({ message, anchor });
+  }, [closeLabelPopover]);
 
   useEffect(() => {
     closeLabelPopover();
@@ -85,35 +81,6 @@ export function useChatMessageOverlays(currentSessionId: string | null) {
     };
   }, [closeLabelPopover, labelPopoverState]);
 
-  useEffect(() => {
-    if (!messageContextMenu) {
-      return undefined;
-    }
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (!messageContextMenuRef.current?.contains(event.target as Node)) {
-        closeMessageContextMenu();
-      }
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        closeMessageContextMenu();
-      }
-    };
-    const handleScroll = () => {
-      closeMessageContextMenu();
-    };
-
-    window.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleEscape);
-    window.addEventListener('scroll', handleScroll, true);
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleEscape);
-      window.removeEventListener('scroll', handleScroll, true);
-    };
-  }, [closeMessageContextMenu, messageContextMenu]);
-
   const handleLabelDraftChange = useCallback((value: string) => {
     if (labelInputComposingRef.current) {
       setLabelPopoverDraft(value);
@@ -137,7 +104,6 @@ export function useChatMessageOverlays(currentSessionId: string | null) {
     labelPopoverDraft,
     messageContextMenu,
     labelPopoverRef,
-    messageContextMenuRef,
     closeLabelPopover,
     closeMessageContextMenu,
     openLabelPopover,

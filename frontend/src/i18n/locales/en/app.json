@@ -1352,6 +1352,7 @@
       "send": "Send"
     },
     "context": {
+      "menu": "Message actions",
       "reply": "Reply",
       "copyMarkdown": "Copy Markdown",
       "copyPlain": "Copy Plain Text",

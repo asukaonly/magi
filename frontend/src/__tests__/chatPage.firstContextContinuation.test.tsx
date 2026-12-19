@@ -102,7 +102,7 @@ defineChatPageSuite("ChatPage first-context continuation", () => {
     render(<ChatPage />);
     await screen.findByTestId('chat-memory-feedback');
     fireEvent.contextMenu(screen.getByText(text));
-    fireEvent.click(screen.getByRole('button', { name: 'chat.context.delete' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'chat.context.delete' }));
     expect(messagesApi.deleteMessage).toHaveBeenCalledWith('local_user', 'session-1', messageId);
     expect(screen.queryByTestId('chat-memory-feedback')).toBeNull();
     await act(async () => { finish(); });
@@ -118,7 +118,7 @@ defineChatPageSuite("ChatPage first-context continuation", () => {
     render(<ChatPage />);
     await screen.findByTestId('chat-memory-feedback');
     fireEvent.contextMenu(screen.getByText('明日香'));
-    fireEvent.click(screen.getByRole('button', { name: 'chat.context.delete' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'chat.context.delete' }));
     await waitFor(() => expect(chatMemoryChangesApi.read).toHaveBeenCalledTimes(2));
     expect(screen.getByText('明日香')).toBeVisible();
     expect(screen.queryByTestId('chat-memory-feedback')).toBeNull();
