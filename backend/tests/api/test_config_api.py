@@ -1927,6 +1927,31 @@ def test_update_config_never_persists_device_preferences(
     assert "backend" not in response_payload["memory"]["embedding"]
 
 
+def test_revoked_image_permission_survives_reload_and_reaches_chat(monkeypatch):
+    import magi.config.loader as loader
+    from magi.chat.task_agent.chat_task_agent import _resolve_chat_runtime_preferences
+
+    async def skip_refresh(**kwargs):
+        return None
+
+    monkeypatch.setattr(config_module, "_refresh_or_initialize_runtime_after_config_update", skip_refresh)
+    monkeypatch.setattr(config_module, "_enqueue_runtime_channels_refresh_command", skip_refresh)
+    with _config_client() as client:
+        current = client.get("/config/").json()["data"]
+        key = "allow_media_grounding_for_conversation"
+        assert current["preferences"][key] is True
+        assert _resolve_chat_runtime_preferences().allow_media_grounding_for_conversation is True
+        for allowed in (False, True):
+            current["preferences"][key] = allowed
+            receipt = client.put("/config/", json=current)
+            assert receipt.status_code == 200
+            assert receipt.json()["data"]["preferences"][key] is allowed
+            monkeypatch.setattr(loader, "_loader", loader.ConfigLoader())
+            current = client.get("/config/").json()["data"]
+            assert current["preferences"][key] is allowed
+            assert _resolve_chat_runtime_preferences().allow_media_grounding_for_conversation is allowed
+
+
 @pytest.mark.parametrize("existing_onboarding", [False, True])
 def test_update_config_round_trips_changed_settings_through_disk(monkeypatch, existing_onboarding):
     import magi.config.loader as loader

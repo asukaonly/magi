@@ -14,14 +14,22 @@ npm test -- src/__tests__/timeline/QuickEntrySheet.test.tsx
 
 跨页面状态、异步操作和类型检查规则见[前端状态与类型边界](../docs/project-overview.md#frontend-state-and-type-boundaries)。
 
-调整输入框、选择器或主题时，可额外运行 [WebKit 设置页对比度检查](scripts/check-settings-contrast.py)。在 `frontend/` 运行 `npm run dev`，另开终端，使用已安装后端依赖的 Python 环境执行以下命令。首次使用时需要安装 Playwright 的 WebKit。
+修改公共输入控件、弹层、授权或主题时，还应检查使用这些组件的页面。在 `frontend/` 运行 `npm run dev`，另开终端，使用已安装后端依赖的 Python 环境执行以下命令。首次使用时需要安装 Playwright 的 WebKit。
 
 ```bash
 python -m playwright install webkit
 python scripts/check-settings-contrast.py --port 5173
+python scripts/check-picker-pages.py --port 5173
+python scripts/check-provider-pages.py --port 5173
 ```
 
-检查使用独立浏览器上下文、真实设置窗口和固定的接口样本，无需启动 Magi 服务。它在 1000 × 700 和 1280 × 860 下检查深浅两种主题，测量工具权限、代码代理和插件市场控件的边框及键盘焦点，要求对比度至少为 3∶1。它还验证两个选择器用 Esc 关闭后会返回焦点。此项需要浏览器环境，独立于 `npm run check:full`。
+这三组 WebKit 检查使用独立浏览器上下文和固定的接口样本，在 1000 × 700 和 1280 × 860 下分别运行深浅两种主题。无需启动 Magi 服务或调用真实模型，独立于 `npm run check:full`。
+
+- [设置窗口](scripts/check-settings-contrast.py)测量工具权限、代码代理和插件市场控件的边框及键盘焦点，要求对比度至少为 3∶1。用空格切换图片授权后保存，重新加载不同视觉能力的模型，核对开关与提示。
+- [日期与选择器](scripts/check-picker-pages.py)覆盖设置、任务、时间线手记和来源补录，检查嵌套滚动、键盘焦点、模式切换和夏令时。
+- [服务商配置](scripts/check-provider-pages.py)覆盖设置和初始化引导，检查连接测试、折叠重开、切换服务商和草稿保护。
+
+图片授权的接口落盘和模型请求体另由后端 `tests/api/test_config_api.py`、`tests/chat/test_media_permission.py` 验证。
 
 ## 运行桌面应用
 

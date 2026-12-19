@@ -71,6 +71,25 @@ def run(page: Page, base: str, theme: str) -> None:
         check_control(page, control, name, picker=picker)
 
 
+def check_media_permission(page: Page, base: str) -> None:
+    """Change model capability across reloads without rewriting the saved permission."""
+    toggle = page.get_by_role("switch", name="媒体理解", exact=True)
+    hint = page.get_by_text("当前核心模型无法查看图片。", exact=False)
+    for vision, allowed in (("false", True), ("true", False), ("false", False), ("true", True)):
+        page.goto(base + "/src/__tests__/browser/settings.html?vision=" + vision)
+        page.get_by_role("button", name="陪伴与对话", exact=True).click()
+        page.get_by_role("button", name="对话设置", exact=True).click()
+        expect(toggle).to_be_enabled()
+        expect(toggle).to_have_attribute("aria-checked", str(allowed).lower())
+        expect(hint).to_have_count(int(allowed and vision == "false"))
+        if vision == "false":
+            toggle.press("Space")
+            expect(hint).to_have_count(int(not allowed))
+            page.get_by_role("button", name="保存", exact=True).click()
+            expect(page.locator("html")).to_have_attribute("data-saved-permission", str(not allowed).lower())
+    print("Media permission saved, reloaded and checked across model changes")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=5173, help="Port of the local Vite dev server")
@@ -87,5 +106,6 @@ if __name__ == "__main__":
                     reduced_motion="reduce",
                 )
                 run(tab, f"http://127.0.0.1:{args.port}", mode)
+                check_media_permission(tab, f"http://127.0.0.1:{args.port}")
                 tab.close()
         browser.close()
