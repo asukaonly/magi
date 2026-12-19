@@ -161,6 +161,48 @@ beforeEach(() => {
 });
 
 describe("QuickEntrySheet", () => {
+  it.each(['简单', '长文'])('keeps a changed %s draft until discard is confirmed', async (mode) => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<QuickEntrySheet open onClose={onClose} />);
+    if (mode === '长文') await user.click(screen.getByRole('radio', { name: 'timeline.manualEntry.modeLong' }));
+    await user.type(screen.getByRole('textbox'), 'Rain at the bookstore');
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'controls.keepEditing' }));
+    expect(screen.getByRole('textbox')).toHaveValue('Rain at the bookstore');
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    await user.click(screen.getByRole('button', { name: 'controls.discard' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
+  it('does not prompt just for automatic location or a change of editor', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<QuickEntrySheet open onClose={onClose} initialLocationLabel="Hangzhou" />);
+    await user.click(screen.getByRole('radio', { name: 'timeline.manualEntry.modeLong' }));
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('guards an attachment-only draft and invalidates pending dismissal on memory clear', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    uploadMock.mockResolvedValue({ asset_ref: 'entry-preview' });
+    const { container } = render(<QuickEntrySheet open onClose={onClose} />);
+    const input = container.querySelector<HTMLInputElement>('input[type=file]')!;
+    await user.upload(input, new File(['picture'], 'note.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    expect(screen.getByText('controls.discardTitle')).toBeVisible();
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => dispatchAppEvent.memoryCleared());
+    expect(screen.queryByText('controls.discardTitle')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: '取消' }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("retains the original edit revision until an explicit conflict reload", async () => {
     const user = userEvent.setup();
     const entry: import('@/api/modules/manualEntries').ManualEntry = {
@@ -182,6 +224,8 @@ describe("QuickEntrySheet", () => {
     expect(onClose).not.toHaveBeenCalled();
     getMock.mockResolvedValue(changed);
     await user.click(screen.getByRole('button', { name: 'timeline.manualEntry.reload' }));
+    expect(getMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'controls.discard' }));
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('Other device'));
     await user.type(screen.getByRole('textbox'), ' edited');
     updateMock.mockResolvedValue({ ...changed, revision: 'c'.repeat(64), body: 'Other device edited' });

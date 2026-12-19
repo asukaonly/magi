@@ -25,6 +25,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { DateTimeField } from '@/components/ui/date-time-field';
+import { DiscardChangesDialog, useDiscardGuard } from '@/components/ui/discard-changes-dialog';
 import { Button } from '@/components/ui/button';
 import { darkInsetField } from '@/components/ui/field-styles';
 import { Input } from '@/components/ui/input';
@@ -225,6 +226,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 }) => {
   const { t } = useTranslation('app');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const locationInput = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const createAttemptRef = useRef<CreateAttempt | null>(null);
   const editRetryAsNewRef = useRef(false);
@@ -233,7 +235,9 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const locationEditedRef = useRef(false);
   const autoLocationLabelRef = useRef<string | null>(null);
   const editBaseline = useRef<ManualEntry | null>(null);
-  const beginEditRequest = useRequestOwner(`${open}:${existingEntry?.entry_id ?? 'create'}`);
+  const [clearGeneration, setClearGeneration] = useState(0);
+  const draftScope = `${open}:${existingEntry?.entry_id ?? 'create'}:${clearGeneration}`;
+  const beginEditRequest = useRequestOwner(draftScope);
   const [editConflict, setEditConflict] = useState(false);
 
   const [body, setBody] = useState('');
@@ -279,6 +283,9 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 
   const clearDraftForMemoryClear = useCallback(() => {
     beginEditRequest('edit');
+    setClearGeneration(previous => previous + 1);
+    setEditingLocation(false);
+    autoLocationLabelRef.current = null;
     editBaseline.current = null;
     setEditConflict(false);
     resetAttachments();
@@ -380,6 +387,30 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     autoLocationLabelRef.current = nextAutoLocation;
     setLocation(nextAutoLocation);
   }, [open, existingEntry, initialDate, timeShift.kind, initialLocationLabel]);
+
+  const guard = useDiscardGuard({
+    scope: draftScope,
+    busy: saving,
+    dirty: () => {
+      const original = editBaseline.current;
+      const locationValue = locationInput.current ? normalizeLocationHint(locationInput.current.value) : location;
+      if (!original) {
+        // Automatic context and switching editors do not constitute a user edit.
+        return Boolean(body.trim() || attachments.length || mood || timeShift.kind !== 'now'
+          || (backfill && (backfill.time || backfill.date !== initialDate))
+          || locationValue !== autoLocationLabelRef.current);
+      }
+      return body !== original.body
+        || JSON.stringify(bodyDoc) !== JSON.stringify(original.body_doc ?? null)
+        || mood !== original.mood
+        || locationValue !== original.location_label
+        || Boolean(weather) !== Boolean(original.weather)
+        || timeShift.kind !== 'custom' || timeShift.eventAt !== original.event_at
+        || attachments.length !== original.attachments.length
+        || attachments.some((file, index) => file.status !== 'ready' || file.assetRef !== original.attachments[index]);
+    },
+  });
+  const requestClose = () => guard.request(onClose);
 
   const hasContent = body.trim().length > 0 || attachments.length > 0;
   const localDate = backfill ? new Date(backfill.date + 'T' + backfill.time) : null;
@@ -803,6 +834,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       {/* Location chip */}
       {editingLocation ? (
         <Input
+          ref={locationInput}
           density="compact"
           aria-label={t('timeline.manualEntry.locationPrompt')}
           autoFocus
@@ -888,19 +920,11 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   );
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
+    <Dialog open={open} onOpenChange={next => { if (!next) requestClose(); }}>
       <DialogContent
-        // DialogContent is already centered (left-50% top-50% +
-        // translate -50%/-50%). We only override sizing here.
-        // Long mode disables click-outside and Escape dismissal —
-        // losing a half-written long entry to an accidental click is
-        // the exact frustration this whole mode split is trying to
-        // avoid. Quick mode keeps the casual behavior.
-        onPointerDownOutside={(e) => {
-          if (mode === 'long') e.preventDefault();
-        }}
-        onEscapeKeyDown={(e) => {
-          if (mode === 'long') e.preventDefault();
+        dismissLocked={saving}
+        onEscapeKeyDown={event => {
+          if (editingLocation || event.isComposing) event.preventDefault();
         }}
         overlayClassName="bg-[hsl(var(--shadow-color)/0.24)] backdrop-blur-[3px]"
         className={cn(
@@ -947,7 +971,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
                 identical. */}
             {mode === 'long' ? (
               <RichTextEditor
-                key={editBaseline.current?.revision ?? 'create'}
+                key={`${draftScope}:${editBaseline.current?.revision ?? ''}`}
                 disabled={saving}
                 value={bodyDoc}
                 fallbackPlainText={body}
@@ -1014,12 +1038,12 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 
             {editConflict ? <div role="alert" className="rounded-md border border-amber-500/40 p-3 text-sm">
               <p>{t('timeline.manualEntry.errors.conflict')}</p>
-              <Button className="mt-2" variant="outline" disabled={saving} onClick={() => { void reloadEntry(); }}>{t('timeline.manualEntry.reload')}</Button>
+              <Button className="mt-2" variant="outline" disabled={saving} onClick={() => guard.request(asEventHandler(reloadEntry))}>{t('timeline.manualEntry.reload')}</Button>
             </div> : null}
           </div>
 
           <DialogFooter className="shrink-0 border-border/30 px-5">
-            <Button variant="ghost" size="sm" onClick={onClose} disabled={saving} className="px-4">
+            <Button variant="ghost" size="sm" onClick={requestClose} disabled={saving} className="px-4">
               {t('timeline.manualEntry.cancel', { defaultValue: '取消' })}
             </Button>
             <Button variant="default" size="sm" disabled={!canSave} onClick={asEventHandler(handleSave)} className="px-4">
@@ -1031,6 +1055,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           </DialogFooter>
         </fieldset>
       </DialogContent>
+      <DiscardChangesDialog {...guard.dialog} />
     </Dialog>
   );
 };

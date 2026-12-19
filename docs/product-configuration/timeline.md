@@ -92,6 +92,11 @@ Expected product behavior:
 - A calendar entry describes a plan. Day rows and evidence distinguish
   upcoming plans from entries whose attendance is unconfirmed. Recurring
   events sharing the same meeting link remain separate occurrences.
+- Manual entry editors keep the primary actions visible while the body scrolls.
+  Closing a changed draft or reloading a conflicting revision requires a discard
+  decision. Keeping the draft preserves its edits and attachments. Opening the
+  editor or switching modes alone does not prompt. A memory clear immediately
+  invalidates both the draft and any pending discard decision.
 - Switching a manual entry between quick and long editors preserves its
   formatting. Editing the plain text replaces the formatted draft. When
   saving over a formatted entry, send the new document if available, or
