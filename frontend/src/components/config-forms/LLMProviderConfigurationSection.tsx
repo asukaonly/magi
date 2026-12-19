@@ -69,6 +69,8 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
 }) => {
   const { t } = useTranslation('onboarding');
   const [dialogOpen, setDialogOpen] = useState(false);
+  const editorTrigger = useRef<HTMLButtonElement | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const [editorMode, setEditorMode] = useState<EditorMode>('add');
   const [editingProviderId, setEditingProviderId] = useState('');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
@@ -205,7 +207,8 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
     };
   }, [dialogOpen, draftPreviewProviderId, draftProvider, onResolveDraftProviderPreview]);
 
-  const openAddDialog = () => {
+  const openAddDialog = (event: React.MouseEvent<HTMLButtonElement>) => {
+    editorTrigger.current = event.currentTarget;
     const firstTemplate = providerTemplates[0] || null;
     const nextTemplateId = firstTemplate?.id || 'custom';
     const nextProvider = createProviderFromTemplate(firstTemplate, customProviderDefaults, t('llm.customProviderDefaultName'));
@@ -217,9 +220,10 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
     setDialogOpen(true);
   };
 
-  const openEditDialog = (providerId: string) => {
+  const openEditDialog = (providerId: string, trigger: HTMLButtonElement) => {
     const provider = value.providers[providerId];
     if (!provider) return;
+    editorTrigger.current = trigger;
     setEditorMode('edit');
     setEditingProviderId(providerId);
     setSelectedTemplateId(provider.provider_type);
@@ -327,7 +331,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
             <h3 className="text-lg font-semibold text-foreground sm:text-xl">{t('llm.providerConfiguration.title')}</h3>
             <p className="max-w-2xl text-sm leading-6 text-muted-foreground">{t('llm.providerConfiguration.desc')}</p>
           </div>
-          <Button type="button" onClick={openAddDialog} className={cn(providerButtonClassName, 'gap-2 self-start')}>
+          <Button ref={addButton} type="button" onClick={openAddDialog} className={cn(providerButtonClassName, 'gap-2 self-start')}>
             <Plus className="h-4 w-4" />
             <span>{t('llm.providerConfiguration.addProvider')}</span>
           </Button>
@@ -336,7 +340,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
 
       {!showSectionIntro && providerItems.length > 0 ? (
         <div className="flex justify-end">
-          <Button type="button" onClick={openAddDialog} className={cn(providerButtonClassName, 'gap-2')}>
+          <Button ref={addButton} type="button" onClick={openAddDialog} className={cn(providerButtonClassName, 'gap-2')}>
             <Plus className="h-4 w-4" />
             <span>{t('llm.providerConfiguration.addProvider')}</span>
           </Button>
@@ -421,7 +425,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                     variant="ghost"
                     size="sm"
                     className="h-9 rounded-lg px-3 text-[hsl(var(--foreground)/0.74)] transition-[background-color,color] duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.78)] hover:text-foreground"
-                    onClick={() => openEditDialog(providerId)}
+                    onClick={(event) => openEditDialog(providerId, event.currentTarget)}
                   >
                     <Pencil className="h-4 w-4" />
                     <span>{t('llm.providerConfiguration.editProvider')}</span>
@@ -444,7 +448,16 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="flex max-h-[88dvh] max-w-5xl flex-col overflow-hidden rounded-xl border-0 bg-[hsl(var(--settings-shell-elevated))] p-0 shadow-[0_26px_86px_hsl(var(--foreground)/0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.22)]">
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            // Saving the first provider removes the empty-state trigger.
+            const trigger = editorTrigger.current;
+            const target = trigger?.isConnected ? trigger : addButton.current;
+            target?.focus({ preventScroll: true });
+          }}
+          className="flex max-h-[88dvh] max-w-5xl flex-col overflow-hidden rounded-xl border-0 bg-[hsl(var(--settings-shell-elevated))] p-0 shadow-[0_26px_86px_hsl(var(--foreground)/0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.22)]"
+        >
           <DialogHeader className="shrink-0 px-7 pb-5 pt-7">
             <DialogTitle className="text-[20px] font-semibold leading-7 tracking-normal text-foreground">
               {editorMode === 'add'

@@ -1014,6 +1014,23 @@ describe('config forms', () => {
     expect(screen.getByRole('button', { name: 'llm.providerConfiguration.addProvider' })).toBeInTheDocument();
   });
 
+  it('restores focus to the exact provider editor trigger on Escape', async () => {
+    const user = userEvent.setup();
+    render(
+      <LLMFormHarness initialValue={llmValue} quickMode={false} surface="settings" view="providers" showSectionIntro={false} />
+    );
+    const row = await screen.findByTestId('llm-provider-row-anthropic');
+    for (const trigger of [
+      within(row).getByRole('button', { name: 'llm.providerConfiguration.editProvider' }),
+      screen.getByRole('button', { name: 'llm.providerConfiguration.addProvider' }),
+    ]) {
+      await user.click(trigger);
+      expect(await screen.findByRole('dialog')).toBeVisible();
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(trigger).toHaveFocus());
+    }
+  });
+
   it('does not show provider type subtitles in the settings provider list', async () => {
     render(
       <LLMFormHarness initialValue={llmValue} quickMode={false} surface="settings" view="providers" showSectionIntro={false} />
