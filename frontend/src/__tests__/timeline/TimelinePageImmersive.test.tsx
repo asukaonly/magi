@@ -144,6 +144,29 @@ describe("TimelinePage (immersive)", () => {
     expect(await screen.findByRole("textbox", { name: "写下…" })).toHaveFocus();
   });
 
+  it.each(["pointer", "keyboard"])("resumes typing after switching back to a short note with the %s", async method => {
+    const user = userEvent.setup();
+    renderPage();
+    const open = await screen.findByRole("button", { name: "记一笔" });
+    open.focus();
+    await user.keyboard("{Enter}draft");
+    const long = await screen.findByRole("radio", { name: "长文" });
+    await user.click(long);
+    if (method === "keyboard") {
+      long.focus();
+      await user.keyboard("{ArrowLeft}");
+    } else {
+      await user.click(screen.getByRole("radio", { name: "简单" }));
+    }
+    const editor = screen.getByRole("textbox", { name: "写下…" });
+    expect(editor).toHaveFocus();
+    await user.keyboard(" more");
+    expect(editor).toHaveValue("draft more");
+    await user.keyboard("{Escape}");
+    await user.click(await screen.findByRole("button", { name: "放弃修改" }));
+    await waitFor(() => expect(open).toHaveFocus());
+  });
+
   it("keeps the selected minute when keyboard users switch app languages in a note", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 11, 19, 11, 35));

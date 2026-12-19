@@ -1,7 +1,7 @@
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { getErrorMessage } from '@/utils/error-handler';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useTranslation } from 'react-i18next';
 import { format } from 'date-fns';
@@ -198,6 +198,17 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 
   const [body, setBody] = useState('');
   const [mode, setMode] = useState<EditorMode>('quick');
+  const previousMode = useRef(mode);
+  useLayoutEffect(() => {
+    // Initial focus belongs to the dialog so it can capture the launcher first.
+    const returningToQuick = open && previousMode.current === 'long' && mode === 'quick';
+    previousMode.current = mode;
+    const editor = textareaRef.current;
+    if (!returningToQuick || !editor) return;
+    editor.focus();
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+  }, [mode, open]);
+
   /** ProseMirror JSON document — kept in lockstep with `body` (the
    *  plain-text projection) via RichTextEditor's onChange callbacks.
    *  Null until the editor mounts and emits its first onUpdate. */
