@@ -1591,7 +1591,10 @@ describe('settings page draft saving', () => {
 
   it('does not warn about unavailable media grounding on a vision model', async () => {
     const config = structuredClone(DEFAULT_SYSTEM_CONFIG);
-    config.llm.selections.core = { provider_id: 'openai', model: 'vision-example', capabilities: { vision: true } };
+    const core = config.llm.selections.core;
+    core.provider_id = 'openai';
+    core.model = 'vision-example';
+    core.capabilities = { ...core.capabilities, vision: true };
     vi.mocked(configApi.get).mockResolvedValue({ success: true, message: 'OK', data: config });
     const user = userEvent.setup();
     render(<SettingsPage />);
