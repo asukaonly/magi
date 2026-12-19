@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 
 interface WeekListPickerProps {
+  today: Date;
   /** Unix seconds at the start of the currently-selected week (Monday 00:00 local). */
   selectedWeekStart: number;
   /** Fired with "YYYY-Www" ISO week string when the user picks a row. */
@@ -67,6 +68,7 @@ function weeksOverlappingMonth(year: number, month: number): Date[] {
  * popover container.
  */
 export const WeekListPicker: React.FC<WeekListPickerProps> = ({
+  today,
   selectedWeekStart,
   onSelectWeek,
 }) => {
@@ -99,7 +101,7 @@ export const WeekListPicker: React.FC<WeekListPickerProps> = ({
     month: "long",
   }).format(new Date(viewYear, viewMonth - 1, 1));
 
-  const todayWeekStart = startOfISOWeek(new Date()).getTime();
+  const todayWeekStart = startOfISOWeek(today).getTime();
   const selectedTime = selectedStart.getTime();
 
   return (
@@ -118,9 +120,10 @@ export const WeekListPicker: React.FC<WeekListPickerProps> = ({
         <div className="text-sm font-medium">{monthTitle}</div>
         <button
           type="button"
+          disabled={new Date(viewYear, viewMonth, 1) > today}
           onClick={goNext}
           onMouseDown={(e) => e.stopPropagation()}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/5"
+          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground enabled:hover:bg-foreground/5 disabled:opacity-40"
           aria-label={t("timeline.picker.nextMonth", { defaultValue: "下一月" })}
         >
           <ChevronRight className="h-4 w-4" />
@@ -142,12 +145,13 @@ export const WeekListPicker: React.FC<WeekListPickerProps> = ({
               key={weekStart.toISOString()}
               type="button"
               onMouseDown={(e) => e.stopPropagation()}
+              disabled={weekStart.getTime() > todayWeekStart}
               onClick={() => onSelectWeek(value)}
               className={cn(
                 "relative flex items-center justify-between rounded-md px-3 py-2 text-sm transition-colors",
                 isSelected
                   ? "bg-primary text-primary-foreground"
-                  : "text-foreground hover:bg-foreground/5",
+                  : "text-foreground enabled:hover:bg-foreground/5 disabled:opacity-40",
               )}
             >
               <span>{formatWeekRange(weekStart, weekEnd, locale)}</span>

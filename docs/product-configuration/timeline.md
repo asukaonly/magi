@@ -67,7 +67,9 @@ Expected product behavior:
   from the boundary of the current period. Use the clock beside the date or
   a specific activity to read that hour. Changing month clamps the local day
   to the last day in the destination month. Return to the current period with
-  the shortcut next to the date controls.
+  the shortcut next to the date controls. Review pickers stop at the current
+  local day, week or month. The current week stays selectable when it crosses
+  a month or year boundary. These limits do not apply to scheduling controls.
 - month → week → day navigation keeps return breadcrumbs and restores the
   previous scroll position and focus. Evidence loads only after selecting a day
   activity. Highlights and comparisons open the focused episode or original.

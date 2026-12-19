@@ -12,6 +12,7 @@ export function ReviewDatePicker({ dateLabel }: { dateLabel: string }) {
   const panel = useChatShellStore(state => state.timelinePanel);
   const [open, setOpen] = useState(false);
   const select = (value: string) => { panel.onSelectFromDateInput?.(value); setOpen(false); };
+  const today = new Date();
   const date = new Date(panel.viewportStart * 1000);
   const number = (value: number) => String(value).padStart(2, '0');
   return <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -22,9 +23,9 @@ export function ReviewDatePicker({ dateLabel }: { dateLabel: string }) {
         </button></PopoverTrigger>
       </h1>
       <PopoverContent align="start" className="w-auto p-0">
-        {panel.scale === 'month' ? <MonthGridPicker selectedMonth={`${date.getFullYear()}-${number(date.getMonth() + 1)}`} onSelectMonth={select} />
-          : panel.scale === 'week' ? <WeekListPicker selectedWeekStart={panel.viewportStart} onSelectWeek={select} />
-            : <Calendar mode="single" selected={date} onSelect={value => {
+        {panel.scale === 'month' ? <MonthGridPicker today={today} selectedMonth={`${date.getFullYear()}-${number(date.getMonth() + 1)}`} onSelectMonth={select} />
+          : panel.scale === 'week' ? <WeekListPicker today={today} selectedWeekStart={panel.viewportStart} onSelectWeek={select} />
+            : <Calendar mode="single" today={today} toDate={today} selected={date} onSelect={value => {
               if (value) select(`${value.getFullYear()}-${number(value.getMonth() + 1)}-${number(value.getDate())}`);
             }} />}
       </PopoverContent>

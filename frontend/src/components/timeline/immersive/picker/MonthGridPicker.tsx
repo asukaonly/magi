@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 
 interface MonthGridPickerProps {
+  today: Date;
   /** Currently selected month in "YYYY-MM" format. */
   selectedMonth: string;
   /** Fired with "YYYY-MM" when the user picks a month. */
@@ -20,6 +21,7 @@ interface MonthGridPickerProps {
  * switching scales doesn't reflow the popover.
  */
 export const MonthGridPicker: React.FC<MonthGridPickerProps> = ({
+  today,
   selectedMonth,
   onSelectMonth,
 }) => {
@@ -29,16 +31,14 @@ export const MonthGridPicker: React.FC<MonthGridPickerProps> = ({
   const parsed = (() => {
     const [y, m] = selectedMonth.split("-").map(Number);
     if (!Number.isFinite(y) || !Number.isFinite(m)) {
-      const now = new Date();
-      return { year: now.getFullYear(), month: now.getMonth() + 1 };
+      return { year: today.getFullYear(), month: today.getMonth() + 1 };
     }
     return { year: y, month: m };
   })();
 
   const [viewYear, setViewYear] = useState<number>(parsed.year);
-  const now = new Date();
-  const todayYear = now.getFullYear();
-  const todayMonth = now.getMonth() + 1;
+  const todayYear = today.getFullYear();
+  const todayMonth = today.getMonth() + 1;
   const monthFormatter = new Intl.DateTimeFormat(locale, { month: "short" });
 
   return (
@@ -59,9 +59,10 @@ export const MonthGridPicker: React.FC<MonthGridPickerProps> = ({
         </div>
         <button
           type="button"
+          disabled={viewYear >= todayYear}
           onClick={() => setViewYear((y) => y + 1)}
           onMouseDown={(e) => e.stopPropagation()}
-          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-foreground/5"
+          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground enabled:hover:bg-foreground/5 disabled:opacity-40"
           aria-label={t("timeline.picker.nextYear", { defaultValue: "下一年" })}
         >
           <ChevronRight className="h-4 w-4" />
@@ -78,6 +79,7 @@ export const MonthGridPicker: React.FC<MonthGridPickerProps> = ({
               key={m}
               type="button"
               onMouseDown={(e) => e.stopPropagation()}
+              disabled={viewYear > todayYear || (viewYear === todayYear && m > todayMonth)}
               onClick={() => {
                 const value = `${viewYear}-${String(m).padStart(2, "0")}`;
                 onSelectMonth(value);
@@ -86,7 +88,7 @@ export const MonthGridPicker: React.FC<MonthGridPickerProps> = ({
                 "relative rounded-md py-2 text-sm transition-colors",
                 isSelected
                   ? "bg-primary text-primary-foreground"
-                  : "text-foreground hover:bg-foreground/5",
+                  : "text-foreground enabled:hover:bg-foreground/5 disabled:opacity-40",
               )}
             >
               {monthFormatter.format(new Date(viewYear, m - 1, 1))}
