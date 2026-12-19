@@ -62,8 +62,9 @@ async function open(path:string, state:unknown = null) {
   vi.resetModules();
   const {default:i18n} = await import('@/i18n');
   await i18n.changeLanguage('en');
-  // Keep the calendar's cold module transform outside the interaction timeout.
+  // Keep cold route transforms outside the DOM interaction timeout.
   if (path === '/timeline') await Promise.all([import('@/pages/Timeline'), import('@/pages/timeline/ExperienceDraftPage')]);
+  if (path === '/timeline/experiences') await import('@/pages/timeline/ExperiencesPage');
   const {default:AppRouter} = await import('@/router');
   await act(async () => {render(<AppRouter/>);});
   return {i18n};
