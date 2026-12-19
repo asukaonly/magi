@@ -4,6 +4,7 @@ import { DatabaseZap, GitMerge, Orbit, RefreshCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { DEFAULT_USER_ID } from '@/constants';
 import {
@@ -44,25 +45,24 @@ export const L2LabSection: React.FC<L2LabSectionProps> = ({
   t,
 }) => {
   const [manualEvent, setManualEvent] = useState<ManualL2EventPayload>(defaultManualState);
-  const [selectedEntityId, setSelectedEntityId] = useState('');
-  const [selectedEventId, setSelectedEventId] = useState('');
+  const [entityChoice, setEntityChoice] = useState<string>();
+  const [eventChoice, setEventChoice] = useState<string>();
+
+  // Only choose an initial row. An explicit empty selection must stay empty.
+  useEffect(() => {
+    if (entityChoice === undefined && entities.length) setEntityChoice(entities[0].entity_id);
+  }, [entities, entityChoice]);
 
   useEffect(() => {
-    if (!selectedEntityId && entities.length > 0) {
-      setSelectedEntityId(entities[0].entity_id);
-    }
-  }, [entities, selectedEntityId]);
-
-  useEffect(() => {
-    if (!selectedEventId && events.length > 0) {
-      setSelectedEventId(events[0].event_id);
-    }
-  }, [events, selectedEventId]);
+    if (eventChoice === undefined && events.length) setEventChoice(events[0].event_id);
+  }, [events, eventChoice]);
 
   const selectedEntity = useMemo(
-    () => entities.find((entity) => entity.entity_id === selectedEntityId) ?? null,
-    [entities, selectedEntityId]
+    () => entities.find(entity => entity.entity_id === entityChoice),
+    [entities, entityChoice]
   );
+  const selectedEntityId = selectedEntity?.entity_id ?? '';
+  const selectedEventId = events.find(event => event.event_id === eventChoice)?.event_id ?? '';
 
   const handleManualSubmit = async () => {
     if (!manualEvent.text.trim() || !manualEvent.user_id.trim()) {
@@ -124,18 +124,15 @@ export const L2LabSection: React.FC<L2LabSectionProps> = ({
             <CardTitle className="text-base text-[hsl(var(--memory-title))]">{t('memory.l2.lab.eventReplayLabel')}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <select
-              className="flex h-10 w-full rounded-xl border border-[hsl(var(--memory-input-border))] bg-[hsl(var(--memory-input-bg))] px-3 py-2 text-sm text-[hsl(var(--memory-title))] outline-hidden focus:border-[hsl(var(--memory-accent)/0.5)] focus:ring-2 focus:ring-[hsl(var(--memory-accent-soft)/0.7)]"
+            <ChoiceField
+              ariaLabel={t('memory.l2.lab.selectEvent')}
               value={selectedEventId}
-              onChange={(event) => setSelectedEventId(event.target.value)}
-            >
-              <option value="">{t('memory.l2.lab.selectEvent')}</option>
-              {events.map((event) => (
-                <option key={event.event_id} value={event.event_id}>
-                  {event.event_id} · {event.event_type}
-                </option>
-              ))}
-            </select>
+              onChange={setEventChoice}
+              options={[
+                {value: '', label: t('memory.l2.lab.selectEvent')},
+                ...events.map(event => ({value: event.event_id, label: `${event.event_id} · ${event.event_type}`})),
+              ]}
+            />
             <Button
               variant="outline"
               className="w-full rounded-xl border-[hsl(var(--memory-input-border))] bg-[hsl(var(--memory-input-bg))] text-[hsl(var(--memory-title))] hover:bg-[hsl(var(--memory-panel-subtle))]"
@@ -153,18 +150,15 @@ export const L2LabSection: React.FC<L2LabSectionProps> = ({
             <CardTitle className="text-base text-[hsl(var(--memory-title))]">{t('memory.l2.lab.entityActionLabel')}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <select
-              className="flex h-10 w-full rounded-xl border border-[hsl(var(--memory-input-border))] bg-[hsl(var(--memory-input-bg))] px-3 py-2 text-sm text-[hsl(var(--memory-title))] outline-hidden focus:border-[hsl(var(--memory-accent)/0.5)] focus:ring-2 focus:ring-[hsl(var(--memory-accent-soft)/0.7)]"
+            <ChoiceField
+              ariaLabel={t('memory.l2.lab.selectEntity')}
               value={selectedEntityId}
-              onChange={(event) => setSelectedEntityId(event.target.value)}
-            >
-              <option value="">{t('memory.l2.lab.selectEntity')}</option>
-              {entities.map((entity) => (
-                <option key={entity.entity_id} value={entity.entity_id}>
-                  {entity.entity_id} · {entity.canonical_name}
-                </option>
-              ))}
-            </select>
+              onChange={setEntityChoice}
+              options={[
+                {value: '', label: t('memory.l2.lab.selectEntity')},
+                ...entities.map(entity => ({value: entity.entity_id, label: `${entity.entity_id} · ${entity.canonical_name}`})),
+              ]}
+            />
             <div className="grid gap-2 md:grid-cols-2">
               <Button
                 variant="outline"

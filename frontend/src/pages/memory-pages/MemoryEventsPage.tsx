@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { SelectField } from '@/components/config-forms/fields';
 import { L1Tab } from '@/components/memory';
@@ -13,9 +14,6 @@ import MemoryPageFrame, {
   MEMORY_FILTER_INPUT_CLASS,
 } from './MemoryPageFrame';
 import { MemoryPagination, PAGE_SIZE } from './MemoryPagination';
-
-const COMPACT_DATE_INPUT_CLASS =
-  'h-9 min-w-0 rounded-none border-0 bg-transparent px-0 text-sm text-[hsl(var(--memory-title))] shadow-none focus-visible:ring-0 focus-visible:ring-offset-0';
 
 const normalizeDateRange = (startDate: string, endDate: string) => {
   const normalizedStartDate = startDate.trim();
@@ -34,7 +32,7 @@ export const MemoryEventsPage = () => {
   const { t } = useTranslation('app');
   const { loading, stats, l1Events, l1Total, l1LoadFailed, queryL1Events } = useMemory({ initialLoadScope: 'l1' });
   const [contentQuery, setContentQuery] = useState('');
-  const [sourceFilter, setSourceFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [offset, setOffset] = useState(0);
@@ -43,8 +41,9 @@ export const MemoryEventsPage = () => {
   >(undefined);
 
   const sources = useMemo(
-    () => Array.from(new Set(l1Events.map((event) => event.source).filter((source): source is string => Boolean(source)))).sort(),
-    [l1Events]
+    () => Array.from(new Set([sourceFilter, ...l1Events.map(event => event.source)]
+      .filter((source): source is string => Boolean(source)))).sort(),
+    [l1Events, sourceFilter]
   );
 
   const formatSourceLabel = (source: string) => getMemorySourceLabel(t, source);
@@ -56,7 +55,7 @@ export const MemoryEventsPage = () => {
     const { start, end } = normalizeDateRange(startDate, endDate);
     const filters = {
       query: contentQuery.trim() || undefined,
-      source: sourceFilter === 'all' ? undefined : sourceFilter,
+      source: sourceFilter || undefined,
       start_date: start,
       end_date: end,
     };
@@ -72,7 +71,7 @@ export const MemoryEventsPage = () => {
 
   const handleReset = async () => {
     setContentQuery('');
-    setSourceFilter('all');
+    setSourceFilter('');
     setStartDate('');
     setEndDate('');
     setAppliedFilters(undefined);
@@ -135,61 +134,45 @@ export const MemoryEventsPage = () => {
               placeholder={t('memory.pages.events.searchPlaceholder')}
             />
           </div>
-          <div className="space-y-1">
-            <label className="text-[13px] font-medium text-[hsl(var(--memory-title))]" htmlFor="memory-events-start-date">
-              {t('memory.pages.events.dateRangeLabel')}
-            </label>
-            <div className="grid grid-cols-[minmax(0,1fr)_30px_minmax(0,1fr)] items-center rounded-sm border border-[hsl(var(--memory-input-border)/0.68)] bg-[hsl(var(--memory-input-bg))] px-3">
-              <div className="group relative">
-                {!startDate ? (
-                  <span className="pointer-events-none absolute inset-0 flex items-center bg-[hsl(var(--memory-input-bg))] text-sm text-[hsl(var(--memory-muted))] group-focus-within:hidden">
-                    {t('memory.pages.events.startDateLabel')}
-                  </span>
-                ) : null}
-                <Input
-                  id="memory-events-start-date"
-                  type="date"
-                  aria-label={t('memory.pages.events.startDateLabel')}
-                  className={COMPACT_DATE_INPUT_CLASS}
-                  value={startDate}
-                  onChange={(event) => setStartDate(event.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-              <span className="flex h-5 items-center justify-center border-x border-[hsl(var(--memory-divider)/0.62)] text-[12px] text-[hsl(var(--memory-muted))]">
-                ~
-              </span>
-              <div className="group relative">
-                {!endDate ? (
-                  <span className="pointer-events-none absolute inset-0 flex items-center bg-[hsl(var(--memory-input-bg))] text-sm text-[hsl(var(--memory-muted))] group-focus-within:hidden">
-                    {t('memory.pages.events.endDateLabel')}
-                  </span>
-                ) : null}
-                <Input
-                  id="memory-events-end-date"
-                  type="date"
-                  aria-label={t('memory.pages.events.endDateLabel')}
-                  className={COMPACT_DATE_INPUT_CLASS}
-                  value={endDate}
-                  onChange={(event) => setEndDate(event.target.value)}
-                  autoComplete="off"
-                />
-              </div>
+          <fieldset className="grid min-w-0 grid-cols-2 gap-2">
+            <legend className="sr-only">{t('memory.pages.events.dateRangeLabel')}</legend>
+            <div className="space-y-1">
+              <label className="text-[13px] font-medium text-[hsl(var(--memory-title))]" htmlFor="memory-events-start-date">
+                {t('memory.pages.events.startDateLabel')}
+              </label>
+              <DateTimeField
+                id="memory-events-start-date"
+                label={t('memory.pages.events.startDateLabel')}
+                className="h-9"
+                value={startDate}
+                onChange={setStartDate}
+              />
             </div>
-          </div>
+            <div className="space-y-1">
+              <label className="text-[13px] font-medium text-[hsl(var(--memory-title))]" htmlFor="memory-events-end-date">
+                {t('memory.pages.events.endDateLabel')}
+              </label>
+              <DateTimeField
+                id="memory-events-end-date"
+                label={t('memory.pages.events.endDateLabel')}
+                className="h-9"
+                value={endDate}
+                onChange={setEndDate}
+              />
+            </div>
+          </fieldset>
           <div className="space-y-1">
-            <label className="text-[13px] font-medium text-[hsl(var(--memory-title))]">
+            <span className="text-[13px] font-medium text-[hsl(var(--memory-title))]">
               {t('memory.pages.events.sourceFilterLabel')}
-            </label>
+            </span>
             <SelectField
-              aria-label={t('memory.pages.events.sourceFilterLabel')}
+              ariaLabel={t('memory.pages.events.sourceFilterLabel')}
               value={sourceFilter}
-              onChange={(value) => setSourceFilter(value || 'all')}
+              onChange={setSourceFilter}
               options={sourceOptions}
               placeholder={t('memory.filters.all')}
-              allowEmpty={true}
-              triggerClassName="h-9 rounded-sm border-[hsl(var(--memory-input-border)/0.68)] bg-[hsl(var(--memory-input-bg))] px-3 py-2 text-sm text-[hsl(var(--memory-title))] shadow-none focus-visible:ring-[hsl(var(--memory-accent-soft)/0.24)]"
-              menuClassName="rounded-sm border-[hsl(var(--memory-input-border)/0.68)] bg-[hsl(var(--memory-input-bg))] shadow-[0_10px_20px_rgba(15,23,42,0.06)]"
+              triggerClassName="h-9"
+              searchable
             />
           </div>
           <div className="flex items-end gap-1.5">

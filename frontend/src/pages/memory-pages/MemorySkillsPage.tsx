@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { L4Tab } from '@/components/memory';
 import { useMemory } from '@/hooks/useMemory';
@@ -10,7 +11,6 @@ import MemoryPageFrame, {
   MEMORY_EMPTY_PANEL_CLASS,
   MEMORY_INFO_PANEL_CLASS,
   MEMORY_FILTER_INPUT_CLASS,
-  MEMORY_FILTER_SELECT_CLASS,
   MemoryTag,
   MemoryWorkspacePanel,
 } from './MemoryPageFrame';
@@ -81,16 +81,14 @@ export const MemorySkillsPage = () => {
             <label className="text-sm font-medium" htmlFor="memory-skills-breaker">
               {t('memory.filters.breakerLabel')}
             </label>
-            <select
+            <ChoiceField
               id="memory-skills-breaker"
-              className={MEMORY_FILTER_SELECT_CLASS}
+              ariaLabel={t('memory.filters.breakerLabel')}
+              className="h-9"
               value={breakerFilter}
-              onChange={(event) => setBreakerFilter(event.target.value)}
-            >
-              <option value="all">{t('memory.filters.all')}</option>
-              <option value="closed">{t('memory.filters.closed')}</option>
-              <option value="open">{t('memory.filters.open')}</option>
-            </select>
+              onChange={setBreakerFilter}
+              options={['all', 'closed', 'open'].map(value => ({value, label: t(`memory.filters.${value}`)}))}
+            />
           </div>
         </div>
       )}

@@ -160,9 +160,6 @@ export const MemoryTag = ({ children }: { children: ReactNode }) => (
 export const MEMORY_FILTER_INPUT_CLASS =
   'h-9 rounded-lg border border-[hsl(var(--memory-input-border)/0.7)] bg-[hsl(var(--memory-input-bg))] px-3 text-sm text-[hsl(var(--memory-title))] placeholder:text-[hsl(var(--memory-input-placeholder))] placeholder:text-sm transition-colors hover:border-[hsl(var(--memory-input-border))] focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.16)] focus-visible:ring-offset-0';
 
-export const MEMORY_FILTER_SELECT_CLASS =
-  'flex h-9 w-full rounded-lg border border-[hsl(var(--memory-input-border)/0.7)] bg-[hsl(var(--memory-input-bg))] px-3 py-2 text-sm text-[hsl(var(--memory-title))] outline-hidden transition-colors hover:border-[hsl(var(--memory-input-border))] focus:ring-2 focus:ring-[hsl(var(--memory-accent)/0.16)]';
-
 export const MEMORY_ACTION_BUTTON_CLASS =
   'h-9 rounded-lg border border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] px-3.5 text-sm font-medium text-[hsl(var(--memory-title))] transition-colors hover:bg-[hsl(var(--memory-panel-subtle))]';
 

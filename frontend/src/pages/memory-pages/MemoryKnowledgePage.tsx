@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { L2Tab } from '@/components/memory';
-import { getReadableEntityType } from '@/components/memory/l2KnowledgeModelHelpers';
+import { getEntityTypeLabel } from '@/utils/entity-types';
 import MemoryCorrectionDialog from '@/components/memory/correction/MemoryCorrectionDialog';
 import type { MemoryCorrectionUiTarget } from '@/components/memory/correction/memoryCorrectionModel';
 import { useMemory } from '@/hooks/useMemory';
@@ -14,7 +15,7 @@ import { ENTITY_TYPES } from '@/api/generated/entity-types';
 import type { MemoryListQueryParams } from '@/api/modules/memory';
 import MemoryPageFrame, {
   MEMORY_ACTION_BUTTON_CLASS,
-  MEMORY_FILTER_SELECT_CLASS,
+  MEMORY_FILTER_INPUT_CLASS,
 } from './MemoryPageFrame';
 
 const KNOWLEDGE_SECTIONS = [
@@ -147,7 +148,7 @@ export const MemoryKnowledgePage = () => {
                 </label>
                 <Input
                   id="memory-knowledge-search"
-                  className="h-9 rounded-sm border-[hsl(var(--memory-input-border)/0.68)] bg-[hsl(var(--memory-input-bg))] px-3 text-sm text-[hsl(var(--memory-title))] shadow-none focus-visible:ring-[hsl(var(--memory-accent-soft)/0.24)]"
+                  className={MEMORY_FILTER_INPUT_CLASS}
                   value={knowledgeQuery}
                   onChange={(event) => setKnowledgeQuery(event.target.value)}
                   placeholder={t('memory.pages.knowledge.searchPlaceholder')}
@@ -158,37 +159,33 @@ export const MemoryKnowledgePage = () => {
                 <label className="text-sm font-medium text-[hsl(var(--memory-title))]" htmlFor="memory-knowledge-status-filter">
                   {t('memory.filters.statusLabel')}
                 </label>
-                <select
+                <ChoiceField
                   id="memory-knowledge-status-filter"
-                  className={MEMORY_FILTER_SELECT_CLASS}
+                  ariaLabel={t('memory.filters.statusLabel')}
+                  className="h-9"
                   value={knowledgeStatusFilter}
-                  onChange={(event) => setKnowledgeStatusFilter(event.target.value)}
-                >
-                  <option value="all">{t('memory.pages.knowledge.statusOptions.all')}</option>
-                  <option value="needsReview">{t('memory.pages.knowledge.statusOptions.needsReview')}</option>
-                  <option value="active">{t('memory.pages.knowledge.statusOptions.active')}</option>
-                  <option value="conflicted">{t('memory.pages.knowledge.statusOptions.conflicted')}</option>
-                  <option value="deprecated">{t('memory.pages.knowledge.statusOptions.deprecated')}</option>
-                </select>
+                  onChange={setKnowledgeStatusFilter}
+                  options={['all', 'needsReview', 'active', 'conflicted', 'deprecated'].map(value => ({
+                    value, label: t(`memory.pages.knowledge.statusOptions.${value}`),
+                  }))}
+                />
               </div>
 
               <div className="space-y-1.5">
                 <label className="text-sm font-medium text-[hsl(var(--memory-title))]" htmlFor="memory-knowledge-entity-type-filter">
                   {t('memory.filters.entityTypeLabel')}
                 </label>
-                <select
+                <ChoiceField
                   id="memory-knowledge-entity-type-filter"
-                  className={MEMORY_FILTER_SELECT_CLASS}
+                  ariaLabel={t('memory.filters.entityTypeLabel')}
+                  className="h-9"
                   value={knowledgeEntityTypeFilter}
-                  onChange={(event) => setKnowledgeEntityTypeFilter(event.target.value)}
-                >
-                  <option value="all">{t('memory.pages.knowledge.entityTypeAll')}</option>
-                  {entityTypeOptions.map((entityType) => (
-                    <option key={entityType} value={entityType}>
-                      {getReadableEntityType(t, entityType)}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setKnowledgeEntityTypeFilter}
+                  options={[
+                    {value: 'all', label: t('memory.pages.knowledge.entityTypeAll')},
+                    ...entityTypeOptions.map(value => ({value, label: getEntityTypeLabel(value, t)})),
+                  ]}
+                />
               </div>
             </section>
           ) : null}

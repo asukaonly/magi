@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
@@ -18,6 +18,12 @@ vi.mock('@/hooks/useMemory', () => ({
 }));
 
 const mockUseMemory = vi.mocked(useMemory);
+
+async function chooseDate(user: ReturnType<typeof userEvent.setup>, label: string, value: string) {
+  await user.click(screen.getByRole('button', {name: label}));
+  fireEvent.change(screen.getByRole('textbox', {name: 'controls.date'}), {target: {value}});
+  await user.click(screen.getByRole('button', {name: 'controls.apply'}));
+}
 
 describe('MemoryEventsPage search interactions', () => {
   const queryL1Events = vi.fn().mockResolvedValue(undefined);
@@ -123,9 +129,9 @@ describe('MemoryEventsPage search interactions', () => {
     );
 
     await user.type(screen.getByLabelText('memory.pages.events.contentLabel'), 'lake');
-    await user.type(screen.getByLabelText('memory.pages.events.startDateLabel'), '2026-03-01');
-    await user.type(screen.getByLabelText('memory.pages.events.endDateLabel'), '2026-03-02');
-    await user.click(screen.getByRole('button', { name: 'memory.filters.all' }));
+    await chooseDate(user, 'memory.pages.events.startDateLabel', '2026-03-01');
+    await chooseDate(user, 'memory.pages.events.endDateLabel', '2026-03-02');
+    await user.click(screen.getByRole('button', { name: 'memory.pages.events.sourceFilterLabel' }));
     await user.click(screen.getByRole('button', { name: 'chat_projector' }));
 
     expect(queryL1Events).not.toHaveBeenCalled();
@@ -143,9 +149,9 @@ describe('MemoryEventsPage search interactions', () => {
     await user.click(screen.getByRole('button', { name: 'memory.pages.events.resetButton' }));
 
     expect(screen.getByLabelText('memory.pages.events.contentLabel')).toHaveValue('');
-    expect(screen.getByLabelText('memory.pages.events.startDateLabel')).toHaveValue('');
-    expect(screen.getByLabelText('memory.pages.events.endDateLabel')).toHaveValue('');
-    expect(screen.getByRole('button', { name: 'memory.filters.all' })).toBeInTheDocument();
+    expect(screen.getByLabelText('memory.pages.events.startDateLabel')).toHaveTextContent('controls.empty');
+    expect(screen.getByLabelText('memory.pages.events.endDateLabel')).toHaveTextContent('controls.empty');
+    expect(screen.getByRole('button', { name: 'memory.pages.events.sourceFilterLabel' })).toHaveTextContent('memory.filters.all');
     expect(queryL1Events).toHaveBeenLastCalledWith(undefined);
   });
 
@@ -158,7 +164,7 @@ describe('MemoryEventsPage search interactions', () => {
       </MemoryRouter>
     );
 
-    await user.click(screen.getByRole('button', { name: 'memory.filters.all' }));
+    await user.click(screen.getByRole('button', { name: 'memory.pages.events.sourceFilterLabel' }));
 
     expect(screen.getByRole('button', { name: 'chat_projector' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'chrome_history' })).toBeInTheDocument();
@@ -211,7 +217,7 @@ describe('MemoryEventsPage search interactions', () => {
       </MemoryRouter>
     );
 
-    await user.type(screen.getByLabelText('memory.pages.events.startDateLabel'), '2026-03-28');
+    await chooseDate(user, 'memory.pages.events.startDateLabel', '2026-03-28');
     await user.click(screen.getByRole('button', { name: 'memory.search' }));
 
     expect(queryL1Events).toHaveBeenCalledWith({
@@ -221,6 +227,20 @@ describe('MemoryEventsPage search interactions', () => {
       query: undefined,
       source: undefined,
     });
+  });
+
+  it('normalizes reversed dates on submission and can clear either endpoint', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><MemoryEventsPage /></MemoryRouter>);
+    await chooseDate(user, 'memory.pages.events.startDateLabel', '2026-04-16');
+    await chooseDate(user, 'memory.pages.events.endDateLabel', '2026-04-05');
+    await user.click(screen.getByRole('button', {name:'memory.search'}));
+    expect(queryL1Events).toHaveBeenLastCalledWith(expect.objectContaining({start_date:'2026-04-05', end_date:'2026-04-16'}));
+    await user.click(screen.getByRole('button', {name:'memory.pages.events.startDateLabel'}));
+    await user.click(screen.getByRole('button', {name:'controls.clear'}));
+    expect(queryL1Events).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', {name:'memory.search'}));
+    expect(queryL1Events).toHaveBeenLastCalledWith(expect.objectContaining({start_date:undefined, end_date:'2026-04-05'}));
   });
 
   it('shows a retryable error instead of an empty event list when L1 is unavailable', async () => {

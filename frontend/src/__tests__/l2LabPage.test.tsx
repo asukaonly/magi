@@ -147,6 +147,13 @@ describe('L2Tab lab', () => {
     await user.click(screen.getByRole('button', { name: 'memory.l2.lab.runReconcile' }));
 
     expect(onRunReconcile).toHaveBeenCalledWith(['user:u1']);
+    await user.click(screen.getByRole('combobox', { name: 'memory.l2.lab.selectEntity' }));
+    await user.click(screen.getByRole('option', { name: 'memory.l2.lab.selectEntity' }));
+    expect(screen.getByRole('button', { name: 'memory.l2.lab.runReconcile' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'memory.l2.lab.refreshSnapshot' })).toBeDisabled();
+    await user.click(screen.getByRole('combobox', { name: 'memory.l2.lab.selectEntity' }));
+    await user.click(screen.getByRole('option', { name: 'user:u1 · User U1' }));
+    expect(screen.getByRole('button', { name: 'memory.l2.lab.runReconcile' })).toBeEnabled();
   });
 
   it('renders the provided knowledge-graph relations', () => {
@@ -240,8 +247,10 @@ describe('L2Tab lab', () => {
     await user.type(screen.getByPlaceholderText('memory.l2.lab.rulePredicatePlaceholder'), 'ENDORSES');
     await user.type(screen.getByPlaceholderText('memory.l2.lab.ruleOppositesPlaceholder'), 'REJECTS, AVOIDS');
     await user.type(screen.getByPlaceholderText('memory.l2.lab.ruleExclusiveGroupPlaceholder'), 'stance');
-    await user.selectOptions(screen.getByLabelText('memory.l2.lab.ruleOppositeResolution'), 'mark_conflicted');
-    await user.selectOptions(screen.getByLabelText('memory.l2.lab.ruleExclusiveResolution'), 'mark_conflicted');
+    for (const name of ['memory.l2.lab.ruleOppositeResolution', 'memory.l2.lab.ruleExclusiveResolution']) {
+      await user.click(screen.getByRole('combobox', {name}));
+      await user.click(screen.getByRole('option', {name: 'memory.l2.lab.ruleResolutionOptions.mark_conflicted'}));
+    }
     await user.click(screen.getByRole('button', { name: 'memory.l2.lab.saveRule' }));
 
     expect(onUpsertGraphConflictRule).toHaveBeenCalledWith({
@@ -697,8 +706,12 @@ describe('MemoryKnowledgePage correction entry', () => {
     );
 
     await user.click(screen.getByRole('tab', { name: 'memory.pages.knowledge.tabs.knowledgeBase' }));
-    expect(screen.getByRole('option', { name: '用户' })).toHaveValue('user');
+    await user.click(screen.getByRole('combobox', { name: 'memory.filters.entityTypeLabel' }));
     expect(screen.queryByRole('option', { name: 'user' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: '用户' }));
+    await user.click(screen.getByRole('combobox', { name: 'memory.filters.statusLabel' }));
+    await user.click(screen.getByRole('option', { name: 'memory.pages.knowledge.statusOptions.active' }));
+    expect(memoryApi.getL2Assertions).toHaveBeenLastCalledWith(expect.objectContaining({entity_type:'user',status_group:'active'}));
     await user.click((await screen.findAllByRole('button', { name: 'memory.l2.confirmAssertion' }))[0]);
     expect(submitAssertionFeedback).toHaveBeenCalledWith('assert-knowledge-1', 'confirmed');
 

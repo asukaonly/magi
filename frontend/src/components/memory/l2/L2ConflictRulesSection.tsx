@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
 import {
   type L2GraphConflictRule,
   type L2GraphConflictRulePayload,
@@ -36,6 +37,10 @@ export const L2ConflictRulesSection: React.FC<L2ConflictRulesSectionProps> = ({
 }) => {
   const [ruleForm, setRuleForm] = useState<L2GraphConflictRulePayload>(defaultRuleState);
   const [ruleOppositesText, setRuleOppositesText] = useState('');
+
+  const resolutionOptions = ['mark_deprecated', 'mark_conflicted'].map(value => ({
+    value, label: t(`memory.l2.lab.ruleResolutionOptions.${value}`),
+  }));
 
   const handleRuleSave = async () => {
     if (!ruleForm.predicate.trim()) {
@@ -103,33 +108,25 @@ export const L2ConflictRulesSection: React.FC<L2ConflictRulesSectionProps> = ({
               <label htmlFor="l2-rule-opposite-resolution" className="text-sm font-medium text-[hsl(var(--memory-title))]">
                 {t('memory.l2.lab.ruleOppositeResolution')}
               </label>
-              <select
+              <ChoiceField
                 id="l2-rule-opposite-resolution"
-                className="flex h-10 w-full rounded-xl border border-[hsl(var(--memory-input-border))] bg-[hsl(var(--memory-input-bg))] px-3 py-2 text-sm text-[hsl(var(--memory-title))] outline-hidden focus:border-[hsl(var(--memory-accent)/0.5)] focus:ring-2 focus:ring-[hsl(var(--memory-accent-soft)/0.7)]"
+                ariaLabel={t('memory.l2.lab.ruleOppositeResolution')}
                 value={ruleForm.opposite_resolution}
-                onChange={(event) =>
-                  setRuleForm((current) => ({ ...current, opposite_resolution: event.target.value }))
-                }
-              >
-                <option value="mark_deprecated">{t('memory.l2.lab.ruleResolutionOptions.mark_deprecated')}</option>
-                <option value="mark_conflicted">{t('memory.l2.lab.ruleResolutionOptions.mark_conflicted')}</option>
-              </select>
+                options={resolutionOptions}
+                onChange={value => setRuleForm(current => ({...current, opposite_resolution: value}))}
+              />
             </div>
             <div className="space-y-2">
               <label htmlFor="l2-rule-exclusive-resolution" className="text-sm font-medium text-[hsl(var(--memory-title))]">
                 {t('memory.l2.lab.ruleExclusiveResolution')}
               </label>
-              <select
+              <ChoiceField
                 id="l2-rule-exclusive-resolution"
-                className="flex h-10 w-full rounded-xl border border-[hsl(var(--memory-input-border))] bg-[hsl(var(--memory-input-bg))] px-3 py-2 text-sm text-[hsl(var(--memory-title))] outline-hidden focus:border-[hsl(var(--memory-accent)/0.5)] focus:ring-2 focus:ring-[hsl(var(--memory-accent-soft)/0.7)]"
+                ariaLabel={t('memory.l2.lab.ruleExclusiveResolution')}
                 value={ruleForm.exclusive_resolution}
-                onChange={(event) =>
-                  setRuleForm((current) => ({ ...current, exclusive_resolution: event.target.value }))
-                }
-              >
-                <option value="mark_deprecated">{t('memory.l2.lab.ruleResolutionOptions.mark_deprecated')}</option>
-                <option value="mark_conflicted">{t('memory.l2.lab.ruleResolutionOptions.mark_conflicted')}</option>
-              </select>
+                options={resolutionOptions}
+                onChange={value => setRuleForm(current => ({...current, exclusive_resolution: value}))}
+              />
             </div>
           </div>
           <Button onClick={asEventHandler(handleRuleSave)} disabled={actionLoading || !ruleForm.predicate.trim()}>
