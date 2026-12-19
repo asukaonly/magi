@@ -100,7 +100,7 @@ describe('ScheduleConfigPage', () => {
     render(<MemoryRouter><ScheduleConfigPage /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent('tasks.scheduled.feedback.loadFailed');
     expect(screen.queryByText('tasks.scheduled.empty.enabled')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: /tasks.scheduled.categories.user/ }));
+    await user.click(screen.getByRole('radio', { name: /tasks.scheduled.categories.user/ }));
     expect(screen.queryByText('tasks.scheduled.empty.userCtaTitle')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'common.retry' }));
     await screen.findByText('tasks.scheduled.empty.userCtaTitle');
@@ -204,7 +204,7 @@ describe('ScheduleConfigPage', () => {
     const user = userEvent.setup();
     schedulesListMock.mockResolvedValue({ schedules: [makeSchedule()] }); // only source
     render(<MemoryRouter><ScheduleConfigPage /></MemoryRouter>);
-    await user.click(await screen.findByRole('tab', { name: /tasks.scheduled.categories.user/ }));
+    await user.click(await screen.findByRole('radio', { name: /tasks.scheduled.categories.user/ }));
     await screen.findByText('tasks.scheduled.empty.userCtaTitle');
   });
 });

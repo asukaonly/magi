@@ -314,6 +314,7 @@
       "filters": {
         "category": "Task type",
         "showDisabled": "Show disabled",
+        "windowLabel": "Time range",
         "window": {
           "today": "Today",
           "last24h": "Last 24h",

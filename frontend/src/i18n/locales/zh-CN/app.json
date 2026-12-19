@@ -314,6 +314,7 @@
       "filters": {
         "category": "任务类型",
         "showDisabled": "显示已禁用",
+        "windowLabel": "时间范围",
         "window": {
           "today": "今天",
           "last24h": "近 24 小时",

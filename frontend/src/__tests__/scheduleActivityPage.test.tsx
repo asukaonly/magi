@@ -60,6 +60,22 @@ describe('ScheduleActivityPage', () => {
     schedulesListActivityMock.mockResolvedValue({ activities: [makeActivity()] });
   });
 
+  it('changes the time window by keyboard without changing the category group', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><ScheduleActivityPage /></MemoryRouter>);
+    await screen.findByText('Test activity');
+    const today = screen.getByRole('radio', { name: 'tasks.scheduled.filters.window.today' });
+    const all = screen.getByRole('radio', { name: /tasks.scheduled.categories.all/ });
+    expect(today).toBeChecked();
+    expect(all).toBeChecked();
+    today.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', { name: 'tasks.scheduled.filters.window.last24h' })).toBeChecked();
+    expect(all).toBeChecked();
+    const sinceSeconds = schedulesListActivityMock.mock.calls.at(-1)?.[0].sinceSeconds;
+    expect(Math.abs(Date.now() / 1000 - sinceSeconds - 86400)).toBeLessThan(3);
+  });
+
   it('shows a read failure instead of an empty activity list and recovers on retry', async () => {
     const user = userEvent.setup();
     schedulesListActivityMock.mockRejectedValueOnce(new TypeError('Offline'));

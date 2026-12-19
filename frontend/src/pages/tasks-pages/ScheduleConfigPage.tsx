@@ -177,7 +177,6 @@ export const ScheduleConfigPage: React.FC = () => {
               checked={showDisabled}
               onCheckedChange={setShowDisabled}
               aria-label={t('tasks.scheduled.filters.showDisabled')}
-              className="h-4 w-7 data-[state=checked]:shadow-none [&>span]:size-3 data-[state=checked]:[&>span]:translate-x-[14px]"
             />
             <label
               htmlFor="show-disabled-schedules"

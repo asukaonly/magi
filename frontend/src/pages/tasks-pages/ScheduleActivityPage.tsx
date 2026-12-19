@@ -9,7 +9,7 @@ import { toast } from 'sonner';
 import { ChoiceField } from '@/components/ui/select';
 
 import { schedulesApi, type ScheduleActivityDTO, type ScheduleDTO } from '@/api';
-import { cn } from '@/lib/utils';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { TasksPageFrame } from './TasksPageFrame';
 import { ScheduleActivityTable } from './components/ScheduleActivityTable';
 import { ActivityDetailDrawer } from './components/ActivityDetailDrawer';
@@ -19,7 +19,8 @@ import { scheduleCategory } from './utils/scheduleCategory';
 
 const PAGE_SIZE = 50;
 
-type WindowKey = 'today' | 'last24h' | 'last7d';
+const WINDOWS = ['today', 'last24h', 'last7d'] as const;
+type WindowKey = typeof WINDOWS[number];
 
 const windowToSinceSeconds = (key: WindowKey): number => {
   if (key === 'today') {
@@ -167,7 +168,13 @@ export const ScheduleActivityPage: React.FC = () => {
       loadError={loadError ? t('tasks.scheduled.feedback.loadFailed') : null}
       toolbar={
         <>
-          <WindowSegmented value={windowKey} onChange={setWindowKey} />
+          <SegmentedControl
+            label={t('tasks.scheduled.filters.windowLabel')}
+            size="sm"
+            value={windowKey}
+            onChange={setWindowKey}
+            options={WINDOWS.map(value => ({ value, label: t(`tasks.scheduled.filters.window.${value}`) }))}
+          />
           <CategoryChipBar value={category} counts={counts} onChange={setCategory} />
           <StatusFilterSelect value={statusFilter} counts={statusCounts} onChange={setStatusFilter} />
         </>
@@ -203,32 +210,6 @@ export const ScheduleActivityPage: React.FC = () => {
         onClose={() => setSelectedActivity(null)}
       />
     </TasksPageFrame>
-  );
-};
-
-const WindowSegmented: React.FC<{ value: WindowKey; onChange: (v: WindowKey) => void }> = ({ value, onChange }) => {
-  const { t } = useTranslation('app');
-  const options: WindowKey[] = ['today', 'last24h', 'last7d'];
-  return (
-    <div className="inline-flex rounded-lg bg-muted/35 p-1" role="tablist">
-      {options.map((opt) => (
-        <button
-          key={opt}
-          type="button"
-          role="tab"
-          aria-selected={value === opt}
-          className={cn(
-            'rounded-md px-2.5 py-1 text-xs font-medium transition-[background-color,color,box-shadow] duration-200',
-            value === opt
-              ? 'bg-background text-foreground shadow-[0_1px_4px_hsl(var(--foreground)/0.08)]'
-              : 'text-muted-foreground hover:text-foreground',
-          )}
-          onClick={() => onChange(opt)}
-        >
-          {t(`tasks.scheduled.filters.window.${opt}`)}
-        </button>
-      ))}
-    </div>
   );
 };
 
