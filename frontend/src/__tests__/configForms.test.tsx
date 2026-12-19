@@ -1239,6 +1239,13 @@ describe('config forms', () => {
 
     await user.click(within(dialog).getByRole('button', { name: /llm.providerConfiguration.serviceLabels.chat/ }));
 
+    expect(providerApiKeyField).toHaveAttribute('type', 'password');
+    const reveal = within(dialog).getAllByRole('button', { name: 'llm.providerConfiguration.showKey' })
+      .find((button) => button.getAttribute('aria-controls') === providerApiKeyField?.id);
+    if (!reveal) throw new Error('Missing the provider key visibility control');
+    await user.click(reveal);
+    expect(providerApiKeyField).toHaveAttribute('type', 'text');
+    expect(within(dialog).getByLabelText('llm.providerConfiguration.serviceLabels.chat llm.fields.apiKey')).toHaveAttribute('type', 'password');
     expect(within(dialog).getByLabelText('llm.providerConfiguration.serviceLabels.chat llm.fields.apiKey')).toHaveAttribute(
       'placeholder',
       'llm.providerConfiguration.inheritApiKeyPlaceholder'

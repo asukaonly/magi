@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, Eye, EyeOff, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type { ApiFormat, LLMProviderConfig, LLMProviderRegistry } from '@/api/modules/config';
@@ -26,13 +26,16 @@ import {
   type LLMValidationIssue,
 } from './llm-form-state';
 
-import { fieldClassName, selectTriggerClassName, selectMenuClassName } from './providerEditorStyles';
+import { Input } from '@/components/ui/input';
+import { elevatedField } from '@/components/ui/field-styles';
+import { ProviderKeyField } from './ProviderKeyField';
+import { selectTriggerClassName, selectMenuClassName } from './providerEditorStyles';
 import {
   getPlanDefaultBaseUrl,
   getPlanEndpointValue,
 } from '@/components/config-forms/llm-provider-plans';
 import { createProviderFromTemplate, getInitialExpandedServices, SERVICE_NAMES } from './llm-provider-draft';
-import { ProviderServicesEditor, type ProviderSecretFieldProps } from './ProviderServicesEditor';
+import { ProviderServicesEditor } from './ProviderServicesEditor';
 import type { LLMProviderConfigurationSectionProps } from './llm-provider-editor-types';
 
 type EditorMode = 'add' | 'edit';
@@ -72,13 +75,6 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
   const [draftProvider, setDraftProvider] = useState<LLMProviderConfig | null>(null);
   const [expandedServices, setExpandedServices] = useState(() => getInitialExpandedServices());
   const [editorRevision, setEditorRevision] = useState(0);
-  const [showApiKeys, setShowApiKeys] = useState<Record<ProviderSecretFieldProps['scope'], boolean>>({
-    provider: false,
-    chat: false,
-    embedding: false,
-    image_generation: false,
-    tts: false,
-  });
   const [draftPreviewRegistry, setDraftPreviewRegistry] = useState<LLMProviderRegistry | null>(null);
   const draftPreviewRequestRef = useRef(0);
   const isSettingsSurface = surface === 'settings';
@@ -173,7 +169,6 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
 
   const resetEditorState = (provider: LLMProviderConfig) => {
     setExpandedServices(getInitialExpandedServices(provider));
-    setShowApiKeys({ provider: false, chat: false, embedding: false, image_generation: false, tts: false });
     setEditorRevision((revision) => revision + 1);
   };
 
@@ -319,36 +314,6 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
       const nextId = Object.keys(value.providers).find((candidate) => candidate !== providerId) || '';
       onActiveProviderChange(nextId);
     }
-  };
-
-  const renderSecretField = ({
-    scope,
-    value,
-    onChange,
-    ariaLabel,
-    placeholder,
-  }: ProviderSecretFieldProps) => {
-    const visible = showApiKeys[scope];
-    return (
-      <div className="relative">
-        <input
-          aria-label={ariaLabel}
-          className={cn(fieldClassName, 'pr-10')}
-          type={visible ? 'text' : 'password'}
-          placeholder={placeholder}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        />
-        <button
-          type="button"
-          aria-label={visible ? t('llm.providerConfiguration.hideKey') : t('llm.providerConfiguration.showKey')}
-          className="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/45"
-          onClick={() => setShowApiKeys((current) => ({ ...current, [scope]: !current[scope] }))}
-        >
-          {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-        </button>
-      </div>
-    );
   };
 
   return (
@@ -550,9 +515,10 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                   <div className="grid gap-3 md:grid-cols-2">
                     <label className="flex flex-col gap-2">
                       <span className="text-sm font-medium leading-6">{t('llm.fields.displayName')}</span>
-                      <input
+                      <Input
+                        density="comfortable"
                         aria-label={t('llm.fields.displayName')}
-                        className={fieldClassName}
+                        className={elevatedField}
                         value={draftProvider.display_name || ''}
                         onChange={(event) => updateDraftProvider((provider) => { provider.display_name = event.target.value; })}
                       />
@@ -609,20 +575,18 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                     ) : null}
                   </div>
                   <div className="grid gap-3 md:grid-cols-2">
-                    <label className="flex flex-col gap-2">
-                      <span className="text-sm font-medium leading-6">{t('llm.fields.apiKey')}</span>
-                      {renderSecretField({
-                        scope: 'provider',
-                        ariaLabel: t('llm.fields.apiKey'),
-                        value: draftProvider.api_key || '',
-                        onChange: (nextValue) => updateDraftProvider((provider) => { provider.api_key = nextValue; }),
-                      })}
-                    </label>
+                    <ProviderKeyField
+                      key={editorRevision}
+                      label={t('llm.fields.apiKey')}
+                      value={draftProvider.api_key || ''}
+                      onChange={(nextValue) => updateDraftProvider((provider) => { provider.api_key = nextValue; })}
+                    />
                     <label className="flex flex-col gap-2">
                       <span className="text-sm font-medium leading-6">{t('llm.fields.baseUrl')}</span>
-                      <input
+                      <Input
+                        density="comfortable"
                         aria-label={t('llm.fields.baseUrl')}
-                        className={fieldClassName}
+                        className={elevatedField}
                         placeholder={activeProviderMeta?.default_base_url || ''}
                         value={draftProvider.base_url || ''}
                         onChange={(event) => updateDraftProvider((provider) => { provider.base_url = event.target.value; })}
@@ -634,10 +598,9 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                   </p>
                 </div>
 
-                <div className="space-y-3">
+                <div key={editorRevision} className="space-y-3">
                   <div className="text-sm font-semibold leading-6 text-foreground">{t('llm.providerConfiguration.servicesTitle')}</div>
                   <ProviderServicesEditor
-                    key={editorRevision}
                     expandedServices={expandedServices}
                     setExpandedServices={setExpandedServices}
                     draftProvider={draftProvider}
@@ -648,7 +611,6 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                     draftValidationIssues={draftValidationIssues}
                     formatValidationIssue={formatValidationIssue}
                     isSettingsSurface={isSettingsSurface}
-                    renderSecretField={renderSecretField}
                     providerTestState={providerTestState}
                     providerDiscoveryState={providerDiscoveryState}
                     onTestProviderConnection={onTestProviderConnection}

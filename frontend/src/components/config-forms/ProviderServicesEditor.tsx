@@ -24,10 +24,12 @@ import { cn } from '@/lib/utils';
 
 import type { LLMValidationIssue } from './llm-form-state';
 
-import { fieldClassName, selectTriggerClassName, selectMenuClassName } from './providerEditorStyles';
+import { Input } from '@/components/ui/input';
+import { elevatedField } from '@/components/ui/field-styles';
+import { ProviderKeyField } from './ProviderKeyField';
+import { selectTriggerClassName, selectMenuClassName } from './providerEditorStyles';
 import type { LLMProviderConfigurationSectionProps } from './llm-provider-editor-types';
 
-type SecretFieldScope = 'provider' | ServiceName;
 type ServiceModelKind = 'chat' | 'embedding' | 'image';
 const quietPanelClassName =
   'rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.48)] shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.16)]';
@@ -46,14 +48,6 @@ const IMAGE_NATIVE_PROTOCOL_OPTIONS = [
   { label: 'Z.ai Images', value: 'zai_images' },
 ];
 
-export interface ProviderSecretFieldProps {
-  scope: SecretFieldScope;
-  value: string;
-  onChange: (value: string) => void;
-  ariaLabel: string;
-  placeholder?: string;
-}
-
 interface ProviderServicesEditorProps extends Pick<LLMProviderConfigurationSectionProps,
   'providerTestState' | 'providerDiscoveryState' | 'onTestProviderConnection' | 'onDiscoverProviderModels'> {
   expandedServices: Record<VisibleServiceName, boolean>;
@@ -66,7 +60,6 @@ interface ProviderServicesEditorProps extends Pick<LLMProviderConfigurationSecti
   draftValidationIssues: LLMValidationIssue[];
   formatValidationIssue: (issue: LLMValidationIssue) => string;
   isSettingsSurface: boolean;
-  renderSecretField: (props: ProviderSecretFieldProps) => JSX.Element;
 }
 
 export function ProviderServicesEditor({
@@ -80,7 +73,6 @@ export function ProviderServicesEditor({
   draftValidationIssues,
   formatValidationIssue,
   isSettingsSurface,
-  renderSecretField,
   providerTestState,
   providerDiscoveryState,
   onTestProviderConnection,
@@ -349,21 +341,19 @@ export function ProviderServicesEditor({
         {expanded ? (
           <div className="space-y-4 px-4 pb-4 pt-1">
             <div className="grid gap-3 md:grid-cols-2">
-              <label className="flex flex-col gap-2">
-                <span className="text-sm font-medium leading-6">{t('llm.fields.apiKey')}</span>
-                {renderSecretField({
-                  scope: serviceName,
-                  ariaLabel: `${serviceLabel} ${t('llm.fields.apiKey')}`,
-                  placeholder: t('llm.providerConfiguration.inheritApiKeyPlaceholder'),
-                  value: service.api_key || '',
-                  onChange: (nextValue) => updateDraftService(serviceName, (draft) => { draft.api_key = nextValue; }),
-                })}
-              </label>
+              <ProviderKeyField
+                label={t('llm.fields.apiKey')}
+                ariaLabel={`${serviceLabel} ${t('llm.fields.apiKey')}`}
+                placeholder={t('llm.providerConfiguration.inheritApiKeyPlaceholder')}
+                value={service.api_key || ''}
+                onChange={(nextValue) => updateDraftService(serviceName, (draft) => { draft.api_key = nextValue; })}
+              />
               <label className="flex flex-col gap-2">
                 <span className="text-sm font-medium leading-6">{t('llm.fields.baseUrl')}</span>
-                <input
+                <Input
+                  density="comfortable"
                   aria-label={`${serviceLabel} ${t('llm.fields.baseUrl')}`}
-                  className={fieldClassName}
+                  className={elevatedField}
                   placeholder={t('llm.providerConfiguration.inheritBaseUrlPlaceholder')}
                   value={service.base_url || ''}
                   onChange={(event) => updateDraftService(serviceName, (draft) => { draft.base_url = event.target.value; })}
@@ -374,9 +364,10 @@ export function ProviderServicesEditor({
                 <>
                   <label className="flex flex-col gap-2">
                     <span className="text-sm font-medium leading-6">{t('llm.imageGenerationConnection.timeout')}</span>
-                    <input
+                    <Input
+                      density="comfortable"
                       aria-label={t('llm.imageGenerationConnection.timeout')}
-                      className={fieldClassName}
+                      className={elevatedField}
                       type="number"
                       min={1}
                       value={draftProvider.services.image_generation.timeout ?? 180}
@@ -410,9 +401,10 @@ export function ProviderServicesEditor({
               <div className="flex flex-col gap-2 lg:flex-row lg:items-end">
                 <label className="min-w-0 flex-1 flex flex-col gap-2">
                   <span className="text-sm font-medium leading-6">{t(`llm.modelKinds.${serviceModelKind}`)}</span>
-                  <input
+                  <Input
+                    density="comfortable"
                     aria-label={`${serviceLabel} ${t('llm.fields.modelManualEntry')}`}
-                    className={fieldClassName}
+                    className={elevatedField}
                     disabled={!canManageModels}
                     placeholder={t('llm.fields.modelManualEntryPlaceholder')}
                     value={serviceModelDrafts[serviceName]}
