@@ -14,6 +14,7 @@ from ...core.container import get_container
 from ...core.device_models import (
     CollectorClaim,
     CollectorScope,
+    ObservationSchemaError,
     SourceObservation,
     collection_allowed,
     collection_capability,
@@ -131,7 +132,7 @@ async def deliver(
                     continue
                 try:
                     validate_observation(capability, identity, payload.change)
-                except ValueError:
+                except (ValueError, ObservationSchemaError):
                     receipts.append(EventReceipt(event_id=event.event_id, status="rejected", code="invalid_observation"))
                     continue
                 payload = PluginEvent(kind="plugin_event", connection_id=payload.connection_id,

@@ -4,7 +4,7 @@ import json
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from jsonschema import Draft202012Validator, SchemaError
+from jsonschema import Draft202012Validator, SchemaError, ValidationError as ObservationSchemaError
 from magi_plugin_sdk.runtime import PluginConnection, ResourceRef, SourceChange
 from pydantic import Field, JsonValue, model_validator
 
@@ -114,7 +114,7 @@ def validate_observation(capability: CollectionCapability, identity: CapabilityI
     schema = capability.payload_schema
     if not Draft202012Validator(schema).is_valid(change.payload):
         # Keep raw calendar and health data out of exceptions and delivery logs.
-        raise ValueError("Observation payload does not match the capability schema")
+        raise ObservationSchemaError("Observation payload does not match the capability schema")
     object_key = schema.get("x-magi-object-id")
     if isinstance(object_key, str) and change.payload.get(object_key) != change.object_id:
         raise ValueError("Observation object identity does not match its payload")

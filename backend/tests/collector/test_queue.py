@@ -251,8 +251,11 @@ def test_invalid_observation_keeps_checkpoint_and_entire_batch(tmp_path):
     queue = CollectorQueue(tmp_path / "queue.db", value)
     try:
         original = queue.state()["checkpoint"]
-        with pytest.raises(ValidationError):
-            queue.append(SourceChangeBatch(changes=[batch().changes[0], SourceChange(object_id="invalid", version="1")], next_cursor="lost"), value)
+        invalid = SourceChange(object_id="invalid", version="1", payload={"notes": "private observation"})
+        with pytest.raises(ValidationError) as error:
+            queue.append(SourceChangeBatch(changes=[batch().changes[0], invalid], next_cursor="lost"), value)
+        assert "private observation" not in str(error.value)
+        assert error.value.instance != invalid.payload
         assert queue.state()["checkpoint"] == original
         assert queue.status()["pending"] == 0
     finally:
