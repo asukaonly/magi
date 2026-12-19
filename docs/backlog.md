@@ -42,6 +42,42 @@ Verify together in the next first-run test pass:
   semantic retrieval of eligible earlier records after rebuild. Check that
   privacy skips and actual provider failures remain distinguishable.
 
+### Timeline navigation shifts and Experiences flashes on refresh
+
+**Open · first-run testing · batch follow-up**
+
+Switch between 按时间 and 经历, then leave an empty Experiences library open.
+Reproduced in a 1280 CSS px light WebKit window with the real title bar and
+library components and a simulated 180 ms response returning unchanged data.
+
+- [AppTitleBar](../frontend/src/components/layout/AppTitleBar.tsx) centers
+  navigation in the space left by the scale and search controls on the calendar
+  route. Experiences omits those controls. Both links shifted right by 74 px.
+- [ModuleNavigation](../frontend/src/components/layout/ModuleNavigation.tsx)
+  uses the same selected colors at rest. Hover overrides both selected colors,
+  and the day/week/month selector uses a different selected surface. Check
+  these states separately when reviewing the reported color difference.
+- [usePages](../frontend/src/components/timeline/experiences/usePages.ts)
+  sets loading even for a one-page background refresh. The
+  [library](../frontend/src/pages/timeline/ExperiencesPage.tsx) replaces its
+  empty message, search action and suggestions with filters and a loading
+  indicator for about 185 ms. A simulated chat change also triggers immediate
+  [invalidation](../frontend/src/hooks/useTimelineInvalidation.ts) before
+  the delayed read, hiding the empty view for about 435 ms. The automatic
+  [30-second refresh](../frontend/src/realtime/center-refresh.ts) reproduced
+  the flash without input. The cause of the more frequent desktop events
+  remains unconfirmed.
+
+Acceptance checks for the batch:
+
+- At a fixed window size, switching views keeps each link in place. Verify
+  selected, hovered and focused styles in both themes and at narrow widths.
+- Observe empty and populated libraries for at least 35 seconds and replay
+  repeated change events with delayed responses. Routine refreshes preserve
+  controls, focus and scroll without flashing. Real changes still appear.
+- On deletion, loss of access or center reset, immediately hide affected
+  private data and prevent stale responses from restoring it.
+
 ## Related references
 
 For external message and question delivery,
