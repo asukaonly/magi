@@ -25,6 +25,42 @@ def check_focus(trigger: Locator, selected: Locator, key: str) -> None:
     expect(trigger).to_be_focused()
 
 
+def check_calendar_wheel(page: Page, name: str) -> None:
+    trigger = button(page, name)
+    trigger.press("Enter")
+    panel = page.get_by_role("dialog", name=name, exact=True)
+    panel.get_by_placeholder("YYYY-MM-DD").fill("2026-08-19")  # Six rows.
+    expect(panel.locator("tbody tr")).to_have_count(6)
+    apply = panel.get_by_role("button", name="确定", exact=True)
+    expect(apply).to_be_enabled()
+    outer = page.locator('[role="dialog"][data-state="open"]').first
+    positions = """el => [scrollY, el.scrollTop, ...Array.from(el.querySelectorAll('*'),
+        node => node.scrollTop).filter(Boolean)]"""
+    before = outer.evaluate(positions)
+    overflow = panel.evaluate("el => el.scrollHeight - el.clientHeight")
+    if page.viewport_size["height"] == 700:
+        assert overflow > 0, f"{name}: expected a constrained calendar"
+    if overflow > 0:
+        expect(apply).not_to_be_in_viewport(ratio=0.99)
+        # Hover within the visible part. Playwright clicks and full-element hover can auto-scroll.
+        bounds = panel.bounding_box()
+        assert bounds
+        page.mouse.move(bounds["x"] + 105, bounds["y"] + 160)
+        page.mouse.wheel(0, 390)
+        expect(apply).to_be_in_viewport(ratio=0.99)
+        assert panel.evaluate("el => el.scrollTop") > 0
+        assert before == outer.evaluate(positions), f"{name}: parent scrolled with calendar"
+    apply.click()
+    expect(trigger).to_have_text("2026-08-19")
+    expect(trigger).to_be_focused()
+    trigger.press("Enter")
+    expect(panel).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(trigger).to_be_focused()
+    expect(page.get_by_role("dialog")).to_have_count(1)
+    print(f"{name} overflow {overflow}px")
+
+
 def run(page: Page, base: str, theme: str) -> None:
     page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(base + "/") else r.abort())
     page.goto(base + "/src/__tests__/browser/settings.html")
@@ -38,6 +74,14 @@ def run(page: Page, base: str, theme: str) -> None:
     expect(page.locator("html")).to_have_class(theme)
     button(page, "添加事项").click()
     check_focus(page.get_by_role("combobox", name="状态"), page.locator('[role=option][data-state=checked]'), "ArrowDown")
+    reminder = button(page, "提醒时间")
+    reminder.click()
+    page.get_by_placeholder("YYYY-MM-DD").fill("2030-09-12")
+    time_field = page.get_by_placeholder("HH:mm")
+    time_field.fill("19:15")
+    time_field.press("Enter")
+    expect(reminder).to_have_text("2030-09-12 19:15")
+    expect(reminder).to_be_focused()
 
     page.goto(fixture)
     expect(page.locator("html")).to_have_class(theme)
@@ -52,6 +96,28 @@ def run(page: Page, base: str, theme: str) -> None:
     page.keyboard.press("Escape")
     button(page, "放弃修改").click()
     expect(launcher).to_be_focused()
+    button(page, "查找记录与经历").click()
+    page.get_by_role("combobox", name="查找范围").click()
+    page.get_by_role("option", name="指定日期").click()
+    button(page, "起始日期").press("Enter")
+    date = page.get_by_placeholder("YYYY-MM-DD")
+    date.fill("2026-08-16")
+    date.press("Enter")
+    check_calendar_wheel(page, "结束日期")
+
+    page.goto(fixture + "?source")
+    expect(page.locator("html")).to_have_class(theme)
+    button(page, "补旧数据").click()
+    page.get_by_role("radio", name="自定义").click()
+    check_calendar_wheel(page, "开始日期")
+    page.keyboard.press("Escape")
+    # The same field also opens from a non-modal range popover.
+    button(page, "全部").click()
+    button(page, "开始日期").click()
+    page.get_by_placeholder("YYYY-MM-DD").fill("2026-08-19")
+    page.keyboard.press("Enter")
+    expect(button(page, "开始日期")).to_have_text("2026-08-19")
+    expect(button(page, "应用")).to_be_enabled()
 
 
 if __name__ == "__main__":

@@ -42,7 +42,7 @@ export function EntryTimePicker({ now, value, onChange }: EntryTimePickerProps) 
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button type="button" className={cn(pickerTrigger, 'h-8 w-auto gap-1.5 rounded-md px-3 text-xs')}>
           <Clock3 className="size-3.5" aria-hidden />

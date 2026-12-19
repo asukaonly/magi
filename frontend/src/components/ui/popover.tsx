@@ -8,7 +8,7 @@ const Popover = PopoverPrimitive.Root;
 const PopoverTrigger = PopoverPrimitive.Trigger;
 
 interface PopoverContentProps extends React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> {
-  /** Scroll the whole panel when its contents exceed the space on the chosen side. */
+  /** Scroll the panel on overflow. Inside a dialog use a modal root so Radix admits wheel events in the portal. */
   constrainHeight?: boolean;
 }
 

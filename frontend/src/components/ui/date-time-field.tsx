@@ -65,7 +65,7 @@ export function DateTimeField({
   }
 
   return (
-    <Popover open={open && !disabled} onOpenChange={changeOpen}>
+    <Popover modal open={open && !disabled} onOpenChange={changeOpen}>
       <PopoverTrigger asChild>
         <button type="button" id={id} disabled={disabled} aria-label={label} {...validation}
           className={cn(pickerTrigger, 'tabular-nums', !value && 'text-muted-foreground', className)}>
