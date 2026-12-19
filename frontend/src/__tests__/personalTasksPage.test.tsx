@@ -312,6 +312,48 @@ it('keeps progress separate from status changes and clears only the saved note',
   await waitFor(() => expect(input).toHaveValue(''));
 });
 
+it('keeps a progress draft editable while a detail refresh fails, then records against the recovered version', async () => {
+  const user = userEvent.setup();
+  mocks.get.mockResolvedValueOnce(personalDetail()).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue(personalDetail(personalItem({version: 3, status: 'completed'})));
+  renderPage();
+  const input = await screen.findByRole('textbox', {name: 'personalTasks.progress'});
+  await user.type(input, 'First part');
+  await user.click(screen.getByRole('button', {name: 'personalTasks.complete'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('personalTasks.detailFailed');
+  expect(screen.getByRole('button', {name: 'personalTasks.edit'})).toBeDisabled();
+  const record = screen.getByRole('button', {name: 'personalTasks.recordProgress'});
+  expect(record).toBeDisabled();
+  await user.keyboard('{Escape}');
+  await user.click(await screen.findByRole('button', {name: 'controls.keepEditing'}));
+  expect(input).toHaveValue('First part');
+  await user.type(input, ' and second');
+  await user.click(screen.getByRole('button', {name: 'common.retry'}));
+  await waitFor(() => expect(record).toBeEnabled());
+  expect(mocks.mutate).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await user.click(record);
+  await waitFor(() => expect(input).toHaveValue(''));
+  expect(mocks.mutate).toHaveBeenCalledTimes(2);
+  expect(mocks.mutate).toHaveBeenLastCalledWith(expect.objectContaining({
+    action: 'progress', item_id: 'item-one', expected_version: 3, note: 'First part and second',
+  }));
+});
+
+it.each([403, 404, 410])('drops detail and draft when the item becomes unavailable (%s)', async (status) => {
+  const user = userEvent.setup();
+  mocks.get.mockResolvedValueOnce(personalDetail()).mockRejectedValueOnce({status});
+  renderPage();
+  const input = await screen.findByRole('textbox', {name: 'personalTasks.progress'});
+  fireEvent.change(input, {target: {value: 'Private draft'}});
+  await user.click(screen.getByRole('button', {name: 'personalTasks.complete'}));
+  await screen.findByText('personalTasks.detailFailed');
+  expect(input).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', {name: 'Prepare quote'})).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', {name: 'common.retry'}));
+  expect(await screen.findByRole('textbox', {name: 'personalTasks.progress'})).toHaveValue('');
+});
+
 it('guards progress through dismissal, linked navigation and selecting a different item', async () => {
   const user = userEvent.setup();
   const child = personalItem({id: 'child', title: 'Follow up'});

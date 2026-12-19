@@ -35,7 +35,11 @@ individual items; completing an Agent run never automatically completes a
 personal project.
 
 Progress text stays with the open item through status changes, edits and
-failed saves. Only Record progress submits it. Closing the detail or leaving
+failed saves. If a detail refresh fails temporarily, the last confirmed
+snapshot is read-only. The user can continue writing or retry the read.
+Recording progress requires a successful refresh and uses the latest version.
+Deletion or loss of access invalidates the snapshot and draft.
+Only Record progress submits the draft. Closing the detail or leaving
 for another item, a watch or a conversation first offers to keep editing or
 discard the draft. Resetting local content or changing centers clears drafts.
 

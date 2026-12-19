@@ -17,6 +17,7 @@ import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenc
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { InlineLoadError } from '@/components/ui/inline-load-error';
 import { Textarea } from '@/components/ui/textarea';
 import { MarkdownBlock } from '@/components/ui/markdown-block';
 import { TaskDetailSheet } from './components/TaskDetailSheet';
@@ -31,6 +32,11 @@ const primaryViews = ['next', 'inbox', 'projects', 'review'];
 const moreViews = ['waiting', 'someday', 'all', 'completed', 'cancelled'];
 
 const pageCache = createPageSnapshots<PersonalItemPage | null>(null);
+
+function isDetailUnavailable(error: unknown) {
+  return typeof error === 'object' && error !== null && 'status' in error &&
+    (error.status === 401 || error.status === 403 || error.status === 404 || error.status === 410);
+}
 
 export const PersonalTasksPage = () => <PersonalTasksView key={useTaskContentKey()} />;
 
@@ -49,7 +55,9 @@ const PersonalTasksView = () => {
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(!page);
   const [error, setError] = useState(false);
-  const [detailError, setDetailError] = useState(false);
+  const [detailRetry, setDetailRetry] = useState(0);
+  const [failedDetail, setFailedDetail] = useState<{ itemId: string; retrying: boolean } | null>(null);
+  const detailError = failedDetail?.itemId === selected ? failedDetail : null;
   const [editor, setEditor] = useState<{item: PersonalItem | null; parentId?: string} | null>(null);
   const [deleting, setDeleting] = useState<PersonalItem | null>(null);
   const deleteTrigger = useRef<HTMLButtonElement | null>(null);
@@ -102,14 +110,24 @@ const PersonalTasksView = () => {
   }, [view, search, offset, revision, scope, setPage]);
 
   useEffect(() => {
-    if (!selected) { setDetail(null); return; }
+    setDetail(previous => previous?.item.id === selected ? previous : null);
+    setFailedDetail(previous => previous?.itemId === selected ? {itemId: selected, retrying: true} : null);
+    if (!selected) return;
     const controller = new AbortController();
-    setDetailError(false);
     void personalTasksApi.get(selected, controller.signal).then((result) => {
-      if (!controller.signal.aborted) setDetail(result);
-    }).catch(() => { if (!controller.signal.aborted) { setDetail(null); setDetailError(true); } });
+      if (controller.signal.aborted) return;
+      setDetail(result);
+      setFailedDetail(null);
+    }).catch((cause: unknown) => {
+      if (controller.signal.aborted) return;
+      if (isDetailUnavailable(cause)) {
+        setDetail(null);
+        setDraft(null);
+      }
+      setFailedDetail({itemId: selected, retrying: false});
+    });
     return () => controller.abort();
-  }, [selected, revision]);
+  }, [selected, revision, detailRetry]);
 
   useCenterRefresh(refresh, [PERSONAL_TASKS_RESOURCE]);
 
@@ -280,38 +298,41 @@ const PersonalTasksView = () => {
       <TaskDetailSheet key={`detail:${selected}`} size="lg" handoff={editor !== null}
         guard={progressGuard.request} onClose={() => select(null)}>
         <SheetHeader><SheetTitle>{current?.item.title ?? t('personalTasks.detail')}</SheetTitle><SheetDescription>{t('personalTasks.detailHint')}</SheetDescription></SheetHeader>
-        {detailError ? <p role="alert" className="px-6 text-sm text-destructive">{t('personalTasks.detailFailed')}</p> : null}
-        {current ? <SheetBody className="space-y-6">
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={pending} onClick={() => progressGuard.request(() => { void continueItem(current.item); })}><MessageCircle className="mr-2 h-4 w-4" />{t('personalTasks.continue')}</Button>
-            <Button variant="outline" disabled={pending} onClick={() => setEditor({item: current.item})}>{t('personalTasks.edit')}</Button>
-            {!['completed', 'cancelled'].includes(current.item.status) ? <Button variant="outline" disabled={pending} onClick={() => progressGuard.request(() => navigate(`/tasks/watches?item=${encodeURIComponent(current.item.id)}`))}>{t('attentionWatches.watchItem')}</Button> : null}
-            {current.item.status !== 'completed' ? <Button variant="outline" disabled={pending} onClick={() => { void updateItem(current.item, 'completed'); }}>{t('personalTasks.complete')}</Button> : null}
-            <Button variant="ghost" disabled={pending} onClick={(event) => confirmDelete(current.item, event.currentTarget)}>{t('personalTasks.delete')}</Button>
-          </div>
-          <div className="flex flex-wrap gap-2">{(['active', 'waiting', 'someday', 'cancelled'] as const).map((status) => <Button key={status} size="sm" variant={current.item.status === status ? 'secondary' : 'ghost'} disabled={pending || current.item.status === status}
-            onClick={() => { void updateItem(current.item, status); }}>{t(`personalTasks.statuses.${status}`)}</Button>)}</div>
-          {current.item.origin === 'source' && current.item.status === 'inbox' ? <p className="rounded-lg bg-muted p-3 text-sm">{t('personalTasks.inboxHint')}</p> : null}
-          <dl className="grid grid-cols-2 gap-2 text-sm">{(['due', 'defer_until', 'remind_at'] as const).map((field) => current.item[field] ? <div key={field}><dt className="text-muted-foreground">{t(`personalTasks.fields.${field}`)}</dt><dd>{formatTime(current.item[field])}</dd></div> : null)}</dl>
-          {current.item.remind_at ? <p className="text-xs text-muted-foreground">{current.item.reminder_delivered_revision === current.item.reminder_revision ? t('personalTasks.reminderDelivered') : current.item.reminder_synced_revision !== current.item.reminder_revision ? t('personalTasks.reminderPending') : new Date(current.item.remind_at).getTime() < Date.now() ? t('personalTasks.reminderUnsent') : null}</p> : null}
-          {current.item.body_md ? <MarkdownBlock>{current.item.body_md}</MarkdownBlock> : <p className="text-sm text-muted-foreground">{t('personalTasks.noContext')}</p>}
-          {current.item.references.length ? <div className="space-y-2"><h2 className="font-medium">{t('personalTasks.sources')}</h2><div className="flex flex-wrap gap-2">{current.item.references.map((reference) => <span key={`${reference.kind}:${reference.id}`}>
-            {reference.kind === 'memory' ? <MemoryEvidenceButton target={{title: reference.label, recordRef: {kind: 'event', id: reference.id}}} />
-              : reference.kind === 'chat' && reference.session_id ? <Button variant="outline" size="sm" disabled={pending} onClick={() => progressGuard.request(() => { if (reference.session_id) void openConversation(reference.session_id); })}>{reference.label || t('personalTasks.openConversation')}</Button>
-                : <span className="text-xs text-muted-foreground">{reference.label || t(`personalTasks.referenceKinds.${reference.kind}`)}</span>}
-          </span>)}</div></div> : null}
-          {current.item.kind === 'project' ? <div className="space-y-2"><div className="flex items-center justify-between"><h2 className="font-medium">{t('personalTasks.actions')}</h2><Button size="sm" variant="ghost" disabled={pending} onClick={() => progressGuard.request(() => { setDraft(null); setEditor({item: null, parentId: current.item.id}); })}>{t('personalTasks.addAction')}</Button></div>
-            <p className="text-xs text-muted-foreground">{t('personalTasks.progressCount', {done: current.children.filter((child) => child.status === 'completed').length, total: current.children.length})}</p>
-            {current.children.map((child) => <button type="button" key={child.id} disabled={pending} onClick={() => progressGuard.request(() => select(child.id))} className="flex w-full items-center justify-between rounded-lg border p-3 text-left text-sm"><span>{child.title}</span><ChevronRight className="h-4 w-4" /></button>)}</div> : null}
-          <div className="space-y-2"><h2 className="font-medium">{t('personalTasks.progress')}</h2>
+        <SheetBody className="space-y-6">
+          {detailError && <InlineLoadError message={t('personalTasks.detailFailed')}
+            retrying={detailError.retrying} onRetry={() => setDetailRetry(n => n + 1)} />}
+          {current && <fieldset disabled={!!detailError} className="min-w-0 space-y-6">
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={pending} onClick={() => progressGuard.request(() => { void continueItem(current.item); })}><MessageCircle className="mr-2 h-4 w-4" />{t('personalTasks.continue')}</Button>
+              <Button variant="outline" disabled={pending} onClick={() => setEditor({item: current.item})}>{t('personalTasks.edit')}</Button>
+              {!['completed', 'cancelled'].includes(current.item.status) ? <Button variant="outline" disabled={pending} onClick={() => progressGuard.request(() => navigate(`/tasks/watches?item=${encodeURIComponent(current.item.id)}`))}>{t('attentionWatches.watchItem')}</Button> : null}
+              {current.item.status !== 'completed' ? <Button variant="outline" disabled={pending} onClick={() => { void updateItem(current.item, 'completed'); }}>{t('personalTasks.complete')}</Button> : null}
+              <Button variant="ghost" disabled={pending} onClick={(event) => confirmDelete(current.item, event.currentTarget)}>{t('personalTasks.delete')}</Button>
+            </div>
+            <div className="flex flex-wrap gap-2">{(['active', 'waiting', 'someday', 'cancelled'] as const).map((status) => <Button key={status} size="sm" variant={current.item.status === status ? 'secondary' : 'ghost'} disabled={pending || current.item.status === status}
+              onClick={() => { void updateItem(current.item, status); }}>{t(`personalTasks.statuses.${status}`)}</Button>)}</div>
+            {current.item.origin === 'source' && current.item.status === 'inbox' ? <p className="rounded-lg bg-muted p-3 text-sm">{t('personalTasks.inboxHint')}</p> : null}
+            <dl className="grid grid-cols-2 gap-2 text-sm">{(['due', 'defer_until', 'remind_at'] as const).map((field) => current.item[field] ? <div key={field}><dt className="text-muted-foreground">{t(`personalTasks.fields.${field}`)}</dt><dd>{formatTime(current.item[field])}</dd></div> : null)}</dl>
+            {current.item.remind_at ? <p className="text-xs text-muted-foreground">{current.item.reminder_delivered_revision === current.item.reminder_revision ? t('personalTasks.reminderDelivered') : current.item.reminder_synced_revision !== current.item.reminder_revision ? t('personalTasks.reminderPending') : new Date(current.item.remind_at).getTime() < Date.now() ? t('personalTasks.reminderUnsent') : null}</p> : null}
+            {current.item.body_md ? <MarkdownBlock>{current.item.body_md}</MarkdownBlock> : <p className="text-sm text-muted-foreground">{t('personalTasks.noContext')}</p>}
+            {current.item.references.length ? <div className="space-y-2"><h2 className="font-medium">{t('personalTasks.sources')}</h2><div className="flex flex-wrap gap-2">{current.item.references.map((reference) => <span key={`${reference.kind}:${reference.id}`}>
+              {reference.kind === 'memory' ? <MemoryEvidenceButton target={{title: reference.label, recordRef: {kind: 'event', id: reference.id}}} />
+                : reference.kind === 'chat' && reference.session_id ? <Button variant="outline" size="sm" disabled={pending} onClick={() => progressGuard.request(() => { if (reference.session_id) void openConversation(reference.session_id); })}>{reference.label || t('personalTasks.openConversation')}</Button>
+                  : <span className="text-xs text-muted-foreground">{reference.label || t(`personalTasks.referenceKinds.${reference.kind}`)}</span>}
+            </span>)}</div></div> : null}
+            {current.item.kind === 'project' ? <div className="space-y-2"><div className="flex items-center justify-between"><h2 className="font-medium">{t('personalTasks.actions')}</h2><Button size="sm" variant="ghost" disabled={pending} onClick={() => progressGuard.request(() => { setDraft(null); setEditor({item: null, parentId: current.item.id}); })}>{t('personalTasks.addAction')}</Button></div>
+              <p className="text-xs text-muted-foreground">{t('personalTasks.progressCount', {done: current.children.filter((child) => child.status === 'completed').length, total: current.children.length})}</p>
+              {current.children.map((child) => <button type="button" key={child.id} disabled={pending} onClick={() => progressGuard.request(() => select(child.id))} className="flex w-full items-center justify-between rounded-lg border p-3 text-left text-sm"><span>{child.title}</span><ChevronRight className="h-4 w-4" /></button>)}</div> : null}
+          </fieldset>}
+          {current && <div className="space-y-2"><h2 className="font-medium">{t('personalTasks.progress')}</h2>
             <Textarea aria-label={t('personalTasks.progress')} disabled={pending} placeholder={t('personalTasks.progressHint')} value={note} onChange={(e) => setDraft({itemId: current.item.id, text: e.target.value})} maxLength={10000} />
-            <Button variant="outline" disabled={pending || !note.trim()} onClick={() => { void updateItem(current.item, undefined, note.trim()); }}>{t('personalTasks.recordProgress')}</Button>
+            <Button variant="outline" disabled={pending || !!detailError || !note.trim()} onClick={() => { void updateItem(current.item, undefined, note.trim()); }}>{t('personalTasks.recordProgress')}</Button>
             <ol className="space-y-3 pt-3">{current.changes.map((change) => <li key={change.id} className="border-l-2 pl-3"><div className="flex gap-2 text-xs text-muted-foreground"><span>{t(`personalTasks.changes.${change.action}`, {defaultValue: t('personalTasks.changes.update')})}</span><span>{new Date(change.created_at * 1000).toLocaleString(i18n.language)}</span><span>{t(`personalTasks.actors.${change.actor}`, {defaultValue: change.actor})}</span></div>{Object.entries(change.action === 'create' ? {} : change.changes).map(([field, value]) => {
               const after = value && typeof value === 'object' && 'after' in value ? value.after : null;
               return <p key={field} className="mt-1 text-sm">{t(`personalTasks.fields.${field}`, {defaultValue: field})}{['body_md', 'parent_id'].includes(field) ? `: ${t('personalTasks.contextUpdated')}` : typeof after === 'string' ? `: ${field === 'status' ? t(`personalTasks.statuses.${after}`) : field === 'kind' ? t(`personalTasks.${after}`) : after}` : `: ${t('personalTasks.cleared')}`}</p>;
-            })}{change.note ? <MarkdownBlock>{change.note}</MarkdownBlock> : null}</li>)}</ol>{current.next_history_offset !== null ? <Button variant="ghost" disabled={historyPending} onClick={() => { void loadHistory(); }}>{t('personalTasks.moreHistory')}</Button> : null}
-          </div>
-        </SheetBody> : null}
+            })}{change.note ? <MarkdownBlock>{change.note}</MarkdownBlock> : null}</li>)}</ol>{current.next_history_offset !== null ? <Button variant="ghost" disabled={historyPending || !!detailError} onClick={() => { void loadHistory(); }}>{t('personalTasks.moreHistory')}</Button> : null}
+          </div>}
+        </SheetBody>
       </TaskDetailSheet>
     )}
     {editor ? <PersonalTaskEditor key={editor.item ? `edit:${editor.item.id}` : 'new'} item={editor.item} parentId={editor.parentId} projectRevision={projectRevision} onClose={() => setEditor(null)} onSaved={(item) => { setEditor(null); select(item.id); refresh(); }} /> : null}
