@@ -67,6 +67,7 @@ interface PluginSettingsFieldsProps {
   onChange: (key: string, value: unknown) => void;
   disabled?: boolean;
   pluginId?: string;
+  activeTab?: string;
   compact?: boolean;
   getValidationIssue?: (field: ExtensionFieldSpec) => DynamicConfigIssue | null;
   renderField?: (field: ExtensionFieldSpec) => React.ReactNode;
@@ -99,6 +100,7 @@ export const PluginSettingsFields: React.FC<PluginSettingsFieldsProps> = ({
   values,
   onChange,
   disabled = false,
+  activeTab,
   compact = false,
   getValidationIssue,
   renderField,
@@ -139,6 +141,7 @@ export const PluginSettingsFields: React.FC<PluginSettingsFieldsProps> = ({
               {sectionFields.map((field) => (
                 <React.Fragment key={field.key}>
                 {renderField?.(field) ?? <DynamicConfigField
+                  key={field.type === 'secret' ? activeTab : undefined}
                   spec={{
                     ...field,
                     label: getTranslatedFieldValue(field, 'label', field.label),

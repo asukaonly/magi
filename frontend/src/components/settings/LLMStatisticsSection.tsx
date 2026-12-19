@@ -328,7 +328,7 @@ const LLMStatisticsSectionInner: FC = () => {
                 ))}
               </TabsList>
             </div>
-            <TabsPanels values={TABLE_TABS} className="space-y-3">
+            <TabsPanels values={TABLE_TABS} activeValue={activeTab} className="space-y-3">
               {activeTab !== 'requestKinds' && (
                 <div className="flex flex-wrap gap-2">
                   <ChoiceField

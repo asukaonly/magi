@@ -441,12 +441,14 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
         {!activeSettingsTabUnavailable ? (
           <>
             <PluginSettingsCustomBlocks
+              key={`blocks-${activeSettingsTab?.value}`}
               connectionId={source.connection_id}
               blocks={source.settings_ui_blocks ?? []}
               values={detailValues}
               onChange={patchField}
             />
             <PluginSettingsFields
+              activeTab={activeSettingsTab?.value}
               fields={visibleDetailFields}
               values={detailValues}
               onChange={patchField}
@@ -460,6 +462,7 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
               }}>{t('plugins.connections.reloadEditor')}</Button>
             </div> : null}
             <PluginSettingsActions
+              key={`actions-${activeSettingsTab?.value}`}
               pluginId={source.plugin_id}
               connectionId={source.connection_id}
               connectionEnabled={source.enabled}

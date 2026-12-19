@@ -402,6 +402,54 @@ describe('In-place source management sheets', () => {
     expect(pluginsApi.updateConnection).not.toHaveBeenCalled();
   });
 
+  it('keeps only shared tag drafts across tabs and isolates plugin and account changes', async () => {
+    const user = userEvent.setup();
+    const control = 'sources.chrome_history.mode';
+    const common = {
+      key: 'sources.chrome_history.excluded', label: 'Excluded domains', type: 'tags',
+      default: [], description: '', required: false, options: [], section: 'general', surface: 'timeline', order: 1,
+    } satisfies SourceStatusItem['fields'][number];
+    const source: SourceStatusItem = {
+      ...chromeWork,
+      fields: [
+        common,
+        { ...common, key: 'workOnly', label: 'Only in work', depends_on_key: control, depends_on_values: ['work'] },
+        { ...common, key: 'token', type: 'secret', default: '', label: 'Token' },
+      ],
+      current_settings: { [control]: 'work' },
+      settings_layout: {
+        kind: 'tabs', controller_key: control,
+        tabs: [{ tab_id: 'work', value: 'work', label: 'Work' }, { tab_id: 'home', value: 'home', label: 'Home' }],
+      },
+    };
+    const sheet = (status: SourceStatusItem) => (
+      <SourceConfigSheet open onOpenChange={vi.fn()} sourceLabel="Browser" onRefreshSources={vi.fn()}
+        selectedSourceName={status.source_name} selectedConnectionId={status.connection_id} statuses={[status]} />
+    );
+    const view = render(sheet(source));
+    const input = () => screen.getByRole('textbox', { name: 'Excluded domains' });
+    await user.type(input(), 'shared');
+    await user.type(screen.getByLabelText('Only in work'), 'private');
+    await user.click(screen.getByRole('button', { name: 'settings.showSensitiveValue' }));
+    expect(screen.getByLabelText('Token')).toHaveAttribute('type', 'text');
+    await user.click(screen.getByRole('tab', { name: 'Home' }));
+    expect(input()).toHaveValue('shared');
+    expect(screen.queryByLabelText('Only in work')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Token')).toHaveAttribute('type', 'password');
+    await user.click(screen.getByRole('tab', { name: 'Work' }));
+    expect(screen.getByLabelText('Only in work')).toHaveValue('');
+    expect(input()).toHaveValue('shared');
+    await user.type(input(), '{Enter}next');
+    expect(screen.getByText('shared')).toBeInTheDocument();
+    view.rerender(sheet({ ...source, plugin_id: 'other-plugin' }));
+    expect(input()).toHaveValue('');
+    expect(screen.queryByText('shared')).not.toBeInTheDocument();
+    await user.type(input(), 'another');
+    view.rerender(sheet({ ...source, plugin_id: 'other-plugin', connection_id: 'other-account' }));
+    expect(input()).toHaveValue('');
+    expect(pluginsApi.updateConnection).not.toHaveBeenCalled();
+  });
+
   it('discards only on explicit confirmation and returns to the draft on cancellation', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();

@@ -226,6 +226,11 @@ describe('LLMStatisticsSection', () => {
     expect(screen.getAllByText('openai').length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('tab', { name: 'settings.statistics.llm.tabs.requestKinds' }));
+    for (const tab of screen.getAllByRole('tab')) {
+      const panel = document.getElementById(tab.getAttribute('aria-controls')!);
+      expect(panel).toHaveAttribute('aria-labelledby', tab.id);
+      expect(panel?.hidden).toBe(tab.getAttribute('aria-selected') !== 'true');
+    }
     expect(screen.getByText('settings.statistics.llm.table.columns.scenario')).toBeInTheDocument();
     expect(screen.getByText('settings.statistics.llm.table.columns.stage')).toBeInTheDocument();
     expect(screen.getByText('settings.statistics.llm.requestKindScenarios.generalChat')).toBeInTheDocument();

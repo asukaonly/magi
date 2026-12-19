@@ -52,7 +52,7 @@ export function SourceConfigSheet(props: SourceConfigSheetProps) {
     );
   }
   const source = matches[0];
-  return <ConnectionConfigSheet key={JSON.stringify([source.source_name, source.connection_id])}
+  return <ConnectionConfigSheet key={JSON.stringify([source.plugin_id, source.source_name, source.connection_id])}
     {...props} source={source} />;
 }
 

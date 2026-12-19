@@ -69,7 +69,7 @@ export const PluginSettingsTabs: React.FC<PluginSettingsTabsProps> = ({
           </TabsTrigger>
         ))}
       </TabsList>
-      <TabsPanels values={layout.tabs.map(tab => tab.value)} className="mt-3 space-y-5">
+      <TabsPanels values={layout.tabs.map(tab => tab.value)} activeValue={activeTab.value} className="mt-3 space-y-5">
         {unavailableReason ? (
           <p className="rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm">{unavailableReason}</p>
         ) : activeDescription ? (

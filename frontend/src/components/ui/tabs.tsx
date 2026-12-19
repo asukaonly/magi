@@ -43,15 +43,21 @@ const TabsContent = React.forwardRef<
 ));
 TabsContent.displayName = TabsPrimitive.Content.displayName;
 
-/** Give each trigger a panel while rendering a single controlled child tree. */
-export function TabsPanels({ values, children, className }: {
+/** Keep the shared view mounted. Inactive triggers still need an aria-controls target. */
+export function TabsPanels({ values, activeValue, children, className }: {
   values: readonly string[];
+  activeValue: string;
   children: React.ReactNode;
   className?: string;
 }) {
-  return values.map(value => (
-    <TabsContent key={value} value={value} className={className}>{children}</TabsContent>
-  ));
+  return (
+    <>
+      <TabsContent value={activeValue} className={className}>{children}</TabsContent>
+      {values.filter(value => value !== activeValue).map(value => (
+        <TabsContent key={value} value={value} />
+      ))}
+    </>
+  );
 }
 
 export { Tabs, TabsContent, TabsList, TabsTrigger };

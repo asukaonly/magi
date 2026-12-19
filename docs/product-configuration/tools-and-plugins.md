@@ -77,6 +77,10 @@ Expected product behavior:
   editable technical parameters, collapsed by default. Privacy exclusions remain
   visible. Internal `advanced` controls and first-run `activation` fields are not
   ordinary connection settings. This is shared host UI, with no per-plugin pages.
+- switching a source configuration tab preserves unfinished tag input for fields
+  that stay visible on the same connection. Only pressing Enter or the add button
+  adds the tag to the settings draft. Hidden controls unmount, secret visibility
+  resets, and local input is never transferred to another plugin or connection.
 - the shared connection dialog uses a single-column form without a generic form
   introduction or a redundant lone section title. Plugin purpose, field help,
   section notes and multi-section headings remain visible; access approval and
