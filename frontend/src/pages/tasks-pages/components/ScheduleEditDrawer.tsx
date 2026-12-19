@@ -5,15 +5,20 @@ import { toast } from 'sonner';
 import {
   schedulesApi,
   type ScheduleDTO,
-  type ScheduleTriggerType,
   type UpdateScheduleRequest,
 } from '@/api';
 import { Button } from '@/components/ui/button';
+import { ChoiceField } from '@/components/ui/select';
+import { DateTimeField } from '@/components/ui/date-time-field';
+import { DiscardChangesDialog } from '@/components/ui/discard-changes-dialog';
 import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import {
   Sheet,
+  SheetBody,
   SheetContent,
+  SheetFooter,
+  useSheetExit,
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
@@ -57,10 +62,15 @@ const secondsToLocalInput = (seconds: number | null): string => {
   return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
 };
 
-const drawerFieldLabelClass = 'text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground';
-const drawerSectionClass = 'rounded-lg border border-border/60 bg-background/70 p-5';
+const drawerFieldLabelClass = 'text-sm font-medium text-muted-foreground';
+const drawerSectionClass = 'border-b border-border/60 pb-5 last:border-0';
 
-export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
+export function ScheduleEditDrawer(props: ScheduleEditDrawerProps) {
+  if (props.mode !== 'create' && !props.schedule) return null;
+  return <ScheduleForm key={props.schedule?.schedule_id ?? 'create'} {...props} />;
+}
+
+const ScheduleForm: React.FC<ScheduleEditDrawerProps> = ({
   mode = 'edit',
   schedule,
   onClose,
@@ -69,40 +79,40 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
 }) => {
   const { t } = useTranslation('app');
   const isCreate = mode === 'create';
-  const [displayName, setDisplayName] = useState('');
-  const [enabled, setEnabled] = useState(true);
-  const [triggerType, setTriggerType] = useState<ScheduleTriggerType>('interval');
-  const [intervalSeconds, setIntervalSeconds] = useState('3600');
-  const [onceRunAt, setOnceRunAt] = useState('');
-  const [cronConfig, setCronConfig] = useState(JSON.stringify(DEFAULT_CRON_CONFIG, null, 2));
-  const [targetPrompt, setTargetPrompt] = useState('');
+  const exit = useSheetExit();
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
-  const [createId, setCreateId] = useState(generateScheduleId);
+  const [createId] = useState(generateScheduleId);
   const beginRequest = useRequestOwner(isCreate ? 'create' : schedule?.schedule_id ?? 'closed');
+  const initial = React.useMemo(() => ({
+    displayName: '',
+    enabled: schedule?.enabled ?? true,
+    triggerType: schedule?.trigger.trigger_type ?? 'interval',
+    intervalSeconds: schedule ? String(toFiniteNumber(schedule.trigger.config.seconds) ?? 300) : '3600',
+    onceRunAt: schedule ? secondsToLocalInput(toFiniteNumber(schedule.trigger.config.run_at)) : '',
+    cronConfig: JSON.stringify(schedule?.trigger.config ?? DEFAULT_CRON_CONFIG, null, 2),
+    targetPrompt: schedule ? getSchedulePrompt(schedule) : '',
+  }), [schedule]);
+  const [draft, setDraft] = useState(initial);
+  const {displayName, enabled, triggerType, intervalSeconds, onceRunAt, cronConfig, targetPrompt} = draft;
+  function update(patch: Partial<typeof draft>) {
+    setDraft(previous => ({...previous, ...patch}));
+  }
 
   useEffect(() => {
     setConflict(false);
     setSaving(false);
-    if (isCreate) {
-      setCreateId(generateScheduleId());
-      setDisplayName('');
-      setEnabled(true);
-      setTriggerType('interval');
-      setIntervalSeconds('3600');
-      setOnceRunAt('');
-      setCronConfig(JSON.stringify(DEFAULT_CRON_CONFIG, null, 2));
-      setTargetPrompt('');
-      return;
-    }
-    if (!schedule) return;
-    setEnabled(schedule.enabled);
-    setTriggerType(schedule.trigger.trigger_type);
-    setIntervalSeconds(String(toFiniteNumber(schedule.trigger.config.seconds) ?? 300));
-    setOnceRunAt(secondsToLocalInput(toFiniteNumber(schedule.trigger.config.run_at)));
-    setCronConfig(JSON.stringify(schedule.trigger.config || {}, null, 2));
-    setTargetPrompt(getSchedulePrompt(schedule));
-  }, [schedule, isCreate]);
+    setConfirmDiscard(false);
+    setDraft(initial);
+  }, [initial]);
+
+  function requestClose() {
+    if (saving || !exit.open) return;
+    if (Object.entries(initial).some(([key, value]) => draft[key as keyof typeof draft] !== value)) {
+      setConfirmDiscard(true);
+    } else exit.close(onClose);
+  }
 
   const buildConfig = (): Record<string, unknown> | null => {
     if (triggerType === 'interval') {
@@ -154,7 +164,7 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
         if (!isCurrent()) return;
         toast.success(t('tasks.scheduled.feedback.createSuccess'));
         onSaved();
-        onClose();
+        exit.close(onClose);
       } catch {
         if (isCurrent()) toast.error(t('tasks.scheduled.feedback.createFailed'));
       } finally {
@@ -190,7 +200,7 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
       if (!isCurrent()) return;
       toast.success(t('tasks.scheduled.feedback.saveSuccess'));
       onSaved();
-      onClose();
+      exit.close(onClose);
     } catch (error) {
       if (!isCurrent()) return;
       const changed = error != null && typeof error === 'object' && 'status' in error && (error.status === 409 || error.status === 428);
@@ -201,7 +211,6 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
     }
   };
 
-  const open = isCreate || Boolean(schedule);
   const titleText = isCreate
     ? t('tasks.scheduled.actions.create')
     : schedule
@@ -209,14 +218,14 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
       : t('tasks.scheduled.edit.title');
 
   return (
-    <Sheet open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent size="xl">
+    <Sheet open={exit.open} onOpenChange={next => { if (!next) requestClose(); }}>
+      <SheetContent size="lg" aria-describedby={undefined} onCloseAutoFocus={exit.onCloseAutoFocus}>
         <SheetHeader>
           <SheetTitle className="leading-snug">{titleText}</SheetTitle>
         </SheetHeader>
         {(isCreate || schedule) ? (
           <div className="flex min-h-0 flex-1 flex-col text-sm">
-            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-8 py-6">
+            <SheetBody className="space-y-5">
               {conflict && (
                 <div role="alert" className="rounded-lg border border-amber-500/40 p-4">
                   <p>{t('tasks.scheduled.feedback.changedOnCenter')}</p>
@@ -235,7 +244,7 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
                     <span className={drawerFieldLabelClass}>{t('tasks.scheduled.fields.displayName')}</span>
                     <Input disabled={saving}
                       value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
+                      onChange={(e) => update({displayName: e.target.value})}
                       placeholder={t('tasks.scheduled.fields.displayNamePlaceholder', { defaultValue: 'My scheduled task' })}
                     />
                   </label>
@@ -273,7 +282,7 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
                       <Textarea disabled={saving}
                         aria-label={t('tasks.scheduled.fields.promptText')}
                         value={targetPrompt}
-                        onChange={(event) => setTargetPrompt(event.target.value)}
+                        onChange={(event) => update({targetPrompt: event.target.value})}
                         rows={6}
                         className="min-h-[150px] resize-y leading-6"
                       />
@@ -300,7 +309,7 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
                   <input
                     type="checkbox" disabled={saving}
                     checked={enabled}
-                    onChange={(event) => setEnabled(event.target.checked)}
+                    onChange={(event) => update({enabled: event.target.checked})}
                     className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
                   />
                 </label>
@@ -312,15 +321,13 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
                     <span className={drawerFieldLabelClass}>
                       {t('tasks.scheduled.fields.triggerType')}
                     </span>
-                    <select disabled={saving}
-                      value={triggerType}
-                      onChange={(event) => setTriggerType(event.target.value as ScheduleTriggerType)}
-                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    >
-                      <option value="interval">{t('tasks.scheduled.triggerTypes.interval')}</option>
-                      <option value="once">{t('tasks.scheduled.triggerTypes.once')}</option>
-                      <option value="cron">{t('tasks.scheduled.triggerTypes.cron')}</option>
-                    </select>
+                    <ChoiceField disabled={saving} value={triggerType}
+                      ariaLabel={t('tasks.scheduled.fields.triggerType')}
+                      options={(['interval', 'once', 'cron'] as const).map(value => ({
+                        value, label: t('tasks.scheduled.triggerTypes.' + value),
+                      }))}
+                      onChange={value => update({triggerType: value})}
+                    />
                   </label>
 
                   {triggerType === 'interval' ? (
@@ -332,7 +339,7 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
                         type="number"
                         min={1}
                         value={intervalSeconds}
-                        onChange={(event) => setIntervalSeconds(event.target.value)}
+                        onChange={(event) => update({intervalSeconds: event.target.value})}
                       />
                     </label>
                   ) : null}
@@ -342,10 +349,9 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
                       <span className={drawerFieldLabelClass}>
                         {t('tasks.scheduled.fields.runAt')}
                       </span>
-                      <Input disabled={saving}
-                        type="datetime-local"
-                        value={onceRunAt}
-                        onChange={(event) => setOnceRunAt(event.target.value)}
+                      <DateTimeField disabled={saving} mode="datetime-local" required
+                        label={t('tasks.scheduled.fields.runAt')} value={onceRunAt}
+                        onChange={value => update({onceRunAt: value})}
                       />
                     </label>
                   ) : null}
@@ -357,7 +363,7 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
                       </span>
                       <Textarea disabled={saving}
                         value={cronConfig}
-                        onChange={(event) => setCronConfig(event.target.value)}
+                        onChange={(event) => update({cronConfig: event.target.value})}
                         rows={8}
                         className="min-h-[180px] font-mono text-xs"
                       />
@@ -365,21 +371,20 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
                   ) : null}
                 </div>
               </section>
-            </div>
-
-            <div className="shrink-0 bg-card px-8 pb-6 pt-3">
-              <div className="flex items-center justify-end gap-2 rounded-lg border border-border/60 bg-background/70 px-4 py-3 shadow-xs">
-                <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+            </SheetBody>
+            <SheetFooter>
+                <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={requestClose}>
                   {t('tasks.scheduled.actions.cancelEdit')}
                 </Button>
                 <Button type="button" size="sm" onClick={() => void handleSave()} disabled={saving || conflict}>
                   {saving ? <LoadingSpinner className="mr-2 h-3.5 w-3.5" /> : null}
                   {t('tasks.scheduled.actions.save')}
                 </Button>
-              </div>
-            </div>
+            </SheetFooter>
           </div>
         ) : null}
+        <DiscardChangesDialog open={confirmDiscard} onKeep={() => setConfirmDiscard(false)}
+          onDiscard={() => { setConfirmDiscard(false); exit.close(onClose); }} />
       </SheetContent>
     </Sheet>
   );

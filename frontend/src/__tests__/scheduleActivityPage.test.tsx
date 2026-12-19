@@ -102,10 +102,8 @@ describe('ScheduleActivityPage', () => {
     render(<MemoryRouter><ScheduleActivityPage /></MemoryRouter>);
     await screen.findByText('Test activity');
 
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'tasks.scheduled.columns.status' }),
-      'failed',
-    );
+    await user.click(screen.getByRole('combobox', { name: 'tasks.scheduled.columns.status' }));
+    await user.click(await screen.findByRole('option', { name: /tasks.scheduled.activityStatus.failed/ }));
 
     await waitFor(() => {
       expect(schedulesListActivityMock).toHaveBeenLastCalledWith(expect.objectContaining({

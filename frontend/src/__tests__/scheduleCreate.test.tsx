@@ -101,6 +101,22 @@ describe('ScheduleEditDrawer create mode', () => {
     expect(typeof body.schedule_id).toBe('string');
     expect(body.schedule_id.startsWith('user-')).toBe(true);
     expect(onSaved).toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('keeps a one-off draft when the user cancels dismissal', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<ScheduleEditDrawer mode="create" schedule={null} onClose={onClose} onSaved={vi.fn()} />);
+    await user.click(screen.getByRole('combobox', { name: 'tasks.scheduled.fields.triggerType' }));
+    await user.click(await screen.findByRole('option', { name: 'tasks.scheduled.triggerTypes.once' }));
+    const field = screen.getByRole('button', { name: 'tasks.scheduled.fields.runAt' });
+    await user.click(field);
+    await user.type(screen.getByLabelText('controls.date'), '2030-04-18');
+    await user.click(screen.getByRole('button', {name:'controls.apply'}));
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', {name: 'controls.keepEditing'}));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(field).toHaveTextContent('2030-04-18');
   });
 });

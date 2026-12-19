@@ -44,14 +44,6 @@ vi.mock('@/api/modules/schedules', () => ({
   },
 }));
 
-vi.mock('@/components/ui/sheet', () => ({
-  Sheet: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
-    open ? <div data-testid="sheet">{children}</div> : null,
-  SheetContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  SheetTitle: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-
 const makeSchedule = (overrides: Partial<ScheduleDTO> = {}): ScheduleDTO => ({
   revision: 1,
   schedule_id: 'source-sync:screen-time:screen_time',

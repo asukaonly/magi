@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { toast } from 'sonner';
-import { ChevronDown } from 'lucide-react';
+import { ChoiceField } from '@/components/ui/select';
 
 import { schedulesApi, type ScheduleActivityDTO, type ScheduleDTO } from '@/api';
 import { cn } from '@/lib/utils';
@@ -243,21 +243,12 @@ const StatusFilterSelect: React.FC<{
       <span className="text-xs text-muted-foreground">
         {t('tasks.scheduled.columns.status')}
       </span>
-      <div className="relative">
-        <select
-          value={value}
-          aria-label={t('tasks.scheduled.columns.status')}
-          onChange={(event) => onChange(event.target.value as StatusFilter)}
-          className="h-8 appearance-none rounded-lg border-0 bg-muted/35 pl-3 pr-8 text-xs font-medium text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.45)] outline-hidden transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary/15"
-        >
-          {STATUS_CHIPS.map((status) => (
-            <option key={status} value={status}>
-              {t(`tasks.scheduled.activityStatus.${status}`)} · {counts[status] ?? 0}
-            </option>
-          ))}
-        </select>
-        <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-      </div>
+      <ChoiceField value={value} ariaLabel={t('tasks.scheduled.columns.status')} onChange={onChange}
+        className="h-8 w-auto text-xs font-medium"
+        options={STATUS_CHIPS.map(status => ({
+          value: status, label: t('tasks.scheduled.activityStatus.' + status) + ' · ' + (counts[status] ?? 0),
+        }))}
+      />
     </div>
   );
 };

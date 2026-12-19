@@ -8,6 +8,7 @@ import { personalTasksApi } from '@/api/modules/personalTasks';
 import { Ellipsis } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -194,7 +195,7 @@ function WatchEditor({ editor, sources, pending, onClose, onSave }: { editor: Ed
             </fieldset>
             <label className="grid gap-2 text-sm font-medium">
               {t('attentionWatches.fields.expires')}
-              <Input type="datetime-local" value={expiry} onChange={(event) => setExpiry(event.target.value)} />
+              <DateTimeField mode="datetime-local" label={t('attentionWatches.fields.expires')} value={expiry} onChange={setExpiry} />
             </label>
             {!expiryValid ? <p role="alert" className="text-sm text-destructive">{t('attentionWatches.invalidExpiry')}</p> : null}
             {fields.item_id ? <p className="text-xs text-muted-foreground">{t('attentionWatches.linked')}</p> : null}
