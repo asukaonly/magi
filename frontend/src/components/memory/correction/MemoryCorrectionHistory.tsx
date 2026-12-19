@@ -206,7 +206,7 @@ export function MemoryCorrectionHistory({
           ref={historyTitleRef}
           id="memory-correction-history-title"
           tabIndex={-1}
-          className="flex items-center gap-2 rounded-sm text-sm font-semibold text-[hsl(var(--memory-title))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.18)]"
+          className="flex items-center gap-2 rounded-sm text-sm font-semibold text-[hsl(var(--memory-title))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         >
           <History className="h-4 w-4" aria-hidden="true" />
           {t('memory.correction.history.title', { defaultValue: '修正记录' })}
@@ -394,7 +394,7 @@ export function MemoryCorrectionHistory({
 
       {history?.versions && history.versions.length > 0 ? (
         <details className="group mt-4">
-          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-lg text-sm text-[hsl(var(--memory-body))] outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.14)]">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between rounded-lg text-sm text-[hsl(var(--memory-body))] outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
             <span>{t('memory.correction.history.versions', { defaultValue: '查看内容变化' })}</span>
             <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
           </summary>

@@ -7,6 +7,8 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { MEMORY_FILTER_INPUT_CLASS } from '@/components/memory/memoryFieldStyles';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -173,7 +175,7 @@ export function SourceRecentEvents({
           <PopoverTrigger asChild>
             <button
               type="button"
-              className="inline-flex h-10 w-full min-w-38 items-center justify-between gap-2 rounded-md bg-[hsl(var(--memory-panel-subtle)/0.58)] px-3 text-sm text-[hsl(var(--memory-title))] transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.88)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.18)] sm:w-fit"
+              className="inline-flex h-10 w-full min-w-38 items-center justify-between gap-2 rounded-md bg-[hsl(var(--memory-panel-subtle)/0.58)] px-3 text-sm text-[hsl(var(--memory-title))] transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.88)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring sm:w-fit"
             >
               <span className="inline-flex min-w-0 items-center gap-2">
                 <CalendarDays className="h-3.5 w-3.5 text-[hsl(var(--memory-muted))]" aria-hidden="true" />
@@ -245,16 +247,17 @@ export function SourceRecentEvents({
         </Popover>
           <div className="relative min-w-0 sm:w-[300px]">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[hsl(var(--memory-muted))]" aria-hidden="true" />
-            <input
+            <Input
               value={queryDraft}
               onChange={(event) => onQueryDraftChange(event.target.value)}
+              aria-label={t('memory.sourcesPage.detail.searchPlaceholder')}
               placeholder={t('memory.sourcesPage.detail.searchPlaceholder')}
-              className="h-10 w-full rounded-md border border-[hsl(var(--memory-input-border)/0.54)] bg-[hsl(var(--memory-input-bg)/0.76)] pl-9 pr-11 text-sm text-[hsl(var(--memory-title))] outline-hidden transition-[border-color,background-color,box-shadow] duration-200 placeholder:text-[hsl(var(--memory-muted))] focus:border-[hsl(var(--memory-accent)/0.42)] focus:bg-[hsl(var(--memory-input-bg))] focus:shadow-[0_0_0_3px_hsl(var(--memory-accent)/0.08)]"
+              className={cn(MEMORY_FILTER_INPUT_CLASS, 'h-10 rounded-md pl-9 pr-11')}
             />
             <button
               type="submit"
               aria-label={t('memory.sourcesPage.detail.searchAction')}
-              className="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-sm text-[hsl(var(--memory-muted))] transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.82)] hover:text-[hsl(var(--memory-title))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.18)]"
+              className="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-sm text-[hsl(var(--memory-muted))] transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.82)] hover:text-[hsl(var(--memory-title))] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Search className="h-3.5 w-3.5" aria-hidden="true" />
             </button>

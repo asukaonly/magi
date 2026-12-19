@@ -98,7 +98,7 @@ export function RecordDrawer({
           <DrawerSection title={label('drawer.related', '来源依据')}>
             {record.related && record.related.length > 0 ? (
               <details className="group">
-                <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-1 py-1 text-sm text-[hsl(var(--memory-body))] outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.14)]">
+                <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-1 py-1 text-sm text-[hsl(var(--memory-body))] outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
                   <span>{label('drawer.relatedCount', '关联 {{count}} 条来源记录', { count: record.related.length })}</span>
                   <span className="inline-flex items-center gap-1 text-xs text-[hsl(var(--memory-muted))]">
                     {label('drawer.showReferences', '查看引用编号')}
@@ -140,7 +140,7 @@ export function RecordDrawer({
 
           <DrawerSection>
             <details className="group">
-              <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-1 py-1 text-sm font-medium text-[hsl(var(--memory-title))] outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.14)]">
+              <summary className="flex cursor-pointer list-none items-center justify-between rounded-lg px-1 py-1 text-sm font-medium text-[hsl(var(--memory-title))] outline-hidden focus-visible:ring-2 focus-visible:ring-ring">
                 <span>{label('drawer.internalInfo', '内部信息')}</span>
                 <span className="inline-flex items-center gap-1 text-xs font-normal text-[hsl(var(--memory-muted))]">
                   {label('drawer.expandInternalInfo', '展开查看')}

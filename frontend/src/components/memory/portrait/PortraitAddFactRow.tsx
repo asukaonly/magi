@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { manualEntriesApi } from '@/api/modules/manualEntries';
+import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+import { MEMORY_FILTER_INPUT_CLASS } from '@/components/memory/memoryFieldStyles';
 import { Button } from '@/components/ui/button';
 import { PORTRAIT_STARTERS, type PortraitPrefillRequest } from './portraitStarterPrompts';
 
@@ -63,7 +66,7 @@ export const PortraitAddFactRow = ({ onSubmitted, showStarterPrompts = false, pr
   return (
     <div data-testid="portrait-add-fact">
       <div className="flex items-center gap-2">
-        <input
+        <Input
           ref={inputRef}
           type="text"
           value={value}
@@ -79,7 +82,7 @@ export const PortraitAddFactRow = ({ onSubmitted, showStarterPrompts = false, pr
               void submit();
             }
           }}
-          className="h-9 min-w-0 flex-1 rounded-lg border border-[hsl(var(--memory-input-border)/0.75)] bg-[hsl(var(--memory-input-bg))] px-3.5 text-sm text-[hsl(var(--memory-title))] outline-hidden transition-colors placeholder:text-[hsl(var(--memory-input-placeholder))] hover:border-[hsl(var(--memory-input-border))] focus:border-[hsl(var(--memory-accent)/0.55)] focus:bg-[hsl(var(--memory-panel-elevated))] focus:ring-2 focus:ring-[hsl(var(--memory-accent)/0.16)]"
+          className={cn(MEMORY_FILTER_INPUT_CLASS, 'flex-1 px-3.5')}
         />
         {value.trim() || submitting ? (
           <Button

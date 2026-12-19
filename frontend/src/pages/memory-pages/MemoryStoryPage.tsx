@@ -251,7 +251,7 @@ export const MemoryStoryPage = () => {
                       type="button"
                       onClick={() => setDetailId(featuredStory.summary_id)}
                       aria-label={t('memory.stories.actions.readFull')}
-                      className="group mt-5 block w-full rounded-md text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.2)]"
+                      className="group mt-5 block w-full rounded-md text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <p
                         data-testid="memory-stories-featured-preview"

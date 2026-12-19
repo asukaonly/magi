@@ -16,6 +16,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { Link } from 'react-router';
+import { Input } from '@/components/ui/input';
+import { MEMORY_FILTER_INPUT_CLASS } from '@/components/memory/memoryFieldStyles';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
@@ -143,7 +145,7 @@ export function LayerWorkspace({
           {showSearch ? (
             <label className="relative block w-full min-w-0 md:w-[280px]">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[hsl(var(--memory-muted))]" />
-              <input
+              <Input
                 type="search"
                 aria-label={label('objects.searchLabel', '搜索当前选项记录')}
                 placeholder={label('objects.searchPlaceholderForCategory', '搜索{{category}}', { category: selectedLayer.label })}
@@ -164,7 +166,7 @@ export function LayerWorkspace({
                     commitSearchQuery(value);
                   }
                 }}
-                className="h-10 w-full rounded-lg border border-[hsl(var(--memory-input-border)/0.56)] bg-[hsl(var(--memory-input-bg)/0.84)] pl-9 pr-3 text-sm text-[hsl(var(--memory-title))] outline-hidden transition-colors duration-200 placeholder:text-[hsl(var(--memory-muted))] hover:border-[hsl(var(--memory-input-border)/0.8)] focus:border-[hsl(var(--memory-accent)/0.48)] focus:ring-2 focus:ring-[hsl(var(--memory-accent)/0.12)]"
+                className={cn(MEMORY_FILTER_INPUT_CLASS, 'h-10 pl-9')}
               />
             </label>
           ) : null}
@@ -260,7 +262,7 @@ export function LayerWorkspace({
                         type="button"
                         aria-label={label('objects.openRecord', '打开记录 {{title}}', { title: listCopy.title })}
                         onClick={() => onSelectRecord(record)}
-                        className="grid w-full items-center rounded-lg px-3 py-3 text-left text-xs transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.58)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.14)]"
+                        className="grid w-full items-center rounded-lg px-3 py-3 text-left text-xs transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.58)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                         style={{ gridTemplateColumns: tableGridTemplate }}
                       >
                         <span className="min-w-0">

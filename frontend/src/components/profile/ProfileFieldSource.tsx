@@ -25,7 +25,7 @@ export function ProfileFieldSource({ profile, fieldKey, onChanged }: ProfileFiel
     return null;
   }
   return (
-    <span className="inline-flex items-center text-[11px] leading-5 text-[hsl(var(--memory-muted)/0.82)]">
+    <span className="inline-flex items-center text-xs leading-5 text-[hsl(var(--memory-muted))]">
       {t('memory.portrait.identity.source', {
         source: t(`memory.portrait.identity.sources.${sourceLabel}`),
       })}

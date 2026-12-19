@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 
+export { MEMORY_FILTER_INPUT_CLASS } from '@/components/memory/memoryFieldStyles';
 export {
   MEMORY_GHOST_ACTION_CLASS,
   MEMORY_PRIMARY_ACTION_CLASS,
@@ -95,7 +96,7 @@ export const MemoryPageFrame = ({
 );
 
 export const memoryToolbarItemClass = (selected: boolean) => cn(
-  'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.24)]',
+  'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
   selected
     ? 'bg-[hsl(var(--memory-accent-soft)/0.62)] font-medium text-[hsl(var(--memory-title))]'
     : 'font-normal text-[hsl(var(--memory-muted))] hover:bg-[hsl(var(--memory-panel-subtle)/0.65)] hover:text-[hsl(var(--memory-title))]',
@@ -156,9 +157,6 @@ export const MemoryTag = ({ children }: { children: ReactNode }) => (
     {children}
   </span>
 );
-
-export const MEMORY_FILTER_INPUT_CLASS =
-  'h-9 rounded-lg border border-[hsl(var(--memory-input-border)/0.7)] bg-[hsl(var(--memory-input-bg))] px-3 text-sm text-[hsl(var(--memory-title))] placeholder:text-[hsl(var(--memory-input-placeholder))] placeholder:text-sm transition-colors hover:border-[hsl(var(--memory-input-border))] focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.16)] focus-visible:ring-offset-0';
 
 export const MEMORY_ACTION_BUTTON_CLASS =
   'h-9 rounded-lg border border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] px-3.5 text-sm font-medium text-[hsl(var(--memory-title))] transition-colors hover:bg-[hsl(var(--memory-panel-subtle))]';
