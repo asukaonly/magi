@@ -324,15 +324,23 @@ or data epoch change.
 
 ### Pairing QR payload
 
-When a paired desktop presents a one-time pairing grant, it may also display a
-QR code carrying a versioned JSON payload:
+A paired desktop may display a version 1 QR payload for an active grant.
+The complete JSON must fit in 412 UTF-8 bytes. For example,
 
 ```json
-{"v":1,"code":"<64 lowercase hex characters>","addresses":["https://magi.example:8443"]}
+{"v":1,"code":"<64 lowercase hex characters>","addresses":["https://magi.example:8443"],"server_id":"<service UUID>","identity_key":"<base64 Ed25519 public key>"}
 ```
 
-`addresses` contains only known non-loopback candidate endpoints (never a
-loopback-only URL); it may be empty when only a local loopback address is known,
-allowing the scanner to populate the one-time pairing code without overwriting
-or fabricating a service address. The QR payload is scoped to the open pairing
-dialog and cleared on close or expiry.
+Include at most four distinct HTTP or HTTPS origins, all using the same scheme.
+Exclude loopback and unspecified addresses. Never add HTTP alternatives to an
+HTTPS address. With any candidates, both `server_id` and `identity_key` are
+required and come from the paired service's authenticated `/api/server/info`.
+Before sending the code, verify the candidate against that identity using the
+credential-free nonce proof above. Only these probes may try multiple addresses.
+Submit the grant once to the first verified candidate. Never retry a pairing
+write at another address after an uncertain outcome. Verify each additional
+route before registering it.
+
+If there is no usable candidate, send only `v`, `code` and an empty `addresses`
+array. The scanner fills in the code and leaves the address for the user to
+confirm. The desktop clears the payload on dialog close or grant expiry.
