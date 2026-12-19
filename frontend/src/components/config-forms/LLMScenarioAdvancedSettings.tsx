@@ -1,3 +1,6 @@
+import { FieldRow } from '@/components/ui/field-row';
+import { elevatedField } from '@/components/ui/field-styles';
+import { Input } from '@/components/ui/input';
 import { useTranslation } from 'react-i18next';
 
 import type { LLMScenario } from '@/api/modules/config';
@@ -13,7 +16,6 @@ interface LLMScenarioAdvancedSettingsProps {
   concurrencyState: ScenarioConcurrencyState;
   expanded: boolean;
   isSettingsSurface: boolean;
-  inputClassName: string;
   disabled?: boolean;
   onToggle: () => void;
   onMaxConcurrencyChange: (scenario: LLMScenario, value: number | null) => void;
@@ -24,7 +26,6 @@ export function LLMScenarioAdvancedSettings({
   concurrencyState,
   expanded,
   isSettingsSurface,
-  inputClassName,
   disabled = false,
   onToggle,
   onMaxConcurrencyChange,
@@ -55,33 +56,32 @@ export function LLMScenarioAdvancedSettings({
 
       {expanded ? (
         <div className="space-y-2">
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium">{t('llm.fields.maxConcurrency')}</span>
-            <input
-              aria-label={t('llm.fields.maxConcurrency')}
-              className={inputClassName}
-              type="number"
-              min={1}
-              step={1}
-              disabled={disabled}
-              value={
-                concurrencyState.effectiveMaxConcurrency !== null
-                  ? String(concurrencyState.effectiveMaxConcurrency)
-                  : ''
-              }
-              placeholder={t('llm.modelSelection.maxConcurrencyPlaceholder')}
-              onChange={(event) => {
-                const nextValue = event.target.value.trim();
-                onMaxConcurrencyChange(
-                  scenario,
-                  nextValue ? Number(nextValue) : null
-                );
-              }}
-            />
-          </label>
-          <p className="text-xs leading-5 text-muted-foreground">
-            {t('llm.modelSelection.maxConcurrencyHelp')}
-          </p>
+          <FieldRow label={t('llm.fields.maxConcurrency')} hint={t('llm.modelSelection.maxConcurrencyHelp')}>
+            {(attrs) => (
+              <Input
+                density="comfortable"
+                {...attrs}
+                className={elevatedField}
+                type="number"
+                min={1}
+                step={1}
+                disabled={disabled}
+                value={
+                  concurrencyState.effectiveMaxConcurrency !== null
+                    ? String(concurrencyState.effectiveMaxConcurrency)
+                    : ''
+                }
+                placeholder={t('llm.modelSelection.maxConcurrencyPlaceholder')}
+                onChange={(event) => {
+                  const nextValue = event.target.value.trim();
+                  onMaxConcurrencyChange(
+                    scenario,
+                    nextValue ? Number(nextValue) : null
+                  );
+                }}
+              />
+            )}
+          </FieldRow>
           {sharedScenarioTitles.length > 0 ? (
             <p className="text-xs leading-5 text-muted-foreground">
               {t('llm.modelSelection.sharedConcurrencyHint', {

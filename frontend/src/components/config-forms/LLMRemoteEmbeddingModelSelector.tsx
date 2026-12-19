@@ -1,3 +1,4 @@
+import { selectTriggerClassName } from './providerEditorStyles';
 import { Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,7 +18,6 @@ interface LLMRemoteEmbeddingModelSelectorProps {
   scenario: LLMScenario;
   selection: LLMSelectionConfig;
   embeddingModels: RemoteEmbeddingModelOption[];
-  inputClassName: string;
   isSettingsSurface: boolean;
   onScenarioProviderChange: (scenario: LLMScenario, providerId: string) => void;
   onScenarioModelChange: (scenario: LLMScenario, model: string) => void;
@@ -32,7 +32,6 @@ export function LLMRemoteEmbeddingModelSelector({
   scenario,
   selection,
   embeddingModels,
-  inputClassName,
   isSettingsSurface,
   onScenarioProviderChange,
   onScenarioModelChange,
@@ -69,7 +68,7 @@ export function LLMRemoteEmbeddingModelSelector({
         <span className="text-sm font-medium">{t('llm.fields.model')}</span>
         <SelectField
           className="w-full"
-          triggerClassName={inputClassName}
+          triggerClassName={selectTriggerClassName}
           value={selection.provider_id && selection.model ? `${selection.provider_id}::${selection.model}` : ''}
           allowEmpty={false}
           placeholder={t('llm.modelSelection.selectEmbeddingModel')}
@@ -101,7 +100,7 @@ export function LLMRemoteEmbeddingModelSelector({
         <span className="text-sm font-medium">{t('llm.fields.embeddingDimension')}</span>
         <SelectField
           className="w-full"
-          triggerClassName={inputClassName}
+          triggerClassName={selectTriggerClassName}
           value={selectedDimension ? String(selectedDimension) : ''}
           allowEmpty={false}
           placeholder={t('llm.modelSelection.selectEmbeddingDimension')}

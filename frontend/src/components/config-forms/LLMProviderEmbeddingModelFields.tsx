@@ -1,3 +1,4 @@
+import { Input } from '@/components/ui/input';
 import { XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -79,13 +80,14 @@ export function LLMProviderEmbeddingModelFields({
               </button>
             </span>
           ))}
-          <input
+          <Input
+            density="compact"
             aria-label={t('llm.modelFields.dimensionsAdd')}
             type="number"
             min={1}
             step={1}
             placeholder={t('llm.modelFields.dimensionsAddPlaceholder')}
-            className="h-8 min-w-[120px] flex-1 bg-transparent px-2 text-sm focus-visible:outline-hidden"
+            className="min-w-[120px] flex-1 border-0 bg-transparent px-2 text-sm focus-visible:ring-offset-0"
             onKeyDown={(event) => {
               if (event.key !== 'Enter' && event.key !== ',') {
                 return;

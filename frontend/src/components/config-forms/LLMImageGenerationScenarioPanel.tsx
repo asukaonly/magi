@@ -1,3 +1,4 @@
+import { selectTriggerClassName } from './providerEditorStyles';
 import { Info } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -18,7 +19,6 @@ interface LLMImageGenerationScenarioPanelProps {
   enabledProviders: Array<[string, LLMProviderConfig]>;
   imageGenerationModels: ImageGenerationModelOption[];
   quickMode: boolean;
-  inputClassName: string;
   onScenarioProviderChange: (scenario: LLMScenario, providerId: string) => void;
   onScenarioModelChange: (scenario: LLMScenario, model: string) => void;
 }
@@ -29,7 +29,6 @@ export function LLMImageGenerationScenarioPanel({
   enabledProviders,
   imageGenerationModels,
   quickMode,
-  inputClassName,
   onScenarioProviderChange,
   onScenarioModelChange,
 }: LLMImageGenerationScenarioPanelProps) {
@@ -45,7 +44,7 @@ export function LLMImageGenerationScenarioPanel({
           <span className="text-sm font-medium">{t('llm.fields.provider')}</span>
           <SelectField
             className="w-full"
-            triggerClassName={inputClassName}
+            triggerClassName={selectTriggerClassName}
             value={selection.provider_id || ''}
             allowEmpty={false}
             options={enabledProviders.map(([providerId, enabledProvider]) => ({
@@ -61,7 +60,7 @@ export function LLMImageGenerationScenarioPanel({
           {providerImageModels.length > 0 ? (
             <SelectField
               className="w-full"
-              triggerClassName={inputClassName}
+              triggerClassName={selectTriggerClassName}
               value={selection.model || ''}
               allowEmpty={false}
               searchable
@@ -75,7 +74,7 @@ export function LLMImageGenerationScenarioPanel({
               onChange={(nextValue) => onScenarioModelChange(scenario, nextValue)}
             />
           ) : (
-            <div className={cn(inputClassName, 'flex items-center text-muted-foreground')}>
+            <div className={cn(selectTriggerClassName, 'flex items-center text-muted-foreground')}>
               {t('llm.providerConfiguration.imageModelsManaged')}
             </div>
           )}

@@ -1463,7 +1463,6 @@ describe('config forms', () => {
             updater(next);
             return next;
           })}
-          inputClassName="h-11"
           rerankerModels={rerankerModels}
           rerankerDownloadingId={null}
           rerankerDownloadProgress={null}

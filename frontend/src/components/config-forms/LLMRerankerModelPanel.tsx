@@ -1,3 +1,4 @@
+import { selectTriggerClassName } from './providerEditorStyles';
 import { AlertTriangle, Check, Download, Trash2 } from 'lucide-react';
 import { ModelDownloadProgress } from '@/components/settings/ModelDownloadProgress';
 import type { ModelDownloadStatus } from '@/api/modules/model-download';
@@ -11,7 +12,6 @@ import { Button } from '@/components/ui/button';
 interface LLMRerankerModelPanelProps {
   crossEncoderConfig?: CrossEncoderConfig;
   onCrossEncoderConfigChange?: (updater: (draft: CrossEncoderConfig) => void) => void;
-  inputClassName: string;
   onRefreshModels: () => void;
   rerankerModels: LocalRerankerModelInfo[];
   rerankerDownloadingId: string | null;
@@ -26,7 +26,6 @@ interface LLMRerankerModelPanelProps {
 export function LLMRerankerModelPanel({
   crossEncoderConfig,
   onCrossEncoderConfigChange,
-  inputClassName,
   onRefreshModels,
   rerankerModels,
   rerankerDownloadingId,
@@ -58,7 +57,7 @@ export function LLMRerankerModelPanel({
         <span className="text-sm font-medium">{tApp('settings.memory.fields.reranker_mode.label')}</span>
         <SelectField
           className="w-full"
-          triggerClassName={inputClassName}
+          triggerClassName={selectTriggerClassName}
           value={rerankerMode}
           allowEmpty={false}
           options={[
@@ -77,7 +76,7 @@ export function LLMRerankerModelPanel({
             <span className="text-sm font-medium">{tApp('settings.memory.fields.reranker_model.label')}</span>
             <SelectField
               className="w-full"
-              triggerClassName={inputClassName}
+              triggerClassName={selectTriggerClassName}
               value={crossEncoderConfig.managed_model_id ?? ''}
               allowEmpty={false}
               placeholder={tApp('settings.memory.fields.reranker_model.placeholder')}

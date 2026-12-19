@@ -1,3 +1,7 @@
+import { FieldRow } from '@/components/ui/field-row';
+import { elevatedField } from '@/components/ui/field-styles';
+import { Input } from '@/components/ui/input';
+import { selectTriggerClassName } from './providerEditorStyles';
 import { AlertTriangle, Check, Download, FolderOpen, Trash2 } from 'lucide-react';
 import { ModelDownloadProgress } from '@/components/settings/ModelDownloadProgress';
 import type { ModelDownloadStatus } from '@/api/modules/model-download';
@@ -12,7 +16,6 @@ import { isEmbeddingIdleTimeoutValid } from '@/utils/memory-settings-validation'
 interface LLMLocalEmbeddingModelPanelProps {
   embeddingConfig: EmbeddingConfig;
   onEmbeddingConfigChange: (updater: (draft: EmbeddingConfig) => void) => void;
-  inputClassName: string;
   onRefreshModels: () => void;
   presetModels: LocalEmbeddingModelInfo[];
   downloadingModelId: string | null;
@@ -28,7 +31,6 @@ interface LLMLocalEmbeddingModelPanelProps {
 export function LLMLocalEmbeddingModelPanel({
   embeddingConfig,
   onEmbeddingConfigChange,
-  inputClassName,
   onRefreshModels,
   presetModels,
   downloadingModelId,
@@ -52,7 +54,7 @@ export function LLMLocalEmbeddingModelPanel({
         <span className="text-sm font-medium">{tApp('settings.memory.fields.embedding_local_model_source.label')}</span>
         <SelectField
           className="w-full"
-          triggerClassName={inputClassName}
+          triggerClassName={selectTriggerClassName}
           value={embeddingConfig.local.model_source}
           allowEmpty={false}
           options={[
@@ -71,7 +73,7 @@ export function LLMLocalEmbeddingModelPanel({
             <span className="text-sm font-medium">{tApp('settings.memory.fields.embedding_local_managed_model_id.label')}</span>
             <SelectField
               className="w-full"
-              triggerClassName={inputClassName}
+              triggerClassName={selectTriggerClassName}
               value={embeddingConfig.local.managed_model_id ?? ''}
               allowEmpty={false}
               placeholder={tApp('settings.memory.fields.embedding_local_managed_model_id.placeholder')}
@@ -110,7 +112,7 @@ export function LLMLocalEmbeddingModelPanel({
                 </span>
                 <SelectField
                   className="w-full"
-                  triggerClassName={inputClassName}
+                  triggerClassName={selectTriggerClassName}
                   value={embeddingConfig.local.variant ?? ''}
                   allowEmpty={false}
                   disabled={isDownloadingThis}
@@ -195,9 +197,10 @@ export function LLMLocalEmbeddingModelPanel({
         <div className="space-y-2">
           <span className="text-sm font-medium">{tApp('settings.memory.fields.embedding_local_model_dir_path.label')}</span>
           <div className="flex gap-2">
-            <input
+            <Input
+              density="comfortable"
               aria-label={tApp('settings.memory.fields.embedding_local_model_dir_path.label')}
-              className={inputClassName}
+              className={elevatedField}
               value={embeddingConfig.local.model_dir_path ?? ''}
               readOnly
               placeholder={tApp('settings.memory.fields.embedding_local_model_dir_path.placeholder')}
@@ -215,27 +218,29 @@ export function LLMLocalEmbeddingModelPanel({
         </div>
       )}
 
-      <label className="flex flex-col gap-2">
-        <span className="text-sm font-medium">{tApp('settings.memory.fields.embedding_local_idle_timeout.label')}</span>
-        <input
-          aria-label={tApp('settings.memory.fields.embedding_local_idle_timeout.label')}
-          className={inputClassName}
-          type="number"
-          min={1}
-          step="any"
-          aria-invalid={!isEmbeddingIdleTimeoutValid(embeddingConfig.local.idle_timeout_seconds)}
-          aria-describedby={!isEmbeddingIdleTimeoutValid(embeddingConfig.local.idle_timeout_seconds) ? 'embedding-idle-timeout-error' : undefined}
-          value={Number.isFinite(embeddingConfig.local.idle_timeout_seconds) ? String(embeddingConfig.local.idle_timeout_seconds / 60) : ''}
-          onChange={(event) => {
-            const nextValue = event.target.value.trim();
-            onEmbeddingConfigChange((embeddingConfig) => {
-              embeddingConfig.local.idle_timeout_seconds = nextValue ? Number(nextValue) * 60 : Number.NaN;
-            });
-          }}
-        />
-      </label>
-
-      {!isEmbeddingIdleTimeoutValid(embeddingConfig.local.idle_timeout_seconds) && <p id="embedding-idle-timeout-error" role="alert" className="text-xs text-destructive">{tApp('settings.memory.validation.embeddingIdleTimeout')}</p>}
+      <FieldRow
+        label={tApp('settings.memory.fields.embedding_local_idle_timeout.label')}
+        error={isEmbeddingIdleTimeoutValid(embeddingConfig.local.idle_timeout_seconds)
+          ? undefined : tApp('settings.memory.validation.embeddingIdleTimeout')}
+      >
+        {(attrs) => (
+          <Input
+            {...attrs}
+            className={elevatedField}
+            density="comfortable"
+            type="number"
+            min={1}
+            step="any"
+            value={Number.isFinite(embeddingConfig.local.idle_timeout_seconds) ? String(embeddingConfig.local.idle_timeout_seconds / 60) : ''}
+            onChange={(event) => {
+              const nextValue = event.target.value.trim();
+              onEmbeddingConfigChange((embeddingConfig) => {
+                embeddingConfig.local.idle_timeout_seconds = nextValue ? Number(nextValue) * 60 : Number.NaN;
+              });
+            }}
+          />
+        )}
+      </FieldRow>
       <p className="text-xs leading-5 text-muted-foreground">
         {tApp('settings.memory.fields.embedding_local_managed_cache_path.description')}
       </p>

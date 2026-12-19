@@ -1,3 +1,6 @@
+import { elevatedField } from '@/components/ui/field-styles';
+import { Input } from '@/components/ui/input';
+import { selectTriggerClassName } from './providerEditorStyles';
 import type { ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +22,6 @@ interface LLMChatScenarioPanelProps {
   enabledProviders: Array<[string, LLMProviderConfig]>;
   registry: LLMProviderRegistry;
   quickMode: boolean;
-  inputClassName: string;
   isSettingsSurface: boolean;
   disabled?: boolean;
   advancedSettings: ReactNode;
@@ -42,7 +44,6 @@ export function LLMChatScenarioPanel({
   enabledProviders,
   registry,
   quickMode,
-  inputClassName,
   isSettingsSurface,
   disabled = false,
   advancedSettings,
@@ -86,7 +87,7 @@ export function LLMChatScenarioPanel({
           <SelectField
             className="w-full"
             ariaLabel={t('llm.fields.provider')}
-            triggerClassName={inputClassName}
+            triggerClassName={selectTriggerClassName}
             value={selection.provider_id}
             disabled={disabled}
             allowEmpty={false}
@@ -100,7 +101,7 @@ export function LLMChatScenarioPanel({
           {models.length > 0 ? (
             <SelectField
               className="w-full"
-              triggerClassName={inputClassName}
+              triggerClassName={selectTriggerClassName}
               value={selection.model}
               disabled={disabled}
               allowEmpty={false}
@@ -112,9 +113,10 @@ export function LLMChatScenarioPanel({
               onChange={(nextValue) => onScenarioModelChange(scenario, nextValue)}
             />
           ) : (
-            <input
+            <Input
+              density="comfortable"
               aria-label={t('llm.fields.model')}
-              className={inputClassName}
+              className={elevatedField}
               value={selection.model}
               disabled={disabled}
               placeholder={t('llm.modelManualPlaceholder')}

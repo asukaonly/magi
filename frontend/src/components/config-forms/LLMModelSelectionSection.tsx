@@ -1,3 +1,4 @@
+import { selectTriggerClassName } from './providerEditorStyles';
 import { Checkbox } from '@/components/ui/checkbox';
 import { asEventHandler } from '@/utils/as-event-handler';
 import React, { useMemo, useState } from 'react';
@@ -99,10 +100,6 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
   );
   const isSettingsSurface = surface === 'settings';
   const showMemorySummarizer = !quickMode;
-  const inputClassName = cn(
-    'h-11 w-full rounded-xl border border-border/65 bg-background px-3 text-sm shadow-[0_1px_2px_rgba(15,23,42,0.04)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60',
-    isSettingsSurface && 'rounded-lg'
-  );
   const scenarios = showMemorySummarizer ? ADVANCED_SCENARIOS : BASE_SCENARIOS;
   const modelTabs = showMemorySummarizer ? ADVANCED_MODEL_TABS : BASE_MODEL_TABS;
   const [expandedAdvanced, setExpandedAdvanced] = useState<Record<LLMScenario, boolean>>(() =>
@@ -238,7 +235,6 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
       concurrencyState={scenarioConcurrency[scenario]}
       expanded={expandedAdvanced[scenario]}
       isSettingsSurface={isSettingsSurface}
-      inputClassName={inputClassName}
       disabled={scenario === 'memory_summarizer' && memorySummarizerUsesCore}
       onToggle={() =>
         setExpandedAdvanced((current) => ({
@@ -261,7 +257,7 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
             <span className="text-sm font-medium">{tApp('settings.memory.fields.embedding_mode.label')}</span>
             <SelectField
               className="w-full"
-              triggerClassName={inputClassName}
+              triggerClassName={selectTriggerClassName}
               value={embeddingConfig.mode}
               allowEmpty={false}
               options={[
@@ -288,7 +284,6 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
           <LLMLocalEmbeddingModelPanel
             embeddingConfig={embeddingConfig}
             onEmbeddingConfigChange={onEmbeddingConfigChange}
-            inputClassName={inputClassName}
             presetModels={presetModels}
             downloadingModelId={downloadingModelId}
             downloadProgress={downloadProgress}
@@ -305,7 +300,6 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
             scenario={scenario}
             selection={selection}
             embeddingModels={allEmbeddingModels}
-            inputClassName={inputClassName}
             isSettingsSurface={isSettingsSurface}
             onScenarioProviderChange={onScenarioProviderChange}
             onScenarioModelChange={onScenarioModelChange}
@@ -332,7 +326,6 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
         enabledProviders={scenarioProviders}
         registry={registry}
         quickMode={quickMode}
-        inputClassName={inputClassName}
         isSettingsSurface={isSettingsSurface}
         disabled={scenario === 'memory_summarizer' && memorySummarizerUsesCore}
         advancedSettings={renderAdvancedSettings(scenario)}
@@ -388,7 +381,6 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
         enabledProviders={enabledImageGenerationProviders}
         imageGenerationModels={allImageGenerationModels}
         quickMode={quickMode}
-        inputClassName={inputClassName}
         onScenarioProviderChange={onScenarioProviderChange}
         onScenarioModelChange={onScenarioModelChange}
       />
@@ -408,7 +400,6 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
         <LLMRerankerModelPanel
           crossEncoderConfig={crossEncoderConfig}
           onCrossEncoderConfigChange={onCrossEncoderConfigChange}
-          inputClassName={inputClassName}
           rerankerModels={rerankerModels}
           rerankerDownloadingId={rerankerDownloadingId}
           rerankerDownloadProgress={rerankerDownloadProgress}

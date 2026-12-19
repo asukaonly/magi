@@ -1,3 +1,7 @@
+import { FieldRow } from '@/components/ui/field-row';
+import { elevatedField } from '@/components/ui/field-styles';
+import { Input } from '@/components/ui/input';
+import { selectTriggerClassName } from './providerEditorStyles';
 import { useTranslation } from 'react-i18next';
 
 import { SelectField } from '@/components/config-forms/fields';
@@ -12,12 +16,6 @@ interface LLMProviderChatModelFieldsProps {
   isSettingsSurface: boolean;
   onModelOverrideChange: (modelId: string, updater: (draft: LLMModelMetadataOverride) => void) => void;
 }
-
-const fieldClassName =
-  'h-11 w-full rounded-xl bg-background px-3 text-sm ring-1 ring-inset ring-border/55 shadow-[0_1px_2px_rgba(15,23,42,0.04)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/45';
-
-const selectTriggerClassName =
-  'h-11 w-full rounded-xl border border-border/65 bg-background px-3 text-sm shadow-[0_1px_2px_rgba(15,23,42,0.04)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60';
 
 const VENDOR_OPTIONS: ReadonlyArray<{ value: ModelVendor; labelKey: string }> = [
   { value: 'generic', labelKey: 'llm.modelFields.vendorOptions.generic' },
@@ -45,6 +43,34 @@ export function LLMProviderChatModelFields({
   const effectiveVendor: ModelVendor = (modelOverride?.vendor ?? model.vendor ?? 'generic') as ModelVendor;
   const vendorIsOverridden = modelOverride?.vendor != null;
 
+  function tokenLimitField(limit: 'context_window' | 'max_output_tokens', label: string, hint?: string) {
+    const tokens = modelOverride?.limits?.[limit] ?? model.limits[limit];
+    return (
+      <FieldRow label={label} hint={hint}>
+        {(attrs) => (
+          <div className="relative">
+            <Input
+              {...attrs}
+              density="comfortable"
+              className={cn(elevatedField, 'pr-8')}
+              type="number"
+              min={1}
+              step={1}
+              value={(tokens ?? 0) / 1000 || ''}
+              onChange={(event) => {
+                const nextValue = event.target.value.trim();
+                onModelOverrideChange(model.id, (draft) => {
+                  draft.limits = { ...draft.limits, [limit]: nextValue ? Number(nextValue) * 1000 : undefined };
+                });
+              }}
+            />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">K</span>
+          </div>
+        )}
+      </FieldRow>
+    );
+  }
+
   return (
     <>
       <label className="flex flex-col gap-2">
@@ -52,7 +78,7 @@ export function LLMProviderChatModelFields({
         <SelectField
           ariaLabel={t('llm.modelFields.vendor')}
           className="w-full"
-          triggerClassName={cn(selectTriggerClassName, isSettingsSurface && 'rounded-lg')}
+          triggerClassName={selectTriggerClassName}
           value={effectiveVendor}
           allowEmpty={false}
           options={VENDOR_OPTIONS.map((option) => ({
@@ -105,55 +131,8 @@ export function LLMProviderChatModelFields({
       </div>
 
       <div className={cn('grid gap-4', !isSettingsSurface && 'lg:grid-cols-3')}>
-        <label className="flex flex-col gap-2">
-          <span className="text-sm font-medium">{t('llm.modelFields.contextWindow')}</span>
-          <div className="relative">
-            <input
-              aria-label={t('llm.modelFields.contextWindow')}
-              className={cn(fieldClassName, 'pr-8', isSettingsSurface && 'rounded-lg')}
-              type="number"
-              min={1}
-              step={1}
-              value={((modelOverride?.limits?.context_window ?? model.limits.context_window) ?? 0) / 1000 || ''}
-              onChange={(event) =>
-                onModelOverrideChange(model.id, (draft) => {
-                  const nextValue = event.target.value.trim();
-                  draft.limits = {
-                    ...(draft.limits || {}),
-                    context_window: nextValue ? Number(nextValue) * 1000 : undefined,
-                  };
-                })
-              }
-            />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">K</span>
-          </div>
-        </label>
-
-        <label className="flex flex-col gap-2">
-          <span className="text-sm font-medium">{t('llm.modelFields.maxOutputTokens')}</span>
-          <span className="text-xs text-muted-foreground">{t('llm.modelFields.maxOutputTokensHelp')}</span>
-          <div className="relative">
-            <input
-              aria-label={t('llm.modelFields.maxOutputTokens')}
-              className={cn(fieldClassName, 'pr-8', isSettingsSurface && 'rounded-lg')}
-              type="number"
-              min={1}
-              step={1}
-              value={((modelOverride?.limits?.max_output_tokens ?? model.limits.max_output_tokens) ?? 0) / 1000 || ''}
-              onChange={(event) =>
-                onModelOverrideChange(model.id, (draft) => {
-                  const nextValue = event.target.value.trim();
-                  draft.limits = {
-                    ...(draft.limits || {}),
-                    max_output_tokens: nextValue ? Number(nextValue) * 1000 : undefined,
-                  };
-                })
-              }
-            />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">K</span>
-          </div>
-        </label>
-
+        {tokenLimitField('context_window', t('llm.modelFields.contextWindow'))}
+        {tokenLimitField('max_output_tokens', t('llm.modelFields.maxOutputTokens'), t('llm.modelFields.maxOutputTokensHelp'))}
       </div>
     </>
   );
