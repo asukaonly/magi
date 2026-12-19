@@ -6006,7 +6006,7 @@
             "type": "string"
           },
           "min_sdk_version": {
-            "default": "0.2.10",
+            "default": "0.2.11",
             "maxLength": 32,
             "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
             "title": "Min Sdk Version",

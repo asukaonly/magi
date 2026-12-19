@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from unittest.mock import Mock
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -15,6 +17,9 @@ from magi.api.routers.messages import user_messages_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.chat.storage.schema import CHAT_STORE_SCHEMA_SQL
 from magi.chat.storage.sqlite_database import SqliteChatReadDatabase
+from magi_chat_storage.isolated_reads import IsolatedChatReads
+from magi_plugin_sdk.storage import StorageCall
+from magi_plugin_sdk.storage_dispatch import CHAT_REPOSITORY_CONTRACTS, CHAT_REPOSITORY_METHODS, RepositoryDispatcher
 
 
 def _init_db(db_path: Path) -> None:
@@ -281,6 +286,26 @@ def test_unicode_message_search_matches_literals_across_whitespace(tmp_path):
         assert reader.search_messages("local_user", "notebook!_x")["count"] == 0
     finally:
         reader.close()
+
+
+@pytest.mark.asyncio
+async def test_storage_dispatch_exposes_both_search_operations(tmp_path):
+    db_path = tmp_path / "chat.db"
+    _init_db(db_path)
+    _insert_session(db_path, session_id="main")
+    _insert_message(db_path, message_id="m1", session_id="main", created_at_ms=1, content_text="École")
+    dispatcher = RepositoryDispatcher(
+        {"reads": IsolatedChatReads(SqliteChatReadDatabase(db_path), Mock())},
+        {"reads": CHAT_REPOSITORY_METHODS["reads"]},
+        {"reads": CHAT_REPOSITORY_CONTRACTS["reads"]},
+    )
+    for operation in ("asearch_messages", "search_messages"):
+        result = await dispatcher.invoke(StorageCall(
+            session_id="storage", repository="reads", operation=operation,
+            arguments={"user_id": "local_user", "query": "école"},
+        ))
+        assert result.error is None
+        assert [hit["message_id"] for hit in result.value["hits"]] == ["m1"]
 
 
 def test_exported_product_contract_includes_search_and_speech_product_routes():

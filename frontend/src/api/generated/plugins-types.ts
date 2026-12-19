@@ -861,7 +861,7 @@ export interface components {
             kind: "plugin" | "library";
             /**
              * Min Sdk Version
-             * @default 0.2.10
+             * @default 0.2.11
              */
             min_sdk_version: string;
             /** Name */
