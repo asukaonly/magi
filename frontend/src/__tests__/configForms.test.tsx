@@ -1357,6 +1357,76 @@ describe('config forms', () => {
     expect(screen.queryByRole('dialog', { name: 'llm.providerConfiguration.testTitle' })).not.toBeInTheDocument();
   });
 
+  describe('draft connection checks in provider settings', () => {
+    async function editChat() {
+      const user = userEvent.setup();
+      render(<LLMFormHarness initialValue={llmValue} quickMode={false} surface="settings" view="providers" />);
+      const row = await screen.findByTestId('llm-provider-row-openai');
+      const edit = within(row).getByRole('button', { name: 'llm.providerConfiguration.editProvider' });
+      async function expandChat() {
+        await user.click(edit);
+        const editor = screen.getByRole('dialog');
+        await user.click(within(editor).getByRole('button', { name: /llm.providerConfiguration.serviceLabels.chat/ }));
+        return editor;
+      }
+      async function openTest() {
+        await user.click(screen.getByRole('button', { name: 'llm.actions.testConnection' }));
+        const panel = screen.getByRole('dialog', { name: 'llm.providerConfiguration.testTitle' });
+        return within(panel).getByRole('button', { name: 'llm.actions.testConnection' });
+      }
+      const editor = await expandChat();
+      return { user, editor, expandChat, openTest };
+    }
+
+    it('ignores late test results after editing the draft and starting another check', async () => {
+      type Result = Awaited<ReturnType<typeof configApi.testLLMProviderConnection>>;
+      let finish!: (value: Result) => void;
+      const pending = new Promise<Result>((resolve) => { finish = resolve; });
+      vi.mocked(configApi.testLLMProviderConnection)
+        .mockReturnValueOnce(pending)
+        .mockRejectedValueOnce(new Error('Current draft failed'));
+      const { user, editor, openTest } = await editChat();
+      const first = await openTest();
+      await user.click(first);
+      expect(first).toBeDisabled();
+      await user.keyboard('{Escape}');
+      const url = within(editor).getByLabelText('llm.providerConfiguration.serviceLabels.chat llm.fields.baseUrl');
+      await user.clear(url);
+      await user.type(url, 'https://test.example/v1');
+      const second = await openTest();
+      expect(second).toBeEnabled();
+      await user.click(second);
+      expect(await screen.findByText('Current draft failed')).toBeVisible();
+      await act(async () => {
+        finish({ model: 'obsolete-response', latency_ms: 150, preview: 'late' });
+        await pending;
+      });
+      expect(screen.getByText('Current draft failed')).toBeVisible();
+      expect(configApi.testLLMProviderConnection).toHaveBeenCalledTimes(2);
+      await user.keyboard('{Escape}');
+      await user.clear(within(editor).getByLabelText('llm.providerConfiguration.serviceLabels.chat llm.fields.apiKey'));
+      await openTest();
+      expect(screen.queryByText('Current draft failed')).toBeNull();
+      expect(screen.queryByText('llm.providerConfiguration.testSuccess')).toBeNull();
+    });
+
+    it('invalidates results on model change and on reopening the same provider', async () => {
+      const { user, expandChat, openTest } = await editChat();
+      const submit = await openTest();
+      await user.click(submit);
+      expect(await screen.findByText('llm.providerConfiguration.testSuccess')).toBeVisible();
+      await user.click(screen.getByLabelText('llm.providerConfiguration.testModelLabel'));
+      await user.click(screen.getByRole('button', { name: /GPT-(4.1 Mini|5.2)/, pressed: false }));
+      expect(screen.queryByText('llm.providerConfiguration.testSuccess')).toBeNull();
+      await user.click(submit);
+      expect(await screen.findByText('llm.providerConfiguration.testSuccess')).toBeVisible();
+      await user.keyboard('{Escape}{Escape}');
+      await expandChat();
+      await openTest();
+      expect(screen.queryByText('llm.providerConfiguration.testSuccess')).toBeNull();
+    });
+  });
+
   it('refreshes service model content after switching provider templates in the add dialog', async () => {
     const user = userEvent.setup();
 

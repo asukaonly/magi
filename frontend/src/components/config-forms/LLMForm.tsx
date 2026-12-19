@@ -1,6 +1,4 @@
 import { useProviderCatalog } from './useProviderCatalog';
-import { asEventHandler } from '@/utils/as-event-handler';
-import { getErrorMessage } from '@/utils/error-handler';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -11,7 +9,6 @@ import {
   type LLMProviderConfig,
   type LLMProviderRegistry,
   type LLMScenario,
-  type TestLLMProviderConnectionResponse,
 } from '@/api/modules/config';
 import { cn } from '@/lib/utils';
 
@@ -109,9 +106,6 @@ const LLMForm: React.FC<LLMFormProps> = ({
   const customProviderDefaults = useMemo(() => customProviderTemplate?.defaults ? cloneProvider(customProviderTemplate.defaults) : null, [customProviderTemplate]);
   const [activeProviderId, setActiveProviderId] = useState<string>('');
   const [providerDiscoveryState, setProviderDiscoveryState] = useState<Record<string, { loading: boolean; error: string | null }>>({});
-  const [providerTestState, setProviderTestState] = useState<
-    Record<string, { loading: boolean; error: string | null; result: TestLLMProviderConnectionResponse | null }>
-  >({});
   const [memorySummarizerUsesCoreOverride, setMemorySummarizerUsesCoreOverride] = useState<boolean | null>(null);
   const [pendingEmbeddingDimensionChange, setPendingEmbeddingDimensionChange] =
     useState<PendingEmbeddingDimensionChange | null>(null);
@@ -617,64 +611,6 @@ const LLMForm: React.FC<LLMFormProps> = ({
     [currentValue.providers, customProviderTemplate, registry]
   );
 
-  const handleTestProviderConnection = async (providerId: string, model: string, providerOverride?: LLMProviderConfig) => {
-    if (!registry) {
-      return;
-    }
-
-    const provider = providerOverride || currentValue.providers[providerId];
-    if (!provider) {
-      return;
-    }
-
-    if (!model) {
-      setProviderTestState((prev) => ({
-        ...prev,
-        [providerId]: {
-          loading: false,
-          error: t('llm.providerConfiguration.testModelRequired'),
-          result: null,
-        },
-      }));
-      return;
-    }
-
-    setProviderTestState((prev) => ({
-      ...prev,
-      [providerId]: { loading: true, error: null, result: null },
-    }));
-
-    try {
-      const effectiveProvider = cloneProvider(provider);
-      effectiveProvider.base_url = resolveProviderActionBaseUrl(registry, providerId, provider);
-      effectiveProvider.services.chat.api_key = provider.services.chat.api_key || provider.api_key || '';
-      effectiveProvider.services.chat.base_url = provider.services.chat.base_url || effectiveProvider.base_url || '';
-      const result = await configApi.testLLMProviderConnection({
-        provider_id: providerId,
-        provider: effectiveProvider,
-        model,
-      });
-
-      setProviderTestState((prev) => ({
-        ...prev,
-        [providerId]: {
-          loading: false,
-          error: null,
-          result: result || null,
-        },
-      }));
-    } catch (error) {
-      setProviderTestState((prev) => ({
-        ...prev,
-        [providerId]: {
-          loading: false,
-          error: getErrorMessage(error) || t('llm.providerConfiguration.testFailed'),
-          result: null,
-        },
-      }));
-    }
-  };
-
   if (loading) {
     return (
       <div className="flex min-h-[220px] items-center justify-center rounded-2xl border border-dashed border-border bg-muted/20">
@@ -692,6 +628,14 @@ const LLMForm: React.FC<LLMFormProps> = ({
       </div>
     );
   }
+
+  const handleTestProviderConnection = (providerId: string, model: string, provider: LLMProviderConfig) => {
+    const effectiveProvider = cloneProvider(provider);
+    effectiveProvider.base_url = resolveProviderActionBaseUrl(registry, providerId, provider);
+    effectiveProvider.services.chat.api_key = provider.services.chat.api_key || provider.api_key || '';
+    effectiveProvider.services.chat.base_url = provider.services.chat.base_url || effectiveProvider.base_url || '';
+    return configApi.testLLMProviderConnection({ provider_id: providerId, provider: effectiveProvider, model });
+  };
 
   return (
     <div
@@ -732,8 +676,7 @@ const LLMForm: React.FC<LLMFormProps> = ({
           onDiscoverProviderModels={handleDiscoverProviderModels}
           onResolveDraftProviderPreview={handleResolveDraftProviderPreview}
           providerDiscoveryState={providerDiscoveryState}
-          onTestProviderConnection={asEventHandler(handleTestProviderConnection)}
-          providerTestState={providerTestState}
+          onTestProviderConnection={handleTestProviderConnection}
         />
       ) : null}
 

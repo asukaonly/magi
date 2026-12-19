@@ -66,7 +66,6 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
   onResolveDraftProviderPreview,
   providerDiscoveryState,
   onTestProviderConnection,
-  providerTestState,
 }) => {
   const { t } = useTranslation('onboarding');
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -636,7 +635,6 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                     draftValidationIssues={draftValidationIssues}
                     formatValidationIssue={formatValidationIssue}
                     isSettingsSurface={isSettingsSurface}
-                    providerTestState={providerTestState}
                     providerDiscoveryState={providerDiscoveryState}
                     onTestProviderConnection={onTestProviderConnection}
                     onDiscoverProviderModels={onDiscoverProviderModels}

@@ -25,13 +25,9 @@ export interface LLMProviderConfigurationSectionProps {
   onDiscoverProviderModels: (providerId: string, provider?: LLMProviderConfig) => Promise<string[] | undefined>;
   onResolveDraftProviderPreview: (providerId: string, provider: LLMProviderConfig) => Promise<LLMProviderRegistry | null>;
   providerDiscoveryState: Record<string, { loading: boolean; error: string | null }>;
-  onTestProviderConnection: (providerId: string, model: string, provider?: LLMProviderConfig) => void;
-  providerTestState: Record<
-    string,
-    {
-      loading: boolean;
-      error: string | null;
-      result: TestLLMProviderConnectionResponse | null;
-    }
-  >;
+  onTestProviderConnection: (
+    providerId: string,
+    model: string,
+    provider: LLMProviderConfig
+  ) => Promise<TestLLMProviderConnectionResponse>;
 }

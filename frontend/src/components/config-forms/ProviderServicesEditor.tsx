@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { SERVICE_NAMES, type VisibleServiceName, type ServiceName } from './llm-provider-draft';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, AlertCircle, ChevronDown, Loader2, RefreshCw } from 'lucide-react';
+import { AlertCircle, ChevronDown, Loader2, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import type {
@@ -17,9 +17,8 @@ import {
 } from '@/components/config-forms/llm-provider-workbench-models';
 import { LLMProviderModelEditor } from '@/components/config-forms/LLMProviderModelEditor';
 import { LLMProviderModelListPane } from '@/components/config-forms/LLMProviderModelListPane';
-import { LLMProviderTestStatus } from '@/components/config-forms/LLMProviderTestStatus';
+import { ProviderConnectionTest } from './ProviderConnectionTest';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 
@@ -50,7 +49,7 @@ const IMAGE_NATIVE_PROTOCOL_OPTIONS = [
 ];
 
 interface ProviderServicesEditorProps extends Pick<LLMProviderConfigurationSectionProps,
-  'providerTestState' | 'providerDiscoveryState' | 'onTestProviderConnection' | 'onDiscoverProviderModels'> {
+  'providerDiscoveryState' | 'onTestProviderConnection' | 'onDiscoverProviderModels'> {
   onPendingModelChange: (service: VisibleServiceName | null) => void;
   expandedServices: Record<VisibleServiceName, boolean>;
   setExpandedServices: Dispatch<SetStateAction<Record<VisibleServiceName, boolean>>>;
@@ -76,7 +75,6 @@ export function ProviderServicesEditor({
   draftValidationIssues,
   formatValidationIssue,
   isSettingsSurface,
-  providerTestState,
   providerDiscoveryState,
   onTestProviderConnection,
   onDiscoverProviderModels,
@@ -91,11 +89,6 @@ export function ProviderServicesEditor({
   useEffect(() => { onPendingModelChange(pendingModelService); }, [pendingModelService, onPendingModelChange]);
 
   const [selectedServiceModels, setSelectedServiceModels] = useState<Record<VisibleServiceName, string>>({
-    chat: '',
-    embedding: '',
-    image_generation: '',
-  });
-  const [testModelByService, setTestModelByService] = useState<Record<VisibleServiceName, string>>({
     chat: '',
     embedding: '',
     image_generation: '',
@@ -120,7 +113,6 @@ export function ProviderServicesEditor({
     }),
     [draftWorkbenchModels]
   );
-  const draftTestState = providerTestState[draftProviderId] || { loading: false, error: null, result: null };
   const draftDiscoveryState = providerDiscoveryState[draftProviderId] || { loading: false, error: null };
 
   const updateDraftService = <T extends ServiceName>(serviceName: T, updater: (service: LLMProviderConfig['services'][T]) => void) => {
@@ -228,9 +220,6 @@ export function ProviderServicesEditor({
     const canManageModels = true;
     const canDiscoverModels = serviceName !== 'image_generation';
     const canTestService = serviceName === 'chat' && service.enabled && serviceModels.length > 0;
-    const selectedTestModel = testModelByService[serviceName] && serviceModels.some((model) => model.id === testModelByService[serviceName])
-      ? testModelByService[serviceName]
-      : serviceModels[0]?.id || '';
     const serviceModelKind = SERVICE_MODEL_KIND[serviceName];
     const serviceValidationIssues = draftValidationIssues.filter((issue) => issue.serviceName === serviceName);
 
@@ -249,55 +238,13 @@ export function ProviderServicesEditor({
           </button>
           <div className="flex shrink-0 items-center gap-2">
             {expanded ? (
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={t('llm.actions.testConnection')}
-                    title={t('llm.actions.testConnection')}
-                    className="relative h-8 w-8 rounded-md bg-[hsl(var(--settings-shell-elevated)/0.58)] p-0 text-muted-foreground shadow-none transition-[background-color,color] duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.92)] hover:text-foreground data-[state=open]:bg-[hsl(var(--settings-shell-elevated)/0.92)] data-[state=open]:text-foreground"
-                    disabled={!canTestService}
-                  >
-                    <Activity className="h-4 w-4" />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent
-                  align="end"
-                  sideOffset={8}
-                  aria-label={t('llm.providerConfiguration.testTitle')}
-                  className="w-[min(320px,calc(100vw-3rem))] space-y-3 rounded-lg border-0 bg-background p-3 shadow-[0_18px_42px_rgba(15,23,42,0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.18)]"
-                >
-                  <div className="text-sm font-semibold leading-6 text-foreground">{t('llm.providerConfiguration.testTitle')}</div>
-                  <label className="flex flex-col gap-2">
-                    <span className="text-sm font-medium leading-6">{t('llm.providerConfiguration.testModelLabel')}</span>
-                    <SelectField
-                      value={selectedTestModel}
-                      disabled={!serviceModels.length}
-                      placeholder={t('llm.providerConfiguration.testModelEmpty')}
-                      options={serviceModels.map((model) => ({ label: model.label, value: model.id }))}
-                      triggerClassName={selectTriggerClassName}
-                      menuClassName={selectMenuClassName}
-                      onChange={(nextModel) => setTestModelByService((current) => ({ ...current, [serviceName]: nextModel }))}
-                    />
-                  </label>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="w-full gap-2"
-                    disabled={!selectedTestModel || draftTestState.loading}
-                    onClick={() => {
-                      onTestProviderConnection(draftProviderId, selectedTestModel, draftProvider);
-                    }}
-                  >
-                    {draftTestState.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                    <span>{t('llm.actions.testConnection')}</span>
-                  </Button>
-                  <LLMProviderTestStatus error={draftTestState.error} result={draftTestState.result} />
-                </PopoverContent>
-              </Popover>
+              <ProviderConnectionTest
+                providerId={draftProviderId}
+                provider={draftProvider}
+                models={serviceModels}
+                disabled={!canTestService}
+                onTest={onTestProviderConnection}
+              />
             ) : null}
             <Switch
               className="relative"

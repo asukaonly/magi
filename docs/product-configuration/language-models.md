@@ -100,3 +100,7 @@ The exact provider list may evolve, but the product architecture should keep pro
 The frontend may preview unsaved provider edits, but backend-owned catalog resolution remains the source of truth for how manual models, service-specific availability, and override metadata are interpreted.
 
 The [provider settings editor](../../frontend/src/components/config-forms/LLMProviderConfigurationSection.tsx) owns the unsaved provider draft. Its [service editor](../../frontend/src/components/config-forms/ProviderServicesEditor.tsx) handles model discovery, selection and connection testing for the current draft. Closing an edited draft or changing its template requires confirmation, including when a manual model name is still being entered. Continuing keeps the draft in memory. Confirming a template change resets the editor and discards pending discovery results from the previous template.
+
+A connection test belongs to one service, draft and selected test model. Editing
+the draft, changing the test model or leaving the editor invalidates both the
+displayed result and any pending response. Only an explicit test sends a request.
