@@ -1136,6 +1136,31 @@ it('waits for an explicit local time when adding a note to a past day', async ()
   }));
 });
 
+it('refreshes the minute boundary while a backfill draft stays focused and rechecks on wake', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 11, 19, 11, 35, 59, 800));
+  const view = render(<QuickEntrySheet open onClose={vi.fn()} initialDate="2026-12-19" />);
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'timeline.readDay.noteTime' }));
+    const input = screen.getByRole('textbox', { name: 'controls.time' });
+    const apply = screen.getByRole('button', { name: 'controls.apply' });
+    fireEvent.change(input, { target: { value: '11:36' } });
+    expect(apply).toBeDisabled();
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(apply).toBeEnabled();
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('11:36');
+    fireEvent.change(input, { target: { value: '23:59' } });
+    expect(apply).toBeDisabled();
+    vi.setSystemTime(new Date(2026, 11, 20, 0, 0));
+    fireEvent.focus(window);
+    expect(apply).toBeEnabled();
+  } finally {
+    view.unmount();
+    vi.useRealTimers();
+  }
+});
+
 it('checks the local day and time in the shared backfill controls and again before sending', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(2026, 11, 19, 11, 35));

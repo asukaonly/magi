@@ -36,6 +36,7 @@ import { backfillTimestamp, isFutureEntry, shiftToEventAt, type TimeShift } from
 import { RichTextEditor } from './RichTextEditor';
 import { EntryAttachmentPreviews } from './EntryAttachmentPreviews';
 import { useEntryAttachments } from './useEntryAttachments';
+import { useEntryClock } from './useEntryClock';
 import { cn } from '@/lib/utils';
 import { APP_EVENTS, subscribeToAppEvent } from '@/constants/events';
 
@@ -379,7 +380,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const requestClose = () => guard.request(onClose);
 
   const hasContent = body.trim().length > 0 || attachments.length > 0;
-  const now = new Date();
+  const now = useEntryClock(open);
   const today = backfill ? format(now, 'yyyy-MM-dd') : undefined;
   const backfillAt = backfill ? backfillTimestamp(backfill) : null;
   const hasTime = !backfill || backfillAt !== null;
@@ -667,7 +668,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         </button>
         {backfill.time && !hasTime && <span role="alert">{t('timeline.readDay.invalidTime')}</span>}
       </div> : (
-        <EntryTimePicker key={draftScope} value={timeShift} onChange={setTimeShift} />
+        <EntryTimePicker key={draftScope} value={timeShift} onChange={setTimeShift} now={now} />
       )}
       {future && <span role="alert" className="text-xs text-destructive">{t('timeline.readDay.futureTime')}</span>}
 

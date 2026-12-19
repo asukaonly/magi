@@ -22,14 +22,14 @@ const timeOption = cn(
 );
 
 interface EntryTimePickerProps {
+  now: Date;
   value: TimeShift;
   onChange: (value: TimeShift) => void;
 }
 
-export function EntryTimePicker({ value, onChange }: EntryTimePickerProps) {
+export function EntryTimePicker({ now, value, onChange }: EntryTimePickerProps) {
   const { t, i18n } = useTranslation('app');
   const [open, setOpen] = useState(false);
-  const now = new Date();
   const selected = value.kind === 'custom' ? new Date(value.eventAt * 1000) : undefined;
   const preset = PRESETS.find(item => item.value.kind === value.kind);
   const label = preset ? t(preset.labelKey, { defaultValue: preset.defaultLabel })
