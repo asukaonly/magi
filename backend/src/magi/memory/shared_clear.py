@@ -42,6 +42,7 @@ _L4_USER_TABLES = (
 )
 
 _SHARED_AUXILIARY_USER_TABLES = (
+    "chat_turn_links",
     "post_turn_effect_receipts",
     "l0_outcome_receipts",
     "memory_retention_scan_cursors",

@@ -147,6 +147,14 @@ return to memory.
 
 Each layer owns removal of its own derivatives:
 
+- A [chat turn link](event-facts.md#links-between-chat-turns) depends on all
+  four original messages. A tombstone for any one of them removes the link
+  in the barrier transaction, including when only an assistant message is
+  deleted. A retained time-range block also removes the link. A full clear
+  empties the index even with L2 disabled. Writes and reads check active
+  corrections and withdrawals against all four sources. Reads also apply the
+  current source scope and receiving model's privacy rules to the entire
+  group. An unavailable or ineligible original suppresses the whole link.
 - L2 removes the forgotten occurrence from assertion and relationship evidence,
   entity mentions and facets, episode and experience membership, experience
   seeds and drafts, mood aggregates, correction effects, and derived profile or

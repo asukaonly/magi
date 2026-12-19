@@ -12,6 +12,7 @@ from .embedding.ports import VectorIndexFactory
 from .archives.ports import ArchiveRepository
 from .archives.service import MemoryArchiveSearch
 from .assets import AssetReferenceRepository
+from .chat_turn_links import ChatTurnLinkMixin
 from .l3.daily_mood.ports import DailyMoodRepository
 from .hybrid_retrieval.entity_semantic_builder import EntityScopedSemanticBuilder
 from .forgetting import DurableForgetRunner, SourceForgetOwnerRegistry
@@ -108,6 +109,7 @@ class _MemoryStoreBuildContext:
 
 class UnifiedMemoryStore(
     MemoryIngestionMixin,
+    ChatTurnLinkMixin,
     UnifiedGovernedL1WriteMixin,
     UnifiedMemoryCorrectionMixin,
     L3InsightsMixin,

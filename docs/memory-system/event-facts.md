@@ -47,6 +47,24 @@ Counter-examples:
 - Step-by-step execution traces
 - Exact tool arguments, latencies, and raw tool outputs from a specific turn
 
+### Links between chat turns
+
+An accepted chat turn can answer, continue or resume an earlier turn in the
+same conversation. [Chat turn links](../../backend/src/magi/memory/chat_turn_links.py)
+resolve both turn IDs against the configured L1 provider. Each turn must have
+one user message followed by one assistant message, both with the same owner
+and session and exact chat message identities. The earlier response must
+precede the later user message in session sequence and cannot have a later
+timestamp. Missing, ambiguous and multi-bubble pairs are skipped.
+
+The shared memory database stores the four event IDs, two sequence numbers
+and the inferred relation (`answers`, `continues` or `resumes`). The index
+works with L2 disabled and leaves original content, embeddings and evidence
+authority unchanged. Any of the four originals can lead to the other turn.
+The reader follows one hop, newest first, and by default returns at most one
+user/assistant pair per anchor. It resolves an archived message by its exact
+event ID. The assistant's words supply conversation context only.
+
 ### Reading personal history
 
 The gateway identifies a paired owner or the local OS owner. The service fixes
