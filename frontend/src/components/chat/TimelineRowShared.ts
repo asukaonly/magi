@@ -1,7 +1,5 @@
 import type { PointMenuAnchor } from '@/components/ui/point-menu';
-import type { RefObject } from 'react';
 import type { ChatTimelineMessage, ChatTimelineReplyPreview } from '@/domain/chat/state';
-import type { LabelPopoverState } from '@/hooks/useChatMessageOverlays';
 import type { RecallFeedbackDraftInput } from '@/domain/chat/recall-feedback';
 
 export type TimelineAssistantPersona = {
@@ -29,19 +27,10 @@ export type TimelineRowSharedProps = {
 
 export type TranscriptTimelineInteractions = {
   currentSessionId: string | null;
-  labelPopoverState: LabelPopoverState | null;
-  labelPopoverDraft: string;
-  labelPopoverRef: RefObject<HTMLDivElement>;
   onSetReplyTarget: (reply: ChatTimelineReplyPreview | null) => void;
   onOpenImagePreview: (payload: { name: string; url: string }) => void;
-  onCloseLabelPopover: () => void;
-  onCloseMessageContextMenu: () => void;
-  onOpenLabelPopover: (messageId: string, position: { x: number; y: number }) => void;
   onOpenMessageContextMenu: (message: ChatTimelineMessage, anchor: PointMenuAnchor) => void;
-  onApplyLabelToMessage: (message: ChatTimelineMessage, nextLabel: { kind: string; text: string }) => void;
-  onLabelDraftChange: (value: string) => void;
-  onLabelDraftCompositionStart: () => void;
-  onLabelDraftCompositionEnd: (value: string) => void;
+  onApplyLabelToMessage: (message: ChatTimelineMessage, nextLabel: { kind: 'text' | 'emoji'; text: string }) => Promise<boolean>;
   recallFeedbackDisabled?: boolean;
   onStartRecallFeedback?: (draft: RecallFeedbackDraftInput) => void;
 };

@@ -186,17 +186,9 @@ export const ChatPage: React.FC = () => {
 
   const { activePendingAsk, handleAskAnswerSent } = useChatPendingAsk(currentSessionId, messages);
   const {
-    labelPopoverState,
-    labelPopoverDraft,
     messageContextMenu,
-    labelPopoverRef,
-    closeLabelPopover,
     closeMessageContextMenu,
-    openLabelPopover,
     openMessageContextMenu,
-    handleLabelDraftChange,
-    handleLabelDraftCompositionStart,
-    handleLabelDraftCompositionEnd,
   } = useChatMessageOverlays(currentSessionId);
 
   const {
@@ -420,13 +412,11 @@ export const ChatPage: React.FC = () => {
     handleCopyMessage,
   } = useChatMessageMutations({
     currentSessionId,
-    activeLabelMessageId: labelPopoverState?.messageId || null,
     applyMessageLabel,
     removeMessage,
     clearRetryableTurn,
     clearPendingResponseTurn,
     clearComposerReferenceToMessage,
-    closeLabelPopover,
     normalizeCopyText: toPlainText,
     translate: t,
   });
@@ -443,7 +433,6 @@ export const ChatPage: React.FC = () => {
   const handleLoadOlderHistoryEvent = useTimelineEvent(handleLoadOlderHistory);
   const requestRunCancelEvent = useTimelineEvent(requestRunCancel);
   const requestRunDetachEvent = useTimelineEvent(requestRunDetach);
-  const applyLabelToMessageEvent = useTimelineEvent(applyLabelToMessage);
   const handleCopyMessageEvent = useTimelineEvent(handleCopyMessage);
   const handleDeleteMessageEvent = useTimelineEvent(handleDeleteMessage);
 
@@ -497,9 +486,6 @@ export const ChatPage: React.FC = () => {
         executionControlByTurnId={executionControlByTurnId}
         cancellingTurnIds={cancellingTurnIds}
         detachingTurnIds={detachingTurnIds}
-        labelPopoverState={labelPopoverState}
-        labelPopoverDraft={labelPopoverDraft}
-        labelPopoverRef={labelPopoverRef}
         messageContextMenu={messageContextMenu}
         timelineRef={timelineScrollRef}
         timelineContentRef={timelineContentRef}
@@ -512,14 +498,9 @@ export const ChatPage: React.FC = () => {
         onOpenTraceDrawer={openTraceEvent}
         onRequestRunCancel={requestRunCancelEvent}
         onRequestRunDetach={requestRunDetachEvent}
-        onCloseLabelPopover={closeLabelPopover}
         onCloseMessageContextMenu={closeMessageContextMenu}
-        onOpenLabelPopover={openLabelPopover}
         onOpenMessageContextMenu={openMessageContextMenu}
-        onApplyLabelToMessage={applyLabelToMessageEvent}
-        onLabelDraftChange={handleLabelDraftChange}
-        onLabelDraftCompositionStart={handleLabelDraftCompositionStart}
-        onLabelDraftCompositionEnd={handleLabelDraftCompositionEnd}
+        onApplyLabelToMessage={applyLabelToMessage}
         onCopyMessage={handleCopyMessageEvent}
         onDeleteMessage={handleDeleteMessageEvent}
         recallFeedbackDisabled={Boolean(activePendingAsk)}

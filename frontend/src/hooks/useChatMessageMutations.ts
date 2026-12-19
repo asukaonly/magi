@@ -25,26 +25,22 @@ type MessageLabelPayload = {
 
 type UseChatMessageMutationsOptions = {
   currentSessionId: string | null;
-  activeLabelMessageId: string | null;
   applyMessageLabel: (sessionId: string, messageId: string, label: ChatTimelineMessageLabel) => void;
   removeMessage: (sessionId: string, messageId: string) => void;
   clearRetryableTurn: (sessionId: string, turnId: string) => void;
   clearPendingResponseTurn: (expected?: Partial<PendingResponseTurnIdentity>) => void;
   clearComposerReferenceToMessage: (messageId: string) => void;
-  closeLabelPopover: () => void;
   normalizeCopyText: (content: string) => string;
   translate: (key: string, options?: Record<string, unknown>) => string;
 };
 
 export function useChatMessageMutations({
   currentSessionId,
-  activeLabelMessageId,
   applyMessageLabel,
   removeMessage,
   clearRetryableTurn,
   clearPendingResponseTurn,
   clearComposerReferenceToMessage,
-  closeLabelPopover,
   normalizeCopyText,
   translate,
 }: UseChatMessageMutationsOptions) {
@@ -56,7 +52,7 @@ export function useChatMessageMutations({
   ) => {
     const messageId = String(message.messageId || '').trim();
     if (!currentSessionId || !messageId) {
-      return;
+      return false;
     }
 
     try {
@@ -72,11 +68,12 @@ export function useChatMessageMutations({
       }
 
       applyMessageLabel(currentSessionId, messageId, normalizedLabel);
-      closeLabelPopover();
+      return true;
     } catch {
       toast.error(translate('chat.label.applyFailed'));
+      return false;
     }
-  }, [applyMessageLabel, closeLabelPopover, currentSessionId, translate]);
+  }, [applyMessageLabel, currentSessionId, translate]);
 
   const handleDeleteMessage = useCallback(async (message: ChatTimelineMessage) => {
     const messageId = String(message.messageId || '').trim();
@@ -131,9 +128,6 @@ export function useChatMessageMutations({
           turnId: message.turnId,
         });
       }
-      if (activeLabelMessageId === messageId) {
-        closeLabelPopover();
-      }
       if (result.cleanup_pending) {
         toast.warning(translate('chat.context.deleteCleanupPending'));
       }
@@ -143,11 +137,9 @@ export function useChatMessageMutations({
       setDeletions((active) => active.filter((operation) => operation !== deletion));
     }
   }, [
-    activeLabelMessageId,
     clearPendingResponseTurn,
     clearComposerReferenceToMessage,
     clearRetryableTurn,
-    closeLabelPopover,
     currentSessionId,
     removeMessage,
     translate,

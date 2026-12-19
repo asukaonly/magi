@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { projectChatTimelineRow, type TurnExecutionControlState } from '@/domain/chat/presentation';
 import { isPendingRunState, isUnsuccessfulAssistantOutcome } from '@/domain/chat/run-state';
 import type { ChatTimelineMessage, ChatTimelineReplyPreview, NormalizedExecutionTraceSummary } from '@/domain/chat/state';
-import type { LabelPopoverState, MessageContextMenuState } from '@/hooks/useChatMessageOverlays';
+import type { MessageContextMenuState } from '@/hooks/useChatMessageOverlays';
 import type { RecallFeedbackDraftInput } from '@/domain/chat/recall-feedback';
 import { ChatMessageContextMenuOverlay } from './ChatMessageContextMenuOverlay';
 import { PendingAssistantBubble } from './PendingAssistantBubble';
@@ -67,9 +67,6 @@ type ChatTimelinePaneProps = {
   executionControlByTurnId: Record<string, TurnExecutionControlState>;
   cancellingTurnIds: string[];
   detachingTurnIds: string[];
-  labelPopoverState: LabelPopoverState | null;
-  labelPopoverDraft: string;
-  labelPopoverRef: RefObject<HTMLDivElement>;
   messageContextMenu: MessageContextMenuState | null;
   messagesEndRef?: RefObject<HTMLDivElement>;
   replyFeedback?: ReactNode;
@@ -90,14 +87,9 @@ type ChatTimelinePaneProps = {
   onOpenTraceDrawer: (turnId: string) => void;
   onRequestRunCancel: (turnId: string) => void;
   onRequestRunDetach: (turnId: string) => void;
-  onCloseLabelPopover: () => void;
   onCloseMessageContextMenu: () => void;
-  onOpenLabelPopover: (messageId: string, position: { x: number; y: number }) => void;
   onOpenMessageContextMenu: (message: ChatTimelineMessage, anchor: PointMenuAnchor) => void;
-  onApplyLabelToMessage: (message: ChatTimelineMessage, nextLabel: { kind: string; text: string }) => void;
-  onLabelDraftChange: (value: string) => void;
-  onLabelDraftCompositionStart: () => void;
-  onLabelDraftCompositionEnd: (value: string) => void;
+  onApplyLabelToMessage: TranscriptTimelineInteractions['onApplyLabelToMessage'];
   onCopyMessage: (message: ChatTimelineMessage, mode: 'markdown' | 'plain') => void;
   onDeleteMessage: (message: ChatTimelineMessage) => void;
   recallFeedbackDisabled: boolean;
@@ -115,9 +107,6 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
   executionControlByTurnId,
   cancellingTurnIds,
   detachingTurnIds,
-  labelPopoverState,
-  labelPopoverDraft,
-  labelPopoverRef,
   messageContextMenu,
   messagesEndRef,
   replyFeedback,
@@ -132,14 +121,9 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
   onOpenTraceDrawer,
   onRequestRunCancel,
   onRequestRunDetach,
-  onCloseLabelPopover,
   onCloseMessageContextMenu,
-  onOpenLabelPopover,
   onOpenMessageContextMenu,
   onApplyLabelToMessage,
-  onLabelDraftChange,
-  onLabelDraftCompositionStart,
-  onLabelDraftCompositionEnd,
   onCopyMessage,
   onDeleteMessage,
   recallFeedbackDisabled,
@@ -296,31 +280,19 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
   ));
 
   const transcriptInteractions = useMemo<TranscriptTimelineInteractions>(() => ({
-    labelPopoverState: null, labelPopoverDraft: '',
     currentSessionId,
-    labelPopoverRef,
     onSetReplyTarget,
     onOpenImagePreview,
-    onCloseLabelPopover,
-    onCloseMessageContextMenu,
-    onOpenLabelPopover,
     onOpenMessageContextMenu,
     onApplyLabelToMessage,
-    onLabelDraftChange,
-    onLabelDraftCompositionStart,
-    onLabelDraftCompositionEnd,
     recallFeedbackDisabled,
     onStartRecallFeedback,
   }), [
-    currentSessionId, labelPopoverRef, onSetReplyTarget, onOpenImagePreview,
-    onCloseLabelPopover, onCloseMessageContextMenu, onOpenLabelPopover, onOpenMessageContextMenu,
-    onApplyLabelToMessage, onLabelDraftChange, onLabelDraftCompositionStart, onLabelDraftCompositionEnd,
+    currentSessionId, onSetReplyTarget, onOpenImagePreview,
+    onOpenMessageContextMenu,
+    onApplyLabelToMessage,
     recallFeedbackDisabled, onStartRecallFeedback,
   ]);
-  const activeInteractions = useMemo(() => ({
-    ...transcriptInteractions, labelPopoverState, labelPopoverDraft,
-  }), [transcriptInteractions, labelPopoverState, labelPopoverDraft]);
-
   return (
     <div
       ref={timelineRef}
@@ -378,7 +350,7 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
                   assistant={assistant}
                   shouldReduceMotion={shouldReduceMotion}
                   execution={execution}
-                  interactions={labelPopoverState && labelPopoverState.messageId === projectedMessage.message.messageId ? activeInteractions : transcriptInteractions}
+                  interactions={transcriptInteractions}
                   isLastAssistant={isLastAssistant}
                   replyFeedback={isLastAssistant ? replyFeedback : null}
                   isGroupedContinuation={isGroupedContinuation}

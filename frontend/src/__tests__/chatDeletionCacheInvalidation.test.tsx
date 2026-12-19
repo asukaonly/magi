@@ -66,10 +66,9 @@ function expectSnapshotsErased(): void {
 
 function renderMutations() {
   return renderHook(() => useChatMessageMutations({
-    currentSessionId: sessionId, activeLabelMessageId: null,
+    currentSessionId: sessionId,
     applyMessageLabel: vi.fn(), removeMessage: vi.fn(), clearRetryableTurn: vi.fn(),
     clearPendingResponseTurn: vi.fn(), clearComposerReferenceToMessage: vi.fn(),
-    closeLabelPopover: vi.fn(),
     normalizeCopyText: (value) => value, translate: (key) => key,
   }));
 }

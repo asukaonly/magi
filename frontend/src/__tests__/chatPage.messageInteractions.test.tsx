@@ -1099,6 +1099,43 @@ defineChatPageSuite('ChatPage message interactions', () => {
     expect(await navigator.clipboard.readText()).toBe(markdown);
   });
 
+  it('keeps labels independent of message hover and restores focus only on ordinary dismissal', async () => {
+    const user = userEvent.setup();
+    useConversationStore.getState().receiveHistory('session-1', normalizeHistoryMessages([{
+      message_id: 'label-portal', message_kind: 'assistant_final', role: 'assistant', kind: 'assistant',
+      content: 'A message to label', timestamp: 1000, turn_id: 'label-portal',
+    }]));
+    render(<ChatPage />);
+    const trigger = screen.getByRole('button', { name: 'chat.label.action' });
+    const composer = screen.getByPlaceholderText('chat.inputPlaceholder');
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const panel = screen.getByRole('dialog', { name: 'chat.label.action' });
+    const input = within(panel).getByRole('textbox');
+    expect(input).toHaveFocus();
+    expect(input).toHaveClass('border-input', 'focus-visible:ring-ring');
+    expect(panel.closest('[data-chat-history-row]')).toBeNull();
+    await user.hover(composer);
+    await user.type(input, '标记');
+    await user.tab();
+    expect(within(panel).getByRole('button', { name: 'chat.label.send' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(panel).not.toBeInTheDocument();
+
+    await user.click(trigger);
+    expect(screen.getByPlaceholderText('chat.label.customPlaceholder')).toHaveValue('');
+    await user.click(composer);
+    await waitFor(() => expect(screen.queryByTestId('chat-label-popover')).not.toBeInTheDocument());
+    expect(composer).toHaveFocus();
+
+    await user.click(trigger);
+    fireEvent.scroll(screen.getByTestId('chat-label-popover'));
+    expect(screen.getByTestId('chat-label-popover')).toBeInTheDocument();
+    fireEvent.scroll(window);
+    expect(screen.queryByTestId('chat-label-popover')).not.toBeInTheDocument();
+  });
+
   it('opens the label popover and applies an emoji label without adding a new bubble', async () => {
     const user = userEvent.setup();
     vi.mocked(messagesApi.labelMessage).mockResolvedValue({
@@ -1154,9 +1191,8 @@ defineChatPageSuite('ChatPage message interactions', () => {
     const labelButtons = screen.getAllByRole('button', { name: 'chat.label.action' });
     expect(labelButtons[1]).toHaveClass('text-muted-foreground', 'hover:text-foreground');
     await user.click(labelButtons[1]);
-    expect(screen.getByTestId('chat-label-popover')).toBeInTheDocument();
-    expect(screen.getByTestId('chat-label-popover')).toHaveClass('fixed');
-    expect(screen.getAllByTestId('chat-label-action-wrap')[1]).toHaveClass('flex', 'items-center');
+    expect(labelButtons[1]).toHaveAttribute('aria-expanded', 'true');
+    expect(labelButtons[0]).toHaveAttribute('aria-expanded', 'false');
 
     await user.click(screen.getByRole('button', { name: '👍' }));
 
@@ -1188,7 +1224,7 @@ defineChatPageSuite('ChatPage message interactions', () => {
 
   it('applies a custom text label from the popover and closes it afterwards', async () => {
     const user = userEvent.setup();
-    vi.mocked(messagesApi.labelMessage).mockResolvedValue({
+    vi.mocked(messagesApi.labelMessage).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
       success: true,
       data: {
         message_id: 'msg-assistant-custom-label',
@@ -1221,6 +1257,9 @@ defineChatPageSuite('ChatPage message interactions', () => {
 
     await user.click(screen.getByRole('button', { name: 'chat.label.action' }));
     await user.type(screen.getByPlaceholderText('chat.label.customPlaceholder'), '记一下');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith('chat.label.applyFailed'));
+    expect(screen.getByPlaceholderText('chat.label.customPlaceholder')).toHaveValue('记一下');
     await user.click(screen.getByRole('button', { name: 'chat.label.send' }));
 
     await waitFor(() => {
@@ -1234,6 +1273,7 @@ defineChatPageSuite('ChatPage message interactions', () => {
 
     expect(screen.queryByTestId('chat-label-popover')).not.toBeInTheDocument();
     expect(screen.getByText('记一下')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'chat.label.action' })).toHaveFocus());
   });
 
   it('does not truncate the custom label while IME composition is still active', async () => {
@@ -1261,6 +1301,8 @@ defineChatPageSuite('ChatPage message interactions', () => {
 
     fireEvent.compositionStart(input);
     fireEvent.change(input, { target: { value: 'nishabi' } });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(messagesApi.labelMessage).not.toHaveBeenCalled();
     expect(input.value).toBe('nishabi');
 
     fireEvent.compositionEnd(input, { data: '你好吗朋友' });

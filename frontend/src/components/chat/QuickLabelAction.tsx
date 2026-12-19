@@ -1,106 +1,124 @@
-import type { RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { asEventHandler } from '@/utils/as-event-handler';
 import { transcriptActionClass } from './chat-styles';
 
+const LABEL_EMOJI_OPTIONS = ['😀', '🙂', '😍', '😮', '😂', '😎', '🥹', '🙏', '🔥', '👍'];
+const truncateLabel = (value: string) => Array.from(value).slice(0, 4).join('');
+
 type QuickLabelActionProps = {
-  isOpen: boolean;
-  draft: string;
-  popoverRef: RefObject<HTMLDivElement>;
-  position?: {
-    x: number;
-    y: number;
-  } | null;
-  emojiOptions: string[];
-  onToggle: (event: React.MouseEvent<HTMLButtonElement>) => void;
-  onEmojiSelect: (emoji: string) => void;
-  onDraftChange: (value: string) => void;
-  onDraftCompositionStart: () => void;
-  onDraftCompositionEnd: (value: string) => void;
-  onApplyDraft: () => void;
+  onApply: (label: { kind: 'emoji' | 'text'; text: string }) => Promise<boolean>;
 };
 
-export const QuickLabelAction = ({
-  isOpen,
-  draft,
-  popoverRef,
-  position,
-  emojiOptions,
-  onToggle,
-  onEmojiSelect,
-  onDraftChange,
-  onDraftCompositionStart,
-  onDraftCompositionEnd,
-  onApplyDraft,
-}: QuickLabelActionProps) => {
+export function QuickLabelAction({ onApply }: QuickLabelActionProps) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [pending, setPending] = useState(false);
+  const composing = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const dismissedByScroll = useRef(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      if (event.target instanceof Node && panel.current?.contains(event.target)) return;
+      dismissedByScroll.current = true;
+      setOpen(false);
+    };
+    window.addEventListener('scroll', dismiss, true);
+    return () => window.removeEventListener('scroll', dismiss, true);
+  }, [open]);
+
+  const apply = asEventHandler(async (kind: 'emoji' | 'text', text: string) => {
+    if (pending || composing.current || !text.trim()) return;
+    setPending(true);
+    try {
+      if (await onApply({ kind, text: text.trim() })) setOpen(false);
+    } finally {
+      setPending(false);
+    }
+  });
 
   return (
-    <div data-testid="chat-label-action-wrap" className="relative flex items-center">
-      <button
-        type="button"
+    <Popover open={open} onOpenChange={(next) => {
+      if (next) {
+        if (pending) return;
+        dismissedByScroll.current = false;
+        composing.current = false;
+        setDraft('');
+      }
+      setOpen(next);
+    }}>
+      <PopoverTrigger asChild>
+        <button type="button" className={transcriptActionClass} aria-label={t('chat.label.action')} title={t('chat.label.action')}>
+          {t('chat.label.action')}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        ref={panel}
+        data-testid="chat-label-popover"
         aria-label={t('chat.label.action')}
-        title={t('chat.label.action')}
-        onClick={onToggle}
-        className={transcriptActionClass}
+        align="start"
+        sideOffset={8}
+        collisionPadding={16}
+        constrainHeight
+        className="w-84 max-w-[calc(100vw-2rem)] rounded-2xl"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          input.current?.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={(event) => {
+          // Returning to an offscreen trigger would undo the user's scroll.
+          if (dismissedByScroll.current) event.preventDefault();
+        }}
+        onEscapeKeyDown={(event) => {
+          if (event.isComposing || composing.current) event.preventDefault();
+        }}
       >
-        {t('chat.label.action')}
-      </button>
-      {isOpen ? (
-        <div
-          ref={popoverRef}
-          data-testid="chat-label-popover"
-          className="fixed z-95 w-84 rounded-2xl border border-border/70 bg-background/95 p-3 shadow-[0_18px_40px_rgba(15,23,42,0.14)] dark:shadow-[0_18px_40px_hsl(var(--shadow-color)/0.34)] backdrop-blur-sm"
-          style={{
-            left: position?.x ?? 16,
-            top: position?.y ?? 16,
-          }}
-        >
-          <div className="grid grid-cols-5 gap-2">
-            {emojiOptions.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                aria-label={emoji}
-                className="flex h-11 items-center justify-center rounded-xl border border-border/50 bg-muted/35 text-2xl transition-colors hover:border-primary/30 hover:bg-muted/60"
-                onClick={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onEmojiSelect(emoji);
-                }}
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
-          <div className="mt-3 border-t border-border/60 pt-3">
-            <p className="mb-2 text-xs text-muted-foreground">{t('chat.label.customHint')}</p>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={draft}
-                placeholder={t('chat.label.customPlaceholder')}
-                onChange={(event) => onDraftChange(event.target.value)}
-                onCompositionStart={onDraftCompositionStart}
-                onCompositionEnd={(event) => onDraftCompositionEnd(event.currentTarget.value)}
-                className="h-10 flex-1 rounded-xl border border-border/60 bg-background px-3 text-sm text-foreground outline-hidden transition-colors focus:border-primary/45 dark:focus:border-ring"
-              />
-              <Button
-                type="button"
-                size="sm"
-                disabled={!draft.trim()}
-                onClick={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onApplyDraft();
-                }}
-              >
-                {t('chat.label.send')}
-              </Button>
-            </div>
+        <div className="grid grid-cols-5 gap-2">
+          {LABEL_EMOJI_OPTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              className="flex h-11 items-center justify-center rounded-xl border border-border/50 bg-muted/35 text-2xl transition-colors hover:border-primary/30 hover:bg-muted/60 focus-visible:outline-ring"
+              disabled={pending}
+              onClick={() => apply('emoji', emoji)}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 border-t border-border/60 pt-3">
+          <p className="mb-2 text-xs text-muted-foreground">{t('chat.label.customHint')}</p>
+          <div className="flex items-center gap-2">
+            <Input
+              ref={input}
+              aria-label={t('chat.label.customPlaceholder')}
+              value={draft}
+              readOnly={pending}
+              placeholder={t('chat.label.customPlaceholder')}
+              onChange={(event) => setDraft(composing.current ? event.target.value : truncateLabel(event.target.value))}
+              onCompositionStart={() => { composing.current = true; }}
+              onCompositionEnd={(event) => {
+                composing.current = false;
+                setDraft(truncateLabel(event.currentTarget.value));
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) apply('text', draft);
+              }}
+              className="flex-1 rounded-xl"
+            />
+            <Button type="button" size="sm" disabled={pending || !draft.trim()} onClick={() => apply('text', draft)}>
+              {t('chat.label.send')}
+            </Button>
           </div>
         </div>
-      ) : null}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
-};
+}

@@ -323,24 +323,16 @@ export const TranscriptTimelineRow = memo(function TranscriptTimelineRow({
             <>
               <AskTranscriptBadge message={message} />
               <TranscriptHeaderActions
+                key={sessionId}
                 message={message}
                 replyPreview={transcript.actions.replyPreview}
                 canQuickLabel={transcript.actions.canQuickLabel}
                 showHeaderTraceEntry={transcript.showHeaderTraceEntry}
                 traceEntry={transcript.traceEntry}
                 traceEntryLabel={traceEntryLabel}
-                labelPopoverState={interactions.labelPopoverState}
-                labelPopoverDraft={interactions.labelPopoverDraft}
-                labelPopoverRef={interactions.labelPopoverRef}
                 onSetReplyTarget={interactions.onSetReplyTarget}
                 onOpenTraceDrawer={execution.onOpenTraceDrawer}
-                onCloseLabelPopover={interactions.onCloseLabelPopover}
-                onCloseMessageContextMenu={interactions.onCloseMessageContextMenu}
-                onOpenLabelPopover={interactions.onOpenLabelPopover}
                 onApplyLabelToMessage={interactions.onApplyLabelToMessage}
-                onLabelDraftChange={interactions.onLabelDraftChange}
-                onLabelDraftCompositionStart={interactions.onLabelDraftCompositionStart}
-                onLabelDraftCompositionEnd={interactions.onLabelDraftCompositionEnd}
               />
             </>
           )}

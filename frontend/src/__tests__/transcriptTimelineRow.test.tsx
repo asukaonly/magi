@@ -83,19 +83,10 @@ const createTranscriptRow = (
     }}
     interactions={{
       currentSessionId: SESSION_ID,
-      labelPopoverState: null,
-      labelPopoverDraft: '',
-      labelPopoverRef: { current: null },
       onSetReplyTarget: noop,
       onOpenImagePreview: noop,
-      onCloseLabelPopover: noop,
-      onCloseMessageContextMenu: noop,
-      onOpenLabelPopover: noop,
       onOpenMessageContextMenu: noop,
       onApplyLabelToMessage: noop,
-      onLabelDraftChange: noop,
-      onLabelDraftCompositionStart: noop,
-      onLabelDraftCompositionEnd: noop,
     }}
     isLastAssistant={isLastAssistant}
   />
@@ -160,19 +151,10 @@ describe('TranscriptTimelineRow', () => {
         }}
         interactions={{
           currentSessionId: 'session-1',
-          labelPopoverState: null,
-          labelPopoverDraft: '',
-          labelPopoverRef: { current: null },
           onSetReplyTarget: noop,
           onOpenImagePreview: noop,
-          onCloseLabelPopover: noop,
-          onCloseMessageContextMenu: noop,
-          onOpenLabelPopover: noop,
           onOpenMessageContextMenu: noop,
           onApplyLabelToMessage: noop,
-          onLabelDraftChange: noop,
-          onLabelDraftCompositionStart: noop,
-          onLabelDraftCompositionEnd: noop,
         }}
       />,
     );
@@ -217,19 +199,10 @@ describe('TranscriptTimelineRow', () => {
         }}
         interactions={{
           currentSessionId: 'session-1',
-          labelPopoverState: null,
-          labelPopoverDraft: '',
-          labelPopoverRef: { current: null },
           onSetReplyTarget: noop,
           onOpenImagePreview: noop,
-          onCloseLabelPopover: noop,
-          onCloseMessageContextMenu: noop,
-          onOpenLabelPopover: noop,
           onOpenMessageContextMenu: noop,
           onApplyLabelToMessage: noop,
-          onLabelDraftChange: noop,
-          onLabelDraftCompositionStart: noop,
-          onLabelDraftCompositionEnd: noop,
         }}
       />,
     );
@@ -319,19 +292,10 @@ describe('TranscriptTimelineRow', () => {
         }}
         interactions={{
           currentSessionId: SESSION_ID,
-          labelPopoverState: null,
-          labelPopoverDraft: '',
-          labelPopoverRef: { current: null },
           onSetReplyTarget: noop,
           onOpenImagePreview: noop,
-          onCloseLabelPopover: noop,
-          onCloseMessageContextMenu: noop,
-          onOpenLabelPopover: noop,
           onOpenMessageContextMenu: noop,
           onApplyLabelToMessage: noop,
-          onLabelDraftChange: noop,
-          onLabelDraftCompositionStart: noop,
-          onLabelDraftCompositionEnd: noop,
         }}
       />,
     );
@@ -410,19 +374,10 @@ describe('TranscriptTimelineRow', () => {
         }}
         interactions={{
           currentSessionId: SESSION_ID,
-          labelPopoverState: null,
-          labelPopoverDraft: '',
-          labelPopoverRef: { current: null },
           onSetReplyTarget: noop,
           onOpenImagePreview: noop,
-          onCloseLabelPopover: noop,
-          onCloseMessageContextMenu: noop,
-          onOpenLabelPopover: noop,
           onOpenMessageContextMenu: noop,
           onApplyLabelToMessage: noop,
-          onLabelDraftChange: noop,
-          onLabelDraftCompositionStart: noop,
-          onLabelDraftCompositionEnd: noop,
         }}
       />,
     );
@@ -503,19 +458,10 @@ describe('TranscriptTimelineRow', () => {
         }}
         interactions={{
           currentSessionId: SESSION_ID,
-          labelPopoverState: null,
-          labelPopoverDraft: '',
-          labelPopoverRef: { current: null },
           onSetReplyTarget: noop,
           onOpenImagePreview: noop,
-          onCloseLabelPopover: noop,
-          onCloseMessageContextMenu: noop,
-          onOpenLabelPopover: noop,
           onOpenMessageContextMenu: noop,
           onApplyLabelToMessage: noop,
-          onLabelDraftChange: noop,
-          onLabelDraftCompositionStart: noop,
-          onLabelDraftCompositionEnd: noop,
         }}
         isLastAssistant
       />,
@@ -574,19 +520,10 @@ describe('TranscriptTimelineRow', () => {
         }}
         interactions={{
           currentSessionId: SESSION_ID,
-          labelPopoverState: null,
-          labelPopoverDraft: '',
-          labelPopoverRef: { current: null },
           onSetReplyTarget: noop,
           onOpenImagePreview: noop,
-          onCloseLabelPopover: noop,
-          onCloseMessageContextMenu: noop,
-          onOpenLabelPopover: noop,
           onOpenMessageContextMenu: noop,
           onApplyLabelToMessage: noop,
-          onLabelDraftChange: noop,
-          onLabelDraftCompositionStart: noop,
-          onLabelDraftCompositionEnd: noop,
         }}
       />
     );
