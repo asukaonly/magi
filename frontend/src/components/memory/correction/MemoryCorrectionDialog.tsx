@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, Loader2, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toApiClientError } from '@/api/client';
 import {
@@ -10,6 +10,9 @@ import {
   type MemoryCorrectionKind,
 } from '@/api/modules/memory';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useDiscardGuard } from '@/components/ui/discard-changes-dialog';
+import { useDialogReturnFocus } from '@/components/ui/useDialogReturnFocus';
 import {
   Dialog,
   DialogContent,
@@ -108,7 +111,7 @@ export function MemoryCorrectionDialog({
   const [entitySearchError, setEntitySearchError] = useState(false);
   const [projectContextOptions, setProjectContextOptions] = useState<MemoryCorrectionContextOption[]>([]);
   const [projectContextLoadState, setProjectContextLoadState] = useState<ProjectContextLoadState>('idle');
-  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const returnFocus = useDialogReturnFocus();
   const previousTargetRef = useRef<string | null>(null);
   const initialDraftRef = useRef<MemoryCorrectionDraft | null>(null);
   const submittingRef = useRef(false);
@@ -173,7 +176,6 @@ export function MemoryCorrectionDialog({
     projectContextRequestRef.current += 1;
     setProjectContextOptions([]);
     setProjectContextLoadState('idle');
-    setDiscardConfirmOpen(false);
   }, [draft, initialCorrectionKind, initialRecordErrorAction, open, target]);
 
   useEffect(() => {
@@ -182,7 +184,6 @@ export function MemoryCorrectionDialog({
       projectContextRequestRef.current += 1;
       setProjectContextOptions([]);
       setProjectContextLoadState('idle');
-      setDiscardConfirmOpen(false);
     }
   }, [open]);
 
@@ -377,25 +378,19 @@ export function MemoryCorrectionDialog({
     }
   };
 
-  const handleOpenChange = (nextOpen: boolean) => {
+  const guard = useDiscardGuard({
+    dirty: !result && !conflicted && hasUnsavedChanges,
+    busy: submitting,
+    scope: open && target ? `${target.kind}:${target.id}` : '',
+  });
+
+  const requestClose = () => {
     if (submittingRef.current) return;
-    if (!nextOpen && !result && !conflicted && hasUnsavedChanges) {
-      setDiscardConfirmOpen(true);
-      return;
-    }
-    if (!nextOpen) {
+    guard.request(() => {
       previousTargetRef.current = null;
       projectContextRequestRef.current += 1;
-      setDiscardConfirmOpen(false);
-    }
-    onOpenChange(nextOpen);
-  };
-
-  const discardAndClose = () => {
-    previousTargetRef.current = null;
-    projectContextRequestRef.current += 1;
-    setDiscardConfirmOpen(false);
-    onOpenChange(false);
+      onOpenChange(false);
+    });
   };
 
   if (!effectiveTarget || !draft) return null;
@@ -410,21 +405,23 @@ export function MemoryCorrectionDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={handleOpenChange}>
+      <Dialog open={open} onOpenChange={(next) => { if (!next) requestClose(); }}>
         <DialogContent
+          {...returnFocus}
+          dismissLocked={submitting}
           closeLabel={t('memory.correction.close', { defaultValue: '关闭' })}
-          className="max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-2xl overflow-y-auto rounded-xl p-0 sm:max-h-[min(88dvh,760px)] sm:rounded-2xl"
+          className="flex max-h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-2xl flex-col overflow-hidden rounded-xl p-0 sm:max-h-[min(88dvh,760px)] sm:rounded-2xl"
         >
         {result ? (
           <CorrectionSuccess
             target={effectiveTarget}
             result={result}
             contextOptions={projectContextOptions}
-            onDone={() => handleOpenChange(false)}
+            onDone={requestClose}
           />
         ) : (
           <>
-            <DialogHeader className="pr-12">
+            <DialogHeader className="shrink-0 pr-12">
               <DialogTitle>{t('memory.correction.title', { defaultValue: '修正这条记忆' })}</DialogTitle>
               <DialogDescription className="leading-6">
                 {t('memory.correction.description', {
@@ -436,7 +433,7 @@ export function MemoryCorrectionDialog({
             <fieldset
               disabled={submitting}
               aria-busy={submitting}
-              className="m-0 min-w-0 space-y-6 border-0 px-5 pb-6 sm:px-6"
+              className="m-0 min-h-0 min-w-0 space-y-6 overflow-y-auto border-0 px-5 pb-6 sm:px-6"
             >
               <section aria-labelledby="memory-correction-current">
                 <h3 id="memory-correction-current" className="text-xs font-semibold text-muted-foreground">
@@ -657,14 +654,14 @@ export function MemoryCorrectionDialog({
               ) : null}
             </fieldset>
 
-            <DialogFooter className="sticky bottom-0 bg-card/95 px-5 backdrop-blur-sm sm:px-6">
-              <Button type="button" variant="ghost" className="min-h-11" onClick={() => handleOpenChange(false)} disabled={submitting}>
+            <DialogFooter className="shrink-0 bg-card px-5 sm:px-6">
+              <Button type="button" variant="ghost" className="min-h-11" onClick={requestClose} disabled={submitting}>
                 {t('memory.correction.cancel', { defaultValue: '取消' })}
               </Button>
               <Button
                 type="button"
                 className="min-h-11"
-                onClick={() => conflicted ? handleOpenChange(false) : void handleSubmit()}
+                onClick={() => conflicted ? requestClose() : void handleSubmit()}
                 disabled={submitting || (
                   isScopeRefinement
                   && (projectContextLoadState !== 'ready' || projectContextOptions.length === 0)
@@ -683,39 +680,19 @@ export function MemoryCorrectionDialog({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={discardConfirmOpen} onOpenChange={setDiscardConfirmOpen}>
-        <DialogContent
-          hideClose
-          overlayClassName="bg-scrim/25 backdrop-blur-[3px]"
-          className="max-w-[420px] overflow-hidden rounded-xl p-0"
-        >
-          <DialogHeader className="px-6 pb-3 pt-6">
-            <div className="flex items-start gap-4">
-              <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-300">
-                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <DialogTitle className="text-lg leading-7">
-                  {t('memory.correction.discard.title', { defaultValue: '放弃未保存的修改？' })}
-                </DialogTitle>
-                <DialogDescription className="mt-1 leading-6">
-                  {t('memory.correction.discard.description', {
-                    defaultValue: '你刚才填写的内容还没有保存，关闭后会丢失。',
-                  })}
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-          <DialogFooter className="px-6 pb-6 pt-2">
-            <Button type="button" variant="ghost" onClick={() => setDiscardConfirmOpen(false)}>
-              {t('memory.correction.discard.keepEditing', { defaultValue: '继续修改' })}
-            </Button>
-            <Button type="button" variant="destructive" onClick={discardAndClose}>
-              {t('memory.correction.discard.confirm', { defaultValue: '放弃修改' })}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={guard.dialog.open}
+        busy={guard.dialog.busy}
+        destructive
+        title={t('memory.correction.discard.title', { defaultValue: '放弃未保存的修改？' })}
+        description={t('memory.correction.discard.description', {
+          defaultValue: '你刚才填写的内容还没有保存，关闭后会丢失。',
+        })}
+        cancelLabel={t('memory.correction.discard.keepEditing', { defaultValue: '继续修改' })}
+        confirmLabel={t('memory.correction.discard.confirm', { defaultValue: '放弃修改' })}
+        onCancel={guard.dialog.onKeep}
+        onConfirm={guard.dialog.onDiscard}
+      />
     </>
   );
 }
@@ -803,7 +780,7 @@ function CorrectionSuccess({
   const wasPendingReview = isPendingReviewClaim(result.correction.before);
 
   return (
-    <div className="px-6 py-8 sm:px-8 sm:py-10" role="status" aria-live="polite">
+    <div className="min-h-0 overflow-y-auto px-6 py-8 sm:px-8 sm:py-10" role="status" aria-live="polite">
       <div className="mx-auto max-w-lg text-center">
         <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" aria-hidden="true" />
         <DialogTitle className="mt-4 text-xl">

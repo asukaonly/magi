@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -148,6 +149,35 @@ describe('MemoryAssertionValueInput', () => {
 });
 
 describe('MemoryCorrectionDialog request safety', () => {
+  it('returns to the correction trigger on dismissal and preserves the keyboard position after keeping a draft', async () => {
+    function Editor() {
+      const [open, setOpen] = useState(false);
+      return <>
+        <button onClick={() => setOpen(true)}>Edit</button>
+        <MemoryCorrectionDialog open={open} target={open ? assertionTarget : null} onOpenChange={setOpen} />
+      </>;
+    }
+    const user = userEvent.setup();
+    render(<Editor />);
+    const opener = screen.getByRole('button', { name: 'Edit' });
+    await user.tab();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('dialog', { name: '修正这条记忆' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(opener).toHaveFocus());
+
+    await user.keyboard('{Enter}');
+    const field = await screen.findByLabelText('正确内容');
+    await user.type(field, '更简洁');
+    await user.keyboard('{Escape}');
+    await screen.findByRole('dialog', { name: '放弃未保存的修改？' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(field).toHaveFocus());
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: '放弃修改' }));
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
   it('asks before discarding an edited correction and keeps the draft when cancelled', async () => {
     const onOpenChange = vi.fn();
     const user = userEvent.setup();
