@@ -25,8 +25,7 @@ import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 const CLI_ADAPTERS: AdapterName[] = ['claude_code', 'codex'];
 const DEFAULT_ADAPTERS: DefaultAdapterName[] = ['auto', ...CLI_ADAPTERS];
 
-const SETTINGS_INPUT_CLASS =
-  'h-9 rounded-sm border-[hsl(var(--settings-subnav-border)/0.68)] bg-[hsl(var(--settings-shell-elevated)/0.34)] px-3 text-sm shadow-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--settings-nav-active-foreground)/0.16)] focus-visible:ring-offset-0';
+const SETTINGS_INPUT_CLASS = 'h-9 rounded-sm';
 const SETTINGS_MONO_INPUT_CLASS = `${SETTINGS_INPUT_CLASS} font-mono text-xs`;
 
 const ADAPTER_LABELS: Record<AdapterName, string> = {
@@ -226,7 +225,7 @@ export function CodeAgentSection(): JSX.Element {
           allowEmpty={false}
           ariaLabel={t('settings.codeAgent.defaultAdapter')}
           triggerClassName={`${SETTINGS_INPUT_CLASS} max-w-sm justify-between`}
-          menuClassName="rounded-sm border-[hsl(var(--settings-subnav-border)/0.68)] bg-[hsl(var(--settings-shell-elevated))] shadow-[0_10px_20px_rgba(15,23,42,0.06)]"
+          menuClassName="rounded-sm"
         />
       </SettingsGroup>
 

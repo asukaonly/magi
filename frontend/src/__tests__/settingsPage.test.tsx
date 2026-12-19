@@ -1392,6 +1392,21 @@ describe('settings page draft saving', () => {
     });
   });
 
+  it('keeps the shared permission picker focus and boundary in conversation settings', async () => {
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
+    const picker = await screen.findByRole('button', { name: 'settings.permission_mode' });
+    expect(picker).toHaveClass('border-input', 'focus-visible:ring-ring', 'data-[state=open]:ring-ring');
+    picker.focus();
+    await user.keyboard('{Enter}');
+    expect(picker).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{Escape}');
+    expect(picker).toHaveFocus();
+    expect(updateControlSettings).not.toHaveBeenCalled();
+  });
+
   it('saves workspace and control preferences from conversation settings', async () => {
     const user = userEvent.setup();
     pickDirectoryMock.mockResolvedValue('/tmp/magi-workspace');

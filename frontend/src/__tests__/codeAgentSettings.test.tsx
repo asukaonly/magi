@@ -39,6 +39,20 @@ describe('code tool settings drafts', () => {
     vi.spyOn(codeAgentApi, 'patchSettings').mockResolvedValue(structuredClone(settings));
   });
 
+  it('uses shared boundaries and returns keyboard focus to the default tool picker', async () => {
+    const user = userEvent.setup();
+    render(<CodeAgentSection />);
+    const picker = await screen.findByRole('button', { name: 'settings.codeAgent.defaultAdapter' });
+    expect(picker).toHaveClass('border-input', 'focus-visible:ring-ring', 'data-[state=open]:ring-ring');
+    expect(screen.getByLabelText('settings.codeAgent.defaultTimeout')).toHaveClass('border-input', 'focus-visible:ring-ring');
+    picker.focus();
+    await user.keyboard('{Enter}');
+    expect(picker).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{Escape}');
+    expect(picker).toHaveFocus();
+    expect(codeAgentApi.patchSettings).not.toHaveBeenCalled();
+  });
+
   it('refreshes on the literal code_agent gateway resource', async () => {
     render(<CodeAgentSection />);
     const timeout = await screen.findByLabelText('settings.codeAgent.defaultTimeout');

@@ -60,8 +60,8 @@ export function ControlSettingsPanel({
           allowEmpty={false}
           disabled={disabled}
           ariaLabel={t('settings.permission_mode')}
-          triggerClassName="h-11 rounded-xl border-border/60 bg-background/80 px-3.5 text-sm shadow-none"
-          menuClassName="rounded-xl border-border/70"
+          triggerClassName="h-11 rounded-xl px-3.5"
+          menuClassName="rounded-xl"
         />
       </div>
 

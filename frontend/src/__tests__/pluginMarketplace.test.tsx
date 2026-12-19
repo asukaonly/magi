@@ -68,6 +68,23 @@ describe('PluginMarketplace', () => {
     capabilities: [],
   });
 
+  it('keeps search legible and focused while filtering the marketplace', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({
+      registry_version: '5', install_fingerprint: 'test',
+      plugins: [sourceEntry('chrome-history', 'Chrome'), sourceEntry('music', 'Music')],
+    });
+    render(<PluginMarketplace installedPlugins={[]} onInstallComplete={vi.fn()} />);
+    await screen.findByTestId('marketplace-plugin-music');
+    const search = screen.getByRole('textbox', { name: 'settings.marketplace.searchPlaceholder' });
+    expect(search).toHaveClass('border-input', 'focus-visible:ring-ring');
+    await user.type(search, 'Chrome');
+    expect(search).toHaveFocus();
+    expect(screen.queryByTestId('marketplace-plugin-music')).not.toBeInTheDocument();
+    await user.clear(search);
+    expect(await screen.findByTestId('marketplace-plugin-music')).toBeVisible();
+  });
+
   it('renders packaged group artwork on the marketplace card', async () => {
     const group = { ...browserDisplayGroup('Chrome', 10), icon: SVG_ICON };
     vi.spyOn(pluginsApi, 'getRegistry').mockResolvedValue({

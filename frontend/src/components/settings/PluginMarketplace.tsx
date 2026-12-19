@@ -430,9 +430,10 @@ export const PluginMarketplace: React.FC<PluginMarketplaceProps> = ({
       {/* Search + Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="relative min-w-[260px] max-w-xl flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            className="h-9 rounded-lg border-0 bg-[hsl(var(--settings-shell-elevated)/0.46)] pl-9 shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.32)] focus-visible:ring-2 focus-visible:ring-primary/15 focus-visible:ring-offset-0"
+            className="h-9 rounded-lg pl-9"
+            aria-label={t('settings.marketplace.searchPlaceholder')}
             placeholder={t('settings.marketplace.searchPlaceholder')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
