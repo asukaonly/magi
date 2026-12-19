@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { asEventHandler } from '@/utils/as-event-handler';
 import React, { useMemo, useState } from 'react';
 import { AlertCircle, Info } from 'lucide-react';
@@ -348,9 +349,8 @@ export const LLMModelSelectionSection: React.FC<LLMModelSelectionSectionProps> =
     return (
       <div className="space-y-3">
         <label className="flex items-start gap-3 rounded-lg border border-border/65 bg-muted/20 px-4 py-3">
-          <input
-            type="checkbox"
-            className="mt-1 h-4 w-4 rounded border-border text-primary focus:ring-primary/60"
+          <Checkbox
+            className="mt-1"
             checked={memorySummarizerUsesCore}
             disabled={!memorySummarizerCanUseCore}
             onChange={(event) => onMemorySummarizerInheritanceChange(event.target.checked)}

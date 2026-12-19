@@ -1,3 +1,4 @@
+import { Switch } from '@/components/ui/switch';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
@@ -521,17 +522,7 @@ export function PersonaReferenceEditor({
               {value.sourceKind !== 'original' &&
                 value.sourceKind !== 'private_person_reference' && (
                   <div className="sm:col-span-2">
-                    <button
-                      type="button"
-                      role="switch"
-                      data-testid="persona-reference-research-toggle"
-                      aria-checked={researchPreference !== 'disabled'}
-                      disabled={disabled || !advancedOpen}
-                      onClick={() => onResearchPreferenceChange(
-                        researchPreference === 'disabled' ? 'auto' : 'disabled',
-                      )}
-                      className="flex w-full items-center justify-between gap-4 rounded-lg border border-border/55 bg-muted/25 px-3 py-2.5 text-left"
-                    >
+                    <label className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-lg border border-border/55 bg-muted/25 px-3 py-2.5">
                       <span>
                         <span className="block text-xs font-semibold text-foreground">
                           {t('personaPreview.reference.webResearch')}
@@ -540,21 +531,14 @@ export function PersonaReferenceEditor({
                           {t('personaPreview.reference.webResearchHint')}
                         </span>
                       </span>
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'relative h-5 w-9 shrink-0 rounded-full transition-colors',
-                          researchPreference !== 'disabled' ? 'bg-primary' : 'bg-muted-foreground/25',
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            'absolute top-0.5 h-4 w-4 rounded-full bg-background shadow-xs transition-transform',
-                            researchPreference !== 'disabled' ? 'translate-x-[18px]' : 'translate-x-0.5',
-                          )}
-                        />
-                      </span>
-                    </button>
+                      <Switch
+                        data-testid="persona-reference-research-toggle"
+                        aria-label={t('personaPreview.reference.webResearch')}
+                        checked={researchPreference !== 'disabled'}
+                        disabled={disabled || !advancedOpen}
+                        onCheckedChange={(enabled) => onResearchPreferenceChange(enabled ? 'auto' : 'disabled')}
+                      />
+                    </label>
                     {researchPreference !== 'disabled' && (
                       <label className="mt-3 block text-xs font-medium text-muted-foreground">
                         {t('personaPreview.reference.referenceUrls')}

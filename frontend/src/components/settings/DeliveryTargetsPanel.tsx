@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { channelEndpointsApi, endpointKey, type EndpointRef, type EndpointView } from '@/api/modules/channelEndpoints';
@@ -47,7 +48,7 @@ export function DeliveryTargetsPanel() {
     {loading ? <p role="status">{t('settings.deliveryTargets.loading')}</p> : <>
       {endpoints.length === 0 && <p className="text-sm text-muted-foreground">{t('settings.deliveryTargets.empty')}</p>}
       {endpoints.map(item => <label key={endpointKey(item.endpoint)} className="flex items-center gap-3 text-sm">
-        <input type="checkbox" checked={selected.some(value => endpointKey(value) === endpointKey(item.endpoint))}
+        <Checkbox checked={selected.some(value => endpointKey(value) === endpointKey(item.endpoint))}
           disabled={saving || !item.capabilities.some(cap => cap === 'message' || cap === 'audio')}
           onChange={event => toggle(item.endpoint, event.currentTarget.checked)} />
         <span>{item.label}<span className="ml-2 text-xs text-muted-foreground">
@@ -57,7 +58,7 @@ export function DeliveryTargetsPanel() {
         </span></span>
       </label>)}
       {missing.map(endpoint => <label key={endpointKey(endpoint)} className="flex items-center gap-3 text-sm">
-        <input type="checkbox" checked disabled={saving} onChange={() => toggle(endpoint, false)} />
+        <Checkbox checked disabled={saving} onChange={() => toggle(endpoint, false)} />
         <span>{endpoint.target_id} · {t('settings.deliveryTargets.removed')}</span>
       </label>)}
       <Button size="sm" disabled={saving || selected.length > 32} onClick={() => { void save(); }}>

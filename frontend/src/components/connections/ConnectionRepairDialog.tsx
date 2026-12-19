@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -88,7 +89,7 @@ export function ConnectionRepairDialog({ profile, action, hasUnsavedSettings, on
         </> : null}
         <p role="status" className="text-sm">{queued === null ? t('common.loading') : t('connections.repair.queued', { count: queued })}</p>
         {requiresDiscard ? <label className="flex items-start gap-3 rounded-md border border-destructive/30 p-3 text-sm leading-6">
-          <input type="checkbox" className="mt-1.5" checked={discard} disabled={busy} onChange={(event) => setDiscard(event.target.checked)} />
+          <Checkbox className="mt-1.5" checked={discard} disabled={busy} onChange={(event) => setDiscard(event.target.checked)} />
           <span>{t('connections.repair.discard', { count: queued ?? 0 })}</span>
         </label> : null}
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}

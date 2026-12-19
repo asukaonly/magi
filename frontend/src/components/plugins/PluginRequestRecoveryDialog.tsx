@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -35,7 +36,7 @@ function ReviewAttempt({ request }: { request: PluginRequestRecovery }) {
           <DialogDescription>{t('plugins.requestRecovery.description')}</DialogDescription>
         </DialogHeader>
         <label className="flex items-start gap-3 text-sm">
-          <input type="checkbox" checked={acknowledged} disabled={busy} onChange={(event) => setAcknowledged(event.target.checked)} />
+          <Checkbox checked={acknowledged} disabled={busy} onChange={(event) => setAcknowledged(event.target.checked)} />
           <span>{t('plugins.requestRecovery.acknowledged')}</span>
         </label>
         {failed ? <p role="alert" className="text-sm text-destructive">{t('plugins.requestRecovery.failed')}</p> : null}

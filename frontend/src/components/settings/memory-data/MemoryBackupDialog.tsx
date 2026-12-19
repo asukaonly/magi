@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FolderOpen, LockKeyhole } from 'lucide-react';
@@ -241,9 +242,8 @@ export function MemoryBackupDialog({
             </div>
           ) : (
             <label className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm">
-              <input
-                type="checkbox"
-                className="mt-1 h-4 w-4 rounded border-input accent-[hsl(var(--settings-nav-active))]"
+              <Checkbox
+                className="mt-1"
                 checked={plaintextConfirmed}
                 disabled={submitting}
                 onChange={(event) => setPlaintextConfirmed(event.target.checked)}

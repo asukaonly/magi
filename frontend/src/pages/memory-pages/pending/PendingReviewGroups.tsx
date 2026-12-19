@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { L2Assertion, L2PendingReview } from '@/api/modules/memory';
@@ -123,9 +124,7 @@ export function PendingReviewGroups({
             body={copy.body}
             meta={t('memory.pending.claimCount', { count: review.claim_ids.length })}
             selection={selectablePlan ? (
-              <input
-                type="checkbox"
-                className="h-4 w-4 rounded border-[hsl(var(--memory-input-border))] accent-[hsl(var(--memory-accent))]"
+              <Checkbox
                 aria-label={t('memory.pending.planBatch.selectLabel', { value })}
                 checked={selectedPlanReviewIds.has(review.review_id)}
                 disabled={batchBusy}

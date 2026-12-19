@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
@@ -202,8 +203,8 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
     const checked = eligible.some(row => row.event_id === record.event_id);
     return <article key={record.event_id} ref={active ? activeRow : undefined} tabIndex={active ? -1 : undefined}
       className={cn('flex gap-3 rounded-lg p-3 text-sm outline-none', active && 'bg-primary/5 ring-1 ring-inset ring-primary/20')}>
-      {selecting && onChoose && !record.archived && <input type="checkbox" aria-label={title}
-        className="mt-1 h-4 w-4 shrink-0 accent-primary" disabled={busy || inExperience || removed || (!checked && eligible.length >= 5000)}
+      {selecting && onChoose && !record.archived && <Checkbox aria-label={title}
+        className="mt-1" disabled={busy || inExperience || removed || (!checked && eligible.length >= 5000)}
         checked={checked} onChange={event => {
           if (!event.target.checked) remove(record.event_id);
           else setSelected(rows => [...rows, {event_id:record.event_id, title, timestamp:record.timestamp}]);

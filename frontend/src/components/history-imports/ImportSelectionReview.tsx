@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { ImportSourcePreviewSheet } from "./ImportSourcePreviewSheet";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -182,14 +183,11 @@ export function ImportSelectionReview({
                         : "cursor-pointer hover:bg-accent/50"
                     }`}
                   >
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={source.included}
                       onChange={() => void toggleSource(source.source_id)}
                       disabled={selectionBusy !== null || action !== null}
-                      className={`h-4 w-4 rounded border-border accent-primary ${
-                        busy ? "opacity-0" : ""
-                      }`}
+                      className={busy ? "opacity-0" : undefined}
                       aria-label={t(
                         isConversationImport
                           ? "firstContext.history.preview.includeConversation"

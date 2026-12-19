@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Folder, File, ArrowUp, Home } from 'lucide-react';
@@ -77,7 +78,7 @@ function CenterPathPicker({ request }: { request: CenterPathRequest }) {
           <form className="flex items-center gap-2" onSubmit={event => { event.preventDefault(); void load(directory?.path, undefined, prefix, showHidden); }}>
             <Input aria-label={t('centerFiles.filter')} placeholder={t('centerFiles.filter')} value={prefix} onChange={event => setPrefix(event.target.value)} />
             <Button type="submit" variant="outline" disabled={busy}>{t('centerFiles.filterAction')}</Button>
-            <label className="flex shrink-0 items-center gap-2 text-sm"><input type="checkbox" checked={showHidden} disabled={busy} onChange={event => { setShowHidden(event.target.checked); void load(directory?.path, undefined, prefix, event.target.checked); }} />{t('centerFiles.hidden')}</label>
+            <label className="flex shrink-0 items-center gap-2 text-sm"><Checkbox checked={showHidden} disabled={busy} onChange={event => { setShowHidden(event.target.checked); void load(directory?.path, undefined, prefix, event.target.checked); }} />{t('centerFiles.hidden')}</label>
           </form>
           {failed && <p role="alert" className="text-sm text-destructive">{t('centerFiles.loadFailed')}</p>}
           <div className="h-64 overflow-auto rounded-md border" aria-busy={busy}>

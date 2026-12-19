@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ArrowLeft, ImagePlus } from 'lucide-react';
@@ -69,7 +70,7 @@ export function EvidenceLine({item, selected, toggle, disableToggle, children}: 
   const [reading, setReading] = useState(false);
   const date = new Date(item.timestamp * 1000).toLocaleString(i18n.language, {dateStyle: 'medium', timeStyle: 'short'});
   return <div className="flex flex-wrap items-start gap-3 py-3 text-sm">
-    {toggle && <input type="checkbox" className="mt-1 h-4 w-4 accent-primary" aria-label={item.content_preview || date} checked={selected} disabled={disableToggle} onChange={toggle}/>}
+    {toggle && <Checkbox className="mt-1" aria-label={item.content_preview || date} checked={selected} disabled={disableToggle} onChange={toggle}/>}
     <div className="min-w-36 flex-1 space-y-1.5">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <SourceIcon sourceType={item.source}/>{observationLabel(item.source, item.timestamp, t)}<time>{date}</time>

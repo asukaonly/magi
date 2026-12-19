@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -24,7 +25,7 @@ export function ClientResetAction() {
           </ul>
           <p className="rounded-md bg-muted p-3 text-sm leading-6">{t('clientReset.preserved')}</p>
           <label className="flex items-start gap-3 text-sm leading-6">
-            <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-primary" checked={confirmed}
+            <Checkbox className="mt-1" checked={confirmed}
               onChange={(event) => setConfirmed(event.target.checked)} />
             <span>{t('clientReset.acknowledge')}</span>
           </label>

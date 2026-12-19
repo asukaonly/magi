@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, LockKeyhole, RotateCcw } from 'lucide-react';
@@ -402,9 +403,8 @@ export function MemoryRestoreDialog({
                 </div>
               ) : (
                 <label className="flex items-start gap-3 rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm">
-                  <input
-                    type="checkbox"
-                    className="mt-1 h-4 w-4 rounded border-input accent-destructive"
+                  <Checkbox
+                    tone="destructive" className="mt-1"
                     checked={replaceConfirmed}
                     disabled={confirming}
                     onChange={(event) => setReplaceConfirmed(event.target.checked)}

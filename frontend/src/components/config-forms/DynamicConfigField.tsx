@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { asEventHandler } from '@/utils/as-event-handler';
 import React, { useCallback, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -292,12 +293,10 @@ export const DynamicConfigField: React.FC<DynamicConfigFieldProps> = ({
           <div className="flex flex-wrap gap-x-4 gap-y-2">
             {options.map((option) => (
               <label key={option.value} className="flex cursor-pointer items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={selected.includes(option.value)}
                   onChange={() => handleToggle(option.value)}
                   disabled={disabled || normalized.readOnly}
-                  className="h-4 w-4 rounded border-input accent-primary"
                 />
                 {option.label}
               </label>

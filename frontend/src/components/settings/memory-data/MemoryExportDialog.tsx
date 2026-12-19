@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileText, FolderOpen } from 'lucide-react';
@@ -161,9 +162,8 @@ export function MemoryExportDialog({
           </div>
 
           <label className="flex items-start gap-3 rounded-xl border border-border/70 px-4 py-3 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1 h-4 w-4 rounded border-input accent-[hsl(var(--settings-nav-active))]"
+            <Checkbox
+              className="mt-1"
               checked={includeL0}
               disabled={submitting}
               onChange={(event) => setIncludeL0(event.target.checked)}
@@ -174,9 +174,8 @@ export function MemoryExportDialog({
           </label>
 
           <label className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1 h-4 w-4 rounded border-input accent-[hsl(var(--settings-nav-active))]"
+            <Checkbox
+              className="mt-1"
               checked={readabilityConfirmed}
               disabled={submitting}
               onChange={(event) => setReadabilityConfirmed(event.target.checked)}

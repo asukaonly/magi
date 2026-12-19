@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { parsePluginPermissionItems, parsePluginResourceGroups } from '@/api/plugin-contract';
 import { getErrorMessage } from '@/utils/error-handler';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
@@ -112,9 +113,7 @@ const CalendarListResourcePicker: React.FC<{
                     key={item.item_id}
                     className="flex items-center gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 transition-colors hover:bg-muted/40"
                   >
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 rounded border-input"
+                    <Checkbox
                       aria-label={item.label}
                       checked={selectedIds.includes(item.item_id)}
                       onChange={(event) => toggleItem(item.item_id, event.target.checked)}

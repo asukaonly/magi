@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -211,7 +212,7 @@ function EvidenceRecord({ item, current, compact, selected, toggle, onAround }: 
   return <article aria-current={current || undefined} tabIndex={current ? -1 : undefined}
     className="scroll-m-10 py-3 wrap-anywhere aria-[current=true]:rounded-lg aria-[current=true]:bg-primary/5 aria-[current=true]:px-3 focus-visible:ring-2 focus-visible:ring-ring">
     <div className="flex items-start gap-2.5">
-      {toggle && item.id && <input type="checkbox" className="mt-1 h-4 w-4 accent-primary" aria-label={title} checked={selected} onChange={toggle}/>}
+      {toggle && item.id && <Checkbox className="mt-1" aria-label={title} checked={selected} onChange={toggle}/>}
       {!compact && <SourceIcon sourceType={item.source} className="mt-0.5 h-[18px] w-[18px] shrink-0" />}
       <div className="min-w-0 flex-1">
         {item.url ? <button type="button" onClick={() => void open()} disabled={opening} className="inline-flex items-start gap-1.5 rounded-sm text-left text-[14px] font-medium leading-6 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring">

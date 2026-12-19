@@ -1,7 +1,8 @@
+import { Checkbox } from '@/components/ui/checkbox';
 import { getRuntimeConfig } from '@/runtime/config';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, Power, X } from 'lucide-react';
+import { Power, X } from 'lucide-react';
 
 import { readDevicePreferences, writeDevicePreferences } from '@/runtime/device-preferences';
 import { Button } from '@/components/ui/button';
@@ -103,18 +104,10 @@ const DesktopQuitPrompt = () => {
 
         <div className="mt-6 flex items-center justify-between gap-3">
           <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={skipFutureConfirm}
               onChange={(event) => setSkipFutureConfirm(event.target.checked)}
-              className="peer sr-only"
             />
-            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border border-border/80 bg-background transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring/25 peer-checked:border-foreground peer-checked:bg-foreground">
-              <Check
-                className={skipFutureConfirm ? 'h-3 w-3 text-background opacity-100' : 'h-3 w-3 text-background opacity-0'}
-                aria-hidden="true"
-              />
-            </span>
             {t('desktop.quitConfirm.dontAskAgain')}
           </label>
 

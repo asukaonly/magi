@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronRight, Pin, Search, Settings2, NotebookPen } from 'lucide-react';
 import { toast } from 'sonner';
 import { experienceApi, type Evidence, type DraftSummary, type Organization, type ExperienceFilter } from '@/api/modules/timelineExperiences';
+import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { ProtectedImage } from '@/components/media/ProtectedImage';
 import { Input } from '@/components/ui/input';
@@ -162,8 +163,8 @@ function Settings() {
   return <fieldset disabled={busy || (!!data && readOnly)} className="flex flex-wrap items-center gap-4 rounded-lg border p-4 text-sm">
     {data && <>
       {readOnly && <p className="w-full text-muted-foreground">{t('timeline.curate.localOnly')}</p>}
-      <label className="flex items-center gap-2"><input type="checkbox" checked={data.enabled} onChange={e => void update({enabled: e.target.checked})}/>{t('timeline.curate.discover')}</label>
-      <label className="flex items-center gap-2"><input type="checkbox" disabled={!data.enabled} checked={data.model_enabled} onChange={e => void update({model_enabled: e.target.checked})}/>{t('timeline.curate.enhance')}</label>
+      <label className="flex items-center gap-2"><Switch checked={data.enabled} onCheckedChange={enabled => void update({enabled})}/>{t('timeline.curate.discover')}</label>
+      <label className="flex items-center gap-2"><Switch disabled={!data.enabled} checked={data.model_enabled} onCheckedChange={enabled => void update({model_enabled: enabled})}/>{t('timeline.curate.enhance')}</label>
       <span className="text-xs text-muted-foreground">{t(`timeline.curate.status.${data.status}`)} {data.updated_at ? new Date(data.updated_at * 1000).toLocaleString(i18n.language) : ''}</span>
     </>}
     <Button size="sm" variant="outline" disabled={data?.status === 'running' || data?.status === 'disabled'} onClick={() => void update(data ? {refresh:true} : undefined)}>
