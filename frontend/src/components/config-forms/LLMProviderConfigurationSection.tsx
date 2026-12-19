@@ -28,7 +28,7 @@ import {
 
 import { Input } from '@/components/ui/input';
 import { elevatedField } from '@/components/ui/field-styles';
-import { ProviderKeyField } from './ProviderKeyField';
+import { ProviderInputField, ProviderKeyField } from './ProviderFields';
 import { selectTriggerClassName, selectMenuClassName } from './providerEditorStyles';
 import {
   getPlanDefaultBaseUrl,
@@ -581,17 +581,12 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                       value={draftProvider.api_key || ''}
                       onChange={(nextValue) => updateDraftProvider((provider) => { provider.api_key = nextValue; })}
                     />
-                    <label className="flex flex-col gap-2">
-                      <span className="text-sm font-medium leading-6">{t('llm.fields.baseUrl')}</span>
-                      <Input
-                        density="comfortable"
-                        aria-label={t('llm.fields.baseUrl')}
-                        className={elevatedField}
-                        placeholder={activeProviderMeta?.default_base_url || ''}
-                        value={draftProvider.base_url || ''}
-                        onChange={(event) => updateDraftProvider((provider) => { provider.base_url = event.target.value; })}
-                      />
-                    </label>
+                    <ProviderInputField
+                      label={t('llm.fields.baseUrl')}
+                      placeholder={activeProviderMeta?.default_base_url || ''}
+                      value={draftProvider.base_url || ''}
+                      onChange={(event) => updateDraftProvider((provider) => { provider.base_url = event.target.value; })}
+                    />
                   </div>
                   <p className="text-[13px] leading-6 text-muted-foreground">
                     {t('llm.providerConfiguration.providerConnectionHint')}

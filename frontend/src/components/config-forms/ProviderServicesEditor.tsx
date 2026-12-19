@@ -26,7 +26,7 @@ import type { LLMValidationIssue } from './llm-form-state';
 
 import { Input } from '@/components/ui/input';
 import { elevatedField } from '@/components/ui/field-styles';
-import { ProviderKeyField } from './ProviderKeyField';
+import { ProviderInputField, ProviderKeyField } from './ProviderFields';
 import { selectTriggerClassName, selectMenuClassName } from './providerEditorStyles';
 import type { LLMProviderConfigurationSectionProps } from './llm-provider-editor-types';
 
@@ -348,17 +348,13 @@ export function ProviderServicesEditor({
                 value={service.api_key || ''}
                 onChange={(nextValue) => updateDraftService(serviceName, (draft) => { draft.api_key = nextValue; })}
               />
-              <label className="flex flex-col gap-2">
-                <span className="text-sm font-medium leading-6">{t('llm.fields.baseUrl')}</span>
-                <Input
-                  density="comfortable"
-                  aria-label={`${serviceLabel} ${t('llm.fields.baseUrl')}`}
-                  className={elevatedField}
-                  placeholder={t('llm.providerConfiguration.inheritBaseUrlPlaceholder')}
-                  value={service.base_url || ''}
-                  onChange={(event) => updateDraftService(serviceName, (draft) => { draft.base_url = event.target.value; })}
-                />
-              </label>
+              <ProviderInputField
+                label={t('llm.fields.baseUrl')}
+                ariaLabel={`${serviceLabel} ${t('llm.fields.baseUrl')}`}
+                placeholder={t('llm.providerConfiguration.inheritBaseUrlPlaceholder')}
+                value={service.base_url || ''}
+                onChange={(event) => updateDraftService(serviceName, (draft) => { draft.base_url = event.target.value; })}
+              />
 
               {serviceName === 'image_generation' ? (
                 <>
