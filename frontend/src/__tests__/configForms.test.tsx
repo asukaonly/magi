@@ -2187,6 +2187,21 @@ describe('config forms', () => {
     });
   });
 
+  it('keeps provider actions outside the scrollable form when the custom editor expands', async () => {
+    const user = userEvent.setup();
+    render(<LLMFormHarness initialValue={llmValue} quickMode={false} surface="settings" view="providers" />);
+    await user.click(await screen.findByRole('button', { name: 'llm.providerConfiguration.addProvider' }));
+    const dialog = screen.getByRole('dialog');
+    const template = within(dialog).getByRole('button', { name: 'llm.providerConfiguration.providerKinds.custom' });
+    await user.click(template);
+    const body = template.closest('.overflow-y-auto');
+    const save = within(dialog).getByRole('button', { name: 'llm.providerConfiguration.saveProvider' });
+    expect(dialog).toHaveClass('flex', 'flex-col');
+    expect(body).toHaveClass('min-h-0', 'flex-auto');
+    expect(body).not.toContainElement(save);
+    expect(save.parentElement).toHaveClass('shrink-0');
+  });
+
   it('disables custom provider save until enabled services have models', async () => {
     const user = userEvent.setup();
 

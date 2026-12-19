@@ -444,8 +444,8 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[88vh] max-w-5xl overflow-hidden rounded-xl border-0 bg-[hsl(var(--settings-shell-elevated))] p-0 shadow-[0_26px_86px_hsl(var(--foreground)/0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.22)]">
-          <DialogHeader className="px-7 pb-5 pt-7">
+        <DialogContent className="flex max-h-[88dvh] max-w-5xl flex-col overflow-hidden rounded-xl border-0 bg-[hsl(var(--settings-shell-elevated))] p-0 shadow-[0_26px_86px_hsl(var(--foreground)/0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.22)]">
+          <DialogHeader className="shrink-0 px-7 pb-5 pt-7">
             <DialogTitle className="text-[20px] font-semibold leading-7 tracking-normal text-foreground">
               {editorMode === 'add'
                 ? t('llm.providerConfiguration.addProvider')
@@ -454,7 +454,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
             <DialogDescription className="max-w-2xl text-sm leading-6 text-muted-foreground">{t('llm.providerConfiguration.editorDesc')}</DialogDescription>
           </DialogHeader>
 
-          <div className="max-h-[68vh] space-y-7 overflow-y-auto px-7 pb-7">
+          <div className="min-h-0 flex-auto space-y-7 overflow-y-auto px-7 pb-7">
             {editorMode === 'add' ? (
               <div className="space-y-3">
                 <div className="text-sm font-semibold leading-6 text-foreground">{t('llm.providerConfiguration.providerTemplate')}</div>
@@ -623,9 +623,9 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
             ) : null}
           </div>
 
-          <DialogFooter className="flex-col items-stretch gap-2 border-transparent bg-[hsl(var(--settings-shell-elevated)/0.96)] px-7 py-5 shadow-[0_-18px_36px_hsl(var(--foreground)/0.035)] sm:flex-row sm:items-center sm:justify-end">
+          <DialogFooter className="shrink-0 flex-col items-stretch gap-2 border-transparent bg-[hsl(var(--settings-shell-elevated)/0.96)] px-7 py-5 shadow-[0_-18px_36px_hsl(var(--foreground)/0.035)] sm:flex-row sm:items-center sm:justify-end">
             {draftApiKeyMissing ? (
-              <p className="mr-auto text-[13px] leading-6 text-destructive">
+              <p className="mr-auto min-w-0 wrap-anywhere text-[13px] leading-6 text-destructive">
                 {t('llm.validation.apiKeyRequired', {
                   provider: draftProvider?.display_name || draftProviderId,
                 })}
