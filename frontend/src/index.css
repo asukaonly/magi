@@ -84,8 +84,10 @@
   --accent-foreground: var(--settings-accent-foreground);
   --border: var(--settings-border);
   --input: var(--settings-input);
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
+  &:not(.magi-floating) {
+    background: hsl(var(--background));
+    color: hsl(var(--foreground));
+  }
 }
 
 @utility memory-theme-surface {
@@ -100,8 +102,10 @@
   --border: var(--memory-border);
   --input: var(--memory-input-border);
   --ring: var(--memory-accent);
-  background: hsl(var(--memory-background));
-  color: hsl(var(--memory-foreground));
+  &:not(.magi-floating) {
+    background: hsl(var(--memory-background));
+    color: hsl(var(--memory-foreground));
+  }
 }
 
 @utility trace-theme-surface {
@@ -113,11 +117,20 @@
   --muted-foreground: var(--memory-muted);
   --border: var(--trace-border);
   --ring: var(--memory-accent);
-  background: hsl(var(--trace-surface));
-  color: hsl(var(--memory-foreground));
+  &:not(.magi-floating) {
+    background: hsl(var(--trace-surface));
+    color: hsl(var(--memory-foreground));
+  }
 }
 
 @layer base {
+  :root {
+    --z-sheet: 50;
+    --z-dialog: 80;
+    --z-floating: 90;
+    --z-tooltip: 100;
+  }
+
   .light .timeline-reading-surface {
     --primary: var(--sidebar-active-foreground);
     --ring: var(--primary);
@@ -553,6 +566,7 @@
 @keyframes sheet-clear { from { opacity: 1; } to { opacity: 0; } }
 
 @media (prefers-reduced-motion: no-preference) {
+  .magi-floating[data-state="open"] { animation: page-fade-in 100ms ease-out; }
   .magi-sheet[data-state="open"] { animation: sheet-enter 230ms cubic-bezier(.22,.8,.25,1); }
   .magi-sheet-overlay[data-state="open"] { animation: sheet-dim 180ms ease-out; }
   .magi-sheet[data-state="closed"]:not([data-handoff]) { animation: sheet-exit 160ms ease-in forwards; }

@@ -494,7 +494,7 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
                   key={navigationSection}
                   data-testid="settings-section-content"
                   className={cn(
-                    'animate-in fade-in-0 duration-100 ease-out min-w-0',
+                    'page-enter min-w-0',
                     usesInnerPaneScroll
                       ? 'flex h-full min-h-0 w-full flex-col overflow-hidden'
                       : 'h-full overflow-y-auto px-1 pr-5'

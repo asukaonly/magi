@@ -507,7 +507,7 @@ const ToolchainDrawer: React.FC<ToolchainDrawerProps> = ({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent size="trace" className="trace-theme-surface">
+      <SheetContent size="trace" surface="trace-theme-surface">
         <SheetHeader>
           <SheetTitle className="text-xl font-semibold text-foreground">{title}</SheetTitle>
           <SheetDescription className="max-w-3xl pt-1 text-sm leading-6 text-muted-foreground">{subtitle}</SheetDescription>

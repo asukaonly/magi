@@ -340,7 +340,7 @@ const ServerEditorDrawer: React.FC<ServerEditorDrawerProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !pending.current) onClose(); }}>
-      <DialogContent className="settings-theme-surface flex max-h-[85vh] w-full max-w-2xl flex-col gap-0 overflow-hidden p-0">
+      <DialogContent surface="settings-theme-surface" className="flex max-h-[85vh] w-full max-w-2xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-6 py-4">
           <DialogTitle>
             {t(isEdit ? 'settings.mcp.editor.editTitle' : 'settings.mcp.editor.createTitle')}
@@ -705,7 +705,7 @@ const LogsDialog: React.FC<LogsDialogProps> = ({ open, serverId, onClose }) => {
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? null : onClose())}>
-      <DialogContent className="settings-theme-surface max-w-2xl">
+      <DialogContent surface="settings-theme-surface" className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             {t('settings.mcp.logs.title', { id: serverId ?? '' })}
@@ -796,7 +796,7 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? null : onClose())}>
-      <DialogContent className="settings-theme-surface max-w-lg">
+      <DialogContent surface="settings-theme-surface" className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{t('settings.mcp.import.title')}</DialogTitle>
           <DialogDescription>{t('settings.mcp.import.description')}</DialogDescription>

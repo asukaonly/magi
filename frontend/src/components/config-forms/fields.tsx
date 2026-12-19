@@ -3,7 +3,8 @@ import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronDown } from 'lucide-react';
 import { Fragment, useState, useRef, useEffect, useId, type KeyboardEvent } from 'react';
-import * as PopoverPrimitive from '@radix-ui/react-popover';
+import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 interface OptionItem {
   label: string;
@@ -110,169 +111,110 @@ export function SelectField({
   };
 
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
-    <div className={cn('relative', className)}>
-      <PopoverPrimitive.Trigger asChild>
-      <button
-        ref={triggerRef}
-        type="button"
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); if (!disabled) setOpen(true); }
-        }}
-        disabled={disabled}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-label={ariaLabel}
-        className={cn(
-          pickerTrigger,
-          !selectedOption && 'text-muted-foreground',
-          triggerClassName
-        )}
-      >
-        <span>{selectedOption?.label || placeholder}</span>
-        <ChevronDown className="h-4 w-4 opacity-50" />
-      </button>
-      </PopoverPrimitive.Trigger>
-      <PopoverPrimitive.Portal>
-          <PopoverPrimitive.Content
-            ref={menuRef}
-            data-select-field-menu=""
-            id={menuId}
-            role="dialog"
-            aria-label={ariaLabel ?? placeholder}
-            onKeyDown={handleMenuKeyDown}
-            sideOffset={4}
-            align="start"
-            collisionPadding={8}
-            onOpenAutoFocus={(event) => { event.preventDefault(); focusInitialChoice(); }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              if (returnFocusRef.current) triggerRef.current?.focus();
+    <Popover open={open} onOpenChange={setOpen}>
+      <div className={cn('relative', className)}>
+        <PopoverTrigger asChild>
+          <button
+            ref={triggerRef}
+            type="button"
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); if (!disabled) setOpen(true); }
             }}
-            style={{ zIndex: 1000, width: 'var(--radix-popover-trigger-width)', maxHeight: 'min(240px, var(--radix-popover-content-available-height))' }}
+            disabled={disabled}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-controls={open ? menuId : undefined}
+            aria-label={ariaLabel}
             className={cn(
-              pickerMenu,
-              'overflow-auto p-1.5',
-              'data-[side=top]:origin-bottom data-[side=bottom]:origin-top',
-              menuClassName
+              pickerTrigger,
+              !selectedOption && 'text-muted-foreground',
+              triggerClassName
             )}
           >
-            {showSearch ? (
-              <div className="sticky top-0 z-1 border-b border-border bg-background p-2">
-                <input
-                  type="text"
-                  aria-label={searchPlaceholder}
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder={searchPlaceholder}
-                  className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm shadow-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60"
-                />
-              </div>
-            ) : null}
-            {allowEmpty && (
-              <button
-                type="button"
-                data-select-option=""
-                aria-pressed={!value}
-                onClick={() => handleSelect('')}
-                className={cn(pickerOption, 'justify-between')}
-              >
-                <span className="text-muted-foreground">{placeholder}</span>
-                {!value && <Check className="h-4 w-4 text-primary" />}
-              </button>
-            )}
-            {visibleOptions.map((opt, index) => (
-              <Fragment key={opt.value}>
-              {opt.group && opt.group !== visibleOptions[index - 1]?.group &&
-                <p className="px-3 pb-1 pt-3 text-xs font-semibold text-muted-foreground">{opt.group}</p>}
-              <button
-                type="button"
-                data-select-option=""
-                aria-pressed={selectedOption?.value === opt.value}
-                onClick={() => {
-                  if (!opt.disabled) {
-                    handleSelect(opt.value);
-                  }
-                }}
-                disabled={opt.disabled}
-                className={cn(
-                  pickerOption, 'justify-between wrap-anywhere',
-                  opt.disabled
-                    ? 'cursor-not-allowed text-muted-foreground/60'
-                    : 'hover:bg-muted/50'
-                )}
-              >
-                <span>{opt.label}</span>
-                {value === opt.value && <Check className="h-4 w-4 text-primary" />}
-              </button>
-              </Fragment>
-            ))}
-            {visibleOptions.length === 0 ? (
-              <div className="px-3 py-2 text-sm text-muted-foreground">{noResultsText}</div>
-            ) : null}
-          </PopoverPrimitive.Content>
-      </PopoverPrimitive.Portal>
-    </div>
-    </PopoverPrimitive.Root>
+            <span>{selectedOption?.label || placeholder}</span>
+            <ChevronDown className="h-4 w-4 opacity-50" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          ref={menuRef}
+          data-select-field-menu=""
+          id={menuId}
+          role="dialog"
+          aria-label={ariaLabel ?? placeholder}
+          onKeyDown={handleMenuKeyDown}
+          sideOffset={4}
+          align="start"
+          collisionPadding={8}
+          onOpenAutoFocus={(event) => { event.preventDefault(); focusInitialChoice(); }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (returnFocusRef.current) triggerRef.current?.focus();
+          }}
+          style={{ width: 'var(--radix-popover-trigger-width)', maxHeight: 'min(240px, var(--radix-popover-content-available-height))' }}
+          className={cn(
+            pickerMenu,
+            'overflow-auto p-1.5',
+            'data-[side=top]:origin-bottom data-[side=bottom]:origin-top',
+            menuClassName
+          )}
+        >
+          {showSearch ? (
+            <div className="sticky top-0 z-1 border-b border-border bg-background p-2">
+              <Input
+                type="text"
+                aria-label={searchPlaceholder}
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder={searchPlaceholder}
+                className="h-9 shadow-xs"
+              />
+            </div>
+          ) : null}
+          {allowEmpty && (
+            <button
+              type="button"
+              data-select-option=""
+              aria-pressed={!value}
+              onClick={() => handleSelect('')}
+              className={cn(pickerOption, 'justify-between')}
+            >
+              <span className="text-muted-foreground">{placeholder}</span>
+              {!value && <Check className="h-4 w-4 text-primary" />}
+            </button>
+          )}
+          {visibleOptions.map((opt, index) => (
+            <Fragment key={opt.value}>
+            {opt.group && opt.group !== visibleOptions[index - 1]?.group &&
+              <p className="px-3 pb-1 pt-3 text-xs font-semibold text-muted-foreground">{opt.group}</p>}
+            <button
+              type="button"
+              data-select-option=""
+              aria-pressed={selectedOption?.value === opt.value}
+              onClick={() => {
+                if (!opt.disabled) {
+                  handleSelect(opt.value);
+                }
+              }}
+              disabled={opt.disabled}
+              className={cn(
+                pickerOption, 'justify-between wrap-anywhere',
+                opt.disabled
+                  ? 'cursor-not-allowed text-muted-foreground/60'
+                  : 'hover:bg-muted/50'
+              )}
+            >
+              <span>{opt.label}</span>
+              {value === opt.value && <Check className="h-4 w-4 text-primary" />}
+            </button>
+            </Fragment>
+          ))}
+          {visibleOptions.length === 0 ? (
+            <div className="px-3 py-2 text-sm text-muted-foreground">{noResultsText}</div>
+          ) : null}
+        </PopoverContent>
+      </div>
+    </Popover>
   );
 }
 
 SelectField.displayName = 'Select';
-
-export function SwitchField({
-  checked,
-  onChange,
-  disabled = false,
-  ariaLabel,
-}: {
-  checked?: boolean;
-  onChange?: (checked: boolean) => void;
-  disabled?: boolean;
-  ariaLabel?: string;
-}): JSX.Element {
-  return (
-    <label className="inline-flex items-center text-sm">
-      <input
-        type="checkbox"
-        checked={!!checked}
-        onChange={(event) => onChange?.(event.target.checked)}
-        disabled={disabled}
-        aria-label={ariaLabel}
-      />
-    </label>
-  );
-}
-
-export function CheckboxGroupField({
-  options,
-  value = [],
-  onChange,
-  disabled = false,
-}: {
-  options: OptionItem[];
-  value?: string[];
-  onChange?: (value: string[]) => void;
-  disabled?: boolean;
-}): JSX.Element {
-  return (
-    <div className="space-y-2">
-      {options.map((item) => (
-        <label key={item.value} className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={value.includes(item.value)}
-            onChange={(event) => {
-              const next = new Set(value);
-              if (event.target.checked) next.add(item.value);
-              else next.delete(item.value);
-              onChange?.(Array.from(next));
-            }}
-            disabled={disabled}
-          />
-          <span>{item.label}</span>
-        </label>
-      ))}
-    </div>
-  );
-}

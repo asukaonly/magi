@@ -1,3 +1,4 @@
+import { OverlaySurfaceProvider, useOverlaySurface, type OverlaySurface } from './overlay-surface';
 import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -16,14 +17,14 @@ const SheetOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn('magi-sheet-overlay fixed inset-0 z-50 bg-foreground/15 backdrop-blur-[1px] dark:bg-black/45', className)}
+    className={cn('magi-sheet-overlay fixed inset-0 z-(--z-sheet) bg-foreground/15 backdrop-blur-[1px] dark:bg-black/45', className)}
     {...props}
   />
 ));
 SheetOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const sheetVariants = cva(
-  'magi-sheet fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-border/75 bg-background text-foreground shadow-xl outline-none',
+  'magi-sheet fixed z-(--z-sheet) flex flex-col overflow-hidden rounded-2xl border border-border/75 bg-background text-foreground shadow-xl outline-none',
   {
     variants: {
       size: {
@@ -41,6 +42,7 @@ const sheetVariants = cva(
 interface SheetContentProps
   extends React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>,
     VariantProps<typeof sheetVariants> {
+  surface?: OverlaySurface;
   closeLabel?: string;
   /** Remove this layer immediately when another modal takes focus in the same render. */
   handoff?: boolean;
@@ -49,15 +51,16 @@ interface SheetContentProps
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   SheetContentProps
->(({ size, className, children, closeLabel, handoff, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+>(({ size, className, children, surface, closeLabel, handoff, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
   const { t } = useTranslation('app');
+  const theme = useOverlaySurface(surface);
   const opener = React.useRef<HTMLElement | null>(null);
   return (
     <SheetPortal>
       <SheetOverlay data-handoff={handoff || undefined} />
       <DialogPrimitive.Content
         ref={ref}
-        className={cn(sheetVariants({ size }), className)}
+        className={cn(sheetVariants({ size }), theme, className)}
         data-handoff={handoff || undefined}
         onOpenAutoFocus={(event) => {
           opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -75,7 +78,7 @@ const SheetContent = React.forwardRef<
         }}
         {...props}
       >
-        {children}
+        <OverlaySurfaceProvider value={theme}>{children}</OverlaySurfaceProvider>
         <DialogPrimitive.Close className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:right-4 sm:top-4">
           <X className="size-4" />
           <span className="sr-only">{closeLabel ?? t('common.close')}</span>

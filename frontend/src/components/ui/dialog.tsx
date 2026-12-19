@@ -1,3 +1,4 @@
+import { OverlaySurfaceProvider, useOverlaySurface, type OverlaySurface } from './overlay-surface';
 import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -16,7 +17,7 @@ const DialogOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 z-80 bg-foreground/30 backdrop-blur-[2px] transition-opacity',
+      'fixed inset-0 z-(--z-dialog) bg-foreground/30 backdrop-blur-[2px] transition-opacity',
       'data-[state=open]:opacity-100 data-[state=closed]:opacity-0',
       className
     )}
@@ -33,38 +34,41 @@ const DialogContent = React.forwardRef<
     dismissLocked?: boolean;
     disableOutsidePointerEvents?: boolean;
     overlayClassName?: string;
+    surface?: OverlaySurface;
     closeLabel?: string;
   }
->(({ className, children, hideClose = false, dismissLocked = false, disableOutsidePointerEvents, overlayClassName, closeLabel, ...props }, ref) => {
+>(({ className, children, surface, hideClose = false, dismissLocked = false, disableOutsidePointerEvents, overlayClassName, closeLabel, ...props }, ref) => {
   const { t } = useTranslation('app');
+  const theme = useOverlaySurface(surface);
   return (
-  <DialogPortal>
-    <DialogOverlay className={overlayClassName} />
-    <DialogPrimitive.Content
-      ref={ref}
-      {...({ disableOutsidePointerEvents } as Record<string, unknown>)}
-      className={cn(
-        'fixed left-[50%] top-[50%] z-80 w-full max-w-2xl translate-x-[-50%] translate-y-[-50%]',
-        'rounded-2xl border border-border/70 bg-card shadow-xl',
-        'data-[state=open]:opacity-100 data-[state=closed]:opacity-0 transition-all',
-        className
-      )}
-      {...props}
-      onEscapeKeyDown={dismissLocked ? event => event.preventDefault() : props.onEscapeKeyDown}
-      onInteractOutside={dismissLocked ? event => event.preventDefault() : props.onInteractOutside}
-    >
-      {children}
-      {!hideClose && !dismissLocked ? (
-        <DialogPrimitive.Close
-          className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-lg focus-visible:ring-2 focus-visible:ring-ring text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:right-4 sm:top-4"
-        >
-          <X className="h-4 w-4" />
-          <span className="sr-only">{closeLabel ?? t('common.close')}</span>
-        </DialogPrimitive.Close>
-      ) : null}
-    </DialogPrimitive.Content>
-  </DialogPortal>
-);
+    <DialogPortal>
+      <DialogOverlay className={overlayClassName} />
+      <DialogPrimitive.Content
+        ref={ref}
+        {...({ disableOutsidePointerEvents } as Record<string, unknown>)}
+        className={cn(
+          'fixed left-[50%] top-[50%] z-(--z-dialog) w-full max-w-2xl translate-x-[-50%] translate-y-[-50%]',
+          'rounded-2xl border border-border/70 bg-card shadow-xl',
+          'data-[state=open]:opacity-100 data-[state=closed]:opacity-0 transition-all',
+          theme,
+          className
+        )}
+        {...props}
+        onEscapeKeyDown={dismissLocked ? event => event.preventDefault() : props.onEscapeKeyDown}
+        onInteractOutside={dismissLocked ? event => event.preventDefault() : props.onInteractOutside}
+      >
+        <OverlaySurfaceProvider value={theme}>{children}</OverlaySurfaceProvider>
+        {!hideClose && !dismissLocked ? (
+          <DialogPrimitive.Close
+            className="absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-lg focus-visible:ring-2 focus-visible:ring-ring text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:right-4 sm:top-4"
+          >
+            <X className="h-4 w-4" />
+            <span className="sr-only">{closeLabel ?? t('common.close')}</span>
+          </DialogPrimitive.Close>
+        ) : null}
+      </DialogPrimitive.Content>
+    </DialogPortal>
+  );
 });
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 

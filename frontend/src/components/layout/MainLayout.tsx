@@ -1,3 +1,4 @@
+import { OverlaySurfaceProvider } from '@/components/ui/overlay-surface';
 import React, { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -130,7 +131,9 @@ const MainLayout: React.FC = () => {
   // Portrait rail is chat-shell scoped. Hide it whenever the user navigates
   // to timeline, memory, settings, or any other non-chat route.
   const isChatRoute = shouldRenderChatWorkspace(location.pathname);
-  const isTimelineRoute = panelByPathname(location.pathname) === 'timeline';
+  const panel = panelByPathname(location.pathname);
+  const isTimelineRoute = panel === 'timeline';
+  const surface = isTimelineRoute ? 'timeline-reading-surface' : panel === 'memory' ? 'memory-theme-surface' : undefined;
   const railVisible = isChatRoute && portraitRailOpen;
   const railColumnVisible = railVisible && !viewportIsNarrow;
 
@@ -152,7 +155,7 @@ const MainLayout: React.FC = () => {
                 <main className={cn('min-h-0 flex-1 overflow-hidden', isTimelineRoute && 'timeline-reading-surface')}>
                   <div key={memoryClearEpoch} className="page-enter h-full overflow-hidden">
                     <ErrorBoundary resetKey={`${location.pathname}:${memoryClearEpoch}`} fallback={<PageContentErrorFallback />}>
-                      <Outlet />
+                      <OverlaySurfaceProvider value={surface}><Outlet /></OverlaySurfaceProvider>
                     </ErrorBoundary>
                   </div>
                 </main>

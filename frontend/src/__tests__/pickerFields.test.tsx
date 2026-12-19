@@ -1,3 +1,6 @@
+import { SelectField } from '@/components/config-forms/fields';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { OverlaySurfaceProvider } from '@/components/ui/overlay-surface';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
@@ -59,4 +62,28 @@ it('checks typed calendar days and bounds, including explicit clearing', async (
   await user.click(trigger);
   await user.click(screen.getByRole('button', {name: 'controls.clear'}));
   expect(onChange).toHaveBeenLastCalledWith('');
+});
+
+it('inherits the closest reading surface through two portals and closes one layer with Escape', async () => {
+  const user = userEvent.setup();
+  const { container } = render(
+    <OverlaySurfaceProvider value="memory-theme-surface">
+      <Dialog open>
+        <DialogContent surface="timeline-reading-surface" aria-describedby={undefined}>
+          <DialogTitle>History</DialogTitle>
+          <SelectField ariaLabel="Period" searchable searchThreshold={0}
+            options={[{ label: 'First', value: 'first' }]} />
+        </DialogContent>
+      </Dialog>
+    </OverlaySurfaceProvider>
+  );
+  const trigger = screen.getByRole('button', { name: 'Period' });
+  await user.click(trigger);
+  const menu = await screen.findByRole('dialog', { name: 'Period' });
+  expect(container).not.toContainElement(menu);
+  expect(menu).toHaveClass('timeline-reading-surface', 'magi-floating');
+  expect(menu).not.toHaveClass('memory-theme-surface');
+  await user.keyboard('{Escape}');
+  expect(screen.getByRole('dialog', { name: 'History' })).toBeVisible();
+  expect(trigger).toHaveFocus();
 });

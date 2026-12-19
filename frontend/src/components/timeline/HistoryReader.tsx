@@ -267,7 +267,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
     ? searchClues(query.trim(), i18n.language) : [];
   const separate = Boolean(filter.current?.query) && events.some(isConversation) && events.some(row => !isConversation(row));
   return <Dialog open onOpenChange={open => { if (!open) { clearRelated(); onClose(); } }}>
-    <DialogContent className="timeline-reading-surface flex max-h-[90vh] max-w-3xl flex-col overflow-hidden max-sm:h-full max-sm:max-h-none max-sm:rounded-none">
+    <DialogContent surface="timeline-reading-surface" className="flex max-h-[90vh] max-w-3xl flex-col overflow-hidden max-sm:h-full max-sm:max-h-none max-sm:rounded-none">
       <DialogHeader className="pr-12">
         <DialogTitle>{t(related ? 'timeline.find.related' : nearby || initialAnchor ? 'timeline.find.around' : 'timeline.find.title')}</DialogTitle>
         <DialogDescription>{t(related ? 'timeline.find.relatedHint' : nearby || initialAnchor ? 'timeline.find.nearHint' : 'timeline.find.hint')}</DialogDescription>

@@ -91,7 +91,7 @@ export function MemoryFailureRecords({ initialFilter, onClose, onChanged }: {
   const retryable = page?.items.filter((record) => record.retry_allowed) ?? [];
   const exit = useSheetExit();
   return <Sheet open={exit.open} onOpenChange={(open) => { if (!open) exit.close(onClose); }}>
-    <SheetContent size="lg" className="memory-theme-surface" onCloseAutoFocus={exit.onCloseAutoFocus}>
+    <SheetContent size="lg" surface="memory-theme-surface" onCloseAutoFocus={exit.onCloseAutoFocus}>
       <SheetHeader>
         <SheetTitle>{t('memory.processing.records.title')}</SheetTitle>
         <SheetDescription>{t('memory.processing.records.description')}</SheetDescription>

@@ -24,6 +24,13 @@ handoff to another modal removes the outgoing layer immediately and leaves
 focus with the new one. Honor reduced motion and restore focus on ordinary
 dismissal. Private data invalidation always takes priority over transitions.
 
+Portal content stays under the document body to avoid clipping. The active
+module supplies its theme through `OverlaySurfaceProvider`. A dialog or sheet
+can override `surface` for the controls it contains. Use the shared popover,
+menu and select components so nested panels inherit this surface, use the
+common layer order and respect reduced motion. Reserve explicit overrides
+for application-wide blocking states such as center maintenance.
+
 Use [ChoiceField](../frontend/src/components/ui/select.tsx) for fixed
 options and [SelectField](../frontend/src/components/config-forms/fields.tsx)
 when search or groups are required. Both share the trigger, menu and option
