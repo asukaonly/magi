@@ -118,6 +118,11 @@ progression and latest authorized record when available. A draft shortcut
 shows unfinished work. Organize opens suggestions and drafts.
 Switching tabs preserves the calendar position and the collection's
 reading filter, loaded depth and scroll position in the current session.
+Polling, focus and timeline refreshes replace the displayed pages together
+when the read completes. Chat, memory and source changes can revoke access.
+They immediately clear private rows and continuation tokens before checking
+access again. A previously empty collection keeps its search action visible
+while its suggestion is rechecked separately. A reset clears all pages.
 Settings groups hidden experiences and suggestion feedback. Individual
 experiences and drafts open at `/timeline/experiences/:id` and
 `/timeline/drafts/:id`. There is no Memory route for managing experiences.

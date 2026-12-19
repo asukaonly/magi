@@ -449,6 +449,31 @@ describe('production timeline routes and HTTP boundaries', () => {
     expect(transport.post).not.toHaveBeenCalled();
   });
 
+  it('keeps first search focused on a chat change while removing the private suggestion and rechecking the library', async () => {
+    const {APP_EVENTS} = await import('@/constants/events');
+    const offer = {reason:'track', title:'Piano nocturne', evidence:[original], event_ids:['song'],
+      suggestion_id:'first', input_fingerprint:'snapshot', time_start:stamp-86400, time_end:stamp};
+    transport.get.mockImplementation(async (path:string) => ok(page(path === '/timeline/suggestions' ? [offer] : [])));
+    await open('/timeline/experiences');
+    await screen.findByText('Piano nocturne');
+    const firstSearch = screen.getByRole('button', {name:reading.firstSearch});
+    firstSearch.focus();
+    let publish: (() => void) | undefined;
+    transport.get.mockImplementation(async (path:string) => {
+      if (path === '/timeline/experiences') return new Promise(resolve => {publish = () => resolve(ok(page([detail])));});
+      return ok(page([]));
+    });
+    act(() => { window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, {detail:{resource:'chat'}})); });
+    expect(screen.queryByText('Piano nocturne')).not.toBeInTheDocument();
+    expect(firstSearch).toHaveFocus();
+    await waitFor(() => expect(publish).toBeDefined(), {timeout:3000});
+    expect(firstSearch).toHaveFocus();
+    expect(screen.queryByRole('button', {name:t.filters.ongoing})).not.toBeInTheDocument();
+    await act(async () => { publish?.(); });
+    await screen.findByRole('link', {name:/Summer/});
+    expect(firstSearch).not.toBeInTheDocument();
+  });
+
   it('separates resumable drafts from saved stories and warns on corrected titles', async () => {
     const user = userEvent.setup();
     transport.get.mockResolvedValueOnce(ok(page([{...detail,title_correction_status:'later_corrected'}])))
