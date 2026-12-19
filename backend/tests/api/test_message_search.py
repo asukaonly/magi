@@ -275,7 +275,7 @@ def test_unicode_message_search_matches_literals_across_whitespace(tmp_path):
     _insert_session(db_path, session_id="main")
     _insert_message(
         db_path, message_id="m1", session_id="main", created_at_ms=1,
-        content_text="padding " * 40 + "École\t\n  大学\u3000notebook!_% " + "tail " * 40,
+        content_text="İ" * 150 + " École\t\n  大学\u3000notebook!_% " + "tail " * 40,
     )
     reader = build_chat_reader(database=SqliteChatReadDatabase(db_path))
     try:

@@ -53,9 +53,19 @@ def _build_snippet(content: str, query: str) -> str:
     if len(collapsed) <= _MAX_SNIPPET_LENGTH:
         return collapsed
     needle = query.lower()
-    pos = collapsed.lower().find(needle)
+    lowered = collapsed.lower()
+    pos = lowered.find(needle)
     if pos < 0:
         return collapsed[: _MAX_SNIPPET_LENGTH - 1].rstrip() + "…"
+    # Unicode lowercasing can expand characters such as İ. Translate the
+    # match back to source coordinates before slicing the original text.
+    if len(lowered) != len(collapsed):
+        offset = 0
+        for index, character in enumerate(collapsed):
+            offset += len(character.lower())
+            if offset > pos:
+                pos = index
+                break
     half = max(0, (_MAX_SNIPPET_LENGTH - len(needle)) // 2)
     start = max(0, pos - half)
     end = min(len(collapsed), start + _MAX_SNIPPET_LENGTH)
