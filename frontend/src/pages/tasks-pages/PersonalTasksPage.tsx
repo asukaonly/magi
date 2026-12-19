@@ -277,7 +277,7 @@ const PersonalTasksView = () => {
         <span>{t('personalTasks.count', {count: page.total})}</span><Button variant="outline" disabled={page.next_offset === null} onClick={() => { if (page.next_offset !== null) setOffset(page.next_offset); }}>{t('personalTasks.next')}</Button></div> : null}
     </div>
     {selected && (
-      <TaskDetailSheet key={selected} size="lg" handoff={editor !== null}
+      <TaskDetailSheet key={`detail:${selected}`} size="lg" handoff={editor !== null}
         guard={progressGuard.request} onClose={() => select(null)}>
         <SheetHeader><SheetTitle>{current?.item.title ?? t('personalTasks.detail')}</SheetTitle><SheetDescription>{t('personalTasks.detailHint')}</SheetDescription></SheetHeader>
         {detailError ? <p role="alert" className="px-6 text-sm text-destructive">{t('personalTasks.detailFailed')}</p> : null}
@@ -314,7 +314,7 @@ const PersonalTasksView = () => {
         </SheetBody> : null}
       </TaskDetailSheet>
     )}
-    {editor ? <PersonalTaskEditor key={editor.item?.id ?? 'new'} item={editor.item} parentId={editor.parentId} projectRevision={projectRevision} onClose={() => setEditor(null)} onSaved={(item) => { setEditor(null); select(item.id); refresh(); }} /> : null}
+    {editor ? <PersonalTaskEditor key={editor.item ? `edit:${editor.item.id}` : 'new'} item={editor.item} parentId={editor.parentId} projectRevision={projectRevision} onClose={() => setEditor(null)} onSaved={(item) => { setEditor(null); select(item.id); refresh(); }} /> : null}
     <DiscardChangesDialog {...progressGuard.dialog} />
     <ConfirmDialog
       open={deleting !== null}
