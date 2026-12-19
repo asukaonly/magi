@@ -1,3 +1,4 @@
+import { APP_EVENTS } from '@/constants/events';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -122,4 +123,18 @@ it('preserves the original expiration instant when only the title changes', asyn
   expect(mutate).toHaveBeenCalledWith(expect.objectContaining({
     fields: expect.objectContaining({ title: 'Only title', expires_at: original.expires_at }),
   }));
+});
+
+it('refreshes remote watch changes using the resource emitted for the actual API path', async () => {
+  const list = vi.spyOn(attentionWatchesApi, 'list').mockResolvedValue({items: [watch], sources: ['chat'], next_offset: null});
+  const post = vi.spyOn(api, 'post').mockResolvedValue({success: true, message: '', data: {watch, replayed: false}});
+  show();
+  await screen.findByText(watch.title);
+  await attentionWatchesApi.mutate({request_id: 'remote', watch_id: watch.id, action: 'pause', expected_version: 1});
+  const path = post.mock.calls[0][0];
+  expect(path).toBe('/personal-tasks/watch-mutations');
+  list.mockResolvedValue({items: [{...watch, status: 'paused'}], sources: ['chat'], next_offset: null});
+  window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, {detail: {resource: path.split('/')[1]}}));
+  await screen.findByText('attentionWatches.statuses.paused');
+  expect(list).toHaveBeenCalledTimes(2);
 });

@@ -1,3 +1,4 @@
+import { PERSONAL_TASKS_RESOURCE } from '@/constants/task-resources';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -46,7 +47,7 @@ export const AttentionWatchesPage = () => {
     client.invalidateQueries({ queryKey: ['attention-watches', generation] }),
     client.invalidateQueries({ queryKey: ['attention-watch', generation] }),
   ]); };
-  useCenterRefresh(refresh, ['personal_tasks', 'memory', 'notifications']);
+  useCenterRefresh(refresh, [PERSONAL_TASKS_RESOURCE, 'memory', 'notifications']);
   useEffect(() => {
     if (!linkedItem) return;
     const controller = new AbortController();

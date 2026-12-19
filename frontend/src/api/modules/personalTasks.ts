@@ -1,3 +1,4 @@
+import { PERSONAL_TASKS_PATH } from '@/constants/task-resources';
 import { z } from 'zod';
 import { api, unwrapGatewayPayload } from '../client';
 
@@ -44,14 +45,14 @@ export interface PersonalTaskMutation {
 
 export const personalTasksApi = {
   list: async (params: {view?: string; search?: string; parent_id?: string; offset?: number; limit?: number}, signal?: AbortSignal): Promise<PersonalItemPage> =>
-    pageSchema.parse(unwrapGatewayPayload(await api.get<unknown>('/personal-tasks', {params, signal}))),
+    pageSchema.parse(unwrapGatewayPayload(await api.get<unknown>(PERSONAL_TASKS_PATH, {params, signal}))),
   get: async (id: string, signal?: AbortSignal, historyOffset = 0): Promise<PersonalItemDetail> => {
-    const result = detailSchema.parse(unwrapGatewayPayload(await api.get<unknown>(`/personal-tasks/${encodeURIComponent(id)}`, {signal, params: {history_offset: historyOffset}})));
+    const result = detailSchema.parse(unwrapGatewayPayload(await api.get<unknown>(`${PERSONAL_TASKS_PATH}/${encodeURIComponent(id)}`, {signal, params: {history_offset: historyOffset}})));
     if (result.item.id !== id) throw new Error('Personal item response identity mismatch');
     return result;
   },
   mutate: async (command: PersonalTaskMutation) => {
-    const result = mutationSchema.parse(unwrapGatewayPayload(await api.post<unknown>('/personal-tasks/mutations', command)));
+    const result = mutationSchema.parse(unwrapGatewayPayload(await api.post<unknown>(`${PERSONAL_TASKS_PATH}/mutations`, command)));
     if (command.item_id && (result.item ? result.item.id !== command.item_id : !result.deleted_ids.includes(command.item_id))) {
       throw new Error('Personal mutation response identity mismatch');
     }

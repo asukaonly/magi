@@ -1,4 +1,5 @@
-import { APP_EVENTS } from '@/constants/events';
+import { PERSONAL_TASKS_RESOURCE } from '@/constants/task-resources';
+import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { createPageSnapshots, usePageSnapshot } from '@/hooks/usePageSnapshot';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -97,21 +98,7 @@ export const PersonalTasksPage = () => {
     return () => controller.abort();
   }, [selected, revision]);
 
-  useEffect(() => {
-    const update = () => { if (document.visibilityState === 'visible') setRevision(n => n + 1); };
-    window.addEventListener('focus', update);
-    const timer = window.setInterval(update, 15000);
-    return () => { window.removeEventListener('focus', update); window.clearInterval(timer); };
-  }, []);
-
-  useEffect(() => {
-    const onChange = (event: Event) => {
-      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
-      if (detail && typeof detail === 'object' && 'resource' in detail && detail.resource === 'personal-tasks') refresh();
-    };
-    window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, onChange);
-    return () => window.removeEventListener(APP_EVENTS.CENTER_STATE_CHANGED, onChange);
-  }, [refresh]);
+  useCenterRefresh(refresh, [PERSONAL_TASKS_RESOURCE]);
 
   const updateItem = async (item: PersonalItem, status?: PersonalTaskStatus, progress?: string) => {
     if (pending) return;

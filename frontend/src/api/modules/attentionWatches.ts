@@ -1,3 +1,4 @@
+import { PERSONAL_TASKS_PATH } from '@/constants/task-resources';
 import { z } from 'zod';
 import { api, unwrapGatewayPayload } from '../client';
 
@@ -22,15 +23,15 @@ export interface WatchMutation {
 
 export const attentionWatchesApi = {
   async list(offset: number, signal?: AbortSignal) {
-    return pageSchema.parse(unwrapGatewayPayload(await api.get<unknown>('/personal-tasks/watches', { params: { offset }, signal })));
+    return pageSchema.parse(unwrapGatewayPayload(await api.get<unknown>(`${PERSONAL_TASKS_PATH}/watches`, { params: { offset }, signal })));
   },
   async get(id: string, signal?: AbortSignal) {
-    const watch = watchSchema.parse(unwrapGatewayPayload(await api.get<unknown>(`/personal-tasks/watches/${encodeURIComponent(id)}`, { signal })));
+    const watch = watchSchema.parse(unwrapGatewayPayload(await api.get<unknown>(`${PERSONAL_TASKS_PATH}/watches/${encodeURIComponent(id)}`, { signal })));
     if (watch.id !== id) throw new Error('Attention watch identity mismatch');
     return watch;
   },
   async mutate(command: WatchMutation) {
-    const result = mutationSchema.parse(unwrapGatewayPayload(await api.post<unknown>('/personal-tasks/watch-mutations', command)));
+    const result = mutationSchema.parse(unwrapGatewayPayload(await api.post<unknown>(`${PERSONAL_TASKS_PATH}/watch-mutations`, command)));
     if (command.watch_id && result.watch && command.watch_id !== result.watch.id) throw new Error('Attention watch identity mismatch');
     if (command.action !== 'delete' && !result.watch && !result.replayed) throw new Error('Attention watch mutation has no result');
     return result;

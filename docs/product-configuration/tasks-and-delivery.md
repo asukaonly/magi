@@ -31,6 +31,10 @@ context, source links and paginated change history. Project actions remain
 individual items; completing an Agent run never automatically completes a
 personal project.
 
+Both personal tasks and watches subscribe to the `personal-tasks` resource
+at the center. The shared refresh cycle coalesces change hints and reconciles
+on focus or after 30 seconds if no hint arrives.
+
 The next-action view includes active actions whose defer date has arrived and
 whose parent project is active. Due dates do not implicitly create reminders.
 Reminder input uses the device timezone; the stored timezone and offset remain
