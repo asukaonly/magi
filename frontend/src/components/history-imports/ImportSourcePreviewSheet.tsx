@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
+import { InlineLoadError } from "@/components/ui/inline-load-error";
+import { PanelStatus } from "@/components/ui/panel-status";
 import { createMarkdownComponents } from "@/components/ui/markdown-components";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
@@ -49,29 +49,13 @@ export function ImportSourcePreviewSheet({ preview }: { preview: ReturnType<type
         </SheetHeader>
         <SheetBody className="bg-muted/25">
           {sourcePreviewLoading ? (
-            <div
-              role="status"
-              className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground"
-            >
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              {t("firstContext.history.sourcePreview.loading")}
-            </div>
+            <PanelStatus loading className="min-h-40" message={t("firstContext.history.sourcePreview.loading")} />
           ) : sourcePreviewError ? (
-            <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-center">
-              <p role="alert" className="text-sm text-destructive">
-                {t("firstContext.history.sourcePreview.error")}
-              </p>
-              {previewSource ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void openSourcePreview(previewSource)}
-                >
-                  {t("firstContext.history.sourcePreview.retry")}
-                </Button>
-              ) : null}
-            </div>
+            <InlineLoadError
+              message={t("firstContext.history.sourcePreview.error")}
+              retryLabel={t("firstContext.history.sourcePreview.retry")}
+              onRetry={previewSource ? () => void openSourcePreview(previewSource) : undefined}
+            />
           ) : sourcePreview ? (
             <div className="mx-auto max-w-[640px] space-y-5">
               {sourcePreview.records.map((record) =>

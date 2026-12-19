@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Download,
   PlugZap,
-  RefreshCw,
   Search,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -20,7 +19,8 @@ import { PluginIcon } from '@/components/plugins/PluginIcon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import { PanelStatus } from '@/components/ui/panel-status';
+import { InlineLoadError } from '@/components/ui/inline-load-error';
 import {
   Sheet,
   SheetContent,
@@ -180,24 +180,13 @@ export function AddSourceSheet({
 
         <SheetBody className="pt-1">
           {loading ? (
-            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-              <LoadingSpinner className="h-4 w-4" />
-              <span>{t('memory.sourcesPage.addSheet.loading')}</span>
-            </div>
+            <PanelStatus loading message={t('memory.sourcesPage.addSheet.loading')} />
           ) : error ? (
-            <div role="alert" className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4">
-              <p className="text-sm text-destructive">{t('memory.sourcesPage.addSheet.loadFailed')}</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => void loadCatalog()}>
-                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-                {t('common.retry')}
-              </Button>
-            </div>
+            <InlineLoadError message={t('memory.sourcesPage.addSheet.loadFailed')} onRetry={() => void loadCatalog()} />
           ) : sortedItems.length === 0 ? (
-            <div className="rounded-lg bg-muted/40 px-4 py-8 text-center text-sm text-muted-foreground">
-              {searchQuery.trim()
-                ? t('memory.sourcesPage.addSheet.noMatches')
-                : t('memory.sourcesPage.addSheet.empty')}
-            </div>
+            <PanelStatus message={searchQuery.trim()
+              ? t('memory.sourcesPage.addSheet.noMatches')
+              : t('memory.sourcesPage.addSheet.empty')} />
           ) : (
             <div className="divide-y divide-border/55">
               {catalogMode === 'installed_only' ? (
