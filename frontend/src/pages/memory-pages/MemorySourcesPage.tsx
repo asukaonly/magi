@@ -92,6 +92,11 @@ const findSourceByName = (
 
 const PULSE_TIME_LABELS = ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00', '24:00'];
 
+const PULSE_ROW_CLASS = 'grid grid-cols-[min(28%,180px)_minmax(0,1fr)] gap-x-6';
+
+// The six columns require 650px of fixed space plus room for the source identity.
+const LEDGER_COLUMNS = '@min-[53rem]:grid-cols-[minmax(12rem,1fr)_120px_150px_110px_110px_76px]';
+
 const PULSE_COLORS = ['#2f80d8', '#49b861', '#ef4b3f', '#9061d0', '#f39a2f', '#6f6a63'];
 
 interface PulseMark {
@@ -141,11 +146,9 @@ const buildPulseMarks = (
     const left = ((first - dayStart) / dayLength) * 100;
     const durationWidth = ((last - first) / dayLength) * 100;
     const countWidth = group.length > 1 ? 1.8 + group.length * 0.65 : 0.7;
-    return {
-      left: Math.max(0, Math.min(left, 98)),
-      width: Math.min(Math.max(durationWidth, countWidth), 12),
-      heavy: group.length > 1,
-    };
+    const heavy = group.length > 1;
+    const width = Math.min(Math.max(durationWidth, countWidth), 12);
+    return { left: heavy ? Math.min(left, 100 - width) : left, width, heavy };
   });
 };
 
@@ -339,88 +342,92 @@ function SourcePulseSection({
       </div>
 
       {pulseRows.length > 0 ? (
-        <div className="mt-7 overflow-x-auto pb-1">
-          <div className="min-w-[760px]">
-            <div className="grid grid-cols-[180px_minmax(0,1fr)] gap-x-6">
-              <div />
-              <div className="flex justify-between px-1 text-xs font-medium text-[hsl(var(--memory-muted))]">
-                {PULSE_TIME_LABELS.map((label) => (
-                  <span key={label}>{label}</span>
-                ))}
-              </div>
+        <div className="@container mt-7 pb-1">
+          <div className={PULSE_ROW_CLASS}>
+            <div className="relative col-start-2 h-4 text-xs font-medium text-[hsl(var(--memory-muted))]">
+              {PULSE_TIME_LABELS.map((label, index) => (
+                <span
+                  key={label}
+                  className="absolute -translate-x-1/2 first:translate-x-0 last:-translate-x-full @max-[32rem]:even:hidden"
+                  style={{ left: `${index * 100 / (PULSE_TIME_LABELS.length - 1)}%` }}
+                >
+                  {label}
+                </span>
+              ))}
             </div>
+          </div>
 
-            <div className="mt-4 space-y-4">
-              {pulseRows.map((row, index) => {
-                const sourceKey = normalizeSourceKey(row.key);
-                const color = row.status === 'error' ? '#ef3b2d' : PULSE_COLORS[index % PULSE_COLORS.length];
-                const sourceEvents = eventGroups.get(sourceKey) || [];
-                const fallbackEventAt = latestEventBySource.get(sourceKey);
-                const marks = buildPulseMarks(
-                  sourceEvents.length > 0 || fallbackEventAt == null
-                    ? sourceEvents
-                    : [{
-                        event_id: `${row.key}:last-event`,
-                        event_type: 'SOURCE_EVENT',
-                        source: row.key,
-                        timestamp: fallbackEventAt,
-                        content: '',
-                        memory_domain: 'activity',
-                        retention_class: 'normal',
-                        importance_score: 0,
-                        cognition_eligible: true,
-                      }],
-                  dayBounds.start,
-                  dayBounds.end,
-                );
-                return (
-                  <div
-                    key={row.key}
-                    data-testid={`source-pulse-row-${row.key}`}
-                    className="grid grid-cols-[180px_minmax(0,1fr)] gap-x-6"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full shadow-[0_0_0_3px_hsl(var(--memory-panel-subtle)/0.7)]"
-                        style={{ backgroundColor: color }}
-                        aria-hidden="true"
-                      />
-                      <span className="truncate text-base font-medium text-[hsl(var(--memory-title))]">{row.label}</span>
+          <div className="mt-4 space-y-4">
+            {pulseRows.map((row, index) => {
+              const sourceKey = normalizeSourceKey(row.key);
+              const color = row.status === 'error' ? '#ef3b2d' : PULSE_COLORS[index % PULSE_COLORS.length];
+              const sourceEvents = eventGroups.get(sourceKey) || [];
+              const fallbackEventAt = latestEventBySource.get(sourceKey);
+              const marks = buildPulseMarks(
+                sourceEvents.length > 0 || fallbackEventAt == null
+                  ? sourceEvents
+                  : [{
+                      event_id: `${row.key}:last-event`,
+                      event_type: 'SOURCE_EVENT',
+                      source: row.key,
+                      timestamp: fallbackEventAt,
+                      content: '',
+                      memory_domain: 'activity',
+                      retention_class: 'normal',
+                      importance_score: 0,
+                      cognition_eligible: true,
+                    }],
+                dayBounds.start,
+                dayBounds.end,
+              );
+              return (
+                <div
+                  key={row.key}
+                  data-testid={`source-pulse-row-${row.key}`}
+                  className={PULSE_ROW_CLASS}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full shadow-[0_0_0_3px_hsl(var(--memory-panel-subtle)/0.7)]"
+                      style={{ backgroundColor: color }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate text-base font-medium text-[hsl(var(--memory-title))]" title={row.label}>{row.label}</span>
+                  </div>
+
+                  <div className="relative h-8">
+                    <div className="absolute inset-0 flex justify-between" aria-hidden="true">
+                      {PULSE_TIME_LABELS.map((label) => (
+                        <span key={label} className="h-full w-px bg-[hsl(var(--memory-divider)/0.58)]" />
+                      ))}
                     </div>
-
-                    <div className="relative h-8">
-                      <div className="absolute inset-0 flex justify-between" aria-hidden="true">
-                        {PULSE_TIME_LABELS.map((label) => (
-                          <span key={label} className="h-full w-px bg-[hsl(var(--memory-divider)/0.58)]" />
-                        ))}
-                      </div>
-                      <div className="absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 bg-[hsl(var(--memory-divider)/0.48)]" aria-hidden="true" />
-                      {marks.length > 0 ? (
-                        marks.map((mark, markIndex) => (
-                          <span
-                            key={`${row.key}-${markIndex}`}
-                            className="absolute top-1/2 -translate-y-1/2 rounded-full"
-                            style={{
-                              left: `${mark.left}%`,
-                              width: mark.heavy ? `${mark.width}%` : '8px',
-                              height: '8px',
-                              backgroundColor: color,
-                              opacity: mark.heavy ? 0.68 : 0.82,
-                            }}
-                            aria-hidden="true"
-                          />
-                        ))
-                      ) : (
+                    <div className="absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 bg-[hsl(var(--memory-divider)/0.48)]" aria-hidden="true" />
+                    {marks.length > 0 ? (
+                      marks.map((mark, markIndex) => (
                         <span
-                          className="absolute left-0 right-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-[hsl(var(--memory-panel-subtle)/0.62)]"
+                          key={`${row.key}-${markIndex}`}
+                          className="absolute top-1/2 -translate-y-1/2 rounded-full"
+                          style={{
+                            left: `${mark.left}%`,
+                            width: mark.heavy ? `${mark.width}%` : '8px',
+                            transform: mark.heavy ? undefined : `translateX(-${mark.left}%)`,
+                            height: '8px',
+                            backgroundColor: color,
+                            opacity: mark.heavy ? 0.68 : 0.82,
+                          }}
                           aria-hidden="true"
                         />
-                      )}
-                    </div>
+                      ))
+                    ) : (
+                      <span
+                        className="absolute left-0 right-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-[hsl(var(--memory-panel-subtle)/0.62)]"
+                        aria-hidden="true"
+                      />
+                    )}
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       ) : todaySummary && todayEventsKnown ? (
@@ -484,8 +491,8 @@ function SourceLedgerSection({
         </div>
       </div>
 
-      <div className="mt-5 space-y-1">
-        <div className="hidden grid-cols-[minmax(0,1.35fr)_120px_150px_110px_110px_76px] gap-3 px-3 pb-2 text-xs text-[hsl(var(--memory-muted))] lg:grid">
+      <div className="@container mt-5 space-y-1">
+        <div className={cn(LEDGER_COLUMNS, 'hidden gap-3 px-3 pb-2 text-xs text-[hsl(var(--memory-muted))] @min-[53rem]:grid')}>
           <div>{t('memory.sourcesPage.columns.source')}</div>
           <div>{t('memory.sourcesPage.columns.status')}</div>
           <div>{t('memory.sourcesPage.columns.lastSync')}</div>
@@ -502,12 +509,16 @@ function SourceLedgerSection({
               key={row.key}
               data-testid={`source-ledger-${row.key}`}
               to={sourceDetailPath(row.key)}
-              className="group grid gap-3 rounded-xl px-3 py-4 transition-colors duration-200 hover:bg-[hsl(var(--memory-panel-subtle)/0.58)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.24)] lg:grid-cols-[minmax(0,1.35fr)_120px_150px_110px_110px_76px] lg:items-center"
+              className={cn(
+                LEDGER_COLUMNS,
+                'group grid grid-cols-[minmax(0,2.5fr)_repeat(3,1fr)_auto] items-center gap-3 rounded-xl px-3 py-4 transition-colors duration-200',
+                'hover:bg-[hsl(var(--memory-panel-subtle)/0.58)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
+              )}
             >
               <div className="flex min-w-0 items-center gap-3">
                 <SourceIcon row={row} />
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold text-[hsl(var(--memory-title))]">{row.label}</div>
+                  <div className="text-sm font-semibold text-[hsl(var(--memory-title))] [overflow-wrap:anywhere]">{row.label}</div>
                   <div className="truncate text-xs text-[hsl(var(--memory-muted))]">
                     {row.description || t('memory.sourcesPage.descriptionFallback')}
                   </div>
@@ -522,7 +533,7 @@ function SourceLedgerSection({
                   ) : null}
                 </span>
               </div>
-              <div className="text-xs leading-5 text-[hsl(var(--memory-muted))]">
+              <div className="text-xs leading-5 text-[hsl(var(--memory-muted))] @max-[53rem]:order-last @max-[53rem]:col-span-full @max-[53rem]:flex @max-[53rem]:flex-wrap @max-[53rem]:gap-x-3">
                 <div>{syncLabel}</div>
                 {resultLabel ? <div>{resultLabel}</div> : null}
                 {row.coverage && <div className="whitespace-normal">{coverageLabel(row, t, i18n.language)}</div>}
@@ -531,13 +542,13 @@ function SourceLedgerSection({
                 <div className="text-sm font-semibold text-[hsl(var(--memory-title))]">
                   {todaySummary ? formatInteger(todayCounts.get(normalizeSourceKey(row.key)) || 0) : t('memory.sourcesPage.unknown')}
                 </div>
-                <div className="text-xs text-[hsl(var(--memory-muted))] lg:hidden">{t('memory.sourcesPage.columns.today')}</div>
+                <div className="text-xs text-[hsl(var(--memory-muted))] @min-[53rem]:hidden">{t('memory.sourcesPage.columns.today')}</div>
               </div>
               <div>
                 <div className="text-sm font-semibold text-[hsl(var(--memory-title))]">{row.eventCount === null ? t('memory.sourcesPage.unknown') : formatInteger(row.eventCount)}</div>
-                <div className="text-xs text-[hsl(var(--memory-muted))] lg:hidden">{t('memory.sourcesPage.columns.stored')}</div>
+                <div className="text-xs text-[hsl(var(--memory-muted))] @min-[53rem]:hidden">{t('memory.sourcesPage.columns.stored')}</div>
               </div>
-              <div className="flex items-center gap-1 text-xs font-medium text-[hsl(var(--memory-muted))] transition-colors group-hover:text-[hsl(var(--memory-title))] lg:justify-end">
+              <div className="flex items-center gap-1 text-xs font-medium text-[hsl(var(--memory-muted))] transition-colors group-hover:text-[hsl(var(--memory-title))] justify-end">
                 <span>{t('memory.sourcesPage.actions.view')}</span>
                 <ChevronRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden="true" />
               </div>
