@@ -917,6 +917,7 @@ defineChatPageSuite('ChatPage message interactions', () => {
     await user.click(replyButtons[0]);
 
     expect(screen.getByTestId('chat-composer-reply-preview')).toHaveTextContent('Root assistant answer');
+    expect(screen.getByPlaceholderText('chat.inputPlaceholder')).toHaveFocus();
 
     await user.type(screen.getByPlaceholderText('chat.inputPlaceholder'), 'Reply from composer');
     await user.click(screen.getByRole('button', { name: 'chat.send' }));
@@ -1396,6 +1397,13 @@ defineChatPageSuite('ChatPage message interactions', () => {
     });
     await user.click(screen.getByRole('menuitem', { name: 'chat.context.reply' }));
     expect(screen.getByTestId('chat-composer-reply-preview')).toHaveTextContent('**Answer** from AI');
+    await waitFor(() => expect(composer).toHaveFocus());
+
+    body.focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}{Enter}');
+    expect(screen.queryByRole('menu', { name: 'chat.context.menu' })).not.toBeInTheDocument();
+    await user.keyboard('Ready');
+    expect(composer).toHaveValue('Ready');
 
     fireEvent.contextMenu(screen.getByText('Answer'));
     await user.click(screen.getByRole('menuitem', { name: 'chat.context.delete' }));

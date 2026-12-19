@@ -49,7 +49,7 @@ import { SkillArgsDialog } from '@/components/chat/SkillArgsDialog';
 import { ToolArgsDialog } from '@/components/chat/ToolArgsDialog';
 import { useChatComposerMentions } from '@/hooks/useChatComposerMentions';
 import { clearPersistedChatRetriesForTurn } from '@/hooks/chatRetryLifecycle';
-import { buildSystemSuggestionTriggerText, type ChatTimelineMessage } from '@/domain/chat/state';
+import { buildSystemSuggestionTriggerText, type ChatTimelineMessage, type ChatTimelineReplyPreview } from '@/domain/chat/state';
 import { applyReasoningModifier, type ReasoningPreference } from '@/domain/chat/reasoning';
 import {
   readFirstContextQuestionId,
@@ -425,6 +425,12 @@ export const ChatPage: React.FC = () => {
   const canShowReceipt = answeredMessage?.messageKind === 'user_text'
     && !!answeredMessage.turnId?.trim() && !isDeletingTurn(answeredMessage.turnId)
     && !historyReadState?.stale && !(clearHistoryLoading && clearHistorySessionId === currentSessionId);
+  const stageReply = useTimelineEvent((reply: ChatTimelineReplyPreview | null) => {
+    setReplyTarget(reply);
+    if (reply && !recallFeedbackDraft && !activePendingAsk && !activeFirstContextQuestion) {
+      composerTextareaRef.current?.focus({ preventScroll: true });
+    }
+  });
   const stageMemoryQuestion = useTimelineEvent((question: string) => {
     handleInputChangeWithMentions(inputValue.trim() ? `${inputValue}\n${question}` : question);
     composerTextareaRef.current?.focus();
@@ -493,7 +499,7 @@ export const ChatPage: React.FC = () => {
         historyReadState={historyReadState}
         loadingOlderHistory={loadingOlderHistory}
         onLoadOlderHistory={handleLoadOlderHistoryEvent}
-        onSetReplyTarget={setReplyTarget}
+        onSetReplyTarget={stageReply}
         onOpenImagePreview={setHistoryImagePreview}
         onOpenTraceDrawer={openTraceEvent}
         onRequestRunCancel={requestRunCancelEvent}
