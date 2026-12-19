@@ -1336,12 +1336,25 @@ describe('config forms', () => {
     expect(within(dialog).getByTestId('llm-provider-model-list-pane')).toBeInTheDocument();
     expect(within(dialog).getByTestId('llm-provider-model-editor')).toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole('button', { name: 'llm.actions.testConnection' }));
-    expect(within(dialog).getByText('llm.providerConfiguration.testTitle')).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('llm.providerConfiguration.testModelLabel')).toBeInTheDocument();
+    const trigger = within(dialog).getByRole('button', { name: 'llm.actions.testConnection' });
+    await user.click(trigger);
+    const testPanel = screen.getByRole('dialog', { name: 'llm.providerConfiguration.testTitle' });
+    const modelSelect = within(testPanel).getByLabelText('llm.providerConfiguration.testModelLabel');
+    await user.click(modelSelect);
+    expect(modelSelect).toHaveAttribute('aria-expanded', 'true');
+    await user.keyboard('{Escape}');
+    expect(modelSelect).toHaveAttribute('aria-expanded', 'false');
+    expect(testPanel).toBeInTheDocument();
 
+    await user.keyboard('{Escape}');
+    expect(testPanel).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(trigger).toHaveFocus());
+
+    await user.click(trigger);
     await user.click(within(dialog).getByText('llm.providerConfiguration.servicesTitle'));
-    expect(within(dialog).queryByText('llm.providerConfiguration.testTitle')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'llm.providerConfiguration.testTitle' })).not.toBeInTheDocument();
   });
 
   it('refreshes service model content after switching provider templates in the add dialog', async () => {

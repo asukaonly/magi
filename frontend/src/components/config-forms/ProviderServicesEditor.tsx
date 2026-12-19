@@ -19,6 +19,7 @@ import { LLMProviderModelEditor } from '@/components/config-forms/LLMProviderMod
 import { LLMProviderModelListPane } from '@/components/config-forms/LLMProviderModelListPane';
 import { LLMProviderTestStatus } from '@/components/config-forms/LLMProviderTestStatus';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 
@@ -94,7 +95,6 @@ export function ProviderServicesEditor({
     embedding: '',
     image_generation: '',
   });
-  const [testPopoverService, setTestPopoverService] = useState<VisibleServiceName | null>(null);
   const [testModelByService, setTestModelByService] = useState<Record<VisibleServiceName, string>>({
     chat: '',
     embedding: '',
@@ -106,7 +106,6 @@ export function ProviderServicesEditor({
     return () => { activeEditor.current = false; };
   }, []);
 
-  const testPopoverRootRef = useRef<HTMLDivElement | null>(null);
   const draftWorkbenchModels = useMemo(
     () => (draftProvider ? buildProviderWorkbenchModels(draftRegistry, resolvedDraftProviderId, draftProvider) : []),
     [draftProvider, draftRegistry, resolvedDraftProviderId]
@@ -123,30 +122,6 @@ export function ProviderServicesEditor({
   );
   const draftTestState = providerTestState[draftProviderId] || { loading: false, error: null, result: null };
   const draftDiscoveryState = providerDiscoveryState[draftProviderId] || { loading: false, error: null };
-  useEffect(() => {
-    if (!testPopoverService) return;
-
-    const handleMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (!target) return;
-      if (testPopoverRootRef.current?.contains(target)) return;
-      if (target instanceof Element && target.closest('[data-select-field-menu]')) return;
-      setTestPopoverService(null);
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setTestPopoverService(null);
-      }
-    };
-
-    document.addEventListener('mousedown', handleMouseDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleMouseDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [testPopoverService]);
 
   const updateDraftService = <T extends ServiceName>(serviceName: T, updater: (service: LLMProviderConfig['services'][T]) => void) => {
     updateDraftProvider((provider) => {
@@ -274,55 +249,55 @@ export function ProviderServicesEditor({
           </button>
           <div className="flex shrink-0 items-center gap-2">
             {expanded ? (
-              <div ref={testPopoverService === serviceName ? testPopoverRootRef : undefined} className="relative">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={t('llm.actions.testConnection')}
-                  title={t('llm.actions.testConnection')}
-                  className={cn(
-                    'h-8 w-8 rounded-md bg-[hsl(var(--settings-shell-elevated)/0.58)] p-0 text-muted-foreground shadow-none transition-[background-color,color] duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.92)] hover:text-foreground',
-                    testPopoverService === serviceName && 'bg-[hsl(var(--settings-shell-elevated)/0.92)] text-foreground'
-                  )}
-                  disabled={!canTestService}
-                  onClick={() => setTestPopoverService((current) => current === serviceName ? null : serviceName)}
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t('llm.actions.testConnection')}
+                    title={t('llm.actions.testConnection')}
+                    className="relative h-8 w-8 rounded-md bg-[hsl(var(--settings-shell-elevated)/0.58)] p-0 text-muted-foreground shadow-none transition-[background-color,color] duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.92)] hover:text-foreground data-[state=open]:bg-[hsl(var(--settings-shell-elevated)/0.92)] data-[state=open]:text-foreground"
+                    disabled={!canTestService}
+                  >
+                    <Activity className="h-4 w-4" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="end"
+                  sideOffset={8}
+                  aria-label={t('llm.providerConfiguration.testTitle')}
+                  className="w-[min(320px,calc(100vw-3rem))] space-y-3 rounded-lg border-0 bg-background p-3 shadow-[0_18px_42px_rgba(15,23,42,0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.18)]"
                 >
-                  <Activity className="h-4 w-4" />
-                </Button>
-
-                {testPopoverService === serviceName ? (
-                  <div className="absolute right-0 top-full z-50 mt-2 w-[min(320px,calc(100vw-3rem))] space-y-3 rounded-lg border-0 bg-background p-3 shadow-[0_18px_42px_rgba(15,23,42,0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.18)]">
-                    <div className="text-sm font-semibold leading-6 text-foreground">{t('llm.providerConfiguration.testTitle')}</div>
-                    <label className="flex flex-col gap-2">
-                      <span className="text-sm font-medium leading-6">{t('llm.providerConfiguration.testModelLabel')}</span>
-                      <SelectField
-                        value={selectedTestModel}
-                        disabled={!serviceModels.length}
-                        placeholder={t('llm.providerConfiguration.testModelEmpty')}
-                        options={serviceModels.map((model) => ({ label: model.label, value: model.id }))}
-                        triggerClassName={selectTriggerClassName}
-                        menuClassName={selectMenuClassName}
-                        onChange={(nextModel) => setTestModelByService((current) => ({ ...current, [serviceName]: nextModel }))}
-                      />
-                    </label>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full gap-2"
-                      disabled={!selectedTestModel || draftTestState.loading}
-                      onClick={() => {
-                        onTestProviderConnection(draftProviderId, selectedTestModel, draftProvider);
-                      }}
-                    >
-                      {draftTestState.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                      <span>{t('llm.actions.testConnection')}</span>
-                    </Button>
-                    <LLMProviderTestStatus error={draftTestState.error} result={draftTestState.result} />
-                  </div>
-                ) : null}
-              </div>
+                  <div className="text-sm font-semibold leading-6 text-foreground">{t('llm.providerConfiguration.testTitle')}</div>
+                  <label className="flex flex-col gap-2">
+                    <span className="text-sm font-medium leading-6">{t('llm.providerConfiguration.testModelLabel')}</span>
+                    <SelectField
+                      value={selectedTestModel}
+                      disabled={!serviceModels.length}
+                      placeholder={t('llm.providerConfiguration.testModelEmpty')}
+                      options={serviceModels.map((model) => ({ label: model.label, value: model.id }))}
+                      triggerClassName={selectTriggerClassName}
+                      menuClassName={selectMenuClassName}
+                      onChange={(nextModel) => setTestModelByService((current) => ({ ...current, [serviceName]: nextModel }))}
+                    />
+                  </label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full gap-2"
+                    disabled={!selectedTestModel || draftTestState.loading}
+                    onClick={() => {
+                      onTestProviderConnection(draftProviderId, selectedTestModel, draftProvider);
+                    }}
+                  >
+                    {draftTestState.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                    <span>{t('llm.actions.testConnection')}</span>
+                  </Button>
+                  <LLMProviderTestStatus error={draftTestState.error} result={draftTestState.result} />
+                </PopoverContent>
+              </Popover>
             ) : null}
             <Switch
               className="relative"
