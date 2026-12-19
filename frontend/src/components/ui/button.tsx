@@ -43,16 +43,17 @@ export interface ButtonProps
   asChild?: false;
 }
 
-type SlottedButtonProps = Omit<ButtonProps, 'asChild' | 'busy'> & {
+type SlottedButtonProps = Omit<ButtonProps, 'asChild' | 'busy' | 'disabled'> & {
   asChild: true;
   busy?: never;
+  disabled?: never;
 };
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps | SlottedButtonProps>(
   ({ className, variant, size, asChild, busy, disabled, children, ...props }, ref) => {
     const classes = cn(buttonVariants({ variant, size, className }));
     if (asChild) {
-      return <Slot className={classes} ref={ref} disabled={disabled} {...props}>{children}</Slot>;
+      return <Slot className={classes} ref={ref} {...props}>{children}</Slot>;
     }
     return (
       <button className={classes} ref={ref} {...props} disabled={disabled || busy} aria-busy={busy || props['aria-busy']}>

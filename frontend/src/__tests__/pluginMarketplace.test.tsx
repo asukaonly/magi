@@ -1025,6 +1025,11 @@ describe('PluginMarketplace', () => {
     const file = new File(['archive'], 'demo.zip', { type: 'application/zip' });
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
 
+    const picker = vi.spyOn(input, 'click');
+    screen.getByRole('button', { name: 'settings.marketplace.actions.uploadPlugin' }).focus();
+    await user.keyboard('{Enter}');
+    expect(picker).toHaveBeenCalledOnce();
+    picker.mockRestore();
     await user.upload(input, file);
     await user.click(
       await screen.findByText('settings.marketplace.consent.confirm.install'),

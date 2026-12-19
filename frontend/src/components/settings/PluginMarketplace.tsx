@@ -396,6 +396,7 @@ export const PluginMarketplace: React.FC<PluginMarketplaceProps> = ({
     }
   };
 
+  const uploadInput = React.useRef<HTMLInputElement>(null);
   const handleUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -439,28 +440,25 @@ export const PluginMarketplace: React.FC<PluginMarketplaceProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          <label>
-            <input
-              type="file"
-              accept=".tar.gz,.tgz,.zip"
-              className="hidden"
-              onChange={asEventHandler(handleUpload)}
-              disabled={!!processingIds.__upload}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              asChild
-              disabled={!!processingIds.__upload}
-              className="h-9 rounded-lg bg-transparent px-3.5 shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.34)] hover:bg-[hsl(var(--settings-nav-hover)/0.42)]"
-            >
-              <span>
-                <Package className="mr-2 h-4 w-4" />
-                {t('settings.marketplace.actions.uploadPlugin')}
-              </span>
-            </Button>
-          </label>
+          <input
+            ref={uploadInput}
+            type="file"
+            accept=".tar.gz,.tgz,.zip"
+            className="hidden"
+            onChange={asEventHandler(handleUpload)}
+            disabled={!!processingIds.__upload}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            busy={!!processingIds.__upload}
+            onClick={() => uploadInput.current?.click()}
+            className="h-9 rounded-lg bg-transparent px-3.5 shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.34)] hover:bg-[hsl(var(--settings-nav-hover)/0.42)]"
+          >
+            {!processingIds.__upload && <Package className="h-4 w-4" aria-hidden="true" />}
+            {t('settings.marketplace.actions.uploadPlugin')}
+          </Button>
 
           <Button
             type="button"
