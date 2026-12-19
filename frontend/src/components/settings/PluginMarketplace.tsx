@@ -27,6 +27,8 @@ import {
   type PluginRegistryEntry,
 } from '@/api/modules/plugins';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   Dialog,
   DialogContent,
@@ -861,13 +863,12 @@ export const PluginMarketplace: React.FC<PluginMarketplaceProps> = ({
                     )}
                   >
                     <label className={cn('flex min-w-0 flex-1 items-start gap-3', !candidateInstalled && 'cursor-pointer')}>
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         data-testid={`marketplace-entry-checkbox-${candidate.plugin_id}`}
                         checked={checked}
                         disabled={candidateInstalled}
                         onChange={() => toggleEntryPickerSelection(candidate.plugin_id)}
-                        className="mt-1 h-4 w-4 rounded border-[hsl(var(--settings-subnav-border))] accent-[hsl(var(--primary))]"
+                        className="mt-1"
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -925,46 +926,27 @@ export const PluginMarketplace: React.FC<PluginMarketplaceProps> = ({
         </Dialog>
       ) : null}
 
-      {uninstallTarget ? (
-        <Dialog open onOpenChange={(open) => { if (!open) setUninstallTarget(null); }}>
-          <DialogContent className="max-w-md" data-testid="marketplace-entry-uninstall-dialog">
-            <DialogHeader>
-              <DialogTitle>
-                {t('settings.marketplace.entryRemoval.title', {
-                  name: getMarketplaceEntryMemberName(uninstallTarget.entry, language),
-                })}
-              </DialogTitle>
-              <DialogDescription className="space-y-2 leading-6">
-                <span className="block">{t('settings.marketplace.entryRemoval.description')}</span>
-                <span className="block">{t('settings.marketplace.entryRemoval.memoryRetention')}</span>
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={processingIds[uninstallTarget.item.id] === 'uninstalling'}
-                onClick={() => setUninstallTarget(null)}
-              >
-                {t('settings.marketplace.entryRemoval.cancel')}
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={processingIds[uninstallTarget.item.id] === 'uninstalling'}
-                onClick={() => void handleUninstall(uninstallTarget)}
-              >
-                {processingIds[uninstallTarget.item.id] === 'uninstalling' ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : null}
-                {processingIds[uninstallTarget.item.id] === 'uninstalling'
-                  ? t('settings.marketplace.entryRemoval.removing')
-                  : t('settings.marketplace.entryRemoval.confirm')}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      ) : null}
+      {uninstallTarget && (
+        <ConfirmDialog
+          open
+          destructive
+          data-testid="marketplace-entry-uninstall-dialog"
+          title={t('settings.marketplace.entryRemoval.title', {
+            name: getMarketplaceEntryMemberName(uninstallTarget.entry, language),
+          })}
+          description={<>
+            <span className="block">{t('settings.marketplace.entryRemoval.description')}</span>
+            <span className="mt-2 block">{t('settings.marketplace.entryRemoval.memoryRetention')}</span>
+          </>}
+          cancelLabel={t('settings.marketplace.entryRemoval.cancel')}
+          confirmLabel={processingIds[uninstallTarget.item.id] === 'uninstalling'
+            ? t('settings.marketplace.entryRemoval.removing')
+            : t('settings.marketplace.entryRemoval.confirm')}
+          busy={processingIds[uninstallTarget.item.id] === 'uninstalling'}
+          onCancel={() => setUninstallTarget(null)}
+          onConfirm={() => void handleUninstall(uninstallTarget)}
+        />
+      )}
 
       {registryReview?.entries[0] ? <PluginRegistryPlanReview
         key={registryReview.entries[0].plugin_id}

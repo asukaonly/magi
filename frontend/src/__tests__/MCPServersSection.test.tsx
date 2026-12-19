@@ -48,6 +48,40 @@ afterEach(() => {
 });
 
 describe('MCPServersSection', () => {
+  it('requires a deletion decision, keeps failures visible and locks pending writes', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.get).mockResolvedValue(envelope({ data: [serverRow()] }));
+    let finish = () => {};
+    vi.mocked(api.delete)
+      .mockRejectedValueOnce(new Error('Cannot disconnect'))
+      .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    render(<MCPServersSection />);
+    const menu = await screen.findByRole('button', { name: /settings\.mcp\.actions\.more/ });
+    const open = async () => {
+      await user.click(menu);
+      await user.click(await screen.findByText('settings.mcp.actions.delete'));
+      expect(await screen.findByRole('dialog', { name: /settings\.mcp\.confirmDelete.*demo/ })).toBeVisible();
+    };
+    await open();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(menu).toHaveFocus());
+    expect(api.delete).not.toHaveBeenCalled();
+    await open();
+    const confirm = screen.getByRole('button', { name: 'settings.mcp.actions.delete' });
+    await user.click(confirm);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Cannot disconnect');
+    expect(api.delete).toHaveBeenCalledExactlyOnceWith('/mcp/servers/demo');
+    await user.click(confirm);
+    expect(confirm).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeVisible();
+    vi.mocked(api.get).mockResolvedValue(envelope({ data: [] }));
+    await act(async () => finish());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'settings.mcp.actions.add' })).toHaveFocus());
+    expect(api.delete).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects malformed configuration receipts', async () => {
     vi.mocked(api.get).mockResolvedValue(envelope({ data: [serverRow({ revision: undefined })] }));
     await expect(mcpApi.listServers()).rejects.toThrow();

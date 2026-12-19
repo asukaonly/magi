@@ -834,7 +834,10 @@ describe('PluginMarketplace', () => {
       },
     ]);
     const disconnect = vi.spyOn(pluginsApi, 'disconnectConnection').mockResolvedValue(undefined);
-    const uninstall = vi.spyOn(pluginsApi, 'uninstall').mockResolvedValue(undefined);
+    let complete = () => {};
+    const uninstall = vi.spyOn(pluginsApi, 'uninstall').mockImplementation(
+      () => new Promise<void>(resolve => { complete = resolve; }),
+    );
     const onInstallComplete = vi.fn().mockResolvedValue(undefined);
 
     render(
@@ -866,6 +869,12 @@ describe('PluginMarketplace', () => {
         name: 'settings.marketplace.entryRemoval.confirm',
       }),
     );
+
+    await waitFor(() => expect(uninstall).toHaveBeenCalledTimes(1));
+    await user.keyboard('{Escape}');
+    expect(confirm).toBeVisible();
+    expect(within(confirm).getByRole('button', { name: 'settings.marketplace.entryRemoval.cancel' })).toBeDisabled();
+    await act(async () => complete());
 
     await waitFor(() => {
       expect(listConnections).toHaveBeenCalledExactlyOnceWith('chrome-history');

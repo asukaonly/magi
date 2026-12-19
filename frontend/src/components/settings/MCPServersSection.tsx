@@ -27,6 +27,8 @@ import type {
 } from '@/api/modules/mcp';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   Dialog,
   DialogClose,
@@ -596,8 +598,7 @@ const ServerEditorDrawer: React.FC<ServerEditorDrawerProps> = ({
                           return (
                             <li key={tool.name} className="rounded px-2 py-1 hover:bg-accent/40">
                               <label className="flex items-start gap-2">
-                                <input
-                                  type="checkbox"
+                                <Checkbox
                                   className="mt-0.5"
                                   checked={checked}
                                   onChange={(event) =>
@@ -814,8 +815,8 @@ const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
                   key={d.id}
                   className="flex items-center gap-2 rounded px-2 py-1 hover:bg-accent/40"
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
+                    aria-label={d.id}
                     checked={!!selected[d.id]}
                     onChange={(e) =>
                       setSelected({ ...selected, [d.id]: e.target.checked })
@@ -865,6 +866,10 @@ export const MCPServersSection: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  const [removal, setRemoval] = useState<{ id: string; error?: string } | null>(null);
+  const menuTrigger = useRef<HTMLButtonElement | null>(null);
+  const addTrigger = useRef<HTMLButtonElement>(null);
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingDraft, setEditingDraft] = useState<DraftState | null>(null);
@@ -952,13 +957,15 @@ export const MCPServersSection: React.FC = () => {
     }
   };
 
-  const onDelete = async (server: MCPServerStatus) => {
-    if (!confirm(t('settings.mcp.confirmDelete', { id: server.id }))) return;
-    setBusyId(server.id);
+  const onDelete = async () => {
+    if (!removal || busyId !== null) return;
+    const { id } = removal;
+    setBusyId(id);
     try {
-      await runOperation(() => mcpApi.deleteServer(server.id));
+      await runOperation(() => mcpApi.deleteServer(id));
+      setRemoval(null);
     } catch (exc) {
-      setRefreshError(getErrorMessage(exc) ?? String(exc));
+      setRemoval({ id, error: getErrorMessage(exc) ?? t('common.operationFailed') });
     } finally {
       setBusyId(null);
     }
@@ -1051,7 +1058,7 @@ export const MCPServersSection: React.FC = () => {
             <Upload className="mr-2 h-4 w-4" />
             {t('settings.mcp.actions.import')}
           </Button>
-          <Button type="button" size="sm" onClick={onCreate}>
+          <Button ref={addTrigger} type="button" size="sm" onClick={onCreate}>
             <Plus className="mr-2 h-4 w-4" />
             {t('settings.mcp.actions.add')}
           </Button>
@@ -1132,6 +1139,8 @@ export const MCPServersSection: React.FC = () => {
                         size="sm"
                         variant="ghost"
                         disabled={busy}
+                        onFocus={event => { menuTrigger.current = event.currentTarget; }}
+                        onPointerDown={event => { menuTrigger.current = event.currentTarget; }}
                         aria-label={t('settings.mcp.actions.more')}
                       >
                         <MoreHorizontal className="h-4 w-4" />
@@ -1149,7 +1158,7 @@ export const MCPServersSection: React.FC = () => {
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         destructive
-                        onSelect={() => void onDelete(server)}
+                        onSelect={() => setRemoval({ id: server.id })}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         {t('settings.mcp.actions.delete')}
@@ -1162,6 +1171,21 @@ export const MCPServersSection: React.FC = () => {
           })}
         </ul>
       )}
+
+      {removal && <ConfirmDialog
+        open
+        destructive
+        title={t('settings.mcp.confirmDelete', { id: removal.id })}
+        description={removal.error && <span role="alert" className="text-destructive">{removal.error}</span>}
+        confirmLabel={t('settings.mcp.actions.delete')}
+        busy={busyId !== null}
+        onCancel={() => setRemoval(null)}
+        onConfirm={() => void onDelete()}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          (menuTrigger.current?.isConnected ? menuTrigger.current : addTrigger.current)?.focus({ preventScroll: true });
+        }}
+      />}
 
       <ServerEditorDrawer
         open={editorOpen}
