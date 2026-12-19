@@ -32,8 +32,7 @@ export function SettingsConversationSection({
   const restorePending = useRef(false);
   useEffect(() => () => { workspaceRequest.current += 1; }, []);
   const coreModelSupportsVision = Boolean(draftConfig.llm?.selections?.core?.capabilities?.vision);
-  const mediaGroundingEnabled = Boolean(draftConfig.preferences.allow_media_grounding_for_conversation);
-  const mediaGroundingSwitchDisabled = !coreModelSupportsVision && !mediaGroundingEnabled;
+  const mediaGroundingAllowed = draftConfig.preferences.allow_media_grounding_for_conversation;
   const defaultChatWorkspacePath = draftConfig.preferences.default_chat_workspace_path;
   const effectiveDefaultChatWorkspacePath = defaultChatWorkspacePath ?? '';
   const canRestoreDefaultChatWorkspace = Boolean(defaultChatWorkspacePath);
@@ -147,11 +146,10 @@ export function SettingsConversationSection({
       <SettingsSwitchRow
         title={t('settings.mediaGroundingLabel')}
         description={t('settings.mediaGroundingDesc')}
-        hint={!coreModelSupportsVision ? t('settings.mediaGroundingUnavailable') : undefined}
-        hintClassName={!coreModelSupportsVision ? 'text-amber-600 dark:text-amber-300' : undefined}
+        hint={mediaGroundingAllowed && !coreModelSupportsVision ? t('settings.mediaGroundingUnavailable') : undefined}
+        hintClassName="text-status-warning"
         ariaLabel={t('settings.fields.mediaGrounding')}
-        checked={draftConfig.preferences.allow_media_grounding_for_conversation}
-        disabled={mediaGroundingSwitchDisabled}
+        checked={mediaGroundingAllowed}
         onCheckedChange={(checked) => patchDraftConfig((draft) => {
           draft.preferences.allow_media_grounding_for_conversation = checked;
         })}

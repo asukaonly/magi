@@ -1567,7 +1567,7 @@ describe('settings page draft saving', () => {
     expect(rhythmSwitch).toHaveAttribute('data-state', 'unchecked');
   });
 
-  it('defaults media grounding on while still allowing users to turn it off without vision support', async () => {
+  it('keeps media permission editable and explains when it cannot take effect', async () => {
     const user = userEvent.setup();
     render(<SettingsPage />);
 
@@ -1577,10 +1577,28 @@ describe('settings page draft saving', () => {
     const mediaGroundingSwitch = await screen.findByRole('switch', { name: 'settings.fields.mediaGrounding' });
     expect(mediaGroundingSwitch).toBeEnabled();
     expect(mediaGroundingSwitch).toHaveAttribute('data-state', 'checked');
-    expect(screen.getByText('settings.mediaGroundingUnavailable')).toBeInTheDocument();
+    expect(screen.getByText('settings.mediaGroundingUnavailable')).toHaveClass('text-status-warning');
+    expect(mediaGroundingSwitch).toHaveAccessibleDescription(/settings.mediaGroundingUnavailable/);
 
     await user.click(mediaGroundingSwitch);
     expect(mediaGroundingSwitch).toHaveAttribute('data-state', 'unchecked');
+    expect(mediaGroundingSwitch).toBeEnabled();
+    expect(screen.queryByText('settings.mediaGroundingUnavailable')).not.toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(mediaGroundingSwitch).toHaveAttribute('data-state', 'checked');
+    expect(mediaGroundingSwitch).toHaveAccessibleDescription(/settings.mediaGroundingUnavailable/);
+  });
+
+  it('does not warn about unavailable media grounding on a vision model', async () => {
+    const config = structuredClone(DEFAULT_SYSTEM_CONFIG);
+    config.llm.selections.core = { provider_id: 'openai', model: 'vision-example', capabilities: { vision: true } };
+    vi.mocked(configApi.get).mockResolvedValue({ success: true, message: 'OK', data: config });
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
+    expect(await screen.findByRole('switch', { name: 'settings.fields.mediaGrounding' })).toBeChecked();
+    expect(screen.queryByText('settings.mediaGroundingUnavailable')).not.toBeInTheDocument();
   });
 
   it('still lets users turn off media grounding after switching to a non-vision core model', async () => {

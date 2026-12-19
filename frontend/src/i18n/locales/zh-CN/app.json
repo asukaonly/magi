@@ -2084,7 +2084,7 @@
     "conversationRhythmDesc": "开启后，适合聊天式表达的回复可能拆成几条自然消息；技术和结构化内容仍会保持完整。",
     "mediaGroundingLabel": "在需要时允许助手查看图片附件",
     "mediaGroundingDesc": "开启后，助手在回答问题时可以读取你已添加的图片附件，用图片内容辅助理解上下文。只有当前核心模型支持视觉能力时，图片才会发送给模型。",
-    "mediaGroundingUnavailable": "当前核心模型不支持视觉能力，切换到支持视觉的核心模型后才能开启。",
+    "mediaGroundingUnavailable": "当前核心模型无法查看图片。切换到支持视觉的模型后，这项授权才会生效。",
     "allowInterjectionLabel": "允许插话",
     "allowInterjectionDesc": "开启后可在 AI 回复过程中继续发送消息，补充说明、追加证据或直接跟进问题。关闭后需等待当前回复完成才能发送下一条消息。",
     "allowAskInBackgroundLabel": "允许后台任务向我提问",

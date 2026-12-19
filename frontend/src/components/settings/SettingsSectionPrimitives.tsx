@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Store, type LucideIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -106,16 +106,19 @@ export function SettingsSwitchRow({
   hint?: string;
   hintClassName?: string;
 }) {
+  const descriptionId = useId();
+  const hintId = useId();
   return (
     <section className="grid gap-4 rounded-lg px-1 py-2.5 transition-colors duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.36)] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
       <div className="space-y-1">
         <div className="text-sm font-medium leading-6 text-foreground">{title}</div>
-        <div className="text-sm leading-6 text-muted-foreground">{description}</div>
-        {hint ? <p className={cn('text-sm leading-6 text-muted-foreground', hintClassName)}>{hint}</p> : null}
+        <div id={descriptionId} className="text-sm leading-6 text-muted-foreground">{description}</div>
+        {hint ? <p id={hintId} className={cn('text-sm leading-6 text-muted-foreground', hintClassName)}>{hint}</p> : null}
       </div>
       <div className="flex justify-start sm:justify-end">
         <Switch
           aria-label={ariaLabel}
+          aria-describedby={hint ? `${descriptionId} ${hintId}` : descriptionId}
           checked={checked}
           disabled={disabled}
           onCheckedChange={onCheckedChange}
