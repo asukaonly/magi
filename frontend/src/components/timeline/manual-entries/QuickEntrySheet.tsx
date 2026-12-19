@@ -380,7 +380,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const requestClose = () => guard.request(onClose);
 
   const hasContent = body.trim().length > 0 || attachments.length > 0;
-  const now = useEntryClock(open);
+  const { now, refresh: refreshClock } = useEntryClock(open);
   const today = backfill ? format(now, 'yyyy-MM-dd') : undefined;
   const backfillAt = backfill ? backfillTimestamp(backfill) : null;
   const hasTime = timeShift.kind !== 'invalid' && (!backfill || backfillAt !== null);
@@ -655,20 +655,20 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         <div className="inline-flex items-center gap-1">
           <span>{t('timeline.readDay.noteDay')}</span>
           <DateTimeField label={t('timeline.readDay.noteDay')} required className="w-auto" value={backfill.date} max={today}
-            onChange={date => setBackfill({...backfill, date})}/>
+            onOpen={refreshClock} onChange={date => setBackfill({...backfill, date})}/>
         </div>
         <div className="inline-flex items-center gap-1">
           <span>{t('timeline.readDay.noteTime')}</span>
           <DateTimeField label={t('timeline.readDay.noteTime')} mode="time" required className="w-auto" value={backfill.time}
             max={backfill.date === today ? format(now, 'HH:mm') : undefined}
-            onChange={time => setBackfill({...backfill, time})}/>
+            onOpen={refreshClock} onChange={time => setBackfill({...backfill, time})}/>
         </div>
         <button type="button" className="text-primary hover:underline" onClick={() => setBackfill(null)}>
           {t('timeline.readDay.noteNow')}
         </button>
         {backfill.time && !hasTime && <span role="alert">{t('timeline.readDay.invalidTime')}</span>}
       </div> : (
-        <EntryTimePicker key={draftScope} value={timeShift} onChange={setTimeShift} now={now} />
+        <EntryTimePicker key={draftScope} value={timeShift} onChange={setTimeShift} now={now} onOpen={refreshClock} />
       )}
       {future && <span role="alert" className="text-xs text-destructive">{t('timeline.readDay.futureTime')}</span>}
 

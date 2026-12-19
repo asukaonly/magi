@@ -26,11 +26,12 @@ const timeOption = cn(
 
 interface EntryTimePickerProps {
   now: Date;
+  onOpen: () => void;
   value: EntryTimeDraft;
   onChange: (value: EntryTimeDraft) => void;
 }
 
-export function EntryTimePicker({ now, value, onChange }: EntryTimePickerProps) {
+export function EntryTimePicker({ now, onOpen, value, onChange }: EntryTimePickerProps) {
   const { t, i18n } = useTranslation('app');
   const [open, setOpen] = useState(false);
   const selected = selectedClock(value);
@@ -44,7 +45,10 @@ export function EntryTimePicker({ now, value, onChange }: EntryTimePickerProps) 
   );
 
   return (
-    <Popover modal open={open} onOpenChange={setOpen}>
+    <Popover modal open={open} onOpenChange={next => {
+      if (next) onOpen();
+      setOpen(next);
+    }}>
       <PopoverTrigger asChild>
         <button type="button" aria-invalid={invalid} className={cn(pickerTrigger, 'h-8 w-auto gap-1.5 rounded-md px-3 text-xs')}>
           <Clock3 className="size-3.5" aria-hidden />

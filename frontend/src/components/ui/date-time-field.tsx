@@ -14,6 +14,7 @@ interface DateTimeFieldProps extends Pick<AriaAttributes, 'aria-invalid' | 'aria
   label: string;
   value: string;
   onChange: (value: string) => void;
+  onOpen?: () => void;
   mode?: 'date' | 'datetime-local' | 'time';
   min?: string;
   max?: string;
@@ -32,7 +33,7 @@ function localDay(value: string) {
 // Keep calendar days as local strings. Only the owning form converts an
 // actual instant (such as a reminder) to a timezone-aware wire value.
 export function DateTimeField({
-  id, label, value, onChange, mode = 'date', min, max, disabled, allowClear = true, required, className, ...validation
+  id, label, value, onChange, onOpen, mode = 'date', min, max, disabled, allowClear = true, required, className, ...validation
 }: DateTimeFieldProps) {
   const { t } = useTranslation('app');
   const [open, setOpen] = useState(false);
@@ -51,6 +52,7 @@ export function DateTimeField({
 
   function changeOpen(next: boolean) {
     if (next) {
+      onOpen?.();
       const date = value.slice(0, 10);
       setDay(withDay ? date : '');
       setMonth(localDay(date) ?? localDay(min?.slice(0, 10) ?? '') ?? new Date());

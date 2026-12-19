@@ -1138,12 +1138,15 @@ it('waits for an explicit local time when adding a note to a past day', async ()
 
 it('refreshes the minute boundary while a backfill draft stays focused and rechecks on wake', () => {
   vi.useFakeTimers();
-  vi.setSystemTime(new Date(2026, 11, 19, 11, 35, 59, 800));
+  vi.setSystemTime(new Date(2026, 11, 19, 11, 34));
   const view = render(<QuickEntrySheet open onClose={vi.fn()} initialDate="2026-12-19" />);
   try {
+    vi.setSystemTime(new Date(2026, 11, 19, 11, 35, 59, 800));
     fireEvent.click(screen.getByRole('button', { name: 'timeline.readDay.noteTime' }));
     const input = screen.getByRole('textbox', { name: 'controls.time' });
     const apply = screen.getByRole('button', { name: 'controls.apply' });
+    fireEvent.change(input, { target: { value: '11:35' } });
+    expect(apply).toBeEnabled();
     fireEvent.change(input, { target: { value: '11:36' } });
     expect(apply).toBeDisabled();
     act(() => { vi.advanceTimersByTime(200); });
