@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from jsonschema import Draft202012Validator, SchemaError
-from magi_plugin_sdk.runtime import ResourceRef, SourceChange
+from magi_plugin_sdk.runtime import PluginConnection, ResourceRef, SourceChange
 from pydantic import Field, JsonValue, model_validator
 
 from .client_models import ClientModel
@@ -49,6 +49,17 @@ class CollectionCapability(CapabilityIdentity):
                     check_refs(child)
 
         check_refs(self.payload_schema)
+        for name, count in (("x-magi-object-id", 1), ("x-magi-interval", 2)):
+            if name not in self.payload_schema:
+                continue
+            fields = self.payload_schema[name]
+            if count == 1:
+                fields = [fields]
+            properties = self.payload_schema.get("properties")
+            if (not isinstance(properties, dict) or not isinstance(fields, list) or len(fields) != count
+                    or not all(isinstance(key, str) and key in properties for key in fields)
+                    or len(set(fields)) != count):
+                raise ValueError("Invalid observation field constraint")
         try:
             Draft202012Validator.check_schema(self.payload_schema)
         except SchemaError as exc:
@@ -81,8 +92,32 @@ def collection_capability(metadata: dict[str, Any]) -> CollectionCapability | No
     return None if value is None else CollectionCapability.model_validate(value)
 
 
+def collection_allowed(connection: PluginConnection, source_type: str, metadata: dict[str, Any]) -> bool:
+    """Recheck the live grant even if a previous worker still advertises a capability."""
+    defaults = metadata.get("default_settings", {})
+    sources = connection.settings.get("sources", {})
+    if not connection.enabled or not isinstance(sources, dict):
+        return False
+    settings = sources.get(source_type, {})
+    if not isinstance(settings, dict) or settings.get("enabled", defaults.get("enabled", True)) is not True:
+        return False
+    return "processing_consent" not in defaults or settings.get("processing_consent") is True
+
+
 def validate_observation(capability: CollectionCapability, identity: CapabilityIdentity, change: SourceChange) -> None:
     if capability.identity() != identity or change.resources:
         raise ValueError("Observation capability or schema does not match")
-    if change.operation == "upsert":
-        Draft202012Validator(capability.payload_schema).validate(change.payload)
+    if change.operation == "delete":
+        if change.payload:
+            raise ValueError("Observation deletions cannot contain payloads")
+        return
+    schema = capability.payload_schema
+    Draft202012Validator(schema).validate(change.payload)
+    object_key = schema.get("x-magi-object-id")
+    if isinstance(object_key, str) and change.payload.get(object_key) != change.object_id:
+        raise ValueError("Observation object identity does not match its payload")
+    interval = schema.get("x-magi-interval")
+    if isinstance(interval, list):
+        start, end = (change.payload.get(field) for field in interval)
+        if type(start) not in (float, int) or type(end) not in (float, int) or end < start:
+            raise ValueError("Observation interval is invalid")

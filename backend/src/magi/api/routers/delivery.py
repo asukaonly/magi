@@ -16,6 +16,7 @@ from ...core.device_models import (
     CollectorClaim,
     CollectorScope,
     SourceObservation,
+    collection_allowed,
     collection_capability,
     validate_observation,
 )
@@ -111,6 +112,13 @@ async def deliver(
                     receipts.append(EventReceipt(event_id=event.event_id, status="retry", code="connection_unavailable"))
                     continue
                 plugin_id, _, _, spec = resolved
+                try:
+                    connection = connections.get(payload.connection_id)
+                except KeyError:
+                    connection = None
+                if connection is None or not collection_allowed(connection, payload.source_type, spec.metadata):
+                    receipts.append(EventReceipt(event_id=event.event_id, status="rejected", code="collection_not_allowed"))
+                    continue
                 capability = collection_capability(spec.metadata)
                 identity = payload.identity()
                 if capability is None or capability.identity() != identity:
@@ -224,6 +232,8 @@ async def collector_scope(
         if resolved is None or not connection.enabled:
             raise HTTPException(409, "Enable the source connection on the center first")
         plugin_id, _, _, spec = resolved
+        if not collection_allowed(connection, x_magi_collector_source, spec.metadata):
+            raise HTTPException(409, "Device collection is not enabled for this source")
         capability = collection_capability(spec.metadata)
         if capability is None:
             raise HTTPException(409, "This source does not support remote collection")

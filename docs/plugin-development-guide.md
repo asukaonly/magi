@@ -797,6 +797,19 @@ provides an executable example. Do not opt in a source that requires server acce
 to paths on the device, resource references, or watch-only callbacks. See
 [Explicit device collection](./plugin-extension-architecture.md#explicit-device-collection).
 
+When `metadata.default_settings` declares `processing_consent`, require the
+connection owner to opt in explicitly and expose the runtime collection capability
+only while the source is enabled and consented. The host checks the live setting
+on scope lookup, claim, admission and processing, including deletes. Keep the
+manifest and setup catalog available while consent is off.
+
+The host validates each upsert against `payload_schema` before admission and
+processing. Two optional top-level JSON Schema annotations express constraints
+across fields. Set `x-magi-object-id` to the name of the property that must match
+`change.object_id`. Set `x-magi-interval` to an ordered pair of numeric property
+names such as `["start", "end"]` to require a nonnegative duration. Each named
+property must be declared in `properties`. Deletes must carry no payload.
+
 The desktop still has no general collector/plugin host. Do not assume that an
 Apple Photos plugin installed on the server can read a client's photo-library
 paths. A client collector sends portable facts to the declared service receiver;
