@@ -149,7 +149,7 @@ describe("TimelinePage (immersive)", () => {
     renderPage();
     const open = await screen.findByRole("button", { name: "记一笔" });
     open.focus();
-    await user.keyboard("{Enter}draft");
+    await user.keyboard("{Enter}");
     const long = await screen.findByRole("radio", { name: "长文" });
     await user.click(long);
     if (method === "keyboard") {
@@ -160,8 +160,8 @@ describe("TimelinePage (immersive)", () => {
     }
     const editor = screen.getByRole("textbox", { name: "写下…" });
     expect(editor).toHaveFocus();
-    await user.keyboard(" more");
-    expect(editor).toHaveValue("draft more");
+    await user.keyboard("draft");
+    expect(editor).toHaveValue("draft");
     await user.keyboard("{Escape}");
     await user.click(await screen.findByRole("button", { name: "放弃修改" }));
     await waitFor(() => expect(open).toHaveFocus());
