@@ -27,6 +27,7 @@ from magi.chat.terminal_outcomes import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
 from magi.chat.user_turn_delivery import parse_user_turn_runtime_envelope
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.config import get_config, get_user_preference
+from magi.config.constants import DEFAULT_ALLOW_MEDIA_GROUNDING
 from magi.core.logger import get_logger
 from magi.events.events import EventTypes
 from magi.agent.runtime.contracts import FactRecord
@@ -1080,8 +1081,9 @@ def _resolve_chat_runtime_preferences() -> _ChatRuntimePreferences:
     )
     return _ChatRuntimePreferences(
         streaming_chat_enabled=streaming_chat_enabled,
-        allow_media_grounding_for_conversation=bool(
-            get_user_preference("allow_media_grounding_for_conversation", False)
+        allow_media_grounding_for_conversation=(
+            get_user_preference("allow_media_grounding_for_conversation", DEFAULT_ALLOW_MEDIA_GROUNDING)
+            is True
         ),
         core_model_supports_vision=core_model_supports_vision,
         core_model_supports_tool_calls=core_model_supports_tool_calls,

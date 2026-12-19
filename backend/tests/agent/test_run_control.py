@@ -118,3 +118,15 @@ def test_agent_run_checkpoint_roundtrip_isolates_mutable_state() -> None:
     restored.selected_tool_names.append("write")
     assert snap.messages[0]["content"] == "hi"
     assert snap.selected_tool_names == ["read"]
+
+
+def test_detach_only_retains_image_references_when_saved_or_resumed() -> None:
+    checkpoint = _checkpoint()
+    checkpoint.messages[0]["content"] = [{"type": "image", "data": "pixels", "attachment_id": "img-1"}]
+    payload = checkpoint.to_dict()
+    assert "pixels" not in str(payload)
+    assert "img-1" in str(payload)
+    payload["messages"] = checkpoint.messages
+    restored = AgentRunCheckpoint.from_dict(payload)
+    assert "pixels" not in str(restored.messages)
+    assert "pixels" in str(checkpoint.messages)

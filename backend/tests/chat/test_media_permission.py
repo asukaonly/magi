@@ -1,0 +1,96 @@
+"""Check image access at the chat prompt and provider boundaries, without network I/O."""
+from __future__ import annotations
+
+import base64
+import json
+from dataclasses import asdict
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from magi.agent import message_utils
+from magi.agent.execution.function_calling.model_capability_flow import _messages_contain_images
+from magi.agent.task_agents.common import CapabilitySelection, PreparedAgentRunRequest
+from magi.agent.task_agents.handlers.contracts import ChatReplyContext
+from magi.agent.task_agents.handlers.handlers import AgentRunHandler
+from magi.chat.attachment_storage import LocalChatAttachmentStorage
+from magi.chat.task_agent import chat_task_agent
+from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
+from magi.control.run_control import null_run_control
+from magi.core.chat_assets.mutations import run_chat_asset_mutation
+from magi.llm.provider_bridge.responses import ProviderBridgeResponseMixin
+
+_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("permission", [False, True, None])
+@pytest.mark.parametrize("vision", [False, True])
+@pytest.mark.parametrize("reply", [False, True])
+async def test_image_permission_reaches_both_provider_formats(monkeypatch, permission, vision, reply):
+    preferences = {} if permission is None else {"allow_media_grounding_for_conversation": permission}
+    core = SimpleNamespace(capabilities=SimpleNamespace(vision=vision))
+    monkeypatch.setattr(chat_task_agent, "get_user_preference", preferences.get)
+    monkeypatch.setattr(chat_task_agent, "get_config", lambda: SimpleNamespace(llm=SimpleNamespace(selections={"core": core})))
+    monkeypatch.setattr(chat_task_agent, "is_conversation_rhythm_enabled", lambda: False)
+    prefs = chat_task_agent._resolve_chat_runtime_preferences()
+    image = await run_chat_asset_mutation(
+        LocalChatAttachmentStorage().store_image_attachment,
+        session_id="s1", turn_id="t1", original_name="dot.png",
+        content=base64.b64decode(_PNG), mime_type="image/png",
+    )
+    item = dict(asdict(image), turn_id="t1")
+    resolver = Mock()
+    resolver.get_attachment_payload.return_value = item
+    read = Mock(wraps=message_utils.open_managed_chat_attachment)
+    monkeypatch.setattr(message_utils, "open_managed_chat_attachment", read)
+    prompt = AsyncMock()
+    handler = AgentRunHandler(SimpleNamespace(
+        run_plan_store=None, model_context_port_factory=None, attachment_resolver=resolver,
+        context_service=SimpleNamespace(build_prompt_package=prompt),
+    ))
+    target = ChatReplyContext(
+        message_id="msg", role="user", content_excerpt="saved message", is_explicit_reply=True,
+        references_prior_turn=True, structured_payload={"attachments": [item]},
+    )
+    resource = {"kind": "mcp_resource", "resolved_text": "retained resource"}
+    context = SimpleNamespace(
+        user_id="u1", session_id="s1", session_run_id="r1", session_run_revision=1, runtime_key="chat",
+        latest_user_message="describe", recent_tool_errors=[],
+        latest_payload=SimpleNamespace(attachments=[resource] if reply else [resource, item]),
+        reply_context=target if reply else None,
+        allow_media_grounding_for_conversation=prefs.allow_media_grounding_for_conversation,
+        core_model_supports_vision=prefs.core_model_supports_vision,
+        history=[{"role": "user", "content": [
+            {"type": "text", "text": "old text"},
+            {"type": "image", "data": "old-pixels"},
+            {"type": "image_url", "image_url": {"url": "old-pixels"}},
+            {"type": "input_image", "image_url": "old-pixels"},
+        ]}],
+    )
+    request = PreparedAgentRunRequest(
+        mode=None, context=context, admission=SimpleNamespace(capability_resolution=None),
+        capabilities=CapabilitySelection(), system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+    )
+    await handler._build_prompt_package(request, [])
+    run = handler._build_agent_run_request(
+        request, execution_workspace=None, turn_id="t2" if reply else "t1", control=null_run_control(),
+    )
+    messages = message_utils.append_latest_user_message(
+        run.conversation_history, run.turn, resolver=resolver, history_token_budget=None, reply_context=run.reply_context,
+    )
+    allowed = permission is not False and vision
+    assert prompt.await_args.kwargs["attachments"] == run.turn.attachments == ([resource, item] if allowed else [resource])
+    assert _messages_contain_images(messages) is allowed
+    assert read.call_count == int(allowed)
+    if not allowed:
+        resolver.get_attachment_payload.assert_not_called()
+    bridge = ProviderBridgeResponseMixin()
+    for wire in (bridge._convert_messages_to_openai(messages), bridge._convert_messages_to_anthropic(messages)):
+        body = json.dumps(wire)
+        assert body.count(_PNG) == int(allowed)
+        assert "old-pixels" not in body and "old text" in body
+        assert "retained resource" in body and "describe" in body
+        assert ("saved message" in body) is reply
+    assert context.history[0]["content"][1]["data"] == "old-pixels"

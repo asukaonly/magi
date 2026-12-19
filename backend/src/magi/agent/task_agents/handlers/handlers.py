@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any, Callable
 
 from ....agent.cancel import CancelToken, SessionRunCancelToken, null_cancel_token
+from ....utils.message_images import with_image_references
 from ....core.logger import get_logger
 from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
@@ -522,12 +523,14 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         if not run_id:
             raise RuntimeError("Chat agent run requires a canonical run_id")
         plan = getattr(getattr(request.prompt_context, "self_memory", None), "persona_turn_plan", None)
+        attachments = resolve_effective_turn_attachments(request.context, resolver=self._attachment_resolver)
+        text = request.context.latest_user_message
+        if not text and not attachments and getattr(request.context.latest_payload, "attachments", None):
+            text = "[Image unavailable. Do not infer its contents.]"
         return AgentRunRequest(
             turn=UserTurnInput(
-                text=request.context.latest_user_message,
-                attachments=resolve_effective_turn_attachments(
-                    request.context, resolver=self._attachment_resolver
-                ),
+                text=text,
+                attachments=attachments,
                 user_id=request.context.user_id,
                 session_id=request.context.session_id,
             ),
@@ -546,7 +549,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             session_id=request.context.session_id,
             run_revision=request.context.session_run_revision,
             turn_id=turn_id,
-            conversation_history=request.context.history,
+            conversation_history=[with_image_references(item) for item in request.context.history or []],
             reply_context=getattr(request.context, "reply_context", None),
             reasoning_policy=request.reasoning_policy,
             execution_preset="chat",

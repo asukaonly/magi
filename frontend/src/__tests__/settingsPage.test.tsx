@@ -1604,32 +1604,15 @@ describe('settings page draft saving', () => {
     expect(screen.queryByText('settings.mediaGroundingUnavailable')).not.toBeInTheDocument();
   });
 
-  it('still lets users turn off media grounding after switching to a non-vision core model', async () => {
+  it.each([true, false])('saves a revoked image permission independently of core vision (%s)', async (vision) => {
     const user = userEvent.setup();
-    vi.mocked(configApi.get).mockResolvedValue({
-      success: true,
-      message: 'OK',
-      data: {
-        ...structuredClone(DEFAULT_SYSTEM_CONFIG),
-        llm: {
-          ...structuredClone(DEFAULT_SYSTEM_CONFIG.llm),
-          selections: {
-            ...structuredClone(DEFAULT_SYSTEM_CONFIG.llm.selections),
-            core: {
-              provider_id: 'openai',
-              model: 'gpt-5',
-              capabilities: {
-                vision: false,
-              },
-            },
-          },
-        },
-        preferences: {
-          ...structuredClone(DEFAULT_SYSTEM_CONFIG.preferences),
-          allow_media_grounding_for_conversation: true,
-        },
-      },
-    } as any);
+    const config = structuredClone(DEFAULT_SYSTEM_CONFIG);
+    const core = config.llm.selections.core;
+    core.provider_id = 'openai';
+    core.model = 'gpt-5';
+    core.capabilities = { ...core.capabilities, vision };
+    config.preferences.allow_media_grounding_for_conversation = true;
+    vi.mocked(configApi.get).mockResolvedValue({ success: true, message: 'OK', data: config });
 
     render(<SettingsPage />);
 
@@ -1639,9 +1622,10 @@ describe('settings page draft saving', () => {
     const mediaGroundingSwitch = await screen.findByRole('switch', { name: 'settings.fields.mediaGrounding' });
     expect(mediaGroundingSwitch).toBeEnabled();
     expect(mediaGroundingSwitch).toHaveAttribute('data-state', 'checked');
-    expect(screen.getByText('settings.mediaGroundingUnavailable')).toBeInTheDocument();
+    expect(Boolean(screen.queryByText('settings.mediaGroundingUnavailable'))).toBe(!vision);
 
     await user.click(mediaGroundingSwitch);
+    expect(screen.queryByText('settings.mediaGroundingUnavailable')).not.toBeInTheDocument();
     expect(mediaGroundingSwitch).toHaveAttribute('data-state', 'unchecked');
     expect(screen.getByText('settings.pendingChanges')).toBeInTheDocument();
 

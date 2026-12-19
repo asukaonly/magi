@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
+from ...utils.message_images import with_image_references
 from .evidence import ToolExecutionEvidence
 from .reasoning import ReasoningPolicy, ReasoningState
 
@@ -42,7 +43,7 @@ class AgentRunCheckpoint:
     def to_dict(self) -> dict[str, Any]:
         return {
             "run_id": self.run_id,
-            "messages": deepcopy(self.messages),
+            "messages": [with_image_references(message) for message in deepcopy(self.messages)],
             "effective_system_prompt": self.effective_system_prompt,
             "tools": deepcopy(self.tools),
             "iteration": self.iteration,
@@ -71,7 +72,7 @@ class AgentRunCheckpoint:
     def from_dict(cls, value: dict[str, Any]) -> "AgentRunCheckpoint":
         return cls(
             run_id=str(value["run_id"]),
-            messages=deepcopy(value["messages"]),
+            messages=[with_image_references(message) for message in deepcopy(value["messages"])],
             effective_system_prompt=str(value["effective_system_prompt"]),
             tools=deepcopy(value["tools"]),
             iteration=int(value["iteration"]),

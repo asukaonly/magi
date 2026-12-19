@@ -8,6 +8,7 @@ from magi_plugin_sdk.runtime_paths import get_magi_home
 from magi_plugin_sdk.endpoints import EndpointRef
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ...config.constants import DEFAULT_ALLOW_MEDIA_GROUNDING
 from ...config.memory_models import (
     DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS,
     DEFAULT_PRIVACY_BLOCKED_PATH_PATTERNS,
@@ -269,7 +270,7 @@ class UserPreferencesModel(BaseModel):
     default_chat_workspace_path: Optional[str] = Field(default_factory=lambda: str(get_magi_home() / "chat-workspace"))
     streaming_chat_enabled: bool = Field(default=False)
     conversation_rhythm_enabled: bool = Field(default=True)
-    allow_media_grounding_for_conversation: bool = Field(default=True)
+    allow_media_grounding_for_conversation: bool = Field(default=DEFAULT_ALLOW_MEDIA_GROUNDING)
     allow_interjection: bool = Field(default=False)
     allow_ask_in_background: bool = Field(default=False)
     ambient_ip_location_enabled: bool = Field(default=False)

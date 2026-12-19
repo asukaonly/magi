@@ -787,6 +787,13 @@ projection; and `FunctionCallingToolBatchJournal` owns requested-tool,
 tool-result, evidence, and child-run projection. Tool execution, cancellation,
 suppression, and retry policy stay in `FunctionCallingToolBatchExecutor`.
 
+The chat handler applies the turn's media permission and core vision capability
+before preparing attachment context or reading image bytes. Both current
+attachments and explicit reply targets use this decision. Historical messages
+and serialized detach checkpoints carry text references only. The generic
+execution loop and provider adapters receive the resulting inputs and never
+consult chat preferences.
+
 Tool execution results and model observations are separate projections.
 `ToolCallResult` and journal evidence retain structured results for permissions,
 completion checks, trace UI, and replay. `FunctionCallingPostprocessor` renders

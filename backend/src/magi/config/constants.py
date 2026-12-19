@@ -1,4 +1,6 @@
-"""LLM Token related constant definitions"""
+"""Shared defaults for model configuration and execution."""
+
+DEFAULT_ALLOW_MEDIA_GROUNDING = True
 
 # Default maximum token count for primary LLM
 DEFAULT_MAX_TOKENS = 4096

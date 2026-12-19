@@ -31,6 +31,8 @@ class _FakeReadService:
 
 def test_effective_turn_attachments_include_explicit_reply_target_attachments() -> None:
     context = SimpleNamespace(
+        allow_media_grounding_for_conversation=True,
+        core_model_supports_vision=True,
         latest_payload=SimpleNamespace(attachments=[]),
         reply_context=ChatReplyContext(
             message_id="msg-image",
@@ -53,6 +55,8 @@ def test_effective_turn_attachments_include_explicit_reply_target_attachments() 
 
 def test_effective_turn_attachments_ignore_non_explicit_reply_context() -> None:
     context = SimpleNamespace(
+        allow_media_grounding_for_conversation=True,
+        core_model_supports_vision=True,
         latest_payload=SimpleNamespace(attachments=[]),
         reply_context=ChatReplyContext(
             message_id="msg-image",
@@ -69,6 +73,8 @@ def test_effective_turn_attachments_ignore_non_explicit_reply_context() -> None:
 
 def test_effective_turn_attachments_deduplicate_current_and_reply_refs() -> None:
     context = SimpleNamespace(
+        allow_media_grounding_for_conversation=True,
+        core_model_supports_vision=True,
         latest_payload=SimpleNamespace(attachments=[{"attachment_id": "att-image", "kind": "image"}]),
         reply_context=ChatReplyContext(
             message_id="msg-image",
@@ -85,6 +91,8 @@ def test_effective_turn_attachments_deduplicate_current_and_reply_refs() -> None
 
 def test_effective_turn_attachments_resolve_reply_target_managed_payload() -> None:
     context = SimpleNamespace(
+        allow_media_grounding_for_conversation=True,
+        core_model_supports_vision=True,
         user_id="user-1",
         session_id="session-1",
         latest_payload=SimpleNamespace(attachments=[]),
@@ -123,3 +131,15 @@ def test_effective_turn_attachments_resolve_reply_target_managed_payload() -> No
             "parse_status": "not_applicable",
         }
     ]
+
+
+def test_missing_permission_filters_images_even_if_kind_only_known_after_resolution() -> None:
+    context = SimpleNamespace(
+        user_id="user-1", session_id="session-1", core_model_supports_vision=True,
+        latest_payload=SimpleNamespace(attachments=[{"kind": "file", "mime_type": "image/png"}, {"kind": "pdf"}]),
+        reply_context=ChatReplyContext(
+            message_id="msg", role="user", content_excerpt="reference", is_explicit_reply=True,
+            references_prior_turn=True, structured_payload={"attachments": [{"attachment_id": "att-image"}]},
+        ),
+    )
+    assert resolve_effective_turn_attachments(context, resolver=_FakeReadService()) == [{"kind": "pdf"}]

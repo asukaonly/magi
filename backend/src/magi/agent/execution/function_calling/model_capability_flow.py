@@ -10,6 +10,7 @@ from ....llm.window_budget import estimate_context_tokens
 from ....core.logger import get_logger
 from ....llm.streaming_events import stream_scope
 from ....tools.system_tools import resolve_runtime_fact_tools
+from ....utils.message_images import IMAGE_BLOCK_TYPES
 from ....utils.model_context_messages import build_working_context_message
 from magi.control.run_control import RunControl
 from ..context_fingerprint import stable_hash
@@ -243,7 +244,7 @@ def _messages_contain_images(messages: list[dict[str, Any]]) -> bool:
             continue
         if any(
             isinstance(block, dict)
-            and str(block.get("type") or "") in {"image", "image_url", "input_image"}
+            and str(block.get("type") or "").strip() in IMAGE_BLOCK_TYPES
             for block in content
         ):
             return True
@@ -261,7 +262,7 @@ def _strip_image_blocks(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 for block in content
                 if not (
                     isinstance(block, dict)
-                    and str(block.get("type") or "") in {"image", "image_url", "input_image"}
+                    and str(block.get("type") or "").strip() in IMAGE_BLOCK_TYPES
                 )
             ]
         stripped.append(cloned)

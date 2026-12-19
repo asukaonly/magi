@@ -6,6 +6,13 @@ from typing import Any
 from ....agent.execution.attachment_resolver import AttachmentResolverPort
 
 
+def _is_image(attachment: dict[str, Any]) -> bool:
+    return (
+        str(attachment.get("kind") or "").strip().lower() == "image"
+        or str(attachment.get("mime_type") or "").strip().lower().startswith("image/")
+    )
+
+
 def resolve_effective_turn_attachments(
     context: object,
     *,
@@ -18,6 +25,10 @@ def resolve_effective_turn_attachments(
     ``NullAttachmentResolver`` (which resolves nothing).
     """
 
+    allow_images = (
+        getattr(context, "allow_media_grounding_for_conversation", False) is True
+        and getattr(context, "core_model_supports_vision", False) is True
+    )
     attachments: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
 
@@ -27,6 +38,8 @@ def resolve_effective_turn_attachments(
         for item in items:
             if not isinstance(item, dict):
                 continue
+            if not allow_images and _is_image(item):
+                continue
             normalized = dict(item)
             if resolve_managed_payload:
                 normalized = _resolve_managed_attachment_payload(
@@ -34,6 +47,9 @@ def resolve_effective_turn_attachments(
                     normalized,
                     resolver=resolver,
                 )
+                # A compact reply reference may only acquire its kind on resolution.
+                if not allow_images and _is_image(normalized):
+                    continue
             attachment_id = str(normalized.get("attachment_id") or "").strip()
             if attachment_id:
                 if attachment_id in seen_ids:

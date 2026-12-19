@@ -17,6 +17,7 @@ from magi.chat.model_context import (
 from magi.agent.execution.model_context_port import ModelContextRunClosedError
 from magi.chat.ports import ChatRepository
 from magi.core.logger import get_logger
+from magi.utils.message_images import with_image_references
 from magi.utils.model_context_messages import (
     is_launch_context_message,
     is_runtime_world_state_message,
@@ -316,26 +317,7 @@ def _normalize_message_for_storage(message: dict[str, Any]) -> dict[str, Any]:
     """Remove attachment bytes while retaining stable model-visible handles."""
 
     normalized = strip_tool_result_metadata(strip_runtime_message_provenance(message))
-    content = message.get("content")
-    if not isinstance(content, list):
-        return normalized
-    blocks: list[Any] = []
-    for block in content:
-        if not isinstance(block, dict) or block.get("type") != "image":
-            blocks.append(dict(block) if isinstance(block, dict) else block)
-            continue
-        attachment_id = str(block.get("attachment_id") or "").strip()
-        original_name = str(block.get("original_name") or "").strip()
-        mime_type = str(block.get("mime_type") or "image/png").strip() or "image/png"
-        details = ["[Attached image reference]"]
-        if attachment_id:
-            details.append(f"attachment_id={attachment_id}")
-        if original_name:
-            details.append(f"name={original_name}")
-        details.append(f"mime_type={mime_type}")
-        blocks.append({"type": "text", "text": " ".join(details)})
-    normalized["content"] = blocks
-    return normalized
+    return with_image_references(normalized)
 
 
 __all__ = ["ChatModelContextPort"]
