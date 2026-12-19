@@ -80,10 +80,15 @@ interface HistoryImagePreview {
   url: string;
 }
 
-function useTimelineEvent<Args extends unknown[]>(handler: (...args: Args) => unknown) {
+function useTimelineCallback<Args extends unknown[], Result>(handler: (...args: Args) => Result) {
   const current = useRef(handler);
   useLayoutEffect(() => { current.current = handler; }, [handler]);
-  return useMemo(() => asEventHandler((...args: Args) => current.current(...args)), []);
+  return React.useCallback((...args: Args) => current.current(...args), []);
+}
+
+function useTimelineEvent<Args extends unknown[]>(handler: (...args: Args) => unknown) {
+  const callback = useTimelineCallback(handler);
+  return useMemo(() => asEventHandler(callback), [callback]);
 }
 
 export const ChatPage: React.FC = () => {
@@ -441,6 +446,7 @@ export const ChatPage: React.FC = () => {
   const requestRunDetachEvent = useTimelineEvent(requestRunDetach);
   const handleCopyMessageEvent = useTimelineEvent(handleCopyMessage);
   const handleDeleteMessageEvent = useTimelineEvent(handleDeleteMessage);
+  const applyTimelineLabel = useTimelineCallback(applyLabelToMessage);
 
   return (
     <TTSChatProvider sessionId={currentSessionId} messages={messages} submittedTurns={submittedResponseTurnsBySession}>
@@ -506,7 +512,7 @@ export const ChatPage: React.FC = () => {
         onRequestRunDetach={requestRunDetachEvent}
         onCloseMessageContextMenu={closeMessageContextMenu}
         onOpenMessageContextMenu={openMessageContextMenu}
-        onApplyLabelToMessage={applyLabelToMessage}
+        onApplyLabelToMessage={applyTimelineLabel}
         onCopyMessage={handleCopyMessageEvent}
         onDeleteMessage={handleDeleteMessageEvent}
         recallFeedbackDisabled={Boolean(activePendingAsk)}
