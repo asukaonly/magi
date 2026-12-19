@@ -1342,6 +1342,9 @@ describe('config forms', () => {
     const modelSelect = within(testPanel).getByLabelText('llm.providerConfiguration.testModelLabel');
     await user.click(modelSelect);
     expect(modelSelect).toHaveAttribute('aria-expanded', 'true');
+    const modelPicker = screen.getByRole('dialog', { name: 'llm.providerConfiguration.testModelLabel' });
+    expect(modelSelect).toHaveAttribute('aria-controls', modelPicker.id);
+    expect(within(modelPicker).getAllByRole('button', { name: /GPT-/ })).toHaveLength(2);
     await user.keyboard('{Escape}');
     expect(modelSelect).toHaveAttribute('aria-expanded', 'false');
     expect(testPanel).toBeInTheDocument();

@@ -89,6 +89,7 @@ export function ProviderConnectionTest({ providerId, provider, models, expanded,
           <span className="text-sm font-medium leading-6">{t('llm.providerConfiguration.testModelLabel')}</span>
           <SelectField
             value={model}
+            ariaLabel={t('llm.providerConfiguration.testModelLabel')}
             allowEmpty={false}
             disabled={!models.length}
             placeholder={t('llm.providerConfiguration.testModelEmpty')}
