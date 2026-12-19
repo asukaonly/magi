@@ -53,6 +53,24 @@ describe('dynamic configuration values', () => {
     expect(validateDynamicConfigValue({ ...field, required: true }, '  ')).toBe('required');
   });
 
+  it('announces field errors and resets visibility when editing a different secret', async () => {
+    const user = userEvent.setup();
+    const secret = (key: string, value: string) => (
+      <DynamicConfigField
+        spec={{ ...field, key, type: 'secret', label: 'Token', required: true, description: 'Use your token' }}
+        value={value}
+        onChange={vi.fn()}
+      />
+    );
+    const { rerender } = render(secret('first', 'draft'));
+    const input = screen.getByLabelText(/Token/);
+    await user.click(screen.getByRole('button', { name: 'settings.showSensitiveValue' }));
+    expect(input).toHaveAttribute('type', 'text');
+    rerender(secret('second', ''));
+    expect(screen.getByLabelText(/Token/)).toHaveAttribute('type', 'password');
+    expect(screen.getByLabelText(/Token/)).toHaveAccessibleDescription('Use your token settings.dynamicValidation.required');
+  });
+
   it('preserves invalid JSON text until the user finishes the object', () => {
     render(<Editor />);
     const input = screen.getByRole('textbox', { name: 'Configuration' });

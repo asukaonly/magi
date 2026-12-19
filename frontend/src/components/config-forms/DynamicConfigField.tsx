@@ -2,9 +2,12 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { asEventHandler } from '@/utils/as-event-handler';
 import React, { useCallback, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Eye, EyeOff, File, FolderOpen, Plus, X } from 'lucide-react';
+import { File, FolderOpen, Plus, X } from 'lucide-react';
 
 import { SelectField } from '@/components/config-forms/fields';
+import { FieldRow } from '@/components/ui/field-row';
+import { SecretField } from '@/components/ui/secret-field';
+import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { normalizeDynamicSpec, validateDynamicConfigValue, type DynamicConfigSpec, type DynamicConfigIssue } from '@/components/config-forms/dynamic-config-specs';
@@ -32,7 +35,6 @@ export const DynamicConfigField: React.FC<DynamicConfigFieldProps> = ({
 }) => {
   const { t } = useTranslation('app');
   const fieldId = useId();
-  const [showPassword, setShowPassword] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [pickerFailed, setPickerFailed] = useState(false);
   const normalized = normalizeDynamicSpec(spec, providerName);
@@ -55,6 +57,72 @@ export const DynamicConfigField: React.FC<DynamicConfigFieldProps> = ({
       {normalized.required ? <span className="ml-1 text-destructive">*</span> : null}
     </span>
   );
+
+  const error = validationIssue ? t(`settings.dynamicValidation.${validationIssue}`) : undefined;
+  if (['secret', 'number', 'string', 'json'].includes(normalized.inputKind)) {
+    return (
+      <FieldRow id={fieldId} label={renderLabel()} error={error} hint={normalized.description}>
+        {(attrs) => {
+          const common = {
+            ...attrs,
+            disabled: disabled || normalized.readOnly,
+            'aria-required': normalized.required,
+            placeholder: normalized.placeholder,
+          };
+          if (normalized.inputKind === 'number') {
+            return (
+              <Input
+                {...common}
+                type="number"
+                min={normalized.minimum}
+                max={normalized.maximum}
+                value={typeof effectiveValue === 'number' || typeof effectiveValue === 'string' ? effectiveValue : ''}
+                onChange={(event) => handleChange(event.target.value === '' ? '' : Number(event.target.value))}
+              />
+            );
+          }
+          if (normalized.inputKind === 'json') {
+            return (
+              <Textarea
+                {...common}
+                value={typeof value === 'string' ? value : typeof value === 'object' && value !== null ? JSON.stringify(value, null, 2) : ''}
+                onChange={(event) => {
+                  const draft = event.target.value;
+                  try {
+                    const parsed: unknown = JSON.parse(draft);
+                    handleChange(isRecord(parsed) ? parsed : draft);
+                  } catch {
+                    // Preserve the draft; save validation rejects it until it is an object.
+                    handleChange(draft);
+                  }
+                }}
+                placeholder={normalized.placeholder || '{}'}
+                rows={3}
+                className="font-mono text-xs"
+              />
+            );
+          }
+          const text = {
+            ...common,
+            value: typeof value === 'string' ? value : '',
+            onChange: (event: React.ChangeEvent<HTMLInputElement>) => handleChange(event.target.value),
+          };
+          if (normalized.inputKind === 'secret') {
+            return (
+              <SecretField
+                key={'key' in spec ? spec.key : spec.path}
+                {...text}
+                showLabel={t('settings.showSensitiveValue')}
+                hideLabel={t('settings.hideSensitiveValue')}
+                placeholder={normalized.placeholder || (value ? '•••••••••' : undefined)}
+              />
+            );
+          }
+          return <Input {...text} />;
+        }}
+      </FieldRow>
+    );
+  }
 
   const renderField = () => {
     if (normalized.inputKind === 'boolean') {
@@ -88,57 +156,6 @@ export const DynamicConfigField: React.FC<DynamicConfigFieldProps> = ({
             placeholder={normalized.placeholder || t('settings.selectPlaceholder')}
             disabled={disabled || normalized.readOnly}
             allowEmpty={!normalized.required}
-          />
-        </label>
-      );
-    }
-
-    if (normalized.inputKind === 'secret') {
-      const sensitivePlaceholder = value ? '•••••••••' : undefined;
-      return (
-        <label className="flex flex-col gap-2">
-          {renderLabel()}
-          <div className="relative">
-            <Input
-              aria-labelledby={`${fieldId}-label`}
-              aria-invalid={Boolean(validationIssue)}
-              aria-describedby={validationIssue ? `${fieldId}-error` : undefined}
-              type={showPassword ? 'text' : 'password'}
-              value={typeof value === 'string' ? value : ''}
-              onChange={(event) => handleChange(event.target.value)}
-              placeholder={normalized.placeholder || sensitivePlaceholder}
-              disabled={disabled || normalized.readOnly}
-              className="pr-10"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              aria-label={showPassword ? t('settings.hideSensitiveValue') : t('settings.showSensitiveValue')}
-            >
-              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
-        </label>
-      );
-    }
-
-    if (normalized.inputKind === 'number') {
-      return (
-        <label className="flex flex-col gap-2">
-          {renderLabel()}
-          <input
-            aria-labelledby={`${fieldId}-label`}
-            aria-invalid={Boolean(validationIssue)}
-            aria-describedby={validationIssue ? `${fieldId}-error` : undefined}
-            type="number"
-            min={normalized.minimum}
-            max={normalized.maximum}
-            value={typeof effectiveValue === 'number' || typeof effectiveValue === 'string' ? effectiveValue : ''}
-            onChange={(event) => handleChange(event.target.value === '' ? '' : Number(event.target.value))}
-            placeholder={normalized.placeholder}
-            disabled={disabled || normalized.readOnly}
-            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60"
           />
         </label>
       );
@@ -201,23 +218,6 @@ export const DynamicConfigField: React.FC<DynamicConfigFieldProps> = ({
             ) : null}
           </div>
         </div>
-      );
-    }
-
-    if (normalized.inputKind === 'string') {
-      return (
-        <label className="flex flex-col gap-2">
-          {renderLabel()}
-          <Input
-              aria-labelledby={`${fieldId}-label`}
-              aria-invalid={Boolean(validationIssue)}
-              aria-describedby={validationIssue ? `${fieldId}-error` : undefined}
-            value={typeof value === 'string' ? value : ''}
-            onChange={(event) => handleChange(event.target.value)}
-            placeholder={normalized.placeholder}
-            disabled={disabled || normalized.readOnly}
-          />
-        </label>
       );
     }
 
@@ -376,36 +376,13 @@ export const DynamicConfigField: React.FC<DynamicConfigFieldProps> = ({
       );
     }
 
-    return (
-      <label className="flex flex-col gap-2">
-        {renderLabel()}
-        <textarea
-          aria-labelledby={`${fieldId}-label`}
-          aria-invalid={Boolean(validationIssue)}
-          aria-describedby={validationIssue ? `${fieldId}-error` : undefined}
-          value={typeof value === 'string' ? value : typeof value === 'object' && value !== null ? JSON.stringify(value, null, 2) : ''}
-          onChange={(event) => {
-            try {
-              const parsed: unknown = JSON.parse(event.target.value);
-              handleChange(isRecord(parsed) ? parsed : event.target.value);
-            } catch {
-              // Preserve the draft; save validation rejects it until it is an object.
-              handleChange(event.target.value);
-            }
-          }}
-          placeholder={normalized.placeholder || '{}'}
-          disabled={disabled || normalized.readOnly}
-          rows={3}
-          className="h-20 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60"
-        />
-      </label>
-    );
+    return null;
   };
 
   return (
     <div className="space-y-1.5">
       {renderField()}
-      {validationIssue ? <p id={`${fieldId}-error`} role="alert" className="text-xs text-destructive">{t(`settings.dynamicValidation.${validationIssue}`)}</p> : null}
+      {error ? <p id={`${fieldId}-error`} role="alert" className="text-xs text-destructive">{error}</p> : null}
       {pickerFailed ? <p role="alert" className="text-xs text-destructive">{t('settings.dynamicValidation.pickerFailed')}</p> : null}
       {normalized.description ? (
         <p className="text-xs leading-5 text-muted-foreground">
