@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Clock3 } from 'lucide-react';
+import { Check, ChevronDown, Clock3 } from 'lucide-react';
 import { Calendar } from '@/components/ui/calendar';
 import { pickerMenu, pickerOption, pickerTrigger } from '@/components/ui/picker-styles';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -16,6 +16,10 @@ const PRESETS = [
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 const MINUTES = [0, 15, 30, 45];
+const timeOption = cn(
+  pickerOption, 'w-auto justify-between gap-2 px-2 text-xs disabled:opacity-50',
+  'aria-pressed:bg-accent aria-pressed:text-accent-foreground',
+);
 
 interface EntryTimePickerProps {
   value: TimeShift;
@@ -64,18 +68,20 @@ export function EntryTimePicker({ value, onChange }: EntryTimePickerProps) {
                 onChange(item.value);
                 setOpen(false);
               }}
-              className={cn(pickerOption, 'w-auto px-2 text-xs aria-pressed:bg-accent aria-pressed:text-accent-foreground disabled:opacity-50')}
+              className={timeOption}
             >
               {t(item.labelKey, { defaultValue: item.defaultLabel })}
+              {item === preset && <Check className="size-3.5 shrink-0" aria-hidden />}
             </button>
           ))}
           <button
             type="button"
             aria-pressed={!!selected}
             onClick={() => onChange({ kind: 'custom', eventAt: shiftToEventAt(value) })}
-            className={cn(pickerOption, 'w-auto px-2 text-xs aria-pressed:bg-accent aria-pressed:text-accent-foreground')}
+            className={timeOption}
           >
             {t('timeline.manualEntry.timeShift.custom', { defaultValue: '自定义…' })}
+            {selected && <Check className="size-3.5 shrink-0" aria-hidden />}
           </button>
         </div>
         {selected && (

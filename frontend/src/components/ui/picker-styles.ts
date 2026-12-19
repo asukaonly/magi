@@ -8,4 +8,9 @@ export const pickerTrigger = [
 ].join(' ');
 
 export const pickerMenu = 'rounded-xl border border-border/80 bg-background text-foreground shadow-lg';
-export const pickerOption = 'flex w-full items-center rounded-md px-3 py-2 text-left text-sm outline-hidden hover:bg-muted/60 focus:bg-muted/60 dark:hover:bg-muted dark:focus:bg-accent dark:focus:text-accent-foreground';
+export const pickerOption = [
+  'flex w-full items-center rounded-md px-3 py-2 text-left text-sm outline-hidden',
+  'hover:bg-muted/60 focus:bg-muted/60 dark:hover:bg-muted dark:focus:bg-accent dark:focus:text-accent-foreground',
+  // WebKit can omit :focus-visible when Radix moves focus with an arrow key.
+  'focus:outline-solid focus:outline-2 focus:-outline-offset-2 focus:outline-ring',
+].join(' ');
