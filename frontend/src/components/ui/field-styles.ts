@@ -20,3 +20,11 @@ export function fieldStyles(density: FieldDensity, multiline = false) {
     multiline ? textareaHeight[density] : inputHeight[density],
   );
 }
+
+/** Elevated fields and matching picker triggers on the settings surface. */
+export const elevatedField = [
+  'rounded-lg border-0 bg-[hsl(var(--settings-shell-elevated)/0.78)] text-foreground placeholder:text-muted-foreground/70',
+  'shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.28)] transition-[background-color,box-shadow,color] duration-200 motion-reduce:transition-none',
+  'hover:bg-[hsl(var(--settings-shell-elevated)/0.96)] hover:shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.44)]',
+  'focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:ring-offset-0',
+].join(' ');

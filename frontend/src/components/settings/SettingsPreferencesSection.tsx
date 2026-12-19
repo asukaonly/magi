@@ -6,6 +6,9 @@ import type { SystemConfig } from '@/api/modules/config';
 import { LabeledSelectField } from '@/components/settings';
 import { DesktopUpdateSection } from '@/components/settings/DesktopUpdateSection';
 import { SettingsGroup, SettingsSectionShell } from '@/components/settings/SettingsSectionPrimitives';
+import { FieldRow } from '@/components/ui/field-row';
+import { elevatedField } from '@/components/ui/field-styles';
+import { SecretField } from '@/components/ui/secret-field';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
@@ -27,9 +30,6 @@ export type SettingsPreferencesSectionId = 'appearance' | 'desktop' | 'network' 
 
 const settingsSwitchClassName =
   'transition-colors duration-200 data-[state=unchecked]:bg-[hsl(var(--settings-secondary)/0.76)] data-[state=checked]:bg-primary hover:data-[state=unchecked]:bg-[hsl(var(--settings-secondary)/0.94)] hover:data-[state=checked]:bg-primary/90 focus-visible:ring-ring/30';
-
-const settingsInputClassName =
-  'h-11 rounded-lg border-transparent bg-[hsl(var(--settings-shell-elevated)/0.78)] px-4 text-[15px] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.28)] transition-[background-color,box-shadow,color] duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.96)] hover:shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.44)] focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:ring-offset-0';
 
 function PreferenceToggleRow({
   label,
@@ -226,64 +226,76 @@ export function SettingsPreferencesSection({
             {draftConfig.network.enabled && (
               <div className="grid gap-4">
                 <div className="grid grid-cols-[minmax(0,1fr)_8rem] gap-4">
-                  <label className="flex flex-col gap-2.5">
-                    <span className="text-xs font-medium leading-5 text-muted-foreground">{t('settings.fields.proxyHost')}</span>
-                    <Input
-                      aria-label={t('settings.fields.proxyHost')}
-                      value={draftConfig.network.host}
-                      placeholder="127.0.0.1"
-                      className={settingsInputClassName}
-                      onChange={(e) => patchDraftConfig((draft) => {
-                        draft.network.host = e.target.value;
-                      })}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-2.5">
-                    <span className="text-xs font-medium leading-5 text-muted-foreground">{t('settings.fields.proxyPort')}</span>
-                    <Input
-                      type="number"
-                      aria-label={t('settings.fields.proxyPort')}
-                      value={draftConfig.network.port}
-                      min={1}
-                      max={65535}
-                      placeholder="7890"
-                      className={cn(settingsInputClassName, 'tabular-nums')}
-                      onChange={(e) => patchDraftConfig((draft) => {
-                        const port = parseInt(e.target.value, 10);
-                        if (!Number.isNaN(port) && port >= 1 && port <= 65535) {
-                          draft.network.port = port;
-                        }
-                      })}
-                    />
-                  </label>
+                  <FieldRow label={t('settings.fields.proxyHost')}>
+                    {(attrs) => (
+                      <Input
+                        {...attrs}
+                        density="comfortable"
+                        aria-label={t('settings.fields.proxyHost')}
+                        value={draftConfig.network.host}
+                        placeholder="127.0.0.1"
+                        className={elevatedField}
+                        onChange={(e) => patchDraftConfig((draft) => {
+                          draft.network.host = e.target.value;
+                        })}
+                      />
+                    )}
+                  </FieldRow>
+                  <FieldRow label={t('settings.fields.proxyPort')}>
+                    {(attrs) => (
+                      <Input
+                        {...attrs}
+                        density="comfortable"
+                        type="number"
+                        aria-label={t('settings.fields.proxyPort')}
+                        value={draftConfig.network.port}
+                        min={1}
+                        max={65535}
+                        placeholder="7890"
+                        className={cn(elevatedField, 'tabular-nums')}
+                        onChange={(e) => patchDraftConfig((draft) => {
+                          const port = parseInt(e.target.value, 10);
+                          if (!Number.isNaN(port) && port >= 1 && port <= 65535) {
+                            draft.network.port = port;
+                          }
+                        })}
+                      />
+                    )}
+                  </FieldRow>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="flex flex-col gap-2.5">
-                    <span className="text-xs font-medium leading-5 text-muted-foreground">{t('settings.fields.proxyUsername')}</span>
-                    <Input
-                      aria-label={t('settings.fields.proxyUsername')}
-                      value={draftConfig.network.username ?? ''}
-                      placeholder={t('settings.fields.proxyUsername')}
-                      className={settingsInputClassName}
-                      onChange={(e) => patchDraftConfig((draft) => {
-                        draft.network.username = e.target.value;
-                      })}
-                    />
-                  </label>
-                  <label className="flex flex-col gap-2.5">
-                    <span className="text-xs font-medium leading-5 text-muted-foreground">{t('settings.fields.proxyPassword')}</span>
-                    <Input
-                      type="password"
-                      aria-label={t('settings.fields.proxyPassword')}
-                      value={draftConfig.network.password ?? ''}
-                      placeholder={t('settings.fields.proxyPassword')}
-                      autoComplete="off"
-                      className={settingsInputClassName}
-                      onChange={(e) => patchDraftConfig((draft) => {
-                        draft.network.password = e.target.value;
-                      })}
-                    />
-                  </label>
+                  <FieldRow label={t('settings.fields.proxyUsername')}>
+                    {(attrs) => (
+                      <Input
+                        {...attrs}
+                        density="comfortable"
+                        aria-label={t('settings.fields.proxyUsername')}
+                        value={draftConfig.network.username ?? ''}
+                        placeholder={t('settings.fields.proxyUsername')}
+                        className={elevatedField}
+                        onChange={(e) => patchDraftConfig((draft) => {
+                          draft.network.username = e.target.value;
+                        })}
+                      />
+                    )}
+                  </FieldRow>
+                  <FieldRow label={t('settings.fields.proxyPassword')}>
+                    {(attrs) => (
+                      <SecretField
+                        {...attrs}
+                        density="comfortable"
+                        showLabel={t('settings.showSensitiveValue')}
+                        hideLabel={t('settings.hideSensitiveValue')}
+                        aria-label={t('settings.fields.proxyPassword')}
+                        value={draftConfig.network.password ?? ''}
+                        placeholder={t('settings.fields.proxyPassword')}
+                        className={elevatedField}
+                        onChange={(e) => patchDraftConfig((draft) => {
+                          draft.network.password = e.target.value;
+                        })}
+                      />
+                    )}
+                  </FieldRow>
                 </div>
               </div>
             )}

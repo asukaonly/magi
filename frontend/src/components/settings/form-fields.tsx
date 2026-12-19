@@ -5,6 +5,9 @@
 import React from 'react';
 
 import { SelectField as BaseSelectField } from '@/components/config-forms/fields';
+import { FieldRow } from '@/components/ui/field-row';
+import { elevatedField } from '@/components/ui/field-styles';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 // ============================================================================
@@ -84,16 +87,19 @@ export const NumberField: React.FC<NumberFieldProps> = ({
   step,
   onChange,
 }) => (
-  <label className="flex flex-col gap-2.5">
-    <span className="text-sm font-semibold leading-6 text-foreground">{label}</span>
-    <input
-      className="h-11 w-full rounded-lg border-transparent bg-[hsl(var(--settings-shell-elevated)/0.78)] px-4 text-sm text-foreground shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.28)] transition-[background-color,box-shadow,color] duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.96)] hover:shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.44)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/25"
-      type="number"
-      min={min}
-      max={max}
-      step={step}
-      value={value ?? ''}
-      onChange={(event) => onChange(Number(event.target.value))}
-    />
-  </label>
+  <FieldRow label={label}>
+    {(attrs) => (
+      <Input
+        {...attrs}
+        density="comfortable"
+        className={elevatedField}
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={value ?? ''}
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
+    )}
+  </FieldRow>
 );
