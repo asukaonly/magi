@@ -281,6 +281,12 @@ a business-data epoch change. Event reconnection preserves the replay cursor.
 `/api/speech/asr/transcriptions/{request_id}/cancel`,
 `GET /api/speech/tts/settings`, and `/api/speech/tts/syntheses*`) while keeping
 ASR/TTS model management and configuration writes on the management surface.
+Capture the ASR runtime, configuration revision and data epoch before recording.
+Transcription request IDs consist of a 13-digit Unix timestamp in milliseconds
+and a lowercase UUID separated by a hyphen. Upload a single PCM16 mono WAV at
+16 kHz, within both limits in the exported request body. A configuration change
+requires a new recording. Read receipts and cancel using the original identity.
+TTS segment reads return binary WAV data.
 
 `GET /api/messages/search` performs bounded, authenticated full-text search
 over active visible conversation messages (`user_text`, `ask_response`,

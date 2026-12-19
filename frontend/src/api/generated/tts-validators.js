@@ -1,7 +1,7 @@
 // Generated from production response schemas. Run npm run contracts:generate.
 "use strict";
 export const validateSynthesisJob = validate53;
-const schema20 = {"properties":{"cleaner_version":{"default":"1","title":"Cleaner Version","type":"string"},"content_hash":{"title":"Content Hash","type":"string"},"engine":{"title":"Engine","type":"string"},"error":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Error"},"expires_at":{"title":"Expires At","type":"number"},"job_id":{"title":"Job Id","type":"string"},"model":{"title":"Model","type":"string"},"ready_segments":{"default":0,"title":"Ready Segments","type":"integer"},"request_id":{"title":"Request Id","type":"string"},"speed":{"title":"Speed","type":"number"},"state":{"enum":["ready","running","completed","cancelling","cancelled","failed","unknown"],"title":"State","type":"string"},"total_segments":{"title":"Total Segments","type":"integer"},"voice":{"title":"Voice","type":"string"}},"required":["job_id","request_id","state","engine","model","voice","speed","content_hash","cleaner_version","total_segments","ready_segments","expires_at","error"],"title":"SynthesisJob","type":"object"};
+const schema20 = {"properties":{"cleaner_version":{"default":"1","title":"Cleaner Version","type":"string"},"content_hash":{"title":"Content Hash","type":"string"},"engine":{"title":"Engine","type":"string"},"error":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Error"},"expires_at":{"title":"Expires At","type":"number"},"job_id":{"title":"Job Id","type":"string"},"model":{"title":"Model","type":"string"},"ready_segments":{"default":0,"maximum":4096,"minimum":0,"title":"Ready Segments","type":"integer"},"request_id":{"title":"Request Id","type":"string"},"speed":{"title":"Speed","type":"number"},"state":{"enum":["ready","running","completed","cancelling","cancelled","failed","unknown"],"title":"State","type":"string"},"total_segments":{"maximum":4096,"minimum":0,"title":"Total Segments","type":"integer"},"voice":{"title":"Voice","type":"string"}},"required":["job_id","request_id","state","engine","model","voice","speed","content_hash","cleaner_version","total_segments","ready_segments","expires_at","error"],"title":"SynthesisJob","type":"object"};
 
 function validate53(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -160,6 +160,20 @@ if(!((typeof data7 == "number") && (!(data7 % 1) && !isNaN(data7)))){
 validate53.errors = [{instancePath:instancePath+"/ready_segments",schemaPath:"#/properties/ready_segments/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
+if(errors === _errs19){
+if(typeof data7 == "number"){
+if(data7 > 4096 || isNaN(data7)){
+validate53.errors = [{instancePath:instancePath+"/ready_segments",schemaPath:"#/properties/ready_segments/maximum",keyword:"maximum",params:{comparison: "<=", limit: 4096},message:"must be <= 4096"}];
+return false;
+}
+else {
+if(data7 < 0 || isNaN(data7)){
+validate53.errors = [{instancePath:instancePath+"/ready_segments",schemaPath:"#/properties/ready_segments/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
+}
+}
 var valid0 = _errs19 === errors;
 }
 else {
@@ -213,6 +227,20 @@ const _errs27 = errors;
 if(!((typeof data11 == "number") && (!(data11 % 1) && !isNaN(data11)))){
 validate53.errors = [{instancePath:instancePath+"/total_segments",schemaPath:"#/properties/total_segments/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
+}
+if(errors === _errs27){
+if(typeof data11 == "number"){
+if(data11 > 4096 || isNaN(data11)){
+validate53.errors = [{instancePath:instancePath+"/total_segments",schemaPath:"#/properties/total_segments/maximum",keyword:"maximum",params:{comparison: "<=", limit: 4096},message:"must be <= 4096"}];
+return false;
+}
+else {
+if(data11 < 0 || isNaN(data11)){
+validate53.errors = [{instancePath:instancePath+"/total_segments",schemaPath:"#/properties/total_segments/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
+}
 }
 var valid0 = _errs27 === errors;
 }

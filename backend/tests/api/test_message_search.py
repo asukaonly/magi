@@ -283,3 +283,23 @@ def test_exported_product_contract_includes_search_and_speech_product_routes():
     assert {"get", "post"} <= set(paths["/api/speech/tts/syntheses/{job_id}/segments/{seq}"])
     assert "/api/speech/asr/models" not in paths
     assert "/api/speech/tts/models" not in paths
+
+    from magi.speech.asr.contracts import REQUEST_ID_PATTERN
+    from magi_plugin_sdk.audio import MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS
+
+    post = paths["/api/speech/asr/transcriptions/{request_id}"]["post"]
+    assert {parameter["name"] for parameter in post["parameters"] if parameter["required"]} == {
+        "request_id", "x-magi-data-epoch", "x-magi-asr-runtime", "x-magi-asr-config",
+    }
+    request_id = next(p for p in post["parameters"] if p["name"] == "request_id")
+    assert request_id["schema"]["pattern"] == REQUEST_ID_PATTERN
+    wav = post["requestBody"]["content"]["audio/wav"]["schema"]
+    assert (wav["maxLength"], wav["x-max-duration-seconds"]) == (MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS)
+    segment = paths["/api/speech/tts/syntheses/{job_id}/segments/{seq}"]["get"]
+    assert "audio/wav" in segment["responses"]["200"]["content"]
+    surface = json.loads((root / "contracts/api/client-surface.json").read_text())
+    for operation in surface["operations"]:
+        path = operation["path"]
+        if path.startswith("/api/speech/"):
+            exported = operation["method"].lower() in paths.get(path, {})
+            assert exported == (operation["surface"] == "product")

@@ -8913,6 +8913,8 @@
           },
           "ready_segments": {
             "default": 0,
+            "maximum": 4096.0,
+            "minimum": 0.0,
             "title": "Ready Segments",
             "type": "integer"
           },
@@ -8938,6 +8940,8 @@
             "type": "string"
           },
           "total_segments": {
+            "maximum": 4096.0,
+            "minimum": 0.0,
             "title": "Total Segments",
             "type": "integer"
           },
@@ -15554,6 +15558,17 @@
     "/api/speech/asr/status": {
       "get": {
         "operationId": "status_api_speech_asr_status_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -15581,7 +15596,37 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^([0-9]{13})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
               "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-runtime",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-config",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Config",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": true,
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -15621,11 +15666,57 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^([0-9]{13})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
               "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-runtime",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-config",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Config",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": true,
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "audio/wav": {
+              "schema": {
+                "format": "binary",
+                "maxLength": 2097152,
+                "type": "string",
+                "x-channels": 1,
+                "x-encoding": "pcm-s16le",
+                "x-max-duration-seconds": 60,
+                "x-sample-rate-hz": 16000
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "202": {
             "content": {
@@ -15663,7 +15754,37 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^([0-9]{13})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
               "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-runtime",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-config",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Config",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": true,
+            "schema": {
+              "minLength": 1,
               "type": "string"
             }
           }
@@ -15956,6 +16077,17 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "format": "binary",
+                  "maxLength": 2097152,
+                  "type": "string",
+                  "x-encoding": "pcm-s16le",
+                  "x-max-duration-seconds": 60
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "422": {
