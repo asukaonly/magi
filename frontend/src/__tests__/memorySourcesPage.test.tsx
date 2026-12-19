@@ -665,7 +665,26 @@ describe('MemorySourcesPage', () => {
     vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items: [], total: 0, limit: 500, offset: 0 });
     render(<MemoryRouter><MemorySourcesPage /></MemoryRouter>);
     const row = await screen.findByTestId('source-pulse-row-chrome_history');
-    expect(row.querySelector('[style*="left: 50%"]')).toBeInTheDocument();
+    const mark = row.querySelector<HTMLElement>('[style*="--pulse-center"]');
+    expect(mark?.style.getPropertyValue('--pulse-center')).toBe('50%');
+    expect(mark?.style.width).toBe('0%');
+  });
+
+  it('anchors a dense midnight cluster to the observed interval on the source page', async () => {
+    const first = new Date('2026-07-03T23:50:00').getTime() / 1000;
+    const items = Array.from({ length: 16 }, (_, index) => ({
+      event_id: String(index), event_type: 'SOURCE_EVENT', source: 'chrome_history',
+      timestamp: first + index * 10, content: '', memory_domain: 'activity' as const,
+      retention_class: 'normal' as const, importance_score: 0, cognition_eligible: false,
+    }));
+    vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items, total: items.length, limit: 500, offset: 0 });
+    render(<MemoryRouter><MemorySourcesPage /></MemoryRouter>);
+    const row = await screen.findByTestId('source-pulse-row-chrome_history');
+    await waitFor(() => {
+      const mark = row.querySelector<HTMLElement>('[style*="--pulse-center"]');
+      expect(Number.parseFloat(mark?.style.width ?? '')).toBeCloseTo(150 / 864, 4);
+      expect(Number.parseFloat(mark?.style.getPropertyValue('--pulse-center') ?? '')).toBeCloseTo(100 - 525 / 864, 4);
+    });
   });
 
   it('requires an explicit account and keeps semantic totals unchanged by selection', async () => {

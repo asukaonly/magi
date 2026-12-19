@@ -14,6 +14,11 @@ the fact separately from their semantic editor; controlled options have localize
 labels while the submitted value remains structured. These display rules do not
 change confirmation, promotion, evidence or forgetting policies.
 
+The daily source pulse uses the elapsed time between local midnights, with
+the next midnight excluded. Nearby events form a span from the first sample
+to the last. Dense short bursts retain their time position. A dot represents
+an interval too short to draw at the current scale.
+
 The summary feed keeps the visible rows, server offset and counts together per
 filter and language. A background refresh preserves both loaded pages and an
 in-flight request for older summaries. It publishes one complete snapshot,

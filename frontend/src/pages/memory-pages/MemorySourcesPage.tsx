@@ -4,6 +4,7 @@ import { MemoryProcessingStatus } from '@/components/memory/MemoryProcessingStat
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import {
+  type CSSProperties,
   useCallback,
   useEffect,
   useMemo,
@@ -47,6 +48,7 @@ import {
   notifyBackfillResult,
   getTodayCountMap,
 } from './sources/sourceLedger';
+import { pulseDay, pulseMarks } from './sources/sourcePulse';
 import { SourceIcon, MemorySourcesLoading } from './sources/SourcePresentation';
 
 const sourceDetailPath = (sourceName: string): string => (
@@ -90,67 +92,12 @@ const findSourceByName = (
   connectionId?: string | null,
 ): SourceStatusItem | undefined => findSourceConnection(sourceName, status.sources || [], connectionId);
 
-const PULSE_TIME_LABELS = ['00:00', '04:00', '08:00', '12:00', '16:00', '20:00', '24:00'];
-
 const PULSE_ROW_CLASS = 'grid grid-cols-[min(28%,180px)_minmax(0,1fr)] gap-x-6';
 
 // The six columns require 650px of fixed space plus room for the source identity.
 const LEDGER_COLUMNS = '@min-[53rem]:grid-cols-[minmax(12rem,1fr)_120px_150px_110px_110px_76px]';
 
 const PULSE_COLORS = ['#2f80d8', '#49b861', '#ef4b3f', '#9061d0', '#f39a2f', '#6f6a63'];
-
-interface PulseMark {
-  left: number;
-  width: number;
-  heavy: boolean;
-}
-
-const dayBoundsFromSummary = (todaySummary: SourceTodaySummaryResponse | null): { start: number; end: number } => {
-  const date = todaySummary?.date || new Date().toISOString().slice(0, 10);
-  const startMs = new Date(`${date}T00:00:00`).getTime();
-  const start = Number.isFinite(startMs) ? startMs / 1000 : new Date().setHours(0, 0, 0, 0) / 1000;
-  return { start, end: start + 24 * 60 * 60 };
-};
-
-const buildPulseMarks = (
-  events: L1Event[],
-  dayStart: number,
-  dayEnd: number,
-): PulseMark[] => {
-  if (events.length === 0 || dayEnd <= dayStart) {
-    return [];
-  }
-  const sorted = [...events]
-    .map((event) => Number(event.timestamp || 0))
-    .filter((timestamp) => Number.isFinite(timestamp) && timestamp >= dayStart && timestamp <= dayEnd)
-    .sort((left, right) => left - right);
-  if (sorted.length === 0) {
-    return [];
-  }
-
-  const groups: number[][] = [];
-  const mergeWindowSeconds = 45 * 60;
-  sorted.forEach((timestamp) => {
-    const current = groups[groups.length - 1];
-    if (!current || timestamp - current[current.length - 1] > mergeWindowSeconds) {
-      groups.push([timestamp]);
-      return;
-    }
-    current.push(timestamp);
-  });
-
-  const dayLength = dayEnd - dayStart;
-  return groups.map((group) => {
-    const first = group[0];
-    const last = group[group.length - 1];
-    const left = ((first - dayStart) / dayLength) * 100;
-    const durationWidth = ((last - first) / dayLength) * 100;
-    const countWidth = group.length > 1 ? 1.8 + group.length * 0.65 : 0.7;
-    const heavy = group.length > 1;
-    const width = Math.min(Math.max(durationWidth, countWidth), 12);
-    return { left: heavy ? Math.min(left, 100 - width) : left, width, heavy };
-  });
-};
 
 function SourceEmptyState({
   onSourceConnected,
@@ -283,11 +230,11 @@ function SourcePulseSection({
       return groups;
     }
     const items = groups.get(source) || [];
-    items.push(event);
+    items.push(event.timestamp);
     groups.set(source, items);
     return groups;
-  }, new Map<string, L1Event[]>());
-  const dayBounds = dayBoundsFromSummary(todaySummary);
+  }, new Map<string, number[]>());
+  const day = pulseDay(todaySummary?.date);
   const todayCount = todaySummary
     ? Array.from(todayCounts.values()).reduce((sum, count) => sum + count, 0)
     : dashboard?.deltas?.today?.l1_events ?? null;
@@ -345,11 +292,11 @@ function SourcePulseSection({
         <div className="@container mt-7 pb-1">
           <div className={PULSE_ROW_CLASS}>
             <div className="relative col-start-2 h-4 text-xs font-medium text-[hsl(var(--memory-muted))]">
-              {PULSE_TIME_LABELS.map((label, index) => (
+              {day.ticks.map(({ label, position }) => (
                 <span
                   key={label}
                   className="absolute -translate-x-1/2 first:translate-x-0 last:-translate-x-full @max-[32rem]:even:hidden"
-                  style={{ left: `${index * 100 / (PULSE_TIME_LABELS.length - 1)}%` }}
+                  style={{ left: `${position}%` }}
                 >
                   {label}
                 </span>
@@ -361,25 +308,7 @@ function SourcePulseSection({
             {pulseRows.map((row, index) => {
               const sourceKey = normalizeSourceKey(row.key);
               const color = row.status === 'error' ? '#ef3b2d' : PULSE_COLORS[index % PULSE_COLORS.length];
-              const sourceEvents = eventGroups.get(sourceKey) || [];
-              const fallbackEventAt = latestEventBySource.get(sourceKey);
-              const marks = buildPulseMarks(
-                sourceEvents.length > 0 || fallbackEventAt == null
-                  ? sourceEvents
-                  : [{
-                      event_id: `${row.key}:last-event`,
-                      event_type: 'SOURCE_EVENT',
-                      source: row.key,
-                      timestamp: fallbackEventAt,
-                      content: '',
-                      memory_domain: 'activity',
-                      retention_class: 'normal',
-                      importance_score: 0,
-                      cognition_eligible: true,
-                    }],
-                dayBounds.start,
-                dayBounds.end,
-              );
+              const marks = pulseMarks(eventGroups.get(sourceKey) ?? [], day, latestEventBySource.get(sourceKey));
               return (
                 <div
                   key={row.key}
@@ -396,9 +325,9 @@ function SourcePulseSection({
                   </div>
 
                   <div className="relative h-8">
-                    <div className="absolute inset-0 flex justify-between" aria-hidden="true">
-                      {PULSE_TIME_LABELS.map((label) => (
-                        <span key={label} className="h-full w-px bg-[hsl(var(--memory-divider)/0.58)]" />
+                    <div className="absolute inset-0" aria-hidden="true">
+                      {day.ticks.map(({ label, position }) => (
+                        <span key={label} style={{ left: `${position}%` }} className="absolute h-full w-px bg-[hsl(var(--memory-divider)/0.58)] last:-translate-x-full" />
                       ))}
                     </div>
                     <div className="absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 bg-[hsl(var(--memory-divider)/0.48)]" aria-hidden="true" />
@@ -406,15 +335,15 @@ function SourcePulseSection({
                       marks.map((mark, markIndex) => (
                         <span
                           key={`${row.key}-${markIndex}`}
-                          className="absolute top-1/2 -translate-y-1/2 rounded-full"
+                          className="absolute top-1/2 h-[8px] min-w-[8px] -translate-x-1/2 -translate-y-1/2 rounded-full"
                           style={{
-                            left: `${mark.left}%`,
-                            width: mark.heavy ? `${mark.width}%` : '8px',
-                            transform: mark.heavy ? undefined : `translateX(-${mark.left}%)`,
-                            height: '8px',
+                            // Only the minimum dot radius affects placement at the two edges.
+                            '--pulse-center': `${mark.center}%`,
+                            left: 'clamp(4px, var(--pulse-center), calc(100% - 4px))',
+                            width: `${mark.width}%`,
                             backgroundColor: color,
-                            opacity: mark.heavy ? 0.68 : 0.82,
-                          }}
+                            opacity: mark.count > 1 ? 0.9 : 0.72,
+                          } as CSSProperties}
                           aria-hidden="true"
                         />
                       ))
