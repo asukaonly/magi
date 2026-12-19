@@ -162,7 +162,7 @@ export const MemoryStoryPage = () => {
     } catch (cause) {
       toast.error(t('memory.loadFailed', { message: cause instanceof Error ? cause.message : String(cause) }));
     }
-  }, [fetchFeed, setFeed]);
+  }, [fetchFeed, setFeed, t]);
 
   const summaryItems = useMemo(
     () => items.filter((story) => story.summary_feed_visible),
