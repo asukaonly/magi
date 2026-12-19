@@ -107,11 +107,47 @@ it('can cancel deletion after opening the watch actions menu', async () => {
   const mutate = vi.spyOn(attentionWatchesApi, 'mutate');
   show();
   const user = userEvent.setup();
-  await user.click(await screen.findByRole('button', { name: 'attentionWatches.moreActions' }));
+  const trigger = await screen.findByRole('button', { name: 'attentionWatches.moreActions' });
+  await user.click(trigger);
   await user.click(screen.getByRole('menuitem', { name: 'attentionWatches.delete' }));
   await user.click(screen.getByRole('button', { name: 'common.cancel' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  await waitFor(() => expect(trigger).toHaveFocus());
   expect(mutate).not.toHaveBeenCalled();
+});
+
+it('returns to the correct actions trigger when escaping deletion from the keyboard', async () => {
+  vi.spyOn(attentionWatchesApi, 'list').mockResolvedValue({
+    items: [watch, {...watch, id: 'w2', title: 'Second'}], sources: ['chat'], next_offset: null,
+  });
+  show();
+  const user = userEvent.setup();
+  const trigger = (await screen.findAllByRole('button', {name: 'attentionWatches.moreActions'}))[1];
+  trigger.focus();
+  await user.keyboard('{Enter}{End}{Enter}');
+  await screen.findByRole('dialog');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+it('keeps a failed removal open and focuses Create once the last row is removed', async () => {
+  const list = vi.spyOn(attentionWatchesApi, 'list').mockResolvedValue({items: [watch], sources: ['chat'], next_offset: null});
+  const mutate = vi.spyOn(attentionWatchesApi, 'mutate').mockRejectedValueOnce(new Error('offline'))
+    .mockImplementation(async () => {
+      list.mockResolvedValue({items: [], sources: ['chat'], next_offset: null});
+      return {watch: null, replayed: false};
+    });
+  show();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'attentionWatches.moreActions' }));
+  await user.click(screen.getByRole('menuitem', { name: 'attentionWatches.delete' }));
+  const confirm = screen.getByRole('button', { name: 'attentionWatches.delete' });
+  await user.click(confirm);
+  await waitFor(() => expect(confirm).toBeEnabled());
+  await user.click(confirm);
+  await screen.findByText('attentionWatches.empty');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'attentionWatches.create' })).toHaveFocus());
+  expect(mutate).toHaveBeenCalledTimes(2);
 });
 
 it('preserves the original expiration instant when only the title changes', async () => {

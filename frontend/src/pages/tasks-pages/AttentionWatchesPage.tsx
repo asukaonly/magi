@@ -43,6 +43,8 @@ function AttentionWatchesView({ scope }: { scope: string }) {
   const [offset, setOffset] = useState(0);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [deleting, setDeleting] = useState<AttentionWatch | null>(null);
+  const deleteTrigger = useRef<HTMLButtonElement | null>(null);
+  const createTrigger = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState(false);
   const operationIds = useRef(new Map<string, string>());
   const generation = getRuntimeGeneration();
@@ -76,31 +78,46 @@ function AttentionWatchesView({ scope }: { scope: string }) {
     const requestId = operationIds.current.get(key) ?? crypto.randomUUID();
     operationIds.current.set(key, requestId);
     setPending(true);
+    let deleted = false;
     try {
       const result = await attentionWatchesApi.mutate({ ...command, request_id: requestId });
       if (!current() || generation !== getRuntimeGeneration()) return;
       operationIds.current.delete(key);
-      setEditor(null); setDeleting(null);
+      setEditor(null);
+      deleted = command.action === 'delete';
       await setParams(result.watch ? { watch: result.watch.id } : {});
       await refresh();
     } catch {
       if (current()) { toast.error(t('attentionWatches.actionFailed')); await refresh(); }
-    } finally { if (current()) setPending(false); }
+    } finally {
+      if (current()) {
+        setPending(false);
+        // Close when the refreshed list and its focus targets are enabled again.
+        if (deleted) {
+          deleteTrigger.current = null;
+          setDeleting(null);
+        }
+      }
+    }
+  };
+  const confirmDelete = (watch: AttentionWatch, trigger: HTMLButtonElement | null) => {
+    deleteTrigger.current = trigger;
+    setDeleting(watch);
   };
   const act = (watch: AttentionWatch, action: WatchMutation['action']) => mutate({ action, watch_id: watch.id, expected_version: watch.version });
   const items = page.isError ? [] : page.data?.items ?? [];
   const selectedExtra = !detail.isError && detail.data && !items.some((item) => item.id === detail.data.id) ? detail.data : null;
   return <TasksPageFrame onRefresh={asEventHandler(refresh)} refreshing={page.isFetching}
     loadError={page.isError || detail.isError ? t('attentionWatches.loadFailed') : null}
-    actions={<Button disabled={pending} onClick={() => setEditor({ watch: null, fields: emptyFields() })}>{t('attentionWatches.create')}</Button>}>
+    actions={<Button ref={createTrigger} disabled={pending} onClick={() => setEditor({ watch: null, fields: emptyFields() })}>{t('attentionWatches.create')}</Button>}>
     <div className="mx-auto max-w-4xl space-y-4 p-5">
       <p className="text-sm leading-6 text-muted-foreground">{t('attentionWatches.scope')}</p>
       <details className="text-xs leading-5 text-muted-foreground"><summary className="cursor-pointer">{t('attentionWatches.limits')}</summary><p className="mt-2">{t('attentionWatches.budget')}</p></details>
       {page.isPending ? <p role="status">{t('attentionWatches.loading')}</p> : null}
       {!page.isError && page.data && !items.length && !selectedExtra ? <p className="py-10 text-center text-muted-foreground">{t('attentionWatches.empty')}</p> : null}
-      {selectedExtra ? <WatchCard watch={selectedExtra} selected pending={pending} onAction={act} onEdit={(watch) => setEditor({ watch, fields: watch })} onDelete={setDeleting} onChanged={refresh} /> : null}
+      {selectedExtra ? <WatchCard watch={selectedExtra} selected pending={pending} onAction={act} onEdit={(watch) => setEditor({ watch, fields: watch })} onDelete={confirmDelete} onChanged={refresh} /> : null}
       {items.map((watch) => <WatchCard key={watch.id} watch={watch} selected={watch.id === selected} pending={pending}
-        onAction={act} onEdit={(item) => setEditor({ watch: item, fields: item })} onDelete={setDeleting} onChanged={refresh} />)}
+        onAction={act} onEdit={(item) => setEditor({ watch: item, fields: item })} onDelete={confirmDelete} onChanged={refresh} />)}
       {offset > 0 || page.data?.next_offset != null ? <div className="flex gap-2"><Button variant="ghost" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 50))}>{t('attentionWatches.previous')}</Button>
         <Button variant="ghost" disabled={page.data?.next_offset == null} onClick={() => setOffset(page.data?.next_offset ?? offset)}>{t('attentionWatches.next')}</Button></div> : null}
     </div>
@@ -116,6 +133,11 @@ function AttentionWatchesView({ scope }: { scope: string }) {
       destructive
       onCancel={() => setDeleting(null)}
       onConfirm={asEventHandler(async () => { if (deleting) await act(deleting, 'delete'); })}
+      onCloseAutoFocus={event => {
+        event.preventDefault();
+        const trigger = deleteTrigger.current;
+        (trigger?.isConnected ? trigger : createTrigger.current)?.focus({ preventScroll: true });
+      }}
     />
   </TasksPageFrame>;
 }
@@ -123,9 +145,12 @@ function AttentionWatchesView({ scope }: { scope: string }) {
 function WatchCard({ watch, selected, pending, onAction, onEdit, onDelete, onChanged }: {
   watch: AttentionWatch; selected: boolean; pending: boolean;
   onAction: (watch: AttentionWatch, action: WatchMutation['action']) => Promise<void>;
-  onEdit: (watch: AttentionWatch) => void; onDelete: (watch: AttentionWatch) => void; onChanged: () => Promise<void>;
+  onEdit: (watch: AttentionWatch) => void;
+  onDelete: (watch: AttentionWatch, trigger: HTMLButtonElement | null) => void;
+  onChanged: () => Promise<void>;
 }) {
   const { t, i18n } = useTranslation('app');
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const navigate = useAppNavigate();
   const formatTime = (value: number) => new Date(value * 1000).toLocaleString(i18n.language);
   const status = watch.status === 'matched' && watch.check_status === 'invalidated' ? 'withdrawn' : watch.status;
@@ -147,12 +172,12 @@ function WatchCard({ watch, selected, pending, onAction, onEdit, onDelete, onCha
       <Button size="sm" variant="ghost" disabled={pending} onClick={() => onEdit(watch)}>{t('attentionWatches.edit')}</Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="icon" variant="ghost" className="h-8 w-8" disabled={pending} aria-label={t('attentionWatches.moreActions', { title: watch.title })}><Ellipsis size={15} /></Button>
+          <Button ref={menuTrigger} size="icon" variant="ghost" className="h-8 w-8" disabled={pending} aria-label={t('attentionWatches.moreActions', { title: watch.title })}><Ellipsis size={15} /></Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           {(watch.status === 'active' || watch.status === 'paused') &&
             <DropdownMenuItem onSelect={asEventHandler(() => onAction(watch, 'stop'))}>{t('attentionWatches.stop')}</DropdownMenuItem>}
-          <DropdownMenuItem className="text-destructive" onSelect={() => onDelete(watch)}>{t('attentionWatches.delete')}</DropdownMenuItem>
+          <DropdownMenuItem className="text-destructive" onSelect={() => onDelete(watch, menuTrigger.current)}>{t('attentionWatches.delete')}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
