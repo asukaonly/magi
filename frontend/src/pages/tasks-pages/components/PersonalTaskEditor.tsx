@@ -118,11 +118,11 @@ export function PersonalTaskEditor({item, projectRevision, parentId, onClose, on
               <Input id="personal-title" aria-label={t('personalTasks.title')} required maxLength={300}
                 value={title} onChange={event => update({title: event.target.value})}
                 placeholder={t('controls.titlePlaceholder')}
-                className="rounded-none border-0 border-b border-transparent bg-transparent px-0 py-1 text-[22px] font-semibold placeholder:text-muted-foreground/70 dark:placeholder:text-muted-foreground focus-visible:border-ring/40 dark:focus-visible:border-ring focus-visible:ring-0 focus-visible:ring-offset-0" />
+                className="rounded-none border-0 border-b border-transparent bg-transparent px-0 py-1 text-[22px] font-semibold focus-visible:border-ring focus-visible:ring-0 focus-visible:ring-offset-0" />
               <AutoResizeTextarea id="personal-body" aria-label={t('personalTasks.context')} rows={3} minHeight={72}
                 value={body} onChange={event => update({body: event.target.value})} maxLength={100000}
                 placeholder={t('controls.notesPlaceholder')}
-                className="mt-2 max-h-64 resize-none rounded-none border-0 border-b border-transparent bg-transparent p-0 leading-6 shadow-none focus-visible:border-ring/40 dark:focus-visible:border-ring focus-visible:ring-0" />
+                className="mt-2 max-h-64 resize-none rounded-none border-0 border-b border-transparent bg-transparent p-0 leading-6 shadow-none focus-visible:border-ring focus-visible:ring-0" />
               <div className="mt-4 border-y border-border/60 py-3">
                 <Property icon={Layers} label={t('personalTasks.kind')}>
                   <SegmentedControl label={t('personalTasks.kind')} className="w-full" value={kind} disabled={pending}

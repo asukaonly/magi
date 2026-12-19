@@ -8,7 +8,8 @@ import { PersonalTasksPage } from '@/pages/tasks-pages/PersonalTasksPage';
 import { PersonalTaskEditor } from '@/pages/tasks-pages/components/PersonalTaskEditor';
 import { personalItem, personalDetail } from './fixtures/personalTasks';
 
-const mocks = vi.hoisted(() => ({list: vi.fn(), get: vi.fn(), mutate: vi.fn(), create: vi.fn(), session: vi.fn(), send: vi.fn(), navigate: vi.fn(), error: vi.fn(), warning: vi.fn(), t: (key: string) => key}));
+const mocks = vi.hoisted(() => ({list: vi.fn(), get: vi.fn(), mutate: vi.fn(), create: vi.fn(), session: vi.fn(), send: vi.fn(), navigate: vi.fn(), error: vi.fn(), warning: vi.fn(), t: (key: string, values?: {title?: string}) =>
+  (key === 'personalTasks.completeItem' || key === 'personalTasks.reopenItem') ? key + ' ' + values?.title : key}));
 vi.mock('react-i18next', () => ({useTranslation: () => ({t: mocks.t, i18n: {language: 'en'}})}));
 vi.mock('@/api/modules/personalTasks', async (original) => ({...await original<object>(), personalTasksApi: {list: mocks.list, get: mocks.get, mutate: mocks.mutate}}));
 vi.mock('@/api/modules/messages', () => ({messagesApi: {createNewSession: mocks.create, getSession: mocks.session, sendMessage: mocks.send}}));
@@ -26,6 +27,14 @@ beforeEach(() => {
   mocks.list.mockImplementation(async ({view}: {view: string}) => view === 'projects' ? page([]) : page());
   mocks.get.mockResolvedValue(personalDetail());
   mocks.mutate.mockResolvedValue({item: personalItem({version: 2}), deleted_ids: [], replayed: false, reminders_pending: false});
+});
+
+it('identifies the target of each task toggle and keeps the full search label', async () => {
+  mocks.list.mockResolvedValue(page([personalItem(), personalItem({id: 'two', status: 'completed', title: 'Post invoice'})]));
+  renderPage(false);
+  expect(await screen.findByRole('button', {name: 'personalTasks.completeItem Prepare quote'})).toBeEnabled();
+  expect(screen.getByRole('button', {name: 'personalTasks.reopenItem Post invoice'})).toBeEnabled();
+  expect(screen.getByRole('textbox', {name: 'personalTasks.search'})).toHaveAttribute('placeholder', 'personalTasks.searchPlaceholder');
 });
 
 it('shows an inline list failure with retry instead of a successful empty list', async () => {
@@ -69,7 +78,7 @@ it('opens delete from a focused row and restores focus on cancellation', async (
   renderPage(false);
   const row = await screen.findByRole('listitem');
   const trigger = within(row).getByRole('button', {name: 'personalTasks.deleteItem'});
-  within(row).getByRole('button', {name: /Prepare quote/}).focus();
+  within(row).getByRole('button', {name: /^Prepare quote/}).focus();
   await user.tab();
   expect(trigger).toHaveFocus();
   await user.keyboard('{Enter}');
@@ -406,7 +415,7 @@ it('keeps progress when editing the same item and drops it on confirmed dismissa
   await user.keyboard('{Escape}');
   await user.click(await screen.findByRole('button', {name: 'controls.discard'}));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  await user.click(screen.getByRole('button', {name: /Prepare quote/}));
+  await user.click(screen.getByRole('button', {name: /^Prepare quote/}));
   expect(await progress()).toHaveValue('');
 });
 
