@@ -67,7 +67,7 @@ function Calendar({
         // suppression doesn't depend on Tailwind's after:* compile order.
         day_today:
           "relative after:absolute after:bottom-0.5 after:left-1/2 after:h-1 after:w-1 after:-translate-x-1/2 after:rounded-full after:bg-foreground/80 after:content-[''] aria-selected:after:hidden",
-        day_outside: "text-muted-foreground opacity-50",
+        day_outside: "text-muted-foreground aria-selected:text-primary-foreground",
         day_disabled: "text-muted-foreground opacity-50",
         day_hidden: "invisible",
         ...classNames,

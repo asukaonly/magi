@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { Calendar } from '@/components/ui/calendar';
 
@@ -26,4 +26,22 @@ it('lets callers control the displayed month independently of selection', async 
   await i18n.changeLanguage('en');
   render(<Calendar mode="single" selected={historicalDay} month={new Date(2010, 8, 1)} />);
   expect(screen.getByText('September 2010')).toBeVisible();
+});
+
+it('keeps adjacent dates readable and selectable unless the date range excludes them', async () => {
+  await i18n.changeLanguage('en');
+  const user = userEvent.setup();
+  const month = new Date(2021, 1, 1);
+  const onSelect = vi.fn();
+  const { rerender } = render(<Calendar mode="single" month={month} onSelect={onSelect} />);
+  const previous = screen.getByText('31');
+  expect(previous).toBeEnabled();
+  expect(previous).not.toHaveClass('opacity-50');
+  await user.click(previous);
+  expect(onSelect.mock.calls[0][0]).toEqual(new Date(2021, 0, 31));
+
+  rerender(<Calendar mode="single" month={month} onSelect={onSelect} disabled={{ before: month }} />);
+  expect(screen.getByText('31')).toBeDisabled();
+  await user.click(screen.getByText('31'));
+  expect(onSelect).toHaveBeenCalledTimes(1);
 });
