@@ -47,6 +47,19 @@ describe('ScheduleEditDrawer create mode', () => {
     expect(createMock.mock.calls[0][0]).toEqual(createMock.mock.calls[1][0]);
   });
 
+  it('preserves the exact instant when editing only a one-off prompt', async () => {
+    const runAt = Date.parse('2030-11-03T09:30:35.125Z') / 1000;
+    const schedule = { schedule_id: 'shared', revision: 1, target_type: 'user_agent_task', target_key: 'shared',
+      trigger: { trigger_type: 'once' as const, config: { run_at: runAt } },
+      target_payload: { kind: 'agent_task', prompt: 'Original' }, metadata: {}, enabled: true };
+    render(<ScheduleEditDrawer schedule={schedule} onClose={vi.fn()} onSaved={vi.fn()} />);
+    await userEvent.type(screen.getByLabelText('tasks.scheduled.fields.promptText'), ' edit');
+    await userEvent.click(screen.getByRole('button', { name: 'tasks.scheduled.actions.save' }));
+    expect(updateMock).toHaveBeenCalledWith('shared', expect.objectContaining({
+      trigger: { trigger_type: 'once', config: { run_at: runAt } },
+    }));
+  });
+
   it('keeps an obsolete edit open until the user explicitly reloads', async () => {
     const schedule = { schedule_id: 'shared', revision: 1, target_type: 'user_agent_task', target_key: 'shared', trigger: { trigger_type: 'interval' as const, config: { seconds: 60 } }, target_payload: { kind: 'agent_task', prompt: 'Original' }, metadata: {}, enabled: true };
     updateMock.mockRejectedValueOnce({ status: 409 });

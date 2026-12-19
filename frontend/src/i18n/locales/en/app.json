@@ -7036,6 +7036,7 @@
     }
   },
   "personalTasks": {
+    "repeatedTime": "This time occurs twice. Choose the UTC offset.",
     "moreViews": "More views",
     "heading": "My to-dos",
     "description": "Keep the context, see progress, and take the next step.",

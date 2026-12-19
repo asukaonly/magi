@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { Bell, CalendarClock, CalendarDays, CircleDot, Folder, Layers, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/ui/select';
+import { TaskInstantField } from './TaskInstantField';
+import { taskInstant, unresolvedInstant } from '../utils/taskInstant';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { DiscardChangesDialog } from '@/components/ui/discard-changes-dialog';
 import { AutoResizeTextarea } from '@/components/ui/auto-resize-textarea';
@@ -19,12 +21,6 @@ interface Props {
   onSaved: (item: PersonalItem) => void;
 }
 
-function localInput(value: string | null | undefined): string {
-  if (!value) return '';
-  const date = new Date(value);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
-
 function initialFields(item: PersonalItem | null, parentId?: string) {
   return {
     title: item?.title ?? '',
@@ -34,7 +30,7 @@ function initialFields(item: PersonalItem | null, parentId?: string) {
     parent: item?.parent_id ?? parentId ?? '',
     due: item?.due?.slice(0, 10) ?? '',
     defer: item?.defer_until?.slice(0, 10) ?? '',
-    reminder: localInput(item?.remind_at),
+    reminder: taskInstant(item?.remind_at ? Date.parse(item.remind_at) / 1000 : null),
   };
 }
 
@@ -66,6 +62,7 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
 
   const update = (patch: Partial<Draft>) => setDraft(previous => ({...previous, ...patch}));
   const canRemind = status === 'active' || status === 'waiting';
+  const reminderValid = !canRemind || !unresolvedInstant(reminder);
   const projectOptions = projects.filter(project => project.id !== item?.id)
     .map(project => ({value: project.id, label: project.title}));
   if (parent && !projectOptions.some(project => project.value === parent)) {
@@ -80,7 +77,7 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
   }
 
   async function save() {
-    if (!title.trim() || pending || !exit.open) return;
+    if (!title.trim() || !reminderValid || pending || !exit.open) return;
     setPending(true);
     setError('');
     const generation = getRuntimeGeneration();
@@ -89,8 +86,8 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
         title: title.trim(), body_md: body, kind, status, parent_id: kind === 'project' ? null : parent || null,
         due: due === initial.due ? item?.due ?? null : due || null,
         defer_until: defer === initial.defer ? item?.defer_until ?? null : defer || null,
-        remind_at: !canRemind || !reminder ? null
-          : reminder === initial.reminder ? item?.remind_at ?? null : new Date(reminder).toISOString(),
+        remind_at: !canRemind || reminder.seconds === null ? null
+          : reminder === initial.reminder ? item?.remind_at ?? null : new Date(reminder.seconds * 1000).toISOString(),
         timezone: item && (item.due || item.defer_until || item.remind_at)
           ? item.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone,
       };
@@ -164,7 +161,7 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
                     onChange={value => update({due: value})} />
                 </Property>
                 <Property icon={Bell} label={t('personalTasks.reminder')}>
-                  <DateTimeField mode="datetime-local" label={t('personalTasks.reminder')} value={canRemind ? reminder : ''}
+                  <TaskInstantField original={initial.reminder} label={t('personalTasks.reminder')} value={canRemind ? reminder : taskInstant(null)}
                     disabled={pending || !canRemind} onChange={value => update({reminder: value})} />
                 </Property>
                 <p className="mt-2 text-xs leading-5 text-muted-foreground">{t('personalTasks.timeHint')}</p>
@@ -174,7 +171,7 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
           <SheetFooter>
             {error && <p role="alert" className="mr-auto text-sm text-destructive">{error}</p>}
             <Button type="button" variant="ghost" disabled={pending} onClick={requestClose}>{t('common.cancel')}</Button>
-            <Button type="submit" disabled={pending || !title.trim()}>{t(pending ? 'personalTasks.saving' : 'personalTasks.save')}</Button>
+            <Button type="submit" disabled={pending || !title.trim() || !reminderValid}>{t(pending ? 'personalTasks.saving' : 'personalTasks.save')}</Button>
           </SheetFooter>
         </form>
         <DiscardChangesDialog open={confirmDiscard} onKeep={() => setConfirmDiscard(false)}

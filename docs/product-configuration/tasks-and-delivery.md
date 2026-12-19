@@ -17,6 +17,12 @@ Closing an edited draft asks whether to keep editing or discard it. Escape
 inside a picker cancels that selection first. Saving a different field
 preserves the original date and reminder precision.
 
+Task reminders, watch expiry and one-off schedules retain the original instant
+when only other fields change, including seconds and the UTC offset during
+a clock rollback. Changing to a repeated local minute requires choosing an
+offset. Nonexistent local minutes cannot be submitted. Calendar-only dates
+remain independent of these conversions.
+
 Tasks → Personal tasks shows next actions, the review inbox, waiting items,
 someday items, projects, and completed/cancelled work. Users can create and edit
 an item, record progress, continue it in chat, or delete it. Detail shows Markdown

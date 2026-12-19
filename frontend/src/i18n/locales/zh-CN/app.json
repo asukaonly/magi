@@ -7034,6 +7034,7 @@
     }
   },
   "personalTasks": {
+    "repeatedTime": "这个时间会出现两次，请选择时区偏移。",
     "moreViews": "更多视图",
     "heading": "我的待办",
     "description": "记下要做的事，带着背景继续推进。",

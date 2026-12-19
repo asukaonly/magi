@@ -9,7 +9,8 @@ import {
 } from '@/api';
 import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/ui/select';
-import { DateTimeField } from '@/components/ui/date-time-field';
+import { TaskInstantField } from './TaskInstantField';
+import { taskInstant, unresolvedInstant } from '../utils/taskInstant';
 import { DiscardChangesDialog } from '@/components/ui/discard-changes-dialog';
 import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
@@ -55,13 +56,6 @@ const generateScheduleId = (): string => {
   return `user-${crypto.randomUUID()}`;
 };
 
-const secondsToLocalInput = (seconds: number | null): string => {
-  if (!seconds) return '';
-  const date = new Date(seconds * 1000);
-  const offsetMs = date.getTimezoneOffset() * 60_000;
-  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
-};
-
 const drawerFieldLabelClass = 'text-sm font-medium text-muted-foreground';
 const drawerSectionClass = 'border-b border-border/60 pb-5 last:border-0';
 
@@ -90,7 +84,7 @@ const ScheduleForm: React.FC<ScheduleEditDrawerProps> = ({
     enabled: schedule?.enabled ?? true,
     triggerType: schedule?.trigger.trigger_type ?? 'interval',
     intervalSeconds: schedule ? String(toFiniteNumber(schedule.trigger.config.seconds) ?? 300) : '3600',
-    onceRunAt: schedule ? secondsToLocalInput(toFiniteNumber(schedule.trigger.config.run_at)) : '',
+    onceRunAt: taskInstant(schedule ? toFiniteNumber(schedule.trigger.config.run_at) : null),
     cronConfig: JSON.stringify(schedule?.trigger.config ?? DEFAULT_CRON_CONFIG, null, 2),
     targetPrompt: schedule ? getSchedulePrompt(schedule) : '',
   }), [schedule]);
@@ -124,8 +118,8 @@ const ScheduleForm: React.FC<ScheduleEditDrawerProps> = ({
       return { seconds };
     }
     if (triggerType === 'once') {
-      const timestamp = Date.parse(onceRunAt) / 1000;
-      if (!Number.isFinite(timestamp)) {
+      const timestamp = onceRunAt.seconds;
+      if (timestamp === null) {
         toast.error(t('tasks.scheduled.feedback.invalidRunAt'));
         return null;
       }
@@ -345,15 +339,15 @@ const ScheduleForm: React.FC<ScheduleEditDrawerProps> = ({
                   ) : null}
 
                   {triggerType === 'once' ? (
-                    <label className="flex flex-col gap-2">
+                    <div className="flex flex-col gap-2">
                       <span className={drawerFieldLabelClass}>
                         {t('tasks.scheduled.fields.runAt')}
                       </span>
-                      <DateTimeField disabled={saving} mode="datetime-local" required
+                      <TaskInstantField disabled={saving} original={initial.onceRunAt} required
                         label={t('tasks.scheduled.fields.runAt')} value={onceRunAt}
                         onChange={value => update({onceRunAt: value})}
                       />
-                    </label>
+                    </div>
                   ) : null}
 
                   {triggerType === 'cron' ? (
@@ -376,7 +370,7 @@ const ScheduleForm: React.FC<ScheduleEditDrawerProps> = ({
                 <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={requestClose}>
                   {t('tasks.scheduled.actions.cancelEdit')}
                 </Button>
-                <Button type="button" size="sm" onClick={() => void handleSave()} disabled={saving || conflict}>
+                <Button type="button" size="sm" onClick={() => void handleSave()} disabled={saving || conflict || (triggerType === 'once' && unresolvedInstant(onceRunAt))}>
                   {saving ? <LoadingSpinner className="mr-2 h-3.5 w-3.5" /> : null}
                   {t('tasks.scheduled.actions.save')}
                 </Button>

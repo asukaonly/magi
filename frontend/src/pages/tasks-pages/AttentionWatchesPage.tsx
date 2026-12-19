@@ -8,7 +8,8 @@ import { personalTasksApi } from '@/api/modules/personalTasks';
 import { Ellipsis } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
-import { DateTimeField } from '@/components/ui/date-time-field';
+import { TaskInstantField } from './components/TaskInstantField';
+import { taskInstant, unresolvedInstant } from './utils/taskInstant';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -146,12 +147,9 @@ function WatchEditor({ editor, sources, pending, onClose, onSave }: { editor: Ed
   const { t } = useTranslation('app');
   const [fields, setFields] = useState<WatchFields>(() => ({ title: editor.fields.title, condition: editor.fields.condition,
     sources: editor.fields.sources, expires_at: editor.fields.expires_at, item_id: editor.fields.item_id }));
-  const [expiry, setExpiry] = useState(() => {
-    if (!fields.expires_at) return '';
-    const date = new Date(fields.expires_at * 1000);
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  });
-  const expiryValid = !expiry || Number.isFinite(new Date(expiry).getTime()) && new Date(expiry).getTime() > Date.now();
+  const [initialExpiry] = useState(() => taskInstant(fields.expires_at));
+  const [expiry, setExpiry] = useState(initialExpiry);
+  const expiryValid = !unresolvedInstant(expiry) && (expiry.seconds === null || expiry.seconds * 1000 > Date.now());
   const missingSource = fields.sources.some((source) => !sources.includes(source));
   const valid = fields.title.trim() && fields.condition.trim() && fields.sources.length > 0 && !missingSource && expiryValid;
   return (
@@ -164,7 +162,7 @@ function WatchEditor({ editor, sources, pending, onClose, onSave }: { editor: Ed
         <form className="flex min-h-0 flex-col" onSubmit={asEventHandler(async (event) => {
           event.preventDefault();
           if (valid && !pending) {
-            await onSave({ ...fields, expires_at: expiry ? new Date(expiry).getTime() / 1000 : null });
+            await onSave({ ...fields, expires_at: expiry.seconds });
           }
         })}>
           <div className="min-h-0 space-y-5 overflow-y-auto px-6 pb-5 pt-2">
@@ -193,11 +191,12 @@ function WatchEditor({ editor, sources, pending, onClose, onSave }: { editor: Ed
               {missingSource ? <p role="alert" className="mt-2 text-sm text-destructive">{t('attentionWatches.sourceUnavailable')}</p> : null}
               {!sources.length ? <p className="text-sm text-muted-foreground">{t('attentionWatches.noSources')}</p> : null}
             </fieldset>
-            <label className="grid gap-2 text-sm font-medium">
+            <div className="grid gap-2 text-sm font-medium">
               {t('attentionWatches.fields.expires')}
-              <DateTimeField mode="datetime-local" label={t('attentionWatches.fields.expires')} value={expiry} onChange={setExpiry} />
-            </label>
-            {!expiryValid ? <p role="alert" className="text-sm text-destructive">{t('attentionWatches.invalidExpiry')}</p> : null}
+              <TaskInstantField original={initialExpiry} label={t('attentionWatches.fields.expires')}
+                value={expiry} disabled={pending} onChange={setExpiry} />
+            </div>
+            {!expiryValid && !unresolvedInstant(expiry) ? <p role="alert" className="text-sm text-destructive">{t('attentionWatches.invalidExpiry')}</p> : null}
             {fields.item_id ? <p className="text-xs text-muted-foreground">{t('attentionWatches.linked')}</p> : null}
             <details className="text-xs leading-5 text-muted-foreground">
               <summary className="cursor-pointer">{t('attentionWatches.limits')}</summary>

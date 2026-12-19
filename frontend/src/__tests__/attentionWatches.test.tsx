@@ -109,3 +109,17 @@ it('can cancel deletion after opening the watch actions menu', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(mutate).not.toHaveBeenCalled();
 });
+
+it('preserves the original expiration instant when only the title changes', async () => {
+  const original = { ...watch, expires_at: Date.parse('2030-11-03T09:30:35.125Z') / 1000 };
+  vi.spyOn(attentionWatchesApi, 'list').mockResolvedValue({ items: [original], sources: ['chat'], next_offset: null });
+  vi.spyOn(attentionWatchesApi, 'get').mockResolvedValue(original);
+  const mutate = vi.spyOn(attentionWatchesApi, 'mutate').mockResolvedValue({ watch: original, replayed: false });
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: 'attentionWatches.edit' }));
+  fireEvent.change(screen.getByLabelText('attentionWatches.fields.title'), { target: { value: 'Only title' } });
+  fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
+  expect(mutate).toHaveBeenCalledWith(expect.objectContaining({
+    fields: expect.objectContaining({ title: 'Only title', expires_at: original.expires_at }),
+  }));
+});
