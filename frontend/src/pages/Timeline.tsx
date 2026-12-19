@@ -613,7 +613,7 @@ export const TimelinePage: React.FC = () => {
         ) : viewportError ? <div className="flex flex-col items-center gap-3 py-16 text-sm text-muted-foreground"><p>{t('timeline.period.loadError')}</p><button type="button" onClick={() => void loadViewport()} className="underline underline-offset-4">{t('timeline.review.retry')}</button></div> : null}
       </div>
 
-      {!entrySheetOpen && scale === 'hour' ? <button type="button" onClick={() => setEntrySheetOpen(true)}
+      {scale === 'hour' ? <button type="button" onClick={() => setEntrySheetOpen(true)}
         aria-label={t('timeline.review.addNote')}
         className="absolute bottom-6 right-6 z-20 flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_6px_18px_hsl(var(--primary)/0.22)] transition-colors hover:bg-[hsl(var(--primary)/0.92)] focus-visible:ring-2 focus-visible:ring-ring">
         <Feather className="h-5 w-5" />

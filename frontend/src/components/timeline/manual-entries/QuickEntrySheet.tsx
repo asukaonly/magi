@@ -26,6 +26,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar } from '@/components/ui/calendar';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { DiscardChangesDialog, useDiscardGuard } from '@/components/ui/discard-changes-dialog';
+import { useDialogReturnFocus } from '@/components/ui/useDialogReturnFocus';
 import { Button } from '@/components/ui/button';
 import { insetField } from '@/components/ui/field-styles';
 import { Input } from '@/components/ui/input';
@@ -228,6 +229,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const locationInput = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const returnFocus = useDialogReturnFocus();
   const createAttemptRef = useRef<CreateAttempt | null>(null);
   const editRetryAsNewRef = useRef(false);
   const wasOpenRef = useRef(false);
@@ -923,6 +925,15 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     <Dialog open={open} onOpenChange={next => { if (!next) requestClose(); }}>
       <DialogContent
         dismissLocked={saving}
+        aria-describedby={undefined}
+        onOpenAutoFocus={event => {
+          returnFocus.onOpenAutoFocus();
+          if (textareaRef.current) {
+            event.preventDefault();
+            textareaRef.current.focus({ preventScroll: true });
+          }
+        }}
+        onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         onEscapeKeyDown={event => {
           if (editingLocation || event.isComposing) event.preventDefault();
         }}
@@ -1001,7 +1012,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
                 placeholder={t('timeline.manualEntry.placeholder', {
                   defaultValue: '写下…（⌘+V 粘贴图片，⌘+Enter 保存）',
                 })}
-                autoFocus
                 className={cn(
                   'min-h-[112px] resize-y border-0 bg-[hsl(var(--app-chrome-surface)/0.58)] px-3.5 py-3 leading-6 text-foreground transition-[box-shadow,background-color] focus-visible:ring-offset-0',
                   insetField,

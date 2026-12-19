@@ -114,6 +114,27 @@ describe("TimelinePage (immersive)", () => {
     });
   });
 
+  it("restores entry focus after cancelling, continuing and discarding a note", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const open = await screen.findByRole("button", { name: "记一笔" });
+    open.focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("textbox", { name: "写下…" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(open).toHaveFocus());
+
+    await user.keyboard("{Enter}");
+    const editor = await screen.findByRole("textbox", { name: "写下…" });
+    await user.keyboard("note{Escape}");
+    await user.click(await screen.findByRole("button", { name: "继续编辑" }));
+    await waitFor(() => expect(editor).toHaveFocus());
+    expect(editor).toHaveValue("note");
+    await user.keyboard("{Escape}");
+    await user.click(await screen.findByRole("button", { name: "放弃修改" }));
+    await waitFor(() => expect(open).toHaveFocus());
+  });
+
   it("defaults to day scale on today (current local day) on mount", async () => {
     renderPage();
 
