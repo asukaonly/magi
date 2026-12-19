@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { RefreshCw } from 'lucide-react';
 import { memoryApi, type MemoryFailureRecord, type MemoryFailureRecords as FailurePage, type MemoryFailureReason } from '@/api/modules/memory';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, useSheetExit } from '@/components/ui/sheet';
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle, useSheetExit } from '@/components/ui/sheet';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { APP_EVENTS } from '@/constants/events';
@@ -96,14 +96,14 @@ export function MemoryFailureRecords({ initialFilter, onClose, onChanged }: {
         <SheetTitle>{t('memory.processing.records.title')}</SheetTitle>
         <SheetDescription>{t('memory.processing.records.description')}</SheetDescription>
       </SheetHeader>
-      <div className="flex flex-wrap items-center gap-2 border-b border-border/50 px-6 pb-4">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border/50 px-4 py-3 sm:px-6">
         {(['failed', 'ignored'] as const).map((value) => <Button key={value} size="sm" variant={status === value ? 'secondary' : 'ghost'} aria-pressed={status === value} disabled={busy} onClick={() => {
           setStatus(value); setOffset(0); setFeedback(null); setActionError(false);
         }}>{t(`memory.processing.records.${value}`)}</Button>)}
         {filter.source || filter.reason ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => { setFilter({}); setOffset(0); }}>{t('memory.processing.records.showAll')}</Button> : null}
         <Button className="ml-auto" size="icon" variant="ghost" disabled={busy || loading} aria-label={t('memory.refresh')} onClick={() => void load()}><RefreshCw className="h-4 w-4" aria-hidden="true" /></Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+      <SheetBody>
         {filter.source ? <p className="mb-3 text-xs text-muted-foreground">{getMemorySourceLabel(t, filter.source)}{filter.reason ? ` · ${t(`memory.processing.reasons.${filter.reason}.title`)}` : ''}</p> : null}
         {feedback ? <p role="status" className="mb-4 text-sm">{t(feedback.key, { count: feedback.count })}</p> : null}
         {actionError ? <p role="alert" className="mb-4 text-sm text-destructive">{t('memory.processing.records.actionFailed')}</p> : null}
@@ -133,15 +133,15 @@ export function MemoryFailureRecords({ initialFilter, onClose, onChanged }: {
             </li>)}
           </ul>}
         </> : null}
-      </div>
-      {page ? <div className="flex items-center justify-between gap-2 border-t border-border/50 px-6 py-4 text-xs text-muted-foreground">
+      </SheetBody>
+      {page ? <SheetFooter className="flex-wrap justify-between text-xs text-muted-foreground">
         <span>{t('memory.processing.records.total', { count: page.total })}</span>
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" disabled={busy || loading || offset === 0} onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))}>{t('memory.pagination.prev')}</Button>
           <span>{Math.floor(offset / PAGE_SIZE) + 1} / {Math.max(1, Math.ceil(page.total / PAGE_SIZE))}</span>
           <Button variant="ghost" size="sm" disabled={busy || loading || offset + PAGE_SIZE >= page.total} onClick={() => setOffset((value) => value + PAGE_SIZE)}>{t('memory.pagination.next')}</Button>
         </div>
-      </div> : null}
+      </SheetFooter> : null}
     </SheetContent>
   </Sheet>;
 }

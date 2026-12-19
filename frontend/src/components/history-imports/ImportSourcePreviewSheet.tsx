@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { createMarkdownComponents } from "@/components/ui/markdown-components";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 import type { useImportSourcePreview } from "./useImportSourcePreview";
 
@@ -47,7 +47,7 @@ export function ImportSourcePreviewSheet({ preview }: { preview: ReturnType<type
             )}
           </SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto bg-muted/25 px-6 py-6 sm:px-8">
+        <SheetBody className="bg-muted/25">
           {sourcePreviewLoading ? (
             <div
               role="status"
@@ -121,7 +121,7 @@ export function ImportSourcePreviewSheet({ preview }: { preview: ReturnType<type
               ) : null}
             </div>
           ) : null}
-        </div>
+        </SheetBody>
       </SheetContent>
     </Sheet>
   );

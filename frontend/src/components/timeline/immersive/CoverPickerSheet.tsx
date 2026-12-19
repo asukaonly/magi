@@ -12,6 +12,7 @@ import { ProtectedImage } from "@/components/media/ProtectedImage";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetFooter,
@@ -103,7 +104,7 @@ export const CoverPickerSheet: React.FC<CoverPickerSheetProps> = ({
           </SheetDescription>
         </SheetHeader>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <SheetBody>
           <div className="mb-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
               <Image className="h-3.5 w-3.5" />
@@ -174,9 +175,9 @@ export const CoverPickerSheet: React.FC<CoverPickerSheetProps> = ({
               {t("timeline.cover.empty", { defaultValue: "这个周期暂时没有可用图片" })}
             </div>
           )}
-        </div>
+        </SheetBody>
 
-        <SheetFooter className="grid grid-cols-[1fr_1fr] gap-2 px-6 py-4 sm:flex sm:justify-between">
+        <SheetFooter className="grid grid-cols-2 sm:flex sm:justify-between">
           <div className="flex gap-2">
             <Button
               type="button"

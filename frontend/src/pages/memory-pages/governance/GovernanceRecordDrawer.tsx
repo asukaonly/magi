@@ -5,6 +5,7 @@ import MemoryCorrectionHistory from '@/components/memory/correction/MemoryCorrec
 import type { MemoryCorrectionUiTarget } from '@/components/memory/correction/memoryCorrectionModel';
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -65,8 +66,8 @@ export function RecordDrawer({
         </SheetHeader>
 
         {record ? (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6">
-            <section className="py-5">
+          <SheetBody className="flex flex-col">
+            <section className="pb-5">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <h2 className="wrap-break-word text-base font-semibold leading-6 text-[hsl(var(--memory-title))]">{record.title}</h2>
@@ -165,7 +166,7 @@ export function RecordDrawer({
               />
             ) : null}
 
-            <div className="mt-auto border-t border-[hsl(var(--memory-divider)/0.58)] py-5">
+            <div className="mt-auto border-t border-[hsl(var(--memory-divider)/0.58)] pt-5">
               <div className="text-sm font-semibold text-[hsl(var(--memory-title))]">{label('drawer.safeActions', '维护操作')}</div>
               {replayAction ? <p className="mt-1.5 text-xs leading-5 text-[hsl(var(--memory-muted))]">{replayAction.hint}</p> : null}
               {hasMaintenanceActions ? (
@@ -204,7 +205,7 @@ export function RecordDrawer({
                 </p>
               )}
             </div>
-          </div>
+          </SheetBody>
         ) : null}
       </SheetContent>
     </Sheet>
