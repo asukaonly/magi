@@ -22,6 +22,10 @@ import {
   activateRealtimeChatSession,
   activateRealtimeChatSessions,
 } from '@/realtime/chat-projection-retirement';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { PointMenu, usePointMenuTrigger, type PointMenuAnchor } from '@/components/ui/point-menu';
+import { useDialogReturnFocus } from '@/components/ui/useDialogReturnFocus';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -53,6 +57,51 @@ const getSessionDisplayLabel = (
   return session.last_user_message_preview || session.title || fallbackTitle;
 };
 
+function RecentSessionRow({
+  active, displayLabel, timeLabel, unreadCount, onSelect, onOpenMenu,
+}: {
+  active: boolean;
+  displayLabel: string;
+  timeLabel: string;
+  unreadCount: number;
+  onSelect: () => void;
+  onOpenMenu: (anchor: PointMenuAnchor) => void;
+}) {
+  const menuTrigger = usePointMenuTrigger(onOpenMenu);
+  return (
+    <div
+      className={cn(
+        'group/session relative flex h-9 items-center rounded-lg transition-colors duration-150 ease-out',
+        active
+          ? 'bg-[hsl(var(--sidebar-active)/0.62)] text-[hsl(var(--sidebar-active-foreground))] dark:bg-[hsl(var(--sidebar-subactive)/0.84)] dark:text-foreground'
+          : 'text-[hsl(var(--sidebar-foreground)/0.88)] hover:bg-[hsl(var(--sidebar-hover)/0.52)] hover:text-[hsl(var(--sidebar-active-foreground))] dark:hover:text-foreground'
+      )}
+    >
+      <button
+        type="button"
+        onClick={onSelect}
+        {...menuTrigger}
+        aria-label={displayLabel}
+        aria-current={active ? 'page' : undefined}
+        className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-left text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        title={displayLabel}
+      >
+        <span className={cn('min-w-0 flex-1 truncate', active ? 'font-semibold' : 'font-normal')}>
+          {displayLabel}
+        </span>
+        {unreadCount > 0 ? (
+          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[hsl(var(--sidebar-badge))] px-1.5 py-0.5 text-[10px] font-medium text-[hsl(var(--sidebar-badge-foreground))]">
+            {Math.min(unreadCount, 99)}
+          </span>
+        ) : null}
+        <span className="shrink-0 text-[11px] tabular-nums text-[hsl(var(--sidebar-muted))] opacity-0 transition-opacity duration-150 group-hover/session:opacity-100 group-focus-within/session:opacity-100">
+          {timeLabel}
+        </span>
+      </button>
+    </div>
+  );
+}
+
 export default function Sidebar() {
   const { t, i18n } = useTranslation('app');
   const collapsed = useChatShellStore((state) => state.sidebarCollapsed);
@@ -82,14 +131,13 @@ export default function Sidebar() {
   useCenterRefresh(refreshPendingMemoryCount, ['memory', 'notifications', 'profile']);
   const [sessionMenu, setSessionMenu] = useState<{
     sessionId: string;
-    x: number;
-    y: number;
+    anchor: PointMenuAnchor;
   } | null>(null);
   const [renameTargetSession, setRenameTargetSession] = useState<ChatSessionListItem | null>(null);
   const [deleteTargetSession, setDeleteTargetSession] = useState<ChatSessionListItem | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [actionPending, setActionPending] = useState(false);
-  const sessionMenuRef = useRef<HTMLDivElement>(null);
+  const sessionDialogFocus = useDialogReturnFocus();
   const refreshRequestIdRef = useRef(0);
   const sessionCreationPromiseRef = useRef<Promise<string | null> | null>(null);
 
@@ -256,33 +304,6 @@ export default function Sidebar() {
     }
   }, [refreshSessions, isConversationRoute]);
 
-  useEffect(() => {
-    if (!sessionMenu) {
-      return undefined;
-    }
-    const handlePointerDown = (event: MouseEvent) => {
-      if (!sessionMenuRef.current?.contains(event.target as Node)) {
-        setSessionMenu(null);
-      }
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setSessionMenu(null);
-      }
-    };
-    const handleScroll = () => {
-      setSessionMenu(null);
-    };
-    window.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleEscape);
-    window.addEventListener('scroll', handleScroll, true);
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleEscape);
-      window.removeEventListener('scroll', handleScroll, true);
-    };
-  }, [sessionMenu]);
-
   const handleCreateSession = async () => {
     const contentGeneration = captureBrowserContentGeneration();
     const operationIsCurrent = () => (
@@ -308,17 +329,6 @@ export default function Sidebar() {
       if (operationIsCurrent()) toast.error(t('chat.createSessionFailed'));
     }
   };
-
-  const openSessionMenu = useCallback(
-    (sessionId: string, anchorX: number, anchorY: number) => {
-      setSessionMenu({
-        sessionId,
-        x: Math.max(16, anchorX),
-        y: Math.max(16, anchorY),
-      });
-    },
-    [],
-  );
 
   const handleRenameSession = useCallback(async () => {
     if (!renameTargetSession) {
@@ -494,51 +504,21 @@ export default function Sidebar() {
             </div>
           ) : (
             <div className="space-y-0.5">
-              {sessionRows.map((session) => {
-                const active = isConversationRoute && currentSessionId === session.session_id;
-                const unreadCount = unreadBySession[session.session_id] || 0;
-                const displayLabel = getSessionDisplayLabel(session, t('shell.newChatTitle'));
-                return (
-                  <div
-                    key={session.session_id}
-                    className={cn(
-                      'group/session relative flex h-9 items-center rounded-lg transition-colors duration-150 ease-out',
-                      active
-                        ? 'bg-[hsl(var(--sidebar-active)/0.62)] text-[hsl(var(--sidebar-active-foreground))] dark:bg-[hsl(var(--sidebar-subactive)/0.84)] dark:text-foreground'
-                        : 'text-[hsl(var(--sidebar-foreground)/0.88)] hover:bg-[hsl(var(--sidebar-hover)/0.52)] hover:text-[hsl(var(--sidebar-active-foreground))] dark:hover:text-foreground'
-                    )}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        window.localStorage.setItem(CHAT_SESSION_KEY(USER_ID), session.session_id);
-                        setCurrentSessionId(session.session_id);
-                        openConversation();
-                      }}
-                      onContextMenu={(event) => {
-                        event.preventDefault();
-                        openSessionMenu(session.session_id, event.clientX, event.clientY);
-                      }}
-                      aria-label={displayLabel}
-                      aria-current={active ? 'page' : undefined}
-                      className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5 text-left text-[13px] transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--sidebar-ring)/0.18)] dark:focus-visible:ring-inset dark:focus-visible:ring-ring"
-                      title={displayLabel}
-                    >
-                      <span className={cn('min-w-0 flex-1 truncate', active ? 'font-semibold' : 'font-normal')}>
-                        {displayLabel}
-                      </span>
-                      {unreadCount > 0 ? (
-                        <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-[hsl(var(--sidebar-badge))] px-1.5 py-0.5 text-[10px] font-medium text-[hsl(var(--sidebar-badge-foreground))]">
-                          {Math.min(unreadCount, 99)}
-                        </span>
-                      ) : null}
-                      <span className="shrink-0 text-[11px] tabular-nums text-[hsl(var(--sidebar-muted))] opacity-0 transition-opacity duration-150 group-hover/session:opacity-100 group-focus-within/session:opacity-100">
-                        {formatSessionTime(session.last_timestamp, i18n.language)}
-                      </span>
-                    </button>
-                  </div>
-                );
-              })}
+              {sessionRows.map((session) => (
+                <RecentSessionRow
+                  key={session.session_id}
+                  active={isConversationRoute && currentSessionId === session.session_id}
+                  displayLabel={getSessionDisplayLabel(session, t('shell.newChatTitle'))}
+                  timeLabel={formatSessionTime(session.last_timestamp, i18n.language)}
+                  unreadCount={unreadBySession[session.session_id] || 0}
+                  onSelect={() => {
+                    window.localStorage.setItem(CHAT_SESSION_KEY(USER_ID), session.session_id);
+                    setCurrentSessionId(session.session_id);
+                    openConversation();
+                  }}
+                  onOpenMenu={(anchor) => setSessionMenu({ sessionId: session.session_id, anchor })}
+                />
+              ))}
               {sessionReadState?.hasMore && (
                 <Button variant="ghost" size="sm" className="w-full" disabled={loadingMore || loading}
                   onClick={() => { void loadMoreSessions(); }}>
@@ -555,33 +535,26 @@ export default function Sidebar() {
   return (
     <aside id="desktop-sidebar" className="relative flex h-full min-h-0 w-[232px] flex-col overflow-hidden bg-[hsl(var(--app-chrome-surface))] pb-2">
       {sessionMenu && sessionMenuSession ? (
-        <div
-          ref={sessionMenuRef}
-          className="fixed z-90 min-w-[160px] rounded-lg bg-[hsl(var(--sidebar-menu))] p-1.5 shadow-[0_14px_36px_hsl(var(--sidebar-shadow)/0.16)]"
-          style={{ left: sessionMenu.x, top: sessionMenu.y }}
+        <PointMenu
+          key={sessionMenu.sessionId}
+          anchor={sessionMenu.anchor}
+          label={t('shell.sessionActions')}
+          onClose={() => setSessionMenu(null)}
         >
-          <button
-            type="button"
-            onClick={() => {
-              setRenameTargetSession(sessionMenuSession);
-              setRenameValue(getSessionDisplayLabel(sessionMenuSession, t('shell.newChatTitle')));
-              setSessionMenu(null);
-            }}
-            className="flex w-full items-center rounded-md px-3 py-2 text-left text-sm text-[hsl(var(--sidebar-active-foreground))] transition-colors hover:bg-[hsl(var(--sidebar-hover))] dark:text-foreground"
-          >
+          <DropdownMenuItem onSelect={() => {
+            sessionMenu.anchor.trigger.focus({ preventScroll: true });
+            setRenameTargetSession(sessionMenuSession);
+            setRenameValue(getSessionDisplayLabel(sessionMenuSession, t('shell.newChatTitle')));
+          }}>
             {t('shell.renameSession')}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setDeleteTargetSession(sessionMenuSession);
-              setSessionMenu(null);
-            }}
-            className="flex w-full items-center rounded-md px-3 py-2 text-left text-sm text-destructive transition-colors hover:bg-destructive/10"
-          >
+          </DropdownMenuItem>
+          <DropdownMenuItem destructive onSelect={() => {
+            sessionMenu.anchor.trigger.focus({ preventScroll: true });
+            setDeleteTargetSession(sessionMenuSession);
+          }}>
             {t('shell.deleteSession')}
-          </button>
-        </div>
+          </DropdownMenuItem>
+        </PointMenu>
       ) : null}
       <PersonaHeader onCreateChat={() => { void handleCreateSession(); }} />
       <nav className="mx-3 mb-4 mt-2 space-y-0.5 border-b border-border/50 pb-3">
@@ -606,18 +579,20 @@ export default function Sidebar() {
           }
         }}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md" dismissLocked={actionPending} {...sessionDialogFocus}>
           <DialogHeader>
             <DialogTitle>{t('shell.renameSessionTitle')}</DialogTitle>
             <DialogDescription>{t('shell.renameSessionDescription')}</DialogDescription>
           </DialogHeader>
           <div className="px-6 pb-2">
-            <input
+            <Input
+              aria-label={t('shell.renameSessionTitle')}
+              density="comfortable"
+              disabled={actionPending}
               type="text"
               value={renameValue}
               onChange={(event) => setRenameValue(event.target.value)}
               placeholder={t('shell.renameSessionPlaceholder')}
-              className="h-11 w-full rounded-lg border border-border/55 bg-background px-3 text-sm outline-hidden transition-colors focus:border-primary/40"
             />
           </div>
           <DialogFooter>
@@ -650,7 +625,7 @@ export default function Sidebar() {
           }
         }}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md" dismissLocked={actionPending} {...sessionDialogFocus}>
           <DialogHeader>
             <DialogTitle>{t('shell.deleteSessionTitle')}</DialogTitle>
             <DialogDescription>{t('shell.deleteSessionDescription')}</DialogDescription>

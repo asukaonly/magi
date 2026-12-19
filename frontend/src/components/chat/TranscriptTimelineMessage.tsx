@@ -131,6 +131,8 @@ export const TranscriptTimelineMessage = ({
         </div>
         <div
           data-testid="transcript-message-body"
+          role={onOpenContextMenu ? 'group' : undefined}
+          tabIndex={onOpenContextMenu ? 0 : undefined}
           {...contextMenuTrigger}
           className={isUserMessage
             ? 'w-fit max-w-full rounded-2xl rounded-tr-md bg-[hsl(var(--chat-user-background)/0.82)] px-4 py-2.5 text-[hsl(var(--chat-user-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--chat-user-border)/0.36)]'

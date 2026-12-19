@@ -30,8 +30,6 @@ export function usePointMenuTrigger(onOpen?: (anchor: PointMenuAnchor) => void):
   const pressedSelection = useRef<boolean | null>(null);
   if (!onOpen) return {};
   return {
-    tabIndex: 0,
-    role: 'group',
     'aria-haspopup': 'menu',
     'aria-keyshortcuts': 'Shift+F10',
     onMouseDown(event) {

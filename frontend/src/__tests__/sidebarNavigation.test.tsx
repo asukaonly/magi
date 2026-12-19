@@ -576,7 +576,7 @@ describe('sidebar navigation', () => {
     });
   });
 
-  it('opens the session actions menu from right click', async () => {
+  it('supports pointer and keyboard session actions and restores focus on cancellation', async () => {
     const user = userEvent.setup();
     vi.mocked(messagesApi.listSessions).mockResolvedValueOnce({
       sessions: [
@@ -623,8 +623,19 @@ describe('sidebar navigation', () => {
       },
     ]);
 
-    expect(await screen.findByRole('button', { name: 'shell.renameSession' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'shell.deleteSession' })).toBeInTheDocument();
+    expect(await screen.findByRole('menuitem', { name: 'shell.renameSession' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'shell.deleteSession' })).toBeInTheDocument();
+
+    const trigger = screen.getByRole('button', { name: '杭州天气' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'shell.renameSession' })).toHaveFocus());
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'shell.deleteSessionTitle' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(messagesApi.deleteSession).not.toHaveBeenCalled();
   });
 
   it('renames a session through the sidebar menu and keeps the updated label', async () => {
@@ -698,7 +709,7 @@ describe('sidebar navigation', () => {
         keys: '[MouseRight]',
       },
     ]);
-    await user.click(await screen.findByRole('button', { name: 'shell.renameSession' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'shell.renameSession' }));
     await user.clear(screen.getByPlaceholderText('shell.renameSessionPlaceholder'));
     await user.type(screen.getByPlaceholderText('shell.renameSessionPlaceholder'), '天气追踪');
     await user.click(screen.getByRole('button', { name: 'shell.saveRename' }));
@@ -794,7 +805,7 @@ describe('sidebar navigation', () => {
         keys: '[MouseRight]',
       },
     ]);
-    await user.click(await screen.findByRole('button', { name: 'shell.deleteSession' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'shell.deleteSession' }));
     await user.click(await screen.findByRole('button', { name: 'shell.confirmDeleteSession' }));
 
     await waitFor(() =>
@@ -862,7 +873,7 @@ describe('sidebar navigation', () => {
       target: await screen.findByRole('button', { name: '杭州天气' }),
       keys: '[MouseRight]',
     }]);
-    await user.click(await screen.findByRole('button', { name: 'shell.deleteSession' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'shell.deleteSession' }));
     await user.click(await screen.findByRole('button', { name: 'shell.confirmDeleteSession' }));
     await waitFor(() => {
       expect(messagesApi.deleteSession).toHaveBeenCalledWith('local_user', 'session-a');
@@ -939,7 +950,7 @@ describe('sidebar navigation', () => {
       target: await screen.findByRole('button', { name: '杭州天气' }),
       keys: '[MouseRight]',
     }]);
-    await user.click(await screen.findByRole('button', { name: 'shell.deleteSession' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'shell.deleteSession' }));
     await user.click(await screen.findByRole('button', { name: 'shell.confirmDeleteSession' }));
 
     await waitFor(() => {
@@ -996,7 +1007,7 @@ describe('sidebar navigation', () => {
       target: await screen.findByRole('button', { name: '杭州天气' }),
       keys: '[MouseRight]',
     }]);
-    await user.click(await screen.findByRole('button', { name: 'shell.deleteSession' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'shell.deleteSession' }));
     await user.click(await screen.findByRole('button', { name: 'shell.confirmDeleteSession' }));
 
     await waitFor(() => {
