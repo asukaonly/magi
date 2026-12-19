@@ -60,6 +60,12 @@ and a segmented control for one choice. Use tabs when switching content panels.
 If selecting a tab changes configuration, let arrow keys move focus and
 require activation to change the value.
 
+Use the theme's text tokens at full opacity for readable hints and actions.
+Use `--input` for essential control boundaries, `--border` for structural
+separators and `--ring` for keyboard focus. Keep enabled, disabled and
+selected states distinct in both themes. Check scrollable overlays at the
+minimum desktop window size (1000 × 700) as well as 1280 × 860.
+
 Use the shared button's `busy` state while its action runs. Give icon buttons
 a localized name. Use `PanelStatus` for loading or empty content and
 `InlineLoadError` for a retryable read failure. Retain confirmed content on

@@ -22,17 +22,16 @@ export function fieldStyles(density: FieldDensity, multiline = false) {
 }
 
 /** Preserve the field boundary on raised surfaces without changing layout. */
-export const darkInsetField = [
-  'dark:bg-card dark:shadow-[inset_0_0_0_1px_hsl(var(--input))] dark:hover:bg-muted dark:hover:shadow-[inset_0_0_0_1px_hsl(var(--muted-foreground))]',
-  'dark:focus-visible:ring-ring dark:aria-invalid:shadow-[inset_0_0_0_1px_hsl(var(--destructive))] dark:aria-invalid:focus-visible:ring-destructive',
-  'dark:placeholder:text-muted-foreground',
+export const insetField = [
+  'dark:bg-card dark:hover:bg-muted shadow-[inset_0_0_0_1px_hsl(var(--input))] hover:shadow-[inset_0_0_0_1px_hsl(var(--muted-foreground))]',
+  'focus-visible:ring-ring aria-invalid:shadow-[inset_0_0_0_1px_hsl(var(--destructive))] aria-invalid:focus-visible:ring-destructive',
 ].join(' ');
 
 /** Elevated fields and matching picker triggers on the settings surface. */
 export const elevatedField = [
   'rounded-lg border-0 bg-[hsl(var(--settings-shell-elevated)/0.78)] text-foreground',
-  'shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.28)] transition-[background-color,box-shadow,color] duration-200 motion-reduce:transition-none',
-  'hover:bg-[hsl(var(--settings-shell-elevated)/0.96)] hover:shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.44)]',
-  'focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:ring-offset-0',
-  darkInsetField,
+  'transition-[background-color,box-shadow,color] duration-200 motion-reduce:transition-none',
+  'hover:bg-[hsl(var(--settings-shell-elevated)/0.96)]',
+  'focus-visible:ring-2 focus-visible:ring-offset-0',
+  insetField,
 ].join(' ');

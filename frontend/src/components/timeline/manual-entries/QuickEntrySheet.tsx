@@ -27,7 +27,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { DiscardChangesDialog, useDiscardGuard } from '@/components/ui/discard-changes-dialog';
 import { Button } from '@/components/ui/button';
-import { darkInsetField } from '@/components/ui/field-styles';
+import { insetField } from '@/components/ui/field-styles';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
@@ -858,8 +858,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             }
           }}
           className={cn(
-            'w-36 border-0 bg-[hsl(var(--app-chrome-surface)/0.72)] px-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.34)] transition-colors focus-visible:ring-offset-0',
-            darkInsetField,
+            'w-36 border-0 bg-[hsl(var(--app-chrome-surface)/0.72)] px-3 transition-colors focus-visible:ring-offset-0',
+            insetField,
           )}
         />
       ) : location ? (
@@ -1003,8 +1003,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
                 })}
                 autoFocus
                 className={cn(
-                  'min-h-[112px] resize-y border-0 bg-[hsl(var(--app-chrome-surface)/0.58)] px-3.5 py-3 leading-6 text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.36)] transition-[box-shadow,background-color] focus-visible:ring-offset-0',
-                  darkInsetField,
+                  'min-h-[112px] resize-y border-0 bg-[hsl(var(--app-chrome-surface)/0.58)] px-3.5 py-3 leading-6 text-foreground transition-[box-shadow,background-color] focus-visible:ring-offset-0',
+                  insetField,
                 )}
               />
             )}

@@ -28,9 +28,6 @@ interface SettingsPreferencesSectionProps {
 
 export type SettingsPreferencesSectionId = 'appearance' | 'desktop' | 'network' | 'diagnostics' | 'about';
 
-const settingsSwitchClassName =
-  'transition-colors duration-200 data-[state=unchecked]:bg-[hsl(var(--settings-secondary)/0.76)] data-[state=checked]:bg-primary hover:data-[state=unchecked]:bg-[hsl(var(--settings-secondary)/0.94)] hover:data-[state=checked]:bg-primary/90 focus-visible:ring-ring/30';
-
 function PreferenceToggleRow({
   label,
   description,
@@ -59,7 +56,6 @@ function PreferenceToggleRow({
         checked={checked}
         disabled={disabled}
         onCheckedChange={onCheckedChange}
-        className={settingsSwitchClassName}
       />
     </div>
   );

@@ -15,7 +15,7 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(
         ref={ref}
         type="checkbox"
         className={cn(
-          'peer col-start-1 row-start-1 size-full cursor-pointer appearance-none rounded border border-muted-foreground/70 bg-background',
+          'peer col-start-1 row-start-1 size-full cursor-pointer appearance-none rounded border border-input dark:border-muted-foreground/70 bg-background',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 forced-colors:appearance-auto',
           tone === 'destructive' ? 'checked:border-destructive checked:bg-destructive' : 'checked:border-primary checked:bg-primary',
         )}

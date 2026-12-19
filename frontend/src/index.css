@@ -176,14 +176,14 @@
     --secondary: 38 26% 92%;
     --secondary-foreground: 28 20% 28%;
     --muted: 38 24% 94%;
-    --muted-foreground: 30 12% 42%;
+    --muted-foreground: 30 12% 40%;
     --accent: 40 40% 93%;
     --accent-foreground: 28 28% 26%;
     --destructive: 0 70% 47%;
     --destructive-foreground: 0 0% 100%;
     --border: 34 18% 86%;
-    --input: 34 18% 86%;
-    --ring: 24 70% 48%;
+    --input: 30 9% 52%;
+    --ring: var(--primary);
     --app-chrome-surface: 36 30% 94.5%;
     --app-chrome-elevated: 42 42% 98%;
     --app-chrome-divider: 34 16% 84%;
@@ -200,7 +200,7 @@
     --sidebar-background-end: var(--app-chrome-surface);
     --sidebar-border: var(--app-chrome-divider);
     --sidebar-foreground: 30 18% 27%;
-    --sidebar-muted: 32 10% 46%;
+    --sidebar-muted: var(--muted-foreground);
     --sidebar-hover: 40 26% 90%;
     --sidebar-active: 32 45% 87%;
     --sidebar-active-foreground: 26 45% 30%;
@@ -209,10 +209,10 @@
     --sidebar-tool-hover: 38 22% 86%;
     --sidebar-menu: 42 24% 92%;
     --sidebar-shadow: 28 22% 22%;
-    --sidebar-badge: 24 82% 46%;
+    --sidebar-badge: var(--primary);
     --sidebar-badge-foreground: 40 50% 97%;
     --sidebar-divider: 34 16% 84%;
-    --sidebar-ring: 24 70% 48%;
+    --sidebar-ring: var(--ring);
     --settings-background: var(--chat-surface);
     --settings-foreground: 28 22% 18%;
     --settings-card: 40 55% 99.2%;
@@ -224,7 +224,7 @@
     --settings-accent: 34 38% 90%;
     --settings-accent-foreground: 26 36% 28%;
     --settings-border: 34 18% 85%;
-    --settings-input: 34 18% 84%;
+    --settings-input: var(--input);
     --settings-nav-active: var(--sidebar-active);
     --settings-nav-active-foreground: var(--sidebar-active-foreground);
     --settings-nav-hover: var(--sidebar-hover);
@@ -249,8 +249,8 @@
     --memory-tag-bg: 40 45% 97%;
     --memory-tag-border: 34 18% 86%;
     --memory-input-bg: 40 55% 99.5%;
-    --memory-input-border: 34 18% 85%;
-    --memory-input-placeholder: 30 12% 54%;
+    --memory-input-border: var(--input);
+    --memory-input-placeholder: var(--memory-muted);
     --memory-empty-bg: 38 30% 95%;
     --memory-empty-border: 34 20% 82%;
     --memory-shadow: 28 24% 28%;
@@ -579,7 +579,6 @@
 .rich-text-content p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   color: hsl(var(--muted-foreground));
-  opacity: 0.55;
   pointer-events: none;
   float: left;
   height: 0;
