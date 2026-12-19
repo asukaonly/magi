@@ -8,6 +8,10 @@ import { attentionWatchesApi, type AttentionWatch, type WatchFields, type WatchM
 import { personalTasksApi } from '@/api/modules/personalTasks';
 import { Ellipsis } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { DiscardChangesDialog, useDiscardGuard } from '@/components/ui/discard-changes-dialog';
+import { useTaskContentKey } from './useTaskContentKey';
 import { Button } from '@/components/ui/button';
 import { TaskInstantField } from './components/TaskInstantField';
 import { taskInstant, unresolvedInstant } from './utils/taskInstant';
@@ -27,6 +31,11 @@ const emptyFields = (): WatchFields => ({ title: '', condition: '', sources: [],
 type Editor = { watch: AttentionWatch | null; fields: WatchFields };
 
 export const AttentionWatchesPage = () => {
+  const scope = useTaskContentKey();
+  return <AttentionWatchesView key={scope} scope={scope} />;
+};
+
+function AttentionWatchesView({ scope }: { scope: string }) {
   const { t } = useTranslation('app');
   const [params, setParams] = useSearchParams();
   const selected = params.get('watch');
@@ -37,25 +46,28 @@ export const AttentionWatchesPage = () => {
   const [pending, setPending] = useState(false);
   const operationIds = useRef(new Map<string, string>());
   const generation = getRuntimeGeneration();
-  const own = useRequestOwner(String(generation));
+  const own = useRequestOwner(scope);
   const client = useQueryClient();
-  const page = useQuery({ queryKey: ['attention-watches', generation, offset],
+  const page = useQuery({ queryKey: ['attention-watches', scope, offset],
     queryFn: ({ signal }) => attentionWatchesApi.list(offset, signal) });
-  const detail = useQuery({ queryKey: ['attention-watch', generation, selected], enabled: Boolean(selected),
+  const detail = useQuery({ queryKey: ['attention-watch', scope, selected], enabled: Boolean(selected),
     queryFn: ({ signal }) => attentionWatchesApi.get(selected ?? '', signal) });
   const refresh = async () => { await Promise.all([
-    client.invalidateQueries({ queryKey: ['attention-watches', generation] }),
-    client.invalidateQueries({ queryKey: ['attention-watch', generation] }),
+    client.invalidateQueries({ queryKey: ['attention-watches', scope] }),
+    client.invalidateQueries({ queryKey: ['attention-watch', scope] }),
   ]); };
   useCenterRefresh(refresh, [PERSONAL_TASKS_RESOURCE, 'memory', 'notifications']);
+  const linkedLoadError = t('attentionWatches.loadFailed');
   useEffect(() => {
     if (!linkedItem) return;
     const controller = new AbortController();
     void personalTasksApi.get(linkedItem, controller.signal).then(({ item }) => {
-      if (!controller.signal.aborted) setEditor({ watch: null, fields: { ...emptyFields(), title: item.title, item_id: item.id } });
-    }).catch(() => { if (!controller.signal.aborted) toast.error(t('attentionWatches.loadFailed')); });
+      if (!controller.signal.aborted) {
+        setEditor(existing => existing ?? { watch: null, fields: { ...emptyFields(), title: item.title, item_id: item.id } });
+      }
+    }).catch(() => { if (!controller.signal.aborted) toast.error(linkedLoadError); });
     return () => controller.abort();
-  }, [linkedItem, t]);
+  }, [linkedItem, linkedLoadError]);
 
   const mutate = async (command: Omit<WatchMutation, 'request_id'>) => {
     if (pending) return;
@@ -67,6 +79,7 @@ export const AttentionWatchesPage = () => {
     try {
       const result = await attentionWatchesApi.mutate({ ...command, request_id: requestId });
       if (!current() || generation !== getRuntimeGeneration()) return;
+      operationIds.current.delete(key);
       setEditor(null); setDeleting(null);
       await setParams(result.watch ? { watch: result.watch.id } : {});
       await refresh();
@@ -79,7 +92,7 @@ export const AttentionWatchesPage = () => {
   const selectedExtra = !detail.isError && detail.data && !items.some((item) => item.id === detail.data.id) ? detail.data : null;
   return <TasksPageFrame onRefresh={asEventHandler(refresh)} refreshing={page.isFetching}
     loadError={page.isError || detail.isError ? t('attentionWatches.loadFailed') : null}
-    actions={<Button onClick={() => setEditor({ watch: null, fields: emptyFields() })}>{t('attentionWatches.create')}</Button>}>
+    actions={<Button disabled={pending} onClick={() => setEditor({ watch: null, fields: emptyFields() })}>{t('attentionWatches.create')}</Button>}>
     <div className="mx-auto max-w-4xl space-y-4 p-5">
       <p className="text-sm leading-6 text-muted-foreground">{t('attentionWatches.scope')}</p>
       <details className="text-xs leading-5 text-muted-foreground"><summary className="cursor-pointer">{t('attentionWatches.limits')}</summary><p className="mt-2">{t('attentionWatches.budget')}</p></details>
@@ -91,19 +104,21 @@ export const AttentionWatchesPage = () => {
       {offset > 0 || page.data?.next_offset != null ? <div className="flex gap-2"><Button variant="ghost" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 50))}>{t('attentionWatches.previous')}</Button>
         <Button variant="ghost" disabled={page.data?.next_offset == null} onClick={() => setOffset(page.data?.next_offset ?? offset)}>{t('attentionWatches.next')}</Button></div> : null}
     </div>
-    {editor ? <WatchEditor editor={editor} sources={page.data?.sources ?? []} pending={pending}
+    {editor ? <WatchEditor key={editor.watch?.id ?? editor.fields.item_id ?? 'create'} editor={editor} sources={page.data?.sources ?? []} pending={pending}
       onClose={() => { if (!pending) { setEditor(null); if (linkedItem) void setParams({}); } }}
       onSave={(fields) => mutate({ action: editor.watch ? 'update' : 'create', watch_id: editor.watch?.id, expected_version: editor.watch?.version ?? 0, fields })} /> : null}
-    <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !pending) setDeleting(null); }}>
-      <DialogContent><DialogHeader><DialogTitle>{t('attentionWatches.delete')}</DialogTitle><DialogDescription>{t('attentionWatches.deleteConfirm', { title: deleting?.title })}</DialogDescription></DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" disabled={pending} onClick={() => setDeleting(null)}>{t('common.cancel')}</Button>
-          <Button variant="destructive" disabled={pending} onClick={asEventHandler(async () => { if (deleting) await act(deleting, 'delete'); })}>{t('attentionWatches.delete')}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ConfirmDialog
+      open={deleting !== null}
+      title={t('attentionWatches.delete')}
+      description={t('attentionWatches.deleteConfirm', { title: deleting?.title ?? '' })}
+      confirmLabel={t('attentionWatches.delete')}
+      busy={pending}
+      destructive
+      onCancel={() => setDeleting(null)}
+      onConfirm={asEventHandler(async () => { if (deleting) await act(deleting, 'delete'); })}
+    />
   </TasksPageFrame>;
-};
+}
 
 function WatchCard({ watch, selected, pending, onAction, onEdit, onDelete, onChanged }: {
   watch: AttentionWatch; selected: boolean; pending: boolean;
@@ -153,9 +168,16 @@ function WatchEditor({ editor, sources, pending, onClose, onSave }: { editor: Ed
   const expiryValid = !unresolvedInstant(expiry) && (expiry.seconds === null || expiry.seconds * 1000 > Date.now());
   const missingSource = fields.sources.some((source) => !sources.includes(source));
   const valid = fields.title.trim() && fields.condition.trim() && fields.sources.length > 0 && !missingSource && expiryValid;
+  const initial = editor.fields;
+  const guard = useDiscardGuard({
+    dirty: fields.title !== initial.title || fields.condition !== initial.condition || expiry !== initialExpiry
+      || fields.sources.length !== initial.sources.length || fields.sources.some(source => !initial.sources.includes(source)),
+    busy: pending,
+  });
+  const requestClose = () => guard.request(onClose);
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl flex-col overflow-hidden">
+    <Dialog open onOpenChange={(open) => { if (!open) requestClose(); }}>
+      <DialogContent dismissLocked={pending} className="flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl flex-col overflow-hidden">
         <DialogHeader className="shrink-0 pr-16">
           <DialogTitle>{t(editor.watch ? 'attentionWatches.edit' : 'attentionWatches.create')}</DialogTitle>
           <DialogDescription>{t('attentionWatches.editorHint')}</DialogDescription>
@@ -169,12 +191,12 @@ function WatchEditor({ editor, sources, pending, onClose, onSave }: { editor: Ed
           <div className="min-h-0 space-y-5 overflow-y-auto px-6 pb-5 pt-2">
             <label className="grid gap-2 text-sm font-medium">
               {t('attentionWatches.fields.title')}
-              <Input required maxLength={200} value={fields.title} placeholder={t('attentionWatches.titleExample')}
+              <Input disabled={pending} required maxLength={200} value={fields.title} placeholder={t('attentionWatches.titleExample')}
                 onChange={(event) => setFields({ ...fields, title: event.target.value })} />
             </label>
             <label className="grid gap-2 text-sm font-medium">
               {t('attentionWatches.fields.condition')}
-              <Textarea required maxLength={1500} value={fields.condition} placeholder={t('attentionWatches.conditionExample')}
+              <Textarea disabled={pending} required maxLength={1500} value={fields.condition} placeholder={t('attentionWatches.conditionExample')}
                 onChange={(event) => setFields({ ...fields, condition: event.target.value })} />
             </label>
             <fieldset className="min-w-0">
@@ -182,7 +204,7 @@ function WatchEditor({ editor, sources, pending, onClose, onSave }: { editor: Ed
               <div className="grid gap-2 sm:grid-cols-2">
                 {[...new Set([...sources, ...fields.sources])].map((source) => (
                   <label key={source} className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border/70 px-3 py-2 text-sm hover:bg-muted/40 has-checked:border-primary has-checked:bg-primary/5">
-                    <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={fields.sources.includes(source)}
+                    <Checkbox disabled={pending} checked={fields.sources.includes(source)}
                       onChange={(event) => setFields({ ...fields, sources: event.target.checked
                         ? [...fields.sources, source] : fields.sources.filter((item) => item !== source) })} />
                     <span className="break-words">{getMemorySourceLabel(t, source)}</span>
@@ -205,12 +227,13 @@ function WatchEditor({ editor, sources, pending, onClose, onSave }: { editor: Ed
             </details>
           </div>
           <DialogFooter className="shrink-0">
-            <Button type="button" variant="outline" disabled={pending} onClick={onClose}>{t('common.cancel')}</Button>
+            <Button type="button" variant="outline" disabled={pending} onClick={requestClose}>{t('common.cancel')}</Button>
             <Button type="submit" disabled={!valid || pending}>
               {pending ? t('common.saving') : t(editor.watch ? 'common.save' : 'attentionWatches.save')}
             </Button>
           </DialogFooter>
         </form>
+        <DiscardChangesDialog {...guard.dialog} />
       </DialogContent>
     </Dialog>
   );

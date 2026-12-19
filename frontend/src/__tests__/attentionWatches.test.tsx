@@ -1,9 +1,12 @@
 import { APP_EVENTS } from '@/constants/events';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { personalTasksApi } from '@/api/modules/personalTasks';
+import { personalDetail } from './fixtures/personalTasks';
+import { advanceBrowserContentGeneration } from '@/lib/browserContentGeneration';
 import { api } from '@/api/client';
 import { attentionWatchesApi, type AttentionWatch } from '@/api/modules/attentionWatches';
 import { AttentionWatchesPage } from '@/pages/tasks-pages/AttentionWatchesPage';
@@ -14,9 +17,9 @@ const watch: AttentionWatch = { id: 'w1', title: 'Version release', condition: '
   expires_at: null, item_id: null, version: 1, status: 'active', created_at: 1, updated_at: 1,
   last_checked_at: null, check_status: 'waiting', result: null };
 beforeEach(() => vi.restoreAllMocks());
-function show() {
+function show(path = '/') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><MemoryRouter><AttentionWatchesPage /></MemoryRouter></QueryClientProvider>);
+  return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[path]}><AttentionWatchesPage /></MemoryRouter></QueryClientProvider>);
 }
 
 it('requires an explicit condition and source before creating a watch', async () => {
@@ -137,4 +140,69 @@ it('refreshes remote watch changes using the resource emitted for the actual API
   window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, {detail: {resource: path.split('/')[1]}}));
   await screen.findByText('attentionWatches.statuses.paused');
   expect(list).toHaveBeenCalledTimes(2);
+});
+
+it('guards unsaved watch changes, but ignores reordering the same source set', async () => {
+  const user = userEvent.setup();
+  const sources = ['chat', 'notes'];
+  vi.spyOn(attentionWatchesApi, 'list').mockResolvedValue({ items: [{...watch, sources}], sources, next_offset: null });
+  const mutate = vi.spyOn(attentionWatchesApi, 'mutate');
+  show();
+  await user.click(await screen.findByRole('button', { name: 'attentionWatches.edit' }));
+  const chat = screen.getByRole('checkbox', { name: 'chat' });
+  await user.click(chat);
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'controls.keepEditing' }));
+  expect(chat).not.toBeChecked();
+  await user.click(chat);
+  await user.click(screen.getByRole('button', { name: 'common.cancel' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'attentionWatches.edit' }));
+  const input = screen.getByLabelText('attentionWatches.fields.condition');
+  fireEvent.change(input, { target: { value: 'Private criteria' } });
+  await user.click(screen.getByRole('button', { name: 'common.cancel' }));
+  await user.click(screen.getByRole('button', { name: 'controls.keepEditing' }));
+  expect(input).toHaveValue('Private criteria');
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'controls.discard' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(mutate).not.toHaveBeenCalled();
+});
+
+it('does not overwrite a manually opened draft when linked item details arrive late', async () => {
+  vi.spyOn(attentionWatchesApi, 'list').mockResolvedValue({ items: [], sources: ['chat'], next_offset: null });
+  let resolve!: (detail: ReturnType<typeof personalDetail>) => void;
+  const get = vi.spyOn(personalTasksApi, 'get').mockImplementation(() => new Promise(done => { resolve = done; }));
+  show('/tasks/watches?item=item-one');
+  await screen.findByText('attentionWatches.empty');
+  fireEvent.click(screen.getByRole('button', { name: 'attentionWatches.create' }));
+  const input = screen.getByLabelText('attentionWatches.fields.title');
+  fireEvent.change(input, { target: { value: 'My own draft' } });
+  await act(async () => { resolve(personalDetail()); });
+  expect(input).toHaveValue('My own draft');
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it('locks a pending save, preserves failed edits and clears them on content reset', async () => {
+  const list = vi.spyOn(attentionWatchesApi, 'list').mockResolvedValue({ items: [watch], sources: ['chat'], next_offset: null });
+  let reject!: (reason: Error) => void;
+  vi.spyOn(attentionWatchesApi, 'mutate').mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
+  const user = userEvent.setup();
+  show();
+  await user.click(await screen.findByRole('button', { name: 'attentionWatches.edit' }));
+  const input = screen.getByLabelText('attentionWatches.fields.title');
+  fireEvent.change(input, { target: { value: 'Private criteria' } });
+  await user.click(screen.getByRole('button', { name: 'common.save' }));
+  await user.keyboard('{Escape}');
+  expect(input).toBeDisabled();
+  expect(screen.queryByText('controls.discardTitle')).not.toBeInTheDocument();
+  await act(async () => { reject(new Error('Offline')); });
+  await waitFor(() => expect(input).toBeEnabled());
+  expect(input).toHaveValue('Private criteria');
+  list.mockResolvedValue({ items: [], sources: [], next_offset: null });
+  act(() => { advanceBrowserContentGeneration(); });
+  expect(input).not.toBeInTheDocument();
+  expect(screen.queryByText(watch.title)).not.toBeInTheDocument();
+  await screen.findByText('attentionWatches.empty');
 });

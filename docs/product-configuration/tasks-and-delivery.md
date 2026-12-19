@@ -38,7 +38,9 @@ discard the draft. Resetting local content or changing centers clears drafts.
 
 Both personal tasks and watches subscribe to the `personal-tasks` resource
 at the center. The shared refresh cycle coalesces change hints and reconciles
-on focus or after 30 seconds if no hint arrives.
+on focus or after 30 seconds if no hint arrives. Watch criteria, checked
+sources and expiry can be discarded only after confirming dismissal. A
+failed save leaves the editor open with its changes.
 
 The next-action view includes active actions whose defer date has arrived and
 whose parent project is active. Due dates do not implicitly create reminders.
