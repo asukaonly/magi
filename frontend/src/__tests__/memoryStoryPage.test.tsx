@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 
+import { APP_EVENTS } from '@/constants/events';
+import { clearCenterSnapshots } from '@/runtime/center-snapshots';
 import { MemoryStoryPage } from '@/pages/memory-pages/MemoryStoryPage';
 import { memoryStoriesApi } from '@/api/modules/memoryStories';
 import type { StoryFeedPayload, StoryItem } from '@/api/modules/memoryStories';
@@ -150,6 +152,8 @@ const makePayload = (
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(memoryStoriesApi.list).mockReset();
+  clearCenterSnapshots();
   vi.mocked(memoryStoriesApi.evidence).mockResolvedValue({
     summary_id: 'x', summary_type: 'insight', summary_category: 'state_change',
     mode: 'source_ids', items: [], total: 0,
@@ -310,6 +314,58 @@ describe('MemoryStoryPage', () => {
     });
     expect(screen.getByTestId('memory-stories-feed').textContent).toContain('任务复盘内容');
     expect(screen.getByTestId('memory-stories-feed').textContent).not.toContain('时段总结内容');
+  });
+
+  it.each(['append', 'refresh'])('retains the requested depth when %s starts first', async (first) => {
+    const user = userEvent.setup();
+    const page = Array.from({ length: 30 }, (_, index) => makeStory(String(index), { content: 'item ' + index }));
+    const head = makePayload(page, { total: 31 });
+    const tail = makePayload([page[29], makeStory('older', { content: 'older summary' })], { offset: 30, total: 32 });
+    let resolve!: (data: StoryFeedPayload) => void;
+    const slow = new Promise<StoryFeedPayload>((done) => { resolve = done; });
+    const list = vi.mocked(memoryStoriesApi.list).mockResolvedValueOnce(head).mockReturnValueOnce(slow);
+    if (first === 'append') list.mockResolvedValueOnce(head);
+    list.mockResolvedValueOnce(tail);
+    renderPage();
+    const more = await screen.findByRole('button', { name: '加载更早总结' });
+    if (first === 'append') await user.click(more);
+    window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'memory' } }));
+    await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(first === 'append' ? 2 : 1), { timeout: 3000 });
+    if (first === 'refresh') {
+      await user.click(more);
+      await act(async () => { resolve(head); });
+    } else {
+      await act(async () => { resolve(makePayload([makeStory('stale', { content: 'stale summary' })])); });
+    }
+    expect(await screen.findByText('older summary')).toBeVisible();
+    expect(screen.queryByText('stale summary')).toBeNull();
+    expect(screen.getAllByText('item 29')).toHaveLength(1);
+    expect(list.mock.calls.map(([params]) => params?.offset)).toEqual(first === 'append' ? [0, 30, 0, 30] : [0, 0, 30]);
+  });
+
+  it('offers retry instead of claiming the feed is empty after a failed read', async () => {
+    vi.mocked(memoryStoriesApi.list).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(makePayload([makeStory('retry', { content: 'recovered' })]));
+    renderPage();
+    const alert = await screen.findByRole('alert');
+    expect(screen.queryByText('继续使用一段时间，这里会出现它对你的观察。')).toBeNull();
+    await userEvent.click(within(alert).getByRole('button'));
+    expect(await screen.findByText('recovered')).toBeVisible();
+  });
+
+  it('keeps confirmed rows and retries the failed offset', async () => {
+    const page = Array.from({ length: 30 }, (_, index) => makeStory(String(index), { content: 'item ' + index }));
+    const list = vi.mocked(memoryStoriesApi.list).mockResolvedValueOnce(makePayload(page, { total: 31 }))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(makePayload([makeStory('tail', { content: 'tail' })], { offset: 30, total: 31 }));
+    renderPage();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: '加载更早总结' }));
+    const alert = await screen.findByRole('alert');
+    expect(screen.getByText('item 29')).toBeVisible();
+    await user.click(within(alert).getByRole('button'));
+    expect(await screen.findByText('tail')).toBeVisible();
+    expect(list.mock.calls.map(([params]) => params?.offset)).toEqual([0, 30, 30]);
   });
 
   it('loads earlier summaries from the next offset', async () => {

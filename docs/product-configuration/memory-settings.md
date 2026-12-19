@@ -14,6 +14,12 @@ the fact separately from their semantic editor; controlled options have localize
 labels while the submitted value remains structured. These display rules do not
 change confirmation, promotion, evidence or forgetting policies.
 
+The summary feed keeps the visible rows, server offset and counts together per
+filter and language. A background refresh preserves both loaded pages and an
+in-flight request for older summaries. It publishes one complete snapshot,
+deduplicated by summary ID. Failed reads offer retry without discarding a
+confirmed snapshot. Content resets invalidate these snapshots.
+
 Chat memory references, Pending judgments and conflicts, portrait items, and Recall
 results share an on-demand evidence detail. It reads the exact assertion or
 relationship identity, then loads referenced source records with source labels and

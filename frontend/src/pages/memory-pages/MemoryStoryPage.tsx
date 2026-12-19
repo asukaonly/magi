@@ -14,7 +14,9 @@ import StoryCard from '@/components/memory/story/StoryCard';
 import StoryDetailRail from '@/components/memory/story/StoryDetailRail';
 import { formatOverviewStoryPeriod } from './overview/overviewModel';
 import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS } from './MemoryPageFrame';
-import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import { Button } from '@/components/ui/button';
+import { InlineLoadError } from '@/components/ui/inline-load-error';
+import { PanelStatus } from '@/components/ui/panel-status';
 import { cn } from '@/lib/utils';
 
 type StoryFilter = 'all' | 'periodic' | 'observations' | 'tasks';
@@ -63,92 +65,104 @@ const decrementStatsForStory = (stats: StoryFeedStats, story: StoryItem): StoryF
   };
 };
 
-const itemsCache = createPageSnapshots<StoryItem[]>([]);
-const statsCache = createPageSnapshots<StoryFeedStats>(EMPTY_STATS);
-const hasMoreCache = createPageSnapshots<boolean>(false);
+interface StoryFeed {
+  items: StoryItem[];
+  stats: StoryFeedStats;
+  offset: number;
+  hasMore: boolean;
+}
+
+const feedCache = createPageSnapshots<StoryFeed | null>(null);
+const EMPTY_ITEMS: StoryItem[] = [];
 
 export const MemoryStoryPage = () => {
   const { t, i18n } = useTranslation('app');
   const [activeFilter, setActiveFilter] = useState<StoryFilter>('all');
   const scope = JSON.stringify([activeFilter, i18n.language]);
-  const [items, setItems] = usePageSnapshot(itemsCache, scope);
-  const [stats, setStats] = usePageSnapshot(statsCache, scope);
-  const [loading, setLoading] = useState(() => !itemsCache.cache.peek(scope));
+  const [feed, setFeed] = usePageSnapshot(feedCache, scope);
+  const items = feed?.items ?? EMPTY_ITEMS;
+  const stats = feed?.stats ?? EMPTY_STATS;
   const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = usePageSnapshot(hasMoreCache, scope);
-  const [detailStory, setDetailStory] = useState<StoryItem | null>(null);
+  const [error, setError] = useState<{ message: string; append: boolean } | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const detailStory = items.find(item => item.summary_id === detailId) ?? null;
 
-  const beginRead = useRequestOwner(activeFilter);
-  const loadedCount = useRef(PAGE_SIZE);
-  const fetchFeed = useCallback(async (silent = false) => {
+  const beginRead = useRequestOwner(scope);
+  const plan = useRef({ running: false, target: 0 });
+  const fetchFeed = useCallback(async (append = false) => {
+    const cached = feedCache.cache.peek(scope);
+    const read = plan.current;
+    if (append) {
+      if (!cached?.hasMore) return;
+      // Extend a refresh in progress. A superseding refresh inherits this target too.
+      read.target = cached.offset + PAGE_SIZE;
+      setLoadingMore(true);
+      if (read.running) return;
+    }
+    read.running = true;
     const isCurrent = beginRead('feed');
-    if (!silent) setLoading(true);
-    const targetSize = silent ? Math.max(PAGE_SIZE, loadedCount.current) : PAGE_SIZE;
+    setError(null);
+    const rows = new Map((append ? cached?.items : undefined)?.map(item => [item.summary_id, item]));
+    let offset = append && cached ? cached.offset : 0;
+    const depth = Math.max(PAGE_SIZE, cached?.offset ?? 0);
     try {
-      const nextItems: StoryItem[] = [];
-      let lastPageSize = 0;
-      let nextStats = EMPTY_STATS;
-      do {
+      for (;;) {
         const payload = await memoryStoriesApi.list({
-          limit: PAGE_SIZE, offset: nextItems.length, surface: 'summary', group: groupForFilter(activeFilter),
+          limit: PAGE_SIZE, offset, surface: 'summary', group: groupForFilter(activeFilter),
         });
         if (!isCurrent()) return;
-        nextItems.push(...payload.items);
-        nextStats = payload.stats || EMPTY_STATS;
-        lastPageSize = payload.items.length;
-      } while (lastPageSize === PAGE_SIZE && nextItems.length < targetSize);
-      setItems(nextItems);
-      loadedCount.current = nextItems.length;
-      setStats(nextStats);
-      setHasMore(lastPageSize === PAGE_SIZE);
-      setDetailStory((current) => current ? nextItems.find((item) => item.summary_id === current.summary_id) ?? current : null);
-    } catch (error) {
-      if (isCurrent() && !silent) toast.error(t('memory.loadFailed', { message: error instanceof Error ? error.message : String(error) }));
+        for (const item of payload.items) rows.set(item.summary_id, item);
+        // Server offsets count records even when adjacent pages overlap.
+        offset += payload.items.length;
+        const hasMore = payload.items.length > 0 && offset < payload.total;
+        if (!hasMore || offset >= Math.max(depth, read.target)) {
+          setFeed({ items: [...rows.values()], stats: payload.stats ?? EMPTY_STATS, offset, hasMore });
+          setDetailId(current => current && rows.has(current) ? current : null);
+          break;
+        }
+      }
+    } catch (cause) {
+      if (isCurrent()) {
+        setError({
+          message: t('memory.loadFailed', { message: cause instanceof Error ? cause.message : String(cause) }),
+          append: read.target > depth,
+        });
+      }
     } finally {
-      if (isCurrent()) { setLoading(false); setLoadingMore(false); }
+      if (isCurrent()) {
+        read.running = false;
+        read.target = 0;
+        setLoadingMore(false);
+      }
     }
-  }, [activeFilter, beginRead, t, setItems, setStats, setHasMore]);
+  }, [activeFilter, beginRead, scope, t, setFeed]);
 
   useEffect(() => {
-    const cached = itemsCache.cache.get(scope);
-    loadedCount.current = cached?.length ?? PAGE_SIZE;
-    void fetchFeed(!!cached);
-  }, [fetchFeed, scope]);
-  useCenterRefresh(() => fetchFeed(true), ["memory"]);
+    plan.current = { running: false, target: 0 };
+    setLoadingMore(false);
+    setDetailId(null);
+    void fetchFeed();
+  }, [fetchFeed]);
+  useCenterRefresh(() => fetchFeed(), ['memory']);
 
   const handleArchive = useCallback(async (story: StoryItem) => {
-    await memoryStoriesApi.review(story.summary_id, { review_state: 'archived' });
-    setStats((current) => decrementStatsForStory(current, story));
-    setItems((prev) => prev.map((it) =>
-      it.summary_id === story.summary_id ? { ...it, review_state: 'archived' } : it
-    ));
-    setDetailStory((current) => (
-      current?.summary_id === story.summary_id ? { ...current, review_state: 'archived' } : current
-    ));
-  }, [setItems, setStats]);
-
-  const handleLoadMore = useCallback(async () => {
-    if (loadingMore || !hasMore) return;
-    const isCurrent = beginRead('feed');
-    setLoadingMore(true);
+    const activePlan = plan.current;
     try {
-      const payload = await memoryStoriesApi.list({
-        limit: PAGE_SIZE,
-        offset: items.length,
-        surface: 'summary',
-        group: groupForFilter(activeFilter),
+      await memoryStoriesApi.review(story.summary_id, { review_state: 'archived' });
+      setFeed(current => {
+        const existing = current?.items.find(item => item.summary_id === story.summary_id);
+        if (!current || !existing) return current;
+        return {
+          ...current,
+          stats: decrementStatsForStory(current.stats, existing),
+          items: current.items.map(item => item === existing ? { ...item, review_state: 'archived' } : item),
+        };
       });
-      if (!isCurrent()) return;
-      setItems((prev) => [...prev, ...payload.items]);
-      loadedCount.current = items.length + payload.items.length;
-      setStats(payload.stats || EMPTY_STATS);
-      setHasMore(payload.items.length === PAGE_SIZE);
-    } catch (error) {
-      if (isCurrent()) toast.error(t('memory.loadFailed', { message: error instanceof Error ? error.message : String(error) }));
-    } finally {
-      if (isCurrent()) { setLoadingMore(false); setLoading(false); }
+      if (activePlan === plan.current && activePlan.running) void fetchFeed();
+    } catch (cause) {
+      toast.error(t('memory.loadFailed', { message: cause instanceof Error ? cause.message : String(cause) }));
     }
-  }, [activeFilter, hasMore, items.length, loadingMore, beginRead, t, setItems, setStats, setHasMore]);
+  }, [fetchFeed, setFeed]);
 
   const summaryItems = useMemo(
     () => items.filter((story) => story.summary_feed_visible),
@@ -204,11 +218,9 @@ export const MemoryStoryPage = () => {
     >
       <h1 className="sr-only">{t('memory.stories.title')}</h1>
       <section data-testid="memory-stories-feed" className="space-y-6">
-        {loading ? (
-          <div className={`${MEMORY_EMPTY_PANEL_CLASS} flex items-center gap-2`}>
-            <LoadingSpinner className="h-4 w-4" />
-            <span>{t('memory.stories.loading')}</span>
-          </div>
+        {error && <InlineLoadError message={error.message} onRetry={() => void fetchFeed(error.append)} />}
+        {!feed ? (
+          !error && <PanelStatus loading className={MEMORY_EMPTY_PANEL_CLASS} message={t('memory.stories.loading')} />
         ) : (
           <>
             {filteredItems.length === 0 ? (
@@ -235,7 +247,7 @@ export const MemoryStoryPage = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setDetailStory(featuredStory)}
+                      onClick={() => setDetailId(featuredStory.summary_id)}
                       aria-label={t('memory.stories.actions.readFull')}
                       className="group mt-5 block w-full rounded-md text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.2)]"
                     >
@@ -269,38 +281,32 @@ export const MemoryStoryPage = () => {
                           key={story.summary_id}
                           story={story}
                           onArchive={() => void handleArchive(story)}
-                          onOpenDetail={() => setDetailStory(story)}
+                          onOpenDetail={() => setDetailId(story.summary_id)}
                         />
                       ))}
                     </div>
                   </section>
                 ) : null}
-
-                <div className="flex justify-center pt-1">
-                  {hasMore ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleLoadMore()}
-                      disabled={loadingMore}
-                      className="rounded-xl border border-[hsl(var(--memory-border)/0.58)] bg-[hsl(var(--memory-panel-elevated)/0.72)] px-5 py-2.5 text-sm font-medium text-[hsl(var(--memory-title))] transition-colors hover:bg-[hsl(var(--memory-panel-elevated)/0.92)] disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      {loadingMore ? t('memory.stories.pagination.loading') : t('memory.stories.pagination.loadMore')}
-                    </button>
-                  ) : summaryItems.length > 0 ? (
-                    <span className="text-xs text-[hsl(var(--memory-muted))]">
-                      {t('memory.stories.pagination.end')}
-                    </span>
-                  ) : null}
-                </div>
               </>
             )}
+            <div className="flex justify-center pt-1">
+              {feed.hasMore ? (
+                <Button type="button" variant="outline" busy={loadingMore} onClick={() => void fetchFeed(true)}>
+                  {loadingMore ? t('memory.stories.pagination.loading') : t('memory.stories.pagination.loadMore')}
+                </Button>
+              ) : filteredItems.length > 0 ? (
+                <span className="text-xs text-[hsl(var(--memory-muted))]">
+                  {t('memory.stories.pagination.end')}
+                </span>
+              ) : null}
+            </div>
           </>
         )}
       </section>
 
       <StoryDetailRail
         story={detailStory}
-        onClose={() => setDetailStory(null)}
+        onClose={() => setDetailId(null)}
       />
     </MemoryPageFrame>
   );
