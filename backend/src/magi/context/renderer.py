@@ -548,26 +548,15 @@ class PromptContextRenderer:
                 "",
             ])
 
-        entity_cards = retrieval.l2_entity_cards or []
-        if entity_cards:
-            sections.append("## Entity Cards (L2)")
-            for item in entity_cards:
-                sections.append(f"* {self._format_memory_item(item)}")
-            sections.append("")
-
-        reflection = retrieval.l3_reflection_memory or []
-        if reflection:
-            sections.append("## Reflection Memory (L3)")
-            for item in reflection:
-                sections.append(f"* {self._format_memory_item(item)}")
-            sections.append("")
-
-        procedures = retrieval.l4_procedural_memory or []
-        if procedures:
-            sections.append("## Procedural Memory (L4)")
-            for item in procedures:
-                sections.append(f"* {self._format_memory_item(item)}")
-            sections.append("")
+        for heading, items in (
+            ("Entity Cards (L2)", retrieval.l2_entity_cards),
+            ("Reflection Memory (L3)", retrieval.l3_reflection_memory),
+            ("Procedural Memory (L4)", retrieval.l4_procedural_memory),
+        ):
+            if items:
+                sections.append(f"## {heading}")
+                sections.extend(f"* {self._format_memory_item(item)}" for item in items)
+                sections.append("")
 
         pref = retrieval.preference_memory or {}
         user_pref = pref.get("user_preferences", {}) if isinstance(pref, dict) else {}
