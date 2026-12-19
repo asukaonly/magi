@@ -1137,6 +1137,43 @@ defineChatPageSuite('ChatPage message interactions', () => {
     expect(screen.queryByTestId('chat-label-popover')).not.toBeInTheDocument();
   });
 
+  it('keeps a keyboard label editable after a failed submit and respects dismissal during retry', async () => {
+    const user = userEvent.setup();
+    useConversationStore.getState().receiveHistory('session-1', normalizeHistoryMessages([{
+      message_id: 'label-retry', message_kind: 'assistant_final', role: 'assistant', kind: 'assistant',
+      content: 'Keyboard retry', timestamp: 1000, turn_id: 'label-retry',
+    }]));
+    let fail!: (reason: Error) => void;
+    vi.mocked(messagesApi.labelMessage).mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
+    render(<ChatPage />);
+    screen.getByRole('button', { name: 'chat.label.action' }).focus();
+    await user.keyboard('{Enter}');
+    const panel = screen.getByRole('dialog', { name: 'chat.label.action' });
+    const input = within(panel).getByRole('textbox');
+    const send = within(panel).getByRole('button', { name: 'chat.label.send' });
+    await user.keyboard('重试{Tab}');
+    expect(send).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(send).toBeDisabled();
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute('readonly');
+    await user.keyboard('{Enter}');
+    expect(messagesApi.labelMessage).toHaveBeenCalledTimes(1);
+    await act(async () => fail(new Error('offline')));
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('重试');
+    expect(input).not.toHaveAttribute('readonly');
+    await user.tab();
+    expect(send).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(messagesApi.labelMessage).toHaveBeenCalledTimes(2);
+    const composer = screen.getByPlaceholderText('chat.inputPlaceholder');
+    await user.click(composer);
+    await act(async () => fail(new Error('offline')));
+    expect(panel).not.toBeInTheDocument();
+    expect(composer).toHaveFocus();
+  });
+
   it('opens the label popover and applies an emoji label without adding a new bubble', async () => {
     const user = userEvent.setup();
     vi.mocked(messagesApi.labelMessage).mockResolvedValue({

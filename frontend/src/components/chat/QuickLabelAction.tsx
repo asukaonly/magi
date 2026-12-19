@@ -37,6 +37,9 @@ export function QuickLabelAction({ onApply }: QuickLabelActionProps) {
 
   const apply = asEventHandler(async (kind: 'emoji' | 'text', text: string) => {
     if (pending || composing.current || !text.trim()) return;
+    // Disabling a focused button can send focus to the page. Keep it on the
+    // read-only editor now so a late failure never refocuses a dismissed panel.
+    input.current?.focus({ preventScroll: true });
     setPending(true);
     try {
       if (await onApply({ kind, text: text.trim() })) setOpen(false);
