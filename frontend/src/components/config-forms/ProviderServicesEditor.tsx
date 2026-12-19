@@ -256,23 +256,18 @@ export function ProviderServicesEditor({
 
     return (
       <div key={serviceName} className={cn('overflow-visible transition-[background-color,box-shadow] duration-200', quietPanelClassName)}>
-        <div
-          className="flex cursor-pointer items-center justify-between gap-3 rounded-lg px-4 py-3.5 transition-colors duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.36)]"
-          role="button"
-          tabIndex={0}
-          onClick={() => setExpandedServices((current) => ({ ...current, [serviceName]: !current[serviceName] }))}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-              event.preventDefault();
-              setExpandedServices((current) => ({ ...current, [serviceName]: !current[serviceName] }));
-            }
-          }}
-        >
-          <div className="min-w-0">
-            <div className="text-sm font-semibold leading-6 text-foreground">{serviceLabel}</div>
-            {expanded ? <p className="mt-1 text-[13px] leading-6 text-muted-foreground">{serviceDesc}</p> : null}
-          </div>
-          <div className="flex shrink-0 items-center gap-2" onClick={(event) => event.stopPropagation()}>
+        <div className="relative flex items-center justify-between gap-3 rounded-lg px-4 py-3.5 transition-colors duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.36)]">
+          {/* Stretch the disclosure hit area under the independently positioned service controls. */}
+          <button
+            type="button"
+            aria-expanded={expanded}
+            className="min-w-0 flex-1 rounded-sm text-left after:absolute after:inset-0 after:cursor-pointer after:rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={() => setExpandedServices((current) => ({ ...current, [serviceName]: !current[serviceName] }))}
+          >
+            <span className="block text-sm font-semibold leading-6 text-foreground">{serviceLabel}</span>
+            {expanded ? <span className="mt-1 block text-[13px] leading-6 text-muted-foreground">{serviceDesc}</span> : null}
+          </button>
+          <div className="flex shrink-0 items-center gap-2">
             {expanded ? (
               <div ref={testPopoverService === serviceName ? testPopoverRootRef : undefined} className="relative">
                 <Button
@@ -325,6 +320,7 @@ export function ProviderServicesEditor({
               </div>
             ) : null}
             <Switch
+              className="relative"
               aria-label={serviceLabel}
               checked={Boolean(service.enabled)}
               onCheckedChange={(checked) => {
@@ -334,7 +330,7 @@ export function ProviderServicesEditor({
                 }
               }}
             />
-            <ChevronDown className={cn('h-4 w-4 text-muted-foreground transition', expanded && 'rotate-180')} />
+            <ChevronDown aria-hidden="true" className={cn('pointer-events-none h-4 w-4 text-muted-foreground transition', expanded && 'rotate-180')} />
           </div>
         </div>
 

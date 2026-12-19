@@ -1215,6 +1215,39 @@ describe('config forms', () => {
     expect(within(dialog).getByTestId('llm-provider-model-editor')).toBeInTheDocument();
   });
 
+  it('keeps keyboard activation of the embedding switch independent from its disclosure', async () => {
+    const user = userEvent.setup();
+    render(<LLMFormHarness initialValue={llmValue} surface="settings" view="providers" showSectionIntro={false} />);
+
+    await user.click(await screen.findByRole('button', { name: 'llm.providerConfiguration.addProvider' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'llm.providerConfiguration.providerKinds.custom' }));
+    const name = 'llm.providerConfiguration.serviceLabels.embedding';
+    const toggle = dialog.getByRole('switch', { name });
+    const disclosure = dialog.getByRole('button', { name: /serviceLabels.embedding/ });
+    expect(toggle).not.toBeChecked();
+
+    toggle.focus();
+    await user.keyboard('[Space]');
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveFocus();
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    expect(disclosure).not.toContainElement(toggle);
+    expect(dialog.getByLabelText(`${name} llm.fields.apiKey`)).toBeVisible();
+
+    await user.keyboard('[Enter]');
+    expect(toggle).not.toBeChecked();
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+
+    disclosure.focus();
+    await user.keyboard('[Enter]');
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    expect(dialog.queryByLabelText(`${name} llm.fields.apiKey`)).not.toBeInTheDocument();
+    await user.keyboard('[Space]');
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).not.toBeChecked();
+  });
+
   it('shows provider-level connection defaults, inherited service placeholders, models, and test controls', async () => {
     const user = userEvent.setup();
     const inheritedConnectionValue = {
