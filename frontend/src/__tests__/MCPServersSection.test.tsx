@@ -54,7 +54,7 @@ describe('MCPServersSection', () => {
     let finish = () => {};
     vi.mocked(api.delete)
       .mockRejectedValueOnce(new Error('Cannot disconnect'))
-      .mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+      .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(envelope(null)); }));
     render(<MCPServersSection />);
     const menu = await screen.findByRole('button', { name: /settings\.mcp\.actions\.more/ });
     const open = async () => {
