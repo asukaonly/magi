@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { getRuntimeGeneration } from '@/runtime/config';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, useSheetExit } from '@/components/ui/sheet';
 import { personalTaskStatuses, personalTasksApi, type PersonalItem, type PersonalTaskFields, type PersonalTaskStatus } from '@/api/modules/personalTasks';
 
 function localInput(value: string | null | undefined): string {
@@ -23,6 +23,7 @@ interface Props {
 
 export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}: Props) {
   const {t} = useTranslation('app');
+  const exit = useSheetExit();
   const [title, setTitle] = useState(item?.title ?? '');
   const [body, setBody] = useState(item?.body_md ?? '');
   const [kind, setKind] = useState<'action' | 'project'>(item?.kind ?? 'action');
@@ -59,7 +60,10 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
       });
       if (!mounted.current || generation !== getRuntimeGeneration()) return;
       if (!result.item) throw new Error('Saved personal item is unavailable');
-      onSaved(result.item);
+      const saved = result.item;
+      exit.close(() => {
+        if (generation === getRuntimeGeneration()) onSaved(saved);
+      });
     } catch (err: unknown) {
       if (!mounted.current || generation !== getRuntimeGeneration()) return;
       const conflict = typeof err === 'object' && err !== null && 'status' in err && err.status === 409;
@@ -67,8 +71,8 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
     } finally { if (mounted.current && generation === getRuntimeGeneration()) setPending(false); }
   };
 
-  return <Sheet open onOpenChange={(open) => { if (!open && !pending) onClose(); }}>
-    <SheetContent className="flex flex-col overflow-hidden sm:max-w-xl">
+  return <Sheet open={exit.open} onOpenChange={(open) => { if (!open && !pending) exit.close(onClose); }}>
+    <SheetContent size="md" onCloseAutoFocus={exit.onCloseAutoFocus}>
       <SheetHeader>
         <SheetTitle>{t(item ? 'personalTasks.edit' : 'personalTasks.create')}</SheetTitle>
         <SheetDescription>{t('personalTasks.editorHint')}</SheetDescription>
@@ -76,7 +80,7 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
       <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <fieldset disabled={pending} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-4">
         <div className="space-y-2"><label className="text-sm font-medium" htmlFor="personal-title">{t('personalTasks.title')}</label>
-          <Input id="personal-title" autoFocus value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} required /></div>
+          <Input id="personal-title" value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} required /></div>
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-2"><label className="text-sm font-medium" htmlFor="personal-kind">{t('personalTasks.kind')}</label>
             <select id="personal-kind" className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={kind}
@@ -108,7 +112,7 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
           <p className="text-xs text-muted-foreground">{t('personalTasks.timeHint')}</p></div>
         {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         </fieldset>
-        <div className="flex shrink-0 justify-end gap-2 border-t px-6 py-4"><Button type="button" variant="outline" disabled={pending} onClick={onClose}>{t('common.cancel')}</Button>
+        <div className="flex shrink-0 justify-end gap-2 border-t px-6 py-4"><Button type="button" variant="outline" disabled={pending} onClick={() => exit.close(onClose)}>{t('common.cancel')}</Button>
           <Button type="submit" disabled={pending || !title.trim()}>{t(pending ? 'personalTasks.saving' : 'personalTasks.save')}</Button></div>
       </form>
     </SheetContent>

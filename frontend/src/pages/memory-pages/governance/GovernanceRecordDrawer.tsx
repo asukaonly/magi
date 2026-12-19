@@ -54,12 +54,8 @@ export function RecordDrawer({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="right"
-        closeLabel={label('drawer.close', '关闭')}
-        className="flex w-[min(96vw,760px)]! max-w-[760px]! flex-col overflow-y-auto border-[hsl(var(--memory-border)/0.65)] bg-[hsl(var(--memory-panel))] p-0"
-      >
-        <SheetHeader className="border-b border-[hsl(var(--memory-divider)/0.58)] px-6 py-5">
+      <SheetContent size="xl" closeLabel={label('drawer.close', '关闭')}>
+        <SheetHeader>
           <SheetTitle className="text-lg text-[hsl(var(--memory-title))]">{label('drawer.title', '记录详情')}</SheetTitle>
           <SheetDescription className="text-sm text-[hsl(var(--memory-body))]">
             {record
@@ -69,7 +65,7 @@ export function RecordDrawer({
         </SheetHeader>
 
         {record ? (
-          <div className="flex flex-1 flex-col px-6">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6">
             <section className="py-5">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">

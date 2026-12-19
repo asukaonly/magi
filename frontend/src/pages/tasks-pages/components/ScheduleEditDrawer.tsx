@@ -210,8 +210,8 @@ export const ScheduleEditDrawer: React.FC<ScheduleEditDrawerProps> = ({
 
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent className="flex w-full max-w-none flex-col overflow-hidden sm:max-w-2xl lg:max-w-3xl">
-        <SheetHeader className="shrink-0 border-b border-border/60 px-8 pb-5 pt-6 pr-12">
+      <SheetContent size="xl">
+        <SheetHeader>
           <SheetTitle className="leading-snug">{titleText}</SheetTitle>
         </SheetHeader>
         {(isCreate || schedule) ? (

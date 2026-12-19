@@ -127,12 +127,8 @@ function ConnectionConfigSheet({
 
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
-      <SheetContent
-        side="right"
-        className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl"
-        data-testid="memory-source-config-sheet"
-      >
-        <SheetHeader className="border-b border-border/60 px-6 py-5 text-left">
+      <SheetContent size="lg" data-testid="memory-source-config-sheet">
+        <SheetHeader>
           <SheetTitle>
             {t('memory.sourcesPage.configSheet.title', { source: sourceLabel })}
           </SheetTitle>

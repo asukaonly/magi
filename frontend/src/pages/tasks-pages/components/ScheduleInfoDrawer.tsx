@@ -35,10 +35,10 @@ export const ScheduleInfoDrawer: React.FC<ScheduleInfoDrawerProps> = ({
 
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent className="flex w-full max-w-none flex-col overflow-hidden sm:max-w-xl">
+      <SheetContent size="md">
         {schedule ? (
           <>
-            <SheetHeader className="shrink-0 border-b border-border/60 px-8 pb-5 pt-6 pr-12">
+            <SheetHeader>
               <SheetTitle className="leading-snug">
                 {t(`tasks.scheduled.systemJobs.${schedule.target_type}.title`, {
                   defaultValue: getScheduleTitle(schedule),

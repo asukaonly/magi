@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import {
   Sheet,
   SheetContent,
+  SheetBody,
   SheetDescription,
   SheetHeader,
   SheetTitle,
@@ -280,7 +281,7 @@ export const MemoryPortraitPage = () => {
           if (!open) setHistoryTarget(null);
         }}
       >
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
+        <SheetContent size="md">
           <SheetHeader>
             <SheetTitle>{t('memory.portrait.world.historyDrawerTitle')}</SheetTitle>
             {historyTarget ? (
@@ -288,7 +289,7 @@ export const MemoryPortraitPage = () => {
             ) : null}
           </SheetHeader>
           {historyTarget ? (
-            <div className="mt-4">
+            <SheetBody>
               <MemoryCorrectionHistory
                 target={historyTarget}
                 refreshKey={historyRefreshKey}
@@ -300,7 +301,7 @@ export const MemoryPortraitPage = () => {
                   await loadPortrait(true);
                 }}
               />
-            </div>
+            </SheetBody>
           ) : null}
         </SheetContent>
       </Sheet>

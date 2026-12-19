@@ -18,7 +18,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { MarkdownBlock } from '@/components/ui/markdown-block';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { TasksPageFrame } from './TasksPageFrame';
 import { PersonalTaskEditor } from './components/PersonalTaskEditor';
@@ -292,10 +292,10 @@ export const PersonalTasksPage = () => {
         <span>{t('personalTasks.count', {count: page.total})}</span><Button variant="outline" disabled={page.next_offset === null} onClick={() => { if (page.next_offset !== null) setOffset(page.next_offset); }}>{t('personalTasks.next')}</Button></div> : null}
     </div>
     <Sheet open={selected !== null && editor === null} onOpenChange={(open) => { if (!open) select(null); }}>
-      <SheetContent className="flex flex-col overflow-y-auto sm:max-w-2xl">
+      <SheetContent size="lg" handoff={editor !== null}>
         <SheetHeader><SheetTitle>{current?.item.title ?? t('personalTasks.detail')}</SheetTitle><SheetDescription>{t('personalTasks.detailHint')}</SheetDescription></SheetHeader>
         {detailError ? <p role="alert" className="px-6 text-sm text-destructive">{t('personalTasks.detailFailed')}</p> : null}
-        {current ? <div className="space-y-6 px-6 pb-6">
+        {current ? <SheetBody className="space-y-6">
           <div className="flex flex-wrap gap-2">
             <Button disabled={pending} onClick={() => { void continueItem(current.item); }}><MessageCircle className="mr-2 h-4 w-4" />{t('personalTasks.continue')}</Button>
             <Button variant="outline" onClick={() => setEditor({item: current.item})}>{t('personalTasks.edit')}</Button>
@@ -325,7 +325,7 @@ export const PersonalTasksPage = () => {
               return <p key={field} className="mt-1 text-sm">{t(`personalTasks.fields.${field}`, {defaultValue: field})}{['body_md', 'parent_id'].includes(field) ? `: ${t('personalTasks.contextUpdated')}` : typeof after === 'string' ? `: ${field === 'status' ? t(`personalTasks.statuses.${after}`) : field === 'kind' ? t(`personalTasks.${after}`) : after}` : `: ${t('personalTasks.cleared')}`}</p>;
             })}{change.note ? <MarkdownBlock>{change.note}</MarkdownBlock> : null}</li>)}</ol>{current.next_history_offset !== null ? <Button variant="ghost" disabled={historyPending} onClick={() => { void loadHistory(); }}>{t('personalTasks.moreHistory')}</Button> : null}
           </div>
-        </div> : null}
+        </SheetBody> : null}
       </SheetContent>
     </Sheet>
     {editor ? <PersonalTaskEditor key={editor.item?.id ?? 'new'} item={editor.item} parentId={editor.parentId} projects={projects} onClose={() => setEditor(null)} onSaved={(item) => { setEditor(null); select(item.id); refresh(); }} /> : null}

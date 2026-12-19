@@ -33,13 +33,9 @@ export function ImportSourcePreviewSheet({ preview }: { preview: ReturnType<type
         if (!open) preview.close();
       }}
     >
-      <SheetContent
-        side="right"
-        onCloseAutoFocus={preview.restoreFocus}
-        closeLabel={t("firstContext.history.sourcePreview.close")}
-        className="flex w-[min(92vw,720px)] max-w-none flex-col overflow-hidden bg-background sm:max-w-none"
-      >
-        <SheetHeader className="border-b border-border/55 bg-background/95 pr-16">
+      <SheetContent size="lg" onCloseAutoFocus={preview.restoreFocus}
+        closeLabel={t("firstContext.history.sourcePreview.close")}>
+        <SheetHeader>
           <SheetTitle className="truncate">
             {previewSource?.source_name ?? ""}
           </SheetTitle>

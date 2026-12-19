@@ -146,8 +146,8 @@ export const BackgroundTaskDetailDrawer: React.FC<BackgroundTaskDetailDrawerProp
 
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent className="flex w-full max-w-none flex-col overflow-hidden sm:max-w-xl lg:max-w-2xl">
-        <SheetHeader className="shrink-0 border-b border-border/60 px-8 pb-5 pt-6 pr-12">
+      <SheetContent size="lg">
+        <SheetHeader>
           <SheetTitle className="leading-snug">
             {task ? task.spec.title || task.spec.goal : t('tasks.page.title')}
           </SheetTitle>

@@ -10,6 +10,20 @@ It is intended for:
 - open source users who want to understand what the product can configure today
 - maintainers who need one place to review the expected behavior of language, model, memory, and tool settings
 
+## Dialogs, drawers and panels
+
+Use a dialog for a single decision or a short blocking step. Use the shared
+[Sheet](../frontend/src/components/ui/sheet.tsx) for contextual browsing,
+detail and editing. Choose a width preset for the content. Keep the heading,
+search and primary actions outside the scrolling body. Non-modal chat panels
+remain in the layout so the conversation can still receive input.
+
+Keep the sheet mounted through dismissal. Conditional editors use
+`useSheetExit` to release their state after the exit completes. A direct
+handoff to another modal removes the outgoing layer immediately and leaves
+focus with the new one. Honor reduced motion and restore focus on ordinary
+dismissal. Private data invalidation always takes priority over transitions.
+
 ## Configuration Areas
 
 | When you need to… | Start here |

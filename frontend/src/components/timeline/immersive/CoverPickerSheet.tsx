@@ -95,8 +95,8 @@ export const CoverPickerSheet: React.FC<CoverPickerSheetProps> = ({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="flex w-[560px] max-w-[94vw] flex-col overflow-hidden p-0">
-        <SheetHeader className="border-b border-border/70 px-6 pb-4 pt-6">
+      <SheetContent size="md">
+        <SheetHeader>
           <SheetTitle>{t("timeline.cover.title", { defaultValue: "更换封面" })}</SheetTitle>
           <SheetDescription className="sr-only">
             {t("timeline.cover.description", { defaultValue: "Timeline cover settings" })}

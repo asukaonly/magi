@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { RefreshCw } from 'lucide-react';
 import { memoryApi, type MemoryFailureRecord, type MemoryFailureRecords as FailurePage, type MemoryFailureReason } from '@/api/modules/memory';
 import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, useSheetExit } from '@/components/ui/sheet';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { APP_EVENTS } from '@/constants/events';
@@ -89,9 +89,10 @@ export function MemoryFailureRecords({ initialFilter, onClose, onChanged }: {
   };
 
   const retryable = page?.items.filter((record) => record.retry_allowed) ?? [];
-  return <Sheet open onOpenChange={(open) => { if (!open) onClose(); }}>
-    <SheetContent className="memory-theme-surface flex w-full max-w-full flex-col sm:max-w-2xl">
-      <SheetHeader className="pr-16">
+  const exit = useSheetExit();
+  return <Sheet open={exit.open} onOpenChange={(open) => { if (!open) exit.close(onClose); }}>
+    <SheetContent size="lg" className="memory-theme-surface" onCloseAutoFocus={exit.onCloseAutoFocus}>
+      <SheetHeader>
         <SheetTitle>{t('memory.processing.records.title')}</SheetTitle>
         <SheetDescription>{t('memory.processing.records.description')}</SheetDescription>
       </SheetHeader>
