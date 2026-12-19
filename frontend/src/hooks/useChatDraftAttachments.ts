@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react';
 import { toast } from 'sonner';
 
 const MAX_IMAGE_ATTACHMENTS = 5;
@@ -211,7 +211,6 @@ const resolveDraftAttachments = (
 type UseChatDraftAttachmentsOptions = {
   currentSessionId: string | null;
   coreModelSupportsVision: boolean;
-  composerRef: RefObject<HTMLDivElement>;
   onSessionReset?: () => void;
   translate: (key: string, options?: Record<string, unknown>) => string;
 };
@@ -219,7 +218,6 @@ type UseChatDraftAttachmentsOptions = {
 export function useChatDraftAttachments({
   currentSessionId,
   coreModelSupportsVision,
-  composerRef,
   onSessionReset,
   translate,
 }: UseChatDraftAttachmentsOptions) {
@@ -243,23 +241,6 @@ export function useChatDraftAttachments({
       }
     });
   }, []);
-
-  useEffect(() => {
-    if (!attachmentMenuOpen) {
-      return undefined;
-    }
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (!composerRef.current?.contains(event.target as Node)) {
-        setAttachmentMenuOpen(false);
-      }
-    };
-
-    window.addEventListener('mousedown', handlePointerDown);
-    return () => {
-      window.removeEventListener('mousedown', handlePointerDown);
-    };
-  }, [attachmentMenuOpen, composerRef]);
 
   const clearDraftAttachments = useCallback(() => {
     setDraftAttachments((current) => {

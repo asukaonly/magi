@@ -148,10 +148,26 @@ defineChatPageSuite('ChatPage message interactions', () => {
     render(<ChatPage />);
 
     await waitFor(() => expect(configApi.get).toHaveBeenCalled());
-    await user.click(screen.getByRole('button', { name: 'chat.attachments.add' }));
+    const trigger = screen.getByRole('button', { name: 'chat.attachments.add' });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menuitem', { name: 'chat.attachments.addImage' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'chat.attachments.addFile' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
 
-    expect(screen.getByRole('button', { name: 'chat.attachments.addImage' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'chat.attachments.addFile' })).toBeEnabled();
+    const picker = vi.spyOn(screen.getByTestId('chat-attachments-file-input'), 'click');
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: 'chat.attachments.addFile' }));
+    expect(picker).toHaveBeenCalledOnce();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    picker.mockRestore();
+
+    await user.click(trigger);
+    const composer = screen.getByPlaceholderText('chat.inputPlaceholder');
+    await user.click(composer);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(composer).toHaveFocus();
   });
 
   it('adds pasted supported attachments and ignores unsupported files', async () => {

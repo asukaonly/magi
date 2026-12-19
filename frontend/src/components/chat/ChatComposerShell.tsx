@@ -56,7 +56,7 @@ export type ChatComposerShellProps = {
   attachmentMenuOpen: boolean;
   coreModelSupportsVision: boolean;
   coreModelContextWindow: number | null;
-  onToggleAttachmentMenu: () => void;
+  onAttachmentMenuOpenChange: (open: boolean) => void;
   onPickImage: () => void;
   onPickFile: () => void;
   sessionId: string | null;
@@ -99,7 +99,7 @@ export const ChatComposerShell = ({
   attachmentMenuOpen,
   coreModelSupportsVision,
   coreModelContextWindow,
-  onToggleAttachmentMenu,
+  onAttachmentMenuOpenChange,
   onPickImage,
   onPickFile,
   sessionId,
@@ -197,7 +197,7 @@ export const ChatComposerShell = ({
           <ComposerAttachmentMenu
             isOpen={attachmentMenuOpen}
             coreModelSupportsVision={coreModelSupportsVision}
-            onToggle={onToggleAttachmentMenu}
+            onOpenChange={onAttachmentMenuOpenChange}
             onPickImage={onPickImage}
             onPickFile={onPickFile}
             disabled={feedbackMode || answeringAsk || attachmentsDisabled}

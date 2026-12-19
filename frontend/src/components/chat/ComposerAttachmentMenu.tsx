@@ -1,10 +1,13 @@
+import { useEffect } from 'react';
 import { FileText, ImagePlus, Paperclip } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 type ComposerAttachmentMenuProps = {
   isOpen: boolean;
   coreModelSupportsVision: boolean;
-  onToggle: () => void;
+  onOpenChange: (open: boolean) => void;
   onPickImage: () => void;
   onPickFile: () => void;
   disabled?: boolean;
@@ -13,47 +16,42 @@ type ComposerAttachmentMenuProps = {
 export const ComposerAttachmentMenu = ({
   isOpen,
   coreModelSupportsVision,
-  onToggle,
+  onOpenChange,
   onPickImage,
   onPickFile,
   disabled = false,
 }: ComposerAttachmentMenuProps) => {
   const { t } = useTranslation();
 
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={onToggle}
-        disabled={disabled}
-        aria-label={t('chat.attachments.add')}
-        title={t('chat.attachments.add')}
-        className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/35 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
-      >
-        <Paperclip className="h-4 w-4" />
-      </button>
+  useEffect(() => {
+    if (disabled && isOpen) onOpenChange(false);
+  }, [disabled, isOpen, onOpenChange]);
 
-      {isOpen && !disabled ? (
-        <div className="absolute bottom-full left-0 mb-2 flex w-44 flex-col gap-1 rounded-xl border border-border/60 bg-background p-2 shadow-lg">
-          <button
-            type="button"
-            onClick={onPickImage}
-            disabled={!coreModelSupportsVision}
-            className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted/55 disabled:cursor-not-allowed disabled:text-muted-foreground"
-          >
-            <ImagePlus className="h-4 w-4" />
-            {t('chat.attachments.addImage')}
-          </button>
-          <button
-            type="button"
-            onClick={onPickFile}
-            className="flex items-center gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted/55"
-          >
-            <FileText className="h-4 w-4" />
-            {t('chat.attachments.addFile')}
-          </button>
-        </div>
-      ) : null}
-    </div>
+  return (
+    <DropdownMenu modal={false} open={isOpen && !disabled} onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          disabled={disabled}
+          aria-label={t('chat.attachments.add')}
+          title={t('chat.attachments.add')}
+          className="size-8 rounded-lg text-muted-foreground"
+        >
+          <Paperclip className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" side="top" sideOffset={8} collisionPadding={8} className="min-w-44">
+        <DropdownMenuItem onSelect={onPickImage} disabled={!coreModelSupportsVision}>
+          <ImagePlus className="size-4" />
+          {t('chat.attachments.addImage')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onPickFile}>
+          <FileText className="size-4" />
+          {t('chat.attachments.addFile')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };

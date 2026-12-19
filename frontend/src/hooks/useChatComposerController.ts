@@ -107,7 +107,6 @@ export function useChatComposerController({
   } = useChatDraftAttachments({
     currentSessionId,
     coreModelSupportsVision,
-    composerRef,
     onSessionReset: clearSessionTransientState,
     translate,
   });

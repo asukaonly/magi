@@ -579,7 +579,7 @@ export const ChatPage: React.FC = () => {
         attachmentMenuOpen={attachmentMenuOpen}
         coreModelSupportsVision={coreModelSupportsVision}
         coreModelContextWindow={coreModelContextWindow}
-        onToggleAttachmentMenu={() => setAttachmentMenuOpen((open) => !open)}
+        onAttachmentMenuOpenChange={setAttachmentMenuOpen}
         onPickImage={() => imageInputRef.current?.click()}
         onPickFile={() => fileInputRef.current?.click()}
         sessionId={currentSessionId}
