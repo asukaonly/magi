@@ -7,7 +7,7 @@ import logging
 import time
 from typing import Any
 
-from ...config.models import EmbeddingBackend
+from ...config.models import EmbeddingBackend, EmbeddingMode
 from ..embedding.embedding_service import MemoryEmbeddingService
 from ..embedding.ports import VectorIndex
 from ..event_contracts import MemoryEvent
@@ -91,13 +91,16 @@ class L1EventLifecycleMixin:
             return None
 
     def _vectors_enabled(self) -> bool:
+        return self._can_use_vectors(self._current_memory_config())
+
+    def _can_use_vectors(self, config: Any | None) -> bool:
         if self._embedding_service is None:
             return False
-        config = self._current_memory_config()
         if config is None:
-            return self._default_vector_enabled
+            return self._memory_config_getter is None and self._default_vector_enabled
         return bool(
-            config.embedding.backend == EmbeddingBackend.SQLITE_VEC
+            config.embedding.mode in {EmbeddingMode.LOCAL, EmbeddingMode.REMOTE}
+            and config.embedding.backend == EmbeddingBackend.SQLITE_VEC
             and config.l1.enabled
             and config.l1.vectors_enabled
         )
@@ -124,16 +127,8 @@ class L1EventLifecycleMixin:
 
         config = self._current_memory_config()
         config_resolved_at = time.perf_counter()
-        if config is None:
-            vectors_enabled = self._default_vector_enabled
-            used_default_vector_setting = True
-        else:
-            vectors_enabled = bool(
-                config.embedding.backend == EmbeddingBackend.SQLITE_VEC
-                and config.l1.enabled
-                and config.l1.vectors_enabled
-            )
-            used_default_vector_setting = False
+        vectors_enabled = self._can_use_vectors(config)
+        used_default_vector_setting = self._memory_config_getter is None
         vectors_decided_at = time.perf_counter()
 
         getter = getattr(self._embedding_service, "get_active_profile", None)

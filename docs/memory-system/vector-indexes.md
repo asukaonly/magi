@@ -4,6 +4,16 @@
 
 `L2` embedding uses a shared embedding pipeline across all layers; each layer defines its own text builder, chunk strategy, parent-table status writeback, and retrieval collapse logic. The entity catalog uses single-entity-single-vector without chunking. All L2 parent tables record unified embedding observation fields (`embedding_status`, `embedding_profile_id`, `last_embedded_at`); `knowledge_graph` also records these fields for relation-edge vectors. Runtime settings expose a persistent vector rebuild job for `L1`, `L2` entities, `L2` edges, `L3`, and `L4`.
 
+## L1 eligibility
+
+The embedding mode and the L1 vector switch govern both writes and searches.
+With mode off, L1 stores new records as `disabled`, keeps keyword search
+available and skips profile lookups, indexing and rebuilds. Selecting a model
+alone does not turn on vector processing. After explicit activation, new
+events are indexed and a rebuild covers eligible earlier records. The same
+recipient checks apply in both paths. A privacy exclusion is `skipped` and an
+unsuccessful provider call remains `failed`.
+
 ## L2 entity queries
 
 During extraction preparation, history and candidates may share one successful

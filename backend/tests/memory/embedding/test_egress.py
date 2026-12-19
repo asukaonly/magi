@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
 from _shared.memory_stores import build_l1_store
-from magi.config.memory_models import PrivacyFilterSettings
+from magi.config.memory_models import EmbeddingMode, MemorySettings, PrivacyFilterSettings
 from magi.events.events import Event, EventLevel, EventTypes
 from magi.memory.embedding.embedding_service import MemoryEmbeddingService
 from magi.memory.embedding.sqlite_vec_index import SqliteVecIndex
@@ -66,6 +66,55 @@ def _event(key, *, restricted=False, source="browser"):
     event.metadata_json = {"exclude_from_llm": restricted}
     event.cognition_eligible = not restricted
     return event
+
+
+@pytest.mark.asyncio
+async def test_l1_off_keeps_keyword_search_then_remote_rebuild_respects_privacy(
+    tmp_path, embedding, monkeypatch,
+):
+    service, adapter = embedding
+    memory = MemorySettings()
+    monkeypatch.setattr(
+        "magi.memory.embedding.embedding_service.get_config",
+        lambda: SimpleNamespace(agent=SimpleNamespace(memory=memory)),
+    )
+    lookup = Mock(wraps=service._get_adapter)
+    monkeypatch.setattr(service, "_get_adapter", lookup)
+    store = build_l1_store(
+        db_path=str(tmp_path / "l1.db"), embedding_service=service, memory_config_getter=lambda: memory,
+    )
+    try:
+        await store.initialize()
+        await store.store(_event("earlier"))
+        await store.store(_event("private", restricted=True))
+        await asyncio.wait_for(store._embedding_queue.join(), timeout=5)
+        assert (await store.event_repository.get("earlier")).event.embedding_status == "disabled"
+        assert await store.count_pending_embeddings() == 0
+        assert await store.get_active_embedding_profile_id() is None
+        assert await store.rebuild_embeddings() == 0
+        hits = await store.search_events(query="earlier", user_id="u")
+        assert [hit["event_id"] for hit in hits] == ["earlier"]
+        lookup.assert_not_called()
+        assert adapter.received == []
+
+        memory.embedding.mode = EmbeddingMode.REMOTE
+        await store.store(_event("later"))
+        await asyncio.wait_for(store._embedding_queue.join(), timeout=5)
+        assert (await store.get_event("later"))["embedding_status"] == "ready"
+        assert adapter.received == ["original later"]
+        assert await store.rebuild_embeddings() == 3
+        assert (await store.get_event("earlier"))["embedding_status"] == "ready"
+        assert (await store.get_event("private"))["embedding_status"] == "skipped"
+        assert "original private" not in adapter.received
+        hits = await store.search_events(query="unrelated wording", user_id="u")
+        assert {hit["event_id"] for hit in hits} == {"earlier", "later"}
+
+        monkeypatch.setattr(adapter, "get_embeddings_with_usage", AsyncMock(side_effect=RuntimeError("Unavailable")))
+        await store.store(_event("outage"))
+        await asyncio.wait_for(store._embedding_queue.join(), timeout=5)
+        assert (await store.get_event("outage"))["embedding_status"] == "failed"
+    finally:
+        await store.shutdown()
 
 
 @pytest.mark.asyncio
