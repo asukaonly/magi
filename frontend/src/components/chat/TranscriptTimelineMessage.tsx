@@ -113,7 +113,7 @@ export const TranscriptTimelineMessage = ({
   >
     <div className={isUserMessage ? 'flex max-w-[82%] flex-row-reverse gap-3' : 'flex w-full gap-3.5'}>
       {isUserMessage ? null : suppressAssistantIdentity ? <span aria-hidden="true" className="w-7 shrink-0" /> : avatar}
-      <div className={isUserMessage ? 'flex flex-col items-end' : 'flex min-w-0 flex-1 flex-col items-start'}>
+      <div className={isUserMessage ? 'flex min-w-0 flex-col items-end' : 'flex min-w-0 flex-1 flex-col items-start'}>
         <div className={suppressAssistantIdentity ? 'mb-0.5 flex min-h-0 items-center gap-2' : 'mb-1 flex items-center gap-2'}>
           {isUserMessage ? (
             <>
@@ -140,7 +140,7 @@ export const TranscriptTimelineMessage = ({
         >
           {bubbleTop}
           {message.role === 'assistant' ? (
-            <div className="max-w-none text-[15px] leading-7 text-current">
+            <div className="max-w-none wrap-anywhere text-[15px] leading-7 text-current">
               {runtimePanel === undefined ? (
                 <AssistantRuntimePanel runtimeStatuses={message.runtimeStatuses} reasoning={message.reasoning} toolCalls={message.toolCalls} streaming={message.streaming} showProgress={showProgress} shouldReduceMotion={shouldReduceMotion} />
               ) : runtimePanel}
@@ -151,7 +151,7 @@ export const TranscriptTimelineMessage = ({
             </div>
           ) : displayContent || reasoningPreference ? (
             <>
-              <p className="m-0 whitespace-pre-wrap text-[14px] leading-6">
+              <p className="m-0 whitespace-pre-wrap wrap-anywhere text-[14px] leading-6">
                 {reasoningPreference ? (
                   <>
                     <span className="text-primary">/{reasoningPreference}</span>

@@ -1071,6 +1071,34 @@ defineChatPageSuite('ChatPage message interactions', () => {
       ?.find((message) => message.messageId === 'msg-user-reply')?.replyTo?.contentExcerpt).toBe('Root assistant answer');
   });
 
+  it('wraps uninterrupted chat text without modifying copied messages or fenced code', async () => {
+    const user = userEvent.setup();
+    const prompt = 'longUnbrokenMessage'.repeat(50);
+    const answer = 'longUnbrokenReply'.repeat(45);
+    const code = 'identifier'.repeat(100);
+    const markdown = [answer, '', '```js', code, '```'].join('\n');
+    useConversationStore.getState().receiveHistory('session-1', normalizeHistoryMessages([
+      {
+        message_id: 'long-user', message_kind: 'user_text', role: 'user', kind: 'user',
+        content: prompt, timestamp: 1000, turn_id: 'turn-long',
+      },
+      {
+        message_id: 'long-assistant', message_kind: 'assistant_final', role: 'assistant', kind: 'assistant',
+        content: markdown, timestamp: 1100, turn_id: 'turn-long',
+      },
+    ]));
+    render(<ChatPage />);
+
+    const [question, reply] = screen.getAllByTestId('transcript-message-body');
+    expect(question.parentElement).toHaveClass('min-w-0');
+    expect(within(question).getByText(prompt)).toHaveClass('wrap-anywhere');
+    expect(within(reply).getByText(answer).closest('.wrap-anywhere')).toBeInTheDocument();
+    expect(within(reply).getByText(code).closest('pre')).toHaveClass('overflow-x-auto');
+    fireEvent.contextMenu(reply);
+    await user.click(screen.getByRole('menuitem', { name: 'chat.context.copyMarkdown' }));
+    expect(await navigator.clipboard.readText()).toBe(markdown);
+  });
+
   it('opens the label popover and applies an emoji label without adding a new bubble', async () => {
     const user = userEvent.setup();
     vi.mocked(messagesApi.labelMessage).mockResolvedValue({
