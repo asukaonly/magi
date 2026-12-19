@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ProtectedImage } from '@/components/media/ProtectedImage';
 import { Input } from '@/components/ui/input';
 import { HistoryReader, localDateBounds, type HistorySearch } from '@/components/timeline/HistoryReader';
+import { HistoryDateRange } from '@/components/timeline/HistoryDateRange';
 import { PageFooter, titleOf } from '@/components/timeline/experiences/Common';
 import { RecordCaption } from '@/components/timeline/RecordCaption';
 import { Suggestions } from '@/components/timeline/experiences/Suggestions';
@@ -129,12 +130,7 @@ function Description({busy, find}: {busy: boolean; find: (request: HistorySearch
     }}>
       <Input className="min-w-48 flex-1" aria-label={t('timeline.curate.description')} placeholder={t('timeline.curate.description')}
         disabled={busy} maxLength={256} value={text} onChange={event => setText(event.target.value)}/>
-      <label className="space-y-1 text-xs">{t('timeline.find.from')}
-        <Input type="date" value={from} max={until} disabled={busy} onChange={event => setFrom(event.target.value)}/>
-      </label>
-      <label className="space-y-1 text-xs">{t('timeline.find.until')}
-        <Input type="date" value={until} min={from} disabled={busy} onChange={event => setUntil(event.target.value)}/>
-      </label>
+      <HistoryDateRange from={from} until={until} disabled={busy} onFromChange={setFrom} onUntilChange={setUntil}/>
       <Button type="submit" disabled={(!text.trim() && !from && !until) || busy}>
         {t('timeline.curate.findRecords')}
       </Button>

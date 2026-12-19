@@ -1004,10 +1004,19 @@ it('waits for an explicit local time when adding a note to a past day', async ()
   const save = screen.getByRole('button', {name:'保存'});
   expect(save).toBeDisabled();
   expect(screen.queryByText('Old place')).toBeNull();
-  expect(screen.getByLabelText('timeline.readDay.noteDay')).toHaveValue('2024-03-18');
-  fireEvent.change(screen.getByLabelText('timeline.readDay.noteTime'), {target:{value:'14:30'}});
+  expect(screen.getByRole('button', {name:'timeline.readDay.noteDay'})).toHaveTextContent('2024-03-18');
+  await user.click(screen.getByRole('button', {name:'timeline.readDay.noteTime'}));
+  const field = screen.getByRole('textbox', {name:'controls.time'});
+  expect(field).toHaveAttribute('aria-required', 'true');
+  expect(field).toHaveValue('');
+  expect(screen.getByRole('button', {name:'controls.apply'})).toBeDisabled();
+  await user.type(field, '14:37');
+  await user.click(screen.getByRole('button', {name:'controls.apply'}));
+  await user.click(screen.getByRole('button', {name:'timeline.readDay.noteTime'}));
+  expect(screen.queryByRole('button', {name:'controls.clear'})).toBeNull();
+  await user.keyboard('{Escape}');
   await user.click(save);
   expect(createMock).toHaveBeenCalledWith(expect.objectContaining({
-    event_at: new Date(2024,2,18,14,30).getTime()/1000, location_label:null,
+    event_at: new Date(2024,2,18,14,37).getTime()/1000, location_label:null,
   }));
 });

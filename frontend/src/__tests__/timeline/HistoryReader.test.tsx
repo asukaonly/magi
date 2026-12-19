@@ -178,6 +178,33 @@ it.each(['en','zh-CN'])('uses the current settings path for optional local vecto
   expect(i18n.t('settings.memory.vector.preflightRebuildHint')).toContain(path);
 });
 
+it('checks inclusive date bounds and clears the lower bound inside the reader', async () => {
+  const {user, find} = setup();
+  transport.post.mockResolvedValue(result('Song'));
+  await find('Song');
+  const range = screen.getByRole('combobox', {name:'Search range'});
+  range.focus();
+  await user.keyboard(' ');
+  await user.click(await screen.findByRole('option', {name:'Custom dates'}));
+  expect(screen.queryByText('Song')).toBeNull();
+  const start = screen.getByRole('button', {name:'Start date'});
+  await user.click(start);
+  fireEvent.change(screen.getByRole('textbox', {name:'Date'}), {target:{value:'2026-03-04'}});
+  await user.click(screen.getByRole('button', {name:'Apply'}));
+  await user.click(screen.getByRole('button', {name:'End date'}));
+  const day = screen.getByRole('textbox', {name:'Date'});
+  fireEvent.change(day, {target:{value:'2026-03-03'}});
+  expect(screen.getByRole('button', {name:'Apply'})).toBeDisabled();
+  fireEvent.change(day, {target:{value:'2026-03-04'}});
+  await user.click(screen.getByRole('button', {name:'Apply'}));
+  await user.click(start);
+  await user.click(screen.getByRole('button', {name:'Clear'}));
+  await user.click(screen.getByRole('button', {name:'Search'}));
+  expect(transport.post).toHaveBeenLastCalledWith('/timeline/find', expect.objectContaining({
+    start:undefined, end:new Date(2026, 2, 5).getTime() / 1000,
+  }));
+});
+
 it('widens nearby records without losing the original search, source or selection', async () => {
   const {user, find} = setup();
   const page = result('Song');
@@ -186,7 +213,8 @@ it('widens nearby records without losing the original search, source or selectio
     coverage:'complete',before_cursor:null,after_cursor:null}});
   await find('Song');
   const source = screen.getByRole('combobox',{name:'Source'});
-  await user.selectOptions(source, 'music');
+  await user.click(source);
+  await user.click(await screen.findByRole('option', {name:'System media'}));
   await user.click(screen.getByRole('button',{name:'Search'}));
   await user.click(await screen.findByRole('button',{name:'Select records'}));
   await user.click(screen.getByRole('checkbox',{name:'Song'}));
@@ -194,7 +222,7 @@ it('widens nearby records without losing the original search, source or selectio
   await user.click(await screen.findByRole('button',{name:'Clear source filter'}));
   expect(transport.get.mock.calls.at(-1)?.[1].params.source_type).toBeUndefined();
   await user.click(screen.getByRole('button',{name:'Back to results'}));
-  expect(screen.getByRole('combobox',{name:'Source'})).toHaveValue('music');
+  expect(screen.getByRole('combobox',{name:'Source'})).toHaveTextContent('System media');
   expect(screen.getByRole('checkbox',{name:'Song'})).toBeChecked();
   expect(screen.getByRole('searchbox')).toHaveValue('Song');
 });
@@ -335,7 +363,8 @@ it('supports explicit anchor discovery and preserves selection when returning to
   transport.get.mockResolvedValue({success:true,data:{anchor:page.data.events[0],before:[],after:result('Earlier').data.events,
     coverage:'complete',before_cursor:null,after_cursor:null}});
   await find('Song');
-  await user.selectOptions(screen.getByRole('combobox',{name:'Source'}), 'music');
+  await user.click(screen.getByRole('combobox',{name:'Source'}));
+  await user.click(await screen.findByRole('option', {name:'System media'}));
   await user.click(screen.getByRole('button',{name:'Search'}));
   await user.click(await screen.findByRole('button',{name:'Around this time'}));
   expect(transport.discover).toHaveBeenCalledTimes(2);

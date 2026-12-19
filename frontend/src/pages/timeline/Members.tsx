@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { experienceApi, type Chapter, type Evidence, type ExperienceAction, type ExperienceDetail } from '@/api/modules/timelineExperiences';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
 import { EvidenceLine, OriginalDayLink, PageFooter } from '@/components/timeline/experiences/Common';
 import { usePages } from '@/components/timeline/experiences/usePages';
 import { useStartDraft } from '@/components/timeline/experiences/useStartDraft';
@@ -34,6 +35,13 @@ export function Members({item, apply, disabled, conflict, chapterEdits, onEditCh
   const page = usePages(scope, cursor =>
     experienceApi.evidence(item.experience_id, item.version, item.status === 'hidden', cursor, chapter || undefined));
   const assignments = new Map(chapters.flatMap(entry => entry.event_ids.map(id => [id, entry] as const)));
+  const chapterOptions = [
+    {value: '', label: t('timeline.curate.unassigned')},
+    ...chapters.map((entry, index) => ({
+      value: entry.chapter_id,
+      label: entry.title || t('timeline.curate.chapterName', {index: index + 1}),
+    })),
+  ];
   const move = (index: number, delta: number) => {
     const next = chapters.slice();
     next.splice(index + delta, 0, ...next.splice(index, 1));
@@ -87,11 +95,9 @@ export function Members({item, apply, disabled, conflict, chapterEdits, onEditCh
         return <article key={record.event_id}>
           <EvidenceLine item={record} selected={selected.includes(record.event_id)} toggle={editing || item.status === 'hidden' ? undefined : () =>
             setSelected(selected.includes(record.event_id) ? selected.filter(key => key !== record.event_id) : [...selected, record.event_id])}>
-            {editing ? <select value={assigned?.chapter_id ?? ''} aria-label={t('timeline.curate.assign', {title: record.content_preview})}
-              onChange={e => assign(record.event_id, e.target.value)} className="max-w-52 rounded-md border bg-background p-2 text-sm">
-              <option value="">{t('timeline.curate.unassigned')}</option>
-              {chapters.map((entry, i) => <option value={entry.chapter_id} key={entry.chapter_id}>{entry.title || t('timeline.curate.chapterName', {index: i+1})}</option>)}
-            </select> : <>
+            {editing ? <ChoiceField value={assigned?.chapter_id ?? ''} options={chapterOptions} className="max-w-52"
+              ariaLabel={t('timeline.curate.assign', {title: record.content_preview})}
+              disabled={disabled || draft.busy} onChange={value => assign(record.event_id, value)}/> : <>
               <span className="text-xs text-muted-foreground">{assigned?.title}</span>
               <OriginalDayLink item={item} record={record}/>
               <MemoryEvidenceButton target={{ title: record.content_preview, eventIds: [record.event_id] }}/>

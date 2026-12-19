@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import en from '@/i18n/locales/en/app.json';
+import controls from '@/i18n/locales/en/controls.json';
 import zh from '@/i18n/locales/zh-CN/app.json';
 import reading from '@/i18n/locales/en/timeline-experience.json';
 import readingZh from '@/i18n/locales/zh-CN/timeline-experience.json';
@@ -18,6 +19,11 @@ vi.mock('@/components/layout/MainLayout', async () => {
   const {Outlet, Link} = await import('react-router');
   return {default: () => <><Link to="/timeline/experiences">Test navigation</Link><Outlet/></>};
 });
+
+async function chooseOption(user: ReturnType<typeof userEvent.setup>, field: HTMLElement, label: string) {
+  await user.click(field);
+  await user.click(await screen.findByRole('option', {name: label}));
+}
 
 const t = en.timeline.curate;
 const stamp = Math.floor(new Date(2026, 10, 7, 22, 50).getTime()/1000);
@@ -145,7 +151,7 @@ describe('production timeline routes and HTTP boundaries', () => {
     expect(window.location.pathname).toBe('/timeline/drafts/draft-1');
     expect(window.location.search).toBe('');
     expect(JSON.stringify(window.history.state)).not.toContain('private title');
-    await user.selectOptions(await screen.findByRole('combobox'),'trip');
+    await chooseOption(user, await screen.findByRole('combobox', {name:t.target}), detail.user_label);
     await user.click(screen.getByRole('button',{name:t.add}));
     await screen.findByRole('heading',{name:detail.user_label});
     expect(window.history.state.usr).toMatchObject({eventId:'song',calendar:{start:origin.start}});
@@ -416,7 +422,7 @@ describe('production timeline routes and HTTP boundaries', () => {
     const heading = screen.getByRole('textbox');
     await user.type(heading,'Train ride');
     const select = screen.getAllByRole('combobox')[0];
-    await user.selectOptions(select,'Train ride');
+    await chooseOption(user, select, 'Train ride');
     await user.click(screen.getByRole('button',{name:en.common.save}));
     expect(transport.post).toHaveBeenCalledWith('/timeline/experiences/apply',expect.objectContaining({
       action:'chapters',chapters:[{title:'Train ride', chapter_id:expect.any(String), event_ids:['song']}],
@@ -561,7 +567,7 @@ describe('timeline history and confirmation boundaries', () => {
     await open('/timeline/experiences');
     await user.click(await screen.findByRole('button',{name:find.search}));
     await user.type(screen.getByRole('searchbox'),record.content);
-    await user.selectOptions(screen.getByLabelText(find.source),record.source_type);
+    await chooseOption(user, screen.getByRole('combobox', {name:find.source}), en.timeline.manualEntry.groupLabel);
     transport.post.mockResolvedValueOnce(ok({
       events:[record], experiences:[], experience_search:'available', next_cursor:'more', coverage:'partial',
     }));
@@ -605,8 +611,11 @@ describe('timeline history and confirmation boundaries', () => {
     await user.click(screen.getByRole('button',{name:reading.organize}));
     await user.click(await screen.findByText(t.describe));
     await user.type(screen.getByLabelText(t.description),'Private clue');
-    fireEvent.change(screen.getByLabelText(find.from),{target:{value:'2026-11-04'}});
-    fireEvent.change(screen.getByLabelText(find.until),{target:{value:'2026-11-06'}});
+    for (const [label, value] of [[find.from, '2026-11-04'], [find.until, '2026-11-06']]) {
+      await user.click(screen.getByRole('button', {name:label}));
+      fireEvent.change(screen.getByRole('textbox', {name:controls.date}), {target:{value}});
+      await user.click(screen.getByRole('button', {name:controls.apply}));
+    }
     const event = {...record, event_id:'song', timestamp:new Date(2026,10,6,23,58).getTime()/1000, title:original.content_preview,
       match:'time', content:original.content_preview, correction_status:'uncorrected', correction_event_id:null};
     transport.post.mockResolvedValueOnce(ok({
@@ -682,9 +691,8 @@ describe('draft save and navigation boundaries', () => {
       .mockResolvedValueOnce(ok({...target, revision:4}))
       .mockResolvedValueOnce(ok({...target, event_ids:['new'], revision:5}));
     await open('/timeline/drafts/draft-1');
-    await screen.findByRole('option',{name:detail.user_label});
-    const destination = screen.getByRole('combobox');
-    await user.selectOptions(destination,'trip');
+    const destination = await screen.findByRole('combobox', {name:t.target});
+    await chooseOption(user, destination, detail.user_label);
     expect(screen.getByRole('button',{name:t.add})).toBeDisabled();
     expect(screen.getByText(reading.checking)).toBeInTheDocument();
     await act(async () => release(ok({...target, revision:2})));
@@ -693,10 +701,10 @@ describe('draft save and navigation boundaries', () => {
     expect(screen.getByRole('heading',{name:en.timeline.find.excluded})).toBeInTheDocument();
     expect(screen.getAllByRole('checkbox')).toHaveLength(1);
     expect(screen.getByRole('checkbox',{name:added.content_preview})).toBeChecked();
-    await user.selectOptions(destination,'');
+    await chooseOption(user, destination, t.create);
     expect(screen.getAllByRole('checkbox')).toHaveLength(3);
     expect(screen.getByLabelText(t.name)).toHaveValue(draft.title);
-    await user.selectOptions(destination,'trip');
+    await chooseOption(user, destination, detail.user_label);
     await user.click(screen.getByRole('button',{name:t.add}));
     await screen.findByRole('heading',{name:detail.user_label});
     expect(transport.patch).toHaveBeenLastCalledWith('/timeline/drafts/draft-1', expect.objectContaining({
@@ -736,7 +744,7 @@ describe('draft save and navigation boundaries', () => {
     transport.get.mockResolvedValueOnce(ok({...draft,target_experience_id:'trip'}));
     const calendar = {start:stamp,scale:'day',timezone:'Asia/Shanghai',trail:[],scrollTop:25};
     await open('/timeline/drafts/draft-1',{fromExperience:'trip',calendar});
-    await screen.findByRole('option',{name:detail.user_label});
+    await waitFor(() => expect(screen.getByRole('combobox', {name:t.target})).toHaveTextContent(detail.user_label));
     expect(screen.getByRole('link',{name:reading.backExperience})).toHaveAttribute('href','/timeline/experiences/trip');
     await userEvent.click(screen.getByRole('button',{name:t.add}));
     await screen.findByRole('heading',{name:detail.user_label});
@@ -747,7 +755,7 @@ describe('draft save and navigation boundaries', () => {
   it('blocks confirmation until a missing destination is authorized', async () => {
     transport.get.mockResolvedValueOnce(ok({...draft,target_experience_id:'other'}));
     await open('/timeline/drafts/draft-1');
-    await screen.findByRole('option',{name:t.unavailable});
+    await waitFor(() => expect(screen.getByRole('combobox', {name:t.target})).toHaveTextContent(t.unavailable));
     expect(screen.getByRole('button',{name:t.add})).toBeDisabled();
     expect(transport.post).not.toHaveBeenCalled();
   });
@@ -826,7 +834,7 @@ describe('draft save and navigation boundaries', () => {
       manual:true, target_experience_id:null, event_ids:['song'], expected_revision:draft.revision,
     }));
     expect(await screen.findByLabelText(t.name)).toHaveValue(draft.title);
-    expect(screen.getByRole('combobox')).toHaveValue('');
+    expect(screen.getByRole('combobox', {name:t.target})).toHaveTextContent(t.create);
     expect(transport.post).toHaveBeenCalledTimes(1);
   });
 
@@ -986,7 +994,7 @@ describe('draft autosave while a read or write is pending', () => {
     await open('/timeline/drafts/draft-1');
     const {APP_EVENTS} = await import('@/constants/events');
     const name = await screen.findByLabelText(t.name);
-    await screen.findByRole('option',{name:detail.user_label});
+    await waitFor(() => expect(screen.getByRole('combobox', {name:t.target})).toHaveTextContent(t.create));
     let allow = false;
     const read = transport.get.getMockImplementation()!;
     transport.get.mockImplementation(async (path:string) => {
@@ -1014,7 +1022,7 @@ describe('draft autosave while a read or write is pending', () => {
     await open('/timeline/drafts/draft-1');
     const {APP_EVENTS} = await import('@/constants/events');
     const name = await screen.findByLabelText(t.name);
-    await screen.findByRole('option',{name:detail.user_label});
+    await waitFor(() => expect(screen.getByRole('combobox', {name:t.target})).toHaveTextContent(t.create));
     fireEvent.change(name,{target:{value:'Removed source text'}});
     transport.get.mockResolvedValueOnce(ok({...draft,evidence:[other],event_ids:[other.event_id],revision:3}));
     act(() => {

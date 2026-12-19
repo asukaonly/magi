@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { RichTextEditor } from './RichTextEditor';
@@ -666,14 +667,16 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 
       {/* Time chip */}
       {backfill ? <div className="flex flex-wrap items-center gap-2">
-        <label className="inline-flex items-center gap-1">{t('timeline.readDay.noteDay')}
-          <input type="date" required value={backfill.date} className="rounded-md border bg-background px-2 py-1 text-foreground"
-            onChange={event => setBackfill({...backfill, date:event.target.value})}/>
-        </label>
-        <label className="inline-flex items-center gap-1">{t('timeline.readDay.noteTime')}
-          <input type="time" required value={backfill.time} className="rounded-md border bg-background px-2 py-1 text-foreground"
-            onChange={event => setBackfill({...backfill, time:event.target.value})}/>
-        </label>
+        <div className="inline-flex items-center gap-1">
+          <span>{t('timeline.readDay.noteDay')}</span>
+          <DateTimeField label={t('timeline.readDay.noteDay')} required className="w-auto" value={backfill.date}
+            onChange={date => setBackfill({...backfill, date})}/>
+        </div>
+        <div className="inline-flex items-center gap-1">
+          <span>{t('timeline.readDay.noteTime')}</span>
+          <DateTimeField label={t('timeline.readDay.noteTime')} mode="time" required className="w-auto" value={backfill.time}
+            onChange={time => setBackfill({...backfill, time})}/>
+        </div>
         <button type="button" className="text-primary hover:underline" onClick={() => setBackfill(null)}>
           {t('timeline.readDay.noteNow')}
         </button>

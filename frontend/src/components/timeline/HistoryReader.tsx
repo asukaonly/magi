@@ -7,7 +7,9 @@ import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { HistoryDateRange } from './HistoryDateRange';
 import { searchClues } from './searchClues';
 import { DiscoveryCoverage, DiscoveryRecords, useHistoryDiscovery } from './HistoryDiscovery';
 import { useHistoryTarget } from './useHistoryTarget';
@@ -248,7 +250,7 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
   const ranked = typeof discovery?.page === 'object' ? discovery.page : undefined;
   const candidates = ranked?.candidates ?? [];
   const availableSources = new Set(['manual_entry', ...(sources ?? []), ...installedSources, ...foundSources, ...(source ? [source] : []),
-    ...candidates.map(item => item.event.source_type)]);
+    ...candidates.map(item => item.event.source_type)].filter(Boolean));
   const exactIds = new Set(events.map(row => row.event_id));
   const extras = candidates.filter(item => !exactIds.has(item.event.event_id));
   const extraCount = extras.length;
@@ -286,21 +288,21 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
           </div>
           <p className="text-xs text-muted-foreground">{t('timeline.find.separateTargets')}</p>
         </div>}
-        <div className="flex w-full flex-wrap items-center gap-3">
-          <select aria-label={t('timeline.find.scope')} value={scope} onChange={e => {clear(); setScope(e.target.value);}} className="rounded-md border bg-background p-2">
-            <option value="all">{t('timeline.find.all')}</option>
-            {range && <option value="current">{t('timeline.find.current')}</option>}
-            <option value="dates">{t('timeline.find.dates')}</option>
-          </select>
-          {scope === 'dates' && <>
-            <input type="date" aria-label={t('timeline.find.from')} max={endDate} value={startDate} onChange={e => {clear(); setStartDate(e.target.value);}}/>
-            <input type="date" aria-label={t('timeline.find.until')} min={startDate} value={endDate} onChange={e => {clear(); setEndDate(e.target.value);}}/>
-          </>}
-          <select aria-label={t('timeline.find.source')} value={source} className="max-w-48 rounded-md border bg-background p-2"
-            onChange={e => {clear(); setSource(e.target.value);}}>
-            <option value="">{t('timeline.find.sources')}</option>
-            {[...availableSources].map(value => <option value={value} key={value}>{labelForSource(value, t)}</option>)}
-          </select>
+        <div className="flex w-full flex-wrap items-end gap-2">
+          <ChoiceField ariaLabel={t('timeline.find.scope')} value={scope} className="w-auto max-w-full"
+            onChange={value => {clear(); setScope(value);}} options={[
+              {value: 'all', label: t('timeline.find.all')},
+              ...(range ? [{value: 'current', label: t('timeline.find.current')}] : []),
+              {value: 'dates', label: t('timeline.find.dates')},
+            ]}/>
+          {scope === 'dates' && <HistoryDateRange from={startDate} until={endDate}
+            onFromChange={value => {clear(); setStartDate(value);}}
+            onUntilChange={value => {clear(); setEndDate(value);}}/>}
+          <ChoiceField ariaLabel={t('timeline.find.source')} value={source} className="w-auto max-w-48"
+            onChange={value => {clear(); setSource(value);}} options={[
+              {value: '', label: t('timeline.find.sources')},
+              ...Array.from(availableSources, value => ({value, label: labelForSource(value, t)})),
+            ]}/>
         </div>
       </form>}
       {!nearby && targets.length > 1 && <div className="mx-6 mb-2 grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"

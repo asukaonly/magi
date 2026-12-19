@@ -6,6 +6,7 @@ import { experienceApi, type Draft } from '@/api/modules/timelineExperiences';
 import { draftSelection, useDraftEditor } from './useDraftEditor';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { CoverControls, EvidenceLine, PageFooter, ReturnLink, titleOf } from '@/components/timeline/experiences/Common';
 import { usePages } from '@/components/timeline/experiences/usePages';
@@ -156,13 +157,14 @@ function Target({target, onChange}: {target: ReturnType<typeof useTarget>; onCha
   const {t} = useTranslation('app');
   const {page, value, missing, label} = target;
   return <section className="flex flex-wrap items-center gap-2">
-    <label className="flex min-w-0 flex-1 flex-col gap-2 text-sm">{t('timeline.curate.target')}
-      <select className="h-10 min-w-0 max-w-full truncate rounded-md border bg-background px-3" value={value} onChange={e => onChange(e.target.value)}>
-        <option value="">{t('timeline.curate.create')}</option>
-        {missing && <option value={value}>{label}</option>}
-        {page.items.map(item => <option key={item.experience_id} value={item.experience_id}>{titleOf(item, t('timeline.curate.untitled'))}</option>)}
-      </select>
-    </label>
+    <div className="flex min-w-0 flex-1 flex-col gap-2 text-sm">
+      <span>{t('timeline.curate.target')}</span>
+      <ChoiceField ariaLabel={t('timeline.curate.target')} value={value} onChange={onChange} options={[
+        {value: '', label: t('timeline.curate.create')},
+        ...(missing ? [{value, label}] : []),
+        ...page.items.map(item => ({value: item.experience_id, label: titleOf(item, t('timeline.curate.untitled'))})),
+      ]}/>
+    </div>
     <PageFooter page={page}/>
   </section>;
 }
