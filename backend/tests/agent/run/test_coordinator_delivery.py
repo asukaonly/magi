@@ -131,3 +131,97 @@ async def test_other_turns_do_not_resolve_destinations_early(text: str) -> None:
     context = _owner_turn(text)
     assert not (await _coordinator(dispatcher).admit_context(context)).verify_personal_fact
     prefs.assert_not_awaited()
+
+
+@pytest.mark.parametrize("delivery", ["native", "external", "unresolved", "override", "missing", "timeout", "empty"])
+async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch, delivery):
+    from magi.agent.task_agents.handlers.handlers import AgentRunHandler
+    from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
+    from magi.context.retrieval import ContextRetrievalService
+    from magi.utils.model_context_messages import set_runtime_message_provenance
+
+    external = {"delivery_targets": [_EXTERNAL.to_dict()]}
+    prefs = AsyncMock(return_value=external if delivery in {"external", "override"} else {})
+    if delivery == "unresolved":
+        prefs.side_effect = ValueError("Invalid delivery preferences")
+    dispatcher = ChatDeliveryDispatcher(delivery_router=SimpleNamespace(), user_prefs_provider=prefs)
+    coordinator = _coordinator(None if delivery == "missing" else dispatcher)
+    context = _owner_turn("刚在北门遇到修相机的朋友。", targets=() if delivery == "override" else None)
+    for turn in ("old", "a", "b", "c", "d"):
+        message = {"role": "user", "content": "Earlier conversation"}
+        set_runtime_message_provenance(message, origin_turn_id=turn)
+        context.history.append(message)
+    decision = await coordinator.admit_context(context)
+    prefs.assert_not_awaited()
+    quote = "在老街修好了那台双反。"
+    reader = AsyncMock(return_value=[] if delivery == "empty" else [quote])
+    if delivery == "timeout":
+        reader.side_effect = TimeoutError("Local lookup unavailable")
+    monkeypatch.setattr("magi.context.retrieval.related_user_quotes", reader)
+    memory = SimpleNamespace()
+    service = ContextAssemblyService(
+        agent_id="owner", agent_type="chat", prompt_context_assembler=PromptContextAssembler(),
+        prompt_context_renderer=PromptContextRenderer(),
+        retrieval_memory_provider=ContextRetrievalService(memory).build_retrieved_memory_payload,
+    )
+    handler = AgentRunHandler(SimpleNamespace(context_service=service, coordinator=coordinator))
+    package = await handler._build_prompt_package(SimpleNamespace(context=context, admission=decision), ["memory_query"])
+    reader.assert_awaited_once_with(
+        memory, user_id="owner", excluded_turn_ids=frozenset({"t", "a", "b", "c", "d"}),
+        query=context.latest_user_message,
+    )
+    assert quote not in package.system_prompt and quote not in package.runtime_world_state
+    if delivery in {"native", "override"}:
+        assert package.working_context.count(quote) == 1
+        assert "Any connection is tentative" in package.working_context
+        prefs.return_value = external
+        service = ChatPostProcessService(
+            agent_id="owner", context_assembler=ChatContextAssembler(), get_event_emitter=lambda: None,
+            get_task_agent_manager=lambda: None, get_source_hub=lambda: None,
+            plan_delivery=dispatcher.resolve_delivery_plan,
+        )
+        prepared = SimpleNamespace(turn_id="t")
+        await service._prepare_chat_delivery_state(context, prepared)
+        assert prepared.delivery_plan == build_delivery_plan(session_id="s", user_id="owner")
+        prefs.assert_awaited_once_with("owner")
+    else:
+        assert context.owner_recall_delivery_plan is None
+        assert quote not in package.working_context
+        if delivery in {"timeout", "empty"}:
+            prefs.assert_not_awaited()
+            assert package.memory_retrieval_status == "empty"
+
+
+@pytest.mark.parametrize("condition", [
+    "decline", "verify", "required", "feedback", "reply", "skill", "delivery", "task", "replay", "channel",
+])
+async def test_ineligible_messages_cannot_request_chat_associations(condition):
+    from magi.agent.task_agents.handlers.handlers import AgentRunHandler
+
+    context = _owner_turn("今天又碰到小陈了。")
+    coordinator = _coordinator(None)
+    decision = await coordinator.admit_context(context)
+    if condition == "decline":
+        decision.allow_memory_lookup = False
+    elif condition == "verify":
+        decision.verify_personal_fact = True
+    elif condition == "required":
+        decision.required_memory_query = context.latest_user_message
+    elif condition == "feedback":
+        context.recall_feedback = SimpleNamespace()
+    elif condition == "reply":
+        context.latest_payload.reply_to_message_id = "reply"
+    elif condition == "skill":
+        context.latest_payload.skill_invocation = {"name": "tool"}
+    elif condition == "delivery":
+        context.latest_payload.delivery_targets = (_EXTERNAL,)
+    elif condition == "task":
+        context.latest_payload.personal_task_id = "task"
+    elif condition == "replay":
+        context.current_turn_in_model_context = True
+    elif condition == "channel":
+        context.latest_payload.source = "channel"
+    service = SimpleNamespace(build_prompt_package=AsyncMock())
+    handler = AgentRunHandler(SimpleNamespace(context_service=service, coordinator=coordinator))
+    await handler._build_prompt_package(SimpleNamespace(context=context, admission=decision), ["memory_query"])
+    assert service.build_prompt_package.await_args.kwargs["chat_association"] is None

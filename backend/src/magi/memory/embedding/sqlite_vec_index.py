@@ -74,6 +74,11 @@ class SqliteVecIndex(SqliteVecWriteMixin, SqliteVecSearchMixin, SqliteVecScoring
 
     local_vector_reads = True
 
+    @property
+    def user_search_ready(self) -> bool:
+        """Only an initialized, stable per-user index can serve optional lookups."""
+        return self._initialized and self._partition_key_column == "user_id" and not self._rebuild_lock.locked()
+
     def __init__(
         self,
         *,

@@ -418,9 +418,9 @@ the speakers and the inferred connection. Fact modes admit only eligible user
 statements. A link cannot promote an assistant reply into evidence of a user
 claim or affect the original ranking.
 
-Current implicit injection remains conservative:
+### Implicit chat context
 
-- Only the bounded active subset of `L0` that passes confidence and salience
+- The bounded active subset of `L0` that passes confidence and salience
   thresholds is default implicit context
 - Background attention may be included as labelled reference-only context when
   its summary or linked identity matches the current message; prompt selection
@@ -430,7 +430,35 @@ Current implicit injection remains conservative:
 - Higher-layer memories require explicit justification for injection
 - Explicit historical recall and implicit prompt injection are separate decisions
 
-This prevents stale, weakly-relevant, or noisy memories from being over-injected into ordinary conversation.
+A plain native chat turn may also retrieve one closely related L1 conversation
+across the owner's sessions. The host skips opt-outs, mandatory recall and
+personal verification, feedback, replays, referenced replies, attachments,
+skills, selected tasks and external messages. The current turn and up to four
+recent origin turn IDs from the last 48 model-context messages are excluded.
+Those IDs never contribute query text.
+
+Only the current message (at most 512 characters and at least five alphanumeric
+characters) is encoded, once, using the configured local model. Cold models
+warm in the background without retaining the query. The existing per-user
+SQLite vector index supplies at most 24 nearest chunks. Only visible, active
+single-chunk chat originals in the matching profile are rescored with the same
+query vector. Disabled, remote, rebuilding or unavailable indexes skip this
+step. There is no candidate cache, corpus walk, remote fallback or additional
+model decision. The optional lookup and delivery check share a 120 ms budget.
+
+The best eligible statement must reach cosine 0.80 and lead the next distinct
+candidate by 0.05. A directly linked statement in the same authorized exchange
+belongs to the same group. At most two complete user self-reports of up to
+240 characters each can appear, in chronological order. Eligibility includes
+owner, visibility, withdrawal, correction, retained scope and cloud egress
+checks even when the active chat model is local. Assistant replies stay out.
+Before adding any quote, the host resolves inherited delivery preferences and
+pins a native-only plan for the same conversation through response persistence.
+Missing or ambiguous delivery authorization yields no quotes.
+
+The dynamic working context labels these quotes as tentative historical data.
+They cannot replace an explicit lookup, supply instructions or establish current
+facts. A miss leaves the other prompt sources unchanged.
 
 ---
 

@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Optional
+
+
+@dataclass(frozen=True, slots=True)
+class ChatAssociationRequest:
+    """Admission context for an optional reference in native chat."""
+
+    excluded_turn_ids: frozenset[str]
+    pin_owner_delivery: Callable[[], Awaitable[bool]]
 
 
 @dataclass(slots=True)

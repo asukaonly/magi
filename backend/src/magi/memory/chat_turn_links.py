@@ -35,7 +35,7 @@ class ChatTurnLink:
     relation: str
 
 
-def _original(row: Row, *, role: str) -> bool:
+def is_chat_original(row: Row, *, role: str) -> bool:
     metadata = row.get("metadata_json") or {}
     return bool(
         row.get("event_id") and row.get("source_item_id")
@@ -78,7 +78,7 @@ def chat_turn_pairs(
             continue
         user, assistant = sorted(members, key=lambda item: item.get("author_type") != "user")
         if (
-            _original(user, role="user") and _original(assistant, role="assistant")
+            is_chat_original(user, role="user") and is_chat_original(assistant, role="assistant")
             and user.get("memory_domain") == "user_authored"
             and user["event_id"] != assistant["event_id"]
             and user["source_item_id"] != assistant["source_item_id"]
@@ -88,7 +88,7 @@ def chat_turn_pairs(
     return pairs
 
 
-async def _governed_ids(db: aiosqlite.Connection, rows: Sequence[Row]) -> set[str]:
+async def governed_chat_ids(db: aiosqlite.Connection, rows: Sequence[Row]) -> set[str]:
     """Check full lineage, including message replay identities and pending range barriers."""
     if not rows:
         return set()
@@ -150,7 +150,7 @@ class ChatTurnLinkMixin:
                 return 0
             async with sqlite_connection_async(self.memory_db_path) as db:
                 await db.execute("BEGIN IMMEDIATE")
-                allowed = await _governed_ids(db, [row for pair in pairs.values() for row in pair])
+                allowed = await governed_chat_ids(db, [row for pair in pairs.values() for row in pair])
                 inserted = 0
                 for link in candidates:
                     source = pairs.get(link.source_turn_id)
@@ -189,7 +189,7 @@ class ChatTurnLinkMixin:
             originals = await self._chat_link_originals(ids, user_id=user_id, is_local_llm=is_local_llm)
             async with sqlite_connection_async(self.memory_db_path, profile="readonly") as db:
                 await db.execute("BEGIN")
-                allowed = await _governed_ids(db, list(originals.values()))
+                allowed = await governed_chat_ids(db, list(originals.values()))
             result_rows: dict[str, list[Row]] = {}
             for anchor, link in links:
                 endpoints = tuple(link[key] for key in _ENDPOINTS)

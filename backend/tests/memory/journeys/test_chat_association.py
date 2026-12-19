@@ -1,0 +1,235 @@
+"""Synthetic original chats through the user-partitioned sqlite-vec index."""
+
+import asyncio
+from dataclasses import replace
+import math
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+import aiosqlite
+import pytest
+
+from _shared.memory_stores import build_memory_store
+from magi.chat.projector import ChatProjector
+from magi.config.models import LocalEmbeddingSettings
+from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
+from magi.context.contracts import ChatAssociationRequest
+from magi.context.retrieval import ContextRetrievalService
+from magi.memory.chat_association import related_user_quotes
+from magi.memory.chat_turn_links import ChatTurnLink
+from magi.memory.embedding.embedding_service import EmbeddingResult, MemoryEmbeddingService
+from magi.memory.embedding.local_embedding_manager import LocalEmbeddingManager
+from magi.memory.event_translation import translate
+from magi.memory.hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope
+from magi.memory.l1.embeddings.common import EMBEDDING_TEXT_BUILDER_VERSION
+from magi.memory.source_event_governance import tombstone_source_event_ids
+from magi.memory.unified_store import MemoryStoreTuning
+
+_FIRST = "我周六去北门修相机。"
+_LATER = "改到周日了，报价也已确认。"
+_RIVAL = "北门的相机店还在装修。"
+_QUERY = "刚路过北门那家修相机的店。"
+
+
+def _vector(score):
+    return [score, math.sqrt(1.0 - score * score)]
+
+
+@pytest.fixture
+async def memory(tmp_path, monkeypatch):
+    service = MemoryEmbeddingService(None)
+    scores = {_FIRST: 0.9, _LATER: 0.89, _RIVAL: 0.87, _QUERY: 1.0}
+    manager = SimpleNamespace(
+        model_name="test", model_identity="local-test", is_loaded=True,
+        embed_history_query=AsyncMock(return_value=[1.0, 0.0]),
+        embed_batch=AsyncMock(side_effect=lambda texts: [_vector(scores.get(t, 0.72)) for t in texts]),
+    )
+    monkeypatch.setattr(service, "_is_local_mode", lambda: True)
+    monkeypatch.setattr(service, "_get_local_manager", lambda: manager)
+    profile = service.profile_from_result(
+        EmbeddingResult("test", 2, [1.0, 0.0], model_identity="local-test"),
+        text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION,
+    )
+    monkeypatch.setattr(service, "get_active_profile", AsyncMock(return_value=profile))
+    monkeypatch.setattr(service, "embed_text", AsyncMock(side_effect=AssertionError("Generic query encoder invoked")))
+    store = build_memory_store(
+        persist_dir=str(tmp_path / "memory"), l1_db_path=str(tmp_path / "l1.db"),
+        memory_db_path=str(tmp_path / "memory.db"), enable_l0=False, enable_l2=False, enable_l3=False,
+        enable_l4=False, tuning=MemoryStoreTuning(async_embeddings=False), embedding_service=service,
+    )
+    await store.initialize(start_workers=False)
+    try:
+        yield store
+    finally:
+        await store.shutdown()
+
+
+async def _turn(store, turn, text, *, owner="u", private=False):
+    bus = AsyncMock()
+    projector = ChatProjector(event_bus=bus)
+    for offset, (project, content) in enumerate((
+        (projector.project_user_message, text), (projector.project_assistant_message, "不可靠的助手假设。"),
+    )):
+        await project(
+            user_id=owner, session_id="old", turn_id=str(turn), message_id=f"m-{turn}-{offset}",
+            created_at_ms=(10 * turn + offset) * 1000, content=content,
+        )
+        row = translate(bus.publish.await_args.args[0])
+        if private and not offset:
+            row = replace(row, metadata_json={"exclude_from_llm": True})
+        await store.ingest_event(row)
+        if not offset:
+            user_event_id = row.event_id
+    return user_event_id
+
+
+async def _read(store, *, query=_QUERY, exclude=("new",)):
+    return await related_user_quotes(store, user_id="u", query=query, excluded_turn_ids=frozenset(exclude))
+
+
+async def test_one_local_query_one_user_partition_one_authorized_pair(memory, monkeypatch):
+    await _turn(memory, 1, _FIRST)
+    await _turn(memory, 2, _LATER)
+    await _turn(memory, 3, _QUERY)
+    await _turn(memory, 4, _RIVAL, owner="someone-else")
+    assert await _read(memory) == []
+    assert await memory.store_chat_turn_links(
+        user_id="u", session_id="old", links=[ChatTurnLink("2", "1", "continues")],
+    ) == 1
+    index = memory.l1._vector_index
+    reader = AsyncMock(wraps=index.search)
+    monkeypatch.setattr(index, "search", reader)
+    service = memory.l1._embedding_service
+    manager = service._get_local_manager()
+    manager.embed_history_query.reset_mock()
+    manager.embed_batch.reset_mock()
+    assert await _read(memory) == [_FIRST, _LATER]
+    manager.embed_history_query.assert_awaited_once_with(_QUERY)
+    manager.embed_batch.assert_not_awaited()
+    service.embed_text.assert_not_awaited()
+    assert reader.await_count == 1
+    assert reader.await_args.kwargs["partition_value"] == "u" and reader.await_args.kwargs["limit"] == 24
+    assert await _read(memory, exclude=("2",)) == []
+    await _turn(memory, 5, _RIVAL)
+    assert await _read(memory) == []
+
+
+@pytest.mark.parametrize("case", ["weak", "private", "current", "echo", "scope", "withdrawn", "corrected"])
+async def test_unusable_seeds_never_reach_a_quote(memory, case):
+    text = {"weak": "我换了彩色的背带。", "echo": _QUERY}.get(case, _FIRST)
+    event_id = await _turn(memory, 1, text, private=case == "private")
+    if case in {"withdrawn", "corrected"}:
+        async with aiosqlite.connect(memory.memory_db_path) as db:
+            if case == "withdrawn":
+                await tombstone_source_event_ids(db, event_ids=[event_id], reason="test", created_at=30)
+            else:
+                await db.execute("""INSERT INTO memory_corrections(
+                    correction_id,request_id,actor_id,target_kind,target_id,slot_key,claim_fingerprint,
+                    correction_kind,before_json,source_event_id,created_at
+                ) VALUES('fix','req','u','assertion','target','slot','fp','record_error','{}','new',1)""")
+                await db.execute("""INSERT INTO memory_correction_evidence_events(
+                    correction_id,event_id,target_kind,created_at) VALUES('fix',?,'assertion',1)""", (event_id,))
+            await db.commit()
+    scope = RetainedSourceScope(("test",), lambda row: case != "scope")
+    with bind_retained_scope(scope):
+        assert await _read(memory, exclude=("1",) if case == "current" else ("new",)) == []
+
+
+async def test_unavailable_or_rebuilding_index_never_encodes(memory, monkeypatch):
+    await _turn(memory, 1, _FIRST)
+    assert await _read(memory) == [_FIRST]
+    service = memory.l1._embedding_service
+    query = service._get_local_manager().embed_history_query
+    query.reset_mock()
+    async with memory.l1._vector_index.rebuild_session():
+        assert await _read(memory) == []
+    assert await _read(memory, query="嗯嗯") == []
+    monkeypatch.setattr(service, "_is_local_mode", lambda: False)
+    assert await _read(memory) == []
+    monkeypatch.setattr(memory.l1, "_vectors_enabled", lambda: False)
+    assert await _read(memory) == []
+    query.assert_not_awaited()
+    service.embed_text.assert_not_awaited()
+
+
+async def test_cold_encoder_warms_once_without_retaining_or_encoding_the_first_query(monkeypatch):
+    manager = LocalEmbeddingManager(LocalEmbeddingSettings())
+    service = MemoryEmbeddingService(None)
+    monkeypatch.setattr(service, "_is_local_mode", lambda: True)
+    monkeypatch.setattr(service, "_get_local_manager", lambda: manager)
+    ready = asyncio.Event()
+
+    async def load():
+        await ready.wait()
+        manager._session = object()
+
+    manager._ensure_loaded = AsyncMock(side_effect=load)
+    manager._encode_sync = Mock()
+    assert not service.local_query_ready()
+    assert not service.local_query_ready()
+    ready.set()
+    await manager._warmup_task
+    assert service.local_query_ready()
+    manager._ensure_loaded.assert_awaited_once_with()
+    manager._encode_sync.assert_not_called()
+    manager._session = None
+    await manager.shutdown()
+
+
+@pytest.mark.skipif(
+    Path(os.environ.get("MAGI_EVAL_LOCAL_EMBEDDING_DIR", "")).name != "bge-small-zh-v1.5"
+    or os.environ.get("MAGI_EVAL_EMBEDDING_VARIANT") != "fp16",
+    reason="Requires the opt-in local BGE Chinese fp16 embedding fixture",
+)
+async def test_local_bge_chat_reference(tmp_path, monkeypatch):
+    """Exercise installed local assets against an isolated synthetic cross-session corpus."""
+    from test_passive_recall import configure_local_models
+
+    options, _ = configure_local_models(monkeypatch)
+    memory = build_memory_store(
+        persist_dir=str(tmp_path / "memory"), l1_db_path=str(tmp_path / "l1.db"),
+        memory_db_path=str(tmp_path / "memory.db"), enable_l0=False, enable_l2=False, enable_l3=False,
+        enable_l4=False, **options,
+    )
+    await memory.initialize(start_workers=False)
+    try:
+        statements = [
+            "我和小陆约了周六下午三点在北门碰面，修相机的报价也还在等他确认。",
+            "小陆刚说改到周日下午四点，地点还是北门。修相机的报价他已经确认了，这件事不用再跟进。",
+            "第一次去京都鸭川边我看到大家都等距离坐着。",
+            "我在京都买了新相机，先去鸭川试拍。",
+            "我上次给茶壶挑的是孔雀蓝的釉色。",
+            "给茶杯选了橙色的釉。",
+            "我约了小陆在南门修自行车。",
+        ]
+        for index, text in enumerate(statements, start=1):
+            await _turn(memory, index, text)
+        assert await memory.store_chat_turn_links(
+            user_id="u", session_id="old", links=[ChatTurnLink("2", "1", "continues")],
+        ) == 1
+        service = ContextAssemblyService(
+            agent_id="u", agent_type="chat", prompt_context_assembler=PromptContextAssembler(),
+            prompt_context_renderer=PromptContextRenderer(),
+            retrieval_memory_provider=ContextRetrievalService(memory).build_retrieved_memory_payload,
+        )
+        pin = AsyncMock(return_value=True)
+        for query, expected in (
+            ("刚在北门碰见小陆，又聊了会儿修相机的事。", statements[:2]),
+            ("我又给茶壶挑了孔雀蓝的釉。", [statements[4]]),
+            ("帮我看下明天上海会不会下雨", []),
+            ("刚遇到小陆了。", []),
+            ("我在鸭川畔拍了很多新人。", []),
+        ):
+            package = await service.build_prompt_package(
+                user_id="u", session_id="new", user_message=query, task_category="general",
+                chat_association=ChatAssociationRequest(frozenset({"current"}), pin),
+            )
+            assert package.prompt_context.self_memory.retrieval_memory.related_user_quotes == expected
+            assert all(text in package.working_context and text not in package.system_prompt for text in expected)
+            assert "不可靠的助手假设" not in package.working_context
+        assert pin.await_count == 2
+    finally:
+        await memory.shutdown()
+        await options["embedding_service"]._get_local_manager().shutdown()

@@ -76,20 +76,25 @@ class ChatExecutionCoordinator:
         if not admission.verify_personal_fact or self._delivery_dispatcher is None:
             return admission
 
-        # Omitted destinations inherit the user's defaults. Only prefetch for
-        # the same native conversation, and keep that decision through commit.
+        admission.verify_personal_fact = await self.pin_owner_delivery(context)
+        return admission
+
+    async def pin_owner_delivery(self, context: ChatRuntimeContext) -> bool:
+        """Freeze a verified native-only recipient before using private context."""
+        if self._delivery_dispatcher is None:
+            return False
+        # Omitted destinations inherit the user's defaults. The verified plan
+        # must also be the plan used to commit the response.
         try:
             plan = await self._delivery_dispatcher.resolve_delivery_plan(context)
             native = build_delivery_plan(session_id=context.session_id, user_id=context.user_id)
         except (OSError, RuntimeError, TypeError, ValueError):
-            logger.warning("chat.personal_fact_delivery_unresolved")
-            admission.verify_personal_fact = False
-            return admission
-        if plan == native:
-            context.owner_recall_delivery_plan = plan
-        else:
-            admission.verify_personal_fact = False
-        return admission
+            logger.warning("chat.owner_recall_delivery_unresolved")
+            return False
+        if plan != native:
+            return False
+        context.owner_recall_delivery_plan = plan
+        return True
 
     async def resolve_capabilities(
         self,

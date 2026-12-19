@@ -9,6 +9,7 @@ from typing import Any, Callable
 
 from ....agent.cancel import CancelToken, SessionRunCancelToken, null_cancel_token
 from ....utils.message_images import with_image_references
+from ....utils.model_context_messages import runtime_message_provenance
 from ....core.logger import get_logger
 from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
@@ -18,6 +19,7 @@ from ....agent.execution.function_calling import AgentRunRequest
 from ....agent.execution.reasoning import ReasoningPolicy
 from ....agent.execution.run_plan_port import BoundRunPlanReader
 from ....agent.execution.model_context_port import ModelContextPort
+from ....context.contracts import ChatAssociationRequest
 from ....context.service import ContextAssemblyService
 from ....context.scenarios import Scenario
 from ....memory.privacy_filter import is_active_chat_llm_local
@@ -30,6 +32,8 @@ from ..common import (
     CommonHandlerDependencies,
     ExecutionRequest,
     ExecutionResult,
+    IncomingFactKind,
+    UserMessagePayload,
     AgentRunExecutionResult,
     PreparedAgentRunRequest,
 )
@@ -66,6 +70,39 @@ def _allows_memory_lookup(request: ExecutionRequest) -> bool:
     return (
         getattr(request.context, "recall_feedback", None) is None
         and getattr(request.admission, "allow_memory_lookup", True) is True
+    )
+
+
+def _chat_association(request: ExecutionRequest, coordinator: Any) -> ChatAssociationRequest | None:
+    """Only ordinary first-party chat messages may invite a cross-session reference."""
+    context = request.context
+    payload = context.latest_payload
+    if (
+        coordinator is None or not isinstance(payload, UserMessagePayload)
+        or context.incoming_fact_kind != IncomingFactKind.USER_MESSAGE
+        or payload.user_id != context.user_id or payload.session_id != context.session_id
+        or payload.content != context.latest_user_message or payload.run_disposition != "message"
+        or not payload.turn_id or getattr(context, "current_turn_in_model_context", False)
+        or payload.source not in {"api", "magi-chat", "chat_sse"}
+        or any((payload.reply_to_message_id, payload.skill_invocation, payload.personal_task_id,
+                payload.interaction_kind, payload.recall_feedback, payload.attachments, payload.delivery_targets))
+    ):
+        return None
+    ingress = payload.ingress
+    if ingress and (ingress.kind != "message" or ingress.origin.registry_key != "chat_sse"
+                    or ingress.reply_to != ingress.origin or ingress.origin.target_id != context.session_id):
+        return None
+    # Keep the current message and recent visible exchanges out of recall.
+    # Only opaque identities cross this boundary, never extra query text.
+    excluded = {payload.turn_id}
+    for message in reversed(context.history[-48:]):
+        origin = runtime_message_provenance(message).get("origin_turn_id")
+        if origin:
+            excluded.add(origin)
+            if len(excluded) >= 5:
+                break
+    return ChatAssociationRequest(
+        excluded_turn_ids=frozenset(excluded), pin_owner_delivery=lambda: coordinator.pin_owner_delivery(context),
     )
 
 
@@ -356,6 +393,11 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         return _append_static_blocks_before_cache_boundary(system_prompt, static_blocks)
 
     async def _build_prompt_package(self, request: ExecutionRequest, selected_tools: list[str]) -> Any:
+        allow_implicit = (
+            _allows_memory_lookup(request)
+            and getattr(request.admission, "required_memory_query", None) is None
+            and not getattr(request.admission, "verify_personal_fact", False)
+        )
         return await self._deps.context_service.build_prompt_package(
             user_id=request.context.user_id,
             session_id=request.context.session_id,
@@ -370,11 +412,8 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             recent_tool_errors=request.context.recent_tool_errors,
             workspace_path=_resolve_turn_workspace_path(request.context),
             persona_id=getattr(request.context, "active_persona_id", None),
-            allow_implicit_memory=(
-                _allows_memory_lookup(request)
-                and getattr(request.admission, "required_memory_query", None) is None
-                and not getattr(request.admission, "verify_personal_fact", False)
-            ),
+            allow_implicit_memory=allow_implicit,
+            chat_association=_chat_association(request, getattr(self._deps, "coordinator", None)) if allow_implicit else None,
         )
 
     def _apply_working_context_guidance(

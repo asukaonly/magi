@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import Any
 
+from ..memory.chat_association import related_user_quotes
 from ..memory.hybrid_retrieval import build_query
 from ..memory.person_references import resolve_person_references
+from .contracts import ChatAssociationRequest
+
+logger = logging.getLogger(__name__)
+_ASSOCIATION_SECONDS = 0.12
 
 
 class ContextRetrievalService:
@@ -32,6 +39,7 @@ class ContextRetrievalService:
         workspace_path: str | None = None,
         allowed_layers: tuple[str, ...] = ("L0",),
         include_person_references: bool = False,
+        chat_association: ChatAssociationRequest | None = None,
     ) -> dict[str, Any]:
         if self._unified_memory is None:
             return self._empty_payload()
@@ -46,6 +54,14 @@ class ContextRetrievalService:
             task_category=task_category,
         )
         if normalized_layers == ("L0",):
+            quotes = []
+            if chat_association and task_category == "general" and session_id:
+                try:
+                    quotes = await asyncio.wait_for(
+                        self._chat_quotes(user_id, context_text, chat_association), timeout=_ASSOCIATION_SECONDS,
+                    )
+                except Exception as exc:
+                    logger.debug("Optional chat association skipped (error_type=%s)", type(exc).__name__)
             return {
                 "l0_workbench": await self._load_l0_workbench(
                     session_id,
@@ -53,6 +69,7 @@ class ContextRetrievalService:
                 ),
                 "l2_entity_cards": [],
                 "person_references": person_references,
+                **({"related_user_quotes": quotes} if quotes else {}),
                 "l3_reflection_memory": [],
                 "l4_procedural_memory": task_preferences,
                 "preference_memory": {},
@@ -90,6 +107,16 @@ class ContextRetrievalService:
             ),
             "preference_memory": {},
         }
+
+    async def _chat_quotes(self, user_id: str, text: str, request: ChatAssociationRequest) -> list[str]:
+        quotes = await related_user_quotes(
+            self._unified_memory, user_id=user_id, excluded_turn_ids=request.excluded_turn_ids, query=text,
+        )
+        # Omitted destinations inherit preferences. Only pin a plan for an
+        # actual match, before any quote enters a prompt or trace snapshot.
+        if quotes and await request.pin_owner_delivery() is True:
+            return quotes
+        return []
 
     @staticmethod
     def _empty_payload() -> dict[str, Any]:

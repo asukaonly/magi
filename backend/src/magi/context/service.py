@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 from ..core.logger import get_logger
 from .assembler import PromptContextAssembler, PromptContextRenderer
-from .contracts import PromptPackage
+from .contracts import ChatAssociationRequest, PromptPackage
 from .policy import ContextPolicy
 from .scenarios import Scenario
 
@@ -96,6 +96,7 @@ class ContextAssemblyService:
         include_tool_catalog: bool = True,
         persona_id: str | None = None,
         allow_implicit_memory: bool = True,
+        chat_association: ChatAssociationRequest | None = None,
     ) -> PromptPackage:
         policy = self._policy.decide(
             user_message=user_message,
@@ -129,6 +130,8 @@ class ContextAssemblyService:
                     workspace_path=resolved_workspace_path,
                     allowed_layers=policy.allowed_layers,
                     include_person_references=scenario == Scenario.CHAT,
+                    **({"chat_association": chat_association}
+                       if scenario == Scenario.CHAT and chat_association and not attachments else {}),
                 )
             except Exception as exc:
                 logger.warning(

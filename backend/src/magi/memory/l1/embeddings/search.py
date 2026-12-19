@@ -7,12 +7,14 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, cast
 
 from ...archives.vectors import RetainedVectors
+from ...embedding.embedding_service import EmbeddingResult
 from ...embedding.ports import LocalVector, LocalVectorReader, VectorSearchHit
 from ..embedding_contracts import EventChunkRecord
 from ..ports import MemoryEventRecord
 from .history import HistoryScoringMixin, HistoryVectorSession, local_profile, visible_chunks
 from .retained import retained_vectors
 from .common import (
+    EMBEDDING_STATUS_READY,
     EMBEDDING_TEXT_BUILDER_VERSION,
     L1EventEmbeddingHostProtocol,
     logger,
@@ -28,6 +30,45 @@ class _RankedEventChunks:
 
 class L1EventEmbeddingSearchMixin(HistoryScoringMixin):
     """Own semantic search over L1 event chunks and ranked event hydration."""
+
+    async def local_chat_candidates(self, *, query: str, user_id: str) -> list[dict[str, Any]]:
+        """Probe a fixed local KNN prefix and score only visible single-chunk originals."""
+        host = cast(L1EventEmbeddingHostProtocol, self)
+        service, index = host._embedding_service, host._vector_index
+        if (
+            not user_id or not query.strip() or not host._vectors_enabled() or service is None
+            or not isinstance(index, LocalVectorReader) or index.local_vector_reads is not True
+            or getattr(index, "user_search_ready", False) is not True or not service.local_query_ready()
+        ):
+            return []
+        state = HistoryVectorSession(query)
+        profile = await local_profile(host, state)
+        if profile is None or not profile.dimension or not state.encoded:
+            return []
+        hits = await index.search(
+            embedding=EmbeddingResult(
+                model_name=profile.model_name, dimension=profile.dimension,
+                vector=state.encoded, index_identity=profile.profile_id,
+            ),
+            limit=24, partition_value=user_id,
+        )
+        rows = await self._fetch_ranked_events(
+            hits=hits, session_id=None, user_id=user_id, event_type=None, source_filters=["chat"],
+            domain_filters=None, l1_retrieval_scopes=["fact_authoritative"], limit=24,
+        )
+        eligible = [row for row in rows if (
+            row["embedding_profile_id"] == profile.profile_id and row["embedding_status"] == EMBEDDING_STATUS_READY
+            and row["embedding_chunk_count"] == 1 and row.get("author_type") == "user"
+        )]
+        if not eligible:
+            return []
+        # sqlite-vec orders by L2. Reuse the single query vector for exact cosine
+        # in the selected profile, including a fresh check of chunk visibility.
+        scored = await self.score_history_batch(eligible, session=state)
+        if (not scored or scored[1] != "available" or not host._vectors_enabled()
+                or getattr(index, "user_search_ready", False) is not True):
+            return []
+        return [{**row, "cosine": scored[0][row["event_id"]]} for row in eligible]
 
     async def snapshot_local_vectors(self, events: list[dict[str, Any]]) -> RetainedVectors | None:
         """Transfer complete local projections without invoking a document encoder."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from typing import Any, Optional
 
@@ -13,6 +14,7 @@ from .local_embedding_lifecycle import LocalEmbeddingLifecycleMixin
 from .local_embedding_resolution import LocalEmbeddingModelResolutionMixin
 from ..onnx_variants import _find_onnx_model
 
+logger = logging.getLogger(__name__)
 
 _QWEN_HISTORY_INSTRUCTION = (
     "Instruct: Given a personal history query, retrieve the relevant records "
@@ -49,6 +51,23 @@ class LocalEmbeddingManager(
         self._last_used: float = 0.0
         self._lock = asyncio.Lock()
         self._unload_task: asyncio.Task[None] | None = None
+        self._warmup_task: asyncio.Task[None] | None = None
+        self._retry_warmup_after = 0.0
+
+    def request_warmup(self) -> None:
+        """Warm the encoder once without holding a chat request or encoding its text."""
+        if (self.is_loaded or self._lock.locked() or time.monotonic() < self._retry_warmup_after
+                or (self._warmup_task is not None and not self._warmup_task.done())):
+            return
+        self._warmup_task = asyncio.create_task(self._warmup())
+
+    async def _warmup(self) -> None:
+        try:
+            async with self._lock:
+                await self._ensure_loaded()
+        except Exception as exc:
+            self._retry_warmup_after = time.monotonic() + 60
+            logger.debug("Local encoder warmup skipped (error_type=%s)", type(exc).__name__)
 
     @property
     def is_loaded(self) -> bool:
@@ -116,6 +135,8 @@ class LocalEmbeddingManager(
 
     async def shutdown(self) -> None:
         """Clean shutdown: cancel idle timer and unload model."""
+        if self._warmup_task is not None:
+            await self._warmup_task
         if self._unload_task and not self._unload_task.done():
             self._unload_task.cancel()
             try:

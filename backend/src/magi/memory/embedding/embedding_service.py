@@ -213,6 +213,16 @@ class MemoryEmbeddingService:
             return results
         return await self._embed_texts_remote(texts, adapter=recipient.adapter, authorize=authorize)
 
+    def local_query_ready(self) -> bool:
+        """For optional chat lookups, initiate cold loading without awaiting it."""
+        manager = self._get_local_manager() if self._is_local_mode() else None
+        if manager is None:
+            return False
+        if not manager.is_loaded:
+            manager.request_warmup()
+            return False
+        return True
+
     async def embed_local_query(self, text: str) -> EmbeddingResult | None:
         """Owner searches may encode on-device only, even if configuration changes mid-request."""
         if not self._is_local_mode():
