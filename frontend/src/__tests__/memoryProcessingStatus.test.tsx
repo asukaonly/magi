@@ -102,7 +102,8 @@ describe('MemoryProcessingStatus', () => {
     expect(await screen.findByRole('dialog', { name: 'memory.processing.records.title:' })).toBeInTheDocument();
     expect(memoryApi.getL2FailureRecords).toHaveBeenCalledWith(expect.objectContaining({ source: 'chat' }));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(props.onRecordsFilterChange).toHaveBeenCalledWith(null);
+    await waitFor(() => expect(props.onRecordsFilterChange).toHaveBeenCalledWith(null));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     rerender(<MemoryProcessingStatus {...props} recordsFilter={null} />);
     expect(container).toBeEmptyDOMElement();
   });
