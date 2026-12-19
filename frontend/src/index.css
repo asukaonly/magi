@@ -1,5 +1,8 @@
 @import 'tailwindcss';
 
+/* The store resolves the system preference before writing the root class. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
@@ -124,11 +127,12 @@
 
   :root,
   .light {
+    color-scheme: light;
     --background: 40 48% 98.4%;
     --foreground: 28 22% 18%;
     --card: 40 55% 99%;
     --card-foreground: 28 22% 18%;
-    --primary: 24 82% 46%;
+    --primary: 24 82% 37%;
     --primary-foreground: 40 50% 97%;
     --secondary: 38 26% 92%;
     --secondary-foreground: 28 20% 28%;
@@ -177,7 +181,7 @@
     --settings-secondary: 38 24% 92.5%;
     --settings-secondary-foreground: 28 20% 28%;
     --settings-muted: 38 22% 94%;
-    --settings-muted-foreground: 30 12% 44%;
+    --settings-muted-foreground: 30 12% 41%;
     --settings-accent: 34 38% 90%;
     --settings-accent-foreground: 26 36% 28%;
     --settings-border: 34 18% 85%;
@@ -199,8 +203,8 @@
     --memory-divider: 34 16% 89%;
     --memory-title: 28 22% 19%;
     --memory-body: 28 14% 38%;
-    --memory-muted: 30 11% 48%;
-    --memory-accent: 24 82% 46%;
+    --memory-muted: 30 11% 42%;
+    --memory-accent: var(--primary);
     --memory-accent-soft: 34 42% 89%;
     --memory-accent-foreground: 40 50% 97%;
     --memory-tag-bg: 40 45% 97%;
@@ -238,6 +242,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --background: 225 9% 12.5%;
     --foreground: 38 18% 91%;
     --card: 225 10% 14%;

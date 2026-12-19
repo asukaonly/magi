@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
@@ -314,17 +315,14 @@ export const MemoryRecallPage = () => {
     <>
       {showColdStartGuide && (
         <div className="mb-6 flex flex-col gap-4">
-          <p className="text-sm text-[#7d685a] dark:text-[#c8b7a7]">
+          <p className="text-sm text-muted-foreground">
             {t('memory.recall.emptyStateIntro')}
           </p>
           <EmptyStateAvailableSources />
-          <button
-            type="button"
-            onClick={() => setEntrySheetOpen(true)}
-            className="self-start rounded-full border border-[#d8c9b8] px-4 py-1.5 text-xs text-[#35261f] dark:border-[#7d685a] dark:text-[#f4eadf]"
-          >
+          <Button type="button" size="sm" variant="outline" className="self-start rounded-full px-4 text-xs"
+            onClick={() => setEntrySheetOpen(true)}>
             {t('memory.recall.manualEntry')}
-          </button>
+          </Button>
         </div>
       )}
       <section data-testid="memory-recall-search" className="space-y-4">
@@ -343,7 +341,7 @@ export const MemoryRecallPage = () => {
         </div>
 
         <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
-          <input type="checkbox" checked={includeConversation} onChange={(event) => {
+          <Checkbox checked={includeConversation} onChange={(event) => {
             setHasSearched(false);
             setIncludeConversation(event.target.checked);
           }} />

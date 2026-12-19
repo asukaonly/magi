@@ -9,7 +9,7 @@
 
 /** 单一主行动:主题主色填充,每行至多一个 */
 export const MEMORY_PRIMARY_ACTION_CLASS =
-  'h-8 rounded-full border-transparent bg-[hsl(var(--memory-accent))] px-3.5 text-[13px] font-medium text-[hsl(var(--memory-accent-foreground))] transition-colors duration-200 hover:bg-[hsl(var(--memory-accent)/0.85)]';
+  'h-8 rounded-full border-transparent bg-[hsl(var(--memory-accent))] px-3.5 text-[13px] font-medium text-[hsl(var(--memory-accent-foreground))] transition-colors duration-200 hover:bg-[hsl(var(--memory-accent)/0.95)]';
 
 /** 次级行动:无框文字按钮,hover 时浅色垫底、文字加深 */
 export const MEMORY_GHOST_ACTION_CLASS =
