@@ -10,6 +10,8 @@ from typing import cast
 import aiosqlite
 import sqlite3
 
+from magi_chat_storage.relational_read.message_search import normalize_search_text
+
 from ...core.sqlite import sqlite_connection_async, connect_sqlite
 from ...core.persistence_errors import PersistenceConflictError, PersistenceUnavailableError
 from .statements import ChatSql, render_sql
@@ -92,6 +94,9 @@ class SqliteChatReadConnection:
     @storage_errors()
     def __init__(self, path: Path) -> None:
         self._connection = connect_sqlite(path, profile="mixed")
+        self._connection.create_function(
+            "magi_chat_search_text", 1, normalize_search_text, deterministic=True
+        )
 
     @storage_errors()
     def execute(self, sql: str | ChatSql, parameters: Sequence[object] = ()) -> SqliteChatReadCursor:

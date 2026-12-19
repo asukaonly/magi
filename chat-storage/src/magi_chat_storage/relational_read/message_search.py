@@ -10,7 +10,7 @@ from typing import Any
 from magi_plugin_sdk.storage_models.chat_reads import ChatMessageSearchHit
 
 from ..relational import ChatReadConnection
-from ..statements import statement
+from ..statements import ChatSql, statement
 from .pagination import decode_page_cursor, encode_page_cursor, read_revision
 from .schema import CHAT_MESSAGES_TABLE, CHAT_SESSIONS_TABLE
 
@@ -28,8 +28,24 @@ _SEARCHABLE_MESSAGE_KINDS = (
 _MAX_SNIPPET_LENGTH = 180
 
 
-def _escape_like(value: str) -> str:
-    return value.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+def normalize_search_text(text: str) -> str:
+    """Collapse Unicode whitespace and lowercase both sides of literal matches."""
+    return " ".join(text.split()).lower()
+
+
+def _contains_text(phrase: bool) -> ChatSql:
+    # Single words need no whitespace normalization. MySQL 8's ICU space
+    # class omits the four information separators recognized by str.split().
+    mysql_text = "m.content_text"
+    if phrase:
+        mysql_text = (
+            "REGEXP_REPLACE(m.content_text, "
+            "CONCAT('[[:space:]', CHAR(28, 29, 30, 31 USING utf8mb4), ']+'), ' ')"
+        )
+    return statement(
+        "instr(magi_chat_search_text(m.content_text), magi_chat_search_text(?)) > 0",
+        mysql=f"INSTR(LOWER({mysql_text}), LOWER(?)) > 0",
+    )
 
 
 def _build_snippet(content: str, query: str) -> str:
@@ -40,7 +56,7 @@ def _build_snippet(content: str, query: str) -> str:
     pos = collapsed.lower().find(needle)
     if pos < 0:
         return collapsed[: _MAX_SNIPPET_LENGTH - 1].rstrip() + "…"
-    half = max(20, (_MAX_SNIPPET_LENGTH - len(needle)) // 2)
+    half = max(0, (_MAX_SNIPPET_LENGTH - len(needle)) // 2)
     start = max(0, pos - half)
     end = min(len(collapsed), start + _MAX_SNIPPET_LENGTH)
     if end == len(collapsed):
@@ -92,7 +108,6 @@ class MessageSearchReader:
         if not self._is_present():
             raise RuntimeError("Chat storage is unavailable")
 
-        pattern = f"%{_escape_like(normalized.lower())}%"
         kind_placeholders = ", ".join("?" for _ in _SEARCHABLE_MESSAGE_KINDS)
         sql = statement(
             """
@@ -109,13 +124,14 @@ class MessageSearchReader:
               AND m.replaced_by_message_id IS NULL
               AND m.content_text IS NOT NULL
               AND m.message_kind IN ({kinds})
-              AND LOWER(m.content_text) LIKE ? ESCAPE '!'
+              AND {contains_text}
             """,
             messages=CHAT_MESSAGES_TABLE,
             sessions=CHAT_SESSIONS_TABLE,
             kinds=kind_placeholders,
+            contains_text=_contains_text(" " in normalized),
         )
-        params: list[Any] = [user_id, time.time_ns() // 1_000_000, *_SEARCHABLE_MESSAGE_KINDS, pattern]
+        params: list[Any] = [user_id, time.time_ns() // 1_000_000, *_SEARCHABLE_MESSAGE_KINDS, normalized]
         if target_session:
             sql += " AND m.session_id = ?"
             params.append(target_session)

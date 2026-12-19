@@ -227,7 +227,7 @@ def test_search_route_is_public_router_reachable_and_filters_visibility(tmp_path
     assert body2["has_more"] is False
     assert body2["next_before"] is None
 
-    # Wildcard characters are escaped literally rather than matching arbitrary text.
+    # SQL wildcard characters are literal substring characters.
     escaped = client.get(
         "/api/messages/search",
         params={"query": "100%_confirmed"},
@@ -262,6 +262,25 @@ def test_search_route_is_public_router_reachable_and_filters_visibility(tmp_path
     _insert_session(db_path, session_id="new-session")
     stale = client.get("/api/messages/search", params={"query": "kyoto", "before": body["next_before"]})
     assert stale.status_code == 409
+
+
+def test_unicode_message_search_matches_literals_across_whitespace(tmp_path):
+    db_path = tmp_path / "chat.db"
+    _init_db(db_path)
+    _insert_session(db_path, session_id="main")
+    _insert_message(
+        db_path, message_id="m1", session_id="main", created_at_ms=1,
+        content_text="padding " * 40 + "École\t\n  大学\u3000notebook!_% " + "tail " * 40,
+    )
+    reader = build_chat_reader(database=SqliteChatReadDatabase(db_path))
+    try:
+        for query in ("École", "éCOLE  大学", "大学 notebook!_%", "notebook!_%"):
+            result = reader.search_messages("local_user", query)
+            assert result["count"] == 1
+            assert "École 大学 notebook!_%" in result["hits"][0]["snippet"]
+        assert reader.search_messages("local_user", "notebook!_x")["count"] == 0
+    finally:
+        reader.close()
 
 
 def test_exported_product_contract_includes_search_and_speech_product_routes():

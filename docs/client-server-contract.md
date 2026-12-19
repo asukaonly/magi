@@ -293,7 +293,9 @@ over active visible conversation messages (`user_text`, `ask_response`,
 `command_invocation`, and visible assistant messages), excluding deleted or
 archived sessions, replaced messages, internal status records and rhythm segments
 whose presentation time has not arrived. The service fixes the user to its
-canonical owner. Omit `session_id` for cross-session reads. Blank IDs are invalid.
+canonical owner. Searches match literal substrings after lowercasing and
+collapsing whitespace runs on both sides. Wildcards have no special meaning.
+Omit `session_id` for cross-session reads. Blank IDs are invalid.
 Pass the opaque `next_before` as `before` with the same query and session scope
 to continue in descending creation, sequence and message identity order. A changed
 session-list revision returns 409. Discard previous hits and restart on a revision
