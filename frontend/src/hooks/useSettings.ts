@@ -269,15 +269,14 @@ export function useSettings(): UseSettingsReturn {
   // Ref Handle
   // ========================================
 
-  const handleRef = useRef<{
-    hasUnsavedChanges: () => boolean;
-    discardChanges: () => Promise<void>;
-  }>({
+  const handleRef = useRef<SettingsPageHandle>({
+    isSaving: () => saving,
     hasUnsavedChanges: () => dirty,
     discardChanges: handleDiscardChanges,
   });
 
   // Update ref when dependencies change
+  handleRef.current.isSaving = () => saving;
   handleRef.current.hasUnsavedChanges = () => dirty;
   handleRef.current.discardChanges = handleDiscardChanges;
 

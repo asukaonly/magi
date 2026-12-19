@@ -1,12 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, X } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { useDiscardGuard } from '@/components/ui/discard-changes-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -27,45 +27,23 @@ const SettingsCenterDialog: React.FC<SettingsCenterDialogProps> = ({
 }) => {
   const { t } = useTranslation('app');
   const pageRef = useRef<SettingsPageHandle>(null);
-  const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
-  const pendingNavigatePathRef = useRef<string | null>(null);
+  const guard = useDiscardGuard({
+    scope: open ? 'settings' : 'closed',
+    dirty: () => Boolean(pageRef.current?.hasUnsavedChanges()),
+    beforeDiscard: async () => { await pageRef.current?.discardChanges(); },
+  });
 
-  const requestClose = async () => {
-    if (pageRef.current?.hasUnsavedChanges()) {
-      setDiscardDialogOpen(true);
-      return;
-    }
-    pendingNavigatePathRef.current = null;
-    onOpenChange(false);
-  };
-
-  const handleNavigateToPath = (path: string) => {
-    if (pageRef.current?.hasUnsavedChanges()) {
-      pendingNavigatePathRef.current = path;
-      setDiscardDialogOpen(true);
-      return;
-    }
-    onOpenChange(false);
-    onNavigateToPath?.(path);
+  const requestClose = (path?: string) => {
+    if (pageRef.current?.isSaving()) return;
+    guard.request(() => {
+      onOpenChange(false);
+      if (path) onNavigateToPath?.(path);
+    });
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) {
-      onOpenChange(true);
-      return;
-    }
-    void requestClose();
-  };
-
-  const handleDiscardAndClose = async () => {
-    await pageRef.current?.discardChanges();
-    setDiscardDialogOpen(false);
-    onOpenChange(false);
-    const nextPath = pendingNavigatePathRef.current;
-    pendingNavigatePathRef.current = null;
-    if (nextPath) {
-      onNavigateToPath?.(nextPath);
-    }
+    if (nextOpen) onOpenChange(true);
+    else requestClose();
   };
 
   const shouldIgnoreOutsideInteraction = (target: EventTarget | null): boolean =>
@@ -116,60 +94,25 @@ const SettingsCenterDialog: React.FC<SettingsCenterDialogProps> = ({
             >
               <SettingsPage
                 ref={pageRef}
-                onRequestClose={() => void requestClose()}
-                onNavigateToPath={onNavigateToPath ? handleNavigateToPath : undefined}
+                onRequestClose={() => requestClose()}
+                onNavigateToPath={onNavigateToPath ? requestClose : undefined}
               />
             </ErrorBoundary>
           </div>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={discardDialogOpen} onOpenChange={setDiscardDialogOpen}>
-        <DialogContent
-          hideClose
-          overlayClassName="bg-[hsl(var(--foreground)/0.2)] backdrop-blur-[3px]"
-          className="settings-theme-surface max-w-[420px] overflow-hidden rounded-xl border-0 bg-[hsl(var(--settings-shell-elevated))] p-0 shadow-[0_28px_80px_hsl(var(--foreground)/0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.18)]"
-        >
-          <DialogHeader className="px-6 pb-4 pt-6">
-            <div className="flex items-start gap-4">
-              <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--primary)/0.1)] text-primary shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.16)]">
-                <AlertTriangle className="h-5 w-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <DialogTitle className="text-[18px] font-semibold leading-7 text-foreground">
-                  {t('settings.closeConfirm.title')}
-                </DialogTitle>
-                <DialogDescription className="mt-1 text-sm leading-6 text-muted-foreground">
-                  {t('settings.closeConfirm.description')}
-                </DialogDescription>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => setDiscardDialogOpen(false)}
-                className="-mr-2 -mt-2 h-8 w-8 rounded-md text-muted-foreground hover:bg-[hsl(var(--settings-nav-hover)/0.72)] hover:text-foreground"
-                aria-label={t('settings.closeConfirm.cancel')}
-              >
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-          </DialogHeader>
-          <DialogFooter className="border-0 px-6 pb-6 pt-1">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setDiscardDialogOpen(false)}
-              className="h-9 rounded-lg px-4 text-muted-foreground hover:bg-[hsl(var(--settings-nav-hover)/0.78)] hover:text-foreground"
-            >
-              {t('settings.closeConfirm.cancel')}
-            </Button>
-            <Button type="button" onClick={() => void handleDiscardAndClose()} className="h-9 rounded-lg px-4">
-              {t('settings.closeConfirm.confirm')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={guard.dialog.open}
+        busy={guard.dialog.busy}
+        title={t('settings.closeConfirm.title')}
+        description={t('settings.closeConfirm.description')}
+        cancelLabel={t('settings.closeConfirm.cancel')}
+        confirmLabel={t('settings.closeConfirm.confirm')}
+        destructive
+        onCancel={guard.dialog.onKeep}
+        onConfirm={guard.dialog.onDiscard}
+      />
     </>
   );
 };

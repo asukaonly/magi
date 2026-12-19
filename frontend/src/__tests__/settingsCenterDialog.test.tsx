@@ -14,15 +14,17 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('@/hooks/usePluginInstallFlow', () => ({ usePluginInstallFlow: vi.fn() }));
 vi.mock('@/components/settings/SettingsContent', () => ({
-  SettingsPage: forwardRef<SettingsPageHandle, SettingsPageProps>(function SettingsFixture({ onRequestClose }, ref) {
+  SettingsPage: forwardRef<SettingsPageHandle, SettingsPageProps>(function SettingsFixture({ onRequestClose, onNavigateToPath }, ref) {
     const [draft, setDraft] = useState('Saved value');
     useImperativeHandle(ref, () => ({
+      isSaving: () => draft === 'Saving',
       hasUnsavedChanges: () => draft !== 'Saved value',
       discardChanges: async () => { setDraft('Saved value'); },
     }));
     return <>
       <input aria-label="Settings draft" value={draft} onChange={event => setDraft(event.target.value)} />
       <button onClick={() => usePluginInstallPanelStore.getState().openPanel('calendar', { pluginName: 'Calendar' })}>Connect source</button>
+      <button onClick={() => onNavigateToPath?.('/memory/sources')}>View sources</button>
       <button onClick={onRequestClose}>Close settings</button>
     </>;
   }),
@@ -50,6 +52,43 @@ describe('settings dialog layering', () => {
     vi.clearAllMocks();
     usePluginInstallPanelStore.getState().closePanel();
     vi.mocked(usePluginInstallFlow).mockReturnValue(awaitingFlow);
+  });
+
+  it.each(['escape', 'button'])('cancels the previous navigation intent with %s and restores focus', async way => {
+    const user = userEvent.setup();
+    const navigate = vi.fn();
+    const close = vi.fn();
+    render(<SettingsCenterDialog open onOpenChange={close} onNavigateToPath={navigate} />);
+    await user.type(screen.getByRole('textbox'), ' changed');
+    const button = screen.getByRole('button', { name: 'View sources' });
+    await user.click(button);
+    const keep = await screen.findByRole('button', { name: 'settings.closeConfirm.cancel' });
+    expect(keep).toHaveFocus();
+    if (way === 'button') await user.click(keep);
+    else await user.keyboard('{Escape}');
+    await waitFor(() => expect(button).toHaveFocus());
+    await user.click(screen.getByRole('button', { name: 'Close settings' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.closeConfirm.confirm' }));
+    await waitFor(() => expect(close).toHaveBeenCalledExactlyOnceWith(false));
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('blocks dismissal while saving and navigates only when the current intent is confirmed', async () => {
+    const user = userEvent.setup();
+    const navigate = vi.fn();
+    const close = vi.fn();
+    render(<SettingsCenterDialog open onOpenChange={close} onNavigateToPath={navigate} />);
+    const input = screen.getByRole('textbox');
+    await user.clear(input);
+    await user.type(input, 'Saving');
+    await user.keyboard('{Escape}');
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.queryByText('settings.closeConfirm.title')).not.toBeInTheDocument();
+    await user.type(input, ' changed');
+    await user.click(screen.getByRole('button', { name: 'View sources' }));
+    await user.click(await screen.findByRole('button', { name: 'settings.closeConfirm.confirm' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith('/memory/sources'));
+    expect(close).toHaveBeenCalledExactlyOnceWith(false);
   });
 
   it.each([false, true])('retains settings when opening and cancelling a connection (dirty: %s)', async dirty => {

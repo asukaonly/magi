@@ -56,6 +56,7 @@ export type SettingsConflictTarget = 'config' | 'control' | `tool:${string}`;
 // ============================================================================
 
 export interface SettingsPageHandle {
+  isSaving: () => boolean;
   hasUnsavedChanges: () => boolean;
   discardChanges: () => Promise<void>;
 }
