@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { LLMProviderConfig } from '@/api/modules/config';
 import { SelectField } from '@/components/config-forms/fields';
+import { ChoiceField } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { updateCommonBaseUrl } from './onboardingProviderConfig';
 import { ONBOARDING_FIELD_CLASS } from './onboardingStyles';
@@ -113,20 +114,16 @@ export function OnboardingModelFields({
           {modelField('core')}
           <label className={labelClass}>
             {t('llmSetup.apiFormatLabel')}
-            <select
-              data-testid="llm-setup-api-format"
-              aria-label={t('llmSetup.apiFormatLabel')}
+            <ChoiceField
+              ariaLabel={t('llmSetup.apiFormatLabel')}
               className={fieldClass}
               value={provider.api_format || 'openai'}
-              onChange={(event) => {
-                const format = event.target.value;
-                if (format !== 'anthropic' && format !== 'openai') return;
-                updateActiveProvider((draft) => { draft.api_format = format; });
-              }}
-            >
-              <option value="openai">{t('llm.apiFormatOptions.openai')}</option>
-              <option value="anthropic">{t('llm.apiFormatOptions.anthropic')}</option>
-            </select>
+              options={[
+                { value: 'openai', label: t('llm.apiFormatOptions.openai') },
+                { value: 'anthropic', label: t('llm.apiFormatOptions.anthropic') },
+              ]}
+              onChange={(format) => updateActiveProvider((draft) => { draft.api_format = format; })}
+            />
           </label>
         </div>
       )}

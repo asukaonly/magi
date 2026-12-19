@@ -547,7 +547,7 @@ describe('LLMSetupStep', () => {
     expect(coreModel.compareDocumentPosition(apiKey) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByTestId('llm-setup-custom-name')).toBeVisible();
     expect(screen.getByTestId('llm-setup-custom-name')).toHaveValue('llmSetup.customRelayTitle');
-    expect(screen.getByTestId('llm-setup-api-format')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'llmSetup.apiFormatLabel' })).toBeVisible();
     expect(screen.getByTestId('llm-setup-custom-fast-model')).toBeVisible();
 
     const verifyConnection = screen.getByRole('button', { name: 'llmSetup.verifyConnection' });
@@ -557,7 +557,7 @@ describe('LLMSetupStep', () => {
     await user.click(screen.getByTestId('llm-setup-advanced-toggle'));
     expect(screen.getByTestId('llm-setup-custom-name')).not.toBeVisible();
     expect(screen.getByTestId('llm-setup-custom-fast-model')).not.toBeVisible();
-    expect(screen.getByTestId('llm-setup-api-format')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'llmSetup.apiFormatLabel' })).toBeVisible();
     expect(baseUrl).toBeVisible();
     expect(coreModel).toBeVisible();
     expect(apiKey).toBeVisible();
@@ -571,7 +571,8 @@ describe('LLMSetupStep', () => {
     await user.click(await screen.findByTestId('llm-setup-provider-custom'));
     await user.type(screen.getByTestId('llm-setup-base-url'), 'https://anthropic-relay.example.com');
     await user.type(screen.getByTestId('llm-setup-custom-model'), 'claude-local');
-    await user.selectOptions(screen.getByTestId('llm-setup-api-format'), 'anthropic');
+    await user.click(screen.getByRole('combobox', { name: 'llmSetup.apiFormatLabel' }));
+    await user.click(await screen.findByRole('option', { name: 'llm.apiFormatOptions.anthropic' }));
 
     await waitFor(() => {
       expect(onValid).toHaveBeenLastCalledWith(false);

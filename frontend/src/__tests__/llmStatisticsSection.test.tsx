@@ -91,13 +91,13 @@ beforeEach(() => {
 it('reconciles the selected metrics window without resetting filters', async () => {
   render(<LLMStatisticsSection />);
   await userEvent.click(await screen.findByRole('button', { name: 'settings.usage.windows.30' }));
-  await screen.findByRole('combobox', { name: 'settings.usage.providerFilter' });
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'settings.usage.providerFilter' }), 'openai');
+  await userEvent.click(await screen.findByRole('combobox', { name: 'settings.usage.providerFilter' }));
+  await userEvent.click(await screen.findByRole('option', { name: 'openai' }));
   vi.mocked(metricsApi.getLLMUsageSummary).mockResolvedValue({ success: true, message: '', data: { ...summaryFixture, totals: { ...summaryFixture.totals, total_tokens: 999 } } });
   act(() => window.dispatchEvent(new Event(APP_EVENTS.CENTER_STATE_CHANGED)));
   await screen.findByText('999', {}, { timeout: 3000 });
   expect(metricsApi.getLLMUsageSummary).toHaveBeenLastCalledWith(30, 8);
-  expect(screen.getByRole('combobox', { name: 'settings.usage.providerFilter' })).toHaveValue('openai');
+  expect(screen.getByRole('combobox', { name: 'settings.usage.providerFilter' })).toHaveTextContent('openai');
   vi.mocked(metricsApi.getLLMUsageSummary).mockRejectedValue(new Error('Disconnected'));
   const previousReads = vi.mocked(metricsApi.getLLMUsageSummary).mock.calls.length;
   act(() => window.dispatchEvent(new Event('focus')));
@@ -173,7 +173,8 @@ describe('LLMStatisticsSection', () => {
     const view = render(<LLMStatisticsSection />);
     const cost = await screen.findByRole('button', { name: 'settings.statistics.llm.costDetails' });
     expect(cost).toHaveTextContent('$12.40');
-    await user.selectOptions(screen.getByLabelText('settings.statistics.llm.displayCurrency'), 'CNY');
+    await user.click(screen.getByRole('combobox', { name: 'settings.statistics.llm.displayCurrency' }));
+    await user.click(await screen.findByRole('option', { name: 'settings.statistics.llm.cny' }));
     expect(cost).toHaveTextContent('¥86.85');
     await user.click(screen.getByRole('button', { name: 'settings.statistics.llm.estimatedCost (CNY)' }));
     expect(screen.getByRole('columnheader', { name: /columns.cost.*CNY/ })).toBeInTheDocument();
@@ -187,7 +188,7 @@ describe('LLMStatisticsSection', () => {
     await user.keyboard('{Escape}');
     view.unmount();
     render(<LLMStatisticsSection />);
-    expect(await screen.findByLabelText('settings.statistics.llm.displayCurrency')).toHaveValue('CNY');
+    expect(await screen.findByRole('combobox', { name: 'settings.statistics.llm.displayCurrency' })).toHaveTextContent('settings.statistics.llm.cny');
   });
 
   it('loads toolbar filters, uses i18n window labels, and switches windows', async () => {
@@ -316,13 +317,16 @@ describe('LLMStatisticsSection', () => {
 
     render(<LLMStatisticsSection />);
 
-    expect(await screen.findAllByText('glm')).toHaveLength(3);
+    expect(await screen.findAllByRole('cell', { name: 'glm' })).toHaveLength(2);
+    await user.click(screen.getByRole('combobox', { name: 'settings.usage.modelFilter' }));
+    await user.click(await screen.findByRole('option', { name: 'glm' }));
 
     await user.click(screen.getByRole('tab', { name: 'settings.statistics.llm.tabs.providers' }));
     expect(screen.getAllByText('openai').length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('tab', { name: 'settings.statistics.llm.tabs.models' }));
-    expect(screen.getAllByText('glm')).toHaveLength(3);
+    expect(screen.getByRole('combobox', { name: 'settings.usage.modelFilter' })).toHaveTextContent('glm');
+    expect(screen.getAllByRole('cell', { name: 'glm' })).toHaveLength(2);
   });
 });
 

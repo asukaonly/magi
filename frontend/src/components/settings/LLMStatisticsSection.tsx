@@ -15,6 +15,7 @@ import {
 import { metricsApi, type LLMUsageSummary, type LLMUsageTimeseriesPoint, type UsageDisplayCurrency } from '@/api/modules/metrics';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { ChoiceField } from '@/components/ui/select';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { formatUsageCost, UsageCostSummary } from './UsageCostSummary';
 import { getUsageScenarioLabels } from './llmUsageScenarioLabels';
@@ -51,7 +52,7 @@ const formatLatency = (value: number | null | undefined, locale: string) => {
 const formatPercent = (value: number) => `${Math.round(value)}%`;
 
 const CURRENCY_PREFERENCE = 'magi_usage_display_currency';
-const selectClass = 'h-8 max-w-full rounded-sm border border-border bg-transparent px-2 text-sm text-foreground focus-visible:outline-primary';
+const selectClass = 'h-8 w-auto max-w-full gap-2 px-2';
 const tabClass = 'border-b-2 border-transparent px-2 py-1.5 text-sm text-muted-foreground hover:text-foreground aria-selected:border-primary aria-selected:text-foreground aria-pressed:border-primary aria-pressed:text-foreground';
 
 const computeSuccessRate = (summary: LLMUsageSummary | null) => {
@@ -236,15 +237,19 @@ const LLMStatisticsSectionInner: FC = () => {
             {windowPicker}
             <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
               {t('settings.statistics.llm.displayCurrency')}
-              <select className={selectClass} value={currency} onChange={({ target }) => {
-                if (target.value === 'CNY' || target.value === 'USD') {
-                  setPreferredCurrency(target.value);
-                  localStorage.setItem(CURRENCY_PREFERENCE, target.value);
-                }
-              }}>
-                <option value="CNY">{t('settings.statistics.llm.cny')}</option>
-                <option value="USD">{t('settings.statistics.llm.usd')}</option>
-              </select>
+              <ChoiceField<UsageDisplayCurrency>
+                ariaLabel={t('settings.statistics.llm.displayCurrency')}
+                className={selectClass}
+                value={currency}
+                options={[
+                  { value: 'CNY', label: t('settings.statistics.llm.cny') },
+                  { value: 'USD', label: t('settings.statistics.llm.usd') },
+                ]}
+                onChange={(next) => {
+                  setPreferredCurrency(next);
+                  localStorage.setItem(CURRENCY_PREFERENCE, next);
+                }}
+              />
             </label>
           </>
         )}
@@ -325,29 +330,27 @@ const LLMStatisticsSectionInner: FC = () => {
 
             {activeTab !== 'requestKinds' && (
               <div className="flex flex-wrap gap-2">
-                <select
-                  aria-label={t('settings.usage.providerFilter')}
+                <ChoiceField
+                  ariaLabel={t('settings.usage.providerFilter')}
                   value={providerFilter}
-                  onChange={(event) => setProviderFilter(event.target.value)}
+                  onChange={setProviderFilter}
                   className={selectClass}
-                >
-                  <option value="all">{t('settings.statistics.shared.allProviders')}</option>
-                  {providerOptions.map((provider) => (
-                    <option key={provider} value={provider}>{provider}</option>
-                  ))}
-                </select>
+                  options={[
+                    { value: 'all', label: t('settings.statistics.shared.allProviders') },
+                    ...providerOptions.map((value) => ({ value, label: value })),
+                  ]}
+                />
                 {activeTab === 'models' && (
-                  <select
-                    aria-label={t('settings.usage.modelFilter')}
+                  <ChoiceField
+                    ariaLabel={t('settings.usage.modelFilter')}
                     value={modelFilter}
-                    onChange={(event) => setModelFilter(event.target.value)}
+                    onChange={setModelFilter}
                     className={selectClass}
-                  >
-                    <option value="all">{t('settings.statistics.shared.allModels')}</option>
-                    {modelOptions.map((model) => (
-                      <option key={model} value={model}>{model}</option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: 'all', label: t('settings.statistics.shared.allModels') },
+                      ...modelOptions.map((value) => ({ value, label: value })),
+                    ]}
+                  />
                 )}
               </div>
             )}
