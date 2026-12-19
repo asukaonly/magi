@@ -179,7 +179,10 @@ async def test_exhausted_background_budget_keeps_last_attempt_for_the_next_day(r
     assert await restarted.recover_ready_once() == 0
     now = decision.reset_at
     invoke.return_value = ProviderResponse(content=json.dumps({
-        "turns": [{"turn_id": outcome_id, "outcome": "success"}],
+        "turns": [{
+            "turn_id": outcome_id, "outcome": "success", "sentiment": 0.0,
+            "engagement": "medium", "complexity": 0.3, "satisfaction": "neutral",
+        }],
     }))
     await _drain(restarted)
     invoke.assert_awaited_once()

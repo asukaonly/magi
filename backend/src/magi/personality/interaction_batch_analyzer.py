@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import math
 import time
@@ -19,6 +19,9 @@ from .interaction_analyzer import (
     DEFAULT_ANALYSIS,
     InteractionAnalysis,
     InteractionObservation,
+    _ENGAGEMENT_MAP,
+    _OUTCOME_MAP,
+    _SATISFACTION_MAP,
     _compact_observation_args,
     _resolve_analysis_bridge,
     _with_memory_observations,
@@ -43,6 +46,10 @@ Return one JSON object only.
 The result has:
 - "turns": one analysis row for every supplied turn_id, preserving the input order.
 - "attention_actions": a patch against the supplied current attention frame.
+Copy IDs exactly, including all prefixes and suffixes. Never shorten or invent IDs.
+Use exact keys: attention_actions entries need "action", "source_turn_ids" (current IDs only),
+and "target_item_id" for non-add. memory_observations entries need {"kind":"...","arguments":{...}}.
+Use only supplied milestone_conditions keys for milestone_keys. Omit when absent.
 
 Each turn analysis row contains:
 turn_id, sentiment (-1..1), engagement (none|low|medium|high|very_high),
@@ -152,6 +159,8 @@ async def analyze_interaction_batch(
             batch=batch,
             current_attention=current_attention,
             stp_rules=stp_rules,
+            require_complete=True,
+            milestone_conditions=milestone_conditions,
         )
     except BackgroundBudgetExceededError:
         raise
@@ -178,12 +187,32 @@ async def analyze_interaction_batch(
     return parsed
 
 
+def _valid_model_turn(row: Any, turn_id: str) -> bool:
+    if not isinstance(row, dict) or row.get("turn_id") != turn_id:
+        return False
+    for key, choices in (
+        ("engagement", _ENGAGEMENT_MAP),
+        ("outcome", _OUTCOME_MAP),
+        ("satisfaction", _SATISFACTION_MAP),
+    ):
+        value = row.get(key)
+        if not isinstance(value, str) or value not in choices:
+            return False
+    for key, minimum in (("sentiment", -1), ("complexity", 0)):
+        number = row.get(key)
+        if isinstance(number, bool) or not isinstance(number, (int, float)) or not minimum <= number <= 1:
+            return False
+    return True
+
+
 def parse_interaction_batch(
     raw: str,
     *,
     batch: AttentionBatch,
     current_attention: list[dict[str, Any]],
     stp_rules: list[dict[str, str]] | None = None,
+    require_complete: bool = False,
+    milestone_conditions: dict[str, str] | None = None,
 ) -> BatchInteractionAnalysis | None:
     """Parse and constrain one untrusted shared-understanding response."""
 
@@ -196,8 +225,18 @@ def parse_interaction_batch(
 
     allowed_turn_ids = tuple(turn.turn_id for turn in batch)
     allowed_turn_set = set(allowed_turn_ids)
+    rows = payload["turns"]
+    if require_complete and (
+        len(rows) != len(allowed_turn_ids)
+        or len(allowed_turn_set) != len(allowed_turn_ids)
+        or not all(_valid_model_turn(row, uid) for row, uid in zip(rows, allowed_turn_ids, strict=True))
+    ):
+        # Let the outbox retry. A missing row must not earn a successful interaction.
+        logger.warning("Invalid shared analysis turn binding or required fields", turn_count=len(batch))
+        return None
     analyses: dict[str, InteractionAnalysis] = {}
     total_observations = 0
+    proposed_observations = 0
     for row in payload["turns"]:
         if not isinstance(row, dict):
             continue
@@ -205,13 +244,21 @@ def parse_interaction_batch(
         if turn_id not in allowed_turn_set or turn_id in analyses:
             continue
         analysis = parse_analysis(json.dumps(row), stp_rules=stp_rules)
+        if require_complete:
+            analysis = replace(
+                analysis,
+                milestone_keys=[key for key in analysis.milestone_keys if key in (milestone_conditions or {})],
+            )
         observations: list[InteractionObservation] = []
         raw_observations = row.get("memory_observations")
         if not isinstance(raw_observations, list):
             raw_observations = []
+        proposed_observations += len(raw_observations)
         for observation in raw_observations:
-            if total_observations >= 3 or not isinstance(observation, dict):
+            if total_observations >= 3:
                 break
+            if not isinstance(observation, dict):
+                continue
             kind = str(observation.get("kind") or "").strip()
             arguments = observation.get("arguments")
             if kind not in _ALLOWED_OBSERVATION_KINDS or not isinstance(arguments, dict):
@@ -263,7 +310,16 @@ def parse_interaction_batch(
 
     if not analyses and not actions:
         return None
-    rows = payload["turns"]
+    proposed_actions = len(raw_actions) if isinstance(raw_actions, list) else 0
+    if require_complete and (
+        not isinstance(raw_actions, list) or proposed_actions != len(actions)
+        or proposed_observations != total_observations
+    ):
+        logger.warning(
+            "Discarded invalid or excess post-turn effects",
+            proposed_actions=proposed_actions, accepted_actions=len(actions),
+            proposed_observations=proposed_observations, accepted_observations=total_observations,
+        )
     interactive_turn_id = None
     if (
         allowed_turn_ids

@@ -292,3 +292,47 @@ async def test_post_turn_observer_cannot_write_protected_profile_fields(family, 
     )
     assert not changed
     upsert.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_live_batch_requires_complete_bindings_and_exact_effect_keys(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    batch = (_turn("one:accepted"), _turn("two:accepted"))
+    rows = [
+        dict(turn_id=t.turn_id, sentiment=0.1, engagement="medium", complexity=0.3,
+             outcome="partial", satisfaction="neutral", milestone_keys=["known", "invented"])
+        for t in batch
+    ]
+    rows[0]["memory_observations"] = [
+        {"kind": "profile_signal", "arguments": {"trait_name": "fruit"}},
+    ]
+    patch = {
+        "action": "resolve", "target_item_id": "attention", "source_turn_ids": ["one:accepted"],
+    }
+    bridge = AsyncMock()
+    monkeypatch.setattr(subject, "_resolve_analysis_bridge", lambda: bridge)
+
+    async def analyze(turns):
+        bridge.chat.return_value = json.dumps({"turns": turns, "attention_actions": [patch]})
+        return await subject.analyze_interaction_batch(
+            batch, current_attention=[{"item_id": "attention"}], milestone_conditions={"known": "known"},
+        )
+
+    parsed = await analyze(rows)
+    assert parsed is not None
+    assert parsed.attention_actions[0].target_item_id == "attention"
+    assert parsed.turn_analyses["one:accepted"].memory_observations[0].arguments == {"trait_name": "fruit"}
+    assert parsed.turn_analyses["two:accepted"].milestone_keys == ["known"]
+    prompt = bridge.chat.await_args.kwargs["system_prompt"]
+    for key in ('"action"', '"target_item_id"', '"source_turn_ids"', '"kind"', '"arguments"'):
+        assert key in prompt
+
+    for bad_rows in (
+        rows[:1], rows[::-1], [rows[0], rows[0]],
+        [rows[0], dict(rows[1], turn_id="two")],
+        [rows[0], dict(rows[1], outcome="maybe")],
+        [rows[0], dict(rows[1], sentiment=True)],
+        [rows[0], dict(rows[1], complexity=float("nan"))],
+    ):
+        assert await analyze(bad_rows) is None

@@ -190,3 +190,14 @@ ordinary L0 clear and are removed only by full-memory clear. Full-memory clear
 removes dormant rows and vector content from every persisted memory layer even
 when that optional layer is disabled in the current runtime.
 Normal expiry and checkpoint maintenance never weaken these barriers.
+
+### Shared analysis validation
+
+Live responses must echo the complete ordered outcome IDs and all five
+bounded interaction fields. An invalid binding or score goes through the
+outbox retry policy before any effects are frozen. Missing rows cannot count
+as successful interactions. Only supplied milestone keys may be nominated.
+Attention patches use `action` and current `source_turn_ids`, plus
+`target_item_id` for every operation except add. Observer entries use
+`kind` and nested `arguments`. Invalid optional effects are discarded and
+counted in diagnostics without recording the model content.
