@@ -32,6 +32,9 @@ it('keeps edits local until applied, rejects invalid local times and supports mi
   render(<DateTimeField label="Reminder" mode="datetime-local" value="2030-04-01T06:03" onChange={onChange} />);
   const trigger = screen.getByRole('button', {name: 'Reminder'});
   await user.click(trigger);
+  expect(screen.getByRole('dialog', { name: 'Reminder' })).toHaveClass(
+    'max-h-(--radix-popover-content-available-height)', 'overflow-y-auto',
+  );
   const time = screen.getByLabelText('controls.time');
   fireEvent.change(time, {target:{value:'24:00'}});
   expect(screen.getByRole('button', {name: 'controls.apply'})).toBeDisabled();
@@ -83,6 +86,7 @@ it('inherits the closest reading surface through two portals and closes one laye
   expect(container).not.toContainElement(menu);
   expect(menu).toHaveClass('timeline-reading-surface', 'magi-floating');
   expect(menu).not.toHaveClass('memory-theme-surface');
+  expect(menu).not.toHaveClass('overflow-y-auto');
   await user.keyboard('{Escape}');
   expect(screen.getByRole('dialog', { name: 'History' })).toBeVisible();
   expect(trigger).toHaveFocus();

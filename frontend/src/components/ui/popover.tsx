@@ -7,10 +7,15 @@ import { cn } from "@/lib/utils";
 const Popover = PopoverPrimitive.Root;
 const PopoverTrigger = PopoverPrimitive.Trigger;
 
+interface PopoverContentProps extends React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content> {
+  /** Scroll the whole panel when its contents exceed the space on the chosen side. */
+  constrainHeight?: boolean;
+}
+
 const PopoverContent = React.forwardRef<
   React.ElementRef<typeof PopoverPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof PopoverPrimitive.Content>
->(({ className, align = "center", sideOffset = 4, ...props }, ref) => {
+  PopoverContentProps
+>(({ className, align = "center", sideOffset = 4, constrainHeight, collisionPadding, ...props }, ref) => {
   const theme = useOverlaySurface();
   return (
     <PopoverPrimitive.Portal>
@@ -18,10 +23,12 @@ const PopoverContent = React.forwardRef<
         ref={ref}
         align={align}
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding ?? (constrainHeight ? 8 : undefined)}
         className={cn(
           theme,
           "magi-floating z-(--z-floating) w-auto rounded-md border border-border bg-background p-3 text-foreground shadow-md outline-hidden",
-          className
+          className,
+          constrainHeight && "max-h-(--radix-popover-content-available-height) overflow-y-auto overscroll-contain"
         )}
         {...props}
       />

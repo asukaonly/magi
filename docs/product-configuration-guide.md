@@ -39,6 +39,10 @@ menu and select components so nested panels inherit this surface, use the
 common layer order and respect reduced motion. Reserve explicit overrides
 for application-wide blocking states such as center maintenance.
 
+Use `PopoverContent constrainHeight` for panels that need to scroll as a
+whole within the available viewport. Keep a single scroll owner when a
+picker already limits and scrolls its results independently.
+
 Use the theme's `scrim` color for modal backdrops and `--shadow-color` for
 custom shadows. Both dim content even when foreground text is light.
 Use the paired `status-success`, `status-warning` and `status-error` utilities

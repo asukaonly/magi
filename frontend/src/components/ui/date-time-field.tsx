@@ -73,8 +73,8 @@ export function DateTimeField({
           <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label={label} collisionPadding={8}
-        className={cn(pickerMenu, 'max-h-(--radix-popover-content-available-height) w-72 max-w-[calc(100vw-1rem)] overflow-y-auto p-3')}
+      <PopoverContent align="end" aria-label={label} constrainHeight
+        className={cn(pickerMenu, 'w-72 max-w-[calc(100vw-1rem)] p-3')}
         onKeyDown={event => {
           if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
           event.preventDefault();
