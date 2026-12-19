@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { memoryApi, type MemoryCorrectionCommandResponse } from '@/api/modules/memory';
@@ -311,6 +311,27 @@ describe('MemoryCorrectionDialog request safety', () => {
     expect(await within(dialog).findByText('已经按你的意思修正')).toBeInTheDocument();
   });
 
+  it('ignores a late save failure after changing the correction target', async () => {
+    let fail!: (reason: Error) => void;
+    vi.mocked(memoryApi.applyCorrection).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    const onOpenChange = vi.fn();
+    const { rerender } = render(
+      <MemoryCorrectionDialog open target={assertionTarget} onOpenChange={onOpenChange} />
+    );
+    const dialog = await screen.findByRole('dialog', { name: '修正这条记忆' });
+    fireEvent.change(within(dialog).getByLabelText('正确内容'), { target: { value: '简洁' } });
+    const submit = within(dialog).getByRole('button', { name: '保存修正' });
+    submit.focus();
+    fireEvent.click(submit);
+    expect(submit).toBeDisabled();
+    rerender(<MemoryCorrectionDialog open target={{ ...assertionTarget, id: 'second' }} onOpenChange={onOpenChange} />);
+    const input = within(dialog).getByLabelText('正确内容');
+    input.focus();
+    await act(async () => fail(new Error('offline')));
+    expect(input).toHaveFocus();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
   it('reuses one request id for an unchanged network retry and rotates it after an edit', async () => {
     vi.mocked(memoryApi.applyCorrection)
       .mockRejectedValueOnce(new Error('network unavailable'))
@@ -356,7 +377,8 @@ describe('MemoryCorrectionDialog request safety', () => {
   });
 
   it.each([404, 409])('treats HTTP %s as a changed target instead of a retryable save failure', async (status) => {
-    vi.mocked(memoryApi.applyCorrection).mockRejectedValue(apiError(status));
+    let fail!: (reason: unknown) => void;
+    vi.mocked(memoryApi.applyCorrection).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
     const onConflict = vi.fn();
     const user = userEvent.setup();
 
@@ -374,9 +396,11 @@ describe('MemoryCorrectionDialog request safety', () => {
     await user.clear(input);
     await user.type(input, '简洁');
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
+    dialog.focus();
+    await act(async () => fail(apiError(status)));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('当前内容不会被覆盖');
-    expect(within(dialog).getByRole('button', { name: '查看最新内容' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '查看最新内容' })).toHaveFocus();
     expect(onConflict).toHaveBeenCalledOnce();
   });
 

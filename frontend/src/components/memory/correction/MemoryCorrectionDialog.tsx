@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toApiClientError } from '@/api/client';
@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input';
 import { ChoiceField } from '@/components/ui/select';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { Textarea } from '@/components/ui/textarea';
+import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { cn } from '@/lib/utils';
 import { getAssertionDisplayText } from '@/utils/memory-assertion-copy';
 import {
@@ -78,6 +79,17 @@ const CONTEXT_SCOPE_ERROR_CODES = new Set([
   'context_scope_dimension_mismatch',
 ]);
 
+const SAVE_ERROR_FALLBACKS = {
+  scopeOccupied: '所选项目里已经有一条当前记忆。请选择其他项目后重试。',
+  memoryForgotten: '这条记忆已经被删除，不能再恢复或修改。请返回最新列表。',
+  targetChanged: '这条记忆已经发生变化或不再存在，当前内容不会被覆盖。请查看最新内容后重新打开。',
+  effectiveAtBeforeTarget: '变化时间不能早于这条记忆开始生效的时间，请重新选择。',
+  replacementUnchanged: '填写的内容和当前记忆相同，请写下实际变化后的内容。',
+  scopeUnchanged: '这条记忆已经只用于这个项目，请选择其他项目。',
+  projectChanged: '这个项目已不可用于记忆限定。项目列表已经更新，请重新选择。',
+  saveFailed: '暂时没能保存。你填写的内容还在，可以稍后重试。',
+};
+
 const CORRECTION_FIELD_IDS: Record<MemoryCorrectionValidationField, string> = {
   value: 'memory-correction-value',
   effectiveAt: 'memory-correction-effective-at',
@@ -101,7 +113,7 @@ export function MemoryCorrectionDialog({
   const [draft, setDraft] = useState<MemoryCorrectionDraft | null>(null);
   const [requestId, setRequestId] = useState(createMemoryCorrectionRequestId);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<keyof typeof SAVE_ERROR_FALLBACKS | null>(null);
   const feedbackId = useId();
   const [submitted, setSubmitted] = useState(false);
   const [result, setResult] = useState<MemoryCorrectionCommandResponse | null>(null);
@@ -116,6 +128,9 @@ export function MemoryCorrectionDialog({
   const previousTargetRef = useRef<string | null>(null);
   const initialDraftRef = useRef<MemoryCorrectionDraft | null>(null);
   const submittingRef = useRef(false);
+  const scope = open && target ? `${target.kind}:${target.id}` : '';
+  const beginSave = useRequestOwner(scope);
+  const restoreAction = useRef<HTMLButtonElement | null>(null);
   const projectContextRequestRef = useRef(0);
   const needsRelationshipObjectOptions = Boolean(
     target?.kind === 'edge'
@@ -279,7 +294,19 @@ export function MemoryCorrectionDialog({
       : null;
   };
 
-  const handleSubmit = async () => {
+  useLayoutEffect(() => {
+    if (submitting) return;
+    const action = restoreAction.current;
+    restoreAction.current = null;
+    if (!open || !error || !action?.isConnected) return;
+    // WebKit can drop focus onto the dialog when its submit button is disabled.
+    const dialog = action.closest('[role="dialog"]');
+    if (dialog && (document.activeElement === dialog || document.activeElement === document.body)) {
+      action.focus({ preventScroll: true });
+    }
+  }, [open, submitting, error]);
+
+  const handleSubmit = async (submitter: HTMLButtonElement) => {
     if (submittingRef.current || !effectiveTarget || !draft) return;
     setSubmitted(true);
     if (!validation?.valid) {
@@ -294,40 +321,32 @@ export function MemoryCorrectionDialog({
     );
     if (!payload) return;
 
+    const isCurrent = beginSave('save');
+    const focusedAction = document.activeElement === submitter ? submitter : null;
     submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
       const response = await memoryApi.applyCorrection(payload);
+      if (!isCurrent()) return;
       setResult(response);
       void runCallback(
         () => onSaved?.(response),
         'Failed to refresh memory after correction'
       );
     } catch (caught) {
+      if (!isCurrent()) return;
       const clientError = toApiClientError(caught);
       const validationCode = memoryCorrectionErrorCode(clientError.details) ?? clientError.code;
       if (clientError.status === 409 || clientError.status === 404) {
         if (isMemoryCorrectionScopeOccupied(validationCode)) {
           setConflicted(false);
-          setError(t('memory.correction.errors.scopeOccupied', {
-            defaultValue: '所选项目里已经有一条当前记忆。请选择其他项目后重试。',
-          }));
+          setError('scopeOccupied');
           focusCorrectionField('scopeContextId');
-        } else if (validationCode === 'memory_forgotten') {
-          setConflicted(true);
-          setError(t('memory.correction.errors.memoryForgotten', {
-            defaultValue: '这条记忆已经被删除，不能再恢复或修改。请返回最新列表。',
-          }));
-          void runCallback(
-            onConflict,
-            'Failed to refresh memory after correction conflict'
-          );
         } else {
+          restoreAction.current = focusedAction;
           setConflicted(true);
-          setError(t('memory.correction.errors.targetChanged', {
-            defaultValue: '这条记忆已经发生变化或不再存在，当前内容不会被覆盖。请查看最新内容后重新打开。',
-          }));
+          setError(validationCode === 'memory_forgotten' ? 'memoryForgotten' : 'targetChanged');
           void runCallback(
             onConflict,
             'Failed to refresh memory after correction conflict'
@@ -337,25 +356,19 @@ export function MemoryCorrectionDialog({
         clientError.status === 422
         && validationCode === 'effective_at_before_target'
       ) {
-        setError(t('memory.correction.errors.effectiveAtBeforeTarget', {
-          defaultValue: '变化时间不能早于这条记忆开始生效的时间，请重新选择。',
-        }));
+        setError('effectiveAtBeforeTarget');
         focusCorrectionField('effectiveAt');
       } else if (
         clientError.status === 422
         && validationCode === 'replacement_unchanged'
       ) {
-        setError(t('memory.correction.errors.replacementUnchanged', {
-          defaultValue: '填写的内容和当前记忆相同，请写下实际变化后的内容。',
-        }));
+        setError('replacementUnchanged');
         focusCorrectionField(effectiveTarget.kind === 'assertion' ? 'value' : 'relationObjectId');
       } else if (
         clientError.status === 422
         && validationCode === 'scope_unchanged'
       ) {
-        setError(t('memory.correction.errors.scopeUnchanged', {
-          defaultValue: '这条记忆已经只用于这个项目，请选择其他项目。',
-        }));
+        setError('scopeUnchanged');
         focusCorrectionField('scopeContextId');
       } else if (
         clientError.status === 422
@@ -364,25 +377,24 @@ export function MemoryCorrectionDialog({
         setDraft((current) => current ? { ...current, scopeContextId: '' } : current);
         setRequestId(createMemoryCorrectionRequestId());
         setProjectContextOptions([]);
-        setError(t('memory.correction.errors.projectChanged', {
-          defaultValue: '这个项目已不可用于记忆限定。项目列表已经更新，请重新选择。',
-        }));
+        setError('projectChanged');
         void loadProjectContextOptions().then(focusProjectContextLoadResult);
       } else {
-        setError(t('memory.correction.errors.saveFailed', {
-          defaultValue: '暂时没能保存。你填写的内容还在，可以稍后重试。',
-        }));
+        restoreAction.current = focusedAction;
+        setError('saveFailed');
       }
     } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
+      if (isCurrent()) {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }
   };
 
   const guard = useDiscardGuard({
     dirty: !result && !conflicted && hasUnsavedChanges,
     busy: submitting,
-    scope: open && target ? `${target.kind}:${target.id}` : '',
+    scope,
   });
 
   const requestClose = () => {
@@ -396,7 +408,9 @@ export function MemoryCorrectionDialog({
 
   if (!effectiveTarget || !draft) return null;
 
-  const feedback = error || validationMessage;
+  const feedback = error
+    ? t(`memory.correction.errors.${error}`, { defaultValue: SAVE_ERROR_FALLBACKS[error] })
+    : validationMessage;
   const isAssertion = effectiveTarget.kind === 'assertion';
   const isRecordError = draft.correctionKind === 'record_error';
   const isSituationChanged = draft.correctionKind === 'situation_changed';
@@ -664,7 +678,7 @@ export function MemoryCorrectionDialog({
                 type="button"
                 className="min-h-11"
                 aria-describedby={feedback ? feedbackId : undefined}
-                onClick={() => conflicted ? requestClose() : void handleSubmit()}
+                onClick={(event) => conflicted ? requestClose() : void handleSubmit(event.currentTarget)}
                 disabled={submitting || (
                   isScopeRefinement
                   && (projectContextLoadState !== 'ready' || projectContextOptions.length === 0)

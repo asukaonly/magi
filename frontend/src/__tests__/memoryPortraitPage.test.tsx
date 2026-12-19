@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-
 import { MemoryPortraitPage } from '@/pages/memory-pages/MemoryPortraitPage';
 import { memoryPortraitSelfApi } from '@/api/modules/memoryPortraitSelf';
 import { memoryApi } from '@/api/modules/memory';
@@ -601,7 +601,12 @@ describe('MemoryPortraitPage', () => {
     expect(within(recent).queryByText('总结')).not.toBeInTheDocument();
   });
 
-  it('lets users open an exact long-term memory from a grouped summary and correct it', async () => {
+  it('lets users correct an exact memory from a grouped summary and retry with the keyboard', async () => {
+    const user = userEvent.setup();
+    let fail!: (reason: Error) => void;
+    vi.mocked(memoryApi.applyCorrection)
+      .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+      .mockRejectedValueOnce(new Error('offline'));
     vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue({
       generated_at: 0,
       self_view: {
@@ -630,7 +635,26 @@ describe('MemoryPortraitPage', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '修正这条记忆' });
     expect(within(dialog).getByText('先讲结论')).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('正确内容')).toHaveValue('先讲结论');
+    const value = within(dialog).getByLabelText('正确内容');
+    expect(value).toHaveValue('先讲结论');
+    await user.clear(value);
+    await user.type(value, '请先解释');
+    const submit = within(dialog).getByRole('button', { name: '保存修正' });
+    submit.focus();
+    await user.keyboard('{Enter}');
+    expect(submit).toBeDisabled();
+    // Model the browser moving focus off a disabled button.
+    dialog.focus();
+    expect(dialog).toHaveFocus();
+    await act(async () => fail(new Error('offline')));
+    const feedback = within(dialog).getByRole('alert');
+    expect(submit).toHaveAttribute('aria-describedby', feedback.id);
+    expect(submit).toHaveFocus();
+    expect(value).toHaveValue('请先解释');
+    await user.keyboard('{Enter}');
+    expect(memoryApi.applyCorrection).toHaveBeenCalledTimes(2);
+    const [first, retry] = vi.mocked(memoryApi.applyCorrection).mock.calls;
+    expect(retry[0]).toEqual(first[0]);
   });
 
   it('submits a self-declared fact through the manual entries channel', async () => {
