@@ -43,4 +43,15 @@ const TabsContent = React.forwardRef<
 ));
 TabsContent.displayName = TabsPrimitive.Content.displayName;
 
+/** Give each trigger a panel while rendering a single controlled child tree. */
+export function TabsPanels({ values, children, className }: {
+  values: readonly string[];
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return values.map(value => (
+    <TabsContent key={value} value={value} className={className}>{children}</TabsContent>
+  ));
+}
+
 export { Tabs, TabsContent, TabsList, TabsTrigger };

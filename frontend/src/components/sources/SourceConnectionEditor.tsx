@@ -437,14 +437,7 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
         </p> : null}
       </div>
 
-      <div className="space-y-5">
-        {settingsLayout ? (
-          <PluginSettingsTabs
-            layout={settingsLayout}
-            values={detailValues}
-            onChange={patchField}
-          />
-        ) : null}
+      <PluginSettingsTabs layout={settingsLayout} values={detailValues} onChange={patchField}>
         {!activeSettingsTabUnavailable ? (
           <>
             <PluginSettingsCustomBlocks
@@ -480,7 +473,7 @@ export function SourceConnectionEditor({ source: initialSource, onRefreshSources
             />
           </>
         ) : null}
-      </div>
+      </PluginSettingsTabs>
 
       {activationDialog ? (
         <PluginActivationDialog

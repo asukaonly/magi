@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import { metricsApi, type LLMUsageSummary, type LLMUsageTimeseriesPoint, type UsageDisplayCurrency } from '@/api/modules/metrics';
 import { cn } from '@/lib/utils';
+import { Tabs, TabsList, TabsTrigger, TabsPanels } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/ui/select';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
@@ -309,101 +310,102 @@ const LLMStatisticsSectionInner: FC = () => {
           </section>
         )}
         secondary={(
-          <section className="min-w-0 space-y-3 border-t border-border pt-4">
+          <Tabs
+            className="min-w-0 space-y-3 border-t border-border pt-4"
+            value={activeTab}
+            onValueChange={value => {
+              const tab = TABLE_TABS.find(candidate => candidate === value);
+              if (tab) setActiveTab(tab);
+            }}
+          >
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="text-base font-semibold">{t('settings.statistics.llm.table.title')}</div>
-              <div role="tablist" aria-label={t('settings.statistics.llm.table.title')} className="inline-flex flex-wrap gap-2">
-                {TABLE_TABS.map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === tab}
-                    onClick={() => setActiveTab(tab)}
-                    className={tabClass}
-                  >
+              <TabsList aria-label={t('settings.statistics.llm.table.title')} className="h-auto flex-wrap">
+                {TABLE_TABS.map(tab => (
+                  <TabsTrigger key={tab} value={tab}>
                     {t(`settings.statistics.llm.tabs.${tab}`)}
-                  </button>
+                  </TabsTrigger>
                 ))}
-              </div>
+              </TabsList>
             </div>
-
-            {activeTab !== 'requestKinds' && (
-              <div className="flex flex-wrap gap-2">
-                <ChoiceField
-                  ariaLabel={t('settings.usage.providerFilter')}
-                  value={providerFilter}
-                  onChange={setProviderFilter}
-                  className={selectClass}
-                  options={[
-                    { value: 'all', label: t('settings.statistics.shared.allProviders') },
-                    ...providerOptions.map((value) => ({ value, label: value })),
-                  ]}
-                />
-                {activeTab === 'models' && (
+            <TabsPanels values={TABLE_TABS} className="space-y-3">
+              {activeTab !== 'requestKinds' && (
+                <div className="flex flex-wrap gap-2">
                   <ChoiceField
-                    ariaLabel={t('settings.usage.modelFilter')}
-                    value={modelFilter}
-                    onChange={setModelFilter}
+                    ariaLabel={t('settings.usage.providerFilter')}
+                    value={providerFilter}
+                    onChange={setProviderFilter}
                     className={selectClass}
                     options={[
-                      { value: 'all', label: t('settings.statistics.shared.allModels') },
-                      ...modelOptions.map((value) => ({ value, label: value })),
+                      { value: 'all', label: t('settings.statistics.shared.allProviders') },
+                      ...providerOptions.map((value) => ({ value, label: value })),
                     ]}
                   />
-                )}
+                  {activeTab === 'models' && (
+                    <ChoiceField
+                      ariaLabel={t('settings.usage.modelFilter')}
+                      value={modelFilter}
+                      onChange={setModelFilter}
+                      className={selectClass}
+                      options={[
+                        { value: 'all', label: t('settings.statistics.shared.allModels') },
+                        ...modelOptions.map((value) => ({ value, label: value })),
+                      ]}
+                    />
+                  )}
+                </div>
+              )}
+              <div className="overflow-x-auto">
+                <table className="min-w-full border-collapse text-right text-sm tabular-nums">
+                  <thead>
+                    <tr className="border-b border-[hsl(var(--settings-subnav-border)/0.56)] text-right">
+                      {activeTab === 'requestKinds' ? (
+                        <>
+                          <TableHeaderCell className="min-w-32">{t('settings.statistics.llm.table.columns.scenario')}</TableHeaderCell>
+                          <TableHeaderCell className="min-w-44 text-left">{t('settings.statistics.llm.table.columns.stage')}</TableHeaderCell>
+                        </>
+                      ) : (
+                        <TableHeaderCell>{t(activeTab === 'models' ? 'settings.fields.model' : 'settings.fields.provider')}</TableHeaderCell>
+                      )}
+                      <TableHeaderCell>{t('settings.statistics.llm.table.columns.calls')}</TableHeaderCell>
+                      <TableHeaderCell><span>{t('settings.statistics.llm.table.columns.cost')}</span> ({currency})</TableHeaderCell>
+                      <TableHeaderCell>{t('settings.statistics.llm.table.columns.totalTokens')}</TableHeaderCell>
+                      <TableHeaderCell>{t('settings.statistics.llm.table.columns.promptTokens')}</TableHeaderCell>
+                      <TableHeaderCell>{t('settings.statistics.llm.table.columns.completionTokens')}</TableHeaderCell>
+                      <TableHeaderCell>{t('settings.statistics.llm.table.columns.cacheHitRate')}</TableHeaderCell>
+                      <TableHeaderCell>{t('settings.statistics.llm.table.columns.cacheReadTokens')}</TableHeaderCell>
+                      <TableHeaderCell>{t('settings.statistics.llm.table.columns.avgLatency')}</TableHeaderCell>
+                      <TableHeaderCell>{t('settings.statistics.llm.table.columns.avgTTFT')}</TableHeaderCell>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeRows.map((item, index) => {
+                      const labels = activeTab === 'requestKinds' ? getUsageScenarioLabels(item.request_kind) : undefined;
+                      return (
+                        <tr key={buildBreakdownRowKey(activeTab, item, index)} className="border-b border-[hsl(var(--settings-subnav-border)/0.3)] last:border-b-0">
+                          <TableCell>
+                            {labels ? t(labels.scenario) : (activeTab === 'models' ? item.model : item.provider) || unknownLabel}
+                          </TableCell>
+                          {labels && (
+                            <td className="px-3 py-2.5 text-left">{t(labels.stage)}</td>
+                          )}
+                          <TableCell>{formatInteger(item.calls)}</TableCell>
+                          <TableCell>{formatUsageCost(item.display_costs?.[currency], currency, locale)}</TableCell>
+                          <TableCell>{formatInteger(item.total_tokens)}</TableCell>
+                          <TableCell>{formatInteger(item.prompt_tokens)}</TableCell>
+                          <TableCell>{formatInteger(item.completion_tokens)}</TableCell>
+                          <TableCell>{formatPercent(item.cache_hit_rate || 0)}</TableCell>
+                          <TableCell>{formatInteger(item.cache_read_tokens)}</TableCell>
+                          <TableCell>{formatLatency(item.avg_latency_ms, locale)}</TableCell>
+                          <TableCell>{formatLatency(item.avg_ttft_ms, locale)}</TableCell>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
-            )}
-            <div className="overflow-x-auto">
-              <table className="min-w-full border-collapse text-right text-sm tabular-nums">
-                <thead>
-                  <tr className="border-b border-[hsl(var(--settings-subnav-border)/0.56)] text-right">
-                    {activeTab === 'requestKinds' ? (
-                      <>
-                        <TableHeaderCell className="min-w-32">{t('settings.statistics.llm.table.columns.scenario')}</TableHeaderCell>
-                        <TableHeaderCell className="min-w-44 text-left">{t('settings.statistics.llm.table.columns.stage')}</TableHeaderCell>
-                      </>
-                    ) : (
-                      <TableHeaderCell>{t(activeTab === 'models' ? 'settings.fields.model' : 'settings.fields.provider')}</TableHeaderCell>
-                    )}
-                    <TableHeaderCell>{t('settings.statistics.llm.table.columns.calls')}</TableHeaderCell>
-                    <TableHeaderCell><span>{t('settings.statistics.llm.table.columns.cost')}</span> ({currency})</TableHeaderCell>
-                    <TableHeaderCell>{t('settings.statistics.llm.table.columns.totalTokens')}</TableHeaderCell>
-                    <TableHeaderCell>{t('settings.statistics.llm.table.columns.promptTokens')}</TableHeaderCell>
-                    <TableHeaderCell>{t('settings.statistics.llm.table.columns.completionTokens')}</TableHeaderCell>
-                    <TableHeaderCell>{t('settings.statistics.llm.table.columns.cacheHitRate')}</TableHeaderCell>
-                    <TableHeaderCell>{t('settings.statistics.llm.table.columns.cacheReadTokens')}</TableHeaderCell>
-                    <TableHeaderCell>{t('settings.statistics.llm.table.columns.avgLatency')}</TableHeaderCell>
-                    <TableHeaderCell>{t('settings.statistics.llm.table.columns.avgTTFT')}</TableHeaderCell>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeRows.map((item, index) => {
-                    const labels = activeTab === 'requestKinds' ? getUsageScenarioLabels(item.request_kind) : undefined;
-                    return (
-                      <tr key={buildBreakdownRowKey(activeTab, item, index)} className="border-b border-[hsl(var(--settings-subnav-border)/0.3)] last:border-b-0">
-                        <TableCell>
-                          {labels ? t(labels.scenario) : (activeTab === 'models' ? item.model : item.provider) || unknownLabel}
-                        </TableCell>
-                        {labels && (
-                          <td className="px-3 py-2.5 text-left">{t(labels.stage)}</td>
-                        )}
-                        <TableCell>{formatInteger(item.calls)}</TableCell>
-                        <TableCell>{formatUsageCost(item.display_costs?.[currency], currency, locale)}</TableCell>
-                        <TableCell>{formatInteger(item.total_tokens)}</TableCell>
-                        <TableCell>{formatInteger(item.prompt_tokens)}</TableCell>
-                        <TableCell>{formatInteger(item.completion_tokens)}</TableCell>
-                        <TableCell>{formatPercent(item.cache_hit_rate || 0)}</TableCell>
-                        <TableCell>{formatInteger(item.cache_read_tokens)}</TableCell>
-                        <TableCell>{formatLatency(item.avg_latency_ms, locale)}</TableCell>
-                        <TableCell>{formatLatency(item.avg_ttft_ms, locale)}</TableCell>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
+            </TabsPanels>
+          </Tabs>
         )}
       />
     </div>
