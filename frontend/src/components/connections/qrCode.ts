@@ -219,29 +219,31 @@ function penaltyScore(grid: boolean[][]): number {
     }
   }
 
-  // Rule 3: finder-like 1:1:3:1:1 patterns with 4 light modules on either side.
-  const matchPattern = (line: boolean[], start: number): boolean => {
-    const p1 = [true, false, true, true, true, false, true, false, false, false, false];
-    const p2 = [false, false, false, false, true, false, true, true, true, false, true];
-    let ok1 = true;
-    let ok2 = true;
-    for (let i = 0; i < 11; i += 1) {
-      if (line[start + i] !== p1[i]) ok1 = false;
-      if (line[start + i] !== p2[i]) ok2 = false;
+  // Rule 3. Count scaled finder patterns, including the light quiet zone.
+  const finderPenalty = (line: boolean[]) => {
+    const runs = [n];
+    let dark = false;
+    for (const module of line) {
+      if (module !== dark) {
+        runs.push(0);
+        dark = module;
+      }
+      runs[runs.length - 1] += 1;
     }
-    return ok1 || ok2;
+    if (dark) runs.push(0);
+    runs[runs.length - 1] += n;
+    let penalty = 0;
+    for (let i = 1; i + 5 < runs.length; i += 2) {
+      const unit = runs[i];
+      if (runs[i + 1] !== unit || runs[i + 2] !== 3 * unit ||
+          runs[i + 3] !== unit || runs[i + 4] !== unit) continue;
+      if (runs[i - 1] >= 4 * unit && runs[i + 5] >= unit) penalty += 40;
+      if (runs[i + 5] >= 4 * unit && runs[i - 1] >= unit) penalty += 40;
+    }
+    return penalty;
   };
-  for (let r = 0; r < n; r += 1) {
-    for (let c = 0; c <= n - 11; c += 1) {
-      if (matchPattern(grid[r], c)) score += 40;
-    }
-  }
-  const colBuf = new Array<boolean>(n);
-  for (let c = 0; c < n; c += 1) {
-    for (let r = 0; r < n; r += 1) colBuf[r] = grid[r][c];
-    for (let r = 0; r <= n - 11; r += 1) {
-      if (matchPattern(colBuf, r)) score += 40;
-    }
+  for (let i = 0; i < n; i += 1) {
+    score += finderPenalty(grid[i]) + finderPenalty(grid.map((row) => row[i]));
   }
 
   // Rule 4: dark/light balance.
@@ -360,12 +362,12 @@ export function encodeQrMatrix(text: string): QrMatrix {
 
   const applyFormat = (grid: boolean[][], mask: number) => {
     const bits = bchFormatBits(mask);
-    // Around top-left finder.
-    for (let i = 0; i <= 5; i += 1) grid[8][i] = ((bits >> i) & 1) !== 0;
-    grid[8][7] = ((bits >> 6) & 1) !== 0;
+    // The first copy starts at row zero, column eight (least significant bit).
+    for (let i = 0; i <= 5; i += 1) grid[i][8] = ((bits >> i) & 1) !== 0;
+    grid[7][8] = ((bits >> 6) & 1) !== 0;
     grid[8][8] = ((bits >> 7) & 1) !== 0;
-    grid[7][8] = ((bits >> 8) & 1) !== 0;
-    for (let i = 9; i < 15; i += 1) grid[14 - i][8] = ((bits >> i) & 1) !== 0;
+    grid[8][7] = ((bits >> 8) & 1) !== 0;
+    for (let i = 9; i < 15; i += 1) grid[8][14 - i] = ((bits >> i) & 1) !== 0;
     // Bottom-left and top-right.
     for (let i = 0; i < 8; i += 1) grid[8][size - 1 - i] = ((bits >> i) & 1) !== 0;
     for (let i = 8; i < 15; i += 1) grid[size - 15 + i][8] = ((bits >> i) & 1) !== 0;
