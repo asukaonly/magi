@@ -14,6 +14,7 @@ interface OptionItem {
 }
 
 export function SelectField({
+  id,
   value,
   onChange,
   options,
@@ -29,6 +30,7 @@ export function SelectField({
   searchPlaceholder: searchPlaceholderProp,
   noResultsText: noResultsTextProp,
 }: {
+  id?: string;
   value?: string;
   onChange?: (value: string) => void;
   options: OptionItem[];
@@ -90,7 +92,6 @@ export function SelectField({
   };
 
   const handleMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeAndReturnFocus(); return; }
     if (event.key === 'Tab') { closeAndReturnFocus(); returnFocusRef.current = false; return; }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     if (event.target instanceof HTMLInputElement && ['Home', 'End'].includes(event.key)) return;
@@ -115,6 +116,7 @@ export function SelectField({
       <div className={cn('relative', className)}>
         <PopoverTrigger asChild>
           <button
+            id={id}
             ref={triggerRef}
             type="button"
             onKeyDown={(event) => {
@@ -146,6 +148,11 @@ export function SelectField({
           align="start"
           collisionPadding={8}
           onOpenAutoFocus={(event) => { event.preventDefault(); focusInitialChoice(); }}
+          onEscapeKeyDown={(event) => {
+            // Radix dismisses on document capture, before the menu's keydown handler.
+            event.preventDefault();
+            closeAndReturnFocus();
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (returnFocusRef.current) triggerRef.current?.focus();
