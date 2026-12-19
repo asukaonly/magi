@@ -78,6 +78,33 @@ Acceptance checks for the batch:
 - On deletion, loss of access or center reset, immediately hide affected
   private data and prevent stale responses from restoring it.
 
+### First sync rejects NetEase Music and Chrome History records
+
+**Open · first-run testing · batch follow-up**
+
+The installed 0.3.6 plugins returned playback or visit times in the payload
+but omitted `SourceChange.occurred_at`. The [scope check](../backend/src/magi/awareness/source_ranges.py)
+rejected the page [before staging](../backend/src/magi/awareness/scheduler_contrib.py).
+Neither connection advanced its checkpoint or stored any records.
+
+The [executor](../backend/src/magi/awareness/source_sync_executor.py) retried
+the same validation error after 2, 4 and 8 seconds. Two NetEase jobs took
+14.34 and 14.22 seconds and a Chrome job took 14.39 seconds. The Chinese UI
+then displayed an English error with a retry action.
+
+One synthetic record reproduced the failure for each installed source.
+The same check passed against local plugin sources for NetEase 0.3.10 and
+Chrome 0.3.12. Marketplace installation and recovery remain unverified.
+
+Acceptance checks for the batch:
+
+- Test clean marketplace installs and upgrades from 0.3.6. Resume from the
+  unchanged checkpoint and verify paginated imports without skips or duplicates.
+  Preserve [time bounds and source requirements](plugin-development-guide.md#declaring-historical-source-reads),
+  including browser URL and profile checks.
+- Reject a missing timestamp once, before writing data or advancing progress.
+  Show localized plugin update guidance and retain retries for transient errors.
+
 ## Related references
 
 For external message and question delivery,
