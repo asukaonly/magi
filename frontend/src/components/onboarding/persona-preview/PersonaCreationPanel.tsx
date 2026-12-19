@@ -1,3 +1,4 @@
+import { Textarea } from '@/components/ui/textarea';
 import { AnimatePresence, motion } from "framer-motion";
 import { ExternalLink, PencilLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -128,7 +129,7 @@ export function PersonaCreationPanel({
                   {t("personaPreview.createCustomHint")}
                 </p>
               ) : null}
-              <textarea
+              <Textarea
                 aria-label={t("personaPreview.createCustomTitle")}
                 data-testid="persona-custom-description"
                 value={creationDraft?.description || ""}
@@ -142,7 +143,7 @@ export function PersonaCreationPanel({
                 tabIndex={showDescriptionEditor ? undefined : -1}
                 rows={2}
                 className={cn(
-                  "w-full resize-none rounded-lg px-4 py-3 text-base leading-7 disabled:opacity-70",
+                  "resize-none rounded-lg px-4 py-3 text-base leading-7 disabled:opacity-70",
                   ONBOARDING_FIELD_MUTED_CLASS,
                   !showDescriptionSummary && "mt-4",
                 )}

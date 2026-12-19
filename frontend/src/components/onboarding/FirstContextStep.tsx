@@ -1,3 +1,4 @@
+import { Textarea } from '@/components/ui/textarea';
 import { useEffect, useRef, useState, type Ref } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -324,7 +325,7 @@ export function FirstContextStep({
           <label htmlFor="first-context-story" className="sr-only">
             {t("firstContext.story.inputLabel")}
           </label>
-          <textarea
+          <Textarea
             ref={storyTextareaRef}
             id="first-context-story"
             data-testid="first-context-story-input"
@@ -335,7 +336,7 @@ export function FirstContextStep({
             disabled={storySubmitting || storyLocked}
             aria-invalid={Boolean(storyError)}
             aria-describedby={describedBy || undefined}
-            className={`mt-4 min-h-[132px] w-full resize-y px-4 py-3 text-sm leading-6 disabled:cursor-not-allowed disabled:opacity-60 ${ONBOARDING_FIELD_CLASS}`}
+            className={`mt-4 min-h-[132px] resize-y px-4 py-3 leading-6 disabled:opacity-60 ${ONBOARDING_FIELD_CLASS}`}
           />
           {storyError ? (
             <p

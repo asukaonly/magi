@@ -1,3 +1,4 @@
+import { Input } from '@/components/ui/input';
 import { useRef, type RefObject } from "react";
 import { shouldSubmitOnEnter } from '@/utils/keyboard';
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
@@ -303,7 +304,7 @@ export function PersonaPreviewDetail({
                 </div>
               </div>
               <div className="mt-2 flex items-center gap-2">
-                <input
+                <Input
                   aria-label={t("personaPreview.adjustment.placeholder")}
                   data-testid="persona-adjustment-input"
                   onCompositionStart={() => { composingAdjustment.current = true; }}
@@ -322,7 +323,7 @@ export function PersonaPreviewDetail({
                   placeholder={t(
                     "personaPreview.adjustment.placeholder",
                   )}
-                  className="min-w-0 flex-1 rounded-md border border-border/55 bg-background px-3 py-2 text-sm text-foreground outline-hidden transition-[border-color,box-shadow] duration-200 placeholder:text-muted-foreground/60 focus-visible:border-primary/45 focus-visible:ring-2 focus-visible:ring-primary/15"
+                  className="flex-1 text-foreground"
                 />
                 <button
                   type="button"
@@ -350,7 +351,7 @@ export function PersonaPreviewDetail({
           ) : null}
 
           <div className="flex items-center gap-2">
-            <input
+            <Input
               type="text"
               value={draft}
               onCompositionStart={() => { composing.current = true; }}
@@ -360,7 +361,7 @@ export function PersonaPreviewDetail({
                 "personaPreview.composerPlaceholder",
               )}
               disabled={adjusting}
-              className="flex-1 rounded-md border border-border/55 bg-background px-3 py-2 text-sm text-foreground outline-hidden transition-[border-color,box-shadow] duration-200 focus-visible:border-primary/45 focus-visible:ring-2 focus-visible:ring-primary/15"
+              className="flex-1 text-foreground"
               onKeyDown={(event) => {
                 if (shouldSubmitOnEnter(event, composing.current)) {
                   event.preventDefault();

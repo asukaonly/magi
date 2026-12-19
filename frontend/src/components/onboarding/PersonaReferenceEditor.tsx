@@ -1,3 +1,5 @@
+import { Textarea } from '@/components/ui/textarea';
+import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -350,12 +352,12 @@ export function PersonaReferenceEditor({
           {value.sourceKind !== 'original' && (
             <label className="text-xs font-medium text-muted-foreground">
               {t('personaPreview.reference.name')}
-              <input
+              <Input
                 data-testid="persona-reference-name"
                 value={value.name}
                 disabled={disabled}
                 onChange={(event) => onChange({ ...value, name: event.target.value })}
-                className={cn('mt-1.5 h-10 w-full px-3 text-sm', ONBOARDING_FIELD_MUTED_CLASS)}
+                className={cn('mt-1.5', ONBOARDING_FIELD_MUTED_CLASS)}
               />
             </label>
           )}
@@ -363,12 +365,12 @@ export function PersonaReferenceEditor({
           {value.sourceKind === 'fictional_reference' && (
             <label className="text-xs font-medium text-muted-foreground">
               {t('personaPreview.reference.workTitle')}
-              <input
+              <Input
                 data-testid="persona-reference-work"
                 value={value.workTitle}
                 disabled={disabled}
                 onChange={(event) => onChange({ ...value, workTitle: event.target.value })}
-                className={cn('mt-1.5 h-10 w-full px-3 text-sm', ONBOARDING_FIELD_MUTED_CLASS)}
+                className={cn('mt-1.5', ONBOARDING_FIELD_MUTED_CLASS)}
               />
             </label>
           )}
@@ -376,14 +378,14 @@ export function PersonaReferenceEditor({
           {value.sourceKind === 'private_person_reference' && (
             <label className="block text-xs font-medium text-muted-foreground sm:col-span-2">
               {t('personaPreview.reference.privateDetails')}
-              <textarea
+              <Textarea
                 data-testid="persona-reference-context"
                 value={value.context}
                 disabled={disabled}
                 rows={2}
                 onChange={(event) => onChange({ ...value, context: event.target.value })}
                 placeholder={t('personaPreview.reference.privateDetailsPlaceholder')}
-                className={cn('mt-1.5 w-full resize-none px-3 py-2 text-sm leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
+                className={cn('mt-1.5 min-h-0 resize-none leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
               />
             </label>
           )}
@@ -487,13 +489,13 @@ export function PersonaReferenceEditor({
               {value.sourceKind === 'fictional_reference' && (
                 <label className="text-xs font-medium text-muted-foreground">
                   {t('personaPreview.reference.version')}
-                  <input
+                  <Input
                     data-testid="persona-reference-version"
                     value={value.version}
                     disabled={disabled || !advancedOpen}
                     onChange={(event) => onChange({ ...value, version: event.target.value })}
                     placeholder={t('personaPreview.reference.versionPlaceholder')}
-                    className={cn('mt-1.5 h-10 w-full px-3 text-sm', ONBOARDING_FIELD_MUTED_CLASS)}
+                    className={cn('mt-1.5', ONBOARDING_FIELD_MUTED_CLASS)}
                   />
                 </label>
               )}
@@ -507,14 +509,14 @@ export function PersonaReferenceEditor({
                     )}
                   >
                     {t('personaPreview.reference.context')}
-                    <textarea
+                    <Textarea
                       data-testid="persona-reference-context"
                       value={value.context}
                       disabled={disabled || !advancedOpen}
                       rows={2}
                       onChange={(event) => onChange({ ...value, context: event.target.value })}
                       placeholder={t('personaPreview.reference.contextPlaceholder')}
-                      className={cn('mt-1.5 w-full resize-none px-3 py-2 text-sm leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
+                      className={cn('mt-1.5 min-h-0 resize-none leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
                     />
                   </label>
                 )}
@@ -542,14 +544,14 @@ export function PersonaReferenceEditor({
                     {researchPreference !== 'disabled' && (
                       <label className="mt-3 block text-xs font-medium text-muted-foreground">
                         {t('personaPreview.reference.referenceUrls')}
-                        <textarea
+                        <Textarea
                           data-testid="persona-reference-urls"
                           value={referenceUrlsText}
                           disabled={disabled || !advancedOpen}
                           rows={2}
                           onChange={(event) => onReferenceUrlsTextChange(event.target.value)}
                           placeholder={t('personaPreview.reference.referenceUrlsPlaceholder')}
-                          className={cn('mt-1.5 w-full resize-none px-3 py-2 text-sm leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
+                          className={cn('mt-1.5 min-h-0 resize-none leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
                         />
                         {!referenceUrlsValid && (
                           <span
@@ -567,14 +569,14 @@ export function PersonaReferenceEditor({
 
               <label className="block text-xs font-medium text-muted-foreground sm:col-span-2">
                 {t('personaPreview.reference.constraints')}
-                <textarea
+                <Textarea
                   data-testid="persona-reference-constraints"
                   value={constraintsText}
                   disabled={disabled || !advancedOpen}
                   rows={2}
                   onChange={(event) => onConstraintsTextChange(event.target.value)}
                   placeholder={t('personaPreview.reference.constraintsPlaceholder')}
-                  className={cn('mt-1.5 w-full resize-none px-3 py-2 text-sm leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
+                  className={cn('mt-1.5 min-h-0 resize-none leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
                 />
               </label>
             </div>

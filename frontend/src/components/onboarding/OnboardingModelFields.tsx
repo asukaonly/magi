@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 
 import type { LLMProviderConfig } from '@/api/modules/config';
 import { SelectField } from '@/components/config-forms/fields';
+import { FieldRow } from '@/components/ui/field-row';
+import { Input } from '@/components/ui/input';
 import { ChoiceField } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { updateCommonBaseUrl } from './onboardingProviderConfig';
@@ -41,20 +43,22 @@ export function OnboardingModelFields({
   );
   const addressLabel = t(custom ? 'llmSetup.baseUrlLabel' : 'llmSetup.baseUrlOptionalLabel');
   const address = (
-    <label className={cn(labelClass, !custom && 'md:col-span-2')}>
-      {addressLabel}
-      <input
-        data-testid="llm-setup-base-url"
-        aria-label={addressLabel}
-        className={fieldClass}
-        value={provider.services.chat.base_url || provider.base_url || ''}
-        placeholder={custom ? t('llmSetup.baseUrlPlaceholder') : defaultBaseUrl || t('llmSetup.baseUrlDefaultPlaceholder')}
-        onChange={(event) => {
-          const url = event.target.value;
-          updateActiveProvider((draft) => updateCommonBaseUrl(draft, url));
-        }}
-      />
-    </label>
+    <FieldRow label={addressLabel} className={cn(!custom && 'md:col-span-2')}>
+      {(attrs) => (
+        <Input
+          {...attrs}
+          data-testid="llm-setup-base-url"
+          aria-label={addressLabel}
+          className={ONBOARDING_FIELD_CLASS}
+          value={provider.services.chat.base_url || provider.base_url || ''}
+          placeholder={custom ? t('llmSetup.baseUrlPlaceholder') : defaultBaseUrl || t('llmSetup.baseUrlDefaultPlaceholder')}
+          onChange={(event) => {
+            const url = event.target.value;
+            updateActiveProvider((draft) => updateCommonBaseUrl(draft, url));
+          }}
+        />
+      )}
+    </FieldRow>
   );
 
   function modelField(role: 'core' | 'auxiliary') {
@@ -78,10 +82,10 @@ export function OnboardingModelFields({
           </span>
         </span>
         {custom ? (
-          <input
+          <Input
             data-testid={core ? 'llm-setup-custom-model' : 'llm-setup-custom-fast-model'}
             aria-label={label}
-            className={fieldClass}
+            className={ONBOARDING_FIELD_CLASS}
             value={inherited ? '' : model}
             placeholder={placeholder}
             onChange={(event) => onChange(event.target.value)}
@@ -148,19 +152,21 @@ export function OnboardingModelFields({
             {!custom && modelField('core')}
             {modelField('auxiliary')}
             {custom ? (
-              <label className={labelClass}>
-                {t('llmSetup.customNameLabel')}
-                <input
-                  data-testid="llm-setup-custom-name"
-                  aria-label={t('llmSetup.customNameLabel')}
-                  className={fieldClass}
-                  value={provider.display_name || ''}
-                  onChange={(event) => {
-                    const displayName = event.target.value;
-                    updateActiveProvider((draft) => { draft.display_name = displayName; });
-                  }}
-                />
-              </label>
+              <FieldRow label={t('llmSetup.customNameLabel')}>
+                {(attrs) => (
+                  <Input
+                    {...attrs}
+                    data-testid="llm-setup-custom-name"
+                    aria-label={t('llmSetup.customNameLabel')}
+                    className={ONBOARDING_FIELD_CLASS}
+                    value={provider.display_name || ''}
+                    onChange={(event) => {
+                      const displayName = event.target.value;
+                      updateActiveProvider((draft) => { draft.display_name = displayName; });
+                    }}
+                  />
+                )}
+              </FieldRow>
             ) : address}
           </div>
         </div>

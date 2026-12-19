@@ -1,12 +1,9 @@
-import { useState } from 'react';
 import {
   Activity,
   ArrowLeft,
   CheckCircle2,
   ChevronRight,
   Download,
-  Eye,
-  EyeOff,
   Info,
   Loader2,
 } from 'lucide-react';
@@ -18,6 +15,9 @@ import type { useLocalEmbeddingActivation } from '@/hooks/useLocalEmbeddingActiv
 import { SelectField } from '@/components/config-forms/fields';
 import { LLMProviderTestStatus } from '@/components/config-forms/LLMProviderTestStatus';
 import { ProviderIcon } from '@/components/config-forms/provider-icons';
+import { Button } from '@/components/ui/button';
+import { FieldRow } from '@/components/ui/field-row';
+import { SecretField } from '@/components/ui/secret-field';
 import { cn } from '@/lib/utils';
 import type { MemoryModelStatus } from './memoryModelStatus';
 import { ONBOARDING_FIELD_CLASS, ONBOARDING_SELECTED_SURFACE_CLASS } from './onboardingStyles';
@@ -45,12 +45,6 @@ export interface LLMConnectionTestState {
   result: TestLLMProviderConnectionResponse | null;
 }
 
-const fieldClassName =
-  cn('h-10 w-full px-3 text-sm', ONBOARDING_FIELD_CLASS);
-
-const secretFieldButtonClassName =
-  'absolute inset-y-0 right-2 inline-flex items-center justify-center text-muted-foreground transition hover:text-foreground';
-
 const PROVIDER_TRANSITION_EASE = [0.22, 1, 0.36, 1] as const;
 
 export function LLMSetupStep({
@@ -65,7 +59,6 @@ export function LLMSetupStep({
   onConnectionConfigPendingChange,
 }: LLMSetupStepProps): JSX.Element {
   const { t } = useTranslation('onboarding');
-  const [showApiKey, setShowApiKey] = useState(false);
   const { state: localEmbeddingState, percent: localEmbeddingPercent } = localEmbedding;
   const shouldReduceMotion = useReducedMotion();
   const {
@@ -104,41 +97,14 @@ export function LLMSetupStep({
     : selectedOff ? 'llmSetup.selectedEmbeddingOff'
     : activeProvider?.provider_plan ? 'llmSetup.memoryModelPlanMissingBody' : 'llmSetup.memoryModelMissingBody';
 
-  const renderSecretInput = () => (
-    <div className="relative">
-      <input
-        data-testid="llm-setup-api-key"
-        aria-label={t('llmSetup.apiKeyLabel')}
-        className={cn(fieldClassName, 'pr-10')}
-        type={showApiKey ? 'text' : 'password'}
-        autoComplete="off"
-        value={activeProvider?.api_key || activeProvider?.services?.chat?.api_key || ''}
-        placeholder={t('llmSetup.apiKeyPlaceholder')}
-        onFocus={(event) => {
-          if (isMaskedApiKey(event.currentTarget.value)) {
-            event.currentTarget.select();
-          }
-        }}
-        onChange={(event) => {
-          const apiKey = event.target.value;
-          updateActiveProvider((provider) => {
-            provider.api_key = apiKey;
-            for (const service of [provider.services.chat, provider.services.embedding, provider.services.image_generation, provider.services.tts]) {
-              service.api_key = apiKey;
-            }
-          });
-        }}
-      />
-      <button
-        type="button"
-        className={secretFieldButtonClassName}
-        aria-label={showApiKey ? t('llm.providerConfiguration.hideKey') : t('llm.providerConfiguration.showKey')}
-        onClick={() => setShowApiKey((current) => !current)}
-      >
-        {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-      </button>
-    </div>
-  );
+  const setApiKey = (apiKey: string) => {
+    updateActiveProvider((provider) => {
+      provider.api_key = apiKey;
+      for (const service of [provider.services.chat, provider.services.embedding, provider.services.image_generation, provider.services.tts]) {
+        service.api_key = apiKey;
+      }
+    });
+  };
 
   if (loading) {
     return (
@@ -275,10 +241,7 @@ export function LLMSetupStep({
                 aria-expanded="false"
                 aria-controls="llm-provider-chooser"
                 className="inline-flex h-9 shrink-0 items-center gap-1 px-0 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground focus-visible:outline-hidden focus-visible:text-foreground focus-visible:underline motion-reduce:transition-none"
-                onClick={() => {
-                  setShowApiKey(false);
-                  setProviderChooserOpen(true);
-                }}
+                onClick={() => setProviderChooserOpen(true)}
               >
                 {t('llmSetup.changeProvider')}
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -341,33 +304,39 @@ export function LLMSetupStep({
                 activeChatModelOptions={activeChatModelOptions}
                 updateActiveProvider={updateActiveProvider}
               >
-                <div className="space-y-2">
-                  <span className="block text-sm font-medium">
-                    {!providerRequiresApiKey(activeProvider)
-                      ? t('llmSetup.apiKeyOptionalLabel')
-                      : t('llmSetup.apiKeyLabel')}
-                  </span>
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <div className="min-w-0 flex-1">{renderSecretInput()}</div>
-                    <button
-                      type="button"
-                      className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-muted/45 px-3.5 text-sm font-medium text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-muted/70 hover:text-foreground active:translate-y-px focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60"
-                      disabled={connectionTestState.loading}
-                      onClick={() => void onTestConnection(true)}
-                    >
-                      {connectionTestState.loading ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Activity className="h-4 w-4" />
-                      )}
-                      <span>
-                        {connectionTestState.loading
-                          ? t('llmSetup.verifyingConnection')
-                          : t('llmSetup.verifyConnection')}
-                      </span>
-                    </button>
-                  </div>
-                </div>
+                <FieldRow label={t(providerRequiresApiKey(activeProvider) ? 'llmSetup.apiKeyLabel' : 'llmSetup.apiKeyOptionalLabel')}>
+                  {(attrs) => (
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <div className="min-w-0 flex-1">
+                        <SecretField
+                          {...attrs}
+                          data-testid="llm-setup-api-key"
+                          aria-label={t('llmSetup.apiKeyLabel')}
+                          className={ONBOARDING_FIELD_CLASS}
+                          showLabel={t('llm.providerConfiguration.showKey')}
+                          hideLabel={t('llm.providerConfiguration.hideKey')}
+                          value={activeProvider.api_key || activeProvider.services.chat.api_key || ''}
+                          placeholder={t('llmSetup.apiKeyPlaceholder')}
+                          onFocus={(event) => {
+                            if (isMaskedApiKey(event.currentTarget.value)) event.currentTarget.select();
+                          }}
+                          onChange={(event) => setApiKey(event.target.value)}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="lg"
+                        className="shrink-0 rounded-lg bg-muted/45 px-3.5 text-muted-foreground"
+                        busy={connectionTestState.loading}
+                        onClick={() => void onTestConnection(true)}
+                      >
+                        {!connectionTestState.loading && <Activity className="h-4 w-4" />}
+                        {t(connectionTestState.loading ? 'llmSetup.verifyingConnection' : 'llmSetup.verifyConnection')}
+                      </Button>
+                    </div>
+                  )}
+                </FieldRow>
 
                 {connectionTestState.error || connectionTestState.result ? (
                   <LLMProviderTestStatus
