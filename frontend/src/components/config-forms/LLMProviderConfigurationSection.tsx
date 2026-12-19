@@ -35,7 +35,7 @@ import {
   getPlanDefaultBaseUrl,
   getPlanEndpointValue,
 } from '@/components/config-forms/llm-provider-plans';
-import { createProviderFromTemplate, getInitialExpandedServices, SERVICE_NAMES } from './llm-provider-draft';
+import { createProviderFromTemplate, getInitialExpandedServices, SERVICE_NAMES, type VisibleServiceName } from './llm-provider-draft';
 import { ProviderServicesEditor } from './ProviderServicesEditor';
 import type { LLMProviderConfigurationSectionProps } from './llm-provider-editor-types';
 
@@ -79,10 +79,10 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
   const [expandedServices, setExpandedServices] = useState(() => getInitialExpandedServices());
   const [editorRevision, setEditorRevision] = useState(0);
   const initialDraft = useRef<LLMProviderConfig | null>(null);
-  const [hasModelInput, setHasModelInput] = useState(false);
+  const [pendingModelService, setPendingModelService] = useState<VisibleServiceName | null>(null);
   const discard = useDiscardGuard({
     scope: String(editorRevision),
-    dirty: () => hasModelInput || JSON.stringify(initialDraft.current) !== JSON.stringify(draftProvider),
+    dirty: () => pendingModelService !== null || JSON.stringify(initialDraft.current) !== JSON.stringify(draftProvider),
   });
   const [draftPreviewRegistry, setDraftPreviewRegistry] = useState<LLMProviderRegistry | null>(null);
   const draftPreviewRequestRef = useRef(0);
@@ -158,7 +158,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
     const key = (chat.api_key || draftProvider.api_key || '').trim();
     return key.length === 0;
   }, [draftProvider, activeProviderMeta]);
-  const saveDraftDisabled = draftValidationIssues.length > 0 || draftApiKeyMissing;
+  const saveDraftDisabled = pendingModelService !== null || draftValidationIssues.length > 0 || draftApiKeyMissing;
 
   const formatValidationIssue = (issue: LLMValidationIssue): string => {
     const serviceLabel = t(`llm.providerConfiguration.serviceLabels.${issue.serviceName}`);
@@ -179,7 +179,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
   const resetEditorState = (provider: LLMProviderConfig) => {
     initialDraft.current = provider;
     setDraftProvider(provider);
-    setHasModelInput(false);
+    setPendingModelService(null);
     setExpandedServices(getInitialExpandedServices(provider));
     setEditorRevision((revision) => revision + 1);
   };
@@ -304,7 +304,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
   const requestClose = () => discard.request(closeEditor);
 
   const saveDraftProvider = () => {
-    if (!draftProvider) return;
+    if (!draftProvider || pendingModelService !== null) return;
     if (draftValidationIssues.length > 0) {
       setExpandedServices((current) => {
         const next = { ...current };
@@ -625,7 +625,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                 <div key={editorRevision} className="space-y-3">
                   <div className="text-sm font-semibold leading-6 text-foreground">{t('llm.providerConfiguration.servicesTitle')}</div>
                   <ProviderServicesEditor
-                    onModelInputChange={setHasModelInput}
+                    onPendingModelChange={setPendingModelService}
                     expandedServices={expandedServices}
                     setExpandedServices={setExpandedServices}
                     draftProvider={draftProvider}
@@ -649,7 +649,13 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
           </div>
 
           <DialogFooter className="shrink-0 flex-col items-stretch gap-2 border-transparent bg-[hsl(var(--settings-shell-elevated)/0.96)] px-7 py-5 shadow-[0_-18px_36px_hsl(var(--shadow-color)/0.035)] sm:flex-row sm:items-center sm:justify-end">
-            {draftApiKeyMissing ? (
+            {pendingModelService ? (
+              <p role="status" className="mr-auto min-w-0 wrap-anywhere text-[13px] leading-6 text-muted-foreground">
+                {t('llm.validation.pendingModel', {
+                  service: t(`llm.providerConfiguration.serviceLabels.${pendingModelService}`),
+                })}
+              </p>
+            ) : draftApiKeyMissing ? (
               <p className="mr-auto min-w-0 wrap-anywhere text-[13px] leading-6 text-destructive">
                 {t('llm.validation.apiKeyRequired', {
                   provider: draftProvider?.display_name || draftProviderId,

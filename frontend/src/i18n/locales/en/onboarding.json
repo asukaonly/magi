@@ -986,6 +986,7 @@
     "completeSelections": "Choose an enabled provider and model for each scenario before continuing.",
     "validation": {
       "apiKeyRequired": "Please fill in the API Key for {{provider}}.",
+      "pendingModel": "Add the {{service}} model or clear its ID before saving.",
       "customProviderNameRequired": "Please enter a name for the custom provider.",
       "customProviderApiKeyRequired": "Please enter the API Key for the custom provider.",
       "customProviderBaseUrlRequired": "Please enter the Base URL for the custom provider.",

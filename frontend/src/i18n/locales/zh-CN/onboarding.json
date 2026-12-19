@@ -986,6 +986,7 @@
     "completeSelections": "请先为每个场景选择已启用的服务商和模型，再继续下一步。",
     "validation": {
       "apiKeyRequired": "请为 {{provider}} 填写 API Key。",
+      "pendingModel": "请先在「{{service}}」中添加模型或清空模型 ID，再保存。",
       "customProviderNameRequired": "请为自定义服务商填写名称。",
       "customProviderApiKeyRequired": "请为自定义服务商填写 API Key。",
       "customProviderBaseUrlRequired": "请为自定义服务商填写 Base URL。",

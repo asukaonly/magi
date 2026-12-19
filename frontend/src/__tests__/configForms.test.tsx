@@ -2327,6 +2327,16 @@ describe('config forms', () => {
     await waitFor(() => {
       expect(saveButton).toBeEnabled();
     });
+
+    await user.type(customModelsField, 'foo-2');
+    expect(saveButton).toBeDisabled();
+    expect(within(dialog).getByText('llm.validation.pendingModel')).toBeInTheDocument();
+    await user.clear(customModelsField);
+    expect(saveButton).toBeEnabled();
+    expect(within(dialog).queryByText('llm.validation.pendingModel')).not.toBeInTheDocument();
+    await user.type(customModelsField, 'foo-3{Enter}');
+    expect(customModelsField).toHaveValue('');
+    expect(saveButton).toBeEnabled();
   });
 
   it('lets custom providers add manual image generation models', async () => {

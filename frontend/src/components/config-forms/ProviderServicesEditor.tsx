@@ -51,7 +51,7 @@ const IMAGE_NATIVE_PROTOCOL_OPTIONS = [
 
 interface ProviderServicesEditorProps extends Pick<LLMProviderConfigurationSectionProps,
   'providerTestState' | 'providerDiscoveryState' | 'onTestProviderConnection' | 'onDiscoverProviderModels'> {
-  onModelInputChange: (pending: boolean) => void;
+  onPendingModelChange: (service: VisibleServiceName | null) => void;
   expandedServices: Record<VisibleServiceName, boolean>;
   setExpandedServices: Dispatch<SetStateAction<Record<VisibleServiceName, boolean>>>;
   draftProvider: LLMProviderConfig;
@@ -65,7 +65,7 @@ interface ProviderServicesEditorProps extends Pick<LLMProviderConfigurationSecti
 }
 
 export function ProviderServicesEditor({
-  onModelInputChange,
+  onPendingModelChange,
   expandedServices,
   setExpandedServices,
   draftProvider,
@@ -87,8 +87,8 @@ export function ProviderServicesEditor({
     embedding: '',
     image_generation: '',
   });
-  const hasModelInput = Object.values(serviceModelDrafts).some(value => value.trim().length > 0);
-  useEffect(() => { onModelInputChange(hasModelInput); }, [hasModelInput, onModelInputChange]);
+  const pendingModelService = SERVICE_NAMES.find((name) => serviceModelDrafts[name].trim()) ?? null;
+  useEffect(() => { onPendingModelChange(pendingModelService); }, [pendingModelService, onPendingModelChange]);
 
   const [selectedServiceModels, setSelectedServiceModels] = useState<Record<VisibleServiceName, string>>({
     chat: '',
