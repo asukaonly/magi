@@ -171,12 +171,12 @@ class RelationalChatReadRepository(
         user_id: str,
         query: str,
         limit: int = 30,
-        offset: int = 0,
+        before: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]:
         """Search visible messages across active sessions without blocking."""
         return await self._run_threaded(
-            lambda reader: reader.search_messages(user_id, query, limit, offset, session_id)
+            lambda reader: reader.search_messages(user_id, query, limit, before, session_id)
         )
 
     def search_messages(
@@ -184,10 +184,10 @@ class RelationalChatReadRepository(
         user_id: str,
         query: str,
         limit: int = 30,
-        offset: int = 0,
+        before: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]:
-        return self._message_search.search(user_id, query, limit, offset, session_id)
+        return self._message_search.search(user_id, query, limit, before, session_id)
 
     async def aget_turn_snapshot(self, user_id: str, session_id: str, turn_id: str) -> TurnSnapshot:
         from magi_chat_storage.relational_read.turn_snapshot import turn_snapshot

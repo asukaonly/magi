@@ -4355,16 +4355,16 @@
             "title": "Hits",
             "type": "array"
           },
-          "next_offset": {
+          "next_before": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Next Offset"
+            "title": "Next Before"
           },
           "query": {
             "title": "Query",
@@ -4381,7 +4381,7 @@
           "hits",
           "count",
           "has_more",
-          "next_offset"
+          "next_before"
         ],
         "title": "MessageSearchResponse",
         "type": "object"
@@ -11933,16 +11933,6 @@
           },
           {
             "in": "query",
-            "name": "user_id",
-            "required": false,
-            "schema": {
-              "default": "local_user",
-              "title": "User Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
             "name": "session_id",
             "required": false,
             "schema": {
@@ -11973,14 +11963,20 @@
           },
           {
             "in": "query",
-            "name": "offset",
+            "name": "before",
             "required": false,
             "schema": {
-              "default": 0,
-              "maximum": 10000,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
             }
           }
         ],

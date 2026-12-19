@@ -187,20 +187,20 @@ class ChatService:
         user_id: str,
         query: str,
         limit: int = 30,
-        offset: int = 0,
+        before: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]:
-        return await self.repository.asearch_messages(user_id, query, limit, offset, session_id)
+        return await self.repository.asearch_messages(user_id, query, limit, before, session_id)
 
     def search_messages(
         self,
         user_id: str,
         query: str,
         limit: int = 30,
-        offset: int = 0,
+        before: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]:
-        return self.repository.search_messages(user_id, query, limit, offset, session_id)
+        return self.repository.search_messages(user_id, query, limit, before, session_id)
 
     async def aget_turn_snapshot(self, user_id: str, session_id: str, turn_id: str) -> TurnSnapshot:
         return await self.repository.aget_turn_snapshot(user_id, session_id, turn_id)

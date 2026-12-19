@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
+from hashlib import sha256
 from typing import Any
 
 from magi_plugin_sdk.storage_models.chat_reads import ChatMessageSearchHit
 
 from ..relational import ChatReadConnection
 from ..statements import statement
+from .pagination import decode_page_cursor, encode_page_cursor, read_revision
 from .schema import CHAT_MESSAGES_TABLE, CHAT_SESSIONS_TABLE
 
 _SEARCHABLE_MESSAGE_KINDS = (
@@ -66,7 +69,7 @@ class MessageSearchReader:
         user_id: str,
         query: str,
         limit: int = 30,
-        offset: int = 0,
+        before: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]:
         user_id = str(user_id).strip()
@@ -74,7 +77,9 @@ class MessageSearchReader:
         if not user_id:
             raise ValueError("User ID is required")
         limit = max(1, min(int(limit), 100))
-        offset = max(0, int(offset))
+        target_session = session_id.strip() if session_id is not None else None
+        if target_session == "":
+            raise ValueError("Session ID is required")
         if not normalized:
             return {
                 "user_id": user_id,
@@ -82,7 +87,7 @@ class MessageSearchReader:
                 "hits": [],
                 "count": 0,
                 "has_more": False,
-                "next_offset": None,
+                "next_before": None,
             }
         if not self._is_present():
             raise RuntimeError("Chat storage is unavailable")
@@ -92,7 +97,7 @@ class MessageSearchReader:
         sql = statement(
             """
             SELECT m.message_id, m.session_id, s.title AS session_title,
-                   m.role, m.message_kind, m.content_text, m.created_at_ms
+                   m.role, m.message_kind, m.content_text, m.created_at_ms, m.sequence_no
             FROM {messages} m
             JOIN {sessions} s
               ON s.session_id = m.session_id AND s.user_id = m.user_id
@@ -100,6 +105,7 @@ class MessageSearchReader:
               AND s.deleted_at_ms IS NULL
               AND s.archived_at_ms IS NULL
               AND m.is_visible = 1
+              AND (m.message_kind <> 'assistant_rhythm_segment' OR m.created_at_ms <= ?)
               AND m.replaced_by_message_id IS NULL
               AND m.content_text IS NOT NULL
               AND m.message_kind IN ({kinds})
@@ -109,23 +115,34 @@ class MessageSearchReader:
             sessions=CHAT_SESSIONS_TABLE,
             kinds=kind_placeholders,
         )
-        params: list[Any] = [user_id, *_SEARCHABLE_MESSAGE_KINDS, pattern]
-        target_session = str(session_id or "").strip()
+        params: list[Any] = [user_id, time.time_ns() // 1_000_000, *_SEARCHABLE_MESSAGE_KINDS, pattern]
         if target_session:
             sql += " AND m.session_id = ?"
             params.append(target_session)
-        sql += " ORDER BY m.created_at_ms DESC, m.sequence_no DESC, m.message_id DESC LIMIT ? OFFSET ?"
-        params.extend([limit + 1, offset])
+        scope = ["search", user_id, target_session or "", sha256(normalized.encode()).hexdigest()]
 
         conn = self._get_connection()
         conn.begin_read()
         try:
+            revision = read_revision(conn, user_id, "")
+            boundary = decode_page_cursor(before, scope=scope, revision=revision)
+            if boundary is not None:
+                sql += " AND (m.created_at_ms, m.sequence_no, m.message_id) < (?, ?, ?)"
+                params.extend(boundary)
+            sql += " ORDER BY m.created_at_ms DESC, m.sequence_no DESC, m.message_id DESC LIMIT ?"
+            params.append(limit + 1)
             rows = conn.execute(sql, params).fetchall()
         finally:
             conn.rollback()
 
         has_more = len(rows) > limit
         rows = rows[:limit]
+        next_before = None
+        if has_more:
+            last = rows[-1]
+            next_before = encode_page_cursor(
+                scope, revision, [last["created_at_ms"], last["sequence_no"], last["message_id"]]
+            )
         hits = [
             ChatMessageSearchHit(
                 message_id=str(row["message_id"]),
@@ -144,5 +161,5 @@ class MessageSearchReader:
             "hits": hits,
             "count": len(hits),
             "has_more": has_more,
-            "next_offset": (offset + limit) if has_more else None,
+            "next_before": next_before,
         }

@@ -28,7 +28,7 @@ def _insert_session(
     db_path: Path,
     *,
     session_id: str,
-    user_id: str = "u1",
+    user_id: str = "local_user",
     title: str = "Session",
     deleted_at: int | None = None,
     archived_at: int | None = None,
@@ -54,7 +54,7 @@ def _insert_message(
     *,
     message_id: str,
     session_id: str,
-    user_id: str = "u1",
+    user_id: str = "local_user",
     role: str = "user",
     message_kind: str = "user_text",
     content_text: str,
@@ -177,6 +177,11 @@ def test_search_route_is_public_router_reachable_and_filters_visibility(tmp_path
         created_at_ms=5200,
     )
 
+    _insert_message(
+        db_path, message_id="scheduled", session_id="s-active", role="assistant",
+        message_kind="assistant_rhythm_segment", content_text="Kyoto future",
+        created_at_ms=9_999_999_999_999,
+    )
     conn = sqlite3.connect(str(db_path))
     conn.execute("UPDATE chat_sessions SET deleted_at_ms = 9999 WHERE session_id = 's-deleted'")
     conn.execute("UPDATE chat_sessions SET archived_at_ms = 9999 WHERE session_id = 's-archived'")
@@ -194,40 +199,45 @@ def test_search_route_is_public_router_reachable_and_filters_visibility(tmp_path
     client = TestClient(app)
 
     # Cross-session search returns only visible, active, non-replaced user/assistant hits newest-first.
-    res = client.get("/api/messages/search", params={"query": "kyoto", "user_id": "u1", "limit": 1})
+    res = client.get("/api/messages/search", params={"query": "kyoto", "limit": 1})
     assert res.status_code == 200
     body = res.json()
     assert body["count"] == 1
     assert body["has_more"] is True
-    assert body["next_offset"] == 1
+    assert body["user_id"] == "local_user"
+    assert body["next_before"]
     assert body["hits"][0]["message_id"] == "m-assistant"
     assert body["hits"][0]["session_title"] == "Work Notes"
     assert "Kyoto itinerary" in body["hits"][0]["snippet"]
     assert body["hits"][0]["snippet"].startswith("…")
     assert body["hits"][0]["snippet"].endswith("…")
 
+    # Inserting a newer message cannot shift the boundary of this page.
+    _insert_message(
+        db_path, message_id="new", session_id="s-other", content_text="Kyoto new", created_at_ms=6000,
+    )
     # Second page returns the older hit.
     page2 = client.get(
         "/api/messages/search",
-        params={"query": "kyoto", "user_id": "u1", "limit": 1, "offset": 1},
+        params={"query": "kyoto", "limit": 1, "before": body["next_before"]},
     )
     assert page2.status_code == 200
     body2 = page2.json()
     assert [hit["message_id"] for hit in body2["hits"]] == ["m-user"]
     assert body2["has_more"] is False
-    assert body2["next_offset"] is None
+    assert body2["next_before"] is None
 
     # Wildcard characters are escaped literally rather than matching arbitrary text.
     escaped = client.get(
         "/api/messages/search",
-        params={"query": "100%_confirmed", "user_id": "u1"},
+        params={"query": "100%_confirmed"},
     )
     assert escaped.status_code == 200
     assert [hit["message_id"] for hit in escaped.json()["hits"]] == ["m-user"]
 
     no_wildcard = client.get(
         "/api/messages/search",
-        params={"query": "100%Xconfirmed", "user_id": "u1"},
+        params={"query": "100%Xconfirmed"},
     )
     assert no_wildcard.status_code == 200
     assert no_wildcard.json()["hits"] == []
@@ -235,14 +245,23 @@ def test_search_route_is_public_router_reachable_and_filters_visibility(tmp_path
     # Optional session scoping narrows hits to one session.
     scoped = client.get(
         "/api/messages/search",
-        params={"query": "kyoto", "user_id": "u1", "session_id": "s-active"},
+        params={"query": "kyoto", "session_id": "s-active"},
     )
     assert scoped.status_code == 200
     assert [hit["message_id"] for hit in scoped.json()["hits"]] == ["m-user"]
 
     # Blank query is rejected.
-    blank = client.get("/api/messages/search", params={"query": "   ", "user_id": "u1"})
+    blank = client.get("/api/messages/search", params={"query": "   "})
     assert blank.status_code == 400
+    assert client.get("/api/messages/search", params={"query": "kyoto", "session_id": " "}).status_code == 400
+    foreign = client.get("/api/messages/search", params={"query": "secret", "user_id": "u2"})
+    assert foreign.json()["hits"] == []
+    for changes in ({"query": "another"}, {"session_id": "s-active"}, {"before": "invalid"}):
+        params = {"query": "kyoto", "before": body["next_before"], **changes}
+        assert client.get("/api/messages/search", params=params).status_code == 400
+    _insert_session(db_path, session_id="new-session")
+    stale = client.get("/api/messages/search", params={"query": "kyoto", "before": body["next_before"]})
+    assert stale.status_code == 409
 
 
 def test_exported_product_contract_includes_search_and_speech_product_routes():
@@ -250,7 +269,11 @@ def test_exported_product_contract_includes_search_and_speech_product_routes():
     product = json.loads((root / "contracts/api/client-product.json").read_text())
     paths = product["paths"]
 
-    assert "get" in paths["/api/messages/search"]
+    operation = paths["/api/messages/search"]["get"]
+    assert {parameter["name"] for parameter in operation["parameters"]} == {
+        "query", "session_id", "limit", "before"
+    }
+    assert "next_before" in product["components"]["schemas"]["MessageSearchResponse"]["required"]
     assert "get" in paths["/api/speech/asr/status"]
     assert {"post", "get"} <= set(paths["/api/speech/asr/transcriptions/{request_id}"])
     assert "post" in paths["/api/speech/asr/transcriptions/{request_id}/cancel"]

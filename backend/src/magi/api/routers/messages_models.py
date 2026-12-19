@@ -78,7 +78,7 @@ class MessageSearchResponse(BaseModel):
     hits: list[MessageSearchHitResponse]
     count: int = Field(ge=0)
     has_more: bool
-    next_offset: int | None
+    next_before: str | None
 
 
 class RecallFeedbackRequestModel(BaseModel):

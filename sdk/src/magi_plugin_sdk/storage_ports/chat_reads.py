@@ -48,7 +48,7 @@ class ChatQueryRepository(Protocol):
         user_id: str,
         query: str,
         limit: int = 30,
-        offset: int = 0,
+        before: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]: ...
 
@@ -57,7 +57,7 @@ class ChatQueryRepository(Protocol):
         user_id: str,
         query: str,
         limit: int = 30,
-        offset: int = 0,
+        before: str | None = None,
         session_id: str | None = None,
     ) -> dict[str, Any]: ...
 

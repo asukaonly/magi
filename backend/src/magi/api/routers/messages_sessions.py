@@ -211,11 +211,10 @@ async def list_sessions(
 @message_sessions_router.get("/search", response_model=MessageSearchResponse)
 async def search_messages(
     query: Annotated[str, Query(min_length=1, max_length=256)],
-    user_id: str = DEFAULT_USER_ID,
     session_id: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
-):
+    before: Annotated[str | None, Query(min_length=1, max_length=4096)] = None,
+) -> dict[str, Any]:
     """Search visible conversation messages across active sessions."""
     normalized = " ".join(query.split())
     if not normalized:
@@ -223,8 +222,13 @@ async def search_messages(
     try:
         read_service = require_chat_read_service()
         return await read_service.asearch_messages(
-            user_id, normalized, limit, offset, session_id
+            DEFAULT_USER_ID, normalized, limit, before,
+            require_session_id(session_id) if session_id is not None else None,
         )
+    except StalePageCursor as exc:
+        raise HTTPException(status_code=409, detail={"code": "stale_page_cursor", "message": str(exc)}) from exc
+    except InvalidPageCursor as exc:
+        raise HTTPException(status_code=400, detail={"code": "invalid_page_cursor", "message": str(exc)}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
