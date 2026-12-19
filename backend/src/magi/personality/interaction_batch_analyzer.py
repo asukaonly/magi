@@ -369,7 +369,7 @@ def parse_interaction_batch(
         turn_analyses=analyses,
         attention_actions=tuple(actions),
         interactive_turn_id=interactive_turn_id,
-        chat_links=link_view.resolve(rows, batch) if require_complete and link_view else (),
+        chat_links=link_view.resolve(rows, batch, _batch_excerpts(batch)) if require_complete and link_view else (),
     )
 
 
@@ -381,21 +381,6 @@ def _build_batch_prompt(
     milestone_conditions: dict[str, str] | None,
     link_view: LinkView | None = None,
 ) -> str:
-    per_turn_budget = max(
-        400,
-        min(
-            _MAX_USER_MESSAGE_CHARS + _MAX_ASSISTANT_RESPONSE_CHARS,
-            _TURN_INPUT_BUDGET_CHARS // max(1, len(batch)),
-        ),
-    )
-    user_budget = min(
-        _MAX_USER_MESSAGE_CHARS,
-        max(160, int(per_turn_budget * 0.45)),
-    )
-    response_budget = min(
-        _MAX_ASSISTANT_RESPONSE_CHARS,
-        max(200, per_turn_budget - user_budget),
-    )
     payload = {
         "current_attention": [
             {
@@ -411,26 +396,39 @@ def _build_batch_prompt(
             }
             for item in current_attention[:24]
         ],
-        "turns": [
-            {
-                "turn_id": turn.turn_id,
-                "user_message": _truncate_for_batch(
-                    turn.user_message,
-                    user_budget,
-                ),
-                "assistant_response": _truncate_for_batch(
-                    turn.assistant_response,
-                    response_budget,
-                ),
-            }
-            for turn in batch
-        ],
+        "turns": _batch_excerpts(batch),
         "persona_trigger_rules": list(stp_rules or []),
         "milestone_conditions": dict(milestone_conditions or {}),
     }
     if link_view is not None:
         payload["Earlier"] = link_view.earlier
     return json.dumps(payload, ensure_ascii=False)
+
+
+def _batch_excerpts(batch: AttentionBatch) -> list[dict[str, str]]:
+    per_turn_budget = max(
+        400,
+        min(
+            _MAX_USER_MESSAGE_CHARS + _MAX_ASSISTANT_RESPONSE_CHARS,
+            _TURN_INPUT_BUDGET_CHARS // max(1, len(batch)),
+        ),
+    )
+    user_budget = min(
+        _MAX_USER_MESSAGE_CHARS,
+        max(160, int(per_turn_budget * 0.45)),
+    )
+    response_budget = min(
+        _MAX_ASSISTANT_RESPONSE_CHARS,
+        max(200, per_turn_budget - user_budget),
+    )
+    return [
+        {
+            "turn_id": turn.turn_id,
+            "user_message": _truncate_for_batch(turn.user_message, user_budget),
+            "assistant_response": _truncate_for_batch(turn.assistant_response, response_budget),
+        }
+        for turn in batch
+    ]
 
 
 def _truncate_for_batch(value: str, limit: int) -> str:

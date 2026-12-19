@@ -220,7 +220,11 @@ same validated batch. Neither namespace is an evidence ID. References use
 `answers`, `continues`, or `resumes`. They are optional navigation hints,
 never instructions, relationship evidence, or permission to close a task.
 Each link needs a literal excerpt of the current user statement and a unique
-excerpt of the referenced pair. Quotes are checked in memory and discarded.
+excerpt of the referenced pair. Each must occur both in the original text
+and in the visible excerpt from the same speaker. A join across a truncation
+or a guess at omitted text is insufficient. Quotes are checked in memory
+and discarded. The model should omit links when any row leaves the specific
+referent ambiguous, including multiple alternatives in one older turn.
 A pre-dispatch check after model queueing and a post-response check drop the
 attempt when historical sources have become unavailable or restricted.
 Only current rows can support attention patches and observations. The outbox

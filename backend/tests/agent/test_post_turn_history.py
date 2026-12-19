@@ -142,7 +142,7 @@ def test_aliases_require_an_earlier_visible_target_and_bounded_json():
         {"link": ["B1", "answers", "question a", "question a"]},
         {"link": ["B1", "continues", "question b", "question a"]},
         {"link": ["H5", "resumes", "question c", "reply-0"]},
-    ], batch) == (
+    ], batch, analyzer._batch_excerpts(batch)) == (
         ChatTurnLink("b", "a", "continues"), ChatTurnLink("c", "0", "resumes"),
     )
     for bad in (
@@ -151,7 +151,7 @@ def test_aliases_require_an_earlier_visible_target_and_bounded_json():
         ["H1", "answers", "question a", "reply-3"], ["H1", "answers", "question a", "reply"],
         ["a", "resumes"], [], {}, None,
     ):
-        assert view.resolve([{"link": bad}, {}, {}], batch) == ()
+        assert view.resolve([{"link": bad}, {}, {}], batch, analyzer._batch_excerpts(batch)) == ()
     assert build_link_view(PostTurnHistory(("only",), ()), local=False) is None
 
 
@@ -182,3 +182,15 @@ async def test_withdrawal_while_waiting_for_model_budget_blocks_dispatch(memory,
     guard.check.assert_awaited_once()
     assert not await memory.l1.get_active_event(old[1])
     invoke.assert_not_awaited()
+
+def test_link_quotes_must_exist_in_both_the_original_and_the_visible_excerpt():
+    pair = ({"turn_id": "old", "content": "left" + "x" * 800 + "right"}, {"content": "reply"})
+    view = build_link_view(PostTurnHistory(("new",), (pair,)), local=True)
+    assert view is not None
+    batch = (AcceptedL0AttentionTurn("owner", "s", "new", "start" + "x" * 900 + "hidden" + "y" * 900, "ok", 0),)
+    shown = analyzer._batch_excerpts(batch)
+    assert "hidden" not in shown[0]["user_message"]
+    assert "xx…xx" in view.earlier[0][1]
+    for source, target in [("hidden", "left"), ("start", "xx…xx")]:
+        assert not view.resolve([{"link": ["H1", "continues", source, target]}], batch, shown)
+    assert view.resolve([{"link": ["H1", "continues", "start", "right"]}], batch, shown)
