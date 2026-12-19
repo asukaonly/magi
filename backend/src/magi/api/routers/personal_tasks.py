@@ -11,7 +11,7 @@ from ...personal_tasks.models import (
     TaskMutation,
     TaskNotFoundError,
 )
-from ...personal_tasks.service import get_personal_task_service
+from ...personal_tasks.service import PersonalTaskService, get_personal_task_service
 from ..data_epoch import check_expected_data_epoch
 from .attention_watches import attention_watches_router
 
@@ -19,7 +19,7 @@ personal_tasks_router = APIRouter()
 personal_tasks_router.include_router(attention_watches_router)
 
 
-def _service():
+def _service() -> PersonalTaskService:
     try:
         return get_personal_task_service()
     except RuntimeError as exc:
