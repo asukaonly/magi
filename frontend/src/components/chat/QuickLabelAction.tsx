@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { asEventHandler } from '@/utils/as-event-handler';
+import { shouldSubmitOnEnter } from '@/utils/keyboard';
 import { transcriptActionClass } from './chat-styles';
 
 const LABEL_EMOJI_OPTIONS = ['😀', '🙂', '😍', '😮', '😂', '😎', '🥹', '🙏', '🔥', '👍'];
@@ -109,7 +110,7 @@ export function QuickLabelAction({ onApply }: QuickLabelActionProps) {
                 setDraft(truncateLabel(event.currentTarget.value));
               }}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) apply('text', draft);
+                if (shouldSubmitOnEnter(event, composing.current)) apply('text', draft);
               }}
               className="flex-1 rounded-xl"
             />

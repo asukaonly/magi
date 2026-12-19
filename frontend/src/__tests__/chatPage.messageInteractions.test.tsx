@@ -1308,6 +1308,8 @@ defineChatPageSuite('ChatPage message interactions', () => {
 
     fireEvent.compositionEnd(input, { data: '你好吗朋友' });
     fireEvent.change(input, { target: { value: '你好吗朋友' } });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229, isComposing: false });
+    expect(messagesApi.labelMessage).not.toHaveBeenCalled();
     expect(input.value).toBe('你好吗朋');
   });
 
