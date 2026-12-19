@@ -25,6 +25,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar } from '@/components/ui/calendar';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { Button } from '@/components/ui/button';
+import { darkInsetField } from '@/components/ui/field-styles';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
@@ -823,7 +824,10 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
               setEditingLocation(false);
             }
           }}
-          className="w-36 border-0 bg-[hsl(var(--app-chrome-surface)/0.72)] px-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.34)] transition-colors placeholder:text-muted-foreground/60 focus-visible:ring-primary/20 focus-visible:ring-offset-0"
+          className={cn(
+            'w-36 border-0 bg-[hsl(var(--app-chrome-surface)/0.72)] px-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.34)] transition-colors placeholder:text-muted-foreground/60 focus-visible:ring-primary/20 focus-visible:ring-offset-0',
+            darkInsetField,
+          )}
         />
       ) : location ? (
         <span className="flex h-8 items-center gap-1.5 rounded-md bg-[hsl(var(--app-chrome-surface)/0.72)] px-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.34)]">
@@ -995,7 +999,10 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
                 defaultValue: '写下…（⌘+V 粘贴图片，⌘+Enter 保存）',
               })}
               autoFocus
-              className="min-h-[112px] resize-y border-0 bg-[hsl(var(--app-chrome-surface)/0.58)] px-3.5 py-3 leading-6 text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.36)] transition-[box-shadow,background-color] placeholder:text-muted-foreground/60 focus-visible:ring-primary/20 focus-visible:ring-offset-0"
+              className={cn(
+                'min-h-[112px] resize-y border-0 bg-[hsl(var(--app-chrome-surface)/0.58)] px-3.5 py-3 leading-6 text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.36)] transition-[box-shadow,background-color] placeholder:text-muted-foreground/60 focus-visible:ring-primary/20 focus-visible:ring-offset-0',
+                darkInsetField,
+              )}
             />
           )}
 

@@ -86,7 +86,7 @@ const ChannelStatusPanel: React.FC<{ connectionId: string; enabled: boolean }> =
   return (
     <div className="space-y-3 border-y border-[hsl(var(--settings-subnav-border)/0.6)] py-4">
       <div className="flex flex-wrap items-center gap-2">
-        {healthy ? <Activity className="h-4 w-4 text-emerald-600" /> : <AlertCircle className="h-4 w-4 text-amber-600" />}
+        {healthy ? <Activity className="h-4 w-4 text-emerald-600 dark:text-status-success" /> : <AlertCircle className="h-4 w-4 text-amber-600 dark:text-status-warning" />}
         <span className="text-sm font-medium text-foreground">{t('settings.channelStatus.title')}</span>
         <Badge variant={healthy ? 'default' : 'secondary'} className="rounded-md">
           {t(`settings.channelStatus.states.${state}`, { defaultValue: state })}
