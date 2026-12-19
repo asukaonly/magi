@@ -17,6 +17,7 @@ interface ProviderConnectionTestProps {
   providerId: string;
   provider: LLMProviderConfig;
   models: ProviderWorkbenchModelItem[];
+  expanded: boolean;
   disabled: boolean;
   onTest: LLMProviderConfigurationSectionProps['onTestProviderConnection'];
 }
@@ -27,7 +28,7 @@ interface TestStatus {
   result?: TestLLMProviderConnectionResponse;
 }
 
-export function ProviderConnectionTest({ providerId, provider, models, disabled, onTest }: ProviderConnectionTestProps) {
+export function ProviderConnectionTest({ providerId, provider, models, expanded, disabled, onTest }: ProviderConnectionTestProps) {
   const { t } = useTranslation('onboarding');
   const [selection, setSelection] = useState('');
   const model = models.some((item) => item.id === selection) ? selection : models[0]?.id || '';
@@ -39,6 +40,9 @@ export function ProviderConnectionTest({ providerId, provider, models, disabled,
     setStatus(null);
     return () => { activeTest.current = null; };
   }, [providerId, provider, model]);
+
+  // Collapsing the service removes the popover but keeps the draft's check alive.
+  if (!expanded) return null;
 
   const testConnection = asEventHandler(async () => {
     if (disabled || !model || activeTest.current) return;

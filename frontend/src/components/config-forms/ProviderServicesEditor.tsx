@@ -237,15 +237,14 @@ export function ProviderServicesEditor({
             {expanded ? <span className="mt-1 block text-[13px] leading-6 text-muted-foreground">{serviceDesc}</span> : null}
           </button>
           <div className="flex shrink-0 items-center gap-2">
-            {expanded ? (
-              <ProviderConnectionTest
-                providerId={draftProviderId}
-                provider={draftProvider}
-                models={serviceModels}
-                disabled={!canTestService}
-                onTest={onTestProviderConnection}
-              />
-            ) : null}
+            <ProviderConnectionTest
+              providerId={draftProviderId}
+              provider={draftProvider}
+              models={serviceModels}
+              expanded={expanded}
+              disabled={!canTestService}
+              onTest={onTestProviderConnection}
+            />
             <Switch
               className="relative"
               aria-label={serviceLabel}

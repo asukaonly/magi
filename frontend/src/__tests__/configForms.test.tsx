@@ -1417,6 +1417,40 @@ describe('config forms', () => {
       expect(screen.queryByRole('alert')).toBeNull();
     });
 
+    it('keeps one pending check and its selected model across service collapse and expansion', async () => {
+      type Result = Awaited<ReturnType<typeof configApi.testLLMProviderConnection>>;
+      let finish!: (value: Result) => void;
+      const pending = new Promise<Result>((resolve) => { finish = resolve; });
+      vi.mocked(configApi.testLLMProviderConnection).mockReturnValueOnce(pending);
+      const { user, editor, openTest } = await editChat();
+      const chat = within(editor).getByRole('button', { name: /llm.providerConfiguration.serviceLabels.chat/ });
+      const first = await openTest();
+      const modelLabel = 'llm.providerConfiguration.testModelLabel';
+      await user.click(screen.getByLabelText(modelLabel));
+      const otherModel = screen.getByRole('button', { name: /GPT-(4.1 Mini|5.2)/, pressed: false });
+      const selectedLabel = otherModel.textContent!;
+      await user.click(otherModel);
+      await user.click(first);
+      await user.keyboard('{Escape}');
+      await user.click(chat);
+      expect(within(editor).queryByRole('button', { name: 'llm.actions.testConnection' })).toBeNull();
+      await user.click(chat);
+      const reopened = await openTest();
+      expect(reopened).toBeDisabled();
+      expect(screen.getByLabelText(modelLabel)).toHaveTextContent(selectedLabel);
+      await user.click(reopened);
+      expect(configApi.testLLMProviderConnection).toHaveBeenCalledTimes(1);
+      await user.keyboard('{Escape}');
+      await user.click(chat);
+      await act(async () => {
+        finish({ model: selectedLabel, latency_ms: 42, preview: 'ok' });
+        await pending;
+      });
+      await user.click(chat);
+      expect(await openTest()).toBeEnabled();
+      expect(screen.getByRole('status')).toHaveTextContent('llm.providerConfiguration.testSuccess');
+    });
+
     it('ignores late test results after editing the draft and starting another check', async () => {
       type Result = Awaited<ReturnType<typeof configApi.testLLMProviderConnection>>;
       let finish!: (value: Result) => void;

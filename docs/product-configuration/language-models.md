@@ -103,6 +103,8 @@ The [provider settings editor](../../frontend/src/components/config-forms/LLMPro
 
 A connection test belongs to one service, draft and selected test model. Editing
 the draft, changing the test model or leaving the editor invalidates both the
-displayed result and any pending response. Only an explicit test sends a request.
+displayed result and any pending response. Closing the popover or collapsing
+the service keeps the selected model, pending check and result for that draft.
+Only an explicit test sends a request, with one check in flight at a time.
 The test popover owns outside dismissal while it is open. Keep its result
 scrollable so the model picker and retry action stay reachable in small windows.
