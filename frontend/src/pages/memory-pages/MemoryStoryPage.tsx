@@ -74,6 +74,7 @@ interface StoryFeed {
 
 const feedCache = createPageSnapshots<StoryFeed | null>(null);
 const EMPTY_ITEMS: StoryItem[] = [];
+const newReadPlan = () => ({ running: false, target: 0, refreshRequired: true });
 
 export const MemoryStoryPage = () => {
   const { t, i18n } = useTranslation('app');
@@ -83,22 +84,25 @@ export const MemoryStoryPage = () => {
   const items = feed?.items ?? EMPTY_ITEMS;
   const stats = feed?.stats ?? EMPTY_STATS;
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<{ message: string; append: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
   const detailStory = items.find(item => item.summary_id === detailId) ?? null;
 
   const beginRead = useRequestOwner(scope);
-  const plan = useRef({ running: false, target: 0 });
-  const fetchFeed = useCallback(async (append = false) => {
+  const plan = useRef(newReadPlan());
+  const fetchFeed = useCallback(async (action: 'refresh' | 'more' | 'retry' = 'refresh') => {
     const cached = feedCache.cache.peek(scope);
     const read = plan.current;
-    if (append) {
+    if (action === 'more') {
       if (!cached?.hasMore) return;
       // Extend a refresh in progress. A superseding refresh inherits this target too.
       read.target = cached.offset + PAGE_SIZE;
-      setLoadingMore(true);
-      if (read.running) return;
     }
+    setLoadingMore(read.target > 0);
+    if (action === 'more' && read.running) return;
+    // A failed refresh invalidates the append position until a complete snapshot is published.
+    if (action === 'refresh') read.refreshRequired = true;
+    const append = !read.refreshRequired;
     read.running = true;
     const isCurrent = beginRead('feed');
     setError(null);
@@ -117,28 +121,26 @@ export const MemoryStoryPage = () => {
         const hasMore = payload.items.length > 0 && offset < payload.total;
         if (!hasMore || offset >= Math.max(depth, read.target)) {
           setFeed({ items: [...rows.values()], stats: payload.stats ?? EMPTY_STATS, offset, hasMore });
+          read.refreshRequired = false;
+          read.target = 0;
           setDetailId(current => current && rows.has(current) ? current : null);
           break;
         }
       }
     } catch (cause) {
       if (isCurrent()) {
-        setError({
-          message: t('memory.loadFailed', { message: cause instanceof Error ? cause.message : String(cause) }),
-          append: read.target > depth,
-        });
+        setError(t('memory.loadFailed', { message: cause instanceof Error ? cause.message : String(cause) }));
       }
     } finally {
       if (isCurrent()) {
         read.running = false;
-        read.target = 0;
         setLoadingMore(false);
       }
     }
   }, [activeFilter, beginRead, scope, t, setFeed]);
 
   useEffect(() => {
-    plan.current = { running: false, target: 0 };
+    plan.current = newReadPlan();
     setLoadingMore(false);
     setDetailId(null);
     void fetchFeed();
@@ -218,7 +220,7 @@ export const MemoryStoryPage = () => {
     >
       <h1 className="sr-only">{t('memory.stories.title')}</h1>
       <section data-testid="memory-stories-feed" className="space-y-6">
-        {error && <InlineLoadError message={error.message} onRetry={() => void fetchFeed(error.append)} />}
+        {error && <InlineLoadError message={error} onRetry={() => void fetchFeed('retry')} />}
         {!feed ? (
           !error && <PanelStatus loading className={MEMORY_EMPTY_PANEL_CLASS} message={t('memory.stories.loading')} />
         ) : (
@@ -291,7 +293,7 @@ export const MemoryStoryPage = () => {
             )}
             <div className="flex justify-center pt-1">
               {feed.hasMore ? (
-                <Button type="button" variant="outline" busy={loadingMore} onClick={() => void fetchFeed(true)}>
+                <Button type="button" variant="outline" busy={loadingMore} onClick={() => void fetchFeed('more')}>
                   {loadingMore ? t('memory.stories.pagination.loading') : t('memory.stories.pagination.loadMore')}
                 </Button>
               ) : filteredItems.length > 0 ? (

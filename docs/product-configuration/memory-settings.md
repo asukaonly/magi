@@ -18,7 +18,10 @@ The summary feed keeps the visible rows, server offset and counts together per
 filter and language. A background refresh preserves both loaded pages and an
 in-flight request for older summaries. It publishes one complete snapshot,
 deduplicated by summary ID. Failed reads offer retry without discarding a
-confirmed snapshot. Content resets invalidate these snapshots.
+confirmed snapshot. A failed refresh must rebuild from the first page through
+the requested depth, even when the user selects older summaries instead of
+retry. Only an uninterrupted append may reuse the last confirmed server
+offset. Content resets invalidate these snapshots and pending reads.
 
 Chat memory references, Pending judgments and conflicts, portrait items, and Recall
 results share an on-demand evidence detail. It reads the exact assertion or

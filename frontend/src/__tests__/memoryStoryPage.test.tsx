@@ -345,6 +345,34 @@ describe('MemoryStoryPage', () => {
     expect(list.mock.calls.map(([params]) => params?.offset)).toEqual(first === 'append' ? [0, 30, 0, 30] : [0, 0, 30]);
   });
 
+  it.each(['retry', 'more'])('rebuilds both pages on %s after a refresh interrupted paging and then failed', async (action) => {
+    const user = userEvent.setup();
+    const page = Array.from({ length: 30 }, (_, index) => makeStory(String(index), { content: 'item ' + index }));
+    const fresh = makePayload([makeStory('added', { content: 'fresh head' }), ...page.slice(1)], { total: 31 });
+    let finish!: (payload: StoryFeedPayload) => void;
+    const list = vi.mocked(memoryStoriesApi.list)
+      .mockResolvedValueOnce(makePayload(page, { total: 31 }))
+      .mockReturnValueOnce(new Promise(done => { finish = done; }))
+      .mockResolvedValueOnce(fresh)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(fresh)
+      .mockResolvedValueOnce(makePayload([makeStory('tail', { content: 'older item' })], { offset: 30, total: 31 }));
+    renderPage();
+    const more = await screen.findByRole('button', { name: '加载更早总结' });
+    await user.click(more);
+    window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'memory' } }));
+    const alert = await screen.findByRole('alert');
+    expect(screen.getByText('item 0')).toBeVisible();
+    expect(screen.queryByText('fresh head')).toBeNull();
+    await user.click(action === 'retry' ? within(alert).getByRole('button') : more);
+    await act(async () => { finish(makePayload([makeStory('late', { content: 'late item' })])); });
+    expect(await screen.findByText('older item')).toBeVisible();
+    expect(screen.getByText('fresh head')).toBeVisible();
+    expect(screen.queryByText('item 0')).toBeNull();
+    expect(screen.queryByText('late item')).toBeNull();
+    expect(list.mock.calls.map(([params]) => params?.offset)).toEqual([0, 30, 0, 30, 0, 30]);
+  });
+
   it('offers retry instead of claiming the feed is empty after a failed read', async () => {
     vi.mocked(memoryStoriesApi.list).mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(makePayload([makeStory('retry', { content: 'recovered' })]));
