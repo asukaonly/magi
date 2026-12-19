@@ -1,6 +1,5 @@
 import { useState, type AriaAttributes } from 'react';
 import { format, isValid, parseISO } from 'date-fns';
-import { enUS, zhCN } from 'date-fns/locale';
 import { CalendarDays, Clock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -35,7 +34,7 @@ function localDay(value: string) {
 export function DateTimeField({
   id, label, value, onChange, mode = 'date', min, max, disabled, allowClear = true, required, className, ...validation
 }: DateTimeFieldProps) {
-  const { t, i18n } = useTranslation('app');
+  const { t } = useTranslation('app');
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState('');
   const [time, setTime] = useState('');
@@ -48,7 +47,6 @@ export function DateTimeField({
   const valid = (!withDay || !!selected) && (!withTime || /^([01]\d|2[0-3]):[0-5]\d$/.test(time))
     && (!min || candidate >= min) && (!max || candidate <= max)
     && (mode !== 'datetime-local' || format(parseISO(candidate), "yyyy-MM-dd'T'HH:mm") === candidate);
-  const zh = i18n?.language?.startsWith('zh');
   const Icon = withDay ? CalendarDays : Clock;
 
   function changeOpen(next: boolean) {
@@ -102,8 +100,6 @@ export function DateTimeField({
         {withDay && <Calendar
           mode="single" month={month} onMonthChange={setMonth} selected={selected}
           disabled={date => !dayInRange(format(date, 'yyyy-MM-dd'))}
-          locale={zh ? zhCN : enUS}
-          labels={{ labelPrevious: () => t('controls.previousMonth'), labelNext: () => t('controls.nextMonth') }}
           className="px-0 pb-0"
           onSelect={date => {
             if (!date) return;

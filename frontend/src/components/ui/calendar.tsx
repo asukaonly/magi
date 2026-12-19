@@ -1,5 +1,7 @@
 import * as React from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { enUS, zhCN } from "date-fns/locale";
+import { useTranslation } from "react-i18next";
 import { DayPicker } from "react-day-picker";
 
 import { cn } from "@/lib/utils";
@@ -11,10 +13,28 @@ function Calendar({
   className,
   classNames,
   showOutsideDays = true,
+  labels,
+  locale,
+  defaultMonth,
+  formatters,
   ...props
 }: CalendarProps) {
+  const { t, i18n } = useTranslation('app');
+  const resolvedLocale = locale ?? (i18n?.language?.startsWith('zh') ? zhCN : enUS);
+  const selectedDay = props.mode === 'single' ? props.selected : undefined;
   return (
     <DayPicker
+      locale={resolvedLocale}
+      defaultMonth={defaultMonth ?? selectedDay}
+      labels={{
+        labelPrevious: () => t('controls.previousMonth'),
+        labelNext: () => t('controls.nextMonth'),
+        ...labels,
+      }}
+      formatters={{
+        formatCaption: month => month.toLocaleDateString(resolvedLocale.code, { year: 'numeric', month: 'long' }),
+        ...formatters,
+      }}
       showOutsideDays={showOutsideDays}
       className={cn("p-3", className)}
       classNames={{
