@@ -59,7 +59,7 @@ function ProfileSection({
       <button
         type="button"
         aria-expanded={open}
-        className="group flex min-h-12 w-full items-center justify-between gap-4 rounded-lg px-4 py-3.5 text-left transition-colors duration-200 hover:bg-muted/45 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20"
+        className="group flex min-h-12 w-full items-center justify-between gap-4 rounded-lg px-4 py-3.5 text-left transition-colors duration-200 hover:bg-muted/45 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => {
           if (sectionRef.current) {
             onOpenChange(sectionId, !open, sectionRef.current);
@@ -96,7 +96,7 @@ function TextField({ label, value }: { label: string; value?: string | null }): 
   if (!value?.trim()) return null;
   return (
     <div className="max-w-3xl">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">{label}</div>
+      <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</div>
       <p className="mt-2 whitespace-pre-wrap text-[0.9375rem] leading-7 text-foreground/90">{value}</p>
     </div>
   );
@@ -120,7 +120,7 @@ function ListField({
 
   return (
     <div className={className}>
-      <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">{label}</div>
+      <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</div>
       {compact ? (
         <ul className="mt-3 flex flex-wrap gap-1.5">
           {items.map((item, index) => (

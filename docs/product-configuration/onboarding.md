@@ -99,7 +99,9 @@ It focuses on:
 - first-run model setup shows the selected provider's core model, fast model and chat endpoint by default. The user can collapse these settings without changing the draft. A restored chat-specific endpoint takes precedence over the common address, matching connection verification
 - custom providers keep the required endpoint, core model and API format visible. The fast model and provider name start expanded and can be collapsed. An empty fast model follows the entire core model ID until the user supplies a separate ID. Local or private OpenAI-compatible endpoints may be configured without authentication
 - model setup must verify the selected chat model before advancing; a successful manual verification is reused while the provider, API key, endpoint, billing plan, API format, and primary model remain unchanged, and any change to those connection settings requires verification again
-- AI persona selection or lightweight persona creation
+- AI persona selection or lightweight persona creation. Each preset keeps its
+  description visible when hovered or focused, with separate trial and profile
+  actions below it. Selecting a preset does not enter the trial.
 - custom persona creation starts from one sentence and uses a lightweight structured intent-resolution call before full generation; descriptions with no prototype continue automatically, while fictional/public/private references pause for the user to confirm or edit the detected name, work, version, and reference type
 - ambiguous names must return multiple editable candidates instead of silently choosing one work or universe; the user's correction becomes authoritative generation input and must not be overwritten by a later model inference
 - fictional and public references share three understandable fidelity choices: traits only, natural presence, and faithful presence. Expression intensity is derived separately so even faithful personas keep catchphrases, lore, titles, and iconic gestures contextual instead of repeating them in ordinary chat. Private-person references remain traits-only and may use only facts supplied by the user.

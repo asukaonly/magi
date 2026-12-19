@@ -1,6 +1,8 @@
 import { motion } from "framer-motion";
 import { Check } from "lucide-react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { RailItem } from "./personaPreviewModel";
 import { PreviewAvatar } from "./PersonaPreviewPrimitives";
@@ -25,6 +27,7 @@ export function PersonaPicker({
   onCreate,
 }: PersonaPickerProps): JSX.Element {
   const { t } = useTranslation("onboarding");
+  const pickerId = useId();
 
   return (
     <motion.div
@@ -40,13 +43,15 @@ export function PersonaPicker({
       }}
     >
       <div className="grid grid-cols-2 gap-3 p-1 sm:grid-cols-3 xl:grid-cols-4">
-        {items.map((item) => {
+        {items.map((item, index) => {
           const selected = activeSeed === item.slug;
+          const nameId = `${pickerId}-name-${index}`;
+          const descriptionId = `${pickerId}-description-${index}`;
           return (
             <div
               key={item.slug}
               className={cn(
-                "group relative flex flex-col items-center gap-3 rounded-xl px-4 py-6 text-center shadow-[inset_0_0_0_1px_hsl(var(--border)/0.58)] transition-[background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:bg-card hover:shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.35),0_10px_28px_-24px_hsl(var(--shadow-color)/0.3)] motion-reduce:transform-none motion-reduce:transition-none",
+                "relative flex min-w-0 flex-col items-center gap-2 rounded-xl px-4 pt-4 pb-3 text-center shadow-[inset_0_0_0_1px_hsl(var(--border)/0.58)] transition-[background-color,box-shadow] duration-200 hover:bg-card hover:shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.35),0_10px_28px_-24px_hsl(var(--shadow-color)/0.3)] motion-reduce:transition-none",
                 selected
                   ? "bg-card shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.38)]"
                   : "bg-transparent",
@@ -56,56 +61,50 @@ export function PersonaPicker({
                 type="button"
                 data-testid={`persona-pick-${item.slug}`}
                 aria-pressed={selected}
-                aria-label={item.name}
+                aria-labelledby={nameId}
+                aria-describedby={descriptionId}
                 disabled={disabled}
                 onClick={() => onSelect(item.slug)}
-                className="absolute inset-0 rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20"
+                className="absolute inset-0 rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               />
               {selected ? (
                 <span
                   aria-hidden="true"
-                  className="absolute right-3 top-3 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground"
+                  className="pointer-events-none absolute right-3 top-3 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground"
                 >
                   <Check className="h-3 w-3" />
                 </span>
               ) : null}
-              <span className="pointer-events-none flex min-w-0 flex-col items-center gap-3">
+              <span className="pointer-events-none flex w-full flex-col items-center gap-2">
                 <PreviewAvatar
                   name={item.name}
                   avatar={item.avatar}
                   size="lg"
                 />
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-semibold text-foreground">
-                    {item.name}
-                  </span>
+                <span id={nameId} className="w-full truncate text-sm font-semibold text-foreground">
+                  {item.name}
                 </span>
-              </span>
-              <span className="relative flex h-9 w-full items-center justify-center">
-                <span className="pointer-events-none absolute inset-0 flex items-start justify-center text-xs leading-5 text-muted-foreground transition-opacity duration-200 line-clamp-2 group-hover:opacity-0 group-focus-within:opacity-0 motion-reduce:transition-none">
+                <span id={descriptionId} className="line-clamp-2 min-h-5 w-full wrap-anywhere text-xs leading-5 text-muted-foreground">
                   {item.description}
                 </span>
-                <span className="absolute inset-0 z-10 flex items-center justify-center gap-1.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none">
-                  <button
-                    type="button"
-                    data-testid={`persona-chat-${item.slug}`}
-                    disabled={disabled}
-                    onClick={() => onEnter(item, "chat")}
-                    className="rounded-md bg-muted px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-                  >
-                    {t("personaPreview.chatAction")}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid={`persona-profile-${item.slug}`}
-                    disabled={disabled}
-                    onClick={() => onEnter(item, "profile")}
-                    className="rounded-md bg-muted px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                  >
-                    {t("personaPreview.profileAction")}
-                  </button>
-                </span>
               </span>
+              <div className="relative mt-auto flex flex-wrap justify-center gap-1">
+                {(["chat", "profile"] as const).map((mode) => (
+                  <Button
+                    key={mode}
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    aria-describedby={nameId}
+                    data-testid={`persona-${mode}-${item.slug}`}
+                    disabled={disabled}
+                    onClick={() => onEnter(item, mode)}
+                    className={mode === "chat" ? "text-primary" : "text-muted-foreground"}
+                  >
+                    {mode === "chat" ? t("personaPreview.chatAction") : t("personaPreview.profileAction")}
+                  </Button>
+                ))}
+              </div>
             </div>
           );
         })}
@@ -115,7 +114,7 @@ export function PersonaPicker({
           aria-pressed={false}
           disabled={disabled}
           onClick={onCreate}
-          className="group flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-4 py-6 text-center text-muted-foreground transition-colors duration-200 hover:border-primary/45 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20 motion-reduce:transition-none"
+          className="group flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border px-4 py-6 text-center text-muted-foreground transition-colors duration-200 hover:border-primary/45 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
         >
           <span className="flex h-16 w-16 items-center justify-center rounded-full bg-muted/70 text-2xl shadow-[inset_0_0_0_1px_hsl(var(--border)/0.65)] transition-colors group-hover:text-foreground">
             +

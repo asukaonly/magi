@@ -1503,7 +1503,13 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await user.click(screen.getByRole("button", { name: "actions.next" }));
 
     const ember = await screen.findByRole("button", { name: /Ember/i });
+    expect(ember).toHaveAccessibleDescription("Deep listener");
     await user.click(ember);
+    await user.tab();
+    const chat = screen.getByTestId("persona-chat-ember");
+    expect(chat).toHaveFocus();
+    expect(chat).toHaveAccessibleDescription("Ember");
+    expect(screen.getByText("Deep listener")).toBeVisible();
     // 点卡片只选中不跳转,仍停留在 picker。
     expect(ember).toHaveAttribute("aria-pressed", "true");
     await user.click(screen.getByRole("button", { name: "actions.next" }));

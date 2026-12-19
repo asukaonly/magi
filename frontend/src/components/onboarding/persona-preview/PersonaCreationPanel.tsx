@@ -100,7 +100,7 @@ export function PersonaCreationPanel({
                 type="button"
                 data-testid="persona-custom-description-edit"
                 onClick={() => setDescriptionExpanded(true)}
-                className="group flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors duration-200 hover:bg-background/65 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/15 motion-reduce:transition-none"
+                className="group flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors duration-200 hover:bg-background/65 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
               >
                 <PencilLine
                   className="h-3.5 w-3.5"
@@ -273,7 +273,7 @@ export function PersonaCreationPanel({
                         isCompleted && "text-foreground/80",
                         !isRunning &&
                           !isCompleted &&
-                          "text-muted-foreground/70",
+                          "text-muted-foreground",
                       )}
                     >
                       <span className="flex h-5 w-5 shrink-0 items-center justify-center">
