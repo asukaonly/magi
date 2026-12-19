@@ -84,6 +84,23 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/**/*.tsx'],
+    ignores: ['src/**/__tests__/**', 'src/test/**', 'src/components/ui/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'JSXOpeningElement[name.name="select"]',
+          message: 'Use ChoiceField or the searchable SelectField for themed options.',
+        },
+        {
+          selector: 'JSXOpeningElement[name.name=/^(input|Input)$/] > JSXAttribute[name.name="type"]:matches([value.value=/^(date|time|datetime-local)$/],[value.expression.value=/^(date|time|datetime-local)$/])',
+          message: 'Use DateTimeField for themed date and time input.',
+        },
+      ],
+    },
+  },
+  {
     files: [
       'src/components/ui/**/*.tsx', 'src/components/config-forms/**/*.tsx',
       'src/components/onboarding/**/*.tsx', 'src/components/settings/memory-data/**/*.tsx',
