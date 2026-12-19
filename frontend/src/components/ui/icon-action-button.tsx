@@ -5,12 +5,14 @@ import { cn } from '@/lib/utils';
 export interface IconActionButtonProps extends Omit<ButtonProps, 'children' | 'size'> {
   label: string;
   icon: React.ReactNode;
+  size?: 'icon' | 'icon-sm';
 }
 
 export const IconActionButton = React.forwardRef<HTMLButtonElement, IconActionButtonProps>(({
   label,
   icon,
   className,
+  size = 'icon',
   type = 'button',
   ...props
 }, ref) => (
@@ -18,12 +20,12 @@ export const IconActionButton = React.forwardRef<HTMLButtonElement, IconActionBu
     {...props}
     ref={ref}
     type={type}
-    size="icon"
+    size={size}
     aria-label={label}
     title={label}
-    className={cn('h-8 w-8 shrink-0', className)}
+    className={cn('shrink-0', size === 'icon' && 'h-8 w-8', className)}
   >
-    {icon}
+    {!props.busy && icon}
   </Button>
 ));
 IconActionButton.displayName = 'IconActionButton';

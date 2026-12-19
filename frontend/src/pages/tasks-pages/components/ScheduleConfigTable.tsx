@@ -20,7 +20,7 @@ import {
   formatScheduleTableTime,
   getScheduleTriggerSummary,
 } from '../utils/scheduleFormatters';
-import { IconActionButton } from './IconActionButton';
+import { IconActionButton } from '@/components/ui/icon-action-button';
 import { ScheduleRunButton } from './ScheduleRunButton';
 
 export interface ScheduleGroup {

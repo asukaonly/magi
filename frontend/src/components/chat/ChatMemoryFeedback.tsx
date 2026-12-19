@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { ChatMemoryChange, ChatMemorySource } from '@/api/modules/memory/chatChanges';
 import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenceButton';
 import { Button } from '@/components/ui/button';
+import { IconActionButton } from '@/components/ui/icon-action-button';
 import { Input } from '@/components/ui/input';
 import type { FirstContextQuestionId } from '@/domain/chat/first-context';
 import { useAppNavigate } from '@/hooks/useAppNavigate';
@@ -37,7 +38,7 @@ function MessageChanges({ source, guided }: { source: ChatMemorySource; guided: 
       {failed ? (
         <div className="flex flex-wrap items-center gap-2">
           <span role="status">{t('chat.memoryChange.failed')}</span>
-          <Button type="button" size="sm" variant="ghost" className="h-7 px-1 text-xs" onClick={refresh}>
+          <Button type="button" size="xs" variant="ghost" className="px-1" onClick={refresh}>
             {t('chat.firstContextMemory.refresh')}
           </Button>
         </div>
@@ -104,12 +105,12 @@ function ChangeRow({ item, receipt, children }: {
       )}
       <div className="flex flex-wrap items-center gap-0.5">
         {confirm && (
-          <Button type="submit" variant="outline" size="sm" className="h-7 px-2 text-xs" disabled={busy || (editing && !draft.trim())}>
+          <Button type="submit" variant="outline" size="xs" disabled={busy || (editing && !draft.trim())}>
             {t(actionId === item.change_id ? 'chat.firstContextMemory.saving' : 'chat.firstContextMemory.confirm')}
           </Button>
         )}
         {address && !editing && (!proposed || actions.includes('edit')) && (
-          <Button type="button" variant="ghost" size="sm" className="h-7 px-1 text-xs text-muted-foreground" disabled={busy}
+          <Button type="button" variant="ghost" size="xs" className="px-1 text-muted-foreground" disabled={busy}
             onClick={() => proposed ? setEditing(true) : navigate('/memory/portrait#preferred_form_of_address')}>
             {t(manual ? 'chat.firstContextMemory.setName' : 'chat.firstContextMemory.edit')}
           </Button>
@@ -120,7 +121,7 @@ function ChangeRow({ item, receipt, children }: {
           </button>
         )}
         {!address && canReview && actions.includes('reject') && (
-          <Button type="button" variant="ghost" size="sm" className="h-7 px-1 text-xs text-muted-foreground" disabled={busy}
+          <Button type="button" variant="ghost" size="xs" className="px-1 text-muted-foreground" disabled={busy}
             onClick={() => { void decide(item, { action: 'reject' }); }}>
             {t('chat.memoryChange.reject')}
           </Button>
@@ -130,10 +131,9 @@ function ChangeRow({ item, receipt, children }: {
             ? { kind: 'assertion', id: item.assertion_id } : { kind: 'event', id: item.event_id } }} onChanged={refresh} />
         )}
         {actions.includes('dismiss') && (
-          <Button type="button" variant="ghost" size="icon" aria-label={dismiss} title={dismiss} disabled={busy}
-            className="h-7 w-7 text-muted-foreground" onClick={() => { void decide(item, { action: 'dismiss' }); }}>
-            <X aria-hidden="true" className="h-3.5 w-3.5" />
-          </Button>
+          <IconActionButton variant="ghost" size="icon-sm" label={dismiss} disabled={busy}
+            icon={<X aria-hidden="true" className="h-3.5 w-3.5" />}
+            className="text-muted-foreground" onClick={() => { void decide(item, { action: 'dismiss' }); }} />
         )}
       </div>
       {children}

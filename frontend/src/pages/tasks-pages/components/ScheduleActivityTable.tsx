@@ -10,7 +10,7 @@ import {
   getScheduleTargetLabelFallback,
 } from '../utils/scheduleHelpers';
 import { formatDuration, formatScheduleTableTime } from '../utils/scheduleFormatters';
-import { IconActionButton } from './IconActionButton';
+import { IconActionButton } from '@/components/ui/icon-action-button';
 
 export interface ScheduleActivityTableProps {
   activities: ScheduleActivityDTO[];
