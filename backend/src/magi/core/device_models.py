@@ -112,7 +112,9 @@ def validate_observation(capability: CollectionCapability, identity: CapabilityI
             raise ValueError("Observation deletions cannot contain payloads")
         return
     schema = capability.payload_schema
-    Draft202012Validator(schema).validate(change.payload)
+    if not Draft202012Validator(schema).is_valid(change.payload):
+        # Keep raw calendar and health data out of exceptions and delivery logs.
+        raise ValueError("Observation payload does not match the capability schema")
     object_key = schema.get("x-magi-object-id")
     if isinstance(object_key, str) and change.payload.get(object_key) != change.object_id:
         raise ValueError("Observation object identity does not match its payload")

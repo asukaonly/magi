@@ -8,7 +8,6 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException
-from jsonschema import ValidationError as SchemaValidationError
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from ...core.container import get_container
@@ -75,9 +74,12 @@ class DeliveryBatch(StrictModel):
         return self
 
 
+ReceiptStatus = Literal["accepted", "retry", "rejected"]
+
+
 class EventReceipt(StrictModel):
     event_id: UUID
-    status: Literal["accepted", "retry", "rejected"]
+    status: ReceiptStatus
     code: str
 
 
@@ -103,7 +105,7 @@ async def deliver(
     receipts = []
     for event in batch.events:
         code = "accepted"
-        status = "accepted"
+        status: ReceiptStatus = "accepted"
         try:
             payload = event.payload
             if isinstance(payload, SourceObservation):
@@ -129,7 +131,7 @@ async def deliver(
                     continue
                 try:
                     validate_observation(capability, identity, payload.change)
-                except (ValueError, SchemaValidationError):
+                except ValueError:
                     receipts.append(EventReceipt(event_id=event.event_id, status="rejected", code="invalid_observation"))
                     continue
                 payload = PluginEvent(kind="plugin_event", connection_id=payload.connection_id,
@@ -240,7 +242,7 @@ async def collector_scope(
         package = manager.get_package(plugin_id)
         if package is None:
             raise HTTPException(409, "Source package is unavailable")
-        return CollectorScope(connection_id=connection_id, connection_epoch=manager.connection_store.ingress_epoch(connection_id),
+        return CollectorScope(connection_id=connection_id, connection_epoch=UUID(manager.connection_store.ingress_epoch(connection_id)),
                 source_type=x_magi_collector_source, capability=capability,
                 claimed_by=manager.connection_store.collector_binding(connection_id, x_magi_collector_source))
 
