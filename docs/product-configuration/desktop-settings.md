@@ -88,7 +88,8 @@ Current product expectations:
 
 - users can switch interface language at any time
 - Appearance offers Follow System, Light and Dark. Light uses the apricot palette
-  and is the default. Follow System updates immediately when the device changes
+  and is the default. Dark uses warm charcoal surfaces with apricot accents.
+  Follow System updates immediately when the device changes
   appearance. Settings previews the selection before saving it on this device.
   All surfaces and portaled controls follow the resolved class on the document
   root, including Tailwind dark variants. A device preference change must not

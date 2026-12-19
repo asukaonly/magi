@@ -66,7 +66,7 @@ const SettingsCenterDialog: React.FC<SettingsCenterDialogProps> = ({
               event.preventDefault();
             }
           }}
-          surface="settings-theme-surface" className="h-[86vh] max-w-5xl overflow-hidden rounded-2xl border border-[hsl(var(--app-chrome-divider)/0.75)] p-0 shadow-[0_24px_64px_-12px_hsl(var(--foreground)/0.16)]"
+          surface="settings-theme-surface" className="h-[86vh] max-w-5xl overflow-hidden rounded-2xl border border-[hsl(var(--app-chrome-divider)/0.75)] p-0 shadow-[0_24px_64px_-12px_hsl(var(--shadow-color)/0.16)]"
         >
           <DialogHeader className="sr-only">
             <DialogTitle>{t('settings.title')}</DialogTitle>

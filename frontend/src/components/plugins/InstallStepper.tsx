@@ -71,7 +71,7 @@ export function InstallStepper({ steps, labels, details = {}, compact = false }:
     <div
       role="status"
       aria-live="polite"
-      className="mt-2 overflow-hidden rounded-lg border border-border/50 bg-background/80 p-4 shadow-[0_10px_28px_hsl(var(--foreground)/0.04)]"
+      className="mt-2 overflow-hidden rounded-lg border border-border/50 bg-background/80 p-4 shadow-[0_10px_28px_hsl(var(--shadow-color)/0.04)]"
     >
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">

@@ -131,7 +131,7 @@ const HelpTooltip: React.FC<{ label: string; help: string }> = ({ label, help })
         <span
           id={tooltipId}
           role="tooltip"
-          className={`pointer-events-none absolute top-full z-30 mt-2 w-[min(18rem,calc(100vw-3rem))] max-w-[calc(100vw-3rem)] whitespace-normal wrap-break-word rounded-md bg-background px-3 py-2 text-left text-[11px] leading-5 text-foreground shadow-[0_12px_32px_-20px_hsl(var(--foreground)/0.42),inset_0_0_0_1px_hsl(var(--border)/0.55)] ${align === 'right' ? 'right-0' : 'left-0'}`}
+          className={`pointer-events-none absolute top-full z-30 mt-2 w-[min(18rem,calc(100vw-3rem))] max-w-[calc(100vw-3rem)] whitespace-normal wrap-break-word rounded-md bg-background px-3 py-2 text-left text-[11px] leading-5 text-foreground shadow-[0_12px_32px_-20px_hsl(var(--shadow-color)/0.42),inset_0_0_0_1px_hsl(var(--border)/0.55)] ${align === 'right' ? 'right-0' : 'left-0'}`}
         >
           {help}
         </span>
@@ -553,7 +553,7 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
       </div>
 
       <Dialog open={closenessConfirmOpen} onOpenChange={setClosenessConfirmOpen}>
-        <DialogContent className="max-w-[420px] overflow-hidden rounded-xl border-border/45 bg-card/95 p-0 shadow-[0_24px_80px_hsl(var(--foreground)/0.14)]">
+        <DialogContent className="max-w-[420px] overflow-hidden rounded-xl border-border/45 bg-card/95 p-0 shadow-[0_24px_80px_hsl(var(--shadow-color)/0.14)]">
           <div className="flex items-start gap-3 px-5 pb-3 pt-5">
             <span
               aria-hidden="true"

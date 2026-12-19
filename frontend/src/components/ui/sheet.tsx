@@ -17,7 +17,7 @@ const SheetOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn('magi-sheet-overlay fixed inset-0 z-(--z-sheet) bg-foreground/15 backdrop-blur-[1px] dark:bg-black/45', className)}
+    className={cn('magi-sheet-overlay fixed inset-0 z-(--z-sheet) bg-scrim/15 backdrop-blur-[1px] dark:bg-scrim/45', className)}
     {...props}
   />
 ));

@@ -686,7 +686,7 @@ export function MemoryCorrectionDialog({
       <Dialog open={discardConfirmOpen} onOpenChange={setDiscardConfirmOpen}>
         <DialogContent
           hideClose
-          overlayClassName="bg-foreground/25 backdrop-blur-[3px]"
+          overlayClassName="bg-scrim/25 backdrop-blur-[3px]"
           className="max-w-[420px] overflow-hidden rounded-xl p-0"
         >
           <DialogHeader className="px-6 pb-3 pt-6">

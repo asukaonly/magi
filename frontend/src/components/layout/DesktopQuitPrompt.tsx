@@ -75,8 +75,8 @@ const DesktopQuitPrompt = () => {
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         hideClose
-        overlayClassName="bg-foreground/30 backdrop-blur-md"
-        className="w-[calc(100vw-2.5rem)] max-w-[400px] gap-0 rounded-2xl border-border/40 bg-card/95 p-6 shadow-[0_24px_64px_-16px_hsl(var(--foreground)/0.28)] backdrop-blur-xl"
+        overlayClassName="backdrop-blur-md"
+        className="w-[calc(100vw-2.5rem)] max-w-[400px] gap-0 rounded-2xl border-border/40 bg-card/95 p-6 shadow-[0_24px_64px_-16px_hsl(var(--shadow-color)/0.28)] backdrop-blur-xl"
       >
         <div className="flex items-start gap-3.5">
           <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive">

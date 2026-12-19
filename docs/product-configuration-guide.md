@@ -39,6 +39,11 @@ menu and select components so nested panels inherit this surface, use the
 common layer order and respect reduced motion. Reserve explicit overrides
 for application-wide blocking states such as center maintenance.
 
+Use the theme's `scrim` color for modal backdrops and `--shadow-color` for
+custom shadows. Both dim content even when foreground text is light.
+Use the paired `status-success`, `status-warning` and `status-error` utilities
+for status surfaces and their text. Keep the state explicit in the label.
+
 Use [ChoiceField](../frontend/src/components/ui/select.tsx) for fixed
 options and [SelectField](../frontend/src/components/config-forms/fields.tsx)
 when search or groups are required. Both share the trigger, menu and option

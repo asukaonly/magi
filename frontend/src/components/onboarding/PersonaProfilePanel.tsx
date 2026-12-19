@@ -52,7 +52,7 @@ function ProfileSection({
       className={cn(
         'scroll-mt-3 rounded-xl transition-[background-color,box-shadow] duration-200',
         open
-          ? 'bg-card shadow-[inset_0_0_0_1px_hsl(var(--border)/0.55),0_14px_34px_-32px_hsl(var(--foreground)/0.3)]'
+          ? 'bg-card shadow-[inset_0_0_0_1px_hsl(var(--border)/0.55),0_14px_34px_-32px_hsl(var(--shadow-color)/0.3)]'
           : 'bg-transparent',
       )}
     >

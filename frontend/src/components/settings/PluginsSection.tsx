@@ -139,7 +139,7 @@ export const PluginsSection: React.FC<PluginsSectionProps> = ({
             return (
               <section
                 key={item.id}
-                className="space-y-4 rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.5)] p-5 shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.34),0_12px_30px_hsl(var(--foreground)/0.035)]"
+                className="space-y-4 rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.5)] p-5 shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.34),0_12px_30px_hsl(var(--shadow-color)/0.035)]"
                 data-testid={`installed-plugin-${item.id}`}
               >
                 <div className="space-y-4">

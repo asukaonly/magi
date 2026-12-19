@@ -43,10 +43,10 @@ const providerButtonClassName =
   'h-9 rounded-lg px-4 text-sm font-semibold shadow-[0_8px_18px_hsl(var(--primary)/0.11)] transition-[background-color,box-shadow,color] duration-200 hover:shadow-[0_10px_22px_hsl(var(--primary)/0.15)]';
 
 const templateButtonClassName =
-  'flex min-h-16 items-center gap-3 rounded-lg bg-[hsl(var(--settings-shell)/0.54)] px-3.5 py-3 text-left shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.16)] transition-[background-color,box-shadow,transform,color] duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.82)] hover:shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.26),0_10px_24px_hsl(var(--foreground)/0.035)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/25';
+  'flex min-h-16 items-center gap-3 rounded-lg bg-[hsl(var(--settings-shell)/0.54)] px-3.5 py-3 text-left shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.16)] transition-[background-color,box-shadow,transform,color] duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.82)] hover:shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.26),0_10px_24px_hsl(var(--shadow-color)/0.035)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/25';
 
 const selectedTemplateButtonClassName =
-  'bg-[hsl(var(--settings-nav-active)/0.54)] shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.24),0_12px_26px_hsl(var(--foreground)/0.04)]';
+  'bg-[hsl(var(--settings-nav-active)/0.54)] shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.24),0_12px_26px_hsl(var(--shadow-color)/0.04)]';
 
 const createInstanceId = (providerType: string): string => `${providerType}_${Date.now()}`;
 export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationSectionProps> = ({
@@ -372,10 +372,10 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                 key={providerId}
                 data-testid={`llm-provider-row-${providerId}`}
                 className={cn(
-                  'group grid gap-5 rounded-xl bg-[hsl(var(--settings-shell-elevated)/0.54)] p-5 shadow-[0_18px_48px_hsl(var(--foreground)/0.04)] transition-[background-color,box-shadow] duration-200 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center',
+                  'group grid gap-5 rounded-xl bg-[hsl(var(--settings-shell-elevated)/0.54)] p-5 shadow-[0_18px_48px_hsl(var(--shadow-color)/0.04)] transition-[background-color,box-shadow] duration-200 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center',
                   providerId === activeProviderId
-                    ? 'bg-[hsl(var(--settings-shell-elevated)/0.88)] shadow-[0_18px_48px_hsl(var(--foreground)/0.055)]'
-                    : 'hover:bg-[hsl(var(--settings-shell-elevated)/0.76)] hover:shadow-[0_18px_48px_hsl(var(--foreground)/0.05)]'
+                    ? 'bg-[hsl(var(--settings-shell-elevated)/0.88)] shadow-[0_18px_48px_hsl(var(--shadow-color)/0.055)]'
+                    : 'hover:bg-[hsl(var(--settings-shell-elevated)/0.76)] hover:shadow-[0_18px_48px_hsl(var(--shadow-color)/0.05)]'
                 )}
               >
                 <button
@@ -456,7 +456,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
             const target = trigger?.isConnected ? trigger : addButton.current;
             target?.focus({ preventScroll: true });
           }}
-          className="flex max-h-[88dvh] max-w-5xl flex-col overflow-hidden rounded-xl border-0 bg-[hsl(var(--settings-shell-elevated))] p-0 shadow-[0_26px_86px_hsl(var(--foreground)/0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.22)]"
+          className="flex max-h-[88dvh] max-w-5xl flex-col overflow-hidden rounded-xl border-0 bg-[hsl(var(--settings-shell-elevated))] p-0 shadow-[0_26px_86px_hsl(var(--shadow-color)/0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.22)]"
         >
           <DialogHeader className="shrink-0 px-7 pb-5 pt-7">
             <DialogTitle className="text-[20px] font-semibold leading-7 tracking-normal text-foreground">
@@ -631,7 +631,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
             ) : null}
           </div>
 
-          <DialogFooter className="shrink-0 flex-col items-stretch gap-2 border-transparent bg-[hsl(var(--settings-shell-elevated)/0.96)] px-7 py-5 shadow-[0_-18px_36px_hsl(var(--foreground)/0.035)] sm:flex-row sm:items-center sm:justify-end">
+          <DialogFooter className="shrink-0 flex-col items-stretch gap-2 border-transparent bg-[hsl(var(--settings-shell-elevated)/0.96)] px-7 py-5 shadow-[0_-18px_36px_hsl(var(--shadow-color)/0.035)] sm:flex-row sm:items-center sm:justify-end">
             {draftApiKeyMissing ? (
               <p className="mr-auto min-w-0 wrap-anywhere text-[13px] leading-6 text-destructive">
                 {t('llm.validation.apiKeyRequired', {

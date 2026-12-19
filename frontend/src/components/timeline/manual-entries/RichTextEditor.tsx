@@ -297,7 +297,7 @@ const Toolbar: React.FC<{
           side="bottom"
           align="start"
           sideOffset={6}
-          className="flex w-72 items-center gap-1 rounded-lg border-border/40 bg-[hsl(var(--app-chrome-elevated)/0.98)] p-2 shadow-[0_14px_36px_hsl(var(--foreground)/0.12)]"
+          className="flex w-72 items-center gap-1 rounded-lg border-border/40 bg-[hsl(var(--app-chrome-elevated)/0.98)] p-2 shadow-[0_14px_36px_hsl(var(--shadow-color)/0.12)]"
         >
           <input
             type="url"

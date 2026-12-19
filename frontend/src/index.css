@@ -9,6 +9,10 @@
   --color-ring: hsl(var(--ring));
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
+  --color-scrim: hsl(var(--shadow-color));
+  --color-status-success: hsl(var(--status-success));
+  --color-status-warning: hsl(var(--status-warning));
+  --color-status-error: hsl(var(--status-error));
 
   --color-primary-50: hsl(var(--primary) / 0.08);
   --color-primary-100: hsl(var(--primary) / 0.15);
@@ -58,11 +62,26 @@
   background: hsl(var(--app-chrome-surface));
 }
 
+@utility status-success {
+  color: hsl(var(--status-success));
+  background-color: hsl(var(--status-success-bg));
+}
+
+@utility status-warning {
+  color: hsl(var(--status-warning));
+  background-color: hsl(var(--status-warning-bg));
+}
+
+@utility status-error {
+  color: hsl(var(--status-error));
+  background-color: hsl(var(--status-error-bg));
+}
+
 @utility desktop-panel {
   @apply border;
   border-color: hsl(var(--border) / 0.5);
   background-color: hsl(var(--card));
-  box-shadow: 0 1px 3px hsl(var(--foreground) / 0.04);
+  box-shadow: 0 1px 3px hsl(var(--shadow-color) / 0.04);
 }
 
 @utility desktop-panel-soft {
@@ -131,6 +150,10 @@
     --z-tooltip: 100;
   }
 
+  .light :is(.memory-theme-surface, .trace-theme-surface) {
+    --shadow-color: var(--memory-foreground);
+  }
+
   .light .timeline-reading-surface {
     --primary: var(--sidebar-active-foreground);
     --ring: var(--primary);
@@ -141,6 +164,7 @@
   :root,
   .light {
     color-scheme: light;
+    --shadow-color: var(--foreground);
     --background: 40 48% 98.4%;
     --foreground: 28 22% 18%;
     --card: 40 55% 99%;
@@ -236,17 +260,23 @@
     --trace-selected-border: 28 36% 77%;
     --trace-icon-bg: 34 26% 98%;
     --trace-icon-border: 30 14% 84%;
-    --trace-status-completed-fg: 142 34% 34%;
-    --trace-status-completed-bg: 144 26% 92%;
+    --status-success: 142 34% 34%;
+    --status-success-bg: 144 26% 92%;
+    --status-warning: 34 48% 36%;
+    --status-warning-bg: 37 46% 91%;
+    --status-error: 6 50% 40%;
+    --status-error-bg: 10 52% 93%;
+    --trace-status-completed-fg: var(--status-success);
+    --trace-status-completed-bg: var(--status-success-bg);
     --trace-status-completed-border: 145 18% 77%;
-    --trace-status-running-fg: 34 48% 36%;
-    --trace-status-running-bg: 37 46% 91%;
+    --trace-status-running-fg: var(--status-warning);
+    --trace-status-running-bg: var(--status-warning-bg);
     --trace-status-running-border: 35 28% 78%;
     --trace-status-pending-fg: 28 8% 48%;
     --trace-status-pending-bg: 28 14% 92%;
     --trace-status-pending-border: 28 10% 80%;
-    --trace-status-failed-fg: 6 50% 40%;
-    --trace-status-failed-bg: 10 52% 93%;
+    --trace-status-failed-fg: var(--status-error);
+    --trace-status-failed-bg: var(--status-error-bg);
     --trace-status-failed-border: 8 36% 80%;
     --trace-error-bg: 10 56% 94%;
     --trace-error-border: 10 36% 80%;
@@ -256,113 +286,120 @@
 
   .dark {
     color-scheme: dark;
-    --background: 225 9% 12.5%;
-    --foreground: 38 18% 91%;
-    --card: 225 10% 14%;
-    --card-foreground: 38 18% 91%;
-    --primary: 166 22% 55%;
-    --primary-foreground: 168 18% 10%;
-    --secondary: 225 9% 18%;
-    --secondary-foreground: 36 13% 82%;
-    --muted: 225 8% 17%;
-    --muted-foreground: 36 8% 63%;
-    --accent: 166 15% 24%;
-    --accent-foreground: 38 18% 92%;
+    --background: 30 5% 12%;
+    --foreground: 35 23% 90%;
+    --card: 32 6% 16%;
+    --card-foreground: var(--foreground);
+    --primary: 28 72% 72%;
+    --primary-foreground: 28 6% 9%;
+    --secondary: 30 6% 19%;
+    --secondary-foreground: var(--foreground);
+    --muted: var(--secondary);
+    --muted-foreground: 33 10% 67%;
+    --accent: 27 27% 25%;
+    --accent-foreground: var(--primary);
     --destructive: 0 72% 68%;
     --destructive-foreground: 0 34% 10%;
-    --border: 225 8% 23%;
-    --input: 225 8% 23%;
-    --ring: 166 22% 55%;
-    --app-chrome-surface: 225 10% 9.5%;
-    --app-chrome-elevated: 225 9% 15%;
-    --app-chrome-divider: 225 8% 22%;
-    --composer-background: 225 9% 15.5%;
-    --composer-border: 225 8% 25%;
-    --chat-surface: 225 9% 12.5%;
-    --chat-surface-elevated: 225 9% 15%;
-    --chat-assistant-background: 225 8% 15%;
-    --chat-assistant-border: 225 8% 25%;
-    --chat-user-background: 166 13% 22%;
+    --border: 30 6% 26%;
+    --input: 33 7% 46%;
+    --ring: var(--primary);
+    --shadow-color: 0 0% 0%;
+    --body-text: 33 14% 78%;
+    --app-chrome-surface: 28 6% 9%;
+    --app-chrome-elevated: var(--card);
+    --app-chrome-divider: var(--border);
+    --composer-background: var(--card);
+    --composer-border: var(--border);
+    --chat-surface: var(--background);
+    --chat-surface-elevated: var(--card);
+    --chat-assistant-background: var(--card);
+    --chat-assistant-border: var(--border);
+    --chat-user-background: 31 12% 21%;
     --chat-user-foreground: var(--foreground);
-    --chat-user-border: 166 15% 34%;
+    --chat-user-border: var(--border);
     --sidebar-background-start: var(--app-chrome-surface);
     --sidebar-background-end: var(--app-chrome-surface);
     --sidebar-border: var(--app-chrome-divider);
-    --sidebar-foreground: 38 14% 86%;
-    --sidebar-muted: 36 7% 59%;
-    --sidebar-hover: 225 8% 17%;
-    --sidebar-active: 166 14% 23%;
-    --sidebar-active-foreground: 38 18% 92%;
-    --sidebar-subactive: 225 8% 19%;
-    --sidebar-tool: 225 8% 16%;
-    --sidebar-tool-hover: 225 8% 20%;
-    --sidebar-menu: 225 10% 15%;
-    --sidebar-shadow: 0 0% 0%;
-    --sidebar-badge: 166 24% 44%;
-    --sidebar-badge-foreground: 38 20% 94%;
-    --sidebar-divider: 225 8% 23%;
-    --sidebar-ring: 166 22% 55%;
+    --sidebar-foreground: var(--body-text);
+    --sidebar-muted: var(--muted-foreground);
+    --sidebar-hover: var(--muted);
+    --sidebar-active: var(--accent);
+    --sidebar-active-foreground: var(--accent-foreground);
+    --sidebar-subactive: var(--muted);
+    --sidebar-tool: var(--card);
+    --sidebar-tool-hover: var(--muted);
+    --sidebar-menu: var(--card);
+    --sidebar-shadow: var(--shadow-color);
+    --sidebar-badge: var(--primary);
+    --sidebar-badge-foreground: var(--primary-foreground);
+    --sidebar-divider: var(--border);
+    --sidebar-ring: var(--ring);
     --settings-background: var(--chat-surface);
-    --settings-foreground: 38 18% 91%;
-    --settings-card: 225 9% 15.5%;
-    --settings-card-foreground: 38 18% 91%;
-    --settings-secondary: 225 8% 18%;
-    --settings-secondary-foreground: 36 13% 82%;
-    --settings-muted: 225 8% 17%;
-    --settings-muted-foreground: 36 8% 64%;
-    --settings-accent: 166 14% 22%;
-    --settings-accent-foreground: 38 18% 92%;
-    --settings-border: 225 8% 23%;
-    --settings-input: 225 8% 23%;
+    --settings-foreground: var(--foreground);
+    --settings-card: var(--card);
+    --settings-card-foreground: var(--card-foreground);
+    --settings-secondary: var(--secondary);
+    --settings-secondary-foreground: var(--secondary-foreground);
+    --settings-muted: var(--muted);
+    --settings-muted-foreground: var(--muted-foreground);
+    --settings-accent: var(--accent);
+    --settings-accent-foreground: var(--accent-foreground);
+    --settings-border: var(--border);
+    --settings-input: var(--input);
     --settings-nav-active: var(--sidebar-active);
     --settings-nav-active-foreground: var(--sidebar-active-foreground);
     --settings-nav-hover: var(--sidebar-hover);
-    --settings-nav-foreground: 36 9% 74%;
+    --settings-nav-foreground: var(--body-text);
     --settings-shell: var(--app-chrome-surface);
-    --settings-shell-elevated: 225 9% 15.5%;
-    --settings-subnav-border: 225 8% 22%;
+    --settings-shell-elevated: var(--card);
+    --settings-subnav-border: var(--border);
     --memory-background: var(--chat-surface);
-    --memory-foreground: 38 18% 91%;
-    --memory-panel: 225 9% 15%;
-    --memory-panel-elevated: 225 9% 16%;
-    --memory-panel-muted: 225 8% 18%;
-    --memory-panel-subtle: 225 8% 17%;
-    --memory-border: 225 8% 23%;
-    --memory-divider: 225 8% 22%;
-    --memory-title: 38 18% 91%;
-    --memory-body: 36 10% 76%;
-    --memory-muted: 36 8% 63%;
-    --memory-accent: 166 22% 55%;
-    --memory-accent-soft: 166 14% 23%;
-    /* 深色文字压在 sage accent 上才够 4.5:1;浅色只有 ~2.9:1 */
-    --memory-accent-foreground: 166 30% 10%;
-    --memory-tag-bg: 225 8% 17%;
-    --memory-tag-border: 225 8% 24%;
-    --memory-input-bg: 225 9% 15.5%;
-    --memory-input-border: 225 8% 24%;
-    --memory-input-placeholder: 36 8% 57%;
-    --memory-empty-bg: 225 8% 17%;
-    --memory-empty-border: 225 8% 26%;
-    --memory-shadow: 0 0% 0%;
+    --memory-foreground: var(--foreground);
+    --memory-panel: var(--card);
+    --memory-panel-elevated: var(--muted);
+    --memory-panel-muted: var(--muted);
+    --memory-panel-subtle: var(--muted);
+    --memory-border: var(--border);
+    --memory-divider: var(--border);
+    --memory-title: var(--foreground);
+    --memory-body: var(--body-text);
+    --memory-muted: var(--muted-foreground);
+    --memory-accent: var(--primary);
+    --memory-accent-soft: var(--accent);
+    --memory-accent-foreground: var(--primary-foreground);
+    --memory-tag-bg: var(--muted);
+    --memory-tag-border: var(--border);
+    --memory-input-bg: var(--card);
+    --memory-input-border: var(--input);
+    --memory-input-placeholder: var(--muted-foreground);
+    --memory-empty-bg: var(--muted);
+    --memory-empty-border: var(--border);
+    --memory-shadow: var(--shadow-color);
     --trace-surface: var(--chat-surface);
-    --trace-surface-muted: 225 8% 18%;
-    --trace-card: 225 8% 16%;
-    --trace-border: 225 8% 24%;
-    --trace-selected: 166 12% 22%;
-    --trace-selected-border: 166 16% 34%;
-    --trace-icon-bg: 225 8% 17%;
-    --trace-icon-border: 225 8% 24%;
-    --trace-status-completed-fg: 144 28% 70%;
-    --trace-status-completed-bg: 144 14% 21%;
+    --trace-surface-muted: var(--muted);
+    --trace-card: var(--card);
+    --trace-border: var(--border);
+    --trace-selected: var(--accent);
+    --trace-selected-border: 27 27% 40%;
+    --trace-icon-bg: var(--muted);
+    --trace-icon-border: var(--border);
+    --status-success: 144 28% 70%;
+    --status-success-bg: 144 14% 21%;
+    --status-warning: 39 76% 71%;
+    --status-warning-bg: 32 35% 22%;
+    --status-error: 7 52% 72%;
+    --status-error-bg: 6 20% 22%;
+    --trace-status-completed-fg: var(--status-success);
+    --trace-status-completed-bg: var(--status-success-bg);
     --trace-status-completed-border: 145 13% 30%;
-    --trace-status-running-fg: 37 50% 70%;
-    --trace-status-running-bg: 36 17% 22%;
+    --trace-status-running-fg: var(--status-warning);
+    --trace-status-running-bg: var(--status-warning-bg);
     --trace-status-running-border: 35 18% 31%;
     --trace-status-pending-fg: 36 8% 70%;
-    --trace-status-pending-bg: 225 8% 20%;
-    --trace-status-pending-border: 225 8% 29%;
-    --trace-status-failed-fg: 7 52% 72%;
-    --trace-status-failed-bg: 6 20% 22%;
+    --trace-status-pending-bg: var(--muted);
+    --trace-status-pending-border: var(--border);
+    --trace-status-failed-fg: var(--status-error);
+    --trace-status-failed-bg: var(--status-error-bg);
     --trace-status-failed-border: 7 16% 32%;
     --trace-error-bg: 7 20% 22%;
     --trace-error-border: 7 16% 32%;
@@ -391,9 +428,7 @@
   }
 
   .dark body {
-    background:
-      radial-gradient(circle at top, hsl(200 60% 14% / 0.26), transparent 32%),
-      linear-gradient(180deg, hsl(220 28% 10%) 0%, hsl(222 32% 8%) 100%);
+    background: hsl(var(--app-chrome-surface));
   }
 
 }

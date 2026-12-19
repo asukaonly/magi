@@ -147,7 +147,7 @@ const MainLayout: React.FC = () => {
               <Sidebar />
             </ErrorBoundary>
             <div className={cn(
-              'col-start-2 mb-2 mr-2 flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-[hsl(var(--app-chrome-divider)/0.65)] bg-[hsl(var(--chat-surface))] shadow-[0_1px_3px_hsl(var(--foreground)/0.03)]',
+              'col-start-2 mb-2 mr-2 flex min-h-0 min-w-0 overflow-hidden rounded-xl border border-[hsl(var(--app-chrome-divider)/0.65)] bg-[hsl(var(--chat-surface))] shadow-[0_1px_3px_hsl(var(--shadow-color)/0.03)]',
               sidebarCollapsed && 'ml-2',
             )}>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">

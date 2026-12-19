@@ -609,7 +609,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           side="bottom"
           align="start"
           sideOffset={6}
-          className="w-auto rounded-lg border-border/40 bg-[hsl(var(--app-chrome-elevated)/0.98)] p-1 shadow-[0_14px_36px_hsl(var(--foreground)/0.12)]"
+          className="w-auto rounded-lg border-border/40 bg-[hsl(var(--app-chrome-elevated)/0.98)] p-1 shadow-[0_14px_36px_hsl(var(--shadow-color)/0.12)]"
         >
           <div className="flex items-center gap-0.5">
             {MOODS.map((m) => {
@@ -674,7 +674,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           side="bottom"
           align="start"
           sideOffset={6}
-          className="w-auto overflow-hidden rounded-lg border-border/40 bg-[hsl(var(--app-chrome-elevated)/0.98)] p-0 shadow-[0_14px_36px_hsl(var(--foreground)/0.12)]"
+          className="w-auto overflow-hidden rounded-lg border-border/40 bg-[hsl(var(--app-chrome-elevated)/0.98)] p-0 shadow-[0_14px_36px_hsl(var(--shadow-color)/0.12)]"
         >
           <div className="flex flex-col p-1">
             {TIME_SHIFT_PRESETS.filter((p) => p.id !== 'custom').map((preset) => {
@@ -897,7 +897,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         onEscapeKeyDown={(e) => {
           if (mode === 'long') e.preventDefault();
         }}
-        overlayClassName="bg-[hsl(var(--foreground)/0.24)] backdrop-blur-[3px]"
+        overlayClassName="bg-[hsl(var(--shadow-color)/0.24)] backdrop-blur-[3px]"
         className={cn(
           // Width: Long mode gets noticeably more horizontal room so
           // the editor + toolbar don't feel cramped. Quick mode stays
@@ -914,7 +914,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           // keeps the container distinct without competing with the
           // inner controls. tailwind-merge resolves the conflict in
           // favor of this later value.
-          'overflow-hidden rounded-lg border-0 bg-[hsl(var(--app-chrome-elevated)/0.98)] p-0 shadow-[0_28px_80px_hsl(var(--foreground)/0.20)]',
+          'overflow-hidden rounded-lg border-0 bg-[hsl(var(--app-chrome-elevated)/0.98)] p-0 shadow-[0_28px_80px_hsl(var(--shadow-color)/0.20)]',
         )}
       >
         <fieldset disabled={saving} className="min-w-0">
