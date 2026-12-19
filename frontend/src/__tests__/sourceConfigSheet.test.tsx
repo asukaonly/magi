@@ -402,6 +402,24 @@ describe('In-place source management sheets', () => {
     expect(pluginsApi.updateConnection).not.toHaveBeenCalled();
   });
 
+  it('discards only on explicit confirmation and returns to the draft on cancellation', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    render(<SourceConfigSheet open onOpenChange={onOpenChange} sourceLabel="Work Chrome"
+      selectedSourceName="chrome_history" selectedConnectionId="chrome-work" statuses={[chromeWork]}
+      onRefreshSources={vi.fn()} />);
+    const editing = await screen.findByRole('switch', { name: 'Fetch Page Content' });
+    await user.click(editing);
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'memory.sourcesPage.configSheet.keepEditing' }));
+    await waitFor(() => expect(editing).toHaveFocus());
+    expect(onOpenChange).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'memory.sourcesPage.configSheet.discardAndClose' }));
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(pluginsApi.updateConnection).not.toHaveBeenCalled();
+  });
+
   it('SourceConfigSheet confirms discarding unsaved edits and offers reload on revision conflict', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();

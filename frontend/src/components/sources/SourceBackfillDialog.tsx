@@ -1,6 +1,6 @@
 import { asEventHandler } from '@/utils/as-event-handler';
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarRange, Check, Loader2 } from 'lucide-react';
+import { CalendarRange, Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
@@ -236,8 +236,8 @@ export const SourceBackfillDialog = ({
             className="h-9"
             onClick={handleConfirm}
             disabled={submitDisabled}
+            busy={isSubmitting}
           >
-            {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
             {t('sourceBackfill.submit')}
           </Button>
         </DialogFooter>
