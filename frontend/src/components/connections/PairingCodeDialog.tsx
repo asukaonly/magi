@@ -6,10 +6,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { getRuntimeConfig } from '@/runtime/config';
-import { buildPairingQrPayload, pairingQrAddresses } from './pairingQr';
+import { buildPairingQrPayload, localOnly, pairingQrAddresses, type PairingQrGrant } from './pairingQr';
 import { encodeQrMatrix, qrSvgPath } from './qrCode';
 
-type Grant = Awaited<ReturnType<typeof serverApi.pairingGrant>> & { address: string; loopback: boolean };
+type Grant = Awaited<ReturnType<typeof serverApi.pairingGrant>> & PairingQrGrant;
 
 /** Keep generated credentials scoped to the open pairing dialog. */
 export function PairingCodeDialog({ disabled = false }: { disabled?: boolean }) {
@@ -58,10 +58,10 @@ export function PairingCodeDialog({ disabled = false }: { disabled?: boolean }) 
     setPending(true); setError(null); setExpired(false); setCopied(null); setGrant(null);
     try {
       const address = new URL(getRuntimeConfig().apiBaseUrl);
-      const next = await serverApi.pairingGrant();
+      const [next, identity] = await Promise.all([serverApi.pairingGrant(), serverApi.pairingIdentity()]);
       if (request !== owner.current) return;
       if (next.expires_at_ms <= Date.now()) { setExpired(true); return; }
-      setGrant({ ...next, address: address.origin, loopback: ['127.0.0.1', 'localhost', '[::1]'].includes(address.hostname) });
+      setGrant({ ...next, identity, address: address.origin, loopback: localOnly(address.hostname) });
     } catch {
       if (request === owner.current) setError('generate');
     } finally {

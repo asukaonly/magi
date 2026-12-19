@@ -72,6 +72,14 @@ export const serverApi = {
   },
   async clients() { return z.array(clientSchema).parse(unwrapGatewayPayload(await api.get<unknown>('/server/clients'))); },
   async revoke(clientId: string): Promise<void> { await api.delete(`/server/clients/${encodeURIComponent(clientId)}`); },
+  async pairingIdentity() {
+    const identity = z.object({
+      server_id: z.string().uuid(),
+      identity_key: z.string().base64().length(44).refine((key) => atob(key).length === 32),
+    }).parse(unwrapGatewayPayload(await api.get<unknown>('/server/info')));
+    if (identity.server_id !== getRuntimeConfig().serverId) throw new Error('Center identity changed');
+    return identity;
+  },
   async pairingGrant() {
     return z.object({ pairing_token: z.string(), expires_at_ms: z.number(), network: pairingNetworkSchema.nullable() }).parse(unwrapGatewayPayload(await api.post<unknown>('/server/pairing-grants')));
   },

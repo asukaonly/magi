@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { clients, revoke, pairing, profiles, runtime, t } = vi.hoisted(() => ({ clients: vi.fn(), revoke: vi.fn(), pairing: vi.fn(), profiles: vi.fn(), runtime: { profileId: 'local', apiBaseUrl: 'http://127.0.0.1:54321/api' }, t: (key: string) => key }));
-vi.mock('@/api/modules/server', () => ({ serverApi: { clients, revoke, pairingGrant: pairing } }));
+vi.mock('@/api/modules/server', () => ({ serverApi: { clients, revoke, pairingGrant: pairing, pairingIdentity: async () => identity } }));
 vi.mock('@/runtime/connections', () => ({ listConnectionProfiles: profiles }));
 vi.mock('@/runtime/config', () => ({ getRuntimeConfig: () => runtime, resetRuntimeInitialization: vi.fn() }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t }) }));
+const identity = { server_id: '11111111-1111-4111-8111-111111111111', identity_key: 'A'.repeat(43) + '=' };
 import { CenterAccessPanel } from '@/components/connections/CenterAccessPanel';
 const client = { client_id: 'device-a', name: 'Living room', created_at_ms: 1, revoked_at_ms: null, role: 'admin', collector_scope: null };
 beforeEach(() => {
