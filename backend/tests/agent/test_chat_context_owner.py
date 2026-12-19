@@ -80,6 +80,7 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
             workspace_path=None,
             persona_id=None,
             allow_implicit_memory=True,
+            chat_association=None,
         )
         self.assertTrue(request.system_prompt.startswith("owned-by-context-layer"))
         self.assertIn("## Picture stickers\n", request.system_prompt)

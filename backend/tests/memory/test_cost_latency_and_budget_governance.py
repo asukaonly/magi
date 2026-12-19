@@ -342,6 +342,7 @@ async def test_daily_background_budget_blocks_background_allows_chat_and_resets_
         # ProviderBridge blocks background request_kind, allows foreground chat request_kind
         class _FakeBridge(ProviderBridgeRequestMixin):
             def __init__(self):
+                self.check_dispatch = AsyncMock()
                 self.llm = SimpleNamespace(is_plugin_provider=False, _client=None, model_name="fake", chat=AsyncMock(return_value="ok"))
 
             def is_anthropic(self):
@@ -379,6 +380,7 @@ async def test_daily_background_budget_blocks_background_allows_chat_and_resets_
                 timeout_seconds=5.0,
                 event_context={"request_kind": "memory:l3_episodic_summary_prose"},
             )
+        fake_bridge.check_dispatch.assert_not_awaited()
         chat_resp = await fake_bridge._chat_response_impl(
             system_prompt="sys",
             messages=[{"role": "user", "content": "hi"}],
@@ -390,6 +392,7 @@ async def test_daily_background_budget_blocks_background_allows_chat_and_resets_
             event_context={"request_kind": "chat:response"},
         )
         assert chat_resp.content == "ok"
+        fake_bridge.check_dispatch.assert_awaited_once_with()
 
         # Next calendar day automatically resets daily usage to 0 -> background allowed again
         next_day_decision = await guard.check("memory:l2_extract", now=tomorrow_morning)
