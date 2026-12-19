@@ -13,7 +13,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { MarkdownBlock } from '@/components/ui/markdown-block';
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { TaskDetailSheet } from './TaskDetailSheet';
+import { SheetBody, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useBackgroundTaskStore } from '@/stores/background-tasks';
 import { cn } from '@/lib/utils';
 import { formatUnixSeconds } from '../utils/scheduleFormatters';
@@ -59,14 +60,18 @@ export interface BackgroundTaskDetailDrawerProps {
   onMutated: () => void;
 }
 
-export const BackgroundTaskDetailDrawer: React.FC<BackgroundTaskDetailDrawerProps> = ({
+export function BackgroundTaskDetailDrawer(props: BackgroundTaskDetailDrawerProps) {
+  return props.taskId ? <BackgroundDetail key={props.taskId} {...props} taskId={props.taskId} /> : null;
+}
+
+const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: string }> = ({
   taskId,
   onClose,
   onMutated,
 }) => {
   const { t } = useTranslation('app');
   const cachedTask = useBackgroundTaskStore((state) =>
-    taskId ? state.tasksById[taskId] : undefined,
+    state.tasksById[taskId],
   );
   const removeTask = useBackgroundTaskStore((state) => state.remove);
   const upsertTask = useBackgroundTaskStore((state) => state.upsert);
@@ -77,9 +82,8 @@ export const BackgroundTaskDetailDrawer: React.FC<BackgroundTaskDetailDrawerProp
     'cancel' | 'retry' | 'dismiss' | null
   >(null);
 
-  const beginRead = useRequestOwner(taskId ?? '');
+  const beginRead = useRequestOwner(taskId);
   const load = useCallback(async (silent = false) => {
-    if (!taskId) return;
     const isCurrent = beginRead('detail');
     if (!silent) setLoading(true);
     try {
@@ -92,251 +96,249 @@ export const BackgroundTaskDetailDrawer: React.FC<BackgroundTaskDetailDrawerProp
     } finally { if (isCurrent()) setLoading(false); }
   }, [taskId, t, upsertTask, beginRead]);
   useEffect(() => { setEvents([]); void load(); }, [load]);
-  useCenterRefresh(() => load(true), ["tasks","background-tasks"], Boolean(taskId));
+  useCenterRefresh(() => load(true), ['tasks', 'background-tasks']);
 
   const handleCancel = useCallback(async () => {
-    if (!taskId) return;
+    const current = beginRead('mutation');
     setActionPending('cancel');
     try {
       const response = await backgroundTasksApi.cancel(taskId);
+      if (!current()) return;
       if (response.task) upsertTask(response.task);
       toast.success(t('tasks.feedback.cancelSuccess'));
       onMutated();
     } catch {
-      toast.error(t('tasks.feedback.cancelFailed'));
+      if (current()) toast.error(t('tasks.feedback.cancelFailed'));
     } finally {
-      setActionPending(null);
+      if (current()) setActionPending(null);
     }
-  }, [taskId, t, upsertTask, onMutated]);
+  }, [taskId, t, upsertTask, onMutated, beginRead]);
 
   const handleRetry = useCallback(async () => {
-    if (!taskId) return;
+    const current = beginRead('mutation');
     setActionPending('retry');
     try {
       const response = await backgroundTasksApi.retry(taskId);
+      if (!current()) return;
       upsertTask(response.task);
       toast.success(t('tasks.feedback.retrySuccess'));
       onMutated();
     } catch {
-      toast.error(t('tasks.feedback.retryFailed'));
+      if (current()) toast.error(t('tasks.feedback.retryFailed'));
     } finally {
-      setActionPending(null);
+      if (current()) setActionPending(null);
     }
-  }, [taskId, t, upsertTask, onMutated]);
+  }, [taskId, t, upsertTask, onMutated, beginRead]);
 
   const handleDismiss = useCallback(async () => {
-    if (!taskId) return;
+    const current = beginRead('mutation');
     setActionPending('dismiss');
     try {
       await backgroundTasksApi.dismiss(taskId);
+      if (!current()) return;
       removeTask(taskId);
       toast.success(t('tasks.feedback.dismissSuccess'));
       onClose();
       onMutated();
     } catch {
-      toast.error(t('tasks.feedback.dismissFailed'));
+      if (current()) toast.error(t('tasks.feedback.dismissFailed'));
     } finally {
-      setActionPending(null);
+      if (current()) setActionPending(null);
     }
-  }, [taskId, t, removeTask, onClose, onMutated]);
+  }, [taskId, t, removeTask, onClose, onMutated, beginRead]);
 
-  const open = Boolean(taskId);
   const task = cachedTask;
   const executionPayloadPreview = task ? summarizeExecutionPayload(task.result_payload) : '';
 
   return (
-    <Sheet open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent size="lg">
-        <SheetHeader>
-          <SheetTitle className="leading-snug">
-            {task ? task.spec.title || task.spec.goal : t('tasks.page.title')}
-          </SheetTitle>
-        </SheetHeader>
+    <TaskDetailSheet size="lg" onClose={onClose} described={false}>
+      <SheetHeader>
+        <SheetTitle className="leading-snug">
+          {task ? task.spec.title || task.spec.goal : t('tasks.page.title')}
+        </SheetTitle>
+      </SheetHeader>
 
-        {task ? (
-          <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-            <div className="space-y-5 pb-2 text-sm">
-              <section className="rounded-lg border border-border/60 bg-background/80 p-5 shadow-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={cn(
-                      'rounded-full px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide',
-                      statusToneClass(task.status),
-                    )}
-                  >
-                    {t(`tasks.status.${task.status}`)}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {t('tasks.fields.attempt')}: {task.attempt_index + 1}
-                  </span>
+      {task ? (
+        <SheetBody>
+          <div className="space-y-5 pb-2 text-sm">
+            <section className="rounded-lg border border-border/60 bg-background/80 p-5 shadow-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={cn(
+                    'rounded-full px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide',
+                    statusToneClass(task.status),
+                  )}
+                >
+                  {t(`tasks.status.${task.status}`)}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {t('tasks.fields.attempt')}: {task.attempt_index + 1}
+                </span>
+              </div>
+              <dl className="mt-5 grid gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                    {t('tasks.fields.goal')}
+                  </dt>
+                  <dd className="mt-2 whitespace-pre-wrap leading-6 text-foreground">{task.spec.goal}</dd>
                 </div>
-                <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-                  <div className="sm:col-span-2">
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                      {t('tasks.fields.goal')}
-                    </dt>
-                    <dd className="mt-2 whitespace-pre-wrap leading-6 text-foreground">{task.spec.goal}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                      {t('tasks.fields.created')}
-                    </dt>
-                    <dd className="mt-1 text-foreground">{formatUnixSeconds(task.created_at)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                      {t('tasks.fields.started')}
-                    </dt>
-                    <dd className="mt-1 text-foreground">{formatUnixSeconds(task.started_at)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                      {t('tasks.fields.finished')}
-                    </dt>
-                    <dd className="mt-1 text-foreground">{formatUnixSeconds(task.finished_at)}</dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                      {t('tasks.fields.session')}
-                    </dt>
-                    <dd className="mt-1 truncate font-mono text-xs text-foreground">{task.spec.session_id}</dd>
-                  </div>
-                </dl>
-              </section>
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                    {t('tasks.fields.created')}
+                  </dt>
+                  <dd className="mt-1 text-foreground">{formatUnixSeconds(task.created_at)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                    {t('tasks.fields.started')}
+                  </dt>
+                  <dd className="mt-1 text-foreground">{formatUnixSeconds(task.started_at)}</dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                    {t('tasks.fields.finished')}
+                  </dt>
+                  <dd className="mt-1 text-foreground">{formatUnixSeconds(task.finished_at)}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                    {t('tasks.fields.session')}
+                  </dt>
+                  <dd className="mt-1 truncate font-mono text-xs text-foreground">{task.spec.session_id}</dd>
+                </div>
+              </dl>
+            </section>
 
-              {task.spec.selected_tools.length > 0 ? (
-                <section className="rounded-lg border border-border/60 bg-background/70 p-5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                    {t('tasks.fields.tools')}
-                  </h3>
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {task.spec.selected_tools.map((tool) => (
-                      <span
-                        key={tool}
-                        className="rounded-md border border-border/60 bg-muted/45 px-2 py-1 font-mono text-[11px] text-muted-foreground"
-                      >
-                        {tool}
-                      </span>
-                    ))}
-                  </div>
-                </section>
-              ) : null}
-
-              {task.summary ? (
-                <section className="rounded-lg border border-border/60 bg-background/70 p-5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                    {t('tasks.fields.finalOutput')}
-                  </h3>
-                  <MarkdownBlock className="mt-3 text-foreground">{task.summary}</MarkdownBlock>
-                </section>
-              ) : null}
-
-              {executionPayloadPreview ? (
-                <section className="rounded-lg border border-border/60 bg-background/70 p-5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                    {t('tasks.fields.executionResult')}
-                  </h3>
-                  <pre className="mt-3 max-h-52 overflow-auto rounded-md border border-border/60 bg-muted/40 p-3 font-mono text-xs leading-5 text-muted-foreground">
-                    {executionPayloadPreview}
-                  </pre>
-                </section>
-              ) : null}
-
-              {task.error ? (
-                <section className="rounded-lg border border-red-500/25 bg-red-500/5 p-5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-red-500">
-                    {t('tasks.fields.error')}
-                  </h3>
-                  <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-red-500">{task.error}</p>
-                </section>
-              ) : null}
-
-              {task.cancel_reason ? (
-                <section className="rounded-lg border border-border/60 bg-background/70 p-5">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                    {t('tasks.fields.cancelReason')}
-                  </h3>
-                  <p className="mt-2 text-sm text-foreground">{task.cancel_reason}</p>
-                </section>
-              ) : null}
-
+            {task.spec.selected_tools.length > 0 ? (
               <section className="rounded-lg border border-border/60 bg-background/70 p-5">
                 <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                  {t('tasks.fields.events')}
+                  {t('tasks.fields.tools')}
                 </h3>
-                <ol className="mt-3 space-y-2">
-                  {loading ? (
-                    <li className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <LoadingSpinner className="h-3 w-3" />
-                      <span>{t('tasks.page.refreshing')}</span>
-                    </li>
-                  ) : events.length === 0 ? (
-                    <li className="text-xs text-muted-foreground">—</li>
-                  ) : (
-                    events.map((event) => (
-                      <li
-                        key={event.event_id}
-                        className="rounded-md border border-border/60 bg-background/60 p-3 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="font-medium text-foreground">{event.event_type}</span>
-                          <span className="shrink-0 text-muted-foreground">
-                            {formatUnixSeconds(event.created_at)}
-                          </span>
-                        </div>
-                        {event.message ? (
-                          <p className="mt-1 text-muted-foreground">{event.message}</p>
-                        ) : null}
-                      </li>
-                    ))
-                  )}
-                </ol>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {task.spec.selected_tools.map((tool) => (
+                    <span
+                      key={tool}
+                      className="rounded-md border border-border/60 bg-muted/45 px-2 py-1 font-mono text-[11px] text-muted-foreground"
+                    >
+                      {tool}
+                    </span>
+                  ))}
+                </div>
               </section>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-1 items-center justify-center px-8 py-6">
-            <LoadingSpinner className="h-5 w-5" />
-          </div>
-        )}
+            ) : null}
 
-        {task ? (
-          <div className="shrink-0 bg-card px-8 pb-6 pt-3">
-            <div className="flex flex-wrap justify-end gap-2 rounded-lg border border-border/60 bg-background/70 px-4 py-3 shadow-xs">
-              {isActiveStatus(task.status) ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={actionPending !== null || task.status === 'cancelling'}
-                  onClick={asEventHandler(handleCancel)}
-                >
-                  {t('tasks.actions.cancel')}
-                </Button>
-              ) : null}
-              {task.status === 'failed' ? (
-                <Button
-                  variant="default"
-                  size="sm"
-                  disabled={actionPending !== null}
-                  onClick={asEventHandler(handleRetry)}
-                >
-                  {t('tasks.actions.retry')}
-                </Button>
-              ) : null}
-              {isTerminalStatus(task.status) ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={actionPending !== null}
-                  onClick={asEventHandler(handleDismiss)}
-                >
-                  {t('tasks.actions.dismiss')}
-                </Button>
-              ) : null}
-            </div>
+            {task.summary ? (
+              <section className="rounded-lg border border-border/60 bg-background/70 p-5">
+                <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  {t('tasks.fields.finalOutput')}
+                </h3>
+                <MarkdownBlock className="mt-3 text-foreground">{task.summary}</MarkdownBlock>
+              </section>
+            ) : null}
+
+            {executionPayloadPreview ? (
+              <section className="rounded-lg border border-border/60 bg-background/70 p-5">
+                <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  {t('tasks.fields.executionResult')}
+                </h3>
+                <pre className="mt-3 max-h-52 overflow-auto rounded-md border border-border/60 bg-muted/40 p-3 font-mono text-xs leading-5 text-muted-foreground">
+                  {executionPayloadPreview}
+                </pre>
+              </section>
+            ) : null}
+
+            {task.error ? (
+              <section className="rounded-lg border border-destructive/25 bg-destructive/5 p-5">
+                <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-destructive">
+                  {t('tasks.fields.error')}
+                </h3>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-destructive">{task.error}</p>
+              </section>
+            ) : null}
+
+            {task.cancel_reason ? (
+              <section className="rounded-lg border border-border/60 bg-background/70 p-5">
+                <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  {t('tasks.fields.cancelReason')}
+                </h3>
+                <p className="mt-2 text-sm text-foreground">{task.cancel_reason}</p>
+              </section>
+            ) : null}
+
+            <section className="rounded-lg border border-border/60 bg-background/70 p-5">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                {t('tasks.fields.events')}
+              </h3>
+              <ol className="mt-3 space-y-2">
+                {loading ? (
+                  <li className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <LoadingSpinner className="h-3 w-3" />
+                    <span>{t('tasks.page.refreshing')}</span>
+                  </li>
+                ) : events.length === 0 ? (
+                  <li className="text-xs text-muted-foreground">—</li>
+                ) : (
+                  events.map((event) => (
+                    <li
+                      key={event.event_id}
+                      className="rounded-md border border-border/60 bg-background/60 p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-medium text-foreground">{event.event_type}</span>
+                        <span className="shrink-0 text-muted-foreground">
+                          {formatUnixSeconds(event.created_at)}
+                        </span>
+                      </div>
+                      {event.message ? (
+                        <p className="mt-1 text-muted-foreground">{event.message}</p>
+                      ) : null}
+                    </li>
+                  ))
+                )}
+              </ol>
+            </section>
           </div>
-        ) : null}
-      </SheetContent>
-    </Sheet>
+        </SheetBody>
+      ) : (
+        <SheetBody className="flex items-center justify-center">
+          <LoadingSpinner className="h-5 w-5" />
+        </SheetBody>
+      )}
+
+      {task ? (
+        <SheetFooter className="flex-wrap">
+            {isActiveStatus(task.status) ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={actionPending !== null || task.status === 'cancelling'}
+                onClick={asEventHandler(handleCancel)}
+              >
+                {t('tasks.actions.cancel')}
+              </Button>
+            ) : null}
+            {task.status === 'failed' ? (
+              <Button
+                variant="default"
+                size="sm"
+                disabled={actionPending !== null}
+                onClick={asEventHandler(handleRetry)}
+              >
+                {t('tasks.actions.retry')}
+              </Button>
+            ) : null}
+            {isTerminalStatus(task.status) ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={actionPending !== null}
+                onClick={asEventHandler(handleDismiss)}
+              >
+                {t('tasks.actions.dismiss')}
+              </Button>
+            ) : null}
+        </SheetFooter>
+      ) : null}
+    </TaskDetailSheet>
   );
 };

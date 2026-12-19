@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ActivityDetailDrawer } from '@/pages/tasks-pages/components/ActivityDetailDrawer';
 import { ScheduleActivityPage } from '@/pages/tasks-pages';
 import type { ScheduleActivityDTO } from '@/api';
 
@@ -117,5 +118,57 @@ describe('ScheduleActivityPage', () => {
     schedulesListActivityMock.mockResolvedValue({ activities: [] });
     render(<MemoryRouter><ScheduleActivityPage /></MemoryRouter>);
     await screen.findByText('tasks.scheduled.empty.activity');
+  });
+});
+
+describe('Task detail sheet lifecycle', () => {
+  function withExitAnimation() {
+    // JSDOM does not update a computed style object when the data-state attribute changes.
+    const computed = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, ...args) => {
+      const style = computed(element, ...args);
+      if (element.classList.contains('magi-sheet')) {
+        Object.defineProperty(style, 'animationName', {
+          get: () => element.getAttribute('data-state') === 'closed' ? 'slideOut' : 'slideIn',
+        });
+      }
+      return style;
+    });
+    vi.stubGlobal('CSS', { ...globalThis.CSS, escape: (name: string) => name });
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('retains the detail until exit completes and releases the selection once', async () => {
+    withExitAnimation();
+    const onClose = vi.fn();
+    render(<ActivityDetailDrawer activity={makeActivity()} schedulesById={{}} onClose={onClose} />);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(screen.getByRole('button', {name: 'common.close'}));
+    expect(dialog).toHaveAttribute('data-state', 'closed');
+    expect(dialog).toHaveTextContent('Test activity');
+    expect(onClose).not.toHaveBeenCalled();
+    const end = new Event('animationend', { bubbles: true });
+    Object.defineProperty(end, 'animationName', { value: 'slideOut' });
+    fireEvent(dialog, end);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(dialog).not.toBeInTheDocument();
+  });
+
+  it('interrupts an exit immediately if a different activity replaces the selected record', async () => {
+    withExitAnimation();
+    const onClose = vi.fn();
+    const show = (id: string) => <ActivityDetailDrawer activity={makeActivity({activity_id: id})}
+      schedulesById={{}} onClose={onClose} />;
+    const { rerender } = render(show('previous'));
+    const outgoing = screen.getByRole('dialog');
+    fireEvent.click(screen.getByRole('button', {name: 'common.close'}));
+    expect(outgoing).toHaveAttribute('data-state', 'closed');
+    rerender(show('current'));
+    expect(outgoing).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-state', 'open');
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

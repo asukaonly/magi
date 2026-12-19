@@ -1,8 +1,8 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { TaskDetailSheet } from './TaskDetailSheet';
 import {
-  Sheet,
-  SheetContent,
+  SheetBody,
   SheetDescription,
   SheetHeader,
   SheetTitle,
@@ -31,65 +31,59 @@ export const ScheduleInfoDrawer: React.FC<ScheduleInfoDrawerProps> = ({
 }) => {
   const { t, i18n } = useTranslation('app');
   const locale = i18n?.language;
-  const open = Boolean(schedule);
+  if (!schedule) return null;
 
   return (
-    <Sheet open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <SheetContent size="md">
-        {schedule ? (
-          <>
-            <SheetHeader>
-              <SheetTitle className="leading-snug">
-                {t(`tasks.scheduled.systemJobs.${schedule.target_type}.title`, {
-                  defaultValue: getScheduleTitle(schedule),
-                })}
-              </SheetTitle>
-              <SheetDescription className="sr-only">
-                {t(`tasks.scheduled.systemJobs.${schedule.target_type}.description`, {
-                  defaultValue: t('tasks.scheduled.systemJobs.fallbackDescription'),
-                })}
-              </SheetDescription>
-            </SheetHeader>
-            <div className="min-h-0 flex-1 overflow-y-auto px-8 py-6 text-sm">
-              <p className="leading-6 text-muted-foreground">
-                {t(`tasks.scheduled.systemJobs.${schedule.target_type}.description`, {
-                  defaultValue: t('tasks.scheduled.systemJobs.fallbackDescription'),
-                })}
-              </p>
-              <dl className="mt-5 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('tasks.scheduled.fields.triggerType')}</dt>
-                  <dd className="mt-1 text-foreground">{getScheduleTriggerSummary(schedule)}</dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('tasks.scheduled.columns.lastRun')}</dt>
-                  <dd className="mt-1 text-foreground">{formatUnixSeconds(schedule.target_state?.last_run_at, locale)}</dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('tasks.scheduled.columns.nextRun')}</dt>
-                  <dd className="mt-1 text-foreground">{formatUnixSeconds(schedule.target_state?.next_run_at, locale)}</dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {t('tasks.scheduled.fields.status', { defaultValue: '状态' })}
-                  </dt>
-                  <dd className="mt-1 text-foreground">
-                    {schedule.enabled
-                      ? t('tasks.scheduled.status.enabled', { defaultValue: '已启用' })
-                      : t('tasks.scheduled.status.disabled', { defaultValue: '已禁用' })}
-                  </dd>
-                </div>
-                {schedule.target_state?.last_error ? (
-                  <div className="sm:col-span-2">
-                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-red-500">{t('tasks.scheduled.fields.lastError')}</dt>
-                    <dd className="mt-1 text-red-500">{schedule.target_state.last_error}</dd>
-                  </div>
-                ) : null}
-              </dl>
+    <TaskDetailSheet key={schedule.schedule_id} size="md" onClose={onClose}>
+      <SheetHeader>
+        <SheetTitle className="leading-snug">
+          {t(`tasks.scheduled.systemJobs.${schedule.target_type}.title`, {
+            defaultValue: getScheduleTitle(schedule),
+          })}
+        </SheetTitle>
+        <SheetDescription className="sr-only">
+          {t(`tasks.scheduled.systemJobs.${schedule.target_type}.description`, {
+            defaultValue: t('tasks.scheduled.systemJobs.fallbackDescription'),
+          })}
+        </SheetDescription>
+      </SheetHeader>
+      <SheetBody className="text-sm">
+        <p className="leading-6 text-muted-foreground">
+          {t(`tasks.scheduled.systemJobs.${schedule.target_type}.description`, {
+            defaultValue: t('tasks.scheduled.systemJobs.fallbackDescription'),
+          })}
+        </p>
+        <dl className="mt-5 grid gap-3 sm:grid-cols-2">
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('tasks.scheduled.fields.triggerType')}</dt>
+            <dd className="mt-1 text-foreground">{getScheduleTriggerSummary(schedule)}</dd>
+          </div>
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('tasks.scheduled.columns.lastRun')}</dt>
+            <dd className="mt-1 text-foreground">{formatUnixSeconds(schedule.target_state?.last_run_at, locale)}</dd>
+          </div>
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('tasks.scheduled.columns.nextRun')}</dt>
+            <dd className="mt-1 text-foreground">{formatUnixSeconds(schedule.target_state?.next_run_at, locale)}</dd>
+          </div>
+          <div>
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              {t('tasks.scheduled.fields.status', { defaultValue: '状态' })}
+            </dt>
+            <dd className="mt-1 text-foreground">
+              {schedule.enabled
+                ? t('tasks.scheduled.status.enabled', { defaultValue: '已启用' })
+                : t('tasks.scheduled.status.disabled', { defaultValue: '已禁用' })}
+            </dd>
+          </div>
+          {schedule.target_state?.last_error ? (
+            <div className="sm:col-span-2">
+              <dt className="text-[11px] font-semibold uppercase tracking-wide text-destructive">{t('tasks.scheduled.fields.lastError')}</dt>
+              <dd className="mt-1 text-destructive">{schedule.target_state.last_error}</dd>
             </div>
-          </>
-        ) : null}
-      </SheetContent>
-    </Sheet>
+          ) : null}
+        </dl>
+      </SheetBody>
+    </TaskDetailSheet>
   );
 };

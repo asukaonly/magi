@@ -19,7 +19,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { MarkdownBlock } from '@/components/ui/markdown-block';
-import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
+import { TaskDetailSheet } from './components/TaskDetailSheet';
+import { SheetBody, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { DiscardChangesDialog, useDiscardGuard } from '@/components/ui/discard-changes-dialog';
 import { useTaskContentKey } from './useTaskContentKey';
@@ -275,8 +276,9 @@ const PersonalTasksView = () => {
       {page && page.total > 50 ? <div className="flex items-center justify-between text-sm"><Button variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>{t('personalTasks.previous')}</Button>
         <span>{t('personalTasks.count', {count: page.total})}</span><Button variant="outline" disabled={page.next_offset === null} onClick={() => { if (page.next_offset !== null) setOffset(page.next_offset); }}>{t('personalTasks.next')}</Button></div> : null}
     </div>
-    <Sheet open={selected !== null && editor === null} onOpenChange={(open) => { if (!open) progressGuard.request(() => select(null)); }}>
-      <SheetContent size="lg" handoff={editor !== null}>
+    {selected && (
+      <TaskDetailSheet key={selected} size="lg" handoff={editor !== null}
+        guard={progressGuard.request} onClose={() => select(null)}>
         <SheetHeader><SheetTitle>{current?.item.title ?? t('personalTasks.detail')}</SheetTitle><SheetDescription>{t('personalTasks.detailHint')}</SheetDescription></SheetHeader>
         {detailError ? <p role="alert" className="px-6 text-sm text-destructive">{t('personalTasks.detailFailed')}</p> : null}
         {current ? <SheetBody className="space-y-6">
@@ -310,8 +312,8 @@ const PersonalTasksView = () => {
             })}{change.note ? <MarkdownBlock>{change.note}</MarkdownBlock> : null}</li>)}</ol>{current.next_history_offset !== null ? <Button variant="ghost" disabled={historyPending} onClick={() => { void loadHistory(); }}>{t('personalTasks.moreHistory')}</Button> : null}
           </div>
         </SheetBody> : null}
-      </SheetContent>
-    </Sheet>
+      </TaskDetailSheet>
+    )}
     {editor ? <PersonalTaskEditor key={editor.item?.id ?? 'new'} item={editor.item} parentId={editor.parentId} projectRevision={projectRevision} onClose={() => setEditor(null)} onSaved={(item) => { setEditor(null); select(item.id); refresh(); }} /> : null}
     <DiscardChangesDialog {...progressGuard.dialog} />
     <ConfirmDialog
