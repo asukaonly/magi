@@ -1,13 +1,13 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useLocation } from 'react-router';
 import { useChatShellStore, useConversationStore } from '@/stores';
 import { isMacPlatform } from '@/lib/platform';
 import { cn } from '@/lib/utils';
-import { PanelLeft, PanelRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, PanelLeft, PanelRight, Search } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { panelByPathname } from '@/domain/chat/shell-routing';
 import { ChatWorkspacePicker } from './ChatWorkspacePicker';
-import { ModuleNavigation } from './ModuleNavigation';
+import { ModuleNavigation, titleBarSelectionClass } from './ModuleNavigation';
 import { DesktopTitleBar } from './DesktopTitleBar';
 import { NotificationBell } from './NotificationBell';
 import { Calendar } from '@/components/ui/calendar';
@@ -15,142 +15,97 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 
 const SCALE_OPTIONS = ['day', 'week', 'month'] as const;
 
+function TimelineHourControls() {
+  const { t } = useTranslation('app');
+  const panel = useChatShellStore(state => state.timelinePanel);
+  const selected = new Date(panel.viewportStart * 1000);
+  const number = (value: number) => String(value).padStart(2, '0');
+  const selectHour = (date: Date, hour: number) => {
+    const day = `${date.getFullYear()}-${number(date.getMonth() + 1)}-${number(date.getDate())}`;
+    panel.onSelectFromDateInput?.(`${day}T${number(hour)}:00`);
+  };
 
-const TimelineTitleBarSlot: React.FC = () => {
+  return (
+    <div className="flex w-max items-center gap-1">
+      <button type="button" onClick={() => panel.onPrevious?.()} aria-label={t('timeline.nav.previous')}
+        className={cn('rounded-md p-1.5', titleBarSelectionClass(false))}>
+        <ChevronLeft size={16}/>
+      </button>
+      <Popover>
+        <PopoverTrigger asChild>
+          <button type="button" id="timeline-review-date"
+            className={cn('h-7 rounded-md px-2', titleBarSelectionClass(false))}>
+            {panel.dateLabel}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-auto p-0" onMouseDown={event => event.stopPropagation()}>
+          <Calendar mode="single" selected={selected} initialFocus
+            onSelect={date => { if (date) selectHour(date, selected.getHours()); }} />
+          <div className="border-t border-border px-3 py-2">
+            <div className="mb-1.5 text-xs text-muted-foreground">{t('timeline.titlebar.hour')}</div>
+            <div className="grid grid-cols-6 gap-1">
+              {Array.from({ length: 24 }, (_, hour) => (
+                <button key={hour} type="button" onClick={() => selectHour(selected, hour)}
+                  aria-pressed={hour === selected.getHours()}
+                  className={cn('rounded px-2 py-1 text-xs', titleBarSelectionClass(hour === selected.getHours()))}>
+                  {number(hour)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </PopoverContent>
+      </Popover>
+      <button type="button" disabled={!panel.canGoNext} onClick={() => panel.onNext?.()} aria-label={t('timeline.nav.next')}
+        className={cn('rounded-md p-1.5 disabled:cursor-not-allowed disabled:opacity-30', titleBarSelectionClass(false))}>
+        <ChevronRight size={16}/>
+      </button>
+    </div>
+  );
+}
+
+function TimelineTitleBarSlot({ calendar }: { calendar: boolean }) {
   const { t } = useTranslation('app');
   const panel = useChatShellStore((s) => s.timelinePanel);
 
   return (
-    <div className="flex h-full min-w-0 flex-1 items-center gap-2 overflow-x-auto px-2 text-xs">
-      <ModuleNavigation section="timeline" />
-      {/* Scale tab group */}
-      <div className="flex rounded-md bg-foreground/5 p-0.5">
-        {SCALE_OPTIONS.map((s) => (
-          <button
-            key={s}
-            type="button"
-            aria-pressed={s === panel.scale}
-            data-active={s === panel.scale ? 'true' : 'false'}
-            onClick={() => panel.onScaleChange?.(s)}
-            onMouseDown={(e) => e.stopPropagation()}
-            aria-label={t(`timeline.scale.${s}`)}
-            className={cn(
-              'min-w-[28px] rounded-sm px-2.5 py-1 text-center transition-colors',
-              s === panel.scale
-                ? 'bg-[hsl(var(--app-chrome-elevated))] text-foreground shadow-xs'
-                : 'text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {t(`timeline.scaleShort.${s}`, {
-              defaultValue: t(`timeline.scale.${s}`),
-            })}
-          </button>
-        ))}
+    <div className="flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-xs">
+      <div className="min-w-0 flex-1 overflow-x-auto">
+        {calendar && panel.scale === 'hour' && <TimelineHourControls />}
       </div>
-      {panel.scale === "hour" ? <>
-      {/* Date label + prev/next nav grouped together */}
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => panel.onPrevious?.()}
-          onMouseDown={(e) => e.stopPropagation()}
-          aria-label={t('timeline.nav.previous')}
-          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-[hsl(var(--app-chrome-elevated)/0.78)] hover:text-foreground"
-        >
-          ‹
-        </button>
-        <Popover>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              onMouseDown={(e) => e.stopPropagation()}
-              data-no-drag
-              id="timeline-review-date"
-              className="w-[160px] cursor-pointer rounded border border-transparent bg-transparent px-2 py-0.5 text-center text-xs text-muted-foreground transition-colors hover:bg-[hsl(var(--app-chrome-elevated)/0.72)] hover:text-foreground"
-            >
-              {panel.dateLabel}
-            </button>
-          </PopoverTrigger>
-          <PopoverContent
-            align="center"
-            className="w-auto p-0"
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-              <>
-                <Calendar
-                  mode="single"
-                  selected={new Date(panel.viewportStart * 1000)}
-                  onSelect={(date) => {
-                    if (!date) return;
-                    const y = date.getFullYear();
-                    const m = String(date.getMonth() + 1).padStart(2, "0");
-                    const d = String(date.getDate()).padStart(2, "0");
-                    if (panel.scale === "hour") {
-                      const currentHour = new Date(panel.viewportStart * 1000).getHours();
-                      const hh = String(currentHour).padStart(2, "0");
-                      panel.onSelectFromDateInput?.(`${y}-${m}-${d}T${hh}:00`);
-                    } else {
-                      panel.onSelectFromDateInput?.(`${y}-${m}-${d}`);
-                    }
-                  }}
-                  initialFocus
-                />
-                {panel.scale === "hour" ? (
-                  <div className="border-t border-border px-3 py-2">
-                    <div className="mb-1.5 text-[10px] uppercase tracking-[0.15em] text-muted-foreground">
-                      {t('timeline.titlebar.hour', { defaultValue: 'Hour' })}
-                    </div>
-                    <div className="grid grid-cols-6 gap-1">
-                      {Array.from({ length: 24 }, (_, i) => i).map((h) => {
-                        const selectedHour = new Date(panel.viewportStart * 1000).getHours();
-                        const isSel = h === selectedHour;
-                        return (
-                          <button
-                            key={h}
-                            type="button"
-                            onMouseDown={(e) => e.stopPropagation()}
-                            onClick={() => {
-                              const dt = new Date(panel.viewportStart * 1000);
-                              const y = dt.getFullYear();
-                              const m = String(dt.getMonth() + 1).padStart(2, "0");
-                              const dd = String(dt.getDate()).padStart(2, "0");
-                              const hh = String(h).padStart(2, "0");
-                              panel.onSelectFromDateInput?.(`${y}-${m}-${dd}T${hh}:00`);
-                            }}
-                            className={cn(
-                              "rounded px-2 py-1 text-xs",
-                              isSel
-                                ? "bg-foreground text-background"
-                                : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
-                            )}
-                          >
-                            {String(h).padStart(2, "0")}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ) : null}
-              </>
-          </PopoverContent>
-        </Popover>
-        <button
-          type="button"
-          disabled={!panel.canGoNext}
-          onClick={() => panel.onNext?.()}
-          onMouseDown={(e) => e.stopPropagation()}
-          aria-label={t('timeline.nav.next')}
-          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-[hsl(var(--app-chrome-elevated)/0.78)] hover:text-foreground disabled:cursor-not-allowed disabled:opacity-30"
-        >
-          ›
-        </button>
+      {/* Center on the window above the compact layout, independent of platform controls. */}
+      <div className="shrink-0 min-[960px]:absolute min-[960px]:left-1/2 min-[960px]:-translate-x-1/2">
+        <ModuleNavigation section="timeline" />
       </div>
-      </> : null}
-      <button type="button" aria-label={t('timeline.find.title')} onMouseDown={event => event.stopPropagation()}
-        onClick={() => panel.onOpenHistory?.()} className="rounded-md p-2 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"><Search className="h-4 w-4" /></button>
+      <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
+        {calendar && <>
+          <div className="ml-auto flex shrink-0 gap-0.5">
+            {SCALE_OPTIONS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={s === panel.scale}
+                data-active={s === panel.scale ? 'true' : 'false'}
+                onClick={() => panel.onScaleChange?.(s)}
+                onMouseDown={(e) => e.stopPropagation()}
+                aria-label={t(`timeline.scale.${s}`)}
+                className={cn(
+                  'h-7 min-w-7 rounded-md px-2.5 text-center font-medium',
+                  titleBarSelectionClass(s === panel.scale),
+                )}
+              >
+                {t(`timeline.scaleShort.${s}`, {
+                  defaultValue: t(`timeline.scale.${s}`),
+                })}
+              </button>
+            ))}
+          </div>
+          <button type="button" aria-label={t('timeline.find.title')} onMouseDown={event => event.stopPropagation()}
+            onClick={() => panel.onOpenHistory?.()} className={cn('shrink-0 rounded-md p-2', titleBarSelectionClass(false))}><Search className="h-4 w-4" /></button>
+        </>}
+      </div>
     </div>
   );
-};
+}
 
 /**
  * App-wide title bar. Sits as the first row of MainLayout and spans the
@@ -198,7 +153,7 @@ export const AppTitleBar = () => {
         <PanelLeft size={16} />
       </button>
       {section === 'timeline' ? (
-        location.pathname.replace(/\/$/, '') === '/timeline' ? <TimelineTitleBarSlot /> : <ModuleNavigation section="timeline" />
+        <TimelineTitleBarSlot calendar={location.pathname.replace(/\/$/, '') === '/timeline'} />
       ) : section === 'memory' || section === 'tasks' ? (
         <ModuleNavigation section={section} />
       ) : (

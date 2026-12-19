@@ -37,6 +37,15 @@ const taskLinks: Destination[] = [
   { label: 'shell.tasks.activity', path: '/tasks/schedules/activity', operator: true },
 ];
 
+export function titleBarSelectionClass(active: boolean) {
+  return cn(
+    'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+    active
+      ? 'bg-[hsl(var(--sidebar-active)/0.68)] text-[hsl(var(--sidebar-active-foreground))]'
+      : 'text-muted-foreground hover:bg-[hsl(var(--sidebar-hover)/0.62)] hover:text-foreground',
+  );
+}
+
 export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' | 'timeline' }) {
   const { t } = useTranslation('app');
   const { pathname } = useLocation();
@@ -64,8 +73,8 @@ export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' | 't
             onClick={path === '/timeline' && link.path === '/timeline/experiences'
               ? () => useChatShellStore.getState().timelinePanel.rememberPosition?.() : undefined}
             aria-current={active ? 'page' : undefined} aria-label={t(link.label)}
-            className={cn('flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-[hsl(var(--sidebar-hover)/0.62)] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-              active && 'bg-[hsl(var(--sidebar-active)/0.68)] text-[hsl(var(--sidebar-active-foreground))]')}>
+            className={cn('flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium',
+              titleBarSelectionClass(active))}>
             {t(link.label)}
             {count > 0 && <span className="text-xs tabular-nums text-primary">{Math.min(count, 99)}</span>}
           </Link>

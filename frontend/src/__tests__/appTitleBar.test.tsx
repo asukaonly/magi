@@ -61,6 +61,44 @@ describe('AppTitleBar', () => {
     expect(nav.querySelector('a[aria-current="page"]')).toHaveAttribute('href', destination);
   });
 
+  it('retains the focused timeline link when calendar controls disappear and uses the same selected colors', () => {
+    renderBar('/timeline');
+    const [calendar, experiences] = screen.getAllByRole('link');
+    const active = screen.getByRole('button', { name: i18n.t('timeline.scale.day', { ns: 'app' }) });
+    for (const element of [calendar, active]) {
+      expect(element).toHaveClass('bg-[hsl(var(--sidebar-active)/0.68)]', 'text-[hsl(var(--sidebar-active-foreground))]', 'focus-visible:ring-2');
+      expect(element.className).not.toContain('hover:');
+    }
+    experiences.focus();
+    fireEvent.click(experiences);
+    expect(experiences).toHaveFocus();
+    expect(experiences).toHaveAttribute('aria-current', 'page');
+    expect(experiences.className).not.toContain('hover:');
+    expect(calendar.className).toContain('hover:');
+    expect(active).not.toBeInTheDocument();
+    fireEvent.click(calendar);
+    expect(calendar).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: i18n.t('timeline.scale.day', { ns: 'app' }) })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps the selected local day when changing the hour', () => {
+    const original = useChatShellStore.getState().timelinePanel;
+    const select = vi.fn();
+    useChatShellStore.getState().setTimelinePanel({
+      scale: 'hour', viewportStart: new Date(2026, 2, 15, 9).getTime() / 1000,
+      dateLabel: 'March 15 at 9', onSelectFromDateInput: select,
+    });
+    const bar = renderBar('/timeline');
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'March 15 at 9' }));
+      fireEvent.click(screen.getByRole('button', { name: '07', pressed: false }));
+      expect(select).toHaveBeenCalledWith('2026-03-15T07:00');
+    } finally {
+      bar.unmount();
+      useChatShellStore.setState({ timelinePanel: original });
+    }
+  });
+
   it('hides default managed chat-workspace paths and compacts custom project paths to basename', () => {
     expect(getCompactWorkspaceLabel(null)).toBeNull();
     expect(getCompactWorkspaceLabel('')).toBeNull();

@@ -108,7 +108,9 @@ Expected product behavior:
 
 ## Experiences and original records
 
-Timeline has two views. The calendar at `/timeline` opens first. Experiences
+Timeline has two views. Their links stay centered when changing views.
+The calendar at `/timeline` opens first, with the scale and search controls
+on the right and the hour picker on the left when viewing one hour. Experiences
 at `/timeline/experiences` opens to a collection with All, Ongoing and
 Completed filters once the collection has content. The first visit offers
 direct search and up to one suggestion. Rows show the user's note, chapter
