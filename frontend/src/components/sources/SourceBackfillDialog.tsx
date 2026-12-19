@@ -4,6 +4,7 @@ import { CalendarRange, Check, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { Button } from '@/components/ui/button';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import {
   Dialog,
   DialogContent,
@@ -184,28 +185,26 @@ export const SourceBackfillDialog = ({
                 {t('sourceBackfill.custom.title')}
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
-                <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
                   <span>{t('sourceBackfill.custom.start')}</span>
-                  <input
-                    aria-label={t('sourceBackfill.custom.start')}
-                    type="date"
+                  <DateTimeField
+                    label={t('sourceBackfill.custom.start')}
                     value={startDate}
+                    max={endDate}
                     disabled={isSubmitting}
-                    onChange={(event) => setStartDate(event.target.value)}
-                    className="h-9 w-full rounded-md border border-border/70 bg-background px-2.5 text-sm text-foreground outline-hidden transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15"
+                    onChange={setStartDate}
                   />
-                </label>
-                <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+                </div>
+                <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
                   <span>{t('sourceBackfill.custom.end')}</span>
-                  <input
-                    aria-label={t('sourceBackfill.custom.end')}
-                    type="date"
+                  <DateTimeField
+                    label={t('sourceBackfill.custom.end')}
                     value={endDate}
+                    min={startDate}
                     disabled={isSubmitting}
-                    onChange={(event) => setEndDate(event.target.value)}
-                    className="h-9 w-full rounded-md border border-border/70 bg-background px-2.5 text-sm text-foreground outline-hidden transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15"
+                    onChange={setEndDate}
                   />
-                </label>
+                </div>
               </div>
               {customErrorKey ? (
                 <p className="mt-2 text-xs leading-5 text-destructive">{t(customErrorKey)}</p>

@@ -8,13 +8,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { type L1Event } from '@/api/modules/memory';
 import { cn } from '@/lib/utils';
 import {
   MEMORY_ACTION_BUTTON_CLASS,
   MEMORY_EMPTY_PANEL_CLASS,
-  MEMORY_FILTER_INPUT_CLASS,
 } from '../MemoryPageFrame';
 import { formatInteger, formatOverviewTimestamp } from '../overview/overviewModel';
 
@@ -184,7 +184,7 @@ export function SourceRecentEvents({
           </PopoverTrigger>
           <PopoverContent
             align="start"
-            className="w-[280px] border-[hsl(var(--memory-input-border)/0.68)] bg-[hsl(var(--memory-panel-elevated))] p-2 text-[hsl(var(--memory-title))] shadow-[0_18px_36px_rgba(15,23,42,0.08)]"
+            className="w-80 max-w-[calc(100vw-1rem)] border-[hsl(var(--memory-input-border)/0.68)] bg-[hsl(var(--memory-panel-elevated))] p-2 text-[hsl(var(--memory-title))] shadow-[0_18px_36px_rgba(15,23,42,0.08)]"
           >
             <div className="grid gap-1">
               {SOURCE_DETAIL_TIME_RANGES.map((value) => (
@@ -208,21 +208,25 @@ export function SourceRecentEvents({
             </div>
             <div className="my-2 h-px bg-[hsl(var(--memory-divider)/0.56)]" />
             <div className="grid gap-2 px-1 pb-1">
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="date"
-                  aria-label={t('memory.sourcesPage.detail.customStart')}
-                  value={draftCustomStartDate}
-                  onChange={(event) => setDraftCustomStartDate(event.target.value)}
-                  className={cn(MEMORY_FILTER_INPUT_CLASS, 'w-full border px-2 text-xs')}
-                />
-                <input
-                  type="date"
-                  aria-label={t('memory.sourcesPage.detail.customEnd')}
-                  value={draftCustomEndDate}
-                  onChange={(event) => setDraftCustomEndDate(event.target.value)}
-                  className={cn(MEMORY_FILTER_INPUT_CLASS, 'w-full border px-2 text-xs')}
-                />
+              <div className="grid gap-2 text-xs text-muted-foreground min-[360px]:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <span>{t('memory.sourcesPage.detail.customStart')}</span>
+                  <DateTimeField
+                    label={t('memory.sourcesPage.detail.customStart')}
+                    value={draftCustomStartDate}
+                    max={draftCustomEndDate}
+                    onChange={setDraftCustomStartDate}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span>{t('memory.sourcesPage.detail.customEnd')}</span>
+                  <DateTimeField
+                    label={t('memory.sourcesPage.detail.customEnd')}
+                    value={draftCustomEndDate}
+                    min={draftCustomStartDate}
+                    onChange={setDraftCustomEndDate}
+                  />
+                </div>
               </div>
               <button
                 type="button"

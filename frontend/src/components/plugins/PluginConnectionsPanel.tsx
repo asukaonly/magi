@@ -11,6 +11,7 @@ import { PluginSettingsActions } from '@/components/settings/PluginSettingsActio
 import { PluginSettingsCustomBlocks } from '@/components/settings/PluginSettingsCustomBlocks';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { validateConnectionField } from './connection-validation';
@@ -139,14 +140,20 @@ export const PluginConnectionsPanel = ({ pluginId, pluginName, fields, canEnable
       <Button disabled={blocked || !canEnable} onClick={openSetup}>{t('plugins.connections.connect')}</Button>
     </div> : null}
     {!canEnable ? <p className="text-xs text-muted-foreground">{t('plugins.connections.authorizationRequired')}</p> : null}
-    {connections.length > 1 ? <label className="flex items-center gap-3 text-sm">
-      <span id={titleId}>{t('plugins.connections.choose')}</span>
-      <select className="rounded-md border border-input bg-background px-3 py-2" value={selected?.connection_id ?? ''}
-        onChange={event => { setLocalSelection(event.target.value); onSelectConnection?.(event.target.value); }}>
-        <option value="" disabled>{t('plugins.connections.choose')}</option>
-        {connections.map(connection => <option key={connection.connection_id} value={connection.connection_id}>{settings.read(connectionSettingsSeed(connection, fields)).name}</option>)}
-      </select>
-    </label> : null}
+    {connections.length > 1 ? <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-3">
+      <span id={titleId} className="shrink-0">{t('plugins.connections.title')}</span>
+      <ChoiceField
+        ariaLabel={t('plugins.connections.title')}
+        placeholder={t('plugins.connections.choose')}
+        className="sm:max-w-sm"
+        value={selected?.connection_id ?? ''}
+        options={connections.map(connection => ({
+          value: connection.connection_id,
+          label: settings.read(connectionSettingsSeed(connection, fields)).name,
+        }))}
+        onChange={id => { setLocalSelection(id); onSelectConnection?.(id); }}
+      />
+    </div> : null}
     {selected && seed && draft ? <>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p id={connections.length === 1 ? titleId : undefined} className="text-sm font-medium">{draft.name}</p>

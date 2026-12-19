@@ -28,6 +28,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import { ChoiceField } from '@/components/ui/select';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -53,7 +54,7 @@ import {
   type SourceTodaySummaryResponse,
 } from '@/api/modules/sources';
 import { cn } from '@/lib/utils';
-import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS, MEMORY_FILTER_INPUT_CLASS } from './MemoryPageFrame';
+import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS } from './MemoryPageFrame';
 import {
   formatInteger,
   formatOverviewTimestamp,
@@ -903,18 +904,26 @@ export const MemorySourceDetailPage = () => {
         <div className="space-y-4">
           {sourceConnections.length > 1 || selectedConnectionId ? (
             <div className="space-y-2 rounded-xl bg-[hsl(var(--memory-panel-subtle)/0.42)] px-5 py-4">
-              <label className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-3">
+              <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-3">
                 <span className="shrink-0">{t('plugins.connections.title')}</span>
-                <select value={selectedSource?.connection_id ?? ''} onChange={(event) => {
-                  const next = new URLSearchParams(searchParams);
-                  if (event.target.value) next.set('connection', event.target.value);
-                  else next.delete('connection');
-                  setSearchParams(next);
-                }} className={cn(MEMORY_FILTER_INPUT_CLASS, 'min-w-0 w-full sm:max-w-sm')}>
-                  <option value="">{t('plugins.connections.choose')}</option>
-                  {sourceConnections.map((source) => <option key={source.connection_id} value={source.connection_id}>{source.connection_display_name}</option>)}
-                </select>
-              </label>
+                <ChoiceField
+                  ariaLabel={t('plugins.connections.title')}
+                  className="sm:max-w-sm"
+                  value={selectedSource?.connection_id ?? ''}
+                  options={[
+                    { value: '', label: t('plugins.connections.choose') },
+                    ...sourceConnections.map(source => ({
+                      value: source.connection_id, label: source.connection_display_name,
+                    })),
+                  ]}
+                  onChange={id => {
+                    const next = new URLSearchParams(searchParams);
+                    if (id) next.set('connection', id);
+                    else next.delete('connection');
+                    setSearchParams(next);
+                  }}
+                />
+              </div>
               {!selectedSource ? <p className="text-sm text-[hsl(var(--memory-muted))]">{t('memory.sourcesPage.chooseConnection')}</p> : null}
               <p className="text-xs leading-5 text-[hsl(var(--memory-muted))]">{t('memory.sourcesPage.connectionScope')}</p>
             </div>

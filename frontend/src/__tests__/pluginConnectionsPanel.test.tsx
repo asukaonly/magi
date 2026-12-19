@@ -133,15 +133,21 @@ describe('PluginConnectionsPanel', () => {
     mocks.listConnections.mockResolvedValue([connection('work', 'Work'), connection()]);
     const selected = vi.fn();
     render(<PluginConnectionsPanel pluginId="example" fields={fields} onSelectConnection={selected} renderConnection={item => <p>Status for {item.display_name}</p>} />);
-    const select = await screen.findByRole('combobox');
+    const user = userEvent.setup();
+    const select = await screen.findByRole('combobox', { name: 'plugins.connections.title' });
+    const selectAccount = async (name: string) => {
+      await user.click(select);
+      await user.click(await screen.findByRole('option', { name }));
+    };
     expect(screen.queryByLabelText(/Directory/)).not.toBeInTheDocument();
-    await userEvent.selectOptions(select, 'home');
+    await selectAccount('Home');
     expect(selected).toHaveBeenCalledWith('home');
     expect(screen.getByText('Status for Home')).toBeVisible();
-    await userEvent.clear(screen.getByLabelText(/Directory/)); await userEvent.type(screen.getByLabelText(/Directory/), '/draft');
-    await userEvent.selectOptions(select, 'work');
+    await user.clear(screen.getByLabelText(/Directory/));
+    await user.type(screen.getByLabelText(/Directory/), '/draft');
+    await selectAccount('Work');
     expect(screen.getByLabelText(/Directory/)).toHaveValue('/Work');
-    await userEvent.selectOptions(select, 'home');
+    await selectAccount('Home');
     expect(screen.getByLabelText(/Directory/)).toHaveValue('/draft');
   });
   it('shows retry only after a load failure', async () => {

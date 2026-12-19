@@ -222,7 +222,8 @@ describe('P1-D1 source detail forgetting and portrait correction history', () =>
     expect(screen.queryByText('memory.sourcesPage.actions.clearRecords')).toBeNull();
     expect(memoryApi.previewForgetSource).not.toHaveBeenCalled();
     await user.keyboard('{Escape}');
-    await user.selectOptions(screen.getByLabelText('plugins.connections.title'), 'other');
+    await user.click(screen.getByRole('combobox', { name: 'plugins.connections.title' }));
+    await user.click(await screen.findByRole('option', { name: 'Work' }));
     await user.click(more());
     await user.click(await screen.findByText('memory.sourcesPage.actions.clearRecords'));
     expect(memoryApi.previewForgetSource).toHaveBeenCalledWith('chrome_history', 'other');

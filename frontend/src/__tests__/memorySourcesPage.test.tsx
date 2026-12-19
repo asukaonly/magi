@@ -516,6 +516,15 @@ const renderDetail = (search = '') => render(
     <Routes><Route path="/memory/sources/:sourceName" element={<MemorySourceDetailPage />} /></Routes>
   </MemoryRouter>,
 );
+const chooseConnection = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(await screen.findByRole('combobox', { name: '连接' }));
+  await user.click(await screen.findByRole('option', { name }));
+};
+const chooseDate = async (user: ReturnType<typeof userEvent.setup>, name: string, value: string) => {
+  await user.click(screen.getByRole('button', { name }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'controls.date' }), { target: { value } });
+  await user.click(screen.getByRole('button', { name: 'controls.apply' }));
+};
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -612,7 +621,7 @@ describe('MemorySourcesPage', () => {
       </MemoryRouter>,
     );
     await user.click(await screen.findByTestId('source-ledger-chrome_history'));
-    expect(await screen.findByRole('combobox', { name: '连接' })).toHaveValue('');
+    expect(await screen.findByRole('combobox', { name: '连接' })).toHaveTextContent('选择连接');
   });
 
   it('shows aggregate totals and the combined status without borrowing a connected account label or sync time', async () => {
@@ -667,21 +676,23 @@ describe('MemorySourcesPage', () => {
     ] } as never);
     renderDetail();
     const chooser = await screen.findByRole('combobox', { name: '连接' });
-    expect(chooser).toHaveValue('');
+    expect(chooser).toHaveTextContent('选择连接');
     expect(screen.getByText('请选择连接，再同步或调整这个来源。')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '同步一次' })).not.toBeInTheDocument();
     expect(within(screen.getByTestId('source-detail-facts')).getByText('233')).toBeInTheDocument();
     expect(within(screen.getByTestId('source-detail-facts')).getByText('44')).toBeInTheDocument();
-    await user.selectOptions(chooser, 'chrome-home');
+    await chooseConnection(user, 'Home');
     await user.click(screen.getByRole('button', { name: '同步一次' }));
     await waitFor(() => expect(sourcesApi.requestSync).toHaveBeenCalledWith('chrome_history', 'chrome-home'));
     expect(within(screen.getByTestId('source-detail-facts')).getByText('233')).toBeInTheDocument();
     expect(memoryApi.getL1Events).toHaveBeenCalledWith({ source: 'chrome_history', limit: 50, offset: 0 });
+    await chooseConnection(user, '选择连接');
+    expect(screen.queryByRole('button', { name: '同步一次' })).not.toBeInTheDocument();
   });
 
   it('does not fall back to another account when the URL connection is absent', async () => {
     renderDetail('?connection=removed-account');
-    expect(await screen.findByRole('combobox', { name: '连接' })).toHaveValue('');
+    expect(await screen.findByRole('combobox', { name: '连接' })).toHaveTextContent('选择连接');
     expect(screen.queryByRole('button', { name: '同步一次' })).not.toBeInTheDocument();
     expect(pluginsApi.getConnection).not.toHaveBeenCalled();
     expect(sourcesApi.requestSync).not.toHaveBeenCalled();
@@ -693,9 +704,9 @@ describe('MemorySourcesPage', () => {
     payload.sources[0] = { ...payload.sources[0], enabled: false, status: 'disabled' };
     vi.mocked(sourcesApi.getStatus).mockResolvedValue(payload as never);
     renderDetail();
-    await user.selectOptions(await screen.findByRole('combobox', { name: '连接' }), 'chrome-work');
+    await chooseConnection(user, 'Work');
     expect(screen.getByRole('button', { name: '启用来源' })).toBeInTheDocument();
-    await user.selectOptions(screen.getByRole('combobox', { name: '连接' }), 'chrome-home');
+    await chooseConnection(user, 'Home');
     await user.click(screen.getByRole('button', { name: '补旧数据' }));
     await user.click(screen.getByRole('button', { name: '开始补回' }));
     await waitFor(() => expect(sourcesApi.requestSync).toHaveBeenCalledWith('chrome_history', 'chrome-home', {
@@ -712,7 +723,7 @@ describe('MemorySourcesPage', () => {
     await user.click(await screen.findByRole('button', { name: '更多操作' }));
     await user.click(screen.getByRole('menuitem', { name: '暂停' }));
     await waitFor(() => expect(pluginsApi.getConnection).toHaveBeenCalledWith('chrome-history', 'chrome-work'));
-    await user.selectOptions(screen.getByRole('combobox', { name: '连接' }), 'chrome-home');
+    await chooseConnection(user, 'Home');
     await act(async () => pending.resolve({ plugin_id: 'chrome-history', connection_id: 'chrome-work', revision: 3, settings: {} } as never));
     expect(pluginsApi.updateConnection).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
@@ -726,7 +737,7 @@ describe('MemorySourcesPage', () => {
     vi.mocked(sourcesApi.requestSync).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     renderDetail('?connection=chrome-work');
     await user.click(await screen.findByRole('button', { name: '同步一次' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: '连接' }), 'chrome-home');
+    await chooseConnection(user, 'Home');
     await user.click(screen.getByRole('button', { name: '同步一次' }));
     await act(async () => first.resolve({ source_name: 'chrome_history', connection_id: 'chrome-work', queued: true }));
     expect(screen.getByRole('button', { name: '同步中' })).toBeDisabled();
@@ -1287,8 +1298,13 @@ describe('MemorySourcesPage', () => {
 
     await user.click(screen.getByRole('button', { name: '补旧数据' }));
     await user.click(await screen.findByRole('radio', { name: '自定义' }));
-    fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: '2026-06-01' } });
-    fireEvent.change(screen.getByLabelText('结束日期'), { target: { value: '2026-06-30' } });
+    await chooseDate(user, '开始日期', '2026-06-01');
+    expect(screen.getByRole('button', { name: '开始补回' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: '结束日期' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'controls.date' }), { target: { value: '2026-05-31' } });
+    expect(screen.getByRole('button', { name: 'controls.apply' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    await chooseDate(user, '结束日期', '2026-06-30');
     await user.click(screen.getByRole('button', { name: '开始补回' }));
 
     await waitFor(() =>
@@ -1450,6 +1466,20 @@ describe('MemorySourcesPage', () => {
     expect(screen.getByText('已显示 75 / 共 75 条')).toBeInTheDocument();
   });
 
+  it('keeps open-ended event filters when one date is cleared', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await screen.findByRole('button', { name: '全部' }));
+    await chooseDate(user, '开始日期', '2026-06-01');
+    await chooseDate(user, '结束日期', '2026-06-30');
+    await user.click(screen.getByRole('button', { name: '结束日期' }));
+    await user.click(await screen.findByRole('button', { name: 'controls.clear' }));
+    await user.click(screen.getByRole('button', { name: '应用' }));
+    await waitFor(() => expect(memoryApi.getL1Events).toHaveBeenLastCalledWith({
+      source: 'chrome_history', limit: 50, offset: 0, start_date: '2026-06-01',
+    }));
+  });
+
   it('filters source detail events by text and a custom date range', async () => {
     vi.mocked(memoryApi.getL1Events).mockResolvedValue({
       items: [buildEvent(1, { event_id: 'filtered-1', content: 'Bilibili result' })],
@@ -1470,8 +1500,8 @@ describe('MemorySourcesPage', () => {
     await screen.findByText('最近进入记忆的内容');
     expect(screen.queryByLabelText('全部类型')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '全部' }));
-    await user.type(screen.getByLabelText('开始日期'), '2026-07-01');
-    await user.type(screen.getByLabelText('结束日期'), '2026-07-03');
+    await chooseDate(user, '开始日期', '2026-07-01');
+    await chooseDate(user, '结束日期', '2026-07-03');
     await user.click(screen.getByRole('button', { name: '应用' }));
     await user.type(screen.getByPlaceholderText('搜索内容'), 'bilibili');
     await user.click(screen.getByRole('button', { name: '搜索' }));
