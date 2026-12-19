@@ -18,9 +18,10 @@ import { Button } from '@/components/ui/button';
 import { EmptyStateAvailableSources } from '@/components/empty-state/EmptyStateAvailableSources';
 import HistoryImportsSection, { type HistoryImportsAvailability } from '@/components/history-imports/HistoryImportsSection';
 import { AddSourceSheet } from '@/components/sources/AddSourceSheet';
-import { memoryApi, type L1Event, type MemoryDashboard } from '@/api/modules/memory';
+import { memoryApi, type MemoryDashboard } from '@/api/modules/memory';
 import {
   sourcesApi,
+  type SourceActivitySpan,
   type SourceStatusItem,
   type SourceStatusResponse,
   type SourceTodaySummaryResponse,
@@ -55,10 +56,10 @@ const sourceDetailPath = (sourceName: string): string => (
   `/memory/sources/${encodeURIComponent(sourceName)}`
 );
 
-type SourceOverviewPart = 'dashboard' | 'status' | 'today' | 'events';
+type SourceOverviewPart = 'dashboard' | 'status' | 'today';
 
 const EMPTY_SOURCE_READ_ERRORS: Record<SourceOverviewPart, boolean> = {
-  dashboard: false, status: false, today: false, events: false,
+  dashboard: false, status: false, today: false,
 };
 
 const sourceSyncLabel = (
@@ -202,39 +203,27 @@ function SourcePulseSection({
   rows,
   dashboard,
   todaySummary,
-  todayEvents,
   sourceStatusKnown,
-  todayEventsKnown,
 }: {
   rows: SourceLedgerRow[];
   dashboard: MemoryDashboard | null;
   todaySummary: SourceTodaySummaryResponse | null;
-  todayEvents: L1Event[];
   sourceStatusKnown: boolean;
-  todayEventsKnown: boolean;
 }) {
   const { t } = useTranslation('app');
   const todayCounts = getTodayCountMap(todaySummary);
+  const eventGroups = new Map<string, SourceActivitySpan[]>();
   const latestEventBySource = new Map<string, number>();
   for (const source of todaySummary?.sources ?? []) {
-    if (source.last_event_at == null) continue;
     const key = normalizeSourceKey(source.source_name);
+    if (source.activity) eventGroups.set(key, [...(eventGroups.get(key) ?? []), ...source.activity]);
+    if (source.last_event_at == null) continue;
     latestEventBySource.set(key, Math.max(latestEventBySource.get(key) ?? 0, source.last_event_at));
   }
   const pulseRows = rows
     .filter((row) => (todayCounts.get(normalizeSourceKey(row.key)) || 0) > 0)
     .slice(0, 5);
-  const eventGroups = todayEvents.reduce((groups, event) => {
-    const source = normalizeSourceKey(event.source);
-    if (!source) {
-      return groups;
-    }
-    const items = groups.get(source) || [];
-    items.push(event.timestamp);
-    groups.set(source, items);
-    return groups;
-  }, new Map<string, number[]>());
-  const day = pulseDay(todaySummary?.date);
+  const day = pulseDay(todaySummary?.date, todaySummary?.activity_ticks);
   const todayCount = todaySummary
     ? Array.from(todayCounts.values()).reduce((sum, count) => sum + count, 0)
     : dashboard?.deltas?.today?.l1_events ?? null;
@@ -242,7 +231,6 @@ function SourcePulseSection({
   const errorCount = sourceStatusKnown ? rows.filter((row) => row.status === 'error').length : null;
   const hasPulseSignal = (
     (todayCount ?? 0) > 0
-    || todayEvents.length > 0
     || pulseRows.length > 0
     || (backlogCount ?? 0) > 0
     || (errorCount ?? 0) > 0
@@ -359,7 +347,7 @@ function SourcePulseSection({
             })}
           </div>
         </div>
-      ) : todaySummary && todayEventsKnown ? (
+      ) : todaySummary ? (
         <div className={cn(MEMORY_EMPTY_PANEL_CLASS, 'mt-5')}>{t('memory.sourcesPage.pulseEmpty')}</div>
       ) : null}
     </section>
@@ -491,7 +479,6 @@ function SourceLedgerSection({
 
 const dashboardCache = createPageSnapshots<MemoryDashboard | null>(null);
 const todaySummaryCache = createPageSnapshots<SourceTodaySummaryResponse | null>(null);
-const todayEventSnapshotCache = createPageSnapshots<{ date: string; items: L1Event[] } | null>(null);
 
 export const MemorySourcesPage = () => {
   const { t, i18n } = useTranslation('app');
@@ -504,7 +491,6 @@ export const MemorySourcesPage = () => {
   // Live source availability must be confirmed again when this view opens.
   const [sourceStatus, setSourceStatus] = useState<SourceStatusResponse | null>(null);
   const [todaySummary, setTodaySummary] = usePageSnapshot(todaySummaryCache, scope);
-  const [todayEventSnapshot, setTodayEventSnapshot] = usePageSnapshot(todayEventSnapshotCache, scope);
   const [loading, setLoading] = useState(!dashboard && !sourceStatus);
   const [readErrors, setReadErrors] = useState(EMPTY_SOURCE_READ_ERRORS);
   const [historyImportsAvailability, setHistoryImportsAvailability] =
@@ -531,18 +517,13 @@ export const MemorySourcesPage = () => {
         setReadErrors(current => ({ ...current, [part]: true }));
       }
     };
-    const todayRequest = sourcesApi.getTodaySummary();
     await Promise.all([
       read('dashboard', memoryApi.getDashboard({ pending_limit: 8 }), setDashboard),
       read('status', sourcesApi.getStatus(), setSourceStatus),
-      read('today', todayRequest, setTodaySummary),
-      read('events', todayRequest.then(async (summary) => {
-        const page = await memoryApi.getL1Events({ start_date: summary.date, end_date: summary.date, limit: 500, offset: 0 });
-        return { date: summary.date, items: page.items };
-      }), setTodayEventSnapshot),
+      read('today', sourcesApi.getTodaySummary({ includeActivity: true }), setTodaySummary),
     ]);
     if (isCurrent()) setLoading(false);
-  }, [beginRead, setDashboard, setSourceStatus, setTodaySummary, setTodayEventSnapshot]);
+  }, [beginRead, setDashboard, setSourceStatus, setTodaySummary]);
   useEffect(() => { void loadOverview(!!dashboardCache.cache.get(scope)); }, [loadOverview, sourceRefreshVersion, scope]);
   useCenterRefresh(() => loadOverview(true), ["memory","sources","plugins"]);
 
@@ -641,8 +622,6 @@ export const MemorySourcesPage = () => {
   };
 
   const hasReadError = Object.values(readErrors).some(Boolean);
-  const todayEventsKnown = todayEventSnapshot !== null && todayEventSnapshot.date === todaySummary?.date;
-  const todayEvents = todayEventsKnown ? todayEventSnapshot.items : [];
   const canConfirmEmpty = !loading && dashboard !== null && sourceStatus !== null && !hasReadError;
   const waitingForFirstData = loading && dashboard === null && sourceStatus === null;
 
@@ -686,9 +665,7 @@ export const MemorySourcesPage = () => {
               rows={rows}
               dashboard={dashboard}
               todaySummary={todaySummary}
-              todayEvents={todayEvents}
               sourceStatusKnown={sourceStatus !== null}
-              todayEventsKnown={todayEventsKnown}
             />
           </>
         ) : (
@@ -697,9 +674,7 @@ export const MemorySourcesPage = () => {
               rows={rows}
               dashboard={dashboard}
               todaySummary={todaySummary}
-              todayEvents={todayEvents}
               sourceStatusKnown={sourceStatus !== null}
-              todayEventsKnown={todayEventsKnown}
             />
             <SourceLedgerSection
               rows={rows}

@@ -438,7 +438,8 @@ def test_get_source_status_sanitizes_internal_runtime_error(monkeypatch):
 def test_source_day_summary_aggregates_real_events_inside_exact_day(
     monkeypatch, tmp_path, requested_day, expected_day
 ):
-    from datetime import date, datetime, time as daytime
+    from datetime import date, datetime, time as daytime, timedelta
+    from math import nextafter, inf
     from magi.events.events import Event, EventTypes
     from magi.memory.event_contracts import normalize_runtime_event
 
@@ -501,7 +502,8 @@ def test_source_day_summary_aggregates_real_events_inside_exact_day(
         assert calls == [
             {
                 "start_time": datetime.combine(day, daytime.min).timestamp(),
-                "end_time": datetime.combine(day, daytime.max).timestamp(),
+                "end_time": nextafter(datetime.combine(day + timedelta(days=1), daytime.min).timestamp(), -inf),
+                "group_gap_seconds": None,
             }
         ]
         sources = [
@@ -534,7 +536,8 @@ def test_source_day_summary_aggregates_real_events_inside_exact_day(
         asyncio.run(l1.shutdown())
 
 
-def test_get_source_today_summary_rejects_invalid_day(monkeypatch):
+@pytest.mark.parametrize("day", ["not-a-date", "9999-12-31"])
+def test_get_source_today_summary_rejects_invalid_day(monkeypatch, day):
     client, _, _ = _build_client(monkeypatch)
 
     monkeypatch.setattr(
@@ -542,7 +545,7 @@ def test_get_source_today_summary_rejects_invalid_day(monkeypatch):
         lambda: (_ for _ in ()).throw(RuntimeError("memory unavailable")),
     )
 
-    response = client.get("/api/sources/today-summary", params={"day": "not-a-date"})
+    response = client.get("/api/sources/today-summary", params={"day": day})
 
     assert response.status_code == 422
 
@@ -892,3 +895,71 @@ def test_status_batches_sources_on_one_read_only_connection(monkeypatch):
     assert response.status_code == 200
     assert len(response.json()["sources"]) == 2
     assert profiles == ["readonly"]
+
+
+@pytest.mark.parametrize("total", [499, 500, 501, 560])
+def test_daily_activity_counts_all_visible_intervals_in_one_read(monkeypatch, tmp_path, total):
+    from datetime import datetime
+    import sqlite3
+
+    client, _, _ = _build_client(monkeypatch)
+    path = tmp_path / "daily.db"
+    l1 = build_l1_store(db_path=str(path), vector_enabled=False)
+    asyncio.run(l1.initialize())
+    monkeypatch.setattr(sources_module, "get_unified_memory", lambda: SimpleNamespace(l1=l1))
+
+    start = datetime(2025, 4, 1).timestamp()
+    morning = start + 8 * 3600
+    night = start + 22 * 3600
+    # Tied samples, another source that outnumbers the page size, and a gap
+    # of exactly 45 minutes. Exclude a deletion and the next midnight.
+    records = (
+        [("screen_time", morning, None)] * 59
+        + [("screen_time", morning + 2700, None)]
+        + [("screen_time", night + i, None) for i in range(total - 60)]
+        + [("git", night + 1000, None)] * 501
+        + [("screen_time", night + 2, night + 3), ("screen_time", start + 86400, None)]
+    )
+    try:
+        with sqlite3.connect(path) as db:
+            db.executemany(
+                """INSERT INTO fact_events (
+                    event_id, source, timestamp, deleted_at, created_at, event_type,
+                    memory_domain, content, author_type, content_type
+                ) VALUES (?, ?, ?, ?, 0, 'SOURCE_EVENT', 'activity', 'private body', 'user', 'text')""",
+                [(str(i), *row) for i, row in enumerate(records)],
+            )
+        response = client.get("/api/sources/today-summary", params={"day": "2025-04-01", "include_activity": True})
+        assert response.status_code == 200
+        assert "private body" not in response.text
+        payload = response.json()
+        assert payload["activity_ticks"] == [start + h * 3600 for h in range(0, 25, 4)]
+        sources = {entry["source_name"]: entry for entry in payload["sources"]}
+        assert sources["screen_time"]["count"] == total
+        assert sources["screen_time"]["last_event_at"] == night + total - 61
+        assert sources["screen_time"]["activity"] == [
+            {"first": morning, "last": morning + 2700, "count": 60},
+            {"first": night, "last": night + total - 61, "count": total - 60},
+        ]
+        assert sources["git"]["activity"] == [{"first": night + 1000, "last": night + 1000, "count": 501}]
+    finally:
+        client.close()
+        asyncio.run(l1.shutdown())
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="Requires process timezone control")
+@pytest.mark.parametrize("day,hours", [("2026-03-08", 23), ("2026-11-01", 25)])
+def test_source_activity_ticks_follow_the_service_day(monkeypatch, day, hours):
+    client, _, _ = _build_client(monkeypatch)
+    monkeypatch.setattr(sources_module, "get_unified_memory", lambda: None)
+    try:
+        with monkeypatch.context() as clock:
+            clock.setenv("TZ", "America/New_York")
+            time.tzset()
+            response = client.get("/api/sources/today-summary", params={"day": day, "include_activity": True})
+            assert response.status_code == 200
+            ticks = response.json()["activity_ticks"]
+            assert ticks[-1] - ticks[0] == hours * 3600
+            assert [time.localtime(at).tm_hour for at in ticks] == [0, 4, 8, 12, 16, 20, 0]
+    finally:
+        time.tzset()
+        client.close()

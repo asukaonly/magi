@@ -15,10 +15,19 @@ class L1EventMaintenanceQueryMixin:
         end_time: Optional[float] = None,
         exclude_memory_domain: Optional[str] = None,
         exclude_retention_class: Optional[str] = None,
+        group_gap_seconds: int | None = None,
     ) -> List[Dict[str, Any]]:
         host = cast(L1EventQueryHostProtocol, self)
         await host.initialize()
-        return await host.event_repository.summarize_event_sources(source_filters=source_filters, cognition_eligible=cognition_eligible, start_time=start_time, end_time=end_time, exclude_memory_domain=exclude_memory_domain, exclude_retention_class=exclude_retention_class)
+        return await host.event_repository.summarize_event_sources(
+            source_filters=source_filters,
+            cognition_eligible=cognition_eligible,
+            start_time=start_time,
+            end_time=end_time,
+            exclude_memory_domain=exclude_memory_domain,
+            exclude_retention_class=exclude_retention_class,
+            group_gap_seconds=group_gap_seconds,
+        )
 
     async def count_events(
         self,

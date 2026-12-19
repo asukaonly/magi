@@ -99,7 +99,15 @@ class EventStorageOperations(Protocol):
         end_time: Optional[float] = None,
         exclude_memory_domain: Optional[str] = None,
         exclude_retention_class: Optional[str] = None,
-    ) -> List[Dict[str, Any]]: ...
+        group_gap_seconds: int | None = None,
+    ) -> List[Dict[str, Any]]:
+        """Count active events by source, optionally per continuous interval.
+
+        A positive gap requires bounded start and end times. Split a source
+        when consecutive timestamps differ by more than the specified gap.
+        Each row has event_count, min_timestamp, max_timestamp and avg_importance.
+        """
+        ...
 
     async def count_events(
         self,

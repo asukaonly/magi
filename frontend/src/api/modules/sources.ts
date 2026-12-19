@@ -142,19 +142,38 @@ export interface SourceAuthorizationResponse {
   message?: string | null;
 }
 
-export interface SourceTodaySummaryEntry {
-  source_name: string;
-  plugin_id: string | null;
-  display_name: string;
-  enabled: boolean;
-  count: number;
-  last_event_at: number | null;
-}
+const activitySpanSchema = z.object({
+  first: z.number().finite(),
+  last: z.number().finite(),
+  count: z.number().int().positive(),
+}).refine(span => span.first <= span.last);
 
-export interface SourceTodaySummaryResponse {
-  date: string;
-  weekday: number;
-  sources: SourceTodaySummaryEntry[];
+const todaySourceSchema = z.object({
+  source_name: z.string().min(1),
+  plugin_id: z.string().nullable(),
+  display_name: z.string(),
+  enabled: z.boolean(),
+  count,
+  last_event_at: z.number().finite().nullable(),
+  activity: z.array(activitySpanSchema).optional(),
+});
+
+const todaySummarySchema = z.object({
+  date: z.string(),
+  weekday: z.number().int().min(0).max(6),
+  sources: z.array(todaySourceSchema),
+  activity_ticks: z.array(z.number().finite()).length(7).optional(),
+});
+
+export type SourceActivitySpan = z.infer<typeof activitySpanSchema>;
+export type SourceTodaySummaryEntry = z.infer<typeof todaySourceSchema>;
+export type SourceTodaySummaryResponse = z.infer<typeof todaySummarySchema>;
+
+function hasCompleteActivity({ sources, activity_ticks: ticks }: SourceTodaySummaryResponse) {
+  return ticks && ticks.every((at, i) => i === 0 || at > ticks[i - 1]) && sources.every(({ activity, count }) =>
+    activity && activity.every(span => span.first >= ticks[0] && span.last < ticks[6])
+    && activity.reduce((sum, span) => sum + span.count, 0) === count
+  );
 }
 
 export type SourceSyncMode = 'latest' | 'backfill';
@@ -196,12 +215,14 @@ export const sourcesApi = {
     return unwrapGatewayPayload(response);
   },
 
-  getTodaySummary: async (day?: string): Promise<SourceTodaySummaryResponse> => {
-    const response = await api.get<SourceTodaySummaryResponse>(
-      '/sources/today-summary',
-      day ? { params: { day } } : undefined,
-    );
-    return unwrapGatewayPayload(response);
+  getTodaySummary: async ({ day, includeActivity = false }: { day?: string; includeActivity?: boolean } = {}): Promise<SourceTodaySummaryResponse> => {
+    const params = { ...(day && { day }), ...(includeActivity && { include_activity: true }) };
+    const response = await api.get<unknown>('/sources/today-summary', day || includeActivity ? { params } : undefined);
+    const summary = todaySummarySchema.parse(unwrapGatewayPayload(response));
+    if (includeActivity && !hasCompleteActivity(summary)) {
+      throw new Error('Incomplete source activity summary');
+    }
+    return summary;
   },
 
   getMemoryReadiness: async (

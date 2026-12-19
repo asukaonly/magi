@@ -270,6 +270,13 @@ activity. Source capture coverage is checked separately by personal retrieval.
 
 ## L1 Fact Event Storage
 
+`summarize_event_sources` groups undeleted events by source, with inclusive
+Unix timestamp bounds. For a bounded window, a positive `group_gap_seconds`
+requests one aggregate row per continuous interval within each source.
+Adjacent times exactly one gap apart stay together. Tied events count
+individually and share the same interval. The storage provider owns grouping,
+so callers can sum counts and draw a full day without scanning paged bodies.
+
 The `L1` canonical store is at [backend/src/magi/memory/l1/event_store.py](../../backend/src/magi/memory/l1/event_store.py).
 
 The `fact_events` core schema:

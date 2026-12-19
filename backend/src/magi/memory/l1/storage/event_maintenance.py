@@ -23,6 +23,7 @@ class SqliteEventMaintenanceQueries:
         end_time: Optional[float] = None,
         exclude_memory_domain: Optional[str] = None,
         exclude_retention_class: Optional[str] = None,
+        group_gap_seconds: int | None = None,
     ) -> List[Dict[str, Any]]:
         """Return lightweight source counts for a filtered L1 event window."""
         where_clause, args = L1EventFilterMixin._build_event_filters(
@@ -33,17 +34,34 @@ class SqliteEventMaintenanceQueries:
             exclude_memory_domain=exclude_memory_domain,
             exclude_retention_class=exclude_retention_class,
         )
-        sql = f"""
-            SELECT
-                source,
-                COUNT(*) AS event_count,
-                AVG(importance_score) AS avg_importance,
-                MIN(timestamp) AS min_timestamp,
-                MAX(timestamp) AS max_timestamp
-            FROM {FACT_EVENTS_TABLE}
+        source_rows = f"""
+            SELECT source, timestamp, importance_score FROM {FACT_EVENTS_TABLE}
             WHERE {where_clause}
-            GROUP BY source
-            ORDER BY event_count DESC, source ASC
+        """
+        grouping = "source"
+        if group_gap_seconds is not None:
+            if group_gap_seconds <= 0 or start_time is None or end_time is None:
+                raise ValueError("Source intervals require a positive gap and bounded times")
+            # RANGE gives all peers at a tied timestamp the same interval ID.
+            source_rows = f"""
+                WITH gaps AS (
+                    SELECT *, timestamp - LAG(timestamp) OVER (
+                        PARTITION BY source ORDER BY timestamp
+                    ) AS gap FROM ({source_rows})
+                )
+                SELECT *, SUM(CASE WHEN gap > ? THEN 1 ELSE 0 END) OVER (
+                    PARTITION BY source ORDER BY timestamp
+                    RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                ) AS span_id FROM gaps
+            """
+            args.append(group_gap_seconds)
+            grouping = "source, span_id"
+        sql = f"""
+            SELECT source, COUNT(*) AS event_count, AVG(importance_score) AS avg_importance,
+                MIN(timestamp) AS min_timestamp, MAX(timestamp) AS max_timestamp
+            FROM ({source_rows})
+            GROUP BY {grouping}
+            ORDER BY event_count DESC, source ASC, min_timestamp ASC
         """
         async with event_connection(self._db_path, profile="hot_write") as db:
             db.row_factory = aiosqlite.Row

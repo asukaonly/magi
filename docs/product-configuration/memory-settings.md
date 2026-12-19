@@ -14,10 +14,13 @@ the fact separately from their semantic editor; controlled options have localize
 labels while the submitted value remains structured. These display rules do not
 change confirmation, promotion, evidence or forgetting policies.
 
-The daily source pulse uses the elapsed time between local midnights, with
-the next midnight excluded. Nearby events form a span from the first sample
-to the last. Dense short bursts retain their time position. A dot represents
-an interval too short to draw at the current scale.
+The daily source pulse requests `include_activity=true` on the day summary.
+The service derives counts, latest timestamps and intervals from one read
+of the entire service-local day, excluding the next midnight. An interval
+continues while each consecutive gap in a source is at most 45 minutes.
+The client positions intervals against the service's four-hour ticks, including
+23- and 25-hour days. A dot represents an interval too short to draw at the
+current scale. Event bodies are loaded only on the detail page.
 
 The summary feed keeps the visible rows, server offset and counts together per
 filter and language. A background refresh preserves both loaded pages and an

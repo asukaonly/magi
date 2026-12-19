@@ -88,11 +88,25 @@ describe('sources api - source operations', () => {
     expect(get).toHaveBeenCalledExactlyOnceWith('/sources/status');
   });
 
+  it('requires complete activity when requested and rejects partial counts or invalid intervals', async () => {
+    const source = { source_name: 'music', display_name: 'Music', plugin_id: 'music', enabled: true,
+      count: 560, last_event_at: 23, activity: [{ first: 8, last: 9, count: 60 }, { first: 22, last: 23, count: 500 }] };
+    const payload = { date: '2026-09-05', weekday: 5, sources: [source], activity_ticks: [0, 4, 8, 12, 16, 20, 24] };
+    const get = vi.spyOn(api, 'get').mockResolvedValue({ success: true, message: 'ok', data: payload });
+    const fetchActivity = () => sourcesApi.getTodaySummary({ includeActivity: true });
+    expect(await fetchActivity()).toEqual(payload);
+    expect(get).toHaveBeenCalledWith('/sources/today-summary', { params: { include_activity: true } });
+    for (const activity of [undefined, source.activity.slice(1), [{ first: 10, last: 9, count: 560 }], [{ first: 2, last: 24, count: 560 }]]) {
+      get.mockResolvedValueOnce({ success: true, message: 'ok', data: { ...payload, sources: [{ ...source, activity }] } });
+      await expect(fetchActivity()).rejects.toThrow();
+    }
+  });
+
   it('preserves the optional day filter on semantic source summaries', async () => {
     const payload = { date: '2026-09-05', weekday: 5, sources: [] };
     const get = vi.spyOn(api, 'get').mockResolvedValue({ success: true, message: 'ok', data: payload });
 
-    expect(await sourcesApi.getTodaySummary('2026-09-05')).toEqual(payload);
+    expect(await sourcesApi.getTodaySummary({ day: '2026-09-05' })).toEqual(payload);
     expect(get).toHaveBeenLastCalledWith('/sources/today-summary', { params: { day: '2026-09-05' } });
     await sourcesApi.getTodaySummary();
     expect(get).toHaveBeenLastCalledWith('/sources/today-summary', undefined);

@@ -533,12 +533,11 @@ const deferred = <T,>() => {
 };
 
 describe('MemorySourcesPage', () => {
-  it.each(['dashboard', 'status', 'today', 'events'] as const)('preserves successful source sections when %s fails and recovers on retry', async (part) => {
+  it.each(['dashboard', 'status', 'today'] as const)('preserves successful source sections when %s fails and recovers on retry', async (part) => {
     const request = {
       dashboard: vi.mocked(memoryApi.getDashboard),
       status: vi.mocked(sourcesApi.getStatus),
       today: vi.mocked(sourcesApi.getTodaySummary),
-      events: vi.mocked(memoryApi.getL1Events),
     }[part];
     request.mockRejectedValueOnce(new Error(`${part} unavailable`));
     render(<MemoryRouter><MemorySourcesPage /></MemoryRouter>);
@@ -549,7 +548,7 @@ describe('MemorySourcesPage', () => {
     if (part !== 'dashboard') expect(row.getByText('233')).toBeInTheDocument();
     if (part !== 'today') expect(row.getByText('36')).toBeInTheDocument();
     if (part !== 'status') expect(row.getByText('正常')).toBeInTheDocument();
-    if (part !== 'events') expect(row.getAllByText('未知').length).toBeGreaterThan(0);
+    expect(row.getAllByText('未知').length).toBeGreaterThan(0);
     expect(screen.queryByTestId('memory-sources-empty')).not.toBeInTheDocument();
     expect(screen.queryByText('今天还没有来源活动；有新内容进入记忆后会显示在这里。')).not.toBeInTheDocument();
 
@@ -561,8 +560,8 @@ describe('MemorySourcesPage', () => {
   });
 
   it('shows loaded sources before the activity request finishes', async () => {
-    const activity = deferred<Awaited<ReturnType<typeof memoryApi.getL1Events>>>();
-    vi.mocked(memoryApi.getL1Events).mockReturnValueOnce(activity.promise);
+    const activity = deferred<Awaited<ReturnType<typeof sourcesApi.getTodaySummary>>>();
+    vi.mocked(sourcesApi.getTodaySummary).mockReturnValueOnce(activity.promise);
     render(<MemoryRouter><MemorySourcesPage /></MemoryRouter>);
     expect(await screen.findByTestId('source-ledger-chrome_history')).toHaveTextContent('233');
     await act(async () => activity.reject(new Error('activity unavailable')));
@@ -672,12 +671,9 @@ describe('MemorySourcesPage', () => {
 
   it('anchors a dense midnight cluster to the observed interval on the source page', async () => {
     const first = new Date('2026-07-03T23:50:00').getTime() / 1000;
-    const items = Array.from({ length: 16 }, (_, index) => ({
-      event_id: String(index), event_type: 'SOURCE_EVENT', source: 'chrome_history',
-      timestamp: first + index * 10, content: '', memory_domain: 'activity' as const,
-      retention_class: 'normal' as const, importance_score: 0, cognition_eligible: false,
-    }));
-    vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items, total: items.length, limit: 500, offset: 0 });
+    vi.mocked(sourcesApi.getTodaySummary).mockResolvedValue({ ...todayPayload, sources: [{
+      ...todayPayload.sources[0], count: 16, activity: [{ first, last: first + 150, count: 16 }],
+    }] });
     render(<MemoryRouter><MemorySourcesPage /></MemoryRouter>);
     const row = await screen.findByTestId('source-pulse-row-chrome_history');
     await waitFor(() => {
@@ -685,6 +681,29 @@ describe('MemorySourcesPage', () => {
       expect(Number.parseFloat(mark?.style.width ?? '')).toBeCloseTo(150 / 864, 4);
       expect(Number.parseFloat(mark?.style.getPropertyValue('--pulse-center') ?? '')).toBeCloseTo(100 - 525 / 864, 4);
     });
+  });
+
+  it('plots both intervals beyond 500 events without first fetching any event bodies', async () => {
+    const start = new Date('2026-07-03T00:00:00').getTime() / 1000;
+    const interval = (hour: number, count: number) => ({ first: start + 3600 * hour, last: start + 3600 * hour + 60, count });
+    vi.mocked(sourcesApi.getTodaySummary).mockResolvedValue({
+      ...todayPayload,
+      activity_ticks: Array.from({ length: 7 }, (_, i) => start + i * 4 * 3600),
+      sources: [
+        { ...todayPayload.sources[0], count: 560, activity: [interval(8, 60), interval(22, 500)] },
+        { ...todayPayload.sources[1], count: 501, activity: [interval(23, 501)] },
+      ],
+    });
+    render(<MemoryRouter><MemorySourcesPage /></MemoryRouter>);
+    const row = await screen.findByTestId('source-pulse-row-chrome_history');
+    const marks = row.querySelectorAll<HTMLElement>('[style*="--pulse-center"]');
+    expect(marks).toHaveLength(2);
+    for (const [index, hour] of [8, 22].entries()) {
+      expect(parseFloat(marks[index].style.getPropertyValue('--pulse-center'))).toBeCloseTo((hour * 3600 + 30) / 864, 4);
+    }
+    expect(screen.getByTestId('memory-sources-pulse')).toHaveTextContent('1,061');
+    expect(sourcesApi.getTodaySummary).toHaveBeenCalledWith({ includeActivity: true });
+    expect(memoryApi.getL1Events).not.toHaveBeenCalled();
   });
 
   it('requires an explicit account and keeps semantic totals unchanged by selection', async () => {

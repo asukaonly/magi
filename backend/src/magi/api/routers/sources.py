@@ -10,7 +10,8 @@ import inspect
 import logging
 import time
 from dataclasses import dataclass
-from datetime import date, datetime, time as datetime_time
+from datetime import date, datetime, time as datetime_time, timedelta
+from math import nextafter, inf
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -351,6 +352,8 @@ def _resolve_day_range(day_value: str | None) -> tuple[date, float, float]:
     else:
         try:
             target_day = date.fromisoformat(normalized)
+            if target_day == date.max:
+                raise ValueError("The following midnight must be representable")
         except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -361,8 +364,12 @@ def _resolve_day_range(day_value: str | None) -> tuple[date, float, float]:
                 ),
             ) from exc
     start_time = datetime.combine(target_day, datetime_time.min).timestamp()
-    end_time = datetime.combine(target_day, datetime_time.max).timestamp()
+    # The repository uses inclusive bounds. Include sub-microsecond events too.
+    end_time = nextafter(datetime.combine(target_day + timedelta(days=1), datetime_time.min).timestamp(), -inf)
     return target_day, start_time, end_time
+
+
+_SOURCE_ACTIVITY_GAP_SECONDS = 45 * 60
 
 
 @sources_router.get("/today-summary")
@@ -370,55 +377,49 @@ async def get_source_today_summary(
     day: str | None = Query(
         default=None, description="Optional ISO date (YYYY-MM-DD); defaults to server-local today."
     ),
+    include_activity: bool = False,
 ):
-    """Return per-source L1 event counts for the requested day.
-
-    Powers the chat shell's "today context strip". Joins the day's L1 event
-    count grouped by ``source`` with source contribution metadata so the UI
-    can render human-friendly labels without a second round trip.
-    """
+    """Return counts and optional source intervals from one day-bounded read."""
     target_day, start_time, end_time = _resolve_day_range(day)
-    counts_by_source, last_event_by_source = await _summarize_l1_sources_by_day(
-        start_time=start_time,
-        end_time=end_time,
-    )
-    source_metadata = _source_today_metadata()
-    return {
-        "date": target_day.isoformat(),
-        "weekday": target_day.weekday(),
-        "sources": _build_source_today_sources(
-            counts_by_source=counts_by_source,
-            last_event_by_source=last_event_by_source,
-            source_metadata=source_metadata,
-        ),
-    }
-
-
-async def _summarize_l1_sources_by_day(
-    *,
-    start_time: float,
-    end_time: float,
-) -> tuple[dict[str, int], dict[str, float | None]]:
     try:
-        unified_memory = get_unified_memory()
+        memory = get_unified_memory()
     except RuntimeError:
-        unified_memory = None
-
-    counts_by_source: dict[str, int] = {}
-    last_event_by_source: dict[str, float | None] = {}
-    if unified_memory is not None and unified_memory.l1:
-        rows = await unified_memory.l1.summarize_event_sources(
+        memory = None
+    rows = []
+    if memory is not None and memory.l1:
+        rows = await memory.l1.summarize_event_sources(
             start_time=start_time,
             end_time=end_time,
+            group_gap_seconds=_SOURCE_ACTIVITY_GAP_SECONDS if include_activity else None,
         )
-        for row in rows:
-            source_name = str(row.get("source") or "").strip()
-            if not source_name:
-                continue
-            counts_by_source[source_name] = int(row.get("event_count") or 0)
-            max_ts = row.get("max_timestamp")
-            last_event_by_source[source_name] = float(max_ts) if max_ts is not None else None
-    return counts_by_source, last_event_by_source
+    counts: dict[str, int] = {}
+    latest: dict[str, float] = {}
+    activity: dict[str, list[dict[str, float | int]]] = {}
+    for row in rows:
+        name = str(row.get("source") or "").strip()
+        if not name:
+            continue
+        count = int(row["event_count"])
+        last = float(row["max_timestamp"])
+        counts[name] = counts.get(name, 0) + count
+        latest[name] = max(latest.get(name, last), last)
+        if include_activity:
+            activity.setdefault(name, []).append({
+                "first": float(row["min_timestamp"]), "last": last, "count": count,
+            })
+    sources = _build_source_today_sources(
+        counts_by_source=counts, last_event_by_source=latest, source_metadata=_source_today_metadata(),
+    )
+    response: dict[str, Any] = {
+        "date": target_day.isoformat(), "weekday": target_day.weekday(), "sources": sources,
+    }
+    if include_activity:
+        for source in sources:
+            source["activity"] = sorted(activity.get(source["source_name"], []), key=lambda span: span["first"])
+        # A remote viewer can be in a different time zone from the service.
+        midnight = datetime.combine(target_day, datetime_time.min)
+        response["activity_ticks"] = [(midnight + timedelta(hours=h)).timestamp() for h in range(0, 25, 4)]
+    return response
 
 
 def _source_today_metadata() -> dict[str, dict[str, Any]]:
@@ -455,7 +456,7 @@ def _source_today_metadata() -> dict[str, dict[str, Any]]:
 def _build_source_today_sources(
     *,
     counts_by_source: dict[str, int],
-    last_event_by_source: dict[str, float | None],
+    last_event_by_source: dict[str, float],
     source_metadata: dict[str, dict[str, Any]],
 ) -> list[dict[str, Any]]:
     sources: list[dict[str, Any]] = []

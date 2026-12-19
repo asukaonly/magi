@@ -709,3 +709,15 @@ async def test_unowned_nonempty_memory_cannot_be_adopted_silently(mysql_environm
     async with database.transaction() as connection:
         assert (await connection.execute(select(s.state.c.center_id))).scalar_one() is None
         assert (await connection.execute(select(func.count()).select_from(s.events))).scalar_one() == 1
+
+
+async def test_source_intervals_split_only_after_the_inclusive_gap(mysql_environment):
+    repo, _ = mysql_environment
+    for index, timestamp in enumerate([100, 110, 110, 121, 121, 122]):
+        item = command(f"interval-{index}")
+        item.event.timestamp = timestamp
+        await repo.append(item)
+    rows = await repo.summarize_event_sources(start_time=100, end_time=121, group_gap_seconds=10)
+    assert [(row["min_timestamp"], row["max_timestamp"], row["event_count"]) for row in rows] == [
+        (100, 110, 3), (121, 121, 2),
+    ]
