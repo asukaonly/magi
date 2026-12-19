@@ -223,7 +223,7 @@
     "selectedProvider": "Selected provider",
     "changeProvider": "Change provider",
     "switchProviderTitle": "Switch model providers?",
-    "switchProviderBody": "Switching clears the current API key, endpoint and model choices.",
+    "switchProviderBody": "Switching discards unsaved changes in this form. Any saved configuration stays in place until the new one is verified and saved.",
     "backToProviderConfig": "Back to current setup",
     "builtinSelectedHint": "Enter your API key to continue. You can keep the default models and endpoint.",
     "customRelaySelectedHint": "Enter a Base URL and model ID. API key is optional for local or private OpenAI-compatible services.",

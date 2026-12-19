@@ -662,6 +662,44 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await user.click(screen.getByRole('button', { name: 'actions.next' }));
     expect(await screen.findByTestId('llm-setup-api-key')).toHaveValue('unsaved-model-key');
     expect(configApi.updateOnboardingDraft).not.toHaveBeenCalled();
+    await user.clear(screen.getByTestId('llm-setup-api-key'));
+    await user.click(screen.getByTestId('llm-setup-provider-change'));
+    await user.click(await screen.findByTestId('llm-setup-provider-anthropic'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByTestId('llm-setup-provider-summary')).toHaveTextContent('llm.providers.anthropic.name');
+  });
+
+  it("keeps the saved draft when switching the form and protects it again on restart", async () => {
+    const user = userEvent.setup();
+    const initial = { ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) };
+    const view = render(<OnboardingFlow initialConfig={initial} />);
+    await user.click(await screen.findByTestId("llm-setup-provider-openai"));
+    await user.type(screen.getByTestId("llm-setup-api-key"), "fixture-key");
+    await user.click(screen.getByRole("button", { name: "llmSetup.verifyConnection" }));
+    await waitFor(() => expect(configApi.updateOnboardingDraft).toHaveBeenCalledTimes(1));
+    const saved = structuredClone(vi.mocked(configApi.updateOnboardingDraft).mock.calls[0][0].llm);
+    const chooseAnother = async () => {
+      await user.click(screen.getByTestId("llm-setup-provider-change"));
+      await user.click(await screen.findByTestId("llm-setup-provider-anthropic"));
+      return screen.findByRole("dialog", { name: "llmSetup.switchProviderTitle" });
+    };
+    const dialog = await chooseAnother();
+    expect(dialog).toHaveTextContent("llmSetup.switchProviderBody");
+    await user.click(within(dialog).getByRole("button", { name: "llmSetup.changeProvider" }));
+    expect(await screen.findByTestId("llm-setup-api-key")).toHaveValue("");
+    expect(configApi.updateOnboardingDraft).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    saved.providers.openai.api_key = "***";
+    for (const service of Object.values(saved.providers.openai.services)) {
+      if ("api_key" in service && service.api_key) service.api_key = "***";
+    }
+    render(<OnboardingFlow initialConfig={{ ...initial, llm: saved }} />);
+    expect(await screen.findByTestId("llm-setup-api-key")).toHaveValue("***");
+    expect(await chooseAnother()).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(await screen.findByTestId("llm-setup-api-key")).toHaveValue("***");
+    expect(configApi.updateOnboardingDraft).toHaveBeenCalledTimes(1);
   });
 
   it("cannot verify or save the hidden provider while choosing a replacement", async () => {

@@ -7,6 +7,7 @@ import type {
 } from "../../api/modules/config";
 import { cloneLLMConfig, cloneProvider } from "../config-forms/llm-form-state";
 import type { LLMConnectionTestState } from "./LLMSetupStep";
+import { getActiveProviderId, hasProviderDraft } from "./onboardingProviderConfig";
 
 interface LlmConnectionTestTarget {
   fingerprint: string;
@@ -60,6 +61,9 @@ export function useOnboardingLlmSetup(initialValue: LLMConfig) {
   const [value, setValue] = useState<LLMConfig>(() =>
     cloneLLMConfig(initialValue),
   );
+  // Keep the selected template across step navigation, outside the persisted progress snapshot.
+  const [providerDefaults, setProviderDefaults] = useState<LLMConfig | null>(null);
+  const providerId = getActiveProviderId(value);
   const [valid, setValid] = useState(false);
   const [connectionTestState, setConnectionTestState] =
     useState<LLMConnectionTestState>(EMPTY_CONNECTION_TEST_STATE);
@@ -83,6 +87,7 @@ export function useOnboardingLlmSetup(initialValue: LLMConfig) {
 
   const change = useCallback(
     (next: LLMConfig) => {
+      if (getActiveProviderId(next) !== providerId) setProviderDefaults(next);
       const nextFingerprint =
         buildConnectionTestTarget(next)?.fingerprint || "";
       if (nextFingerprint !== currentFingerprintRef.current) {
@@ -92,7 +97,7 @@ export function useOnboardingLlmSetup(initialValue: LLMConfig) {
       }
       setValue(next);
     },
-    [],
+    [providerId],
   );
 
   const testConnection = useCallback(
@@ -163,6 +168,7 @@ export function useOnboardingLlmSetup(initialValue: LLMConfig) {
 
   return {
     value,
+    hasProviderDraft: hasProviderDraft(value, providerDefaults),
     valid,
     connectionTestState,
     connectionConfigPending,

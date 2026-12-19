@@ -33,6 +33,7 @@ import { useOnboardingProviderSelection } from './useOnboardingProviderSelection
 export interface LLMSetupStepProps {
   disabled?: boolean;
   value: LLMConfig;
+  hasProviderDraft: boolean;
   memoryModelStatus: MemoryModelStatus;
   localEmbedding: ReturnType<typeof useLocalEmbeddingActivation>;
   onChange: (next: LLMConfig) => void;
@@ -53,6 +54,7 @@ const PROVIDER_TRANSITION_EASE = [0.22, 1, 0.36, 1] as const;
 export function LLMSetupStep({
   disabled = false,
   value,
+  hasProviderDraft,
   memoryModelStatus,
   localEmbedding,
   onChange,
@@ -81,7 +83,6 @@ export function LLMSetupStep({
     catalogResolutionError,
     providerChooserOpen,
     setProviderChooserOpen,
-    hasProviderDraft,
     providerCards,
     activeProviderCard,
     activeProviderTitle,

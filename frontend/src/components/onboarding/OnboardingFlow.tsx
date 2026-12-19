@@ -874,6 +874,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         <LLMSetupStep
           disabled={saving}
           value={llmValue}
+          hasProviderDraft={llmSetup.hasProviderDraft}
           memoryModelStatus={memoryModelStatus}
           localEmbedding={localEmbedding}
           onChange={handleLlmChange}

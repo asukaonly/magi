@@ -258,3 +258,22 @@ export function findExistingProviderByType(value: LLMConfig, providerType: LLMPr
 export function getActiveProviderId(value: LLMConfig): string {
   return value.selections?.core?.provider_id || Object.keys(value.providers || {})[0] || '';
 }
+
+/** Compare editable fields only. Catalog resolution can also change derived model metadata. */
+export function hasProviderDraft(value: LLMConfig, defaults: LLMConfig | null): boolean {
+  const id = getActiveProviderId(value);
+  const current = value.providers[id];
+  if (!current) return false;
+  // Restored providers have no fresh template and may include masked credentials.
+  const initial = defaults?.providers[id];
+  if (!defaults || !initial) return true;
+  return current.api_key !== initial.api_key
+    || current.services.chat.api_key !== initial.services.chat.api_key
+    || current.base_url !== initial.base_url
+    || current.services.chat.base_url !== initial.services.chat.base_url
+    || current.provider_plan !== initial.provider_plan
+    || current.api_format !== initial.api_format
+    || current.display_name !== initial.display_name
+    || value.selections.core.model !== defaults.selections.core.model
+    || value.selections.auxiliary.model !== defaults.selections.auxiliary.model;
+}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useOnboardingLlmSetup } from '@/components/onboarding/useOnboardingLlmSetup';
 import { memoryApi } from '@/api/modules/memory';
 import { useLocalEmbeddingActivation } from '@/hooks/useLocalEmbeddingActivation';
 import { getMemoryModelStatus } from '@/components/onboarding/memoryModelStatus';
@@ -272,11 +272,12 @@ function Harness({
   connectionTestState?: LLMConnectionTestState;
   onTestConnection?: (force?: boolean) => Promise<boolean>;
 }) {
-  const [value, setValue] = useState(initial);
+  const { value, change, hasProviderDraft } = useOnboardingLlmSetup(initial);
   const local = useLocalEmbeddingActivation();
   return (
     <LLMSetupStep
       value={value}
+      hasProviderDraft={hasProviderDraft}
       memoryModelStatus={getMemoryModelStatus(value, memory)}
       localEmbedding={local}
       onValid={onValid}
@@ -284,7 +285,7 @@ function Harness({
       onTestConnection={onTestConnection}
       onChange={(next) => {
         onChangeSpy?.(next);
-        setValue(next);
+        change(next);
       }}
     />
   );
@@ -414,6 +415,47 @@ describe('LLMSetupStep', () => {
     const prompt = await screen.findByRole('dialog');
     await user.click(within(prompt).getByRole('button', { name: 'llmSetup.backToProviderConfig' }));
     expect(await screen.findByTestId('llm-setup-base-url')).toHaveValue('https://example.test');
+  });
+
+  it('switches without confirmation after key, model and endpoint edits are undone', async () => {
+    const user = userEvent.setup();
+    reducedMotionMock.mockReturnValue(true);
+    render(<Harness />);
+    await user.click(await screen.findByTestId('llm-setup-provider-openai'));
+    const key = await screen.findByTestId('llm-setup-api-key');
+    await user.type(key, 'fixture-key');
+    await user.clear(key);
+    const endpoint = screen.getByTestId('llm-setup-base-url');
+    await user.type(endpoint, 'x{Backspace}');
+    const model = screen.getByRole('button', { name: 'llmSetup.coreModelLabel' });
+    await user.click(model);
+    await user.click(screen.getByRole('button', { name: 'gpt-4o-mini' }));
+    await user.click(model);
+    await user.click(screen.getByRole('button', { name: 'gpt-4o' }));
+    await user.click(screen.getByTestId('llm-setup-provider-change'));
+    await user.click(await screen.findByTestId('llm-setup-provider-anthropic'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByTestId('llm-setup-provider-summary')).toHaveTextContent('llm.providers.anthropic.name');
+  });
+
+  it('guards a custom display name alone and releases the guard when the name is restored', async () => {
+    const user = userEvent.setup();
+    reducedMotionMock.mockReturnValue(true);
+    render(<Harness />);
+    await user.click(await screen.findByTestId('llm-setup-provider-custom'));
+    await user.type(await screen.findByTestId('llm-setup-custom-name'), 'x');
+    const switchToOpenAi = async () => {
+      await user.click(screen.getByTestId('llm-setup-provider-change'));
+      await user.click(await screen.findByTestId('llm-setup-provider-openai'));
+    };
+    await switchToOpenAi();
+    const prompt = await screen.findByRole('dialog', { name: 'llmSetup.switchProviderTitle' });
+    expect(prompt).toHaveTextContent('llmSetup.switchProviderBody');
+    await user.keyboard('{Escape}');
+    await user.type(await screen.findByTestId('llm-setup-custom-name'), '{End}{Backspace}');
+    await switchToOpenAi();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByTestId('llm-setup-provider-summary')).toHaveTextContent('llm.providers.openai.name');
   });
 
   it('keeps provider switching usable when motion is reduced', async () => {
