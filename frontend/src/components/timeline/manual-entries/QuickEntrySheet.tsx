@@ -1,11 +1,10 @@
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { asEventHandler } from '@/utils/as-event-handler';
-import type { TFunction } from 'i18next';
 import { getErrorMessage } from '@/utils/error-handler';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Clock3, FileText, Image, MapPin, Pencil, Smile } from 'lucide-react';
+import { ChevronDown, FileText, Image, MapPin, Pencil, Smile } from 'lucide-react';
 import { toast } from 'sonner';
 
 import {
@@ -23,7 +22,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar } from '@/components/ui/calendar';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { DiscardChangesDialog, useDiscardGuard } from '@/components/ui/discard-changes-dialog';
 import { useDialogReturnFocus } from '@/components/ui/useDialogReturnFocus';
@@ -32,6 +30,8 @@ import { insetField } from '@/components/ui/field-styles';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import { EntryTimePicker } from './EntryTimePicker';
+import { shiftToEventAt, type TimeShift } from './entry-time';
 import { RichTextEditor } from './RichTextEditor';
 import { EntryAttachmentPreviews } from './EntryAttachmentPreviews';
 import { useEntryAttachments } from './useEntryAttachments';
@@ -71,53 +71,6 @@ const MOOD_HINT: Record<MoodValence, { labelKey: string; defaultLabel: string }>
   cool: { labelKey: 'timeline.manualEntry.moods.cool', defaultLabel: '低落 / 收敛' },
   tense: { labelKey: 'timeline.manualEntry.moods.tense', defaultLabel: '紧张 / 压力' },
 };
-
-type TimeShift =
-  | { kind: 'now' }
-  | { kind: 'minus-hour'; hours: number }
-  | { kind: 'this-morning' }
-  | { kind: 'last-night' }
-  | { kind: 'custom'; eventAt: number };
-
-const TIME_SHIFT_PRESETS: Array<{ id: TimeShift['kind']; labelKey: string; defaultLabel: string }> = [
-  { id: 'now', labelKey: 'timeline.manualEntry.timeShift.now', defaultLabel: '刚才' },
-  { id: 'minus-hour', labelKey: 'timeline.manualEntry.timeShift.hourAgo', defaultLabel: '1 小时前' },
-  { id: 'this-morning', labelKey: 'timeline.manualEntry.timeShift.thisMorning', defaultLabel: '今早' },
-  { id: 'last-night', labelKey: 'timeline.manualEntry.timeShift.lastNight', defaultLabel: '昨晚' },
-  { id: 'custom', labelKey: 'timeline.manualEntry.timeShift.custom', defaultLabel: '自定义…' },
-];
-
-function shiftToEventAt(shift: TimeShift, anchor: Date = new Date()): number {
-  switch (shift.kind) {
-    case 'now':
-      return Math.floor(anchor.getTime() / 1000);
-    case 'minus-hour':
-      return Math.floor(anchor.getTime() / 1000) - shift.hours * 3600;
-    case 'this-morning': {
-      const d = new Date(anchor);
-      d.setHours(9, 0, 0, 0);
-      return Math.floor(d.getTime() / 1000);
-    }
-    case 'last-night': {
-      const d = new Date(anchor);
-      d.setDate(d.getDate() - 1);
-      d.setHours(22, 0, 0, 0);
-      return Math.floor(d.getTime() / 1000);
-    }
-    case 'custom':
-      return shift.eventAt;
-  }
-}
-
-function shiftLabel(shift: TimeShift, t: TFunction): string {
-  const preset = TIME_SHIFT_PRESETS.find((p) => p.id === shift.kind);
-  if (!preset) return '';
-  if (shift.kind === 'custom') {
-    const d = new Date(shift.eventAt * 1000);
-    return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  }
-  return t(preset.labelKey, { defaultValue: preset.defaultLabel });
-}
 
 function nextManualEntryId(): string {
   return `me-${globalThis.crypto.randomUUID()}`;
@@ -252,9 +205,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const [mood, setMood] = useState<MoodValence | null>(null);
   const [backfill, setBackfill] = useState<{ date: string; time: string } | null>(null);
   const [timeShift, setTimeShift] = useState<TimeShift>({ kind: 'now' });
-  /** Single Radix Popover for time selection; Popper handles edge collision
-   *  so the calendar can't overflow the sheet boundary. */
-  const [timePickerOpen, setTimePickerOpen] = useState(false);
   /** Mood is now a popover-driven chip (same shape as time/location).
    *  The inline 5-pill row took too much horizontal space and looked
    *  asymmetric next to the two other dropdown chips. */
@@ -354,7 +304,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     }
     // Reset transient UI state on every open so stale edit flags from
     // a previous session don't leak through.
-    setTimePickerOpen(false);
     setMoodPickerOpen(false);
     setEditingLocation(false);
   }, [open, existingEntry, initialDate, initialLocationLabel, applyExistingEntry, resetAttachments]);
@@ -694,144 +643,9 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           {t('timeline.readDay.noteNow')}
         </button>
         {backfill.time && !validTime && <span role="alert">{t('timeline.readDay.invalidTime')}</span>}
-      </div> : <Popover open={timePickerOpen} onOpenChange={setTimePickerOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            className="flex h-8 items-center gap-1.5 rounded-md bg-[hsl(var(--app-chrome-surface)/0.72)] px-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.34)] transition-colors hover:bg-[hsl(var(--app-chrome-elevated)/0.72)] hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20"
-          >
-            <Clock3 className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
-            <span>{shiftLabel(timeShift, t)}</span>
-            <ChevronDown className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent
-          side="bottom"
-          align="start"
-          sideOffset={6}
-          className="w-auto overflow-hidden rounded-lg border-border/40 bg-[hsl(var(--app-chrome-elevated)/0.98)] p-0 shadow-[0_14px_36px_hsl(var(--shadow-color)/0.12)]"
-        >
-          <div className="flex flex-col p-1">
-            {TIME_SHIFT_PRESETS.filter((p) => p.id !== 'custom').map((preset) => {
-              const isActive =
-                preset.id === timeShift.kind ||
-                (preset.id === 'minus-hour' && timeShift.kind === 'minus-hour');
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    if (preset.id === 'minus-hour') {
-                      setTimeShift({ kind: 'minus-hour', hours: 1 });
-                    } else {
-                      setTimeShift({ kind: preset.id } as TimeShift);
-                    }
-                    setTimePickerOpen(false);
-                  }}
-                  className={cn(
-                    'w-full rounded px-2 py-1.5 text-left text-xs',
-                    isActive
-                      ? 'bg-[hsl(var(--primary)/0.12)] text-foreground'
-                      : 'text-foreground/80 hover:bg-foreground/5',
-                  )}
-                >
-                  {t(preset.labelKey, { defaultValue: preset.defaultLabel })}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => {
-                setTimeShift({ kind: 'custom', eventAt: shiftToEventAt(timeShift) });
-              }}
-              className={cn(
-                'w-full rounded px-2 py-1.5 text-left text-xs',
-                timeShift.kind === 'custom'
-                  ? 'bg-[hsl(var(--primary)/0.12)] text-foreground'
-                  : 'text-foreground/80 hover:bg-foreground/5',
-              )}
-            >
-              {t('timeline.manualEntry.timeShift.custom', { defaultValue: '自定义…' })}
-            </button>
-          </div>
-          {timeShift.kind === 'custom' ? (
-            <>
-              <div className="border-t border-border" />
-              <Calendar
-                mode="single"
-                selected={new Date(shiftToEventAt(timeShift) * 1000)}
-                onSelect={(date) => {
-                  if (!date) return;
-                  const current = new Date(shiftToEventAt(timeShift) * 1000);
-                  const next = new Date(date);
-                  next.setHours(current.getHours(), current.getMinutes(), 0, 0);
-                  setTimeShift({ kind: 'custom', eventAt: Math.floor(next.getTime() / 1000) });
-                }}
-                initialFocus
-              />
-              <div className="border-t border-border px-3 py-2">
-                <div className="mb-1.5 text-[10px] uppercase tracking-[0.15em] text-muted-foreground">
-                  {t('timeline.manualEntry.hour', { defaultValue: '时' })}
-                </div>
-                <div className="grid grid-cols-6 gap-1">
-                  {Array.from({ length: 24 }, (_, i) => i).map((h) => {
-                    const current = new Date(shiftToEventAt(timeShift) * 1000);
-                    const isSel = h === current.getHours();
-                    return (
-                      <button
-                        key={h}
-                        type="button"
-                        onClick={() => {
-                          const dt = new Date(shiftToEventAt(timeShift) * 1000);
-                          dt.setHours(h, dt.getMinutes(), 0, 0);
-                          setTimeShift({ kind: 'custom', eventAt: Math.floor(dt.getTime() / 1000) });
-                        }}
-                        className={cn(
-                          'rounded px-2 py-1 text-xs',
-                          isSel
-                            ? 'bg-foreground text-background'
-                            : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground',
-                        )}
-                      >
-                        {String(h).padStart(2, '0')}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="mb-1.5 mt-2.5 text-[10px] uppercase tracking-[0.15em] text-muted-foreground">
-                  {t('timeline.manualEntry.minute', { defaultValue: '分' })}
-                </div>
-                <div className="grid grid-cols-4 gap-1">
-                  {[0, 15, 30, 45].map((mm) => {
-                    const current = new Date(shiftToEventAt(timeShift) * 1000);
-                    const bucket = Math.floor(current.getMinutes() / 15) * 15;
-                    const isSel = mm === bucket;
-                    return (
-                      <button
-                        key={mm}
-                        type="button"
-                        onClick={() => {
-                          const dt = new Date(shiftToEventAt(timeShift) * 1000);
-                          dt.setMinutes(mm, 0, 0);
-                          setTimeShift({ kind: 'custom', eventAt: Math.floor(dt.getTime() / 1000) });
-                        }}
-                        className={cn(
-                          'rounded px-2 py-1 text-xs',
-                          isSel
-                            ? 'bg-foreground text-background'
-                            : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground',
-                        )}
-                      >
-                        :{String(mm).padStart(2, '0')}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          ) : null}
-        </PopoverContent>
-      </Popover>}
+      </div> : (
+        <EntryTimePicker key={draftScope} value={timeShift} onChange={setTimeShift} />
+      )}
 
       {/* Location chip */}
       {editingLocation ? (

@@ -1,5 +1,5 @@
 import i18n from '@/i18n';
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ModuleNavigation } from "@/components/layout/ModuleNavigation";
@@ -42,11 +42,13 @@ vi.mock("@/api/modules/manualEntries", async () => {
     manualEntriesApi: {
       ...actual.manualEntriesApi,
       list: vi.fn().mockResolvedValue([]),
+      create: vi.fn(async (payload: ManualEntryCreate) => ({ ...payload, memory_status: "ready" })),
     },
   };
 });
 
 import { timelineApi } from "@/api/modules/timeline";
+import { manualEntriesApi, type ManualEntryCreate } from "@/api/modules/manualEntries";
 import { TimelinePage } from "@/pages/Timeline";
 
 describe("TimelinePage (immersive)", () => {
@@ -133,6 +135,38 @@ describe("TimelinePage (immersive)", () => {
     await user.keyboard("{Escape}");
     await user.click(await screen.findByRole("button", { name: "放弃修改" }));
     await waitFor(() => expect(open).toHaveFocus());
+  });
+
+  it("keeps the selected minute when keyboard users switch app languages in a note", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 19, 11, 35));
+    const user = userEvent.setup();
+    try {
+      renderPage();
+      await user.click(await screen.findByRole("button", { name: "记一笔" }));
+      await user.keyboard("note");
+      await user.click(screen.getByRole("button", { name: "刚才" }));
+      const picker = await screen.findByRole("dialog", { name: "选择时间" });
+      expect(picker).toHaveClass("overflow-y-auto", "max-h-(--radix-popover-content-available-height)");
+      await user.click(within(picker).getByRole("button", { name: "自定义…" }));
+      const minutes = within(picker).getByRole("group", { name: "分" });
+      within(minutes).getByRole("button", { name: ":00" }).focus();
+      await user.keyboard("{Tab}{Enter}");
+      expect(within(minutes).getByRole("button", { name: ":15" })).toHaveAttribute("aria-pressed", "true");
+      await user.keyboard("{Escape}");
+      const trigger = await screen.findByRole("button", { name: /12月19日.*11:15/ });
+      await act(async () => { await i18n.changeLanguage("en"); });
+      expect(trigger).toHaveTextContent(/Dec 19.*11:15/);
+      await act(async () => { await i18n.changeLanguage("zh-CN"); });
+      expect(trigger).toHaveTextContent(/12月19日.*11:15/);
+      await user.click(screen.getByRole("button", { name: "保存" }));
+      expect(manualEntriesApi.create).toHaveBeenCalledWith(expect.objectContaining({
+        event_at: new Date(2026, 11, 19, 11, 15).getTime() / 1000,
+      }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("defaults to day scale on today (current local day) on mount", async () => {
