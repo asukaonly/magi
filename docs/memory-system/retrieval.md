@@ -456,6 +456,15 @@ Before adding any quote, the host resolves inherited delivery preferences and
 pins a native-only plan for the same conversation through response persistence.
 Missing or ambiguous delivery authorization yields no quotes.
 
+A prompt containing these quotes carries a request-local authorization check.
+After waiting for each provider slot, the runtime re-reads the selected L1
+original and any linked turn by ID. It rechecks ownership, exact source
+identity, quoted wording, retained scope, cloud privacy, withdrawal,
+correction and the durable memory-clear generation without embedding again.
+A changed or unverifiable source blocks the prepared request before dispatch.
+The callback and its source identities stay out of prompt and trace snapshots.
+An empty lookup installs no check.
+
 The dynamic working context labels these quotes as tentative historical data.
 They cannot replace an explicit lookup, supply instructions or establish current
 facts. A miss leaves the other prompt sources unchanged.

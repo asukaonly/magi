@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from ..memory.chat_association import ChatAssociation
 from ..personality.feature_flags import get_personality_feature_flags
 from ..personality.loader import PersonalityConfig
 from ..personality.turn_planner import (
@@ -48,11 +49,14 @@ class PromptSelfMemoryMixin:
         preference_memory = dict(preference_memory)
         preference_memory.pop("user_preferences", None)
 
+        association = payload.get("chat_association")
+        if not isinstance(association, ChatAssociation):
+            association = None
         retrieval_memory = RetrievalMemoryContext(
             l0_workbench=list(payload.get("l0_workbench", [])),
             l2_entity_cards=list(payload.get("l2_entity_cards", [])),
             person_references=list(payload.get("person_references", [])),
-            related_user_quotes=list(payload.get("related_user_quotes", [])),
+            related_user_quotes=list(association.quotes) if association else [],
             l3_reflection_memory=list(payload.get("l3_reflection_memory", [])),
             l4_procedural_memory=list(payload.get("l4_procedural_memory", [])),
             preference_memory=preference_memory,
@@ -107,6 +111,7 @@ class PromptSelfMemoryMixin:
 
         return SelfMemoryContext(
             retrieval_memory=retrieval_memory,
+            before_dispatch=association.before_dispatch if association else None,
             persona_turn_plan=persona_turn_plan,
             persona_journal_entries=journal_entries,
             recent_life_brief=recent_life_brief_entries,

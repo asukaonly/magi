@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
@@ -42,6 +43,7 @@ class SelfMemoryContext:
     recent_life_brief: List[str] = field(default_factory=list)  # Bounded 72h ambient activity summary
     recent_life_brief_excluded_count: int = 0
     recent_life_brief_redacted: bool = False
+    before_dispatch: Callable[[], Awaitable[None]] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass

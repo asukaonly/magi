@@ -6,7 +6,7 @@ import asyncio
 import logging
 from typing import Any
 
-from ..memory.chat_association import related_user_quotes
+from ..memory.chat_association import ChatAssociation, related_user_quotes
 from ..memory.hybrid_retrieval import build_query
 from ..memory.person_references import resolve_person_references
 from .contracts import ChatAssociationRequest
@@ -54,10 +54,10 @@ class ContextRetrievalService:
             task_category=task_category,
         )
         if normalized_layers == ("L0",):
-            quotes = []
+            association = None
             if chat_association and task_category == "general" and session_id:
                 try:
-                    quotes = await asyncio.wait_for(
+                    association = await asyncio.wait_for(
                         self._chat_quotes(user_id, context_text, chat_association), timeout=_ASSOCIATION_SECONDS,
                     )
                 except Exception as exc:
@@ -69,7 +69,7 @@ class ContextRetrievalService:
                 ),
                 "l2_entity_cards": [],
                 "person_references": person_references,
-                **({"related_user_quotes": quotes} if quotes else {}),
+                **({"chat_association": association} if association else {}),
                 "l3_reflection_memory": [],
                 "l4_procedural_memory": task_preferences,
                 "preference_memory": {},
@@ -108,15 +108,17 @@ class ContextRetrievalService:
             "preference_memory": {},
         }
 
-    async def _chat_quotes(self, user_id: str, text: str, request: ChatAssociationRequest) -> list[str]:
-        quotes = await related_user_quotes(
+    async def _chat_quotes(
+        self, user_id: str, text: str, request: ChatAssociationRequest,
+    ) -> ChatAssociation | None:
+        association = await related_user_quotes(
             self._unified_memory, user_id=user_id, excluded_turn_ids=request.excluded_turn_ids, query=text,
         )
         # Omitted destinations inherit preferences. Only pin a plan for an
         # actual match, before any quote enters a prompt or trace snapshot.
-        if quotes and await request.pin_owner_delivery() is True:
-            return quotes
-        return []
+        if association and await request.pin_owner_delivery() is True:
+            return association
+        return None
 
     @staticmethod
     def _empty_payload() -> dict[str, Any]:

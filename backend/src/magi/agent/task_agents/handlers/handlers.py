@@ -561,12 +561,14 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         run_id = str(request.context.session_run_id or "").strip()
         if not run_id:
             raise RuntimeError("Chat agent run requires a canonical run_id")
-        plan = getattr(getattr(request.prompt_context, "self_memory", None), "persona_turn_plan", None)
+        self_memory = getattr(request.prompt_context, "self_memory", None)
+        plan = getattr(self_memory, "persona_turn_plan", None)
         attachments = resolve_effective_turn_attachments(request.context, resolver=self._attachment_resolver)
         text = request.context.latest_user_message
         if not text and not attachments and getattr(request.context.latest_payload, "attachments", None):
             text = "[Image unavailable. Do not infer its contents.]"
         return AgentRunRequest(
+            before_dispatch=getattr(self_memory, "before_dispatch", None),
             turn=UserTurnInput(
                 text=text,
                 attachments=attachments,

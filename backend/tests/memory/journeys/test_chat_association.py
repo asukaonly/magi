@@ -86,7 +86,8 @@ async def _turn(store, turn, text, *, owner="u", private=False):
 
 
 async def _read(store, *, query=_QUERY, exclude=("new",)):
-    return await related_user_quotes(store, user_id="u", query=query, excluded_turn_ids=frozenset(exclude))
+    association = await related_user_quotes(store, user_id="u", query=query, excluded_turn_ids=frozenset(exclude))
+    return list(association.quotes) if association else []
 
 
 async def test_one_local_query_one_user_partition_one_authorized_pair(memory, monkeypatch):
@@ -229,7 +230,67 @@ async def test_local_bge_chat_reference(tmp_path, monkeypatch):
             assert package.prompt_context.self_memory.retrieval_memory.related_user_quotes == expected
             assert all(text in package.working_context and text not in package.system_prompt for text in expected)
             assert "不可靠的助手假设" not in package.working_context
+            verify = package.prompt_context.self_memory.before_dispatch
+            if expected:
+                assert verify is not None
+                await verify()
+            else:
+                assert verify is None
         assert pin.await_count == 2
     finally:
         await memory.shutdown()
         await options["embedding_service"]._get_local_manager().shutdown()
+
+
+@pytest.mark.parametrize("change", [
+    "delete", "correct", "replace", "privacy", "scope", "storage_failure", "clear", "linked_delete", "linked_correct",
+])
+async def test_dispatch_rechecks_already_rendered_originals_after_queue(memory, monkeypatch, change):
+    from magi.memory.clear_generation import advance_memory_clear_generation
+
+    event_id = await _turn(memory, 1, _FIRST)
+    if change.startswith("linked_"):
+        event_id = await _turn(memory, 2, _LATER)
+        assert await memory.store_chat_turn_links(
+            user_id="u", session_id="old", links=[ChatTurnLink("2", "1", "continues")],
+        ) == 1
+    source_scope = {"allowed": True}
+    with bind_retained_scope(RetainedSourceScope(("old",), lambda row: source_scope["allowed"])):
+        reference = await related_user_quotes(memory, user_id="u", query=_QUERY, excluded_turn_ids=frozenset({"new"}))
+    assert reference is not None and _FIRST in reference.quotes
+    manager = memory.l1._embedding_service._get_local_manager()
+    await reference.before_dispatch()
+    if change.endswith("delete"):
+        row = await memory.l1.get_event(event_id)
+        await memory.forget_chat_message_source(
+            user_id="u", session_id="old", turn_id=row["turn_id"], message_id=row["source_item_id"],
+            source="chat", event_type=row["event_type"],
+        )
+    elif change.endswith("correct"):
+        async with aiosqlite.connect(memory.memory_db_path) as db:
+            await db.execute("""INSERT INTO memory_corrections(
+                correction_id,request_id,actor_id,target_kind,target_id,slot_key,claim_fingerprint,
+                correction_kind,before_json,source_event_id,created_at
+            ) VALUES('fix','req','u','assertion','target','slot','fp','record_error','{}','new',1)""")
+            await db.execute("""INSERT INTO memory_correction_evidence_events(
+                correction_id,event_id,target_kind,created_at) VALUES('fix',?,'assertion',1)""", (event_id,))
+            await db.commit()
+    elif change == "clear":
+        async with aiosqlite.connect(memory.memory_db_path) as db:
+            await advance_memory_clear_generation(db)
+            await db.commit()
+    elif change == "scope":
+        source_scope["allowed"] = False
+    elif change == "storage_failure":
+        monkeypatch.setattr(memory.l1, "fetch_events", AsyncMock(side_effect=OSError(_FIRST)))
+    else:
+        original = await memory.l1.get_event(event_id)
+        if change == "replace":
+            original["content"] = "现在换了个地方。"
+        elif change == "privacy":
+            original["metadata_json"] = {"exclude_from_llm": True}
+        monkeypatch.setattr(memory.l1, "fetch_events", AsyncMock(return_value=[original]))
+    with pytest.raises(RuntimeError, match="Chat reference authorization") as failed:
+        await reference.before_dispatch()
+    assert _FIRST not in str(failed.value)
+    manager.embed_history_query.assert_awaited_once_with(_QUERY)

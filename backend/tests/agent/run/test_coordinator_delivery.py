@@ -135,9 +135,11 @@ async def test_other_turns_do_not_resolve_destinations_early(text: str) -> None:
 
 @pytest.mark.parametrize("delivery", ["native", "external", "unresolved", "override", "missing", "timeout", "empty"])
 async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch, delivery):
+    from magi.agent.task_agents.common import CapabilitySelection, PreparedAgentRunRequest
     from magi.agent.task_agents.handlers.handlers import AgentRunHandler
     from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
     from magi.context.retrieval import ContextRetrievalService
+    from magi.memory.chat_association import ChatAssociation
     from magi.utils.model_context_messages import set_runtime_message_provenance
 
     external = {"delivery_targets": [_EXTERNAL.to_dict()]}
@@ -154,7 +156,8 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
     decision = await coordinator.admit_context(context)
     prefs.assert_not_awaited()
     quote = "在老街修好了那台双反。"
-    reader = AsyncMock(return_value=[] if delivery == "empty" else [quote])
+    validate = AsyncMock()
+    reader = AsyncMock(return_value=None if delivery == "empty" else ChatAssociation((quote,), validate))
     if delivery == "timeout":
         reader.side_effect = TimeoutError("Local lookup unavailable")
     monkeypatch.setattr("magi.context.retrieval.related_user_quotes", reader)
@@ -164,12 +167,22 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
         prompt_context_renderer=PromptContextRenderer(),
         retrieval_memory_provider=ContextRetrievalService(memory).build_retrieved_memory_payload,
     )
-    handler = AgentRunHandler(SimpleNamespace(context_service=service, coordinator=coordinator))
+    handler = AgentRunHandler(SimpleNamespace(
+        context_service=service, coordinator=coordinator, run_plan_store=SimpleNamespace(), model_context_port_factory=None,
+    ))
     package = await handler._build_prompt_package(SimpleNamespace(context=context, admission=decision), ["memory_query"])
     reader.assert_awaited_once_with(
         memory, user_id="owner", excluded_turn_ids=frozenset({"t", "a", "b", "c", "d"}),
         query=context.latest_user_message,
     )
+    context.session_run_id = "test-run"
+    request = PreparedAgentRunRequest(
+        mode=None, context=context, admission=decision, capabilities=CapabilitySelection(),
+        prompt_context=package.prompt_context, system_prompt=package.system_prompt, working_context=package.working_context,
+    )
+    run = handler._build_agent_run_request(request, execution_workspace=None, turn_id="t", control=None)
+    assert run.before_dispatch is (validate if delivery in {"native", "override"} else None)
+    validate.assert_not_awaited()
     assert quote not in package.system_prompt and quote not in package.runtime_world_state
     if delivery in {"native", "override"}:
         assert package.working_context.count(quote) == 1
