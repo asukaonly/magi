@@ -22,9 +22,9 @@ export function OverviewRecentStories({ stories }: { stories: StoryItem[] }) {
         </Link>
       </div>
       <Link to="/memory/stories" data-testid="memory-overview-lead-story"
-        className="group block rounded-r-xl border-l-2 border-[hsl(var(--memory-accent)/0.48)] bg-[hsl(var(--memory-accent-soft)/0.32)] px-5 py-4 transition-colors hover:bg-[hsl(var(--memory-accent-soft)/0.48)]">
+        className="group block rounded-r-xl border-l-2 border-[hsl(var(--memory-accent)/0.48)] bg-[hsl(var(--memory-accent-soft)/0.32)] px-5 py-4 transition-colors hover:bg-[hsl(var(--memory-accent-soft)/0.48)] dark:border-primary dark:focus-visible:outline-ring">
         <div className="flex flex-wrap items-center gap-2 text-xs text-[hsl(var(--memory-muted))]">
-          <span className="inline-flex rounded-md bg-[hsl(var(--memory-accent-soft)/0.68)] px-2 py-0.5 font-medium text-[hsl(var(--memory-title))]">
+          <span className="inline-flex rounded-md bg-[hsl(var(--memory-accent-soft)/0.68)] px-2 py-0.5 font-medium text-[hsl(var(--memory-title))] dark:text-primary">
             {storyDisplayTitle(leadStory, t)}
           </span>
           {leadPeriod && <span>{leadPeriod}</span>}

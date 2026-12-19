@@ -271,7 +271,7 @@ const PersonalTasksView = () => {
         {page?.items.map((item) => <li key={item.id} className="group flex items-start gap-3 rounded-lg px-3.5 py-2.5 transition-colors hover:bg-muted/60 focus-within:bg-muted/60" data-testid="personal-task-row">
           <button type="button" aria-label={t(item.status === 'completed' ? 'personalTasks.reopen' : 'personalTasks.complete')}
             disabled={pending} onClick={() => { void updateItem(item, item.status === 'completed' ? 'active' : 'completed'); }}
-            className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors hover:border-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-95">
+            className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-colors hover:border-primary hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-95 dark:border-muted-foreground/75">
             {item.status === 'completed' ? <Check className="h-4 w-4" /> : item.kind === 'project' ? <Folder className="h-3 w-3" /> : null}
           </button>
           <button type="button" className="min-w-0 flex-1 self-stretch rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring" onClick={() => select(item.id)}>

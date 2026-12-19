@@ -93,7 +93,7 @@ export const HourDetail: React.FC<HourDetailProps> = ({
           >
             <div className="pt-0.5 text-xs tabular-nums text-muted-foreground">
               {formatClock(c.time_start)}
-              <span className="opacity-60"> – {formatClock(c.time_end)}</span>
+              <span className="opacity-60 dark:opacity-100"> – {formatClock(c.time_end)}</span>
             </div>
             <div>
               <div className="text-sm text-foreground">{title}</div>

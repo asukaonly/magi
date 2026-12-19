@@ -42,7 +42,7 @@ export function OverviewSourceCoverage({
   const { t, i18n } = useTranslation('app');
 
   return (
-    <section className={MEMORY_SECTION_SURFACE_CLASS}>
+    <section className={`${MEMORY_SECTION_SURFACE_CLASS} dark:bg-card/50`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 className="text-lg font-semibold tracking-[-0.015em] text-[hsl(var(--memory-title))]">
@@ -76,7 +76,7 @@ export function OverviewSourceCoverage({
         <div className="mt-3 space-y-1">
           {rows.map((row) => (
             <Link key={row.key} to={`/memory/sources/${encodeURIComponent(row.key)}`} data-testid={`overview-source-${row.key}`}
-              className="group -mx-2 flex items-center justify-between gap-4 rounded-xl px-2.5 py-3 transition-colors hover:bg-[hsl(var(--memory-panel-subtle)/0.58)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.24)]">
+              className="group -mx-2 flex items-center justify-between gap-4 rounded-xl px-2.5 py-3 transition-colors hover:bg-[hsl(var(--memory-panel-subtle)/0.58)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[hsl(var(--memory-accent)/0.24)] dark:focus-visible:ring-ring">
               <div className="flex min-w-0 items-center gap-3">
                 <SourceIcon row={row} className="h-9 w-9" iconClassName="h-4 w-4" />
                 <div className="min-w-0">
@@ -99,7 +99,7 @@ export function OverviewSourceCoverage({
               </div>
               <div className="flex shrink-0 items-center gap-3">
                 <div className="text-right">
-                  <div className="text-sm font-semibold tabular-nums text-[hsl(var(--memory-title))]">
+                  <div className="text-sm font-semibold tabular-nums text-[hsl(var(--memory-title))] dark:text-[hsl(var(--memory-body))]">
                     {row.eventCount === null ? t('memory.sourcesPage.unknown') : formatInteger(row.eventCount)}
                   </div>
                   <div className="text-[11px] text-[hsl(var(--memory-muted))]">{t('memory.overview.sourceColumns.events')}</div>

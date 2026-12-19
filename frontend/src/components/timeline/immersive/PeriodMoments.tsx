@@ -39,7 +39,7 @@ function MomentRow({ item, id, anchor, heading, onOpen }: {
       {item.chapter && item.chapter !== heading && <span className="mr-2 font-medium text-primary">{item.chapter}</span>}
       {heading === item.title ? source : item.title}
     </span>
-    <ChevronRight aria-hidden className="mt-1 h-4 w-4 text-muted-foreground/65 group-hover:text-primary" />
+    <ChevronRight aria-hidden className="mt-1 h-4 w-4 text-muted-foreground/65 group-hover:text-primary dark:text-muted-foreground" />
   </button>;
 }
 

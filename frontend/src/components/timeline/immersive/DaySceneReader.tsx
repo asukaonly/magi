@@ -196,7 +196,7 @@ export const DaySceneReader: React.FC<DaySceneReaderProps> = ({
               {t(summaryExpanded ? 'timeline.review.less' : 'timeline.review.more')}
             </button>}
             {onFindOriginals && <button type="button" onMouseDown={event => event.preventDefault()} onClick={findOriginals}
-              title={t('timeline.readDay.findHint')} className="py-1 hover:text-foreground hover:underline">
+              title={t('timeline.readDay.findHint')} className="py-1 hover:text-foreground hover:underline dark:text-primary">
               {t('timeline.readDay.findOriginals')}
             </button>}
           </div>
@@ -268,7 +268,7 @@ function SceneRow({ cluster, selected, onOpen }: { cluster: TimelineClusterBlock
   return <button type="button" id={`scene-${cluster.block_id}`} onClick={event => onOpen(event.currentTarget)} aria-expanded={selected}
     aria-controls={selected ? 'timeline-evidence-reader' : undefined} aria-label={`${time} ${t('timeline.review.openRecord', { title })}`}
     className={cn('group grid w-full grid-cols-[40px_minmax(0,1fr)_14px] items-start gap-2 rounded-lg px-2 py-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:grid-cols-[50px_minmax(0,1fr)_14px] sm:gap-3',
-      selected && 'bg-primary/7 ring-1 ring-inset ring-primary/20')}>
+      selected && 'bg-primary/7 ring-1 ring-inset ring-primary/20 dark:ring-primary/60')}>
     <span className="pt-0.5 text-[13px] leading-5 tabular-nums text-muted-foreground">
       <time>{time}</time>
       {cluster.time_end > cluster.time_start && time !== until && <time className="block text-xs">{until}</time>}
@@ -278,7 +278,7 @@ function SceneRow({ cluster, selected, onOpen }: { cluster: TimelineClusterBlock
         media ? 'size-14' : 'h-24 w-32')} />}
       <span className="min-w-0 flex-[1_1_144px]">
         <span className="line-clamp-2 text-[16px] font-medium leading-6 wrap-anywhere">{title}</span>
-        {body && <span className="timeline-row-summary mt-1 line-clamp-2 text-[14px] leading-6 text-muted-foreground wrap-anywhere">{body}</span>}
+        {body && <span className="timeline-row-summary mt-1 line-clamp-2 text-[14px] leading-6 text-muted-foreground wrap-anywhere dark:text-foreground/85">{body}</span>}
         <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-5 text-muted-foreground">
           {sources.slice(0, 3).map(type => <span key={type} className="inline-flex items-center gap-1.5">
             <SourceIcon sourceType={type} className="size-3.5" />{observationLabel(type, cluster.time_start, t)}
@@ -290,6 +290,6 @@ function SceneRow({ cluster, selected, onOpen }: { cluster: TimelineClusterBlock
         </span>
       </span>
     </span>
-    <ChevronRight className="mt-1 h-3.5 w-3.5 text-muted-foreground/60 group-hover:text-primary" aria-hidden="true" />
+    <ChevronRight className="mt-1 h-3.5 w-3.5 text-muted-foreground/60 group-hover:text-primary dark:text-muted-foreground" aria-hidden="true" />
   </button>;
 }
