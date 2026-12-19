@@ -24,6 +24,7 @@ it('moves focus without committing a source change until activation', async () =
     const [mode, setMode] = useState('a');
     return <PluginSettingsTabs layout={layout} values={{mode}} onChange={(key, value) => {
       changed(key, value);
+      if (typeof value !== 'string') throw new Error('Expected a string mode');
       setMode(value);
     }}>{mode}</PluginSettingsTabs>;
   }
