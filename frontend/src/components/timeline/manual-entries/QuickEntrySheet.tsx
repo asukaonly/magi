@@ -25,6 +25,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar } from '@/components/ui/calendar';
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { RichTextEditor } from './RichTextEditor';
 import { EntryAttachmentPreviews } from './EntryAttachmentPreviews';
@@ -806,8 +808,9 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 
       {/* Location chip */}
       {editingLocation ? (
-        <input
-          type="text"
+        <Input
+          density="compact"
+          aria-label={t('timeline.manualEntry.locationPrompt')}
           autoFocus
           defaultValue={location ?? ''}
           placeholder={t('timeline.manualEntry.locationPrompt', {
@@ -822,13 +825,13 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
-              (e.target as HTMLInputElement).blur();
+              e.currentTarget.blur();
             } else if (e.key === 'Escape') {
               e.preventDefault();
               setEditingLocation(false);
             }
           }}
-          className="h-8 w-36 rounded-md bg-[hsl(var(--app-chrome-surface)/0.72)] px-3 text-xs shadow-[inset_0_0_0_1px_hsl(var(--border)/0.34)] transition-colors placeholder:text-muted-foreground/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20"
+          className="w-36 border-0 bg-[hsl(var(--app-chrome-surface)/0.72)] px-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.34)] transition-colors placeholder:text-muted-foreground/60 focus-visible:ring-primary/20 focus-visible:ring-offset-0"
         />
       ) : location ? (
         <span className="flex h-8 items-center gap-1.5 rounded-md bg-[hsl(var(--app-chrome-surface)/0.72)] px-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.34)]">
@@ -984,8 +987,10 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
               minHeightPx={360}
             />
           ) : (
-            <textarea
+            <Textarea
               ref={textareaRef}
+              aria-label={t('timeline.manualEntry.createTitle')}
+              disabled={saving}
               value={body}
               onChange={(e) => {
                 // Merely switching modes must not flatten the rich-text draft.
@@ -998,7 +1003,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
                 defaultValue: '写下…（⌘+V 粘贴图片，⌘+Enter 保存）',
               })}
               autoFocus
-              className="min-h-[112px] w-full resize-y rounded-md bg-[hsl(var(--app-chrome-surface)/0.58)] px-3.5 py-3 text-sm leading-6 text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.36)] transition-[box-shadow,background-color] placeholder:text-muted-foreground/60 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20"
+              className="min-h-[112px] resize-y border-0 bg-[hsl(var(--app-chrome-surface)/0.58)] px-3.5 py-3 leading-6 text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.36)] transition-[box-shadow,background-color] placeholder:text-muted-foreground/60 focus-visible:ring-primary/20 focus-visible:ring-offset-0"
             />
           )}
 
