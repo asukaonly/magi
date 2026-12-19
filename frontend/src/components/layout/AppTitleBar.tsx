@@ -11,6 +11,7 @@ import { ModuleNavigation, titleBarSelectionClass } from './ModuleNavigation';
 import { DesktopTitleBar } from './DesktopTitleBar';
 import { NotificationBell } from './NotificationBell';
 import { Calendar } from '@/components/ui/calendar';
+import { OverlaySurfaceProvider } from '@/components/ui/overlay-surface';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 const SCALE_OPTIONS = ['day', 'week', 'month'] as const;
@@ -153,7 +154,9 @@ export const AppTitleBar = () => {
         <PanelLeft size={16} />
       </button>
       {section === 'timeline' ? (
-        <TimelineTitleBarSlot calendar={location.pathname.replace(/\/$/, '') === '/timeline'} />
+        <OverlaySurfaceProvider value="timeline-reading-surface">
+          <TimelineTitleBarSlot calendar={location.pathname.replace(/\/$/, '') === '/timeline'} />
+        </OverlaySurfaceProvider>
       ) : section === 'memory' || section === 'tasks' ? (
         <ModuleNavigation section={section} />
       ) : (

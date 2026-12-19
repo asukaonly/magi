@@ -91,6 +91,7 @@ describe('AppTitleBar', () => {
     const bar = renderBar('/timeline');
     try {
       fireEvent.click(screen.getByRole('button', { name: 'March 15 at 9' }));
+      expect(screen.getByRole('dialog')).toHaveClass('timeline-reading-surface', 'magi-floating');
       fireEvent.click(screen.getByRole('button', { name: '07', pressed: false }));
       expect(select).toHaveBeenCalledWith('2026-03-15T07:00');
     } finally {
