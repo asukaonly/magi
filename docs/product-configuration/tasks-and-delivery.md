@@ -10,6 +10,13 @@ to the selected view. Hovering or focusing a task row reveals its delete action.
 Touch devices show the action directly. Both the row and task details open the
 same confirmation before deleting.
 
+The item editor only requires a title. Its type, status, project, notes,
+defer date, due date and reminder are optional. An existing project reference
+remains selected even when the project is absent from the current options.
+Closing an edited draft asks whether to keep editing or discard it. Escape
+inside a picker cancels that selection first. Saving a different field
+preserves the original date and reminder precision.
+
 Tasks → Personal tasks shows next actions, the review inbox, waiting items,
 someday items, projects, and completed/cancelled work. Users can create and edit
 an item, record progress, continue it in chat, or delete it. Detail shows Markdown

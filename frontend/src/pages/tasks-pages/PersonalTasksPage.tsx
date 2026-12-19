@@ -230,7 +230,7 @@ export const PersonalTasksPage = () => {
   const moreViewSelected = moreViews.includes(view);
   const current = detail?.item.id === selected ? detail : null;
   return <TasksPageFrame onRefresh={refresh} refreshing={loading} loadError={error ? t('personalTasks.loadFailed') : null} actions={
-    <Button onClick={() => setEditor({item: null})}><Plus className="mr-1 h-4 w-4" />{t('personalTasks.create')}</Button>
+    <Button onClick={event => { event.currentTarget.focus(); setEditor({item: null}); }}><Plus className="mr-1 h-4 w-4" />{t('personalTasks.create')}</Button>
   } toolbar={<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
     {primaryViews.map((value) => <Button key={value} size="sm" aria-pressed={view === value}
       variant={view === value ? 'secondary' : 'ghost'} onClick={() => selectView(value)}>

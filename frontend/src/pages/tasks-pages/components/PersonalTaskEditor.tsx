@@ -1,17 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Bell, CalendarClock, CalendarDays, CircleDot, Folder, Layers, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+import { ChoiceField } from '@/components/ui/select';
+import { DateTimeField } from '@/components/ui/date-time-field';
+import { DiscardChangesDialog } from '@/components/ui/discard-changes-dialog';
+import { AutoResizeTextarea } from '@/components/ui/auto-resize-textarea';
+import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle, useSheetExit } from '@/components/ui/sheet';
+import { cn } from '@/lib/utils';
 import { getRuntimeGeneration } from '@/runtime/config';
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, useSheetExit } from '@/components/ui/sheet';
-import { personalTaskStatuses, personalTasksApi, type PersonalItem, type PersonalTaskFields, type PersonalTaskStatus } from '@/api/modules/personalTasks';
-
-function localInput(value: string | null | undefined): string {
-  if (!value) return '';
-  const date = new Date(value);
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
+import { personalTaskStatuses, personalTasksApi, type PersonalItem, type PersonalTaskFields } from '@/api/modules/personalTasks';
 
 interface Props {
   item: PersonalItem | null;
@@ -21,46 +19,91 @@ interface Props {
   onSaved: (item: PersonalItem) => void;
 }
 
+function localInput(value: string | null | undefined): string {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+function initialFields(item: PersonalItem | null, parentId?: string) {
+  return {
+    title: item?.title ?? '',
+    body: item?.body_md ?? '',
+    kind: item?.kind ?? 'action',
+    status: item?.status ?? 'active',
+    parent: item?.parent_id ?? parentId ?? '',
+    due: item?.due?.slice(0, 10) ?? '',
+    defer: item?.defer_until?.slice(0, 10) ?? '',
+    reminder: localInput(item?.remind_at),
+  };
+}
+
+type Draft = ReturnType<typeof initialFields>;
+
+function Property({icon: Icon, label, children}: {icon: LucideIcon; label: string; children: ReactNode}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 py-2">
+      <span className="flex items-center gap-2.5 text-sm text-muted-foreground">
+        <Icon className="size-4" aria-hidden />{label}
+      </span>
+      <div className="ml-auto w-48 max-w-full">{children}</div>
+    </div>
+  );
+}
+
 export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}: Props) {
   const {t} = useTranslation('app');
   const exit = useSheetExit();
-  const [title, setTitle] = useState(item?.title ?? '');
-  const [body, setBody] = useState(item?.body_md ?? '');
-  const [kind, setKind] = useState<'action' | 'project'>(item?.kind ?? 'action');
-  const [status, setStatus] = useState<PersonalTaskStatus>(item?.status ?? 'active');
-  const [parent, setParent] = useState(item?.parent_id ?? parentId ?? '');
-  const [due, setDue] = useState(item?.due?.slice(0, 10) ?? '');
-  const [defer, setDefer] = useState(item?.defer_until?.slice(0, 10) ?? '');
-  const [reminder, setReminder] = useState(localInput(item?.remind_at));
+  const [initial] = useState(() => initialFields(item, parentId));
+  const [draft, setDraft] = useState(initial);
+  const {title, body, kind, status, parent, due, defer, reminder} = draft;
   const [pending, setPending] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [error, setError] = useState('');
-  const [request, setRequest] = useState<{signature: string; id: string} | null>(null);
+  const request = useRef<{signature: string; id: string} | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const save = async () => {
-    if (!title.trim() || pending) return;
+  const update = (patch: Partial<Draft>) => setDraft(previous => ({...previous, ...patch}));
+  const canRemind = status === 'active' || status === 'waiting';
+  const projectOptions = projects.filter(project => project.id !== item?.id)
+    .map(project => ({value: project.id, label: project.title}));
+  if (parent && !projectOptions.some(project => project.value === parent)) {
+    projectOptions.unshift({value: parent, label: t('personalTasks.currentProject')});
+  }
+  projectOptions.unshift({value: '', label: t('personalTasks.noProject')});
+
+  function requestClose() {
+    if (pending || !exit.open) return;
+    if (Object.entries(initial).some(([key, value]) => draft[key as keyof Draft] !== value)) setConfirmDiscard(true);
+    else exit.close(onClose);
+  }
+
+  async function save() {
+    if (!title.trim() || pending || !exit.open) return;
     setPending(true);
     setError('');
     const generation = getRuntimeGeneration();
     try {
-    const fields: PersonalTaskFields = {
-      title: title.trim(), body_md: body, kind, status, parent_id: kind === 'project' ? null : parent || null,
-      due: due === item?.due?.slice(0, 10) ? item.due : due || null,
-      defer_until: defer === item?.defer_until?.slice(0, 10) ? item.defer_until : defer || null,
-      remind_at: !['active', 'waiting'].includes(status) ? null : reminder === localInput(item?.remind_at) ? item?.remind_at ?? null : reminder ? new Date(reminder).toISOString() : null,
-      timezone: item && (item.due || item.defer_until || item.remind_at) ? item.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone,
-    };
-    const signature = JSON.stringify(fields);
-    const requestId = request?.signature === signature ? request.id : crypto.randomUUID();
-    setRequest({signature, id: requestId});
+      const fields: PersonalTaskFields = {
+        title: title.trim(), body_md: body, kind, status, parent_id: kind === 'project' ? null : parent || null,
+        due: due === initial.due ? item?.due ?? null : due || null,
+        defer_until: defer === initial.defer ? item?.defer_until ?? null : defer || null,
+        remind_at: !canRemind || !reminder ? null
+          : reminder === initial.reminder ? item?.remind_at ?? null : new Date(reminder).toISOString(),
+        timezone: item && (item.due || item.defer_until || item.remind_at)
+          ? item.timezone : Intl.DateTimeFormat().resolvedOptions().timeZone,
+      };
+      const signature = JSON.stringify(fields);
+      const requestId = request.current?.signature === signature ? request.current.id : crypto.randomUUID();
+      request.current = {signature, id: requestId};
       const result = await personalTasksApi.mutate({
         request_id: requestId, action: item ? 'update' : 'create', item_id: item?.id,
         expected_version: item?.version ?? 0, fields,
       });
       if (!mounted.current || generation !== getRuntimeGeneration()) return;
-      if (!result.item) throw new Error('Saved personal item is unavailable');
       const saved = result.item;
+      if (!saved) throw new Error('Saved personal item is unavailable');
       exit.close(() => {
         if (generation === getRuntimeGeneration()) onSaved(saved);
       });
@@ -68,53 +111,75 @@ export function PersonalTaskEditor({item, projects, parentId, onClose, onSaved}:
       if (!mounted.current || generation !== getRuntimeGeneration()) return;
       const conflict = typeof err === 'object' && err !== null && 'status' in err && err.status === 409;
       setError(t(conflict ? 'personalTasks.conflict' : 'personalTasks.saveFailed'));
-    } finally { if (mounted.current && generation === getRuntimeGeneration()) setPending(false); }
-  };
+      setPending(false);
+    }
+  }
 
-  return <Sheet open={exit.open} onOpenChange={(open) => { if (!open && !pending) exit.close(onClose); }}>
-    <SheetContent size="md" onCloseAutoFocus={exit.onCloseAutoFocus}>
-      <SheetHeader>
-        <SheetTitle>{t(item ? 'personalTasks.edit' : 'personalTasks.create')}</SheetTitle>
-        <SheetDescription>{t('personalTasks.editorHint')}</SheetDescription>
-      </SheetHeader>
-      <form className="flex min-h-0 flex-1 flex-col" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        <fieldset disabled={pending} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-4">
-        <div className="space-y-2"><label className="text-sm font-medium" htmlFor="personal-title">{t('personalTasks.title')}</label>
-          <Input id="personal-title" value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} required /></div>
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-2"><label className="text-sm font-medium" htmlFor="personal-kind">{t('personalTasks.kind')}</label>
-            <select id="personal-kind" className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={kind}
-              onChange={(e) => setKind(e.target.value === 'project' ? 'project' : 'action')}>
-              <option value="action">{t('personalTasks.action')}</option><option value="project">{t('personalTasks.project')}</option>
-            </select></div>
-          <div className="space-y-2"><label className="text-sm font-medium" htmlFor="personal-status">{t('personalTasks.status')}</label>
-            <select id="personal-status" className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={status}
-              onChange={(e) => { const found = personalTaskStatuses.find((value) => value === e.target.value); if (found) setStatus(found); }}>
-              {personalTaskStatuses.map((value) => <option key={value} value={value}>{t(`personalTasks.statuses.${value}`)}</option>)}
-            </select></div>
-        </div>
-        {kind === 'action' ? <div className="space-y-2"><label className="text-sm font-medium" htmlFor="personal-parent">{t('personalTasks.project')}</label>
-          <select id="personal-parent" className="w-full rounded-md border bg-background px-3 py-2 text-sm" value={parent} onChange={(e) => setParent(e.target.value)}>
-            <option value="">{t('personalTasks.noProject')}</option>
-            {parent && !projects.some((project) => project.id === parent) ? <option value={parent}>{t('personalTasks.currentProject')}</option> : null}
-            {projects.filter((project) => project.id !== item?.id).map((project) => <option key={project.id} value={project.id}>{project.title}</option>)}
-          </select></div> : null}
-        <div className="space-y-2"><label className="text-sm font-medium" htmlFor="personal-body">{t('personalTasks.context')}</label>
-          <Textarea id="personal-body" value={body} onChange={(e) => setBody(e.target.value)} rows={9} maxLength={100000} placeholder={t('personalTasks.contextHint')} /></div>
-        <div className="grid grid-cols-2 gap-4">
-          <div className="space-y-2"><label className="text-sm font-medium" htmlFor="personal-defer">{t('personalTasks.defer')}</label>
-            <Input id="personal-defer" type="date" value={defer} onChange={(e) => setDefer(e.target.value)} /></div>
-          <div className="space-y-2"><label className="text-sm font-medium" htmlFor="personal-due">{t('personalTasks.due')}</label>
-            <Input id="personal-due" type="date" value={due} onChange={(e) => setDue(e.target.value)} /></div>
-        </div>
-        <div className="space-y-2"><label className="text-sm font-medium" htmlFor="personal-reminder">{t('personalTasks.reminder')}</label>
-          <Input id="personal-reminder" type="datetime-local" disabled={!['active', 'waiting'].includes(status)} value={reminder} onChange={(e) => setReminder(e.target.value)} />
-          <p className="text-xs text-muted-foreground">{t('personalTasks.timeHint')}</p></div>
-        {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-        </fieldset>
-        <div className="flex shrink-0 justify-end gap-2 border-t px-6 py-4"><Button type="button" variant="outline" disabled={pending} onClick={() => exit.close(onClose)}>{t('common.cancel')}</Button>
-          <Button type="submit" disabled={pending || !title.trim()}>{t(pending ? 'personalTasks.saving' : 'personalTasks.save')}</Button></div>
-      </form>
-    </SheetContent>
-  </Sheet>;
+  return (
+    <Sheet open={exit.open} onOpenChange={open => { if (!open) requestClose(); }}>
+      <SheetContent size="md" aria-describedby={undefined} onCloseAutoFocus={exit.onCloseAutoFocus}>
+        <SheetHeader>
+          <SheetTitle>{t(item ? 'personalTasks.edit' : 'personalTasks.create')}</SheetTitle>
+        </SheetHeader>
+        <form className="flex min-h-0 flex-1 flex-col" onSubmit={event => { event.preventDefault(); void save(); }}>
+          <SheetBody>
+            <fieldset disabled={pending} className="min-w-0">
+              <input id="personal-title" aria-label={t('personalTasks.title')} required maxLength={300}
+                value={title} onChange={event => update({title: event.target.value})}
+                placeholder={t('controls.titlePlaceholder')}
+                className="w-full border-b border-transparent bg-transparent py-1 text-[22px] font-semibold outline-hidden placeholder:text-muted-foreground/70 focus-visible:border-ring/40" />
+              <AutoResizeTextarea id="personal-body" aria-label={t('personalTasks.context')} rows={3} minHeight={72}
+                value={body} onChange={event => update({body: event.target.value})} maxLength={100000}
+                placeholder={t('controls.notesPlaceholder')}
+                className="mt-2 max-h-64 resize-none rounded-none border-0 border-b border-transparent bg-transparent p-0 leading-6 shadow-none focus-visible:border-ring/40 focus-visible:ring-0" />
+              <div className="mt-4 border-y border-border/60 py-3">
+                <Property icon={Layers} label={t('personalTasks.kind')}>
+                  <div role="group" aria-label={t('personalTasks.kind')} className="flex h-10 rounded-lg bg-muted/60 p-1">
+                    {(['action', 'project'] as const).map(value => (
+                      <button key={value} type="button" aria-pressed={kind === value} onClick={() => update({kind: value})}
+                        className={cn('flex-1 rounded-md text-sm focus-visible:ring-2 focus-visible:ring-ring',
+                          kind === value ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
+                        {t('personalTasks.' + value)}
+                      </button>
+                    ))}
+                  </div>
+                </Property>
+                <Property icon={CircleDot} label={t('personalTasks.status')}>
+                  <ChoiceField ariaLabel={t('personalTasks.status')} value={status} disabled={pending}
+                    options={personalTaskStatuses.map(value => ({value, label: t('personalTasks.statuses.' + value)}))}
+                    onChange={value => update({status: value})} />
+                </Property>
+                {kind === 'action' && <Property icon={Folder} label={t('personalTasks.project')}>
+                  <ChoiceField ariaLabel={t('personalTasks.project')} value={parent} options={projectOptions}
+                    disabled={pending} onChange={value => update({parent: value})} />
+                </Property>}
+              </div>
+              <div className="pt-3">
+                <Property icon={CalendarClock} label={t('personalTasks.defer')}>
+                  <DateTimeField label={t('personalTasks.defer')} value={defer} disabled={pending}
+                    onChange={value => update({defer: value})} />
+                </Property>
+                <Property icon={CalendarDays} label={t('personalTasks.due')}>
+                  <DateTimeField label={t('personalTasks.due')} value={due} disabled={pending}
+                    onChange={value => update({due: value})} />
+                </Property>
+                <Property icon={Bell} label={t('personalTasks.reminder')}>
+                  <DateTimeField mode="datetime-local" label={t('personalTasks.reminder')} value={canRemind ? reminder : ''}
+                    disabled={pending || !canRemind} onChange={value => update({reminder: value})} />
+                </Property>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">{t('personalTasks.timeHint')}</p>
+              </div>
+            </fieldset>
+          </SheetBody>
+          <SheetFooter>
+            {error && <p role="alert" className="mr-auto text-sm text-destructive">{error}</p>}
+            <Button type="button" variant="ghost" disabled={pending} onClick={requestClose}>{t('common.cancel')}</Button>
+            <Button type="submit" disabled={pending || !title.trim()}>{t(pending ? 'personalTasks.saving' : 'personalTasks.save')}</Button>
+          </SheetFooter>
+        </form>
+        <DiscardChangesDialog open={confirmDiscard} onKeep={() => setConfirmDiscard(false)}
+          onDiscard={() => { setConfirmDiscard(false); exit.close(onClose); }} />
+      </SheetContent>
+    </Sheet>
+  );
 }

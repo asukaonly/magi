@@ -128,7 +128,8 @@ it('keeps the draft on a version conflict and reuses the request ID for a retry'
   fireEvent.click(screen.getByRole('button', {name: 'personalTasks.save'}));
   await screen.findByRole('alert');
   expect(screen.getByRole('textbox', {name: 'personalTasks.title'})).toHaveValue('My edit');
-  expect(screen.getByRole('combobox', {name: 'personalTasks.project'})).toHaveValue('closed-project');
+  expect(screen.getByRole('combobox', {name: 'personalTasks.project'})).toHaveTextContent('personalTasks.currentProject');
+  expect(mocks.mutate.mock.calls[0][0].fields.parent_id).toBe('closed-project');
   fireEvent.click(screen.getByRole('button', {name: 'personalTasks.save'}));
   await waitFor(() => expect(saved).toHaveBeenCalled());
   expect(mocks.mutate.mock.calls[1][0].request_id).toBe(mocks.mutate.mock.calls[0][0].request_id);
@@ -150,7 +151,9 @@ it('uses the device timezone when assigning the first date to an undated item', 
   const options = vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({...currentOptions, timeZone: 'Asia/Shanghai'});
   try {
     render(<PersonalTaskEditor item={personalItem({due: null, timezone: 'UTC'})} projects={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText('personalTasks.defer'), {target: {value: '2030-01-05'}});
+    fireEvent.click(screen.getByLabelText('personalTasks.defer'));
+    fireEvent.change(screen.getByLabelText('controls.date'), {target: {value: '2030-01-05'}});
+    fireEvent.click(screen.getByRole('button', {name: 'controls.apply'}));
     fireEvent.click(screen.getByRole('button', {name: 'personalTasks.save'}));
     await waitFor(() => expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({fields: expect.objectContaining({defer_until: '2030-01-05', timezone: 'Asia/Shanghai'})})));
   } finally { options.mockRestore(); }
@@ -174,4 +177,45 @@ it('keeps secondary views selectable and resets the picker when returning to a p
   expect(picker).toHaveFocus();
   await user.click(screen.getByRole('button', {name: 'personalTasks.views.next'}));
   expect(picker).toHaveAccessibleName('personalTasks.moreViews');
+});
+
+it('keeps edited fields through Escape, cancel and close until explicitly discarded', async () => {
+  const user = userEvent.setup();
+  const onClose = vi.fn();
+  render(<PersonalTaskEditor item={null} projects={[]} onSaved={vi.fn()} onClose={onClose} />);
+  const title = screen.getByRole('textbox', {name: 'personalTasks.title'});
+  await user.type(title, 'My draft');
+  await user.click(screen.getByRole('button', {name: 'personalTasks.reminder'}));
+  await user.keyboard('{Escape}');
+  expect(screen.queryByText('controls.discardTitle')).not.toBeInTheDocument();
+  expect(title).toHaveValue('My draft');
+  for (const dismiss of [
+    () => user.keyboard('{Escape}'),
+    () => user.click(screen.getByRole('button', {name: 'common.cancel'})),
+    () => user.click(screen.getByRole('button', {name: 'common.close'})),
+  ]) {
+    await dismiss();
+    await user.click(await screen.findByRole('button', {name: 'controls.keepEditing'}));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(title).toHaveValue('My draft');
+  }
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', {name: 'controls.discard'}));
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(mocks.mutate).not.toHaveBeenCalled();
+});
+
+it('retains a separate reminder when changing only the due day and clearing the project', async () => {
+  const user = userEvent.setup();
+  const item = personalItem({parent_id: 'archived', remind_at: '2030-05-01T01:37:42Z'});
+  render(<PersonalTaskEditor item={item} projects={[]} onSaved={vi.fn()} onClose={vi.fn()} />);
+  await user.click(screen.getByRole('combobox', {name:'personalTasks.project'}));
+  await user.click(await screen.findByRole('option', {name: 'personalTasks.noProject'}));
+  await user.click(screen.getByLabelText('personalTasks.due'));
+  fireEvent.change(screen.getByLabelText('controls.date'), {target:{value: '2030-04-12'}});
+  await user.click(screen.getByRole('button', {name: 'controls.apply'}));
+  await user.click(screen.getByRole('button', {name: 'personalTasks.save'}));
+  expect(mocks.mutate).toHaveBeenCalledWith(expect.objectContaining({fields: expect.objectContaining({
+    parent_id: null, due: '2030-04-12', remind_at: item.remind_at,
+  })}));
 });
