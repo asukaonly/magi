@@ -5,7 +5,10 @@ import { Calendar } from '@/components/ui/calendar';
 import { pickerMenu, pickerOption, pickerTrigger } from '@/components/ui/picker-styles';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
-import { isFutureEntry, shiftToEventAt, type TimeShift } from './entry-time';
+import {
+  clockTime, customEntryTime, isFutureEntry, selectedClock, shiftToEventAt,
+  type EntryTimeDraft, type LocalClock,
+} from './entry-time';
 
 const PRESETS = [
   { value: { kind: 'now' }, labelKey: 'timeline.manualEntry.timeShift.now', defaultLabel: '刚才' },
@@ -23,33 +26,33 @@ const timeOption = cn(
 
 interface EntryTimePickerProps {
   now: Date;
-  value: TimeShift;
-  onChange: (value: TimeShift) => void;
+  value: EntryTimeDraft;
+  onChange: (value: EntryTimeDraft) => void;
 }
 
 export function EntryTimePicker({ now, value, onChange }: EntryTimePickerProps) {
   const { t, i18n } = useTranslation('app');
   const [open, setOpen] = useState(false);
-  const selected = value.kind === 'custom' ? new Date(value.eventAt * 1000) : undefined;
+  const selected = selectedClock(value);
   const preset = PRESETS.find(item => item.value.kind === value.kind);
-  const label = preset ? t(preset.labelKey, { defaultValue: preset.defaultLabel })
-    : selected?.toLocaleString(i18n?.language, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-
-  function select(day: Date, hour: number, minute: number) {
-    const next = new Date(day);
-    next.setHours(hour, minute, 0, 0);
-    onChange({ kind: 'custom', eventAt: Math.floor(next.getTime() / 1000) });
-  }
+  const invalid = value.kind === 'invalid';
+  const label = invalid ? `${value.day.toLocaleDateString(i18n.language)} ${clockTime(value)}`
+    : preset ? t(preset.labelKey, { defaultValue: preset.defaultLabel })
+    : selected?.day.toLocaleString(i18n?.language, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const warning = invalid && (
+    <span role="alert" className="px-2 text-xs text-destructive">{t('timeline.readDay.invalidTime')}</span>
+  );
 
   return (
     <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button type="button" className={cn(pickerTrigger, 'h-8 w-auto gap-1.5 rounded-md px-3 text-xs')}>
+        <button type="button" aria-invalid={invalid} className={cn(pickerTrigger, 'h-8 w-auto gap-1.5 rounded-md px-3 text-xs')}>
           <Clock3 className="size-3.5" aria-hidden />
           <span>{label}</span>
           <ChevronDown className="size-3.5" aria-hidden />
         </button>
       </PopoverTrigger>
+      {!open && warning}
       <PopoverContent
         align="start"
         sideOffset={6}
@@ -77,21 +80,25 @@ export function EntryTimePicker({ now, value, onChange }: EntryTimePickerProps) 
           <button
             type="button"
             aria-pressed={!!selected}
-            onClick={() => onChange({ kind: 'custom', eventAt: shiftToEventAt(value) })}
+            onClick={() => {
+              if (!invalid) onChange({ kind: 'custom', eventAt: shiftToEventAt(value) });
+            }}
             className={timeOption}
           >
             {t('timeline.manualEntry.timeShift.custom', { defaultValue: '自定义…' })}
             {selected && <Check className="size-3.5 shrink-0" aria-hidden />}
           </button>
         </div>
+        {warning}
         {selected && (
           <div className="flex flex-col border-t sm:flex-row">
             <Calendar
               mode="single"
-              selected={selected}
+              selected={selected.day}
+              defaultMonth={selected.day}
               disabled={{ after: now }}
               toMonth={now}
-              onSelect={day => { if (day) select(day, selected.getHours(), selected.getMinutes()); }}
+              onSelect={day => { if (day) onChange(customEntryTime({ ...selected, day })); }}
               initialFocus
             />
             <div className="space-y-4 border-t p-3 sm:border-t-0 sm:border-l">
@@ -100,14 +107,14 @@ export function EntryTimePicker({ now, value, onChange }: EntryTimePickerProps) 
                 unit="hour"
                 selected={selected}
                 now={now}
-                onSelect={hour => select(selected, hour, selected.getMinutes())}
+                onSelect={hour => onChange(customEntryTime({ ...selected, hour }))}
               />
               <ClockOptions
                 label={t('timeline.manualEntry.minute')}
                 unit="minute"
                 selected={selected}
                 now={now}
-                onSelect={minute => select(selected, selected.getHours(), minute)}
+                onSelect={minute => onChange(customEntryTime({ ...selected, minute }))}
               />
             </div>
           </div>
@@ -120,7 +127,7 @@ export function EntryTimePicker({ now, value, onChange }: EntryTimePickerProps) 
 interface ClockOptionsProps {
   label: string;
   unit: 'hour' | 'minute';
-  selected: Date;
+  selected: LocalClock;
   now: Date;
   onSelect: (value: number) => void;
 }
@@ -128,12 +135,12 @@ interface ClockOptionsProps {
 function ClockOptions({ label, unit, selected, now, onSelect }: ClockOptionsProps) {
   const isHour = unit === 'hour';
   const values = isHour ? HOURS : MINUTES;
-  const active = isHour ? selected.getHours() : selected.getMinutes();
+  const active = isHour ? selected.hour : selected.minute;
   function unavailable(value: number) {
-    const candidate = new Date(selected);
-    const hour = isHour ? value : selected.getHours();
+    const candidate = new Date(selected.day);
+    const hour = isHour ? value : selected.hour;
     candidate.setHours(hour, isHour ? 0 : value, 0, 0);
-    return candidate > now || candidate.getHours() !== hour;
+    return candidate > now || candidate.getHours() !== hour || (!isHour && candidate.getMinutes() !== value);
   }
   return (
     <fieldset>

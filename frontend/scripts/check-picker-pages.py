@@ -61,6 +61,31 @@ def check_calendar_wheel(page: Page, name: str) -> None:
     print(f"{name} overflow {overflow}px")
 
 
+def check_skipped_hour(page: Page) -> None:
+    """March 8 in New York has no 02:15. Never present a silent 03:15 substitute."""
+    button(page, "记一笔").press("Enter")
+    page.keyboard.type("draft")
+    button(page, "刚才").click()
+    button(page, "自定义…").click()
+    picker = page.get_by_role("dialog", name="选择时间")
+    picker.locator("table").get_by_text("8", exact=True).click()
+    expect(picker.get_by_role("alert")).to_be_visible()
+    page.keyboard.press("Escape")
+    invalid = page.locator('button[aria-invalid=true]')
+    expect(invalid).to_contain_text("02:15")
+    expect(button(page, "保存")).to_be_disabled()
+    invalid.press("Enter")
+    hours = picker.get_by_role("group", name="时", exact=True)
+    expect(hours.get_by_role("button", name="02")).to_be_disabled()
+    hours.get_by_role("button", name="01").click()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("alert")).to_have_count(0)
+    expect(page.locator("button:focus")).to_contain_text("01:15")
+    expect(button(page, "保存")).to_be_enabled()
+    page.keyboard.press("Escape")
+    button(page, "放弃修改").click()
+
+
 def run(page: Page, base: str, theme: str) -> None:
     page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(base + "/") else r.abort())
     page.goto(base + "/src/__tests__/browser/settings.html")
@@ -83,6 +108,7 @@ def run(page: Page, base: str, theme: str) -> None:
     expect(reminder).to_have_text("2030-09-12 19:15")
     expect(reminder).to_be_focused()
 
+    page.clock.set_fixed_time("2026-03-10T06:15:00Z")
     page.goto(fixture)
     expect(page.locator("html")).to_have_class(theme)
     launcher = button(page, "记一笔")
@@ -96,6 +122,7 @@ def run(page: Page, base: str, theme: str) -> None:
     page.keyboard.press("Escape")
     button(page, "放弃修改").click()
     expect(launcher).to_be_focused()
+    check_skipped_hour(page)
     button(page, "查找记录与经历").click()
     page.get_by_role("combobox", name="查找范围").click()
     page.get_by_role("option", name="指定日期").click()
@@ -130,6 +157,7 @@ if __name__ == "__main__":
             for w, h in ((1000, 700), (1280, 860)):
                 tab = browser.new_page(
                     viewport={"width": w, "height": h}, color_scheme=mode, locale="zh-CN", reduced_motion="reduce",
+                    timezone_id="America/New_York",
                 )
                 run(tab, f"http://127.0.0.1:{args.port}", mode)
                 tab.close()

@@ -7,6 +7,31 @@ export type TimeShift =
   | { kind: 'last-night' }
   | { kind: 'custom'; eventAt: number };
 
+export interface LocalClock {
+  day: Date;
+  hour: number;
+  minute: number;
+}
+
+// A skipped local time is editable, but cannot become a timestamp or a retry key.
+export type EntryTimeDraft = TimeShift | (LocalClock & { kind: 'invalid' });
+
+export function selectedClock(value: EntryTimeDraft): LocalClock | undefined {
+  if (value.kind === 'invalid') return value;
+  if (value.kind !== 'custom') return undefined;
+  const day = new Date(value.eventAt * 1000);
+  return { day, hour: day.getHours(), minute: day.getMinutes() };
+}
+
+export function clockTime({ hour, minute }: LocalClock): string {
+  return [hour, minute].map(part => String(part).padStart(2, '0')).join(':');
+}
+
+export function customEntryTime(clock: LocalClock): EntryTimeDraft {
+  const eventAt = backfillTimestamp({ date: format(clock.day, 'yyyy-MM-dd'), time: clockTime(clock) });
+  return eventAt === null ? { ...clock, kind: 'invalid' } : { kind: 'custom', eventAt };
+}
+
 export function shiftToEventAt(shift: TimeShift, anchor: Date = new Date()): number {
   switch (shift.kind) {
     case 'now':

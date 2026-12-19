@@ -98,7 +98,9 @@ Expected product behavior:
   Manual entries record past or present events. The local calendar, custom
   clock and backfill fields share that boundary. The editor refreshes it
   at each minute and on return to the app without replacing typed fields.
-  It checks the final timestamp again before submission. Calendar labels follow the app
+  Both time pickers reject skipped local times, including dates changed
+  after selecting a time. The editor keeps the requested time visible
+  until corrected and checks it again before submission. Calendar labels follow the app
   language without changing the recorded instant. Tasks and reminders can
   still be scheduled for the future.
   Closing a changed draft or reloading a conflicting revision requires a discard

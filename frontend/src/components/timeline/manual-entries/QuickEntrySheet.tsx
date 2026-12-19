@@ -32,7 +32,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { EntryTimePicker } from './EntryTimePicker';
-import { backfillTimestamp, isFutureEntry, shiftToEventAt, type TimeShift } from './entry-time';
+import { backfillTimestamp, isFutureEntry, shiftToEventAt, type EntryTimeDraft, type TimeShift } from './entry-time';
 import { RichTextEditor } from './RichTextEditor';
 import { EntryAttachmentPreviews } from './EntryAttachmentPreviews';
 import { useEntryAttachments } from './useEntryAttachments';
@@ -217,7 +217,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const { attachments, uploadFile, retryUpload, removeAttachment, resetAttachments, markUnavailable } = useEntryAttachments(open);
   const [mood, setMood] = useState<MoodValence | null>(null);
   const [backfill, setBackfill] = useState<{ date: string; time: string } | null>(null);
-  const [timeShift, setTimeShift] = useState<TimeShift>({ kind: 'now' });
+  const [timeShift, setTimeShift] = useState<EntryTimeDraft>({ kind: 'now' });
   /** Mood is now a popover-driven chip (same shape as time/location).
    *  The inline 5-pill row took too much horizontal space and looked
    *  asymmetric next to the two other dropdown chips. */
@@ -383,7 +383,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const now = useEntryClock(open);
   const today = backfill ? format(now, 'yyyy-MM-dd') : undefined;
   const backfillAt = backfill ? backfillTimestamp(backfill) : null;
-  const hasTime = !backfill || backfillAt !== null;
+  const hasTime = timeShift.kind !== 'invalid' && (!backfill || backfillAt !== null);
   const future = hasTime && isFutureEntry(backfillAt ?? shiftToEventAt(timeShift, now), now);
   const canSave = hasContent && hasTime && !future && attachments.every((draft) => draft.status === 'ready') && !saving && !editConflict;
   const moodHint = useCallback(
