@@ -664,6 +664,29 @@ describe("OnboardingFlow (linear 5-step)", () => {
     expect(configApi.updateOnboardingDraft).not.toHaveBeenCalled();
   });
 
+  it("cannot verify or save the hidden provider while choosing a replacement", async () => {
+    const user = userEvent.setup();
+    render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) }} />);
+    await user.click(await screen.findByTestId("llm-setup-provider-openai"));
+    await user.type(screen.getByTestId("llm-setup-api-key"), "draft-key");
+    const next = screen.getByRole("button", { name: "actions.next" });
+    expect(next).toBeEnabled();
+    await user.click(screen.getByTestId("llm-setup-provider-change"));
+    expect(await screen.findByTestId("llm-provider-chooser")).toBeVisible();
+    expect(next).toBeDisabled();
+    await user.click(next);
+    expect(configApi.testLLMProviderConnection).not.toHaveBeenCalled();
+    expect(configApi.updateOnboardingDraft).not.toHaveBeenCalled();
+
+    await user.click(screen.getByTestId("llm-setup-provider-back"));
+    expect(await screen.findByTestId("llm-setup-api-key")).toHaveValue("draft-key");
+    expect(next).toBeEnabled();
+    await user.click(next);
+    await screen.findByRole("button", { name: /Ember/i });
+    expect(configApi.testLLMProviderConnection).toHaveBeenCalledTimes(1);
+    expect(configApi.updateOnboardingDraft).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps a conflicting model draft and stops automatic progress", async () => {
     const user = userEvent.setup();
     localStorageMock.getItem.mockReturnValue(null);

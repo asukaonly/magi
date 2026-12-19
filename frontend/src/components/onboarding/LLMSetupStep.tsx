@@ -251,6 +251,7 @@ export function LLMSetupStep({
               <button
                 type="button"
                 data-testid="llm-setup-provider-change"
+                disabled={connectionTestState.loading}
                 aria-expanded="false"
                 aria-controls="llm-provider-chooser"
                 className="inline-flex h-9 shrink-0 items-center gap-1 px-0 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground focus-visible:outline-hidden focus-visible:text-foreground focus-visible:underline motion-reduce:transition-none"

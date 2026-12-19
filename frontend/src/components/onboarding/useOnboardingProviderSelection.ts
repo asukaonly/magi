@@ -92,9 +92,10 @@ export function useOnboardingProviderSelection({ value, onChange, onValid, onCon
     onConnectionConfigPendingChange?.(false);
   }, [onConnectionConfigPendingChange]);
 
+  const canSubmit = !loading && !loadFailed && !providerChooserOpen && !catalogResolutionPending && isValidConfig(value);
   useEffect(() => {
-    onValid?.(isValidConfig(value) && !catalogResolutionPending);
-  }, [catalogResolutionPending, value, onValid]);
+    onValid?.(canSubmit);
+  }, [canSubmit, onValid]);
 
   useEffect(() => {
     let cancelled = false;
