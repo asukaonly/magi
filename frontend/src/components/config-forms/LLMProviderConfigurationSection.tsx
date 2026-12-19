@@ -7,6 +7,7 @@ import { SelectField } from '@/components/config-forms/fields';
 import { ProviderIcon } from '@/components/config-forms/provider-icons';
 import { ASRProviderFields } from './ASRProviderFields';
 import { TTSProviderFields } from './TTSProviderFields';
+import { DiscardChangesDialog, useDiscardGuard } from '@/components/ui/discard-changes-dialog';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -77,6 +78,12 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
   const [draftProvider, setDraftProvider] = useState<LLMProviderConfig | null>(null);
   const [expandedServices, setExpandedServices] = useState(() => getInitialExpandedServices());
   const [editorRevision, setEditorRevision] = useState(0);
+  const initialDraft = useRef<LLMProviderConfig | null>(null);
+  const [hasModelInput, setHasModelInput] = useState(false);
+  const discard = useDiscardGuard({
+    scope: String(editorRevision),
+    dirty: () => hasModelInput || JSON.stringify(initialDraft.current) !== JSON.stringify(draftProvider),
+  });
   const [draftPreviewRegistry, setDraftPreviewRegistry] = useState<LLMProviderRegistry | null>(null);
   const draftPreviewRequestRef = useRef(0);
   const isSettingsSurface = surface === 'settings';
@@ -170,6 +177,9 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
   };
 
   const resetEditorState = (provider: LLMProviderConfig) => {
+    initialDraft.current = provider;
+    setDraftProvider(provider);
+    setHasModelInput(false);
     setExpandedServices(getInitialExpandedServices(provider));
     setEditorRevision((revision) => revision + 1);
   };
@@ -215,7 +225,6 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
     setEditorMode('add');
     setEditingProviderId('');
     setSelectedTemplateId(nextTemplateId);
-    setDraftProvider(nextProvider);
     resetEditorState(nextProvider);
     setDialogOpen(true);
   };
@@ -228,17 +237,17 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
     setEditingProviderId(providerId);
     setSelectedTemplateId(provider.provider_type);
     const nextProvider = cloneProvider(provider);
-    setDraftProvider(nextProvider);
     resetEditorState(nextProvider);
     setDialogOpen(true);
   };
 
   const handleTemplateChange = (templateId: string) => {
-    setSelectedTemplateId(templateId);
-    const template = templateId === 'custom' ? null : providerTemplates.find((provider) => provider.id === templateId) || null;
-    const nextProvider = createProviderFromTemplate(template, customProviderDefaults, t('llm.customProviderDefaultName'));
-    setDraftProvider(nextProvider);
-    resetEditorState(nextProvider);
+    if (templateId === selectedTemplateId) return;
+    discard.request(() => {
+      setSelectedTemplateId(templateId);
+      const template = templateId === 'custom' ? null : providerTemplates.find((provider) => provider.id === templateId) || null;
+      resetEditorState(createProviderFromTemplate(template, customProviderDefaults, t('llm.customProviderDefaultName')));
+    });
   };
 
   const updateDraftProvider = (updater: (provider: LLMProviderConfig) => void) => {
@@ -287,6 +296,13 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
     });
   };
 
+  const closeEditor = () => {
+    setDialogOpen(false);
+    setDraftProvider(null);
+    initialDraft.current = null;
+  };
+  const requestClose = () => discard.request(closeEditor);
+
   const saveDraftProvider = () => {
     if (!draftProvider) return;
     if (draftValidationIssues.length > 0) {
@@ -309,7 +325,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
       : createInstanceId(draftProvider.provider_type || 'custom');
     onSetProvider(providerId, draftProvider);
     onActiveProviderChange(providerId);
-    setDialogOpen(false);
+    closeEditor();
   };
 
   const removeProvider = (providerId: string) => {
@@ -447,7 +463,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
         )}
       </div>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) requestClose(); }}>
         <DialogContent
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -609,6 +625,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
                 <div key={editorRevision} className="space-y-3">
                   <div className="text-sm font-semibold leading-6 text-foreground">{t('llm.providerConfiguration.servicesTitle')}</div>
                   <ProviderServicesEditor
+                    onModelInputChange={setHasModelInput}
                     expandedServices={expandedServices}
                     setExpandedServices={setExpandedServices}
                     draftProvider={draftProvider}
@@ -643,7 +660,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
               type="button"
               variant="ghost"
               className="h-10 rounded-lg px-5 text-[hsl(var(--foreground)/0.72)] transition-[background-color,color] duration-200 hover:bg-[hsl(var(--settings-shell)/0.7)] hover:text-foreground"
-              onClick={() => setDialogOpen(false)}
+              onClick={requestClose}
             >
               {t('common.cancel')}
             </Button>
@@ -653,6 +670,7 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <DiscardChangesDialog {...discard.dialog} />
     </section>
   );
 };

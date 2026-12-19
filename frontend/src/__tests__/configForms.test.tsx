@@ -1031,6 +1031,34 @@ describe('config forms', () => {
     }
   });
 
+  it('guards edited connections on dismissal and template changes, keeping the chosen intent only', async () => {
+    const user = userEvent.setup();
+    render(<LLMFormHarness initialValue={llmValue} quickMode={false} surface="settings" view="providers" />);
+    const trigger = await screen.findByRole('button', { name: 'llm.providerConfiguration.addProvider' });
+    await user.click(trigger);
+    const dialog = within(screen.getByRole('dialog'));
+    const custom = dialog.getByRole('button', { name: 'llm.providerConfiguration.providerKinds.custom' });
+    await user.click(custom);
+    const name = dialog.getByLabelText('llm.fields.displayName');
+    await user.clear(name);
+    await user.type(name, 'Draft');
+    await user.click(custom);
+    expect(name).toHaveValue('Draft');
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'controls.keepEditing' }));
+    expect(name).toHaveValue('Draft');
+
+    await user.click(dialog.getByRole('button', { name: 'Z.ai' }));
+    await user.click(screen.getByRole('button', { name: 'controls.discard' }));
+    expect(dialog.getByLabelText('llm.fields.displayName')).toHaveValue('Z.ai');
+    await user.type(dialog.getByLabelText('llm.fields.apiKey'), 'local-test-value');
+    await user.click(dialog.getByRole('button', { name: 'common.cancel' }));
+    await user.click(screen.getByRole('button', { name: 'controls.discard' }));
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await user.click(trigger);
+    expect(screen.getByLabelText('llm.fields.apiKey')).toHaveValue('');
+  });
+
   it('does not show provider type subtitles in the settings provider list', async () => {
     render(
       <LLMFormHarness initialValue={llmValue} quickMode={false} surface="settings" view="providers" showSectionIntro={false} />
