@@ -24,6 +24,13 @@ handoff to another modal removes the outgoing layer immediately and leaves
 focus with the new one. Honor reduced motion and restore focus on ordinary
 dismissal. Private data invalidation always takes priority over transitions.
 
+Use [ChoiceField](../frontend/src/components/ui/select.tsx) for fixed
+options and [SelectField](../frontend/src/components/config-forms/fields.tsx)
+when search or groups are required. Both share the trigger, menu and option
+styles with the other Magi pickers. [DateTimeField](../frontend/src/components/ui/date-time-field.tsx)
+accepts local dates, times or both. Keep calendar-only values independent
+from timezone conversions. Let the owning form validate domain rules.
+
 ## Configuration Areas
 
 | When you need to… | Start here |

@@ -1,3 +1,5 @@
+import zhControls from './locales/zh-CN/controls.json';
+import enControls from './locales/en/controls.json';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import enTimelineDay from './locales/en/timeline-day.json';
@@ -27,6 +29,7 @@ void i18n.use(initReactI18next).init({
     'zh-CN': {
       app: {
         ...zhApp,
+        controls: zhControls,
         timeline: {
           ...zhApp.timeline,
           readDay: zhTimelineDay,
@@ -40,6 +43,7 @@ void i18n.use(initReactI18next).init({
     en: {
       app: {
         ...enApp,
+        controls: enControls,
         timeline: {
           ...enApp.timeline,
           readDay: enTimelineDay,

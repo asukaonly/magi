@@ -57,16 +57,8 @@ export const LabeledSelectField: React.FC<LabeledSelectFieldProps> = ({
       ariaLabel={ariaLabel ?? label}
       disabled={disabled}
       searchable={searchable}
-      triggerClassName={cn(
-        'h-11 rounded-lg border-transparent bg-[hsl(var(--settings-shell-elevated)/0.78)] px-4 text-[15px] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.28)]',
-        'transition-[background-color,box-shadow,color] duration-200 hover:bg-[hsl(var(--settings-shell-elevated)/0.96)] hover:shadow-[inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.44)]',
-        'focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:ring-offset-0',
-        triggerClassName
-      )}
-      menuClassName={cn(
-        'rounded-lg border-transparent bg-[hsl(var(--settings-shell-elevated))] shadow-[0_18px_42px_hsl(var(--foreground)/0.12),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.24)]',
-        menuClassName
-      )}
+      triggerClassName={triggerClassName}
+      menuClassName={menuClassName}
     />
   </label>
 );

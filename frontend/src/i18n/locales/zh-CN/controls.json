@@ -1,0 +1,15 @@
+{
+  "empty": "未设置",
+  "previousMonth": "上个月",
+  "nextMonth": "下个月",
+  "date": "日期",
+  "time": "时间",
+  "apply": "确定",
+  "clear": "清除",
+  "invalid": "请检查日期和时间是否有效并在允许范围内。",
+  "discardTitle": "放弃未保存的修改？",
+  "discard": "放弃修改",
+  "keepEditing": "继续编辑",
+  "titlePlaceholder": "要做什么？",
+  "notesPlaceholder": "补充背景、约束或相关链接…"
+}

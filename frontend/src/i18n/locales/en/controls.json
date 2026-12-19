@@ -1,0 +1,15 @@
+{
+  "empty": "Not set",
+  "previousMonth": "Previous month",
+  "nextMonth": "Next month",
+  "date": "Date",
+  "time": "Time",
+  "apply": "Apply",
+  "clear": "Clear",
+  "invalid": "Choose a valid date and time within the allowed range.",
+  "discardTitle": "Discard unsaved changes?",
+  "discard": "Discard changes",
+  "keepEditing": "Keep editing",
+  "titlePlaceholder": "What needs doing?",
+  "notesPlaceholder": "Add context, constraints or links…"
+}

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import * as SelectPrimitive from '@radix-ui/react-select';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { pickerMenu, pickerOption, pickerTrigger } from './picker-styles';
 import { cn } from '@/lib/utils';
 
 const Select = SelectPrimitive.Root;
@@ -14,9 +15,7 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'group flex h-10 w-full items-center justify-between gap-3 rounded-md bg-muted/35 px-3 text-sm text-foreground outline-hidden transition-[background-color,box-shadow] duration-200 motion-reduce:transition-none',
-      'hover:bg-muted/55 focus-visible:ring-2 focus-visible:ring-primary/15 data-[state=open]:bg-background data-[state=open]:ring-2 data-[state=open]:ring-primary/15',
-      'disabled:cursor-not-allowed disabled:opacity-50 [&>span]:min-w-0 [&>span]:truncate',
+      pickerTrigger,
       className,
     )}
     {...props}
@@ -69,8 +68,8 @@ const SelectContent = React.forwardRef<
       ref={ref}
       position={position}
       className={cn(
-        'relative z-1000 max-h-72 min-w-32 overflow-hidden rounded-lg bg-background text-foreground',
-        'shadow-[0_16px_40px_hsl(var(--foreground)/0.12)] ring-1 ring-border/45',
+        pickerMenu,
+        'relative z-1000 max-h-72 min-w-32 max-w-[calc(100vw-1rem)] overflow-hidden',
         'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
         'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
         position === 'popper' &&
@@ -114,7 +113,8 @@ const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex w-full cursor-default select-none items-center rounded-md py-2 pl-3 pr-9 text-sm outline-hidden',
+      pickerOption,
+      'relative cursor-default select-none wrap-anywhere pr-9',
       'transition-colors duration-150 motion-reduce:transition-none focus:bg-muted/60 focus:text-foreground data-disabled:pointer-events-none data-disabled:opacity-45',
       className,
     )}
@@ -154,3 +154,43 @@ export {
   SelectTrigger,
   SelectValue,
 };
+
+interface ChoiceFieldProps<T extends string> {
+  options: readonly { value: T; label: string; disabled?: boolean }[];
+  value: T;
+  onChange: (value: T) => void;
+  id?: string;
+  ariaLabel?: string;
+  placeholder?: string;
+  className?: string;
+  disabled?: boolean;
+}
+
+export function ChoiceField<T extends string>({
+  value, options, onChange, id, ariaLabel, placeholder, className, disabled,
+}: ChoiceFieldProps<T>) {
+  // Radix reserves the empty string for a placeholder. An explicit empty
+  // option (e.g. no parent project) must remain a selectable value.
+  const selected = options.find(option => option.value === value);
+  return (
+    <Select
+      disabled={disabled}
+      value={selected ? 'v:' + selected.value : ''}
+      onValueChange={key => {
+        const option = options.find(candidate => 'v:' + candidate.value === key);
+        if (option && !option.disabled) onChange(option.value);
+      }}
+    >
+      <SelectTrigger id={id} aria-label={ariaLabel} className={className}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent collisionPadding={8}>
+        {options.map(option => (
+          <SelectItem key={option.value} value={'v:' + option.value} disabled={option.disabled}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}

@@ -1,3 +1,4 @@
+import { pickerMenu, pickerOption, pickerTrigger } from '@/components/ui/picker-styles';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { Check, ChevronDown } from 'lucide-react';
@@ -124,9 +125,7 @@ export function SelectField({
         aria-controls={open ? menuId : undefined}
         aria-label={ariaLabel}
         className={cn(
-          'flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm shadow-[0_1px_2px_rgba(15,23,42,0.05)]',
-          'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary-600/60',
-          disabled && 'cursor-not-allowed opacity-50',
+          pickerTrigger,
           !selectedOption && 'text-muted-foreground',
           triggerClassName
         )}
@@ -153,7 +152,8 @@ export function SelectField({
             }}
             style={{ zIndex: 1000, width: 'var(--radix-popover-trigger-width)', maxHeight: 'min(240px, var(--radix-popover-content-available-height))' }}
             className={cn(
-              'overflow-auto rounded-md border border-border bg-background shadow-[0_12px_24px_rgba(15,23,42,0.08)]',
+              pickerMenu,
+              'overflow-auto p-1.5',
               'data-[side=top]:origin-bottom data-[side=bottom]:origin-top',
               menuClassName
             )}
@@ -166,7 +166,7 @@ export function SelectField({
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
                   placeholder={searchPlaceholder}
-                  className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm shadow-[0_1px_2px_rgba(15,23,42,0.04)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60"
+                  className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm shadow-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/60"
                 />
               </div>
             ) : null}
@@ -176,10 +176,10 @@ export function SelectField({
                 data-select-option=""
                 aria-pressed={!value}
                 onClick={() => handleSelect('')}
-                className="flex w-full items-center justify-between px-3 py-2 text-sm hover:bg-muted/50"
+                className={cn(pickerOption, 'justify-between')}
               >
                 <span className="text-muted-foreground">{placeholder}</span>
-                {!value && <Check className="h-4 w-4 text-primary-600" />}
+                {!value && <Check className="h-4 w-4 text-primary" />}
               </button>
             )}
             {visibleOptions.map((opt, index) => (
@@ -197,14 +197,14 @@ export function SelectField({
                 }}
                 disabled={opt.disabled}
                 className={cn(
-                  'flex w-full items-center justify-between px-3 py-2 text-sm',
+                  pickerOption, 'justify-between wrap-anywhere',
                   opt.disabled
                     ? 'cursor-not-allowed text-muted-foreground/60'
                     : 'hover:bg-muted/50'
                 )}
               >
                 <span>{opt.label}</span>
-                {value === opt.value && <Check className="h-4 w-4 text-primary-600" />}
+                {value === opt.value && <Check className="h-4 w-4 text-primary" />}
               </button>
               </Fragment>
             ))}
