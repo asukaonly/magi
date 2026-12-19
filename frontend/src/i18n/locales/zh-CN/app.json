@@ -6544,7 +6544,11 @@
       "servicePort": "服务端口 {{port}}",
       "remoteAddressUnknown": "未从当前连接获取 HTTPS 地址",
       "localNetworkHint": "服务仅监听本机，内网 IP 仅供参考。其他设备请使用已配置的 HTTPS 入口。",
-      "remoteNetworkHint": "其他设备需能访问上方 HTTPS 地址。内网 IP 和服务端口为服务器信息，不代表公网访问地址。"
+      "remoteNetworkHint": "其他设备需能访问上方 HTTPS 地址。内网 IP 和服务端口为服务器信息，不代表公网访问地址。",
+      "qrLabel": "配对二维码",
+      "qrTitle": "使用 iPhone 上的 Magi 扫码",
+      "qrDescription": "扫码即可自动填入连接地址和一次性配对码。",
+      "qrCodeOnlyHint": "扫码将自动填入一次性配对码，请在手机端填写可访问的服务地址。"
     },
     "local": "这台电脑",
     "localDescription": "应用运行期间，在本机运行 Magi。",

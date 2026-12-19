@@ -6546,7 +6546,11 @@
       "servicePort": "Service port {{port}}",
       "remoteAddressUnknown": "No HTTPS address available from this connection",
       "localNetworkHint": "The service listens only on this computer. Private IPs are for reference; other devices need a configured HTTPS endpoint.",
-      "remoteNetworkHint": "Other devices must be able to reach the HTTPS address above. Private IPs and the service port describe the server, not a public endpoint."
+      "remoteNetworkHint": "Other devices must be able to reach the HTTPS address above. Private IPs and the service port describe the server, not a public endpoint.",
+      "qrLabel": "Pairing QR code",
+      "qrTitle": "Scan with Magi on iPhone",
+      "qrDescription": "Scan to fill the connection address and one-time pairing code automatically.",
+      "qrCodeOnlyHint": "Scan to fill the one-time pairing code. Enter a reachable address on your phone."
     },
     "local": "This computer",
     "localDescription": "Run Magi locally when this app is open.",

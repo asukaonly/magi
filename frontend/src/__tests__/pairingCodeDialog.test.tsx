@@ -5,6 +5,8 @@ vi.mock('@/api/modules/server', () => ({ serverApi: { pairingGrant: pairing } })
 vi.mock('@/runtime/config', () => ({ getRuntimeConfig: () => runtime }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t }) }));
 import { PairingCodeDialog } from '@/components/connections/PairingCodeDialog';
+import { buildPairingQrPayload, pairingQrAddresses } from '@/components/connections/pairingQr';
+import { encodeQrMatrix, qrSvgPath } from '@/components/connections/qrCode';
 const grant = { network: { listen_host: '127.0.0.1', listen_port: 52936, lan_ips: ['192.168.1.9', '100.100.0.8'] }, pairing_token: 'a1b2c3d4'.repeat(8), expires_at_ms: Date.now() + 1800000 };
 const open = () => fireEvent.click(screen.getByRole('button', { name: 'connections.access.createCode' }));
 const close = () => fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'common.close' })[0]);
@@ -81,4 +83,44 @@ it('still shows the pairing code when listener metadata is unavailable', async (
   render(<PairingCodeDialog />); open();
   expect(await screen.findByLabelText('connections.pairingCode')).toHaveValue(grant.pairing_token);
   expect(screen.getByText('connections.access.networkUnavailable')).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'connections.access.qrLabel' })).toBeInTheDocument();
+});
+
+it('builds versioned QR pairing payloads with only reachable non-loopback addresses', async () => {
+  const remotePayload = JSON.parse(buildPairingQrPayload({
+    address: 'https://magi.example:8443',
+    loopback: false,
+    pairing_token: grant.pairing_token,
+    network: { listen_host: '127.0.0.1', listen_port: 52936, lan_ips: ['192.168.1.9'] },
+  })) as { v: number; code: string; addresses: string[] };
+  expect(remotePayload).toEqual({
+    v: 1,
+    code: grant.pairing_token,
+    addresses: ['https://magi.example:8443'],
+  });
+
+  expect(pairingQrAddresses({
+    address: 'http://127.0.0.1:52936',
+    loopback: true,
+    pairing_token: grant.pairing_token,
+    network: { listen_host: '0.0.0.0', listen_port: 52936, lan_ips: ['192.168.1.9', 'fd00::1'] },
+  })).toEqual(['http://192.168.1.9:52936', 'http://[fd00::1]:52936']);
+
+  expect(pairingQrAddresses({
+    address: 'http://127.0.0.1:52936',
+    loopback: true,
+    pairing_token: grant.pairing_token,
+    network: { listen_host: '127.0.0.1', listen_port: 52936, lan_ips: ['192.168.1.9'] },
+  })).toEqual([]);
+
+  const matrix = encodeQrMatrix(JSON.stringify(remotePayload));
+  expect(matrix.size).toBeGreaterThanOrEqual(21);
+  expect(qrSvgPath(matrix)).toContain('M4 4');
+
+  runtime.apiBaseUrl = 'http://127.0.0.1:52936/api';
+  render(<PairingCodeDialog />); open();
+  expect(await screen.findByRole('img', { name: 'connections.access.qrLabel' })).toBeInTheDocument();
+  expect(screen.getByText('connections.access.qrCodeOnlyHint')).toBeInTheDocument();
+  close();
+  expect(screen.queryByRole('img', { name: 'connections.access.qrLabel' })).not.toBeInTheDocument();
 });

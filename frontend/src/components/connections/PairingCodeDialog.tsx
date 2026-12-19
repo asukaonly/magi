@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, Copy, Plus } from 'lucide-react';
 import { serverApi } from '@/api/modules/server';
@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { getRuntimeConfig } from '@/runtime/config';
+import { buildPairingQrPayload, pairingQrAddresses } from './pairingQr';
+import { encodeQrMatrix, qrSvgPath } from './qrCode';
 
 type Grant = Awaited<ReturnType<typeof serverApi.pairingGrant>> & { address: string; loopback: boolean };
 
@@ -22,6 +24,20 @@ export function PairingCodeDialog({ disabled = false }: { disabled?: boolean }) 
   const actionPending = useRef(false);
   const codeRef = useRef<HTMLInputElement>(null);
   const id = useId();
+  const qr = useMemo(() => {
+    if (!grant) return null;
+    try {
+      const payload = buildPairingQrPayload(grant);
+      const matrix = encodeQrMatrix(payload);
+      return {
+        viewBoxSize: matrix.size + 8,
+        path: qrSvgPath(matrix, 4),
+        hasAddresses: pairingQrAddresses(grant).length > 0,
+      };
+    } catch {
+      return null;
+    }
+  }, [grant]);
 
   useEffect(() => () => { owner.current += 1; }, []);
   useEffect(() => {
@@ -89,6 +105,26 @@ export function PairingCodeDialog({ disabled = false }: { disabled?: boolean }) 
       <div className="min-h-0 space-y-6 overflow-y-auto px-6 pb-6">
         {pending ? <p role="status" className="py-6 text-sm text-muted-foreground">{t('connections.access.generating')}</p> : null}
         {grant ? <>
+          {qr ? <div className="flex flex-col items-center gap-2 rounded-lg border border-border/60 bg-muted/20 p-4 sm:flex-row sm:items-center sm:gap-5">
+            <div className="shrink-0 rounded-md bg-white p-2 shadow-xs">
+              <svg
+                role="img"
+                aria-label={t('connections.access.qrLabel')}
+                viewBox={`0 0 ${qr.viewBoxSize} ${qr.viewBoxSize}`}
+                className="h-36 w-36"
+                shapeRendering="crispEdges"
+              >
+                <rect width={qr.viewBoxSize} height={qr.viewBoxSize} fill="#ffffff" />
+                <path d={qr.path} fill="#000000" />
+              </svg>
+            </div>
+            <div className="space-y-1 text-center sm:text-left">
+              <p className="text-sm font-medium">{t('connections.access.qrTitle')}</p>
+              <p className="text-xs leading-5 text-muted-foreground">
+                {t(qr.hasAddresses ? 'connections.access.qrDescription' : 'connections.access.qrCodeOnlyHint')}
+              </p>
+            </div>
+          </div> : null}
           <div className="space-y-2">
             <label htmlFor={`${id}-code`} className="text-sm font-medium">{t('connections.pairingCode')}</label>
             <div className="flex items-center gap-2">
