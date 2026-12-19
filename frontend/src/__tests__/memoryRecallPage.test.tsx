@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 
@@ -67,6 +67,21 @@ beforeEach(() => {
 });
 
 describe('MemoryRecallPage', () => {
+  it('waits for a separate Enter after the input method confirms a candidate', () => {
+    const original = vi.mocked(useMemory)();
+    vi.mocked(useMemory).mockReturnValue({ ...original, searchQuery: '本地' });
+    renderPage();
+    const field = screen.getByRole('textbox', { name: '想找一段对话…' });
+    fireEvent.compositionStart(field);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.compositionEnd(field);
+    fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 });
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    expect(original.handleSearch).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(original.handleSearch).toHaveBeenCalledTimes(1);
+  });
+
   it('offers bounded continuation without reporting a miss or exposing the cursor', async () => {
     const original = vi.mocked(useMemory)();
     const cursor = 'A'.repeat(32);

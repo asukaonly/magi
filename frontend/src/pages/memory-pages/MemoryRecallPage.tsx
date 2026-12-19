@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { useMemory } from '@/hooks/useMemory';
 import { useDeveloperMode } from '@/hooks/useDeveloperMode';
+import { shouldSubmitOnEnter } from '@/utils/keyboard';
 import { getAssertionDisplayText, getAssertionStatusLabel } from '@/utils/memory-assertion-copy';
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 import type { MemorySearchResultPayload } from '@/api/modules/memory';
@@ -228,6 +229,7 @@ export const MemoryRecallPage = () => {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [entrySheetOpen, setEntrySheetOpen] = useState(false);
+  const composing = useRef(false);
   const {
     loading, stats, searchQuery, setSearchQuery, searchResults, searching, searchError, handleSearch,
     includeConversation, setIncludeConversation, cancelSearch, searchInterrupted,
@@ -335,7 +337,12 @@ export const MemoryRecallPage = () => {
             aria-label={t('memory.recall.searchPlaceholder')}
             onChange={(e) => { setHasSearched(false); setSearchQuery(e.target.value); }}
             placeholder={t('memory.recall.searchPlaceholder')}
-            onKeyDown={(e) => { if (e.key === 'Enter') runSearch(); }}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={() => { composing.current = false; }}
+            onBlur={() => { composing.current = false; }}
+            onKeyDown={(event) => {
+              if (shouldSubmitOnEnter(event, composing.current)) runSearch();
+            }}
           />
           <Button onClick={runSearch} disabled={searching} aria-label={t('common.search')}>
             {searching ? <LoadingSpinner className="h-4 w-4" /> : <Search className="h-4 w-4" />}
