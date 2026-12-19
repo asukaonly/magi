@@ -14,9 +14,9 @@ export function LLMProviderTestStatus({ error, result }: LLMProviderTestStatusPr
   return (
     <>
       {error ? (
-        <div className="flex items-start gap-2 rounded-xl bg-destructive/8 px-3 py-2.5 text-sm text-destructive">
+        <div role="alert" className="status-error flex items-start gap-2 rounded-xl px-3 py-2.5 text-sm wrap-anywhere">
           <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div className="space-y-0.5">
+          <div className="min-w-0 space-y-0.5">
             <div className="font-medium">{t('llm.providerConfiguration.testFailed')}</div>
             <p>{error}</p>
           </div>
@@ -24,7 +24,7 @@ export function LLMProviderTestStatus({ error, result }: LLMProviderTestStatusPr
       ) : null}
 
       {result ? (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-emerald-500/10 px-3 py-2.5 text-sm text-emerald-900 dark:text-emerald-200">
+        <div role="status" className="status-success flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl px-3 py-2.5 text-sm wrap-anywhere">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span className="font-medium">{t('llm.providerConfiguration.testSuccess')}</span>
           <span>
@@ -34,7 +34,7 @@ export function LLMProviderTestStatus({ error, result }: LLMProviderTestStatusPr
             })}
           </span>
           {result.preview ? (
-            <span className="text-emerald-900/80 dark:text-emerald-100/80">
+            <span>
               {t('llm.providerConfiguration.testPreview', { preview: result.preview })}
             </span>
           ) : null}

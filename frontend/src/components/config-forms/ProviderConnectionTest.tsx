@@ -58,7 +58,8 @@ export function ProviderConnectionTest({ providerId, provider, models, disabled,
   });
 
   return (
-    <Popover>
+    // Keep outside dismissal on the test layer, away from the editor's discard guard.
+    <Popover modal>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -73,16 +74,18 @@ export function ProviderConnectionTest({ providerId, provider, models, disabled,
         </Button>
       </PopoverTrigger>
       <PopoverContent
+        constrainHeight
         align="end"
         sideOffset={8}
         aria-label={t('llm.providerConfiguration.testTitle')}
-        className="w-[min(320px,calc(100vw-3rem))] space-y-3 rounded-lg border-0 bg-background p-3 shadow-[0_18px_42px_rgba(15,23,42,0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.18)]"
+        className="flex w-[min(320px,calc(100vw-3rem))] flex-col gap-3 rounded-lg border-0 bg-background p-3 shadow-[0_18px_42px_hsl(var(--shadow-color)/0.18),inset_0_0_0_1px_hsl(var(--settings-subnav-border)/0.18)]"
       >
         <div className="text-sm font-semibold leading-6 text-foreground">{t('llm.providerConfiguration.testTitle')}</div>
         <label className="flex flex-col gap-2">
           <span className="text-sm font-medium leading-6">{t('llm.providerConfiguration.testModelLabel')}</span>
           <SelectField
             value={model}
+            allowEmpty={false}
             disabled={!models.length}
             placeholder={t('llm.providerConfiguration.testModelEmpty')}
             options={models.map((model) => ({ label: model.label, value: model.id }))}
@@ -95,17 +98,18 @@ export function ProviderConnectionTest({ providerId, provider, models, disabled,
           type="button"
           variant="outline"
           size="sm"
-          className="w-full gap-2"
+          className="w-full shrink-0 gap-2"
           busy={status?.loading}
           disabled={!model}
           onClick={testConnection}
         >
           {t('llm.actions.testConnection')}
         </Button>
-        <LLMProviderTestStatus
-          error={status?.error ?? null}
-          result={status?.result ?? null}
-        />
+        {status && !status.loading && (
+          <div tabIndex={0} className="min-h-12 overflow-y-auto rounded-xl focus-visible:ring-2 focus-visible:ring-ring">
+            <LLMProviderTestStatus error={status.error ?? null} result={status.result ?? null} />
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );

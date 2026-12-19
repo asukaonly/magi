@@ -464,6 +464,8 @@ export const LLMProviderConfigurationSection: React.FC<LLMProviderConfigurationS
 
       <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) requestClose(); }}>
         <DialogContent
+          // The ensuing native mouse down must not blur the discard dialog's initial action.
+          onPointerDownOutside={(event) => event.detail.originalEvent.preventDefault()}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             // Saving the first provider removes the empty-state trigger.

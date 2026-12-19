@@ -1353,7 +1353,7 @@ describe('config forms', () => {
     await waitFor(() => expect(trigger).toHaveFocus());
 
     await user.click(trigger);
-    await user.click(within(dialog).getByText('llm.providerConfiguration.servicesTitle'));
+    await user.click(document.documentElement);
     expect(screen.queryByRole('dialog', { name: 'llm.providerConfiguration.testTitle' })).not.toBeInTheDocument();
   });
 
@@ -1377,6 +1377,45 @@ describe('config forms', () => {
       const editor = await expandChat();
       return { user, editor, expandChat, openTest };
     }
+
+    it('dismisses only the test on an outside click and preserves pending input and keyboard focus', async () => {
+      const { user, editor, openTest } = await editChat();
+      const input = within(editor).getByLabelText('llm.providerConfiguration.serviceLabels.chat llm.fields.modelManualEntry');
+      await user.type(input, 'draft-id');
+      const trigger = within(editor).getByRole('button', { name: 'llm.actions.testConnection' });
+      await openTest();
+      await user.click(document.documentElement);
+      await waitFor(() => expect(trigger).toHaveFocus());
+      expect(screen.getByRole('dialog')).toBe(editor);
+      expect(input).toHaveValue('draft-id');
+
+      await user.click(document.documentElement);
+      const keep = await screen.findByRole('button', { name: 'controls.keepEditing' });
+      await waitFor(() => expect(keep).toHaveFocus());
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(trigger).toHaveFocus());
+      expect(input).toHaveValue('draft-id');
+    });
+
+    it('keeps long test errors scrollable from the keyboard with retry in the same panel', async () => {
+      const details = 'rejected'.repeat(200);
+      vi.mocked(configApi.testLLMProviderConnection).mockRejectedValueOnce(new Error(details));
+      const { user, openTest } = await editChat();
+      const submit = await openTest();
+      await user.click(submit);
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(details);
+      expect(alert).toHaveClass('wrap-anywhere');
+      expect(alert.parentElement).toHaveClass('overflow-y-auto');
+      const panel = screen.getByRole('dialog', { name: 'llm.providerConfiguration.testTitle' });
+      expect(panel).toHaveClass('max-h-(--radix-popover-content-available-height)');
+      submit.focus();
+      await user.tab();
+      expect(alert.parentElement).toHaveFocus();
+      await user.click(submit);
+      expect(await screen.findByRole('status')).toBeVisible();
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
 
     it('ignores late test results after editing the draft and starting another check', async () => {
       type Result = Awaited<ReturnType<typeof configApi.testLLMProviderConnection>>;
