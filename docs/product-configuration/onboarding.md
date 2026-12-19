@@ -69,7 +69,8 @@ selection.
 
 After the welcome screen, onboarding uses one shared full-window frame: the
 progress rail, content inset, heading typography, and footer action positions
-stay consistent across device connection and center configuration. Step content
+stay consistent across device connection and center configuration. Compact
+windows keep the language selector beside the horizontal progress rail. Step content
 starts at the top rather than moving vertically with its length. A shared
 maximum workspace width keeps headings and actions aligned on large screens.
 The shared frame is the sole owner of step-content width: connection forms,

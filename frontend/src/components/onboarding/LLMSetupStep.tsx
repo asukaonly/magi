@@ -163,7 +163,7 @@ export function LLMSetupStep({
                 <button
                   type="button"
                   data-testid="llm-setup-provider-back"
-                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:bg-muted/65 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20"
+                  className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:bg-muted/65 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => setProviderChooserOpen(false)}
                 >
                   <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -186,7 +186,7 @@ export function LLMSetupStep({
                     whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
                     transition={{ duration: shouldReduceMotion ? 0 : 0.14 }}
                     className={cn(
-                      'flex min-h-[64px] items-center gap-3 rounded-lg bg-transparent px-4 py-3 text-left shadow-[inset_0_0_0_1px_hsl(var(--border)/0.58)] transition-[background-color,box-shadow,color] duration-200 hover:bg-card hover:shadow-[inset_0_0_0_1px_hsl(var(--border)/0.9),0_8px_24px_-22px_hsl(var(--shadow-color)/0.28)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20 motion-reduce:transition-none',
+                      'flex min-h-[64px] items-center gap-3 rounded-lg bg-transparent px-4 py-3 text-left shadow-[inset_0_0_0_1px_hsl(var(--border)/0.58)] transition-[background-color,box-shadow,color] duration-200 hover:bg-card hover:shadow-[inset_0_0_0_1px_hsl(var(--border)/0.9),0_8px_24px_-22px_hsl(var(--shadow-color)/0.28)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
                       selected && ONBOARDING_SELECTED_SURFACE_CLASS,
                     )}
                   >

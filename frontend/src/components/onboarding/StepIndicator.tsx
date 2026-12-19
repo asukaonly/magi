@@ -24,7 +24,6 @@ export const StepIndicator: React.FC<StepIndicatorProps> = ({ steps, current }) 
             className={cn(
               'relative flex min-h-11 min-w-33 items-center gap-3 px-3 transition-colors duration-200 motion-reduce:transition-none lg:min-h-12 lg:min-w-0',
               active ? 'text-foreground' : 'text-muted-foreground',
-              !done && !active && 'text-muted-foreground/55',
             )}
           >
             {active ? (

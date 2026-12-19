@@ -138,7 +138,7 @@ export function OnboardingModelFields({
           data-testid="llm-setup-advanced-toggle"
           aria-expanded={expanded}
           aria-controls={settingsId}
-          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md text-left text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20"
+          className="flex min-h-9 w-full items-center justify-between gap-2 rounded-md text-left text-sm font-semibold focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => setExpanded((visible) => !visible)}
         >
           {t(custom ? 'llmSetup.customModelSettings' : 'llmSetup.modelSettings')}

@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import GuidedConfigFrame from '@/components/config-forms/GuidedConfigFrame';
+import { OnboardingFrame } from '@/components/onboarding/OnboardingFrame';
 import StepIndicator from '@/components/onboarding/StepIndicator';
 import WelcomeScreen from '@/components/onboarding/WelcomeScreen';
 
@@ -61,8 +62,23 @@ describe('onboarding visual controls', () => {
     expect(activeStep).not.toHaveClass('rounded-xl', 'bg-accent/90');
     expect(screen.getByText('01')).toBeInTheDocument();
     expect(screen.getByText('04')).toBeInTheDocument();
+    expect(screen.getByText('完成').closest('li')).toHaveClass('text-muted-foreground');
     expect(screen.queryByText('欢迎')).not.toBeInTheDocument();
     expect(document.querySelector('.rounded-full')).not.toBeInTheDocument();
+  });
+
+  it('keeps a single language selector available alongside compact progress', () => {
+    const onLanguageChange = vi.fn();
+    render(
+      <OnboardingFrame steps={['位置', '模型']} current={1} language="zh" onLanguageChange={onLanguageChange} footer={null}>
+        模型设置
+      </OnboardingFrame>,
+    );
+    const english = screen.getByRole('button', { name: 'EN' });
+    expect(english.closest('aside')).toContainElement(screen.getByRole('list'));
+    expect(english.closest('.hidden')).toBeNull();
+    fireEvent.click(english);
+    expect(onLanguageChange).toHaveBeenCalledWith('en');
   });
 
   it('uses the full window as the onboarding workspace', () => {
