@@ -3,6 +3,7 @@ import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Play, Sparkles, Zap } from 'lucide-react';
 
+import { Textarea } from '@/components/ui/textarea';
 import { Button, buttonVariants } from '@/components/ui/button';
 import {
   Dialog,
@@ -178,7 +179,7 @@ export const ScheduleRunButton: React.FC<ScheduleRunButtonProps> = ({
               </div>
             ) : null}
             <label htmlFor={`schedule-params-${schedule.schedule_id}`} className="sr-only">{t('tasks.scheduled.runParameters.label')}</label>
-            <textarea
+            <Textarea
               id={`schedule-params-${schedule.schedule_id}`}
               aria-invalid={Boolean(paramsError)}
               aria-describedby={paramsError ? `schedule-params-error-${schedule.schedule_id}` : undefined}
@@ -189,7 +190,7 @@ export const ScheduleRunButton: React.FC<ScheduleRunButtonProps> = ({
               }}
               placeholder={'{}'}
               autoFocus
-              className="h-28 w-full resize-y rounded-md border border-border bg-background px-3 py-2 font-mono text-xs"
+              className="h-28 resize-y font-mono text-xs"
             />
             {paramsError ? (
               <div role="alert" id={`schedule-params-error-${schedule.schedule_id}`} className="text-xs text-destructive">{paramsError}</div>

@@ -11,7 +11,8 @@ import { Button } from '@/components/ui/button';
 import { ChoiceField } from '@/components/ui/select';
 import { TaskInstantField } from './TaskInstantField';
 import { taskInstant, unresolvedInstant } from '../utils/taskInstant';
-import { DiscardChangesDialog } from '@/components/ui/discard-changes-dialog';
+import { Checkbox } from '@/components/ui/checkbox';
+import { DiscardChangesDialog, useDiscardGuard } from '@/components/ui/discard-changes-dialog';
 import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import {
@@ -74,7 +75,6 @@ const ScheduleForm: React.FC<ScheduleEditDrawerProps> = ({
   const { t } = useTranslation('app');
   const isCreate = mode === 'create';
   const exit = useSheetExit();
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [createId] = useState(generateScheduleId);
@@ -97,16 +97,15 @@ const ScheduleForm: React.FC<ScheduleEditDrawerProps> = ({
   useEffect(() => {
     setConflict(false);
     setSaving(false);
-    setConfirmDiscard(false);
     setDraft(initial);
   }, [initial]);
 
-  function requestClose() {
-    if (saving || !exit.open) return;
-    if (Object.entries(initial).some(([key, value]) => draft[key as keyof typeof draft] !== value)) {
-      setConfirmDiscard(true);
-    } else exit.close(onClose);
-  }
+  const guard = useDiscardGuard({
+    dirty: () => Object.entries(initial).some(([key, value]) => draft[key as keyof typeof draft] !== value),
+    busy: saving || !exit.open,
+    scope: String(schedule?.revision ?? 'create'),
+  });
+  const requestClose = () => guard.request(() => exit.close(onClose));
 
   const buildConfig = (): Record<string, unknown> | null => {
     if (triggerType === 'interval') {
@@ -300,11 +299,10 @@ const ScheduleForm: React.FC<ScheduleEditDrawerProps> = ({
                       {t('tasks.scheduled.fields.triggerType')}: {t(`tasks.scheduled.triggerTypes.${triggerType}`)}
                     </p>
                   </div>
-                  <input
-                    type="checkbox" disabled={saving}
+                  <Checkbox disabled={saving}
                     checked={enabled}
                     onChange={(event) => update({enabled: event.target.checked})}
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                    className="mt-0.5"
                   />
                 </label>
               </section>
@@ -377,8 +375,7 @@ const ScheduleForm: React.FC<ScheduleEditDrawerProps> = ({
             </SheetFooter>
           </div>
         ) : null}
-        <DiscardChangesDialog open={confirmDiscard} onKeep={() => setConfirmDiscard(false)}
-          onDiscard={() => { setConfirmDiscard(false); exit.close(onClose); }} />
+        <DiscardChangesDialog {...guard.dialog} />
       </SheetContent>
     </Sheet>
   );

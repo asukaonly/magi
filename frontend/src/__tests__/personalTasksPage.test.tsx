@@ -324,3 +324,20 @@ it('keeps progress when editing the same item and drops it on confirmed dismissa
   await user.click(screen.getByRole('button', {name: /Prepare quote/}));
   expect(await progress()).toHaveValue('');
 });
+
+it('supports keyboard task type changes and preserves fields while switching back', async () => {
+  const user = userEvent.setup();
+  const close = vi.fn();
+  render(<PersonalTaskEditor item={personalItem()} projectRevision={0} onSaved={vi.fn()} onClose={close} />);
+  const group = screen.getByRole('radiogroup', {name: 'personalTasks.kind'});
+  const action = within(group).getByRole('radio', {name: 'personalTasks.action'});
+  action.focus();
+  await user.keyboard('{ArrowRight}');
+  expect(within(group).getByRole('radio', {name: 'personalTasks.project'})).toBeChecked();
+  expect(screen.queryByRole('button', {name: 'personalTasks.project'})).not.toBeInTheDocument();
+  await user.keyboard('{ArrowLeft}');
+  expect(action).toBeChecked();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(mocks.mutate).not.toHaveBeenCalled();
+});

@@ -7,10 +7,11 @@ import { TaskProjectPicker } from './TaskProjectPicker';
 import { TaskInstantField } from './TaskInstantField';
 import { taskInstant, unresolvedInstant } from '../utils/taskInstant';
 import { DateTimeField } from '@/components/ui/date-time-field';
-import { DiscardChangesDialog } from '@/components/ui/discard-changes-dialog';
+import { DiscardChangesDialog, useDiscardGuard } from '@/components/ui/discard-changes-dialog';
 import { AutoResizeTextarea } from '@/components/ui/auto-resize-textarea';
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle, useSheetExit } from '@/components/ui/sheet';
-import { cn } from '@/lib/utils';
+import { Input } from '@/components/ui/input';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { getRuntimeGeneration } from '@/runtime/config';
 import { personalTaskStatuses, personalTasksApi, type PersonalItem, type PersonalTaskFields } from '@/api/modules/personalTasks';
 
@@ -55,7 +56,6 @@ export function PersonalTaskEditor({item, projectRevision, parentId, onClose, on
   const [draft, setDraft] = useState(initial);
   const {title, body, kind, status, parent, due, defer, reminder} = draft;
   const [pending, setPending] = useState(false);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<{signature: string; id: string} | null>(null);
   const mounted = useRef(true);
@@ -64,11 +64,11 @@ export function PersonalTaskEditor({item, projectRevision, parentId, onClose, on
   const update = (patch: Partial<Draft>) => setDraft(previous => ({...previous, ...patch}));
   const canRemind = status === 'active' || status === 'waiting';
   const reminderValid = !canRemind || !unresolvedInstant(reminder);
-  function requestClose() {
-    if (pending || !exit.open) return;
-    if (Object.entries(initial).some(([key, value]) => draft[key as keyof Draft] !== value)) setConfirmDiscard(true);
-    else exit.close(onClose);
-  }
+  const guard = useDiscardGuard({
+    dirty: () => Object.entries(initial).some(([key, value]) => draft[key as keyof typeof draft] !== value),
+    busy: pending || !exit.open,
+  });
+  const requestClose = () => guard.request(() => exit.close(onClose));
 
   async function save() {
     if (!title.trim() || !reminderValid || pending || !exit.open) return;
@@ -115,25 +115,19 @@ export function PersonalTaskEditor({item, projectRevision, parentId, onClose, on
         <form className="flex min-h-0 flex-1 flex-col" onSubmit={event => { event.preventDefault(); void save(); }}>
           <SheetBody>
             <fieldset disabled={pending} className="min-w-0">
-              <input id="personal-title" aria-label={t('personalTasks.title')} required maxLength={300}
+              <Input id="personal-title" aria-label={t('personalTasks.title')} required maxLength={300}
                 value={title} onChange={event => update({title: event.target.value})}
                 placeholder={t('controls.titlePlaceholder')}
-                className="w-full border-b border-transparent bg-transparent py-1 text-[22px] font-semibold outline-hidden placeholder:text-muted-foreground/70 focus-visible:border-ring/40" />
+                className="rounded-none border-0 border-b border-transparent bg-transparent px-0 py-1 text-[22px] font-semibold placeholder:text-muted-foreground/70 focus-visible:border-ring/40 focus-visible:ring-0 focus-visible:ring-offset-0" />
               <AutoResizeTextarea id="personal-body" aria-label={t('personalTasks.context')} rows={3} minHeight={72}
                 value={body} onChange={event => update({body: event.target.value})} maxLength={100000}
                 placeholder={t('controls.notesPlaceholder')}
                 className="mt-2 max-h-64 resize-none rounded-none border-0 border-b border-transparent bg-transparent p-0 leading-6 shadow-none focus-visible:border-ring/40 focus-visible:ring-0" />
               <div className="mt-4 border-y border-border/60 py-3">
                 <Property icon={Layers} label={t('personalTasks.kind')}>
-                  <div role="group" aria-label={t('personalTasks.kind')} className="flex h-10 rounded-lg bg-muted/60 p-1">
-                    {(['action', 'project'] as const).map(value => (
-                      <button key={value} type="button" aria-pressed={kind === value} onClick={() => update({kind: value})}
-                        className={cn('flex-1 rounded-md text-sm focus-visible:ring-2 focus-visible:ring-ring',
-                          kind === value ? 'bg-background font-medium shadow-xs' : 'text-muted-foreground hover:text-foreground')}>
-                        {t('personalTasks.' + value)}
-                      </button>
-                    ))}
-                  </div>
+                  <SegmentedControl label={t('personalTasks.kind')} className="w-full" value={kind} disabled={pending}
+                    options={(['action', 'project'] as const).map(value => ({ value, label: t('personalTasks.' + value) }))}
+                    onChange={value => update({kind: value})} />
                 </Property>
                 <Property icon={CircleDot} label={t('personalTasks.status')}>
                   <ChoiceField ariaLabel={t('personalTasks.status')} value={status} disabled={pending}
@@ -168,8 +162,7 @@ export function PersonalTaskEditor({item, projectRevision, parentId, onClose, on
             <Button type="submit" disabled={pending || !title.trim() || !reminderValid}>{t(pending ? 'personalTasks.saving' : 'personalTasks.save')}</Button>
           </SheetFooter>
         </form>
-        <DiscardChangesDialog open={confirmDiscard} onKeep={() => setConfirmDiscard(false)}
-          onDiscard={() => { setConfirmDiscard(false); exit.close(onClose); }} />
+        <DiscardChangesDialog {...guard.dialog} />
       </SheetContent>
     </Sheet>
   );
