@@ -221,6 +221,13 @@ connection. The device pairs and renews its own revocable credential. Then:
    Unknown outcomes retry the original event. Revocation, generation changes or
    unsupported schemas keep old work quarantined for explicit recovery.
 
+At scope lookup, claim, durable admission and processing, the service checks
+that the source is enabled and that the owner has granted `processing_consent`
+when the source declares it. Device permission does not grant processing consent.
+The [plugin development guide](./plugin-development-guide.md#receiving-durable-background-facts)
+defines the optional `x-magi-object-id` and `x-magi-interval` annotations in
+`payload_schema`.
+
 The gateway injects authenticated device/source identity; caller-supplied identity
 headers do not confer authority. Collector credentials cannot read chats/settings,
 subscribe to SSE, execute tools, install plugins or send arbitrary `plugin_event`
