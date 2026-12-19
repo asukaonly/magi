@@ -19,6 +19,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
+import { DateTimeField } from '@/components/ui/date-time-field';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { getAssertionDisplayText } from '@/utils/memory-assertion-copy';
@@ -556,24 +558,22 @@ export function MemoryCorrectionDialog({
                           className="h-11 pl-9"
                         />
                       </div>
-                      <select
+                      <ChoiceField
                         id="memory-correction-object"
                         value={draft.relationObjectId}
-                        onChange={(event) => updateDraft({ relationObjectId: event.target.value })}
+                        onChange={(relationObjectId) => updateDraft({ relationObjectId })}
                         aria-invalid={Boolean(submitted && validation?.errors.relationObjectId)}
                         aria-errormessage={validationError('relationObjectId') ? 'memory-correction-object-error' : undefined}
-                        className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                      >
-                        {effectiveTarget.kind === 'edge' ? effectiveTarget.entityOptions.map((entity) => (
-                          <option key={entity.id} value={entity.id}>
-                            {t('memory.correction.entityOption', {
-                              defaultValue: '{{name}} · {{type}}',
-                              name: entity.name,
-                              type: formatCorrectionEntityType(entity.type, t),
-                            })}
-                          </option>
-                        )) : null}
-                      </select>
+                        className="h-11"
+                        options={effectiveTarget.kind === 'edge' ? effectiveTarget.entityOptions.map((entity) => ({
+                          value: entity.id,
+                          label: t('memory.correction.entityOption', {
+                            defaultValue: '{{name}} · {{type}}',
+                            name: entity.name,
+                            type: formatCorrectionEntityType(entity.type, t),
+                          }),
+                        })) : []}
+                      />
                       {entitySearchLoading ? (
                         <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
                           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -595,11 +595,12 @@ export function MemoryCorrectionDialog({
                   htmlFor="memory-correction-effective-at"
                   error={validationError('effectiveAt')}
                 >
-                  <Input
+                  <DateTimeField
                     id="memory-correction-effective-at"
-                    type="datetime-local"
+                    label={t('memory.correction.effectiveAt', { defaultValue: '从什么时候开始变化？' })}
+                    mode="datetime-local"
                     value={draft.effectiveAt}
-                    onChange={(event) => updateDraft({ effectiveAt: event.target.value })}
+                    onChange={(effectiveAt) => updateDraft({ effectiveAt })}
                     aria-invalid={Boolean(submitted && validation?.errors.effectiveAt)}
                     aria-errormessage={validationError('effectiveAt') ? 'memory-correction-effective-at-error' : undefined}
                     className="h-11"

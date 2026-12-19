@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type AriaAttributes } from 'react';
 import { format, isValid, parseISO } from 'date-fns';
 import { enUS, zhCN } from 'date-fns/locale';
 import { CalendarDays, Clock } from 'lucide-react';
@@ -10,7 +10,7 @@ import { Input } from './input';
 import { pickerMenu, pickerTrigger } from './picker-styles';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 
-interface DateTimeFieldProps {
+interface DateTimeFieldProps extends Pick<AriaAttributes, 'aria-invalid' | 'aria-errormessage'> {
   id?: string;
   label: string;
   value: string;
@@ -33,7 +33,7 @@ function localDay(value: string) {
 // Keep calendar days as local strings. Only the owning form converts an
 // actual instant (such as a reminder) to a timezone-aware wire value.
 export function DateTimeField({
-  id, label, value, onChange, mode = 'date', min, max, disabled, allowClear = true, required, className,
+  id, label, value, onChange, mode = 'date', min, max, disabled, allowClear = true, required, className, ...validation
 }: DateTimeFieldProps) {
   const { t, i18n } = useTranslation('app');
   const [open, setOpen] = useState(false);
@@ -69,7 +69,7 @@ export function DateTimeField({
   return (
     <Popover open={open && !disabled} onOpenChange={changeOpen}>
       <PopoverTrigger asChild>
-        <button type="button" id={id} disabled={disabled} aria-label={label}
+        <button type="button" id={id} disabled={disabled} aria-label={label} {...validation}
           className={cn(pickerTrigger, 'tabular-nums', !value && 'text-muted-foreground', className)}>
           <span>{value ? value.replace('T', ' ') : t('controls.empty')}</span>
           <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />

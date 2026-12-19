@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
 
 interface MemoryAssertionValueInputProps {
   id: string;
@@ -40,27 +41,25 @@ export function MemoryAssertionValueInput({
   }
 
   return (
-    <select
+    <ChoiceField
       id={id}
       value={value}
       disabled={disabled || valueOptions.length === 0}
-      onChange={(event) => onChange(event.target.value)}
+      onChange={onChange}
       aria-invalid={invalid}
       aria-errormessage={errorMessageId}
-      className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-    >
-      {!valueOptions.includes(value) ? (
-        <option value={value} disabled>
-          {t('memory.correction.values.unavailable')}
-        </option>
-      ) : null}
-      {valueOptions.map((option) => (
-        <option key={option} value={option}>
-          {t(`memory.correction.values.${option}`, {
+      className="h-11"
+      options={[
+        ...(!valueOptions.includes(value)
+          ? [{ value, label: t('memory.correction.values.unavailable'), disabled: true }]
+          : []),
+        ...valueOptions.map((option) => ({
+          value: option,
+          label: t(`memory.correction.values.${option}`, {
             defaultValue: t('memory.correction.values.unavailable'),
-          })}
-        </option>
-      ))}
-    </select>
+          }),
+        })),
+      ]}
+    />
   );
 }

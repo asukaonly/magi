@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 
 import { memoryApi, type MemoryCorrectionCommandResponse } from '@/api/modules/memory';
+import { MemoryAssertionValueInput } from '@/components/memory/correction/MemoryAssertionValueInput';
 import MemoryCorrectionDialog from '@/components/memory/correction/MemoryCorrectionDialog';
 import MemoryCorrectionHistory from '@/components/memory/correction/MemoryCorrectionHistory';
 import type { MemoryCorrectionUiTarget } from '@/components/memory/correction/memoryCorrectionModel';
@@ -121,6 +122,31 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('MemoryAssertionValueInput', () => {
+  it('preserves a value outside the available options until the user selects a replacement', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <MemoryAssertionValueInput
+        id="correction-value"
+        value="interested"
+        valueOptions={['like', 'dislike']}
+        onChange={onChange}
+      />
+    );
+
+    const field = screen.getByRole('combobox');
+    expect(field).toHaveTextContent('当前选项暂不可用');
+    await user.click(field);
+    expect(await screen.findByRole('option', { name: '当前选项暂不可用' })).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
+    expect(onChange).not.toHaveBeenCalled();
+    await user.click(field);
+    await user.click(await screen.findByRole('option', { name: '喜欢' }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('like');
+  });
+});
+
 describe('MemoryCorrectionDialog request safety', () => {
   it('asks before discarding an edited correction and keeps the draft when cancelled', async () => {
     const onOpenChange = vi.fn();
@@ -186,6 +212,8 @@ describe('MemoryCorrectionDialog request safety', () => {
       expect(within(dialog).getByText('请选择变化开始的时间。')).toBeInTheDocument();
     });
     await waitFor(() => expect(effectiveAtInput).toHaveFocus());
+    expect(effectiveAtInput).toHaveAttribute('aria-invalid', 'true');
+    expect(effectiveAtInput).toHaveAttribute('aria-errormessage', 'memory-correction-effective-at-error');
   });
 
   it('focuses the first visible relationship error before the change time', async () => {
@@ -378,7 +406,8 @@ describe('MemoryCorrectionDialog request safety', () => {
     const dialog = await screen.findByRole('dialog', { name: '修正这条记忆' });
     await user.click(within(dialog).getByRole('button', { name: /只在某些情况下是这样/ }));
     const projectSelect = await within(dialog).findByLabelText('选择项目');
-    await user.selectOptions(projectSelect, MAGI_CONTEXT_ID);
+    await user.click(projectSelect);
+    await user.click(await screen.findByRole('option', { name: 'Magi' }));
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
@@ -388,7 +417,8 @@ describe('MemoryCorrectionDialog request safety', () => {
     expect(within(dialog).getByRole('button', { name: '保存修正' })).toBeInTheDocument();
     expect(onConflict).not.toHaveBeenCalled();
 
-    await user.selectOptions(projectSelect, WEBSITE_CONTEXT_ID);
+    await user.click(projectSelect);
+    await user.click(await screen.findByRole('option', { name: '个人网站' }));
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     await waitFor(() => expect(memoryApi.applyCorrection).toHaveBeenCalledTimes(2));
@@ -432,9 +462,12 @@ describe('MemoryCorrectionDialog request safety', () => {
     const valueInput = within(dialog).getByLabelText('正确内容');
     await user.clear(valueInput);
     await user.type(valueInput, '简洁');
-    fireEvent.change(within(dialog).getByLabelText('从什么时候开始变化？'), {
-      target: { value: '2020-01-01T08:00' },
-    });
+    const effectiveAt = within(dialog).getByRole('button', { name: '从什么时候开始变化？' });
+    await user.click(effectiveAt);
+    fireEvent.change(await screen.findByLabelText('controls.date'), { target: { value: '2020-01-01' } });
+    fireEvent.change(screen.getByLabelText('controls.time'), { target: { value: '08:00' } });
+    await user.click(screen.getByRole('button', { name: 'controls.apply' }));
+    expect(effectiveAt).toHaveTextContent('2020-01-01 08:00');
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
@@ -486,11 +519,11 @@ describe('MemoryCorrectionDialog request safety', () => {
       limit: 50,
       query: 'Codex',
     }));
-    expect(within(objectSelect).getByRole('option', { name: 'Codex · 软件' })).toBeInTheDocument();
-    await user.selectOptions(objectSelect, 'tool:codex');
+    await user.click(objectSelect);
+    await user.click(await screen.findByRole('option', { name: 'Codex · 软件' }));
     await user.clear(searchInput);
     await waitFor(() => expect(memoryApi.getL2Entities).toHaveBeenLastCalledWith({ limit: 100 }));
-    expect(objectSelect).toHaveValue('tool:codex');
+    expect(objectSelect).toHaveTextContent('Codex · 软件');
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     await waitFor(() => expect(memoryApi.applyCorrection).toHaveBeenCalledTimes(1));
@@ -562,12 +595,14 @@ describe('MemoryCorrectionDialog request safety', () => {
     expect(within(dialog).queryByLabelText('具体情况')).not.toBeInTheDocument();
     const search = await within(dialog).findByLabelText('搜索项目');
     const projectSelect = within(dialog).getByLabelText('选择项目');
-    expect(within(projectSelect).getByRole('option', { name: 'magi · first' })).toBeInTheDocument();
-    expect(within(projectSelect).getByRole('option', { name: 'magi · second' })).toBeInTheDocument();
+    await user.click(projectSelect);
+    expect(await screen.findByRole('option', { name: 'magi · first' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'magi · second' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     await user.type(search, 'second');
-    expect(within(projectSelect).queryByRole('option', { name: 'magi · first' })).not.toBeInTheDocument();
-    expect(within(projectSelect).getByRole('option', { name: 'magi · second' })).toBeInTheDocument();
-    await user.selectOptions(projectSelect, WEBSITE_CONTEXT_ID);
+    await user.click(projectSelect);
+    expect(screen.queryByRole('option', { name: 'magi · first' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: 'magi · second' }));
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     await waitFor(() => expect(memoryApi.applyCorrection).toHaveBeenCalledOnce());
@@ -707,15 +742,17 @@ describe('MemoryCorrectionDialog request safety', () => {
     await user.click(within(dialog).getByRole('button', { name: /只在某些情况下是这样/ }));
     const projectSelect = await within(dialog).findByLabelText('选择项目');
     await user.type(within(dialog).getByLabelText('搜索项目'), '旧');
-    await user.selectOptions(projectSelect, OLD_CONTEXT_ID);
+    await user.click(projectSelect);
+    await user.click(await screen.findByRole('option', { name: '旧项目' }));
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('项目列表已经更新');
     await waitFor(() => expect(memoryApi.getCorrectionContextOptions).toHaveBeenCalledTimes(2));
     const refreshedSelect = await within(dialog).findByLabelText('选择项目');
     expect(within(dialog).getByLabelText('搜索项目')).toHaveValue('');
-    expect(refreshedSelect).toHaveValue('');
-    expect(within(refreshedSelect).getByRole('option', { name: '新项目' })).toBeInTheDocument();
+    expect(refreshedSelect).toHaveTextContent('请选择一个项目');
+    await user.click(refreshedSelect);
+    expect(await screen.findByRole('option', { name: '新项目' })).toBeInTheDocument();
   });
 
   it('ignores a project response that arrives after the dialog closes', async () => {
@@ -760,7 +797,8 @@ describe('MemoryCorrectionDialog request safety', () => {
     );
 
     const projectSelect = await screen.findByLabelText('选择项目');
-    expect(within(projectSelect).getByRole('option', { name: '当前项目' })).toBeInTheDocument();
+    await userEvent.click(projectSelect);
+    expect(await screen.findByRole('option', { name: '当前项目' })).toBeInTheDocument();
     resolveFirstRequest?.({
       items: [{
         context_id: STALE_CONTEXT_ID,
@@ -768,7 +806,7 @@ describe('MemoryCorrectionDialog request safety', () => {
         label: '过期项目',
       }],
     });
-    await waitFor(() => expect(within(projectSelect).queryByRole('option', { name: '过期项目' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('option', { name: '过期项目' })).not.toBeInTheDocument());
   });
 });
 
@@ -1450,10 +1488,12 @@ describe('semantic assertion presentation', () => {
     const dialog = await screen.findByRole('dialog', { name: '修正这条记忆' });
     expect(within(dialog).getByText('用户喜欢草莓。')).toBeInTheDocument();
     const select = within(dialog).getByRole('combobox', { name: '正确内容' });
-    expect(within(select).getByRole('option', { name: '喜欢' })).toBeInTheDocument();
-    expect(within(select).getByRole('option', { name: '不喜欢' })).toBeInTheDocument();
+    expect(select).toHaveTextContent('喜欢');
+    await user.click(select);
+    expect(await screen.findByRole('option', { name: '喜欢' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '不喜欢' })).toBeInTheDocument();
     expect(dialog).not.toHaveTextContent(/\blike\b|\bdislike\b/);
-    await user.selectOptions(select, 'dislike');
+    await user.click(screen.getByRole('option', { name: '不喜欢' }));
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     await waitFor(() => expect(memoryApi.applyCorrection).toHaveBeenCalledOnce());
@@ -1469,7 +1509,8 @@ describe('semantic assertion presentation', () => {
     const user = userEvent.setup();
     render(<MemoryCorrectionDialog open target={affinityTarget} onOpenChange={vi.fn()} />);
     const dialog = await screen.findByRole('dialog', { name: '修正这条记忆' });
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: '正确内容' }), 'dislike');
+    await user.click(within(dialog).getByRole('combobox', { name: '正确内容' }));
+    await user.click(await screen.findByRole('option', { name: '不喜欢' }));
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     expect(await within(dialog).findByText('完整事实暂不可用')).toBeInTheDocument();

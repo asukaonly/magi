@@ -60,9 +60,11 @@ describe('PendingMemoryReviewEditDialog semantic values', () => {
     expect(within(dialog).getByText('用户喜欢草莓。')).toBeInTheDocument();
     expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
     const select = within(dialog).getByRole('combobox', { name: '记忆内容' });
-    expect(within(select).getByRole('option', { name: '喜欢' })).toBeInTheDocument();
+    expect(select).toHaveTextContent('喜欢');
+    await user.click(select);
+    expect(await screen.findByRole('option', { name: '喜欢' })).toBeInTheDocument();
     expect(dialog).not.toHaveTextContent(/\blike\b|food:strawberry/);
-    await user.selectOptions(select, 'dislike');
+    await user.click(screen.getByRole('option', { name: '不喜欢' }));
     await user.click(within(dialog).getByRole('button', { name: '确认并写入' }));
     expect(onSubmit).toHaveBeenCalledWith({ trait_value: 'dislike' });
   });
@@ -105,7 +107,7 @@ describe('PendingMemoryReviewEditDialog semantic values', () => {
       onSubmit={vi.fn()}
     />);
     expect(screen.getByText('完整事实暂不可用')).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: '感兴趣' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '记忆内容' })).toHaveTextContent('感兴趣');
     expect(document.body).not.toHaveTextContent(/\binterested\b|entity:unresolved/);
   });
 });

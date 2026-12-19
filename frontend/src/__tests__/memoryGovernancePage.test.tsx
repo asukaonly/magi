@@ -1021,13 +1021,17 @@ describe('MemoryGovernancePage', () => {
     const valueInput = within(dialog).getByLabelText('正确内容');
     await user.clear(valueInput);
     await user.type(valueInput, '详细一些');
-    fireEvent.change(within(dialog).getByLabelText('从什么时候开始变化？'), {
-      target: { value: '2099-06-26T12:00' },
-    });
+    const effectiveAt = within(dialog).getByRole('button', { name: '从什么时候开始变化？' });
+    await user.click(effectiveAt);
+    fireEvent.change(await screen.findByLabelText('controls.date'), { target: { value: '2099-06-26' } });
+    fireEvent.change(screen.getByLabelText('controls.time'), { target: { value: '12:00' } });
+    await user.click(screen.getByRole('button', { name: 'controls.apply' }));
+    expect(effectiveAt).toHaveTextContent('2099-06-26 12:00');
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('你填写的内容还在');
     expect(valueInput).toHaveValue('详细一些');
+    expect(effectiveAt).toHaveTextContent('2099-06-26 12:00');
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     await waitFor(() => expect(memoryApi.applyCorrection).toHaveBeenCalledTimes(2));
@@ -1080,7 +1084,8 @@ describe('MemoryGovernancePage', () => {
     expect(within(relationDrawer).queryByText('tool_codex')).not.toBeInTheDocument();
     await user.click(within(relationDrawer).getByRole('button', { name: '修正这条记忆' }));
     const dialog = await screen.findByRole('dialog', { name: '修正这条记忆' });
-    await user.selectOptions(within(dialog).getByLabelText('正确的关系对象'), 'tool_magi');
+    await user.click(within(dialog).getByLabelText('正确的关系对象'));
+    await user.click(await screen.findByRole('option', { name: /^Magi · / }));
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     await waitFor(() => expect(memoryApi.applyCorrection).toHaveBeenCalledTimes(1));
@@ -1120,7 +1125,8 @@ describe('MemoryGovernancePage', () => {
     const dialog = await screen.findByRole('dialog', { name: '修正这条记忆' });
 
     await user.click(within(dialog).getByRole('button', { name: /只在某些情况下是这样/ }));
-    await user.selectOptions(await within(dialog).findByLabelText('选择项目'), MAGI_CONTEXT_ID);
+    await user.click(await within(dialog).findByLabelText('选择项目'));
+    await user.click(await screen.findByRole('option', { name: 'Magi' }));
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     await waitFor(() => expect(memoryApi.applyCorrection).toHaveBeenCalledTimes(1));
@@ -1154,7 +1160,8 @@ describe('MemoryGovernancePage', () => {
     const dialog = await renderRelationshipCorrection(user);
 
     await user.click(within(dialog).getByRole('button', { name: /只在某些情况下是这样/ }));
-    await user.selectOptions(await within(dialog).findByLabelText('选择项目'), MAGI_CONTEXT_ID);
+    await user.click(await within(dialog).findByLabelText('选择项目'));
+    await user.click(await screen.findByRole('option', { name: 'Magi' }));
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     await waitFor(() => expect(memoryApi.applyCorrection).toHaveBeenCalledTimes(1));
@@ -1186,10 +1193,14 @@ describe('MemoryGovernancePage', () => {
     const dialog = await renderRelationshipCorrection(user);
 
     await user.click(within(dialog).getByRole('button', { name: /以前是这样，现在变了/ }));
-    await user.selectOptions(within(dialog).getByLabelText('正确的关系对象'), 'tool_magi');
-    fireEvent.change(within(dialog).getByLabelText('从什么时候开始变化？'), {
-      target: { value: '2024-06-26T12:00' },
-    });
+    await user.click(within(dialog).getByLabelText('正确的关系对象'));
+    await user.click(await screen.findByRole('option', { name: /^Magi · / }));
+    const effectiveAt = within(dialog).getByRole('button', { name: '从什么时候开始变化？' });
+    await user.click(effectiveAt);
+    fireEvent.change(await screen.findByLabelText('controls.date'), { target: { value: '2024-06-26' } });
+    fireEvent.change(screen.getByLabelText('controls.time'), { target: { value: '12:00' } });
+    await user.click(screen.getByRole('button', { name: 'controls.apply' }));
+    expect(effectiveAt).toHaveTextContent('2024-06-26 12:00');
     await user.click(within(dialog).getByRole('button', { name: '保存修正' }));
 
     await waitFor(() => expect(memoryApi.applyCorrection).toHaveBeenCalledTimes(1));

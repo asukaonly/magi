@@ -155,7 +155,7 @@ export {
   SelectValue,
 };
 
-interface ChoiceFieldProps<T extends string> {
+interface ChoiceFieldProps<T extends string> extends Pick<React.AriaAttributes, 'aria-invalid' | 'aria-errormessage'> {
   options: readonly { value: T; label: string; disabled?: boolean }[];
   value: T;
   onChange: (value: T) => void;
@@ -167,7 +167,7 @@ interface ChoiceFieldProps<T extends string> {
 }
 
 export function ChoiceField<T extends string>({
-  value, options, onChange, id, ariaLabel, placeholder, className, disabled,
+  value, options, onChange, id, ariaLabel, placeholder, className, disabled, ...validation
 }: ChoiceFieldProps<T>) {
   // Radix reserves the empty string for a placeholder. An explicit empty
   // option (e.g. no parent project) must remain a selectable value.
@@ -181,7 +181,7 @@ export function ChoiceField<T extends string>({
         if (option && !option.disabled) onChange(option.value);
       }}
     >
-      <SelectTrigger id={id} aria-label={ariaLabel} className={className}>
+      <SelectTrigger id={id} aria-label={ariaLabel} className={className} {...validation}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent collisionPadding={8}>

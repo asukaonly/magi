@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import type { MemoryCorrectionContextOption } from '@/api/modules/memory';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
 
 interface MemoryCorrectionProjectSelectProps {
   options: readonly MemoryCorrectionContextOption[];
@@ -102,21 +103,18 @@ export function MemoryCorrectionProjectSelect({
           <label htmlFor="memory-correction-scope-context" className="sr-only">
             {t('memory.correction.projectSelect', { defaultValue: '选择项目' })}
           </label>
-          <select
+          <ChoiceField
             id="memory-correction-scope-context"
             value={value}
-            onChange={(event) => onChange(event.target.value)}
+            onChange={onChange}
             aria-invalid={Boolean(submitted && validationError)}
             aria-errormessage={validationError ? 'memory-correction-scope-context-error' : undefined}
-            className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <option value="">
-              {t('memory.correction.projectSelectPlaceholder', { defaultValue: '请选择一个项目' })}
-            </option>
-            {visibleOptions.map((option) => (
-              <option key={option.context_id} value={option.context_id}>{option.label}</option>
-            ))}
-          </select>
+            className="h-11"
+            options={[
+              { value: '', label: t('memory.correction.projectSelectPlaceholder', { defaultValue: '请选择一个项目' }) },
+              ...visibleOptions.map((option) => ({ value: option.context_id, label: option.label })),
+            ]}
+          />
           {normalizedQuery && matches.length === 0 ? (
             <p className="text-xs leading-5 text-muted-foreground" role="status">
               {t('memory.correction.projectNoMatches', { defaultValue: '没有找到匹配的项目。' })}
