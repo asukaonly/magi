@@ -3,6 +3,8 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 
+import { advanceBrowserContentGeneration } from '@/lib/browserContentGeneration';
+import { resetRuntimeInitialization } from '@/runtime/config';
 import { APP_EVENTS } from '@/constants/events';
 import { clearCenterSnapshots } from '@/runtime/center-snapshots';
 import { MemoryStoryPage } from '@/pages/memory-pages/MemoryStoryPage';
@@ -366,6 +368,42 @@ describe('MemoryStoryPage', () => {
     await user.click(within(alert).getByRole('button'));
     expect(await screen.findByText('tail')).toBeVisible();
     expect(list.mock.calls.map(([params]) => params?.offset)).toEqual([0, 30, 30]);
+  });
+
+  it.each(['filter', 'content', 'connection'])('forgets a pending page across a %s change', async (change) => {
+    const page = Array.from({ length: 30 }, (_, index) => makeStory(String(index), { content: 'item ' + index }));
+    let finish!: (payload: StoryFeedPayload) => void;
+    const list = vi.mocked(memoryStoriesApi.list).mockResolvedValueOnce(makePayload(page, { total: 31 }))
+      .mockReturnValueOnce(new Promise(done => { finish = done; }))
+      .mockResolvedValueOnce(makePayload([]));
+    renderPage();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: '加载更早总结' }));
+    if (change === 'filter') {
+      await user.click(screen.getByRole('button', { name: /^时段总结/ }));
+    } else {
+      act(() => {
+        if (change === 'content') advanceBrowserContentGeneration();
+        else resetRuntimeInitialization();
+      });
+    }
+    expect(await screen.findByText('继续使用一段时间，这里会出现它对你的观察。')).toBeVisible();
+    await act(async () => { finish(makePayload([makeStory('late', { content: 'old reply' })])); });
+    expect(list.mock.calls.map(([params]) => params?.offset)).toEqual([0, 30, 0]);
+    expect(screen.queryByText('old reply')).toBeNull();
+    expect(screen.queryByText('item 29')).toBeNull();
+  });
+
+  it('dismisses open details when the summary disappears during refresh', async () => {
+    vi.mocked(memoryStoriesApi.list)
+      .mockResolvedValueOnce(makePayload([makeStory('gone', { content: 'removed summary' })]))
+      .mockResolvedValueOnce(makePayload([]));
+    renderPage();
+    await userEvent.click(await screen.findByText('removed summary'));
+    expect(await screen.findByTestId('story-detail-rail')).toBeInTheDocument();
+    window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'memory' } }));
+    await waitFor(() => expect(screen.queryByTestId('story-detail-rail')).toBeNull(), { timeout: 3000 });
+    expect(screen.queryByText('removed summary')).toBeNull();
   });
 
   it('loads earlier summaries from the next offset', async () => {
