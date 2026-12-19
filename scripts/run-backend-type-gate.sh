@@ -185,7 +185,8 @@ BOUNDARY_TARGETS=(
   magi/agent/task_agents/handlers/contracts.py magi/agent/task_agents/handlers/run_contracts.py
   magi/agent/task_agents/timeline magi/agent/trace magi/agent/turn_input.py
   # api
-  magi/api/avatar_paths.py magi/api/routers/asr.py magi/api/routers/attention_watches.py
+  magi/api/avatar_paths.py magi/api/data_epoch.py
+  magi/api/routers/asr.py magi/api/routers/attention_watches.py magi/api/routers/delivery.py
   magi/api/routers/availability_routes.py magi/api/routers/availability_schemas.py
   magi/api/routers/background_tasks.py magi/api/routers/channel_endpoints.py
   magi/api/routers/channels_bindings.py magi/api/routers/chat_preview_schemas.py
@@ -211,6 +212,8 @@ BOUNDARY_TARGETS=(
   magi/api/routers/messages.py magi/api/routers/messages_common.py
   magi/api/routers/messages_content.py magi/api/routers/messages_models.py
   magi/api/routers/messages_mutations.py magi/api/routers/messages_run_control.py
+  magi/api/routers/messages_sessions.py magi/api/routers/notifications_routes.py
+  magi/api/routers/personal_tasks.py
   magi/api/routers/personality_bootstrap_routes.py magi/api/routers/personality_config.py
   magi/api/routers/personality_config_schemas.py magi/api/routers/personality_presets.py
   magi/api/routers/personas.py magi/api/routers/plugins.py magi/api/routers/plugins_common.py

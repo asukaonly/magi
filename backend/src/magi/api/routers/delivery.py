@@ -8,14 +8,15 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException
-from jsonschema import ValidationError as SchemaValidationError
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from ...core.container import get_container
 from ...core.device_models import (
     CollectorClaim,
     CollectorScope,
+    ObservationSchemaError,
     SourceObservation,
+    collection_allowed,
     collection_capability,
     validate_observation,
 )
@@ -74,9 +75,12 @@ class DeliveryBatch(StrictModel):
         return self
 
 
+ReceiptStatus = Literal["accepted", "retry", "rejected"]
+
+
 class EventReceipt(StrictModel):
     event_id: UUID
-    status: Literal["accepted", "retry", "rejected"]
+    status: ReceiptStatus
     code: str
 
 
@@ -102,7 +106,7 @@ async def deliver(
     receipts = []
     for event in batch.events:
         code = "accepted"
-        status = "accepted"
+        status: ReceiptStatus = "accepted"
         try:
             payload = event.payload
             if isinstance(payload, SourceObservation):
@@ -111,6 +115,13 @@ async def deliver(
                     receipts.append(EventReceipt(event_id=event.event_id, status="retry", code="connection_unavailable"))
                     continue
                 plugin_id, _, _, spec = resolved
+                try:
+                    connection = connections.get(payload.connection_id)
+                except KeyError:
+                    connection = None
+                if connection is None or not collection_allowed(connection, payload.source_type, spec.metadata):
+                    receipts.append(EventReceipt(event_id=event.event_id, status="rejected", code="collection_not_allowed"))
+                    continue
                 capability = collection_capability(spec.metadata)
                 identity = payload.identity()
                 if capability is None or capability.identity() != identity:
@@ -121,7 +132,7 @@ async def deliver(
                     continue
                 try:
                     validate_observation(capability, identity, payload.change)
-                except (ValueError, SchemaValidationError):
+                except (ValueError, ObservationSchemaError):
                     receipts.append(EventReceipt(event_id=event.event_id, status="rejected", code="invalid_observation"))
                     continue
                 payload = PluginEvent(kind="plugin_event", connection_id=payload.connection_id,
@@ -224,13 +235,15 @@ async def collector_scope(
         if resolved is None or not connection.enabled:
             raise HTTPException(409, "Enable the source connection on the center first")
         plugin_id, _, _, spec = resolved
+        if not collection_allowed(connection, x_magi_collector_source, spec.metadata):
+            raise HTTPException(409, "Device collection is not enabled for this source")
         capability = collection_capability(spec.metadata)
         if capability is None:
             raise HTTPException(409, "This source does not support remote collection")
         package = manager.get_package(plugin_id)
         if package is None:
             raise HTTPException(409, "Source package is unavailable")
-        return CollectorScope(connection_id=connection_id, connection_epoch=manager.connection_store.ingress_epoch(connection_id),
+        return CollectorScope(connection_id=connection_id, connection_epoch=UUID(manager.connection_store.ingress_epoch(connection_id)),
                 source_type=x_magi_collector_source, capability=capability,
                 claimed_by=manager.connection_store.collector_binding(connection_id, x_magi_collector_source))
 

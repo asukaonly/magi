@@ -265,3 +265,29 @@ async def test_first_date_on_an_undated_capture_binds_client_timezone(personal_s
         context,
     )
     assert next_result.success and next_result.data["item"]["timezone"] == "Asia/Shanghai"
+
+
+@pytest.mark.asyncio
+async def test_task_mutation_epoch_precedes_writes_and_receipt_replays(personal_service, monkeypatch):
+    monkeypatch.setenv("MAGI_DATA_EPOCH", "current")
+    app = FastAPI()
+    app.include_router(
+        _build_public_router(personal_tasks_router, _PUBLIC_ROUTE_METHODS["personal_tasks"]),
+        prefix="/api/personal-tasks",
+    )
+    path = "/api/personal-tasks/mutations"
+    command = {"request_id": "first", "action": "create", "fields": {"title": "One task"}}
+    headers = {"x-magi-data-epoch": "current"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        stale = await client.post(path, json=command, headers={"x-magi-data-epoch": "previous"})
+        assert stale.status_code == 409
+        assert (await client.get("/api/personal-tasks")).json()["total"] == 0
+        submitted = (await client.post(path, json=command, headers=headers)).json()
+        replay = (await client.post(path, json=command, headers=headers)).json()
+        assert not submitted["replayed"]
+        assert replay["replayed"] and replay["item"] == submitted["item"]
+        assert (await client.get("/api/personal-tasks")).json()["total"] == 1
+        changed = {**command, "fields": {"title": "Other task"}}
+        assert (await client.post(path, json=changed, headers=headers)).status_code == 409
+        monkeypatch.setenv("MAGI_DATA_EPOCH", "new")
+        assert (await client.post(path, json=command, headers=headers)).status_code == 409

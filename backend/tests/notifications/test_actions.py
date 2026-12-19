@@ -88,3 +88,30 @@ async def test_control_publisher_uses_the_canonical_owner_when_request_omits_it(
         assert len(store.push_feed("local_user", 0)["items"]) == 1
         await events.publish_control_event(resolved, payload, session_id="session")
         assert not store.push_feed("local_user", 0)["items"]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "body", "result"),
+    [
+        ("mark-read", {"all": True}, "read"),
+        ("dismiss-all", None, "dismissed"),
+        ("{notification_id}/dismiss", None, "dismissed"),
+    ],
+)
+def test_inbox_write_rejects_old_epoch(tmp_path, suffix, body, result):
+    store = NotificationStore(tmp_path / "notifications.db")
+    store.ensure_schema()
+    item = store.insert(NotificationRow(
+        user_id="local_user", kind="personal_task_reminder", dedupe_key="new", title="Task", body="Reminder",
+    ))
+    service = NotificationService(store=store)
+    router = build_default_notifications_router(service_dep=lambda: service)
+    app = FastAPI()
+    app.include_router(_build_public_router(router, _PUBLIC_ROUTE_METHODS["notifications"]))
+    client = TestClient(app)
+    path = "/notifications/" + suffix.format(notification_id=item)
+    assert client.post(path, json=body, headers={"x-magi-data-epoch": "old"}).status_code == 409
+    assert store.get(item).status == "unread"
+    headers = {"x-magi-data-epoch": os.environ["MAGI_DATA_EPOCH"]}
+    assert client.post(path, json=body, headers=headers).status_code == 200
+    assert store.get(item).status == result

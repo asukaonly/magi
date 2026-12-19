@@ -41,7 +41,7 @@ This keeps plugin code portable when only `magi-plugin-sdk` is installed.
 Import host and worker contracts from `magi_plugin_sdk`. Relational storage
 providers can also import the separately packaged `magi_chat_storage` workflows.
 Both libraries run without the host backend. The current contract is SDK
-`0.2.10`, protocol `2`. The Source naming and host-service
+`0.2.11`, protocol `2`. The Source naming and host-service
 boundaries are part of this unreleased contract. There are no old-name aliases,
 protocol-1 branches or historical data migrations. Both host and worker compare
 `min_sdk_version` numerically and still require exact SDK agreement with each
@@ -797,6 +797,19 @@ provides an executable example. Do not opt in a source that requires server acce
 to paths on the device, resource references, or watch-only callbacks. See
 [Explicit device collection](./plugin-extension-architecture.md#explicit-device-collection).
 
+When `metadata.default_settings` declares `processing_consent`, require the
+connection owner to opt in explicitly and expose the runtime collection capability
+only while the source is enabled and consented. The host checks the live setting
+on scope lookup, claim, admission and processing, including deletes. Keep the
+manifest and setup catalog available while consent is off.
+
+The host validates each upsert against `payload_schema` before admission and
+processing. Two optional top-level JSON Schema annotations express constraints
+across fields. Set `x-magi-object-id` to the name of the property that must match
+`change.object_id`. Set `x-magi-interval` to an ordered pair of numeric property
+names such as `["start", "end"]` to require a nonnegative duration. Each named
+property must be declared in `properties`. Deletes must carry no payload.
+
 The desktop still has no general collector/plugin host. Do not assume that an
 Apple Photos plugin installed on the server can read a client's photo-library
 paths. A client collector sends portable facts to the declared service receiver;
@@ -1534,7 +1547,9 @@ handler runs. Operations without this policy keep their existing behavior.
 
 The bundled worker includes the independent `magi-chat-storage` package for
 relational providers. Its SQL and transaction logic is shared by SQLite and MySQL.
-Providers using it require SDK `0.2.9` and `contribution_types = ["storage"]`. A package
+Version `0.1.1` of the shared workflows requires SDK `0.2.11` for the
+`search_messages` and `asearch_messages` read operations. Storage providers
+declare `contribution_types = ["storage"]`. A package
 returns `(StorageProviderSpec, provider)` pairs from `get_storage_providers()`.
 Each provider declares supported domains, a credential-free stable target identity
 and contract version 1, and implements `open`, `invoke`, `close`. Repository

@@ -413,7 +413,8 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
                 (now, event_id, owner, now - MAX_WAIT_SECONDS),
             )
             await db.commit()
-            return cursor.rowcount == 1
+            updated: int = cursor.rowcount
+            return updated == 1
 
     async def bind_queued_batch(
         self,

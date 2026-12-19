@@ -58,6 +58,29 @@ class SessionPageResponse(BaseModel):
     next_before: str | None
 
 
+class MessageSearchHitResponse(BaseModel):
+    """One visible message match returned by cross-session search."""
+
+    message_id: str
+    session_id: str
+    session_title: str
+    role: str
+    message_kind: str
+    snippet: str
+    timestamp: int
+
+
+class MessageSearchResponse(BaseModel):
+    """One bounded page of cross-session conversation search matches."""
+
+    user_id: str
+    query: str
+    hits: list[MessageSearchHitResponse]
+    count: int = Field(ge=0)
+    has_more: bool
+    next_before: str | None
+
+
 class RecallFeedbackRequestModel(BaseModel):
     """Structured request to re-evaluate one memory-grounded answer."""
 

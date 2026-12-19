@@ -16,6 +16,7 @@ from pydantic_core import core_schema
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend" / "src"))
 sys.path.insert(0, str(ROOT / "sdk" / "src"))
+sys.path.insert(0, str(ROOT / "chat-storage" / "src"))
 
 
 class ResponseJsonSchema(GenerateJsonSchema):
@@ -796,19 +797,34 @@ def build_product_client_contract() -> dict:
     events = build_product_event_contract()
     for name, schema in events["components"]["schemas"].items():
         document["components"]["schemas"].setdefault(name, schema)
-    paths = {
-        path: operations for path, operations in document["paths"].items()
-        if (path.startswith(("/api/messages", "/api/personal-tasks", "/api/notifications"))
-            and "/trace" not in path and "/workspace" not in path)
-        or path in {"/api/health", "/api/auth/pair", "/api/auth/session", "/api/server/info", "/api/events",
-                    "/api/server/collector-grants", "/api/server/clients", "/api/server/clients/{client_id}",
-                    "/api/timeline/experiences/{experience_id}/evidence",
-                    "/api/memory/library", "/api/memory/library/evidence/{event_id}",
-                    "/api/memory/l2/corrections", "/api/memory/l1/events/{event_id}",
-                    "/api/memory/stories/{summary_id}/evidence", "/api/memory/stories/{summary_id}/review"}
-        or path.startswith(("/api/plugins", "/api/delivery", "/api/sources/shared"))
-        or (path.startswith("/api/control/") and (path.endswith(("/ask", "/permissions", "/respond"))))
-    }
+    paths = {}
+    for path, operations in document["paths"].items():
+        if (
+            (path.startswith(("/api/messages", "/api/personal-tasks", "/api/notifications"))
+             and "/trace" not in path and "/workspace" not in path)
+            or path in {
+                "/api/health", "/api/auth/pair", "/api/auth/session", "/api/server/info", "/api/events",
+                "/api/server/collector-grants", "/api/server/clients", "/api/server/clients/{client_id}",
+                "/api/timeline/experiences/{experience_id}/evidence",
+                "/api/memory/library", "/api/memory/library/evidence/{event_id}",
+                "/api/memory/l2/corrections", "/api/memory/l1/events/{event_id}",
+                "/api/memory/stories/{summary_id}/evidence", "/api/memory/stories/{summary_id}/review",
+                "/api/speech/asr/status",
+                "/api/speech/asr/transcriptions/{request_id}",
+                "/api/speech/asr/transcriptions/{request_id}/cancel",
+                "/api/speech/tts/syntheses",
+                "/api/speech/tts/syntheses/by-request/{request_id}",
+                "/api/speech/tts/syntheses/by-request/{request_id}/cancel",
+                "/api/speech/tts/syntheses/{job_id}",
+                "/api/speech/tts/syntheses/{job_id}/segments/{seq}",
+                "/api/speech/tts/syntheses/{job_id}/cancel",
+            }
+            or path.startswith(("/api/plugins", "/api/delivery", "/api/sources/shared"))
+            or (path.startswith("/api/control/") and (path.endswith(("/ask", "/permissions", "/respond"))))
+        ):
+            paths[path] = operations
+        elif path == "/api/speech/tts/settings" and "get" in operations:
+            paths[path] = {"get": operations["get"]}
     schemas = {}
 
     def collect(value):
@@ -848,11 +864,19 @@ def build_client_surface() -> dict:
     paths = app.openapi()["paths"]
     native = json.loads((ROOT / "contracts/api/gateway_openapi.json").read_text())
     paths.update(native["paths"])
-    def surface(path: str) -> str:
+    def surface(path: str, method: str) -> str:
         if path.startswith("/api/sources/shared"):
             return "product"
         if path.startswith("/api/delivery"):
             return "device"
+        if path in {
+            "/api/speech/asr/status",
+            "/api/speech/asr/transcriptions/{request_id}",
+            "/api/speech/asr/transcriptions/{request_id}/cancel",
+        }:
+            return "product"
+        if path.startswith("/api/speech/tts/syntheses") or (path == "/api/speech/tts/settings" and method == "get"):
+            return "product"
         if path.startswith(("/api/memory/library", "/api/memory/l2/corrections", "/api/memory/stories")) or path == "/api/memory/l1/events/{event_id}":
             return "product"
         if path.startswith(("/api/messages", "/api/personal-tasks", "/api/timeline", "/api/notifications")):
@@ -863,7 +887,7 @@ def build_client_surface() -> dict:
             return "product"
         return "management"
     return {"version": 1, "description": "Client implementation surfaces, not authorization scopes. Diagnostics use the optional events scope. OpenAPI owns wire schemas.",
-            "operations": [{"method": method.upper(), "path": path, "surface": surface(path)}
+            "operations": [{"method": method.upper(), "path": path, "surface": surface(path, method)}
                            for path, operations in sorted(paths.items()) for method in sorted(operations)
                            if method in {"get", "post", "put", "patch", "delete", "head", "options"}]}
 

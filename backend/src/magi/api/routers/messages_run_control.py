@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from ...agent.runtime.types import TaskAgentType
 from magi.core.runtime_bindings import require_agent_runtime
 from ...i18n import t
+from ..data_epoch import check_expected_data_epoch
 from .messages_models import CancelSessionRunRequest, DetachSessionRunRequest
 
 message_run_control_router = APIRouter()
@@ -55,7 +56,11 @@ async def cancel_session_run(session_id: str, request: CancelSessionRunRequest):
     }
 
 
-@message_run_control_router.post("/session/{session_id}/detach-run", response_model=Dict[str, Any])
+@message_run_control_router.post(
+    "/session/{session_id}/detach-run",
+    response_model=Dict[str, Any],
+    dependencies=[Depends(check_expected_data_epoch)],
+)
 async def detach_session_run(session_id: str, request: DetachSessionRunRequest):
     """Explicitly request that the active run detach into a background task."""
     try:

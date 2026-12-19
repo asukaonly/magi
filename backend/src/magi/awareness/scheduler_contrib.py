@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..core.container import get_container
-from ..core.device_models import CapabilityIdentity, collection_capability, validate_observation
+from ..core.device_models import CapabilityIdentity, collection_allowed, collection_capability, validate_observation
 from ..i18n import get_preferred_language
 from ..core.logger import get_logger
 from ..plugins.i18n import get_current_language as get_plugin_current_language
@@ -418,6 +418,8 @@ class SourceSchedulerContrib:
             declaration = collection_capability(target.spec.metadata)
             if declaration is None or declaration.identity() != capability:
                 raise IngressProcessingError("unsupported_schema")
+            if not collection_allowed(self._plugin_manager.connection_store.get(connection_id), source_type, target.spec.metadata):
+                raise PermissionError("Device collection is not enabled for this source")
             validate_observation(declaration, capability, change)
             if not client_id or self._plugin_manager.connection_store.collector_binding(connection_id, source_type) != client_id:
                 raise PermissionError("Collector no longer owns this source")
@@ -442,6 +444,10 @@ class SourceSchedulerContrib:
             declaration = collection_capability(target.spec.metadata)
             if declaration is None or bool(getattr(target.source, "supports_watch_mode", False)):
                 raise ValueError("Source does not support remote pull collection")
+            if client_id is not None and not collection_allowed(
+                self._plugin_manager.connection_store.get(connection_id), source_type, target.spec.metadata,
+            ):
+                raise PermissionError("Device collection is not enabled for this source")
             if client_id is not None and (declaration.identity() != capability
                     or self._plugin_manager.connection_store.ingress_epoch(connection_id) != connection_epoch):
                 raise ValueError("Source capability or generation changed while claiming")

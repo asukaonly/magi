@@ -285,6 +285,49 @@ async def mysql_chat_reader(mysql_chat, monkeypatch):
         reads.close()
 
 
+def test_native_search_binds_text_and_keyset_without_sqlite_functions():
+    from unittest.mock import Mock
+
+    from _shared.mysql_storage_plugin.chat.database import bind_parameters
+    from magi_chat_storage.relational_read.message_search import MessageSearchReader
+    from magi_chat_storage.statements import render_sql
+
+    row = {"session_id": "s1", "session_title": "", "role": "user", "message_kind": "user_text",
+           "content_text": "École 大学!_%", "sequence_no": 1, "created_at_ms": 42}
+    conn = Mock()
+    conn.execute.return_value.fetchone.return_value = None
+    conn.execute.return_value.fetchall.return_value = [dict(row, message_id=key) for key in ("m2", "m1")]
+    reader = MessageSearchReader(lambda: True, lambda: conn)
+    first = reader.search("u1", "école 大学!_%", limit=1)
+    reader.search("u1", "école 大学!_%", limit=1, before=first["next_before"])
+    sql, bindings = conn.execute.call_args.args
+    native = bind_parameters(render_sql(sql, "mysql"), len(bindings))
+    assert "magi_chat_search_text" not in native and "REGEXP_REPLACE" in native
+    assert "école" not in native
+    assert bindings[-5:] == ["école 大学!_%", 42, 1, "m2", 2]
+
+
+async def test_native_message_search_unicode_literals_and_tied_boundaries(mysql_chat, mysql_chat_reader):
+    store, _, _ = mysql_chat
+    await create_turn(store)
+    async with store.database.session() as connection:
+        for key in ("m1", "m2"):
+            await connection.execute(
+                "INSERT INTO chat_messages(message_id,session_id,user_id,role,message_kind,content_text,"
+                "created_at_ms,sequence_no) VALUES (?, 's1', 'u1', 'user', 'user_text', ?, 200, 2)",
+                (key, "École\t\n大学!_%"),
+            )
+        await connection.commit()
+    reader = mysql_chat_reader
+    query = "éCOLE 大学!_%"
+    first = await reader.asearch_messages("u1", query, limit=1)
+    assert [hit["message_id"] for hit in first["hits"]] == ["m2"]
+    second = await reader.asearch_messages("u1", query, limit=1, before=first["next_before"])
+    assert [hit["message_id"] for hit in second["hits"]] == ["m1"]
+    assert second["next_before"] is None
+    assert not (await reader.asearch_messages("u1", "école 大学!X%"))["hits"]
+
+
 async def test_native_reader_session_pages_and_revision_invalidation(mysql_chat, mysql_chat_reader):
     from magi.core.chat_read_models import StalePageCursor
     reader = mysql_chat_reader

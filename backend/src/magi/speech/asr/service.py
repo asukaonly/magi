@@ -17,7 +17,7 @@ from magi_plugin_sdk.audio import MAX_AUDIO_BYTES, inspect_wav
 from ...config import get_config
 from ...config.models import AppConfig
 from ...utils.runtime import RuntimePaths
-from .contracts import ASRError, ASRJob, ASRStatus
+from .contracts import ASRError, ASRJob, ASRStatus, CHANNELS, REQUEST_ID_PATTERN, SAMPLE_RATE_HZ
 from .engines import ASROptions, LocalASREngine, remote_transcribe, resolve_options
 from .models import ASRModelStore
 
@@ -25,7 +25,7 @@ REQUEST_TTL = 120
 RESULT_TTL = 120
 MAX_ACTIVE = 4
 MAX_RECEIPTS = 64
-_ID = re.compile(r"^(\d{13})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_ID = re.compile(REQUEST_ID_PATTERN)
 
 
 @dataclass
@@ -143,7 +143,7 @@ class ASRService:
             info = inspect_wav(audio)
         except ValueError as exc:
             raise ASRError("invalid_audio", 422) from exc
-        if info.sample_rate_hz != 16000 or info.channels != 1:
+        if info.sample_rate_hz != SAMPLE_RATE_HZ or info.channels != CHANNELS:
             raise ASRError("invalid_audio", 422)
         fingerprint = hashlib.sha256(audio).hexdigest()
         async with self.admission:

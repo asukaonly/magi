@@ -28,6 +28,7 @@ from magi_chat_storage.relational_read.session_cleanup import SessionCleanup
 from magi_chat_storage.relational_read.session_operations import ChatSessionOperationsMixin
 from magi_chat_storage.relational_read.schema import CHAT_MESSAGES_TABLE, CHAT_TURNS_TABLE
 from magi_chat_storage.relational_read.serialization import apply_turn_ux_preferences, build_reply_preview, normalize_workspace_path, parse_label_payload, parse_message_payload_json, parse_turn_ux_preferences, row_to_display_message
+from magi_chat_storage.relational_read.message_search import MessageSearchReader
 from magi_chat_storage.relational_read.session_summaries import SessionSummaryReader
 
 if TYPE_CHECKING:
@@ -59,6 +60,10 @@ class RelationalChatReadRepository(
     @property
     def _session_summaries(self) -> SessionSummaryReader:
         return SessionSummaryReader(self.database.is_present, self._get_conn)
+
+    @property
+    def _message_search(self) -> MessageSearchReader:
+        return MessageSearchReader(self.database.is_present, self._get_conn)
 
     def prepare_message_cleanup(self, user_id: str, session_id: str, message_id: str) -> ChatCleanupPlan | None:
         return HistoryCleanup(self).prepare_message_cleanup(user_id, session_id, message_id)
@@ -160,6 +165,29 @@ class RelationalChatReadRepository(
         known_revision: str | None = None,
     ) -> dict[str, Any]:
         return self._session_summaries.page(user_id, limit, before, known_revision)
+
+    async def asearch_messages(
+        self,
+        user_id: str,
+        query: str,
+        limit: int = 30,
+        before: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Search visible messages across active sessions without blocking."""
+        return await self._run_threaded(
+            lambda reader: reader.search_messages(user_id, query, limit, before, session_id)
+        )
+
+    def search_messages(
+        self,
+        user_id: str,
+        query: str,
+        limit: int = 30,
+        before: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]:
+        return self._message_search.search(user_id, query, limit, before, session_id)
 
     async def aget_turn_snapshot(self, user_id: str, session_id: str, turn_id: str) -> TurnSnapshot:
         from magi_chat_storage.relational_read.turn_snapshot import turn_snapshot

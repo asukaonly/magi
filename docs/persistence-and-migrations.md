@@ -650,6 +650,12 @@ without transcript text. Global chat clear removes the ledger in its final
 cleanup transaction so session identities cannot survive erasure; newly created
 scopes receive fresh epochs. `history_version` retains its separate prompt-history meaning.
 
+SQLite chat revision `v23_message_search` orders visible, non-replaced messages
+by owner, creation time, sequence and message ID. Cross-session literal search
+can stop once the page and its lookahead are full. A rare or absent substring
+can still require checking all eligible messages. The index stores no message
+content and follows deletion and replacement in the same transaction.
+
 Runtime trace revision `v9` adds a separate, content-free per-user/session
 `trace_read_revisions` ledger. Triggers cover turn records, spans, model/tool
 details, run manifests/events, and plans, including updates and deletions. This

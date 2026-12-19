@@ -43,6 +43,24 @@ class ChatQueryRepository(Protocol):
         known_revision: str | None = None,
     ) -> dict[str, Any]: ...
 
+    async def asearch_messages(
+        self,
+        user_id: str,
+        query: str,
+        limit: int = 30,
+        before: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]: ...
+
+    def search_messages(
+        self,
+        user_id: str,
+        query: str,
+        limit: int = 30,
+        before: str | None = None,
+        session_id: str | None = None,
+    ) -> dict[str, Any]: ...
+
     async def aget_turn_snapshot(self, user_id: str, session_id: str, turn_id: str) -> TurnSnapshot: ...
 
     async def aget_history_page(

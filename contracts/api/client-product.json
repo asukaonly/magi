@@ -1,6 +1,132 @@
 {
   "components": {
     "schemas": {
+      "ASRJob": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "number"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TranscriptResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "runtime_id",
+          "state",
+          "expires_at"
+        ],
+        "title": "ASRJob",
+        "type": "object"
+      },
+      "ASRStatus": {
+        "properties": {
+          "config_revision": {
+            "title": "Config Revision",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "mode": {
+            "enum": [
+              "local",
+              "remote"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "provider_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Name"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "runtime_id": {
+            "title": "Runtime Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "config_revision",
+          "runtime_id",
+          "enabled",
+          "mode",
+          "ready"
+        ],
+        "title": "ASRStatus",
+        "type": "object"
+      },
       "ActivationFirstContextSpec": {
         "additionalProperties": false,
         "description": "First-run-only activation settings applied by the host onboarding UI.",
@@ -1670,6 +1796,74 @@
           "platforms"
         ],
         "title": "DeviceCollectorSpec",
+        "type": "object"
+      },
+      "DownloadProgress": {
+        "properties": {
+          "downloaded_bytes": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Downloaded Bytes",
+            "type": "integer"
+          },
+          "eta_seconds": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Seconds"
+          },
+          "files_completed": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Files Completed",
+            "type": "integer"
+          },
+          "phase": {
+            "default": "connecting",
+            "enum": [
+              "connecting",
+              "downloading",
+              "retrying",
+              "verifying",
+              "completed",
+              "cancelled",
+              "failed"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "speed_bps": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Speed Bps",
+            "type": "number"
+          },
+          "total_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Bytes"
+          },
+          "total_files": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Files",
+            "type": "integer"
+          }
+        },
+        "title": "DownloadProgress",
         "type": "object"
       },
       "EndpointRef": {
@@ -4098,6 +4292,135 @@
         "title": "MessageResponse",
         "type": "object"
       },
+      "MessageSearchHitResponse": {
+        "description": "One visible message match returned by cross-session search.",
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "message_kind": {
+            "title": "Message Kind",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_title": {
+            "title": "Session Title",
+            "type": "string"
+          },
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "message_id",
+          "session_id",
+          "session_title",
+          "role",
+          "message_kind",
+          "snippet",
+          "timestamp"
+        ],
+        "title": "MessageSearchHitResponse",
+        "type": "object"
+      },
+      "MessageSearchResponse": {
+        "description": "One bounded page of cross-session conversation search matches.",
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/MessageSearchHitResponse"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "query",
+          "hits",
+          "count",
+          "has_more",
+          "next_before"
+        ],
+        "title": "MessageSearchResponse",
+        "type": "object"
+      },
+      "MessageSource": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "message",
+            "title": "Kind",
+            "type": "string"
+          },
+          "message_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Message Id",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "session_id",
+          "message_id",
+          "revision"
+        ],
+        "title": "MessageSource",
+        "type": "object"
+      },
       "MessageUpsertEvent": {
         "additionalProperties": false,
         "properties": {
@@ -5683,7 +6006,7 @@
             "type": "string"
           },
           "min_sdk_version": {
-            "default": "0.2.10",
+            "default": "0.2.11",
             "maxLength": 32,
             "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
             "title": "Min Sdk Version",
@@ -8550,6 +8873,603 @@
         "title": "SuggestionSurfacesSpec",
         "type": "object"
       },
+      "SynthesisJob": {
+        "properties": {
+          "cleaner_version": {
+            "default": "1",
+            "title": "Cleaner Version",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "engine": {
+            "title": "Engine",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "number"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "ready_segments": {
+            "default": 0,
+            "maximum": 4096.0,
+            "minimum": 0.0,
+            "title": "Ready Segments",
+            "type": "integer"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "speed": {
+            "title": "Speed",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "running",
+              "completed",
+              "cancelling",
+              "cancelled",
+              "failed",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "total_segments": {
+            "maximum": 4096.0,
+            "minimum": 0.0,
+            "title": "Total Segments",
+            "type": "integer"
+          },
+          "voice": {
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "request_id",
+          "state",
+          "engine",
+          "model",
+          "voice",
+          "speed",
+          "content_hash",
+          "total_segments",
+          "expires_at"
+        ],
+        "title": "SynthesisJob",
+        "type": "object"
+      },
+      "SynthesisRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "preview_settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TTSSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "source": {
+            "discriminator": {
+              "mapping": {
+                "message": "#/components/schemas/MessageSource",
+                "text": "#/components/schemas/TextSource"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TextSource"
+              },
+              {
+                "$ref": "#/components/schemas/MessageSource"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "request_id",
+          "source"
+        ],
+        "title": "SynthesisRequest",
+        "type": "object"
+      },
+      "TTSConfiguration": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/TTSModelChoice"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "reference_audio": {
+            "items": {
+              "$ref": "#/components/schemas/TTSReferenceAudio"
+            },
+            "title": "Reference Audio",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/TTSSettings"
+          }
+        },
+        "required": [
+          "settings",
+          "revision",
+          "models"
+        ],
+        "title": "TTSConfiguration",
+        "type": "object"
+      },
+      "TTSModelChoice": {
+        "properties": {
+          "companion_model": {
+            "default": false,
+            "title": "Companion Model",
+            "type": "boolean"
+          },
+          "custom_model": {
+            "default": false,
+            "title": "Custom Model",
+            "type": "boolean"
+          },
+          "custom_voice": {
+            "default": false,
+            "title": "Custom Voice",
+            "type": "boolean"
+          },
+          "download_bytes": {
+            "default": 0,
+            "title": "Download Bytes",
+            "type": "integer"
+          },
+          "emotions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Emotions",
+            "type": "array"
+          },
+          "engine": {
+            "enum": [
+              "local",
+              "remote"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
+          "experimental": {
+            "default": false,
+            "title": "Experimental",
+            "type": "boolean"
+          },
+          "instructions": {
+            "default": false,
+            "title": "Instructions",
+            "type": "boolean"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "provider_name": {
+            "default": "",
+            "title": "Provider Name",
+            "type": "string"
+          },
+          "recommended": {
+            "default": false,
+            "title": "Recommended",
+            "type": "boolean"
+          },
+          "reference_audio": {
+            "default": "none",
+            "enum": [
+              "none",
+              "optional",
+              "required"
+            ],
+            "title": "Reference Audio",
+            "type": "string"
+          },
+          "runtime": {
+            "default": "onnx",
+            "enum": [
+              "onnx",
+              "mlx",
+              "remote"
+            ],
+            "title": "Runtime",
+            "type": "string"
+          },
+          "seed": {
+            "default": false,
+            "title": "Seed",
+            "type": "boolean"
+          },
+          "speed_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed Max"
+          },
+          "speed_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed Min"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TTSModelStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "voice_description": {
+            "default": false,
+            "title": "Voice Description",
+            "type": "boolean"
+          },
+          "voices": {
+            "items": {
+              "$ref": "#/components/schemas/VoiceInfo"
+            },
+            "title": "Voices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "engine",
+          "model_id",
+          "name",
+          "voices"
+        ],
+        "title": "TTSModelChoice",
+        "type": "object"
+      },
+      "TTSModelStatus": {
+        "properties": {
+          "download": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DownloadProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "model_id": {
+            "default": "voxcpm2-8bit",
+            "title": "Model Id",
+            "type": "string"
+          },
+          "recommended": {
+            "default": false,
+            "title": "Recommended",
+            "type": "boolean"
+          },
+          "runtime_available": {
+            "default": false,
+            "title": "Runtime Available",
+            "type": "boolean"
+          },
+          "state": {
+            "default": "missing",
+            "enum": [
+              "missing",
+              "downloading",
+              "ready",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "title": "TTSModelStatus",
+        "type": "object"
+      },
+      "TTSReferenceAudio": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "seconds": {
+            "maximum": 20.0,
+            "minimum": 3.0,
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "seconds"
+        ],
+        "title": "TTSReferenceAudio",
+        "type": "object"
+      },
+      "TTSSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "emotion": {
+            "default": "",
+            "maxLength": 30,
+            "title": "Emotion",
+            "type": "string"
+          },
+          "engine": {
+            "default": "local",
+            "enum": [
+              "local",
+              "remote"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "local_codec_path": {
+            "default": "",
+            "maxLength": 4096,
+            "title": "Local Codec Path",
+            "type": "string"
+          },
+          "local_model": {
+            "default": "voxcpm2-8bit",
+            "enum": [
+              "voxcpm2-8bit",
+              "moss-tts-nano",
+              "qwen3-tts-customvoice-8bit",
+              "moss-tts-local-1.5-4bit",
+              "kokoro-multi-lang-v1_0",
+              "vits-melo-tts-zh_en"
+            ],
+            "title": "Local Model",
+            "type": "string"
+          },
+          "local_model_path": {
+            "default": "",
+            "maxLength": 4096,
+            "title": "Local Model Path",
+            "type": "string"
+          },
+          "local_speed": {
+            "default": 1,
+            "maximum": 2.0,
+            "minimum": 0.5,
+            "title": "Local Speed",
+            "type": "number"
+          },
+          "local_voice": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Local Voice",
+            "type": "string"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "reference_audio": {
+            "default": "",
+            "pattern": "^([a-f0-9]{64})?$",
+            "title": "Reference Audio",
+            "type": "string"
+          },
+          "remote_model": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Remote Model",
+            "type": "string"
+          },
+          "remote_speed": {
+            "default": 1,
+            "maximum": 4.0,
+            "minimum": 0.25,
+            "title": "Remote Speed",
+            "type": "number"
+          },
+          "remote_voice": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Remote Voice",
+            "type": "string"
+          },
+          "voice_description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Voice Description",
+            "type": "string"
+          },
+          "voice_presets": {
+            "items": {
+              "$ref": "#/components/schemas/TTSVoicePreset"
+            },
+            "maxItems": 32,
+            "title": "Voice Presets",
+            "type": "array"
+          },
+          "voice_seed": {
+            "default": 42,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Voice Seed",
+            "type": "integer"
+          }
+        },
+        "title": "TTSSettings",
+        "type": "object"
+      },
+      "TTSVoicePreset": {
+        "additionalProperties": false,
+        "description": "A named, model-specific voice recipe; never a portable speaker identity.",
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "model_id": {
+            "enum": [
+              "voxcpm2-8bit",
+              "moss-tts-nano",
+              "qwen3-tts-customvoice-8bit",
+              "moss-tts-local-1.5-4bit",
+              "kokoro-multi-lang-v1_0",
+              "vits-melo-tts-zh_en"
+            ],
+            "title": "Model Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "reference_audio": {
+            "default": "",
+            "pattern": "^([a-f0-9]{64})?$",
+            "title": "Reference Audio",
+            "type": "string"
+          },
+          "seed": {
+            "default": 42,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "speed": {
+            "default": 1,
+            "maximum": 2.0,
+            "minimum": 0.5,
+            "title": "Speed",
+            "type": "number"
+          },
+          "voice": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "model_id"
+        ],
+        "title": "TTSVoicePreset",
+        "type": "object"
+      },
       "TaskChange": {
         "properties": {
           "action": {
@@ -8710,6 +9630,72 @@
           "id"
         ],
         "title": "TaskReference",
+        "type": "object"
+      },
+      "TextSource": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "text",
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "TextSource",
+        "type": "object"
+      },
+      "TranscriptResult": {
+        "properties": {
+          "engine": {
+            "enum": [
+              "local",
+              "remote"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "no_speech": {
+            "title": "No Speech",
+            "type": "boolean"
+          },
+          "text": {
+            "maxLength": 16000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "no_speech",
+          "engine",
+          "model"
+        ],
+        "title": "TranscriptResult",
         "type": "object"
       },
       "Triggers": {
@@ -9205,6 +10191,29 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VoiceInfo": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "language"
+        ],
+        "title": "VoiceInfo",
         "type": "object"
       },
       "WatchCitation": {
@@ -10910,6 +11919,99 @@
         ]
       }
     },
+    "/api/messages/search": {
+      "get": {
+        "description": "Search visible conversation messages across active sessions.",
+        "operationId": "search_messages_api_messages_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "minLength": 1,
+              "title": "Query",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageSearchResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Messages",
+        "tags": [
+          "Messages"
+        ]
+      }
+    },
     "/api/messages/send": {
       "post": {
         "operationId": "send_user_message_api_messages_send_post",
@@ -11356,6 +12458,24 @@
               "title": "Session Id",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
           }
         ],
         "requestBody": {
@@ -11429,6 +12549,24 @@
               "default": "local_user",
               "title": "User Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
             }
           }
         ],
@@ -11746,6 +12884,26 @@
     "/api/notifications/dismiss-all": {
       "post": {
         "operationId": "dismiss_all_api_notifications_dismiss_all_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -11758,6 +12916,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Dismiss All",
@@ -11769,6 +12937,26 @@
     "/api/notifications/mark-read": {
       "post": {
         "operationId": "mark_read_api_notifications_mark_read_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -11975,6 +13163,24 @@
               "title": "Notification Id",
               "type": "integer"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
           }
         ],
         "responses": {
@@ -12155,6 +13361,26 @@
     "/api/personal-tasks/mutations": {
       "post": {
         "operationId": "mutate_personal_task_api_personal_tasks_mutations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -14450,6 +15676,608 @@
         "summary": "List Shared Records",
         "tags": [
           "Sources"
+        ]
+      }
+    },
+    "/api/speech/asr/status": {
+      "get": {
+        "operationId": "status_api_speech_asr_status_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ASRStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "Speech Input"
+        ]
+      }
+    },
+    "/api/speech/asr/transcriptions/{request_id}": {
+      "get": {
+        "operationId": "get_transcription_api_speech_asr_transcriptions__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "pattern": "^([0-9]{13})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-runtime",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-config",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Config",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ASRJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Transcription",
+        "tags": [
+          "Speech Input"
+        ]
+      },
+      "post": {
+        "operationId": "transcribe_api_speech_asr_transcriptions__request_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "pattern": "^([0-9]{13})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-runtime",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-config",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Config",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "audio/wav": {
+              "schema": {
+                "format": "binary",
+                "maxLength": 2097152,
+                "type": "string",
+                "x-channels": 1,
+                "x-encoding": "pcm-s16le",
+                "x-max-duration-seconds": 60,
+                "x-sample-rate-hz": 16000
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ASRJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Transcribe",
+        "tags": [
+          "Speech Input"
+        ]
+      }
+    },
+    "/api/speech/asr/transcriptions/{request_id}/cancel": {
+      "post": {
+        "operationId": "cancel_transcription_api_speech_asr_transcriptions__request_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "pattern": "^([0-9]{13})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-runtime",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Runtime",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-asr-config",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "X-Magi-Asr-Config",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ASRJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Transcription",
+        "tags": [
+          "Speech Input"
+        ]
+      }
+    },
+    "/api/speech/tts/settings": {
+      "get": {
+        "operationId": "settings_api_speech_tts_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TTSConfiguration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Settings",
+        "tags": [
+          "Text to speech"
+        ]
+      }
+    },
+    "/api/speech/tts/syntheses": {
+      "post": {
+        "operationId": "create_api_speech_tts_syntheses_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SynthesisRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SynthesisJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create",
+        "tags": [
+          "Text to speech"
+        ]
+      }
+    },
+    "/api/speech/tts/syntheses/by-request/{request_id}": {
+      "get": {
+        "operationId": "by_request_api_speech_tts_syntheses_by_request__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SynthesisJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "By Request",
+        "tags": [
+          "Text to speech"
+        ]
+      }
+    },
+    "/api/speech/tts/syntheses/by-request/{request_id}/cancel": {
+      "post": {
+        "operationId": "cancel_request_api_speech_tts_syntheses_by_request__request_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SynthesisJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Request",
+        "tags": [
+          "Text to speech"
+        ]
+      }
+    },
+    "/api/speech/tts/syntheses/{job_id}": {
+      "get": {
+        "operationId": "get_job_api_speech_tts_syntheses__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SynthesisJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job",
+        "tags": [
+          "Text to speech"
+        ]
+      }
+    },
+    "/api/speech/tts/syntheses/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_api_speech_tts_syntheses__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SynthesisJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel",
+        "tags": [
+          "Text to speech"
+        ]
+      }
+    },
+    "/api/speech/tts/syntheses/{job_id}/segments/{seq}": {
+      "get": {
+        "operationId": "audio_api_speech_tts_syntheses__job_id__segments__seq__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "title": "Seq",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "format": "binary",
+                  "maxLength": 2097152,
+                  "type": "string",
+                  "x-encoding": "pcm-s16le",
+                  "x-max-duration-seconds": 60
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Audio",
+        "tags": [
+          "Text to speech"
+        ]
+      },
+      "post": {
+        "operationId": "advance_api_speech_tts_syntheses__job_id__segments__seq__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "seq",
+            "required": true,
+            "schema": {
+              "title": "Seq",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SynthesisJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Advance",
+        "tags": [
+          "Text to speech"
         ]
       }
     },

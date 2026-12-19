@@ -8,9 +8,10 @@ import os
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Literal, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel
 
+from magi.api.data_epoch import check_expected_data_epoch
 from magi.notifications.service import NotificationService
 from magi.notifications.actions import NotificationTarget, notification_target
 from magi.identity.defaults import CANONICAL_LOCAL_USER
@@ -88,16 +89,19 @@ def build_default_notifications_router(
     router.add_api_route(
         "/notifications/mark-read",
         _mark_read_endpoint(service_dep),
+        dependencies=[Depends(check_expected_data_epoch)],
         methods=["POST"],
     )
     router.add_api_route(
         "/notifications/dismiss-all",
         _dismiss_all_endpoint(service_dep),
+        dependencies=[Depends(check_expected_data_epoch)],
         methods=["POST"],
     )
     router.add_api_route(
         "/notifications/{notification_id}/dismiss",
         _dismiss_endpoint(service_dep),
+        dependencies=[Depends(check_expected_data_epoch)],
         methods=["POST"],
     )
     router.add_api_route(

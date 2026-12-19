@@ -156,6 +156,8 @@
           },
           "ready_segments": {
             "default": 0,
+            "maximum": 4096,
+            "minimum": 0,
             "title": "Ready Segments",
             "type": "integer"
           },
@@ -181,6 +183,8 @@
             "type": "string"
           },
           "total_segments": {
+            "maximum": 4096,
+            "minimum": 0,
             "title": "Total Segments",
             "type": "integer"
           },

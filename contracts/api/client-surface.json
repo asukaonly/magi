@@ -1047,6 +1047,11 @@
       "surface": "product"
     },
     {
+      "method": "GET",
+      "path": "/api/messages/search",
+      "surface": "product"
+    },
+    {
       "method": "POST",
       "path": "/api/messages/send",
       "surface": "product"
@@ -1709,22 +1714,22 @@
     {
       "method": "GET",
       "path": "/api/speech/asr/status",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "GET",
       "path": "/api/speech/asr/transcriptions/{request_id}",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "POST",
       "path": "/api/speech/asr/transcriptions/{request_id}",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "POST",
       "path": "/api/speech/asr/transcriptions/{request_id}/cancel",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "DELETE",
@@ -1764,7 +1769,7 @@
     {
       "method": "GET",
       "path": "/api/speech/tts/settings",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "PUT",
@@ -1774,37 +1779,37 @@
     {
       "method": "POST",
       "path": "/api/speech/tts/syntheses",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "GET",
       "path": "/api/speech/tts/syntheses/by-request/{request_id}",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "POST",
       "path": "/api/speech/tts/syntheses/by-request/{request_id}/cancel",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "GET",
       "path": "/api/speech/tts/syntheses/{job_id}",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "POST",
       "path": "/api/speech/tts/syntheses/{job_id}/cancel",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "GET",
       "path": "/api/speech/tts/syntheses/{job_id}/segments/{seq}",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "POST",
       "path": "/api/speech/tts/syntheses/{job_id}/segments/{seq}",
-      "surface": "management"
+      "surface": "product"
     },
     {
       "method": "POST",

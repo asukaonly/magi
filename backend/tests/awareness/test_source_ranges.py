@@ -141,7 +141,12 @@ async def test_only_verified_device_can_stage_or_retry_git_without_center_reposi
     change = SourceChange(object_id="commit", version="v1", occurred_at=100, payload={"repo_path": "/device/repo"})
     request = dict(connection_id="account", source_type="git_activity",
                    capability=capability.identity(), change=change)
-    with pytest.raises(PermissionError):
+    # A still-loaded source must respect the live connection, even for the correct device.
+    manager.connection_store.get.return_value = owner.model_copy(update={"enabled": False})
+    with pytest.raises(PermissionError, match="not enabled"):
+        await contrib.ingest_collector_change(client_id="paired", **request)
+    manager.connection_store.get.return_value = owner
+    with pytest.raises(PermissionError, match="no longer owns"):
         await contrib.ingest_collector_change(client_id="other", **request)
     with pytest.raises(PermissionError):
         await contrib._run_source_sync(

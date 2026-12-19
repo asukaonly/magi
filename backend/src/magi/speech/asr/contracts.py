@@ -5,6 +5,11 @@ from pydantic import BaseModel, Field
 from ...utils.model_download import DownloadProgress
 
 
+REQUEST_ID_PATTERN = r"^([0-9]{13})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+SAMPLE_RATE_HZ = 16_000
+CHANNELS = 1
+
+
 class ASRError(Exception):
     def __init__(self, code: str, status: int = 400) -> None:
         self.code, self.status = code, status

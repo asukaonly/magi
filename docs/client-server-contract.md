@@ -53,6 +53,26 @@ The export also contains optional plugin management and device observation
 operations for clients presenting those surfaces. Inclusion is not a permission
 grant: collector credentials retain their existing source-only restrictions.
 
+## Versioned task, inbox and chat writes
+
+Send the captured `x-magi-data-epoch` with `POST /api/personal-tasks/mutations`,
+`POST /api/notifications/mark-read`, `POST /api/notifications/dismiss-all`,
+`POST /api/notifications/{notification_id}/dismiss`,
+`DELETE /api/messages/session/{session_id}/message/{message_id}` and
+`POST /api/messages/session/{session_id}/detach-run`. The header is optional for
+unconditional requests. When supplied, a stale epoch returns 409 before a write.
+Discard stale snapshots and keep earlier pending commands isolated.
+
+A successful message deletion with `cleanup_pending: true` means the message
+has been removed and cleanup is still pending. A detach response with
+`success: false` means there was no active run to detach.
+
+Persist the exact task mutation and request ID before dispatch. A task mutation
+with the same owner, request ID and command resolves its stored receipt in the
+write transaction. A replay returns the current item or its deletion receipt,
+even when the original response was lost. Reusing an ID with changed content
+returns 409. Never issue a new ID to retry an uncertain creation.
+
 ## Notifications and device push
 
 The durable `/api/notifications` inbox carries an optional typed `target`: a chat,
@@ -207,6 +227,13 @@ connection. The device pairs and renews its own revocable credential. Then:
    Unknown outcomes retry the original event. Revocation, generation changes or
    unsupported schemas keep old work quarantined for explicit recovery.
 
+At scope lookup, claim, durable admission and processing, the service checks
+that the source is enabled and that the owner has granted `processing_consent`
+when the source declares it. Device permission does not grant processing consent.
+The [plugin development guide](./plugin-development-guide.md#receiving-durable-background-facts)
+defines the optional `x-magi-object-id` and `x-magi-interval` annotations in
+`payload_schema`.
+
 The gateway injects authenticated device/source identity; caller-supplied identity
 headers do not confer authority. Collector credentials cannot read chats/settings,
 subscribe to SSE, execute tools, install plugins or send arbitrary `plugin_event`
@@ -273,3 +300,53 @@ Only reads may be retried automatically on another route. An uncertain write
 retains its exact operation identity and uses the existing receipt protocol
 before any replay. Route switching never implies a new logical connection or
 a business-data epoch change. Event reconnection preserves the replay cursor.
+
+### Speech product endpoints and cross-session message search
+
+`contracts/api/client-product.json` includes the product-facing speech routes
+(`/api/speech/asr/status`, `/api/speech/asr/transcriptions/{request_id}`,
+`/api/speech/asr/transcriptions/{request_id}/cancel`,
+`GET /api/speech/tts/settings`, and `/api/speech/tts/syntheses*`) while keeping
+ASR/TTS model management and configuration writes on the management surface.
+Capture the ASR runtime, configuration revision and data epoch before recording.
+Transcription request IDs consist of a 13-digit Unix timestamp in milliseconds
+and a lowercase UUID separated by a hyphen. Upload a single PCM16 mono WAV at
+16 kHz, within both limits in the exported request body. A configuration change
+requires a new recording. Read receipts and cancel using the original identity.
+TTS segment reads return binary WAV data.
+
+`GET /api/messages/search` performs bounded, authenticated full-text search
+over active visible conversation messages (`user_text`, `ask_response`,
+`command_invocation`, and visible assistant messages), excluding deleted or
+archived sessions, replaced messages, internal status records and rhythm segments
+whose presentation time has not arrived. The service fixes the user to its
+canonical owner. Searches match literal substrings after lowercasing and
+collapsing whitespace runs on both sides. Wildcards have no special meaning.
+Omit `session_id` for cross-session reads. Blank IDs are invalid.
+Pass the opaque `next_before` as `before` with the same query and session scope
+to continue in descending creation, sequence and message identity order. A changed
+session-list revision returns 409. Discard previous hits and restart on a revision
+or data epoch change.
+
+### Pairing QR payload
+
+A paired desktop may display a version 1 QR payload for an active grant.
+The complete JSON must fit in 412 UTF-8 bytes. For example,
+
+```json
+{"v":1,"code":"<64 lowercase hex characters>","addresses":["https://magi.example:8443"],"server_id":"<service UUID>","identity_key":"<base64 Ed25519 public key>"}
+```
+
+Include at most four distinct HTTP or HTTPS origins, all using the same scheme.
+Exclude loopback and unspecified addresses. Never add HTTP alternatives to an
+HTTPS address. With any candidates, both `server_id` and `identity_key` are
+required and come from the paired service's authenticated `/api/server/info`.
+Before sending the code, verify the candidate against that identity using the
+credential-free nonce proof above. Only these probes may try multiple addresses.
+Submit the grant once to the first verified candidate. Never retry a pairing
+write at another address after an uncertain outcome. Verify each additional
+route before registering it.
+
+If there is no usable candidate, send only `v`, `code` and an empty `addresses`
+array. The scanner fills in the code and leaves the address for the user to
+confirm. The desktop clears the payload on dialog close or grant expiry.

@@ -75,6 +75,13 @@ switching sessions/centers, or clearing content invalidates late results and
 releases the microphone. A provider configuration change during capture rejects
 the upload rather than silently changing where the recording is processed.
 
+The mobile and desktop clients bind the destination and runtime before capture.
+The product contract specifies a 13-digit Unix timestamp in milliseconds, a
+hyphen and a lowercase UUID for each request ID. Reconcile a lost response by
+reading that same receipt. Never resubmit the recording automatically.
+The request is a complete mono 16 kHz PCM16 WAV of at most 60 seconds and
+2 MiB. Audio is bounded while streaming into the service.
+
 Upload, polling and cancellation carry `X-Magi-ASR-Runtime` and
 `X-Magi-ASR-Config` in addition to the session credential and data epoch.
 The gateway's CORS policy must allow these headers for the supported desktop

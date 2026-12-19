@@ -84,6 +84,7 @@ async def setup_runtime(tmp_path, sources):
         "notes", "notes.source", sources[connection_id], SourceSpec(source_id="notes.source", display_name="Notes")
     )
     manager = Mock()
+    manager.connection_store.get.side_effect = lambda cid: sources[cid].connection
     manager.connection_store.collector_binding.return_value = None
     manager.get_package.return_value = SimpleNamespace(manifest=SimpleNamespace(version="0.2.0"))
     contrib = SourceSchedulerContrib(
@@ -382,6 +383,15 @@ async def test_remote_observation_uses_normal_l1_pipeline_and_replay_dedup(tmp_p
                                  (capability.identity().model_copy(update={"schema_version": 2}), "new-epoch")]:
             with pytest.raises(ValueError, match="changed while claiming"):
                 await contrib.claim_collector("account-a", "notes", "device", capability=identity, connection_epoch=epoch)
+        spec.metadata["default_settings"] = {"processing_consent": False}
+        with pytest.raises(PermissionError, match="collection is not enabled"):
+            await contrib.claim_collector("account-a", "notes", "device", capability=capability.identity(), connection_epoch="new-epoch")
+        with pytest.raises(PermissionError, match="collection is not enabled"):
+            await contrib.ingest_collector_change(
+                connection_id="account-a", source_type="notes", client_id="device",
+                capability=capability.identity(), change=SourceChange(object_id="one", version="v2", operation="delete"),
+            )
+        del spec.metadata["default_settings"]
         contrib._plugin_manager.connection_store.bind_collector.assert_not_called()
         with pytest.raises(PermissionError):
             await contrib.ingest_collector_change(connection_id="account-a", source_type="notes", client_id="other",

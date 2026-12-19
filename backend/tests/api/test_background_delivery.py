@@ -519,6 +519,7 @@ async def test_observation_is_validated_and_routed_by_server(receiver, monkeypat
                            "properties": {"text": {"type": "string"}}, "additionalProperties": False},
     }
     connections = container.plugin_manager().connection_store
+    connections.get = lambda _: SimpleNamespace(enabled=True, settings={})
     connections.collector_binding = lambda *_: "other" if fault == "owner" else "device-a"
     container.plugin_manager = lambda: SimpleNamespace(connection_store=connections)
     registry = PluginIngressRegistry()
@@ -564,3 +565,52 @@ async def test_observation_is_validated_and_routed_by_server(receiver, monkeypat
     assert json.loads(claimed.payload_json)["source_change"]["payload"] == {"text": "Portable note"}
     assert "plugin_version" not in claimed.payload_json
     assert await store.claim_next_plugin_ingress_event(consumer_name="test") is None
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["consent", "delete", "disabled", "interval", "identity", "delete_payload"])
+async def test_observations_require_live_consent_and_consistent_fields_before_admission(receiver, monkeypatch, fault):
+    client, store, registry = receiver
+    container = delivery.get_container()
+    identity = dict(capability_id="agenda.observe", protocol="source.change.v1", schema_id="agenda.record", schema_version=1)
+    metadata = {
+        "default_settings": {"enabled": False, "processing_consent": False},
+        "remote_collection": {**identity, "payload_schema": {
+            "type": "object", "properties": {"id": {"type": "string"}, "start": {"type": "number"}, "end": {"type": "number"}},
+            "x-magi-object-id": "id", "x-magi-interval": ["start", "end"],
+        }},
+    }
+    settings = {"enabled": fault != "disabled", "processing_consent": fault not in {"consent", "delete"}}
+    connections = SimpleNamespace(
+        get=lambda _: SimpleNamespace(enabled=True, settings={"sources": {"agenda": settings}}),
+        collector_binding=lambda *_: "device-a", ingress_epoch=lambda _: EPOCH,
+    )
+    container.plugin_manager = lambda: SimpleNamespace(connection_store=connections)
+    container.source_registry = lambda: SimpleNamespace(resolve_source=lambda *_a, **_k:
+        ("agenda", "agenda.source", None, SimpleNamespace(metadata=metadata)))
+    monkeypatch.setattr(delivery, "get_container", lambda: container)
+    registry = PluginIngressRegistry()
+    registry.ready = True
+    registry.register(CONNECTION, EPOCH, [PluginIngressHandlerRegistration("agenda", "source.change.v1", Handler(), replay_safe=True)])
+    container.plugin_ingress_registry = lambda: registry
+    item = event()
+    change = {"object_id": "1", "version": "r1", "payload": {
+        "id": "2" if fault == "identity" else "1", "start": 100, "end": 90 if fault == "interval" else 110,
+    }}
+    if fault.startswith("delete"):
+        change["operation"] = "delete"
+        if fault == "delete":
+            del change["payload"]
+    item["payload"] = {
+        "kind": "source_observation", "connection_id": CONNECTION, "connection_epoch": EPOCH,
+        "source_type": "agenda", **identity, "change": change,
+    }
+    response = await client.post("/api/delivery/events", json=batch(item))
+    receipt = response.json()["receipts"][0]
+    assert receipt["status"] == "rejected"
+    if fault in {"consent", "delete", "disabled"}:
+        assert receipt["code"] == "collection_not_allowed"
+        scope = await client.get(f"/api/delivery/collector/{CONNECTION}", headers={"x-magi-collector-source": "agenda"})
+        assert scope.status_code == 409
+    else:
+        assert receipt["code"] == "invalid_observation"
+    assert (await store.background_delivery_status())["pending"] == 0

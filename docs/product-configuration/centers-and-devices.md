@@ -124,6 +124,12 @@ enable remote access. For a remote connection, the existing HTTPS origin and its
 external port remain the copyable endpoint. For a local connection, the remote
 HTTPS address is explicitly unknown; the client does not invent an endpoint,
 probe public-IP services, or infer proxy configuration from request headers.
+An address-bearing QR includes the authenticated server ID and public identity
+key. Scanners check a fresh signed route proof before sending the one-use code
+once. HTTPS origins never acquire HTTP alternatives. Local HTTP candidates must
+match the bound interface or the listener's wildcard address family. The QR
+carries up to four addresses within 412 UTF-8 bytes. With no usable address the
+QR only fills the code, leaving the address to the user.
 Codes stay in component
 memory only while the dialog is open, are cleared on dismissal or expiry, and are
 copied only on user action; they are never stored in browser persistence. Revoking the

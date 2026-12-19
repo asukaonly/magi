@@ -14,6 +14,9 @@ READ_REVISION_STATEMENTS = [
     """CREATE INDEX IF NOT EXISTS idx_chat_messages_page
        ON chat_messages(user_id, session_id, created_at_ms DESC, sequence_no DESC, message_id DESC)
        WHERE is_visible = 1""",
+    """CREATE INDEX IF NOT EXISTS idx_chat_search_page
+       ON chat_messages(user_id, created_at_ms DESC, sequence_no DESC, message_id DESC)
+       WHERE is_visible = 1 AND replaced_by_message_id IS NULL""",
     """CREATE INDEX IF NOT EXISTS idx_chat_messages_turn_page
        ON chat_messages(user_id, session_id, turn_id, created_at_ms DESC, sequence_no DESC, message_id DESC)
        WHERE is_visible = 1""",
