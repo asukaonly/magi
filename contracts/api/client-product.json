@@ -12848,6 +12848,26 @@
     "/api/notifications/dismiss-all": {
       "post": {
         "operationId": "dismiss_all_api_notifications_dismiss_all_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -12860,6 +12880,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Dismiss All",
@@ -12871,6 +12901,26 @@
     "/api/notifications/mark-read": {
       "post": {
         "operationId": "mark_read_api_notifications_mark_read_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -13077,6 +13127,24 @@
               "title": "Notification Id",
               "type": "integer"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
           }
         ],
         "responses": {
@@ -13257,6 +13325,26 @@
     "/api/personal-tasks/mutations": {
       "post": {
         "operationId": "mutate_personal_task_api_personal_tasks_mutations_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-magi-data-epoch",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Magi-Data-Epoch"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

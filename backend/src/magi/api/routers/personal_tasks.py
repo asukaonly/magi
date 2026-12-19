@@ -1,6 +1,6 @@
 """Personal-task API backed by the same command service as Agent tools."""
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ...identity.defaults import CANONICAL_LOCAL_USER
 from ...personal_tasks.models import (
@@ -12,6 +12,7 @@ from ...personal_tasks.models import (
     TaskNotFoundError,
 )
 from ...personal_tasks.service import get_personal_task_service
+from ..data_epoch import check_expected_data_epoch
 from .attention_watches import attention_watches_router
 
 personal_tasks_router = APIRouter()
@@ -60,7 +61,9 @@ async def get_personal_task(
         raise HTTPException(404, str(exc)) from exc
 
 
-@personal_tasks_router.post("/mutations", response_model=MutationResult)
+@personal_tasks_router.post(
+    "/mutations", response_model=MutationResult, dependencies=[Depends(check_expected_data_epoch)]
+)
 async def mutate_personal_task(command: TaskMutation) -> MutationResult:
     try:
         return await _service().mutate(str(CANONICAL_LOCAL_USER), command, actor="user")

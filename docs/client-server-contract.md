@@ -53,6 +53,20 @@ The export also contains optional plugin management and device observation
 operations for clients presenting those surfaces. Inclusion is not a permission
 grant: collector credentials retain their existing source-only restrictions.
 
+## Versioned task and inbox writes
+
+Send the captured `x-magi-data-epoch` with `POST /api/personal-tasks/mutations`,
+`POST /api/notifications/mark-read`, `POST /api/notifications/dismiss-all` and
+`POST /api/notifications/{notification_id}/dismiss`. The header is optional for
+unconditional requests. When supplied, a stale epoch returns 409 before a write.
+Discard stale snapshots and keep earlier pending commands isolated.
+
+Persist the exact task mutation and request ID before dispatch. A task mutation
+with the same owner, request ID and command resolves its stored receipt in the
+write transaction. A replay returns the current item or its deletion receipt,
+even when the original response was lost. Reusing an ID with changed content
+returns 409. Never issue a new ID to retry an uncertain creation.
+
 ## Notifications and device push
 
 The durable `/api/notifications` inbox carries an optional typed `target`: a chat,
