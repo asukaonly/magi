@@ -86,7 +86,7 @@ const ContextUsageRingInner: React.FC<{
                   className="text-muted-foreground/15"
                 />
               </svg>
-              <span className="absolute text-[9px] font-semibold leading-none text-muted-foreground/80 dark:text-muted-foreground">
+              <span className="absolute text-[9px] font-semibold leading-none text-muted-foreground">
                 —
               </span>
             </div>

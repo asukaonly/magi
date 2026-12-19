@@ -133,7 +133,7 @@ export const ComposerSlashPicker = ({
                   {item.description}
                 </div>
               </div>
-              <span className="text-xs text-muted-foreground/70 dark:text-muted-foreground">{kindLabel}</span>
+              <span className="text-xs text-muted-foreground">{kindLabel}</span>
             </li>
           );
         })}

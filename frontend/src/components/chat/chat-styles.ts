@@ -1,8 +1,8 @@
 export const assistantNameClass =
-  'text-[12.5px] font-medium text-[hsl(var(--foreground)/0.58)] dark:text-muted-foreground';
+  'text-[12.5px] font-medium text-muted-foreground';
 
 export const transcriptActionClass =
-  'inline-flex items-center text-[11px] font-medium text-muted-foreground/55 transition-colors hover:text-muted-foreground dark:text-muted-foreground dark:hover:text-foreground dark:focus-visible:outline-ring';
+  'relative inline-flex items-center rounded-sm text-xs dark:text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-ring after:absolute after:-inset-x-0.5 after:-inset-y-1';
 
 const composerCardClass =
   'rounded-xl border border-border/55 shadow-[0_1px_3px_hsl(var(--shadow-color)/0.03)]';

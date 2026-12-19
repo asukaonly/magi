@@ -217,7 +217,7 @@ const outputPreview = (node: NormalizedExecutionTraceNode): string => {
   );
 };
 
-const traceLabelClass = 'text-xs font-medium text-muted-foreground/70 dark:text-muted-foreground';
+const traceLabelClass = 'text-xs font-medium text-muted-foreground';
 
 const DetailField = ({ label, value }: { label: string; value: string }) => (
   <div className="min-w-0 border-l border-border/60 pl-3">

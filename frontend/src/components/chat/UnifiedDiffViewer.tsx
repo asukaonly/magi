@@ -118,8 +118,8 @@ export function UnifiedDiffViewer({
                 line.kind === 'add' && 'bg-emerald-50/40 text-emerald-800 dark:status-success',
                 line.kind === 'del' && 'bg-rose-50/40 text-rose-800 dark:status-error',
                 line.kind === 'hunk' && 'bg-muted/40 text-muted-foreground',
-                line.kind === 'header' && 'text-muted-foreground/80 dark:text-muted-foreground',
-                line.kind === 'meta' && 'text-muted-foreground/60 dark:text-muted-foreground',
+                line.kind === 'header' && 'text-muted-foreground',
+                line.kind === 'meta' && 'text-muted-foreground',
               )}
             >
               {line.text || ' '}

@@ -27,7 +27,7 @@ export const ComposerRecallFeedbackBanner = ({
       <div className="min-w-0 flex-1">
         <div className="font-medium text-foreground/85">{t('chat.recallFeedback.draftLabel')}</div>
         {detail ? (
-          <div className="truncate pt-0.5 text-[11px] text-muted-foreground/75 dark:text-muted-foreground">{detail}</div>
+          <div className="truncate pt-0.5 text-[11px] text-muted-foreground">{detail}</div>
         ) : null}
       </div>
       <button

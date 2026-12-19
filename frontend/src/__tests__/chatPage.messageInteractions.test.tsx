@@ -102,7 +102,7 @@ defineChatPageSuite('ChatPage message interactions', () => {
     expect(composerRoot).toHaveClass('rounded-xl', 'bg-[hsl(var(--composer-background))]');
     expect(composerRoot?.className).toContain('inset_0_0_0_1px_hsl(var(--composer-border)/0.72)');
     expect(composerRoot?.className).toContain('var(--shadow-color)');
-    expect(textarea).toHaveClass('placeholder:text-muted-foreground/45', 'dark:placeholder:text-muted-foreground');
+    expect(textarea).toHaveClass('placeholder:text-muted-foreground');
     expect(composerRoot).not.toHaveClass('rounded-[28px]');
     expect(toolbar).not.toHaveClass('border-t');
     expect(toolbar).toHaveClass('items-end', 'px-2.5', 'pb-2.5');
@@ -1124,7 +1124,7 @@ defineChatPageSuite('ChatPage message interactions', () => {
 
     const beforeCount = useConversationStore.getState().messagesBySession['session-1']?.length;
     const labelButtons = screen.getAllByRole('button', { name: 'chat.label.action' });
-    expect(labelButtons[1]).toHaveClass('dark:text-muted-foreground', 'dark:hover:text-foreground');
+    expect(labelButtons[1]).toHaveClass('text-muted-foreground', 'hover:text-foreground');
     await user.click(labelButtons[1]);
     expect(screen.getByTestId('chat-label-popover')).toBeInTheDocument();
     expect(screen.getByTestId('chat-label-popover')).toHaveClass('fixed');

@@ -369,7 +369,7 @@ export const TranscriptTimelineRow = memo(function TranscriptTimelineRow({
                 />
               ) : null}
               {isCorrected ? (
-                <div className="mt-1.5 inline-flex items-center gap-1 text-[10.5px] text-muted-foreground/70 dark:text-muted-foreground">
+                <div className="mt-1.5 inline-flex items-center gap-1 text-[10.5px] text-muted-foreground">
                   <RotateCcw className="h-3 w-3" aria-hidden="true" />
                   {t('chat.recallFeedback.correctedLater')}
                 </div>

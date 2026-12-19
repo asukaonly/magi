@@ -80,7 +80,7 @@ export function AssistantRuntimePanel({
             onClick={() => setExpanded((prev) => !prev)}
             aria-expanded={expanded}
             aria-label={expanded ? t('chat.runtime.collapse') : t('chat.runtime.expand')}
-            className="inline-flex items-center gap-1 rounded py-1 text-xs text-muted-foreground/70 dark:text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-ring"
+            className="inline-flex items-center gap-1 rounded py-1 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-ring"
           >
             <span>{t('chat.runtime.label')}</span>
             {expanded ? (

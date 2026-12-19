@@ -90,7 +90,7 @@ export const RecalledMemoriesRow = ({
   if (memories.length === 0) {
     return (
       <div
-        className="mt-2 text-xs leading-5 text-muted-foreground/75 dark:text-muted-foreground"
+        className="mt-2 text-xs leading-5 text-muted-foreground"
         data-testid="recalled-memories-row"
       >
         {t('chat.recalledMemories.exhaustiveSummary', {
@@ -112,8 +112,8 @@ export const RecalledMemoriesRow = ({
         aria-expanded={expanded}
         onClick={() => setExpanded((current) => !current)}
         className={cn(
-          "relative -ml-1.5 inline-flex w-fit items-center gap-1 rounded-md px-1.5 py-1 text-left text-muted-foreground/75 dark:text-muted-foreground after:absolute after:inset-x-0 after:-inset-y-1.5 after:rounded-md after:content-['']",
-          'transition-colors hover:bg-muted/35 hover:text-muted-foreground dark:hover:text-foreground',
+          "relative -ml-1.5 inline-flex w-fit items-center gap-1 rounded-md px-1.5 py-1 text-left text-muted-foreground after:absolute after:inset-x-0 after:-inset-y-1.5 after:rounded-md after:content-['']",
+          'transition-colors hover:bg-muted/35 hover:text-foreground',
           'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
         )}
       >
@@ -131,7 +131,7 @@ export const RecalledMemoriesRow = ({
           data-testid="recalled-memories-detail"
         >
           {hasAdditionalCoverage ? (
-            <div className="text-[11px] leading-5 text-muted-foreground/70 dark:text-muted-foreground">
+            <div className="text-[11px] leading-5 text-muted-foreground">
               {t('chat.recalledMemories.coverageSummary', {
                 defaultValue: '共找到 {{total}} 条相关记录，本次引用 {{shown}} 条',
                 total: totalCount,
@@ -154,7 +154,7 @@ export const RecalledMemoriesRow = ({
                 <div className="text-[11.5px] leading-5 text-foreground/85">{memory.statement}</div>
                 <div className="flex min-w-0 items-center justify-between gap-2">
                   {metadata ? (
-                    <div className="min-w-0 truncate text-[10.5px] leading-4 text-muted-foreground/65 dark:text-muted-foreground">{metadata}</div>
+                    <div className="min-w-0 truncate text-[10.5px] leading-4 text-muted-foreground">{metadata}</div>
                   ) : <span />}
                   {memory.feedbackRef && targetMessageId && onStartFeedback ? (
                     <button
@@ -167,14 +167,14 @@ export const RecalledMemoriesRow = ({
                         findingRef: memory.feedbackRef || undefined,
                         findingLabel: compactRecallFeedbackFindingLabel(memory.statement),
                       })}
-                      className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] text-muted-foreground/70 dark:text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+                      className="shrink-0 rounded px-1.5 py-0.5 text-[10.5px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {t('chat.recallFeedback.itemAction')}
                     </button>
                   ) : null}
                 </div>
                 {memory.evidenceText ? (
-                  <div className="pt-0.5 text-[10.5px] leading-4 text-muted-foreground/70 dark:text-muted-foreground">
+                  <div className="pt-0.5 text-[10.5px] leading-4 text-muted-foreground">
                     {memory.evidenceText}
                   </div>
                 ) : null}
@@ -191,7 +191,7 @@ export const RecalledMemoriesRow = ({
                 targetMessageId,
                 targetMessageExcerpt,
               })}
-              className="inline-flex w-fit items-center gap-1 rounded-md px-1.5 py-1 text-[10.5px] text-muted-foreground/75 dark:text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex w-fit items-center gap-1 rounded-md px-1.5 py-1 text-[10.5px] text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40"
             >
               <RotateCcw className="h-3 w-3" aria-hidden="true" />
               {t('chat.recallFeedback.answerAction')}

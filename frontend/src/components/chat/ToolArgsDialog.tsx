@@ -190,7 +190,7 @@ export const ToolArgsDialog = ({
                     ) : null}
                   </span>
                   {p.description ? (
-                    <span className="mb-1 block text-xs text-muted-foreground/80 dark:text-muted-foreground">{p.description}</span>
+                    <span className="mb-1 block text-xs text-muted-foreground">{p.description}</span>
                   ) : null}
                   {p.type === 'boolean' ? (
                     <Switch

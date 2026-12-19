@@ -188,7 +188,7 @@ export function DelegationCard({
           <div className="text-muted-foreground">{t('chat.delegation.activity')}</div>
           <ul className="max-h-40 overflow-auto rounded border border-border/40 bg-background/60 px-2 py-1 font-mono text-[11px]">
             {eventsTail.length === 0 && (
-              <li className="text-muted-foreground/80 dark:text-muted-foreground">{t('chat.delegation.noActivity')}</li>
+              <li className="text-muted-foreground">{t('chat.delegation.noActivity')}</li>
             )}
             {eventsTail.slice().reverse().map((event, idx) => (
               <li key={`${event.ts_ms}-${idx}`} className="truncate">
