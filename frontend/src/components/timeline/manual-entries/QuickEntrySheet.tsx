@@ -18,6 +18,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -825,7 +826,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             }
           }}
           className={cn(
-            'w-36 border-0 bg-[hsl(var(--app-chrome-surface)/0.72)] px-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.34)] transition-colors placeholder:text-muted-foreground/60 focus-visible:ring-primary/20 focus-visible:ring-offset-0',
+            'w-36 border-0 bg-[hsl(var(--app-chrome-surface)/0.72)] px-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.34)] transition-colors focus-visible:ring-offset-0',
             darkInsetField,
           )}
         />
@@ -903,144 +904,121 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         }}
         overlayClassName="bg-[hsl(var(--shadow-color)/0.24)] backdrop-blur-[3px]"
         className={cn(
-          // Width: Long mode gets noticeably more horizontal room so
-          // the editor + toolbar don't feel cramped. Quick mode stays
-          // compact so casual capture is a small visual gesture.
           mode === 'long' ? 'max-w-[820px]' : 'max-w-[640px]',
-          // Cap height at 90vh and scroll internally so a very tall
-          // editor still leaves breathing room and never overflows.
-          // No min-height — Dialog sizes to content by default, which
-          // is what we want (no more half-empty quick sheet).
-          'max-h-[90vh] overflow-y-auto',
-          // Tone down DialogContent's default rounded-2xl. The chip row
-          // and editor border all sit at rounded-md, so the original
-          // 16px container radius read as "stock template". rounded-lg
-          // keeps the container distinct without competing with the
-          // inner controls. tailwind-merge resolves the conflict in
-          // favor of this later value.
           'overflow-hidden rounded-lg border-0 bg-[hsl(var(--app-chrome-elevated)/0.98)] p-0 shadow-[0_28px_80px_hsl(var(--shadow-color)/0.20)]',
         )}
       >
-        <fieldset disabled={saving} className="min-w-0">
-        {/* Header. The mode toggle sits on the LEFT as a segmented
-            control. A single segmented control reads more naturally
-            than two asymmetric buttons ("转长文" button vs. "← 简单
-            模式" link). The Dialog's ✕ stays in its native top-right
-            slot — pr-10 keeps the header content clear of it. */}
-        <DialogHeader className="border-b border-border/30 px-5 py-4 pr-12">
-          <div className="flex items-center gap-4">
-            <DialogTitle className="text-[17px] font-semibold leading-6 text-foreground">
-              {existingEntry
-                ? t('timeline.manualEntry.editTitle', { defaultValue: '编辑记录' })
-                : mode === 'long'
-                ? t('timeline.manualEntry.createLongTitle', { defaultValue: '写一篇…' })
-                : t('timeline.manualEntry.createTitle', { defaultValue: '写下…' })}
-            </DialogTitle>
-            <div className="flex-1" />
-            <SegmentedControl<EditorMode>
-              label={t('timeline.manualEntry.modeToggleAria')}
-              size="sm"
-              value={mode}
-              disabled={saving}
-              onChange={setMode}
-              options={[
-                { value: 'quick', label: <><Pencil className="size-3" aria-hidden />{t('timeline.manualEntry.modeQuick')}</> },
-                { value: 'long', label: <><FileText className="size-3" aria-hidden />{t('timeline.manualEntry.modeLong')}</> },
-              ]}
-            />
-          </div>
-        </DialogHeader>
-
-        <div className="space-y-4 px-5 pb-5 pt-4">
-          {/* Chip row goes ABOVE the editor — the user sets the context
-              (mood / time / place) first, then writes. Pre-extracted
-              into the chipRow constant; same JSX, just one render
-              location. */}
-          {chipRow}
-
-          {/* Body editor — mode-switched. Quick is a plain textarea (the
-              default; matches the casual capture brief). Long mounts
-              Tiptap with the formatting toolbar. The plain-text body
-              stays in `body` in both paths so the save path is
-              identical. */}
-          {mode === 'long' ? (
-            <RichTextEditor
-              key={editBaseline.current?.revision ?? 'create'}
-              disabled={saving}
-              value={bodyDoc}
-              fallbackPlainText={body}
-              onChange={setBodyDoc}
-              onChangeText={setBody}
-              onPasteImages={(files) => files.forEach((f) => void uploadFile(f))}
-              onSubmitShortcut={() => void handleSave()}
-              placeholder={t('timeline.manualEntry.placeholderLong', {
-                defaultValue: '写下…（⌘+V 粘贴图片，⌘+Enter 保存）',
-              })}
-              autoFocus
-              // Generous writing surface — ~14 rows at 24px line-height.
-              // The whole sheet caps at 90vh and scrolls if needed, so
-              // this won't push the footer off screen on small windows.
-              minHeightPx={360}
-            />
-          ) : (
-            <Textarea
-              ref={textareaRef}
-              aria-label={t('timeline.manualEntry.createTitle')}
-              disabled={saving}
-              value={body}
-              onChange={(e) => {
-                // Merely switching modes must not flatten the rich-text draft.
-                setBodyDoc(null);
-                setBody(e.target.value);
-              }}
-              onPaste={handleQuickTextareaPaste}
-              onKeyDown={handleQuickTextareaKeyDown}
-              placeholder={t('timeline.manualEntry.placeholder', {
-                defaultValue: '写下…（⌘+V 粘贴图片，⌘+Enter 保存）',
-              })}
-              autoFocus
-              className={cn(
-                'min-h-[112px] resize-y border-0 bg-[hsl(var(--app-chrome-surface)/0.58)] px-3.5 py-3 leading-6 text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.36)] transition-[box-shadow,background-color] placeholder:text-muted-foreground/60 focus-visible:ring-primary/20 focus-visible:ring-offset-0',
-                darkInsetField,
-              )}
-            />
-          )}
-
-          {/* Attachments */}
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <EntryAttachmentPreviews
-                attachments={attachments}
-                retryUpload={retryUpload}
-                removeAttachment={removeAttachment}
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="flex h-16 w-16 items-center justify-center rounded-md bg-[hsl(var(--app-chrome-surface)/0.58)] text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.36)] transition-colors hover:bg-[hsl(var(--app-chrome-elevated)/0.74)] hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20"
-                title={t('timeline.manualEntry.addImage', { defaultValue: '添加图片' })}
-              >
-                <Image className="h-5 w-5" />
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp"
-                multiple
-                onChange={handleFilePick}
-                className="hidden"
+        <fieldset disabled={saving} className="flex max-h-[90dvh] min-w-0 flex-col">
+          <DialogHeader className="shrink-0 border-b border-border/30 px-5 py-4 pr-12">
+            <div className="flex items-center gap-4">
+              <DialogTitle className="text-[17px] font-semibold leading-6 text-foreground">
+                {existingEntry
+                  ? t('timeline.manualEntry.editTitle', { defaultValue: '编辑记录' })
+                  : mode === 'long'
+                  ? t('timeline.manualEntry.createLongTitle', { defaultValue: '写一篇…' })
+                  : t('timeline.manualEntry.createTitle', { defaultValue: '写下…' })}
+              </DialogTitle>
+              <div className="flex-1" />
+              <SegmentedControl<EditorMode>
+                label={t('timeline.manualEntry.modeToggleAria')}
+                size="sm"
+                value={mode}
+                disabled={saving}
+                onChange={setMode}
+                options={[
+                  { value: 'quick', label: <><Pencil className="size-3" aria-hidden />{t('timeline.manualEntry.modeQuick')}</> },
+                  { value: 'long', label: <><FileText className="size-3" aria-hidden />{t('timeline.manualEntry.modeLong')}</> },
+                ]}
               />
             </div>
+          </DialogHeader>
+
+          <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
+            {/* Chip row goes ABOVE the editor — the user sets the context
+                (mood / time / place) first, then writes. Pre-extracted
+                into the chipRow constant; same JSX, just one render
+                location. */}
+            {chipRow}
+
+            {/* Body editor — mode-switched. Quick is a plain textarea (the
+                default; matches the casual capture brief). Long mounts
+                Tiptap with the formatting toolbar. The plain-text body
+                stays in `body` in both paths so the save path is
+                identical. */}
+            {mode === 'long' ? (
+              <RichTextEditor
+                key={editBaseline.current?.revision ?? 'create'}
+                disabled={saving}
+                value={bodyDoc}
+                fallbackPlainText={body}
+                onChange={setBodyDoc}
+                onChangeText={setBody}
+                onPasteImages={(files) => files.forEach((f) => void uploadFile(f))}
+                onSubmitShortcut={() => void handleSave()}
+                placeholder={t('timeline.manualEntry.placeholderLong', {
+                  defaultValue: '写下…（⌘+V 粘贴图片，⌘+Enter 保存）',
+                })}
+                autoFocus
+                className="min-h-[clamp(12rem,42dvh,22.5rem)]"
+              />
+            ) : (
+              <Textarea
+                ref={textareaRef}
+                aria-label={t('timeline.manualEntry.createTitle')}
+                disabled={saving}
+                value={body}
+                onChange={(e) => {
+                  // Merely switching modes must not flatten the rich-text draft.
+                  setBodyDoc(null);
+                  setBody(e.target.value);
+                }}
+                onPaste={handleQuickTextareaPaste}
+                onKeyDown={handleQuickTextareaKeyDown}
+                placeholder={t('timeline.manualEntry.placeholder', {
+                  defaultValue: '写下…（⌘+V 粘贴图片，⌘+Enter 保存）',
+                })}
+                autoFocus
+                className={cn(
+                  'min-h-[112px] resize-y border-0 bg-[hsl(var(--app-chrome-surface)/0.58)] px-3.5 py-3 leading-6 text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.36)] transition-[box-shadow,background-color] focus-visible:ring-offset-0',
+                  darkInsetField,
+                )}
+              />
+            )}
+
+            {/* Attachments */}
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <EntryAttachmentPreviews
+                  attachments={attachments}
+                  retryUpload={retryUpload}
+                  removeAttachment={removeAttachment}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex h-16 w-16 items-center justify-center rounded-md bg-[hsl(var(--app-chrome-surface)/0.58)] text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.36)] transition-colors hover:bg-[hsl(var(--app-chrome-elevated)/0.74)] hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20"
+                  title={t('timeline.manualEntry.addImage', { defaultValue: '添加图片' })}
+                >
+                  <Image className="h-5 w-5" />
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/webp"
+                  multiple
+                  onChange={handleFilePick}
+                  className="hidden"
+                />
+              </div>
+            </div>
+
+            {editConflict ? <div role="alert" className="rounded-md border border-amber-500/40 p-3 text-sm">
+              <p>{t('timeline.manualEntry.errors.conflict')}</p>
+              <Button className="mt-2" variant="outline" disabled={saving} onClick={() => { void reloadEntry(); }}>{t('timeline.manualEntry.reload')}</Button>
+            </div> : null}
           </div>
 
-
-          {editConflict ? <div role="alert" className="rounded-md border border-amber-500/40 p-3 text-sm">
-            <p>{t('timeline.manualEntry.errors.conflict')}</p>
-            <Button className="mt-2" variant="outline" disabled={saving} onClick={() => { void reloadEntry(); }}>{t('timeline.manualEntry.reload')}</Button>
-          </div> : null}
-
-          {/* Footer */}
-          <div className="flex items-center justify-end gap-2 border-t border-border/30 pt-4">
+          <DialogFooter className="shrink-0 border-border/30 px-5">
             <Button variant="ghost" size="sm" onClick={onClose} disabled={saving} className="px-4">
               {t('timeline.manualEntry.cancel', { defaultValue: '取消' })}
             </Button>
@@ -1050,8 +1028,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
               ) : null}
               {t('timeline.manualEntry.save', { defaultValue: '保存' })}
             </Button>
-          </div>
-        </div>
+          </DialogFooter>
         </fieldset>
       </DialogContent>
     </Dialog>

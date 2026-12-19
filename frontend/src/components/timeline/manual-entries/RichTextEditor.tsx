@@ -63,10 +63,7 @@ interface RichTextEditorProps {
   placeholder?: string;
   autoFocus?: boolean;
   disabled?: boolean;
-  /** Minimum editor height in pixels. Defaults to 96 (the historical
-   *  quick-capture size). Long-form callers should pass a larger value
-   *  so the writing surface doesn't feel like a comment box. */
-  minHeightPx?: number;
+  className?: string;
 }
 
 export const RichTextEditor: React.FC<RichTextEditorProps> = ({
@@ -79,7 +76,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   placeholder,
   autoFocus,
   disabled = false,
-  minHeightPx = 96,
+  className,
 }) => {
   // Stable initial content: prefer the saved doc, then the plain-text
   // fallback wrapped in a single paragraph, then an empty doc.
@@ -112,13 +109,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           // for one component. Block styles are defined once and
           // shared between editor + read-only renderer.
           'rich-text-content max-w-none focus:outline-hidden',
-          // Min-height is set via inline style (below) so the long-form
-          // caller can override without juggling arbitrary-class values.
-          'w-full rounded-md bg-[hsl(var(--app-chrome-surface)/0.58)]',
+          'min-h-24 w-full rounded-md bg-[hsl(var(--app-chrome-surface)/0.58)]',
           'px-3.5 py-3 text-sm leading-6 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.36)]',
-          'transition-[box-shadow,background-color] focus-visible:ring-2 focus-visible:ring-primary/20',
+          'transition-[box-shadow,background-color] focus-visible:ring-2 focus-visible:ring-ring dark:focus-visible:ring-primary/20',
+          className,
         ),
-        style: `min-height: ${minHeightPx}px;`,
       },
       // Catch image paste — the editor swallows the event by default;
       // we delegate to the parent's upload flow.
