@@ -29,7 +29,7 @@ export function SegmentedControl<T extends string>({
             onChange={() => onChange(option.value)} />
           <span className={cn(
             'flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-md px-2.5 text-muted-foreground',
-            'hover:text-foreground peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-xs',
+            'hover:text-foreground peer-checked:bg-choice peer-checked:text-choice-foreground peer-checked:shadow-xs',
             'peer-focus-visible:outline-2 peer-focus-visible:outline-ring peer-disabled:cursor-not-allowed peer-disabled:opacity-50',
             size === 'sm' ? 'min-h-7' : 'min-h-8',
           )}>

@@ -6,6 +6,8 @@
 @theme inline {
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
+  --color-choice: hsl(var(--choice, var(--background)));
+  --color-choice-foreground: hsl(var(--choice-foreground, var(--foreground)));
   --color-ring: hsl(var(--ring));
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
@@ -298,6 +300,8 @@
     --muted-foreground: 33 10% 67%;
     --accent: 27 27% 25%;
     --accent-foreground: var(--primary);
+    --choice: var(--accent);
+    --choice-foreground: var(--accent-foreground);
     --destructive: 0 72% 68%;
     --destructive-foreground: 0 34% 10%;
     --border: 30 6% 26%;
