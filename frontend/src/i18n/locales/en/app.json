@@ -403,6 +403,8 @@
       },
       "fields": {
         "enabled": "Enabled",
+        "scheduleId": "Schedule ID",
+        "executionId": "Execution ID",
         "targetType": "Schedule Type",
         "promptText": "Prompt Text",
         "targetPayload": "Target Payload",

@@ -165,6 +165,8 @@ describe('Task detail sheet lifecycle', () => {
     fireEvent.click(screen.getByRole('button', {name: 'common.close'}));
     expect(dialog).toHaveAttribute('data-state', 'closed');
     expect(dialog).toHaveTextContent('Test activity');
+    expect(dialog).toHaveTextContent('tasks.scheduled.fields.scheduleId');
+    expect(dialog).toHaveTextContent('tasks.scheduled.fields.executionId');
     expect(onClose).not.toHaveBeenCalled();
     const end = new Event('animationend', { bubbles: true });
     Object.defineProperty(end, 'animationName', { value: 'slideOut' });

@@ -105,12 +105,12 @@ export const ActivityDetailDrawer: React.FC<ActivityDetailDrawerProps> = ({
                 <dd className="mt-1 text-foreground">{formatUnixSeconds(activity.finished_at, locale)}</dd>
               </div>
               <div className="sm:col-span-2 min-w-0">
-                <dt className={labelClass}>Schedule ID</dt>
+                <dt className={labelClass}>{t('tasks.scheduled.fields.scheduleId')}</dt>
                 <dd className="mt-1 truncate font-mono text-xs text-foreground">{activity.schedule_id}</dd>
               </div>
               {activity.activity_id.startsWith('execution:') ? (
                 <div className="sm:col-span-2 min-w-0">
-                  <dt className={labelClass}>Execution ID</dt>
+                  <dt className={labelClass}>{t('tasks.scheduled.fields.executionId')}</dt>
                   <dd className="mt-1 truncate font-mono text-xs text-foreground">
                     {activity.activity_id.slice('execution:'.length)}
                   </dd>

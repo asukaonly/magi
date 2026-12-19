@@ -245,7 +245,7 @@ const ScheduleForm: React.FC<ScheduleEditDrawerProps> = ({
               ) : (
                 <div className="grid gap-3 rounded-lg border border-border/60 bg-background/80 p-5 shadow-xs sm:grid-cols-2">
                   <div className="min-w-0">
-                    <div className={drawerFieldLabelClass}>Schedule ID</div>
+                    <div className={drawerFieldLabelClass}>{t('tasks.scheduled.fields.scheduleId')}</div>
                     <div className="mt-1 truncate font-mono text-xs text-foreground">{schedule!.schedule_id}</div>
                   </div>
                   <div>

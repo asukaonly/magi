@@ -403,6 +403,8 @@
       },
       "fields": {
         "enabled": "启用",
+        "scheduleId": "定时任务 ID",
+        "executionId": "执行 ID",
         "targetType": "调度类型",
         "promptText": "Prompt 文本",
         "targetPayload": "Target Payload",
