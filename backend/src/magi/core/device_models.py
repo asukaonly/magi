@@ -118,6 +118,10 @@ def validate_observation(capability: CollectionCapability, identity: CapabilityI
         raise ValueError("Observation object identity does not match its payload")
     interval = schema.get("x-magi-interval")
     if isinstance(interval, list):
-        start, end = (change.payload.get(field) for field in interval)
-        if type(start) not in (float, int) or type(end) not in (float, int) or end < start:
+        if len(interval) != 2 or not isinstance(interval[0], str) or not isinstance(interval[1], str):
+            raise ValueError("Invalid observation interval declaration")
+        start = change.payload.get(interval[0])
+        end = change.payload.get(interval[1])
+        if (isinstance(start, bool) or isinstance(end, bool)
+                or not isinstance(start, (float, int)) or not isinstance(end, (float, int)) or end < start):
             raise ValueError("Observation interval is invalid")
