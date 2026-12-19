@@ -135,6 +135,13 @@ describe("TimelinePage (immersive)", () => {
     await user.keyboard("{Escape}");
     await user.click(await screen.findByRole("button", { name: "放弃修改" }));
     await waitFor(() => expect(open).toHaveFocus());
+
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("radio", { name: "长文" }));
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(open).toHaveFocus());
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("textbox", { name: "写下…" })).toHaveFocus();
   });
 
   it("keeps the selected minute when keyboard users switch app languages in a note", async () => {

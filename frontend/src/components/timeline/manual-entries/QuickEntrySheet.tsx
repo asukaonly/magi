@@ -262,6 +262,9 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   // update must not reset text the user has already entered.
   useEffect(() => {
     if (!open) {
+      // The next dialog captures its launcher before the opening effects run.
+      // Mount the short editor immediately instead of reopening the last mode.
+      setMode('quick');
       editBaseline.current = null;
       wasOpenRef.current = false;
       initializedEntryKeyRef.current = null;
