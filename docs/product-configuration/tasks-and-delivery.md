@@ -31,6 +31,11 @@ context, source links and paginated change history. Project actions remain
 individual items; completing an Agent run never automatically completes a
 personal project.
 
+Progress text stays with the open item through status changes, edits and
+failed saves. Only Record progress submits it. Closing the detail or leaving
+for another item, a watch or a conversation first offers to keep editing or
+discard the draft. Resetting local content or changing centers clears drafts.
+
 Both personal tasks and watches subscribe to the `personal-tasks` resource
 at the center. The shared refresh cycle coalesces change hints and reconciles
 on focus or after 30 seconds if no hint arrives.

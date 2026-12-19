@@ -20,7 +20,9 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { MarkdownBlock } from '@/components/ui/markdown-block';
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
-import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { DiscardChangesDialog, useDiscardGuard } from '@/components/ui/discard-changes-dialog';
+import { useTaskContentKey } from './useTaskContentKey';
 import { TasksPageFrame } from './TasksPageFrame';
 import { PersonalTaskEditor } from './components/PersonalTaskEditor';
 
@@ -29,7 +31,9 @@ const moreViews = ['waiting', 'someday', 'all', 'completed', 'cancelled'];
 
 const pageCache = createPageSnapshots<PersonalItemPage | null>(null);
 
-export const PersonalTasksPage = () => {
+export const PersonalTasksPage = () => <PersonalTasksView key={useTaskContentKey()} />;
+
+const PersonalTasksView = () => {
   const {t, i18n} = useTranslation('app');
   const navigate = useAppNavigate();
   const [params, setParams] = useSearchParams();
@@ -49,9 +53,14 @@ export const PersonalTasksPage = () => {
   const [deleting, setDeleting] = useState<PersonalItem | null>(null);
   const deleteTrigger = useRef<HTMLButtonElement | null>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const [note, setNote] = useState('');
+  const [draft, setDraft] = useState<{ itemId: string; text: string } | null>(null);
+  const note = draft?.itemId === selected ? draft.text : '';
+  useEffect(() => {
+    setDraft(previous => previous?.itemId === selected ? previous : null);
+  }, [selected]);
   const [pending, setPending] = useState(false);
   const [historyPending, setHistoryPending] = useState(false);
+  const progressGuard = useDiscardGuard({ dirty: Boolean(note.trim()), busy: pending, scope: selected ?? '' });
   const ownRequest = useRequestOwner(String(getRuntimeGeneration()));
   const operationIds = useRef(new Map<string, string>());
   const conversationIds = useRef(new Map<string, {create: string; turn: string}>());
@@ -67,13 +76,16 @@ export const PersonalTasksPage = () => {
     const timer = window.setTimeout(() => { setSearch(typedSearch); setOffset(0); }, 200);
     return () => window.clearTimeout(timer);
   }, [typedSearch, search]);
-  const select = (id: string | null) => { setNote(''); void setParams(id ? {item: id} : {}); };
+  const select = (id: string | null) => {
+    if (id !== selected) void setParams(id ? {item: id} : {});
+  };
   const formatTime = (value: string) => value.length === 10 ? value : new Date(value).toLocaleString(i18n.language);
   const mutate = async (command: Omit<PersonalTaskMutation, 'request_id'>) => {
     const key = JSON.stringify(command);
     const id = operationIds.current.get(key) ?? crypto.randomUUID();
     operationIds.current.set(key, id);
     const result = await personalTasksApi.mutate({...command, request_id: id});
+    operationIds.current.delete(key);
     if (result.reminders_pending) toast.warning(t('personalTasks.reminderPending'));
     return result;
   };
@@ -111,7 +123,7 @@ export const PersonalTasksPage = () => {
       if (!currentRequest() || generation !== getRuntimeGeneration()) return;
       const updated = result.item;
       if (updated) setDetail((previous) => previous?.item.id === updated.id ? {...previous, item: updated} : previous);
-      if (selection.current === item.id) setNote('');
+      if (progress && selection.current === item.id) setDraft(previous => previous === draft ? null : previous);
       refresh();
     } catch { if (currentRequest() && generation === getRuntimeGeneration()) toast.error(t('personalTasks.changeFailed')); }
     finally { if (currentRequest()) setPending(false); }
@@ -165,7 +177,9 @@ export const PersonalTasksPage = () => {
   };
 
   const openConversation = async (sessionId: string) => {
+    if (pending) return;
     const currentRequest = ownRequest('source');
+    setPending(true);
     const generation = getRuntimeGeneration();
     try {
       const session = await messagesApi.getSession(DEFAULT_USER_ID, sessionId);
@@ -174,6 +188,7 @@ export const PersonalTasksPage = () => {
       useConversationStore.getState().setCurrentSessionId(session.session_id);
       navigate('/');
     } catch { if (currentRequest()) toast.error(t('personalTasks.sourceUnavailable')); }
+    finally { if (currentRequest()) setPending(false); }
   };
 
   const loadHistory = async () => {
@@ -260,15 +275,15 @@ export const PersonalTasksPage = () => {
       {page && page.total > 50 ? <div className="flex items-center justify-between text-sm"><Button variant="outline" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 50))}>{t('personalTasks.previous')}</Button>
         <span>{t('personalTasks.count', {count: page.total})}</span><Button variant="outline" disabled={page.next_offset === null} onClick={() => { if (page.next_offset !== null) setOffset(page.next_offset); }}>{t('personalTasks.next')}</Button></div> : null}
     </div>
-    <Sheet open={selected !== null && editor === null} onOpenChange={(open) => { if (!open) select(null); }}>
+    <Sheet open={selected !== null && editor === null} onOpenChange={(open) => { if (!open) progressGuard.request(() => select(null)); }}>
       <SheetContent size="lg" handoff={editor !== null}>
         <SheetHeader><SheetTitle>{current?.item.title ?? t('personalTasks.detail')}</SheetTitle><SheetDescription>{t('personalTasks.detailHint')}</SheetDescription></SheetHeader>
         {detailError ? <p role="alert" className="px-6 text-sm text-destructive">{t('personalTasks.detailFailed')}</p> : null}
         {current ? <SheetBody className="space-y-6">
           <div className="flex flex-wrap gap-2">
-            <Button disabled={pending} onClick={() => { void continueItem(current.item); }}><MessageCircle className="mr-2 h-4 w-4" />{t('personalTasks.continue')}</Button>
-            <Button variant="outline" onClick={() => setEditor({item: current.item})}>{t('personalTasks.edit')}</Button>
-            {!['completed', 'cancelled'].includes(current.item.status) ? <Button variant="outline" onClick={() => navigate(`/tasks/watches?item=${encodeURIComponent(current.item.id)}`)}>{t('attentionWatches.watchItem')}</Button> : null}
+            <Button disabled={pending} onClick={() => progressGuard.request(() => { void continueItem(current.item); })}><MessageCircle className="mr-2 h-4 w-4" />{t('personalTasks.continue')}</Button>
+            <Button variant="outline" disabled={pending} onClick={() => setEditor({item: current.item})}>{t('personalTasks.edit')}</Button>
+            {!['completed', 'cancelled'].includes(current.item.status) ? <Button variant="outline" disabled={pending} onClick={() => progressGuard.request(() => navigate(`/tasks/watches?item=${encodeURIComponent(current.item.id)}`))}>{t('attentionWatches.watchItem')}</Button> : null}
             {current.item.status !== 'completed' ? <Button variant="outline" disabled={pending} onClick={() => { void updateItem(current.item, 'completed'); }}>{t('personalTasks.complete')}</Button> : null}
             <Button variant="ghost" disabled={pending} onClick={(event) => confirmDelete(current.item, event.currentTarget)}>{t('personalTasks.delete')}</Button>
           </div>
@@ -280,14 +295,14 @@ export const PersonalTasksPage = () => {
           {current.item.body_md ? <MarkdownBlock>{current.item.body_md}</MarkdownBlock> : <p className="text-sm text-muted-foreground">{t('personalTasks.noContext')}</p>}
           {current.item.references.length ? <div className="space-y-2"><h2 className="font-medium">{t('personalTasks.sources')}</h2><div className="flex flex-wrap gap-2">{current.item.references.map((reference) => <span key={`${reference.kind}:${reference.id}`}>
             {reference.kind === 'memory' ? <MemoryEvidenceButton target={{title: reference.label, recordRef: {kind: 'event', id: reference.id}}} />
-              : reference.kind === 'chat' && reference.session_id ? <Button variant="outline" size="sm" onClick={() => { if (reference.session_id) void openConversation(reference.session_id); }}>{reference.label || t('personalTasks.openConversation')}</Button>
+              : reference.kind === 'chat' && reference.session_id ? <Button variant="outline" size="sm" disabled={pending} onClick={() => progressGuard.request(() => { if (reference.session_id) void openConversation(reference.session_id); })}>{reference.label || t('personalTasks.openConversation')}</Button>
                 : <span className="text-xs text-muted-foreground">{reference.label || t(`personalTasks.referenceKinds.${reference.kind}`)}</span>}
           </span>)}</div></div> : null}
-          {current.item.kind === 'project' ? <div className="space-y-2"><div className="flex items-center justify-between"><h2 className="font-medium">{t('personalTasks.actions')}</h2><Button size="sm" variant="ghost" onClick={() => setEditor({item: null, parentId: current.item.id})}>{t('personalTasks.addAction')}</Button></div>
+          {current.item.kind === 'project' ? <div className="space-y-2"><div className="flex items-center justify-between"><h2 className="font-medium">{t('personalTasks.actions')}</h2><Button size="sm" variant="ghost" disabled={pending} onClick={() => progressGuard.request(() => { setDraft(null); setEditor({item: null, parentId: current.item.id}); })}>{t('personalTasks.addAction')}</Button></div>
             <p className="text-xs text-muted-foreground">{t('personalTasks.progressCount', {done: current.children.filter((child) => child.status === 'completed').length, total: current.children.length})}</p>
-            {current.children.map((child) => <button type="button" key={child.id} onClick={() => select(child.id)} className="flex w-full items-center justify-between rounded-lg border p-3 text-left text-sm"><span>{child.title}</span><ChevronRight className="h-4 w-4" /></button>)}</div> : null}
+            {current.children.map((child) => <button type="button" key={child.id} disabled={pending} onClick={() => progressGuard.request(() => select(child.id))} className="flex w-full items-center justify-between rounded-lg border p-3 text-left text-sm"><span>{child.title}</span><ChevronRight className="h-4 w-4" /></button>)}</div> : null}
           <div className="space-y-2"><h2 className="font-medium">{t('personalTasks.progress')}</h2>
-            <Textarea aria-label={t('personalTasks.progress')} disabled={pending} placeholder={t('personalTasks.progressHint')} value={note} onChange={(e) => setNote(e.target.value)} maxLength={10000} />
+            <Textarea aria-label={t('personalTasks.progress')} disabled={pending} placeholder={t('personalTasks.progressHint')} value={note} onChange={(e) => setDraft({itemId: current.item.id, text: e.target.value})} maxLength={10000} />
             <Button variant="outline" disabled={pending || !note.trim()} onClick={() => { void updateItem(current.item, undefined, note.trim()); }}>{t('personalTasks.recordProgress')}</Button>
             <ol className="space-y-3 pt-3">{current.changes.map((change) => <li key={change.id} className="border-l-2 pl-3"><div className="flex gap-2 text-xs text-muted-foreground"><span>{t(`personalTasks.changes.${change.action}`, {defaultValue: t('personalTasks.changes.update')})}</span><span>{new Date(change.created_at * 1000).toLocaleString(i18n.language)}</span><span>{t(`personalTasks.actors.${change.actor}`, {defaultValue: change.actor})}</span></div>{Object.entries(change.action === 'create' ? {} : change.changes).map(([field, value]) => {
               const after = value && typeof value === 'object' && 'after' in value ? value.after : null;
@@ -298,23 +313,21 @@ export const PersonalTasksPage = () => {
       </SheetContent>
     </Sheet>
     {editor ? <PersonalTaskEditor key={editor.item?.id ?? 'new'} item={editor.item} parentId={editor.parentId} projectRevision={projectRevision} onClose={() => setEditor(null)} onSaved={(item) => { setEditor(null); select(item.id); refresh(); }} /> : null}
-    <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !pending) setDeleting(null); }}>
-      <DialogContent onCloseAutoFocus={(event) => {
+    <DiscardChangesDialog {...progressGuard.dialog} />
+    <ConfirmDialog
+      open={deleting !== null}
+      busy={pending}
+      destructive
+      title={t('personalTasks.deleteTitle')}
+      description={t(deleting?.kind === 'project' ? 'personalTasks.deleteProjectHint' : 'personalTasks.deleteHint', {title: deleting?.title ?? ''})}
+      confirmLabel={t('personalTasks.delete')}
+      onCancel={() => setDeleting(null)}
+      onConfirm={() => { void remove(); }}
+      onCloseAutoFocus={(event) => {
         event.preventDefault();
         const trigger = deleteTrigger.current;
         (trigger?.isConnected ? trigger : searchInput.current)?.focus();
-      }}>
-        <DialogHeader>
-          <DialogTitle>{t('personalTasks.deleteTitle')}</DialogTitle>
-          <DialogDescription>
-            {t(deleting?.kind === 'project' ? 'personalTasks.deleteProjectHint' : 'personalTasks.deleteHint', {title: deleting?.title ?? ''})}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" disabled={pending} onClick={() => setDeleting(null)}>{t('common.cancel')}</Button>
-          <Button variant="destructive" disabled={pending} onClick={() => { void remove(); }}>{t('personalTasks.delete')}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      }}
+    />
   </TasksPageFrame>;
 };

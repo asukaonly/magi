@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
+import { advanceBrowserContentGeneration } from '@/lib/browserContentGeneration';
 import { PersonalTasksPage } from '@/pages/tasks-pages/PersonalTasksPage';
 import { PersonalTaskEditor } from '@/pages/tasks-pages/components/PersonalTaskEditor';
 import { personalItem, personalDetail } from './fixtures/personalTasks';
@@ -248,4 +249,78 @@ it('can retry a failed project lookup without replacing the selected project or 
   await user.click(screen.getByRole('button', {name:'common.retry'}));
   await screen.findByText('Project');
   expect(mocks.mutate).not.toHaveBeenCalled();
+});
+
+it('keeps progress separate from status changes and clears only the saved note', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const input = await screen.findByRole('textbox', {name: 'personalTasks.progress'});
+  fireEvent.change(input, {target: {value: 'Private draft'}});
+  await user.click(screen.getByRole('button', {name: 'personalTasks.statuses.waiting'}));
+  expect(mocks.mutate.mock.calls[0][0]).toMatchObject({action: 'update', fields: {status: 'waiting'}});
+  expect(mocks.mutate.mock.calls[0][0].note).toBeUndefined();
+  expect(input).toHaveValue('Private draft');
+  mocks.mutate.mockRejectedValueOnce(new Error('Offline'));
+  const save = screen.getByRole('button', {name: 'personalTasks.recordProgress'});
+  await user.click(save);
+  expect(mocks.error).toHaveBeenCalledWith('personalTasks.changeFailed');
+  expect(input).toHaveValue('Private draft');
+  await user.click(save);
+  await waitFor(() => expect(input).toHaveValue(''));
+});
+
+it('guards progress through dismissal, linked navigation and selecting a different item', async () => {
+  const user = userEvent.setup();
+  const child = personalItem({id: 'child', title: 'Follow up'});
+  mocks.get.mockResolvedValueOnce({...personalDetail(personalItem({kind: 'project'})), children: [child]})
+    .mockResolvedValue(personalDetail(child));
+  renderPage();
+  const input = await screen.findByRole('textbox', {name: 'personalTasks.progress'});
+  fireEvent.change(input, {target: {value: 'Project only'}});
+  await user.keyboard('{Escape}');
+  await user.click(await screen.findByRole('button', {name: 'controls.keepEditing'}));
+  expect(input).toHaveValue('Project only');
+  await user.click(screen.getByRole('button', {name: 'attentionWatches.watchItem'}));
+  expect(mocks.navigate).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', {name: 'controls.keepEditing'}));
+  await user.click(screen.getByRole('button', {name: 'personalTasks.continue'}));
+  expect(mocks.create).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', {name: 'controls.keepEditing'}));
+  await user.click(screen.getByRole('button', {name: 'Follow up'}));
+  expect(mocks.get).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', {name: 'controls.discard'}));
+  await screen.findByRole('heading', {name: 'Follow up'});
+  expect(screen.getByRole('textbox', {name: 'personalTasks.progress'})).toHaveValue('');
+  expect(mocks.mutate).not.toHaveBeenCalled();
+});
+
+it('drops private progress, detail and pending dismissal immediately on content reset', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const input = await screen.findByRole('textbox', {name: 'personalTasks.progress'});
+  fireEvent.change(input, {target: {value: 'Private draft'}});
+  await user.keyboard('{Escape}');
+  await screen.findByText('controls.discardTitle');
+  mocks.get.mockResolvedValue(personalDetail(personalItem({title: 'New content'})));
+  act(() => { advanceBrowserContentGeneration(); });
+  expect(screen.queryByText('controls.discardTitle')).not.toBeInTheDocument();
+  expect(input).not.toBeInTheDocument();
+  await screen.findByRole('heading', {name: 'New content'});
+  expect(screen.getByRole('textbox', {name: 'personalTasks.progress'})).toHaveValue('');
+});
+
+it('keeps progress when editing the same item and drops it on confirmed dismissal', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  const progress = () => screen.findByRole('textbox', {name: 'personalTasks.progress'});
+  fireEvent.change(await progress(), {target: {value: 'For the same item'}});
+  await user.click(screen.getByRole('button', {name: 'personalTasks.edit'}));
+  await user.click(await screen.findByRole('button', {name: 'personalTasks.save'}));
+  expect(await progress()).toHaveValue('For the same item');
+  expect(mocks.mutate.mock.calls[0][0].note).toBeUndefined();
+  await user.keyboard('{Escape}');
+  await user.click(await screen.findByRole('button', {name: 'controls.discard'}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await user.click(screen.getByRole('button', {name: /Prepare quote/}));
+  expect(await progress()).toHaveValue('');
 });
