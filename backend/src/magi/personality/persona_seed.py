@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 SEED_LOCALES = ("zh", "en")
-BUILTIN_PERSONA_SEED_REVISION = "4"
+BUILTIN_PERSONA_SEED_REVISION = "5"
 
 
 def resolve_locale(language: str) -> str:

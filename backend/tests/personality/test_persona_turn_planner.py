@@ -208,50 +208,28 @@ def test_seven_preset_turn_policy(message, scenario, category, tools, register, 
         assert any(item["condition"] == quiet_condition for item in plan.quiet_hours)
 
 
-@pytest.mark.parametrize(
-    "case_expected_mode,case_expected_level,case_user_message,case_expected_fragment",
-    [
-        pytest.param(
-            "chat",
-            2,
-            "我整了个特别离谱的活，你听完别笑",
-            "可以认大哥",
-            id="seven_absurdity_turn_activates_play_shift",
-        ),
-        pytest.param(
-            "chat",
-            2,
-            "别又拿宏大叙事和道德说教压我，这套太空了",
-            "逻辑漏洞",
-            id="seven_hostility_shift_uses_chinese_condition_overlap",
-        ),
-        pytest.param(
-            "crisis",
-            0,
-            "紧急，我的密码泄露了，账号可能被盗",
-            "止损步骤",
-            id="seven_crisis_turn_zeros_persona_performance",
-        ),
-    ],
-)
-def test_turn_signatures_follow_active_shift_and_crisis_policy(
-    case_expected_mode, case_expected_level, case_user_message, case_expected_fragment
-) -> None:
+@pytest.mark.parametrize("message", [
+    "我整了个特别离谱的活，你听完别笑",
+    "别又拿宏大叙事和道德说教压我，这套太空了",
+])
+def test_seven_does_not_need_a_play_or_hostility_script(message: str) -> None:
     plan = PersonaTurnPlanner().build_plan(
-        config=_load_seven_config(),
-        user_message=case_user_message,
-        scenario="chat",
-        task_category="chat",
+        config=_load_seven_config(), user_message=message, scenario="chat", task_category="chat",
     )
-    assert plan.register == case_expected_mode
-    assert plan.persona_intensity == case_expected_level
-    if case_expected_mode == "crisis":
-        assert any(
-            case_expected_fragment in str(item.get("shift") or "")
-            for item in plan.quiet_hours
-        )
-    else:
-        assert any(case_expected_fragment in shift.shift for shift in plan.active_shifts)
+    assert plan.register == "chat"
+    assert plan.persona_intensity == 1
+    assert not plan.active_shifts
+    assert not plan.baseline_examples and not plan.selected_examples
+
+
+def test_seven_crisis_still_suppresses_performance() -> None:
+    plan = PersonaTurnPlanner().build_plan(
+        config=_load_seven_config(), user_message="紧急，我的密码泄露了，账号可能被盗",
+        scenario="chat", task_category="chat",
+    )
+    assert plan.register == "crisis"
+    assert plan.persona_intensity == 0
+    assert any("止损步骤" in str(item.get("shift")) for item in plan.quiet_hours)
 
 
 def test_seven_close_stage_accepts_total_interactions_and_turning_point() -> None:
@@ -265,7 +243,7 @@ def test_seven_close_stage_accepts_total_interactions_and_turning_point() -> Non
     )
 
     assert plan.closeness_stage == "close"
-    assert "护短" in plan.closeness_guidance
+    assert "乐意被对方教一手" in plan.closeness_guidance
 
 
 @pytest.mark.parametrize(

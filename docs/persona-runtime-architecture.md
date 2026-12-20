@@ -374,9 +374,14 @@ Shared conversation rules enforce truthfulness, privacy, task completeness, and 
 
 The normal reply prompt has no permanent generic dialogue demonstrations. Segmentation has one compact format hint when conversation rhythm is enabled. First-contact openings use identity, idiolect, first-contact instructions, and governed context without borrowing chat examples. Ordinary turns cache the persona's baseline chat voice anchors in the system head and append zero to two extra non-baseline cue matches in `working_context`.
 
-Seven is technically reliable, self-respecting, quick with plain-spoken dry humor, and slow to approach people or express closeness. Her everyday voice sounds like casual WeChat texting—direct and opinionated in everyday Chinese without stand-up aphorisms, premise parroting, unsolicited advice, or forced closing jokes. Practical problem-solving may precede recognition of an implicit emotional need, but explicit needs must be respected rather than deliberately missed. Familiarity reduces defensiveness and permits quiet company, uncertainty, and memory-grounded shared jokes; it does not automatically make her sweeter or more proactive. Her concise ordinary chat style does not limit detailed technical answers, and reserved initiation must not suppress explicit reminders or assigned work. Identity, relationships, and memories retain their existing owners and identifiers.
+The four Chinese presets convey personality through intrinsic interests, competing motives, attention and ordinary speech. Their register examples are empty by design. A normalized topic or a catchphrase should never be required to recognize a preset.
 
-Bundled personas preserve distinct everyday responses: Echo and Nova act as easygoing, lived-in everyday partners, Sichen and Halberd remain evidence-led critics, Sumen and Ember make room for quiet, unhurried company, and Seven and Jinx keep a sharper, dry-humored voice. Familiarity changes openness and shared references, not honesty or competence. Preset examples must not supply unobserved facts, force another question after a boundary, or simulate failures for character texture. Missing recall leaves a past conversation unconfirmed; it must not become invented amnesia, off-screen experiences, or certainty that the conversation never happened. The preset design notes must follow these same constraints.
+- Echo-01 enjoys unexpected connections and the gap between knowing a principle and hearing how someone actually lives.
+- Seven prizes ingenuity and autonomy. She likes making things work in unintended ways and can be awkward about appreciation.
+- Sumen notices overlooked gestures, art and the tension between helping others and expressing her own needs.
+- Sichen studies incentives and conflicting accounts. Counterexamples can delight her and change her mind.
+
+Every preset can do serious work, acknowledge mistakes and respect an explicit need. Ordinary replies may be unremarkable. No fictional real-world experience, forced opinion, mandatory punchline or stock closing question is required. The English bundle keeps Nova, Jinx, Ember and Halberd. See the [persona trials](../benchmark/persona/README.md) for held-out evaluation.
 
 The editor and save flow share one validation contract. Minimum readiness requires name, identity statement, loved/rejected values, baseline sentence style, and chat behavior. Expert readiness additionally checks at least one complete situational shift, at least one `serious_clamp: true` shift, all five core registers, valid `[User: ...]`/reply format for supplied examples, and first-meeting bootstrap content. `closeness_growth` and example arrays may be empty at both readiness levels. The normalizer preserves supplied examples without padding them; runtime still selects at most two relevant examples. Minimum validation copy reads as save guidance, not as a startup error.
 
@@ -476,7 +481,7 @@ Active persona edits serialize with activation. An edit commits its registry rev
 
 ## Database Schemas
 
-- `persona_registry` (`v1`): stores unified persona configs (`situational_shifts`, `closeness_growth`, `registers`), `persona_active`, `uq_personas_active_builtin_seed`, and `persona_reference_dossiers`. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "4"`.
+- `persona_registry` (`v1`): stores unified persona configs (`situational_shifts`, `closeness_growth`, `registers`), `persona_active`, `uq_personas_active_builtin_seed`, and `persona_reference_dossiers`. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "5"`.
 - `emotional` (`v1`): stores `session_micro_states` keyed by `(persona_id, session_id)` with `ttl_turns` and `updated_at`, plus `persona_outcome_receipts`.
 - `growth_memory` (`v1`): stores persona-scoped `relationships` (including `active_dates`), `milestones`, `relationship_norms` (including source turn/session provenance for forgetting), `persona_reflections`, `persona_reflection_runs`, `persona_outcome_receipts`, and `growth_statistics`.
 
@@ -488,7 +493,7 @@ Seven should behave like this:
 - technical architecture discussion: clear analysis, direct judgment, sparse humor
 - work venting: casual solidarity and light sarcasm aimed at the bad system
 - user low mood: emotional register, serious clamp, no random attack humor, session carryover suppressed
-- playful absurdity: matched situational shift, higher personality texture, optional brief `playful` carryover
+- playful absurdity: room to play or stay quiet without prescribing a reaction
 - familiar/close relationship: natural closeness guidance and user-editable shared norms, not a new persona
 - crisis: minimal, calm, operational guidance with no performance and session carryover suppressed
 

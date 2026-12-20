@@ -200,10 +200,10 @@ async def test_seven_prompt_keeps_ordinary_chat_low_intensity() -> None:
 
     assert "# 基本设定" in layers.system_prompt
     assert "# 角色：七号" in layers.system_prompt
-    assert "## 常驻语感参考" in layers.system_prompt
+    assert "## 常驻语感参考" not in layers.system_prompt
     assert "# 本轮指引" in layers.working_context
     assert "- 当前模式（chat）：" in layers.working_context
-    assert "1-2 句居多" in layers.working_context
+    assert "有自己懒得接的茬" in layers.working_context
     assert "Situation Strength" not in prompt
     assert "Persona Intensity" not in prompt
     assert "你喜欢吃什么" not in prompt
@@ -247,7 +247,7 @@ async def test_emotional_context_selects_quiet_persona_behavior(message, fatigue
     assert "区分玩笑式抱怨与真正难受" in layers.working_context
 
     if fatigue:
-        assert "第几杯了" in layers.working_context
+        assert "第几杯了" not in layers.working_context
     assert "你喜欢吃什么" not in prompt
 
 
@@ -279,8 +279,8 @@ async def test_explicit_seriousness_renders_a_clamp_separately_from_candidates()
             "echo_ai_assistant.json",
             "Echo-01",
             "随便聊聊",
-            "固定追加在场确认句",
-            ["我在", "服务队列"],
+            "发现自己想错了",
+            ["我在", "服务队列", "固定追加在场确认句"],
         ),
         (
             "en",
@@ -313,37 +313,26 @@ async def test_preset_prompt_includes_style_policy_without_stock_tails(
         assert phrase not in prompt
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "case_expected_phrase,case_inactive_phrase_a,case_inactive_phrase_b,case_user_message",
+    ("slug", "interest", "tension"),
     [
-        pytest.param(
-            "可以认大哥",
-            "止损步骤",
-            "逻辑漏洞",
-            "我整了个特别离谱的活，你听完别笑",
-            id="seven_prompt_renders_only_active_absurdity_shift",
-        ),
-        pytest.param(
-            "逻辑漏洞",
-            "可以认大哥",
-            "止损步骤",
-            "别又拿宏大叙事和道德说教压我，这套太空了",
-            id="seven_prompt_renders_only_active_hostility_shift",
-        ),
+        ("echo_ai_assistant", "方言", "舍不得放手"),
+        ("seven_hacker", "开源硬件", "接不住"),
+        ("sumen_listener", "现场录音", "犹豫"),
+        ("sichen", "历史记载", "低估"),
     ],
 )
-@pytest.mark.asyncio
-async def test_persona_prompt_includes_only_the_activated_shift(
-    case_expected_phrase,
-    case_inactive_phrase_a,
-    case_inactive_phrase_b,
-    case_user_message,
-) -> None:
-    layers = await _render_seven_layers(user_message=case_user_message)
-    assert "## 情境变化参考" in layers.working_context
-    assert case_expected_phrase in layers.working_context
-    assert case_inactive_phrase_a not in layers.working_context
-    assert case_inactive_phrase_b not in layers.working_context
+async def test_chinese_seeds_express_interests_and_tensions_without_scripts(slug, interest, tension):
+    config = _load_persona_config("zh", f"{slug}.json")
+    assert all(not r.examples for r in config.registers.values())
+    layers = await _render_persona_layers(
+        language="zh", filename=f"{slug}.json", persona_name=slug, user_message="随便聊聊",
+    )
+    for detail in [interest, tension, *config.identity_core.attention_biases]:
+        assert detail in layers.system_prompt
+    assert "[User:" not in layers.system_prompt
+    assert "## 本轮相关示例" not in layers.working_context
 
 
 @pytest.mark.asyncio
@@ -382,47 +371,24 @@ async def test_seven_prompt_close_stage_renders_closeness_guidance() -> None:
     prompt = f"{layers.system_prompt}\n{layers.working_context}"
 
     assert "## 关系阶段（交心）" in layers.working_context
-    assert "护短" in layers.working_context
-    assert "不会变成热情甜妹" in layers.working_context
+    assert "不必抢着证明自己" in layers.working_context
+    assert "乐意被对方教一手" in layers.working_context
     assert "打字然后删掉" not in prompt
     assert "一连串更离谱" not in prompt
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "message,reply,in_working_context",
-    [
-        ("外卖点了个微辣，辣得我灵魂出窍", "哪家这么阴间 ‖ 你现在嘴还活着没", False),
-        ("先忙去了，回头聊", "七号: 行，去吧", False),
-        ("你周末一般去哪玩啊", "不就住你电脑里", False),
-        ("你刚才那句让我有点不舒服。", "刚才损过头了，对不起", True),
-        ("你记错了，我没说过这件事。", "是我记错了，那句撤回", True),
-        ("我只是想吐槽，没让你修。", "七号: 行，那你骂，我先不动", True),
-    ],
+    "message",
+    ["外卖点了个微辣，辣得我灵魂出窍", "先忙去了，回头聊", "你刚才那句让我有点不舒服。",
+     "我只是想吐槽，没让你修。", "这张照片里的云很漂亮"],
 )
-async def test_seven_prompt_selects_ordinary_and_repair_examples(
-    message, reply, in_working_context
-) -> None:
+async def test_seven_prompt_leaves_social_reactions_to_the_reply_model(message):
     layers = await _render_seven_layers(user_message=message)
-    prompt = f"{layers.system_prompt}\n{layers.working_context}"
-    assert reply in prompt
-    if in_working_context:
-        assert reply in layers.working_context
-    else:
-        assert reply in layers.system_prompt
-        assert reply not in layers.working_context
-    assert "哪家这么阴间" not in layers.working_context
-    assert "今天这电量" not in prompt
-    assert "Bad:" not in prompt
-    assert "只学说话节奏、口气和低用力感，不照搬里面事件" in layers.system_prompt
-
-
-@pytest.mark.asyncio
-async def test_seven_prompt_omits_examples_when_the_topic_does_not_match() -> None:
-    layers = await _render_seven_layers(user_message="这张照片里的云很漂亮")
+    assert "## 常驻语感参考" not in layers.system_prompt
     assert "## 本轮相关示例" not in layers.working_context
-    assert "## 常驻语感参考" in layers.system_prompt
-    assert "# 角色：七号" in layers.system_prompt
+    assert "哪家这么阴间" not in layers.system_prompt
+    assert "在任何关系阶段都要诚实认错" in layers.system_prompt
 
 
 @pytest.mark.asyncio
