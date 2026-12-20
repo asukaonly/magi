@@ -34,6 +34,7 @@ export function TurnLinks({ visit, id, ids }: { visit: ChatProps; id: string; id
       return <ReaderLink label={t(decisions.tower ? 'chat.savedSong' : 'chat.group')} onClick={() => visit.goExperience('tower')} />;
     case 'blue':
     case 'tenant':
+      if (id === 'blue' && visit.state.transcript.some(turn => turn.id === 'tenant')) return null;
       return <ReaderLink label={t('chat.cat')} onClick={() => visit.openThread('books', '0927-1516.a')} />;
     case 'album-before':
       return actions.pin && <ReaderLink label={t('chat.continue')} onClick={() => visit.goExperience('pin')} />;

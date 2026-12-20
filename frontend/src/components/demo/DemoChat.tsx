@@ -1,11 +1,11 @@
-import { evidenceKey, originalIds } from './readerQueries';
-import { useRef, useState } from 'react';
+import { useRef, useState, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronDown, ChevronRight } from 'lucide-react';
 import magiMark from '@/assets/magi-mark.svg';
 import { Button } from '@/components/ui/button';
 import type { DemoTurn } from '@/runtime/demo/contracts';
+import { evidenceKey, originalIds } from './readerQueries';
 import { useConversationScroll } from './useConversationScroll';
 import { RecordRow } from './RecordRow';
 import { ReaderStatus } from './ReaderControls';
@@ -27,7 +27,9 @@ function InlineRecords({ visit, ids }: { visit: ReaderProps; ids: string[] }) {
   </div>;
 }
 
-function Turn({ visit, turn }: { visit: ChatProps; turn: DemoTurn }) {
+function Turn({ visit, turn, answerRef }: {
+  visit: ChatProps; turn: DemoTurn; answerRef?: Ref<HTMLDivElement>;
+}) {
   const { t } = useTranslation('demo');
   const [expanded, setExpanded] = useState(turn.id === 'train');
   const ids = originalIds(turn);
@@ -38,7 +40,7 @@ function Turn({ visit, turn }: { visit: ChatProps; turn: DemoTurn }) {
       <img src={magiMark} alt="" className="size-7 shrink-0" />
       <div className="min-w-0 flex-1">
         <p className="mb-1 text-xs font-medium leading-6 text-muted-foreground">{visit.state.edition.cast.assistant}</p>
-        <div className="space-y-1.5 text-[15px] leading-7">
+        <div ref={answerRef} tabIndex={-1} className="space-y-1.5 text-[15px] leading-7 outline-none">
           {turn.parts.map((part, index) => <p key={index}>{part.text}</p>)}
         </div>
         {ids.length > 0 && <div className="mt-1">
@@ -89,8 +91,8 @@ export function DemoChat(visit: ChatProps) {
             </Button>
           </div>}
         </div>}
-        <div ref={reply} tabIndex={-1} className="space-y-7 outline-none" aria-live="polite">
-          {turns.map(turn => <Turn key={turn.id} visit={visit} turn={turn} />)}
+        <div className="space-y-7" aria-live="polite">
+          {turns.map(turn => <Turn key={turn.id} visit={visit} turn={turn} answerRef={turn === latest ? reply : undefined} />)}
         </div>
       </div>
     </div>

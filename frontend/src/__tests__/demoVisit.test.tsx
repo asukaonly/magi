@@ -322,3 +322,14 @@ it('only discards a started visit when leaving is confirmed', async () => {
   await waitFor(() => expect(onExit).toHaveBeenCalledWith('welcome'));
   expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['start_demo_visit', 'stop_demo_visit']);
 });
+
+it('keeps one bookshop link with the latest nickname answer and starts keyboard navigation there', async () => {
+  const blue = turn('blue');
+  const tenant = turn('tenant');
+  fetchSample.mockResolvedValueOnce(Response.json({ ...initial, transcript: [blue, tenant] }));
+  render(<DemoVisit onExit={vi.fn()} />);
+  fireEvent.click(await screen.findByText('书店的白猫'));
+  expect(document.activeElement).toHaveTextContent(tenant.parts[0].text);
+  const link = screen.getByRole('button', { name: '翻到第一次见它的对话' });
+  expect(link.closest('article')).toHaveTextContent(tenant.user);
+});
