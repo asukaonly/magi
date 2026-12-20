@@ -3,6 +3,7 @@
 import json
 from collections import Counter
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -119,7 +120,7 @@ def check_timing(data: dict, records: dict) -> None:
             )
     for m in data["memories"]:
         stages = [*m.get("history", []), m]
-        for before, after in zip(stages, stages[1:]):
+        for before, after in pairwise(stages):
             require(max(before["refs"]) < min(after["refs"]), f"Overlapping history at {m['id']}")
 
 
@@ -141,6 +142,25 @@ def check_links(data: dict, records: dict) -> None:
     for key in ("help", "borrow"):
         require(questions[key].get("requires") == "camp.clarified", f"Leaked correction at {key}")
     require(questions["album-after"].get("requires") == "pin.accepted", "Unapproved chapter")
+    train = questions["train"]["parts"]
+    route = sorted({key for part in train for key in part["refs"]})
+    require(
+        train[0]["kind"] == "likely"
+        and [records[key]["source"] for key in route] == ["browser", "photo", "music", "photo"]
+        and all(records[key].get("place") for key in (route[1], route[3])),
+        "Ground the song guess in the route, station locations and track update alone",
+    )
+    tenant = questions["tenant"]
+    require(
+        tenant.get("after") == "blue"
+        and tenant["parts"][0]["kind"] == "likely"
+        and all(
+            records[key].get("thread") == "books"
+            for part in tenant["parts"]
+            for key in part["refs"]
+        ),
+        "Ground the nickname guess in Cheng's own bookshop messages",
+    )
     for s in stories:
         require(set(s["related"]) <= story_ids, s["id"])
         require(set(s["memories"]) <= set(memories), s["id"])
@@ -173,8 +193,10 @@ def check_links(data: dict, records: dict) -> None:
                     )
             seen.add(key)
     for album in albums.values():
-        for before, after in zip(album["chapters"], album["chapters"][1:]):
-            require(max(before["refs"]) < max(after["refs"]), f"Unordered chapters in {album['id']}")
+        for before, after in pairwise(album["chapters"]):
+            require(
+                max(before["refs"]) < max(after["refs"]), f"Unordered chapters in {album['id']}"
+            )
     for suggestion in offers.values():
         refs = suggestion["refs"]
         require(set(refs).isdisjoint(suggestion["exclude"]), suggestion["id"])

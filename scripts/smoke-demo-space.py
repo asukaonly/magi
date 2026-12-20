@@ -157,16 +157,21 @@ def run(command: list[str]) -> None:
             expected=422,
         )
         answer = a.request("ask", {"revision": first["revision"], "id": "train"})
-        assert [r["id"] for r in answer["evidence"]] == ["1124-1035", "1124-1038"]
-        assert (
-            a.request("evidence", {"ids": ["1124-1035", "1124-1038"]})["records"]
-            == answer["evidence"]
-        )
+        route = ["1124-0912", "1124-1019", "1124-1035", "1124-1126"]
+        assert [r["id"] for r in answer["evidence"]] == route
+        assert a.request("evidence", {"ids": route})["records"] == answer["evidence"]
+        assert all("shot" not in r for r in answer["evidence"])
         print(
             answer["turn"]["user"], "".join(p["text"] for p in answer["turn"]["parts"]), flush=True
         )
+        blue = a.request("ask", {"revision": answer["revision"], "id": "blue"})
+        tenant = a.request("ask", {"revision": blue["revision"], "id": "tenant"})
+        assert [r["id"] for r in tenant["evidence"]] == ["0927-1516", "1026-1251", "1206-1604"]
+        assert all(r["role"] == "user" for r in tenant["evidence"])
+        books = {r["id"]: r for r in a.request("threads/books")["messages"]}
+        assert "房客" in books["0927-1516.a"]["text"]
         edit = a.request(
-            "decide", {"revision": answer["revision"], "id": "pin", "action": "accepted"}
+            "decide", {"revision": tenant["revision"], "id": "pin", "action": "accepted"}
         )
         album = next(r for r in a.request("experiences")["saved"] if r["id"] == "atlas")
         assert album["chapters"][-1]["refs"] == ["1217-2156", "1218-2237"]
