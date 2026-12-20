@@ -3,7 +3,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -11,6 +11,97 @@ use std::time::{Duration, Instant};
 use crate::startup_diagnostics::StartupAttempt;
 use magi_service_contract::config::ServerConfig;
 use magi_service_contract::{OwnerBootstrap, StartedServer};
+
+const SERVER_BINARY: &str = if cfg!(windows) {
+    "magi-server.exe"
+} else {
+    "magi-server"
+};
+
+pub(crate) fn development_service(data: PathBuf) -> Result<(PathBuf, ServerConfig), String> {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .ok_or("Project directory is unavailable")?;
+    Ok((
+        project.join("target/debug").join(SERVER_BINARY),
+        ServerConfig::for_development(project, data),
+    ))
+}
+
+/// Resolve trusted application paths without opening any deployment or data directory.
+pub(crate) fn installed_service(
+    app: &tauri::AppHandle,
+    data: PathBuf,
+) -> Result<(PathBuf, ServerConfig), String> {
+    use tauri::Manager;
+    if cfg!(debug_assertions) {
+        return development_service(data);
+    }
+    let bundle = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("server-dist");
+    Ok((
+        bundle.join(SERVER_BINARY),
+        ServerConfig::for_bundle(&bundle, data),
+    ))
+}
+
+/// Bootstrap an owned server over its lifetime pipe and verify its single announcement.
+pub(crate) fn receive_listener(
+    owner: &mut ChildStdin,
+    output: ChildStdout,
+    token: &str,
+    pid: u32,
+    timeout: Duration,
+    cancelled: &AtomicBool,
+) -> Result<StartedServer, String> {
+    let bootstrap = OwnerBootstrap {
+        session_token: token.to_owned(),
+    };
+    writeln!(
+        owner,
+        "{}",
+        serde_json::to_string(&bootstrap).map_err(|e| e.to_string())?
+    )
+    .map_err(|e| e.to_string())?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let result = BufReader::new(output)
+            .take(4097)
+            .read_line(&mut line)
+            .map_err(|_| "Could not read service listener".to_owned())
+            .and_then(|_| {
+                if line.len() > 4096 {
+                    return Err("Service listener report exceeds size limit".into());
+                }
+                serde_json::from_str::<StartedServer>(&line)
+                    .map_err(|_| "Service did not report a valid listener".into())
+            });
+        let _ = sender.send(result);
+    });
+    let deadline = Instant::now() + timeout;
+    let info = loop {
+        if cancelled.load(Ordering::Acquire) {
+            return Err("Service launch cancelled".into());
+        }
+        if Instant::now() >= deadline {
+            return Err("Service listener startup timed out".into());
+        }
+        match receiver.recv_timeout(Duration::from_millis(50)) {
+            Ok(info) => break info?,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => return Err("Service listener report was interrupted".into()),
+        }
+    };
+    if info.server_pid != pid {
+        return Err("Service process identity does not match".into());
+    }
+    Ok(info)
+}
 
 #[derive(Clone)]
 struct LaunchSpec {
@@ -166,51 +257,17 @@ impl LocalService {
                 uuid::Uuid::new_v4().simple()
             ),
         };
-        let bootstrap = OwnerBootstrap {
-            session_token: service.session_token.clone(),
-        };
-        writeln!(
+        let info = receive_listener(
             service
                 .owner
                 .as_mut()
                 .ok_or("Service owner pipe is unavailable")?,
-            "{}",
-            serde_json::to_string(&bootstrap).map_err(|e| e.to_string())?
-        )
-        .map_err(|e| e.to_string())?;
-        let (sender, receiver) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let mut line = String::new();
-            let result = BufReader::new(output)
-                .take(4097)
-                .read_line(&mut line)
-                .map_err(|_| "Could not read service listener".to_owned())
-                .and_then(|_| {
-                    if line.len() > 4096 {
-                        return Err("Service listener report exceeds size limit".into());
-                    }
-                    serde_json::from_str::<StartedServer>(&line)
-                        .map_err(|_| "Service did not report a valid listener".into())
-                });
-            let _ = sender.send(result);
-        });
-        let deadline = Instant::now() + Duration::from_secs(config.listener_startup_timeout_secs());
-        let info = loop {
-            if cancelled.load(Ordering::Acquire) {
-                return Err("Service launch cancelled".into());
-            }
-            if Instant::now() >= deadline {
-                return Err("Service listener startup timed out".into());
-            }
-            match receiver.recv_timeout(Duration::from_millis(50)) {
-                Ok(info) => break info?,
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                Err(_) => return Err("Service listener report was interrupted".into()),
-            }
-        };
-        if info.server_pid != service.child.id() {
-            return Err("Service process identity does not match".into());
-        }
+            output,
+            &service.session_token,
+            service.child.id(),
+            Duration::from_secs(config.listener_startup_timeout_secs()),
+            cancelled,
+        )?;
         crate::connections::protocol::CenterClient::local(&info.base_url)?;
         service.base_url = info.base_url;
         log::info!(

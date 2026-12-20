@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod connections;
+mod demo_visit;
 mod desktop_log_history;
 mod desktop_presence;
 mod dmg_cleanup;
@@ -157,6 +158,7 @@ fn set_window_caption_color(
 }
 
 fn disconnect_for_app_exit(app: &AppHandle) {
+    app.state::<demo_visit::Visits>().shutdown();
     let state: State<'_, ConnectionRuntime> = app.state();
     if let Err(err) = state.shutdown() {
         log::warn!("Failed to disconnect service during app exit: {err}");
@@ -174,10 +176,7 @@ fn hide_main_window_for_exit(app: &AppHandle) {
 fn exit_after_disconnect(app: AppHandle) {
     hide_main_window_for_exit(&app);
     thread::spawn(move || {
-        let state: State<'_, ConnectionRuntime> = app.state();
-        if let Err(err) = state.shutdown() {
-            log::warn!("Failed to disconnect service during confirmed app exit: {err}");
-        }
+        disconnect_for_app_exit(&app);
         app.exit(0);
     });
 }
@@ -231,6 +230,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(ConnectionRuntime::default())
+        .manage(demo_visit::Visits::default())
         .manage(desktop_presence::DesktopPresenceState::default())
         .setup(move |app| {
             let client_directory = app.path().app_config_dir()?;
@@ -264,6 +264,13 @@ fn main() {
 
             Ok(())
         })
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+            {
+                webview.state::<demo_visit::Visits>().reload();
+            }
+        })
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 let state: State<'_, desktop_presence::DesktopPresenceState> = window.state();
@@ -284,6 +291,9 @@ fn main() {
                 }
             }
             tauri::WindowEvent::Destroyed => {
+                if window.label() == "main" {
+                    window.state::<demo_visit::Visits>().shutdown();
+                }
                 let state: State<'_, ConnectionRuntime> = window.state();
                 let _ = state.shutdown();
             }
@@ -296,6 +306,8 @@ fn main() {
             background_delivery::background_delivery_streams,
             background_delivery::recover_background_stream,
             downloads::download_portability_file,
+            demo_visit::start_demo_visit,
+            demo_visit::stop_demo_visit,
             connections::runtime::list_connection_profiles,
             connections::runtime::pair_center,
             connections::runtime::select_connection_profile,

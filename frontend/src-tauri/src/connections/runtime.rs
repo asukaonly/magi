@@ -7,10 +7,12 @@ use super::{
 };
 use crate::startup_diagnostics::{StartupAttempt, StartupReport};
 use crate::{connections, service_host};
+#[cfg(test)]
 use magi_service_contract::config::ServerConfig;
 use serde::Serialize;
 #[cfg(test)]
 use std::fs;
+#[cfg(test)]
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -256,34 +258,7 @@ async fn connect_profile(
         Profile::Local { .. } => {
             attempt.phase("preparing_service");
             let data = service_host::local_data_root()?;
-            let (binary, mut config) = if cfg!(debug_assertions) {
-                let project = Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .parent()
-                    .and_then(Path::parent)
-                    .ok_or("Project directory is unavailable")?;
-                (
-                    project.join(if cfg!(windows) {
-                        "target/debug/magi-server.exe"
-                    } else {
-                        "target/debug/magi-server"
-                    }),
-                    ServerConfig::for_development(project, data),
-                )
-            } else {
-                let bundle = app
-                    .path()
-                    .resource_dir()
-                    .map_err(|e| e.to_string())?
-                    .join("server-dist");
-                (
-                    bundle.join(if cfg!(windows) {
-                        "magi-server.exe"
-                    } else {
-                        "magi-server"
-                    }),
-                    ServerConfig::for_bundle(&bundle, data),
-                )
-            };
+            let (binary, mut config) = service_host::installed_service(&app, data)?;
             config.port = 0;
             let config_path = app
                 .path()
