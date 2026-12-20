@@ -1,0 +1,42 @@
+[
+  {
+    "id": "pin",
+    "target": "pin",
+    "initial": "waiting",
+    "actions": [
+      {
+        "to": "accepted",
+        "title": "把两次提交续进去",
+        "effect": "把两条 Git 记录挂到「把相册摊在一张地图上」末尾。原件不变，12 月 18 日的抱怨和手记仍单独保留。",
+        "text": "位置存在本机，点错可以清除。",
+        "refs": [
+          "1217-2156",
+          "1218-2237"
+        ]
+      },
+      {
+        "to": "dismissed",
+        "title": "这次不续写",
+        "effect": "保留整理到 16 日的版本。原始提交仍能查到。"
+      }
+    ]
+  },
+  {
+    "id": "camp",
+    "target": "camp",
+    "initial": "waiting",
+    "actions": [
+      {
+        "to": "dismissed",
+        "title": "这条猜错了",
+        "effect": "撤下候选，不写入「不喜欢露营」。原来八条浏览仍在。"
+      },
+      {
+        "to": "clarified",
+        "title": "补一句，帮阿禾查的",
+        "input": "help",
+        "effect": "只在这条分支里补充查询缘由，不推断两个人的喜好、购买或出行。"
+      }
+    ]
+  }
+]
