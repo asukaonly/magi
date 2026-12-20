@@ -15,6 +15,17 @@
   "periodCount_one": "{{count}} 条记录",
   "periodCount_other": "{{count}} 条记录",
   "periodEmpty": "没有记录",
+  "tryKeyword": "没找到。试试记录里出现过的词。",
+  "clearKeyword": "清空关键词",
+  "keywords": {
+    "chat": "一大片天",
+    "music": "花の塔",
+    "browser": "帐篷",
+    "photo": "宇治站",
+    "git": "photo-map",
+    "calendar": "伏见稻荷",
+    "note": "宇治川"
+  },
   "chapterSources_one": "整章依据 · {{count}} 条",
   "chapterSources_other": "整章依据 · {{count}} 条",
   "originals_one": "看 {{count}} 条原始记录",

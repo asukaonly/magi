@@ -124,6 +124,28 @@ it('continues to Friday from the train song results only during its story', asyn
   expect(screen.queryByText('回到周五晚上')).not.toBeInTheDocument();
 });
 
+it('offers original wording after a miss and keeps the selected source when trying or clearing a keyword', async () => {
+  const { props, show } = visit();
+  const search = vi.fn();
+  const miss = { revision, records: [], partial: false, next_cursor: null };
+  vi.mocked(props.client.search).mockResolvedValue(miss);
+  const view = render(show(<DemoSearch {...props} query="电车上那首歌" search={search} />));
+  fireEvent.click(await screen.findByRole('button', { name: '一大片天' }));
+  expect(search).toHaveBeenCalledWith('一大片天', undefined);
+  expect(screen.getByRole('textbox')).toHaveValue('一大片天');
+  view.rerender(show(<DemoSearch {...props} query="一大片天" source="music" search={search} />));
+  fireEvent.click(await screen.findByRole('button', { name: '花の塔' }));
+  expect(search).toHaveBeenCalledWith('花の塔', 'music');
+  expect(screen.queryByRole('button', { name: '一大片天' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '清空关键词' }));
+  expect(search).toHaveBeenLastCalledWith('', 'music');
+  expect(screen.getByRole('textbox')).toHaveValue('');
+  vi.mocked(props.client.search).mockResolvedValueOnce({ ...miss, partial: true });
+  view.rerender(show(<DemoSearch {...props} query="宇治站" source="photo" search={search} />));
+  expect(await screen.findByText('只查到了部分结果。')).toBeVisible();
+  expect(screen.queryByText('清空关键词')).not.toBeInTheDocument();
+});
+
 it('limits period navigation to the edition and drills through its home calendar even in another device timezone', async () => {
   const { props, show } = visit();
   const view = render(show(<CalendarView {...props} day={first} />));

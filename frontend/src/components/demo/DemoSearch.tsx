@@ -13,6 +13,27 @@ import type { ReaderProps } from './visit';
 
 const sources: DemoSource[] = ['music', 'note', 'chat', 'browser', 'git', 'calendar', 'photo'];
 
+function KeywordSuggestions({ source, onChoose }: { source?: DemoSource; onChoose: (keyword: string) => void }) {
+  const { t } = useTranslation('demoReader');
+  const examples: DemoSource[] = source ? [source] : ['chat', 'music', 'browser'];
+  return (
+    <div className="space-y-3 py-8">
+      <PanelStatus message={t('tryKeyword')} className="py-0" />
+      <div className="flex flex-wrap justify-center gap-2">
+        {examples.map(kind => {
+          const keyword = t(`keywords.${kind}`);
+          return (
+            <Button key={kind} variant="outline" size="sm" onClick={() => onChoose(keyword)}>
+              {keyword}
+            </Button>
+          );
+        })}
+        <Button variant="ghost" size="sm" onClick={() => onChoose('')}>{t('clearKeyword')}</Button>
+      </div>
+    </div>
+  );
+}
+
 export function DemoSearch({ state, client, query, source, search, goDay, openThread, continueFriday, goFriday }: ReaderProps & {
   query: string; source?: DemoSource; search: (query: string, source?: DemoSource) => void;
 }) {
@@ -25,6 +46,7 @@ export function DemoSearch({ state, client, query, source, search, goDay, openTh
     getNextPageParam: last => last.next_cursor,
   });
   const rows = results.data?.pages.flatMap(page => page.records);
+  const partial = results.data?.pages.some(page => page.partial);
   const trainSong = continueFriday && rows?.some(row =>
     row.id === TRAIN_TRACK && row.source === 'music' && row.title === query,
   );
@@ -41,8 +63,10 @@ export function DemoSearch({ state, client, query, source, search, goDay, openTh
     <p className="text-xs leading-5 text-muted-foreground">{t('search.hint')}</p>
     <div key={JSON.stringify([query, source])} className="min-h-0 flex-1 overflow-y-auto pb-6">
       {!rows ? <ReaderStatus query={results} /> : <>
-        {results.data?.pages.some(page => page.partial) && <PanelStatus message={t('search.partial')} />}
-        {!rows.length && !results.hasNextPage && <PanelStatus message={t('search.empty')} />}
+        {partial && <PanelStatus message={t('search.partial')} />}
+        {!rows.length && !partial && !results.hasNextPage && (query
+          ? <KeywordSuggestions source={source} onChoose={word => { setDraft(word); search(word, source); }} />
+          : <PanelStatus message={t('search.empty')} />)}
         <ul className="divide-y divide-border/60">
           {rows.map(record => <li key={record.id} className="py-1">
             <RecordRow record={record} showDay onClick={() => {

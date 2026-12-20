@@ -15,6 +15,17 @@
   "periodCount_one": "{{count}} record",
   "periodCount_other": "{{count}} records",
   "periodEmpty": "No records",
+  "tryKeyword": "No matches. Try a word from Cheng’s original records.",
+  "clearKeyword": "Clear keyword",
+  "keywords": {
+    "chat": "一大片天",
+    "music": "花の塔",
+    "browser": "帐篷",
+    "photo": "宇治站",
+    "git": "photo-map",
+    "calendar": "伏见稻荷",
+    "note": "宇治川"
+  },
   "chapterSources_one": "{{count}} source for this chapter",
   "chapterSources_other": "{{count}} sources for this chapter",
   "originals_one": "See {{count}} original",
