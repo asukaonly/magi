@@ -227,7 +227,7 @@ it('reopens the confirmed map chapter with its two commits and a way back to the
   expect(await screen.findByText(chapter.title)).toBeVisible();
   expect(await screen.findAllByRole('listitem')).toHaveLength(2);
   expect(screen.queryByText('续写这一章')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByText('和七号接着聊照片地图'));
+  fireEvent.click(screen.getByText('和七号接着聊摄影地图'));
   expect(props.goStory).toHaveBeenCalledWith('return');
 });
 
