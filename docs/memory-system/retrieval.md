@@ -451,7 +451,24 @@ candidate by 0.05. A directly linked statement in the same authorized exchange
 belongs to the same group. At most two complete user self-reports of up to
 240 characters each can appear, in chronological order. Eligibility includes
 owner, visibility, withdrawal, correction, retained scope and cloud egress
-checks even when the active chat model is local. Assistant replies stay out.
+checks even when the active chat model is local. Assistant replies never enter
+this set of user statements.
+
+With persona state memory enabled, the same local search can instead supply
+one historical exchange. Only the user's side can trigger a match, including a
+question or request. The best distinct original must lead by 0.05. Below 0.80
+it must reach 0.65 and share two independent terms with the current message
+that no rival also shares together. Exact repeats and linked follow-ups are
+excluded from this path. A linked update still uses the user-statement path.
+
+The exchange needs exactly two active L1 originals of at most 240 characters
+each. Chat verifies the user and complete freeform reply against the available,
+completed, unreplaced transcript, including all visible reply segments and the
+same persistent persona ID on both sides. Both originals must pass scope,
+governance and cloud egress checks. A miss can still yield eligible user
+statements under the original thresholds. The assistant text stays
+`conversation_only` and is labeled separately in the dynamic prompt.
+
 Before adding any quote, the host resolves inherited delivery preferences and
 pins a native-only plan for the same conversation through response persistence.
 Missing or ambiguous delivery authorization yields no quotes.
@@ -461,6 +478,8 @@ After waiting for each provider slot, the runtime re-reads the selected L1
 original and any linked turn by ID. It rechecks ownership, exact source
 identity, quoted wording, retained scope, cloud privacy, withdrawal,
 correction and the durable memory-clear generation without embedding again.
+For an exchange this also rechecks both originals, the chat transcript,
+persona ownership, the state memory setting and absence of new links.
 A changed or unverifiable source blocks the prepared request before dispatch.
 The callback and its source identities stay out of prompt and trace snapshots.
 An empty lookup installs no check.

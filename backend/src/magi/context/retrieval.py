@@ -6,7 +6,7 @@ import asyncio
 import logging
 from typing import Any
 
-from ..memory.chat_association import ChatAssociation, related_user_quotes
+from ..memory.chat_association import ChatAssociation, ExchangeVerifier, related_user_quotes
 from ..memory.hybrid_retrieval import build_query
 from ..memory.person_references import resolve_person_references
 from .contracts import ChatAssociationRequest
@@ -18,7 +18,11 @@ _ASSOCIATION_SECONDS = 0.12
 class ContextRetrievalService:
     """Own retrieval payload construction for prompt/context assembly."""
 
-    def __init__(self, unified_memory: Any = None, retrieval_service: Any = None) -> None:
+    def __init__(
+        self, unified_memory: Any = None, retrieval_service: Any = None,
+        *, verify_exchange: ExchangeVerifier | None = None,
+    ) -> None:
+        self._verify_exchange = verify_exchange
         self._unified_memory = unified_memory
         self._retrieval_service = retrieval_service
 
@@ -113,6 +117,7 @@ class ContextRetrievalService:
     ) -> ChatAssociation | None:
         association = await related_user_quotes(
             self._unified_memory, user_id=user_id, excluded_turn_ids=request.excluded_turn_ids, query=text,
+            persona_id=request.persona_id, verify_exchange=self._verify_exchange,
         )
         # Omitted destinations inherit preferences. Only pin a plan for an
         # actual match, before any quote enters a prompt or trace snapshot.

@@ -13,6 +13,7 @@ class ChatAssociationRequest:
 
     excluded_turn_ids: frozenset[str]
     pin_owner_delivery: Callable[[], Awaitable[bool]]
+    persona_id: str | None = None
 
 
 @dataclass(slots=True)

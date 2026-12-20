@@ -173,7 +173,7 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
     package = await handler._build_prompt_package(SimpleNamespace(context=context, admission=decision), ["memory_query"])
     reader.assert_awaited_once_with(
         memory, user_id="owner", excluded_turn_ids=frozenset({"t", "a", "b", "c", "d"}),
-        query=context.latest_user_message,
+        query=context.latest_user_message, persona_id=None, verify_exchange=None,
     )
     context.session_run_id = "test-run"
     request = PreparedAgentRunRequest(

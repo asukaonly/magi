@@ -57,6 +57,7 @@ class PromptSelfMemoryMixin:
             l2_entity_cards=list(payload.get("l2_entity_cards", [])),
             person_references=list(payload.get("person_references", [])),
             related_user_quotes=list(association.quotes) if association else [],
+            previous_exchange=association.exchange if association else None,
             l3_reflection_memory=list(payload.get("l3_reflection_memory", [])),
             l4_procedural_memory=list(payload.get("l4_procedural_memory", [])),
             preference_memory=preference_memory,

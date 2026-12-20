@@ -31,6 +31,7 @@ class RetrievalMemoryContext:
     preference_memory: Dict[str, Any] = field(default_factory=dict)
     person_references: list[PersonReference] = field(default_factory=list)
     related_user_quotes: list[str] = field(default_factory=list)
+    previous_exchange: tuple[str, str] | None = field(default=None, repr=False)
 
 
 @dataclass

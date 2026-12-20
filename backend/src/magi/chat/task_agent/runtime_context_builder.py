@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Callable
 
 from magi.agent.execution.attachment_resolver import LazyAttachmentResolver
@@ -22,6 +23,7 @@ from magi.llm.model_context import ModelContextProfile, unknown_model_context
 from magi.context.recent_life_brief import RecentLifeBriefService
 from magi.context.user_profile_service import UserProfileService
 
+from .previous_exchange import owns_exchange
 from .runtime_contracts import (
     ChatTaskAgentRuntimeCallbacks,
     ChatTaskAgentRuntimeConfig,
@@ -64,6 +66,7 @@ def build_chat_context_runtime_parts(
     context_retrieval_service = ContextRetrievalService(
         unified_memory=config.unified_memory,
         retrieval_service=config.hybrid_retrieval_service,
+        verify_exchange=partial(owns_exchange, config.chat_store) if config.chat_store is not None else None,
     )
 
     model_context_provider = _build_model_context_provider(config)

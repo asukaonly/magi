@@ -331,6 +331,34 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(package.prompt_context.runtime_system.cwd, "/tmp/magi")
         self.assertIn("* Working Directory: /tmp/magi", package.runtime_world_state)
 
+    async def test_switch_during_retrieval_keeps_original_persona_and_journal(self):
+        from magi.context.contracts import ChatAssociationRequest
+        from magi.personality.self_memory import SelfMemory
+
+        memory = SelfMemory("first", persona_id="first", personality_config=PersonalityConfig(name="First"))
+        journal = SimpleNamespace(relevant=AsyncMock(return_value=[]))
+
+        async def retrieve(**kwargs):
+            self.assertEqual(kwargs["chat_association"].persona_id, "first")
+            await memory.reload_personality(
+                "second", personality_config=PersonalityConfig(name="Second"), persona_id="second",
+                record_switch_milestone=False,
+            )
+            return {}
+
+        service = ContextAssemblyService(
+            agent_id="chat", agent_type="chat",
+            prompt_context_assembler=PromptContextAssembler(persona_journal_service_factory=lambda: journal),
+            prompt_context_renderer=PromptContextRenderer(), memory=memory, retrieval_memory_provider=retrieve,
+        )
+        package = await service.build_prompt_package(
+            user_id="owner", session_id="new", user_message="Hello", task_category="general", scenario="chat",
+            persona_id="first", chat_association=ChatAssociationRequest(frozenset({"t"}), AsyncMock()),
+        )
+        self.assertEqual(memory.persona_id, "second")
+        self.assertEqual(package.prompt_context.self_memory.persona_turn_plan.persona_name, "First")
+        journal.relevant.assert_awaited_once_with(user_id="owner", persona_id="first", query="Hello")
+
     async def test_missing_pinned_persona_never_uses_active_journal(self):
         assembler = PromptContextAssembler()
         journal = SimpleNamespace(relevant=AsyncMock())

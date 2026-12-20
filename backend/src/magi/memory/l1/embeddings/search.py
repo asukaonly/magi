@@ -31,7 +31,9 @@ class _RankedEventChunks:
 class L1EventEmbeddingSearchMixin(HistoryScoringMixin):
     """Own semantic search over L1 event chunks and ranked event hydration."""
 
-    async def local_chat_candidates(self, *, query: str, user_id: str) -> list[dict[str, Any]]:
+    async def local_chat_candidates(
+        self, *, query: str, user_id: str, include_dialogue: bool = False,
+    ) -> list[dict[str, Any]]:
         """Probe a fixed local KNN prefix and score only visible single-chunk originals."""
         host = cast(L1EventEmbeddingHostProtocol, self)
         service, index = host._embedding_service, host._vector_index
@@ -54,7 +56,8 @@ class L1EventEmbeddingSearchMixin(HistoryScoringMixin):
         )
         rows = await self._fetch_ranked_events(
             hits=hits, session_id=None, user_id=user_id, event_type=None, source_filters=["chat"],
-            domain_filters=None, l1_retrieval_scopes=["fact_authoritative"], limit=24,
+            domain_filters=None, limit=24,
+            l1_retrieval_scopes=["fact_authoritative", "conversation_only"] if include_dialogue else ["fact_authoritative"],
         )
         eligible = [row for row in rows if (
             row["embedding_profile_id"] == profile.profile_id and row["embedding_status"] == EMBEDDING_STATUS_READY

@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import replace
+from functools import partial
 import math
 import os
 from pathlib import Path
@@ -13,6 +14,10 @@ import pytest
 
 from _shared.memory_stores import build_memory_store
 from magi.chat.projector import ChatProjector
+from magi.chat.storage.sqlite_store import SqliteChatRepository
+from magi.chat.task_agent.previous_exchange import owns_exchange
+from magi.personality.loader import PersonalityConfig
+from magi_plugin_sdk.storage_models.chat import ChatMessageRecord, ChatSessionRecord, ChatTurnRecord
 from magi.config.models import LocalEmbeddingSettings
 from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
 from magi.context.contracts import ChatAssociationRequest
@@ -294,3 +299,150 @@ async def test_dispatch_rechecks_already_rendered_originals_after_queue(memory, 
         await reference.before_dispatch()
     assert _FIRST not in str(failed.value)
     manager.embed_history_query.assert_awaited_once_with(_QUERY)
+
+
+@pytest.fixture
+async def previous_chat(tmp_path, ensure_db_schema):
+    path = tmp_path / "chat.db"
+    ensure_db_schema("chat", path)
+    chat = SqliteChatRepository(db_path=str(path))
+    await chat.upsert_session(ChatSessionRecord(
+        session_id="old", user_id="u", title="Old", title_overridden=False, summary="",
+        created_at_ms=1, updated_at_ms=1, last_message_at_ms=None, last_user_message_at_ms=None,
+        last_message_preview="", last_user_message_preview="", message_count=0, archived_at_ms=None,
+        deleted_at_ms=None,
+    ))
+    await chat.upsert_turn(ChatTurnRecord(
+        turn_id="1", session_id="old", user_id="u", status="completed", trace_id=None, response_mode="final_only",
+        execution_mode="agent_run", ux_plan_json="{}", created_at_ms=1, updated_at_ms=2, completed_at_ms=2,
+        error_text=None,
+    ))
+    for i, (role, kind, text) in enumerate([
+        ("user", "user_text", _FIRST), ("assistant", "assistant_final", "不可靠的助手假设。"),
+    ]):
+        await chat.append_message(ChatMessageRecord(
+            message_id=f"m-1-{i}", turn_id="1", user_id="u", session_id="old", message_kind=kind, role=role,
+            content_text=text, payload_json="{}", is_final=True, is_visible=True, sequence_no=i + 1,
+            replaces_message_id=None, replaced_by_message_id=None, persona_id="one", created_at_ms=i + 1,
+        ))
+    return chat
+
+
+async def _with_persona(memory, chat, *, persona_id="one", delivery=True, allow=True, query=_QUERY):
+    lookup = ContextRetrievalService(memory, verify_exchange=partial(owns_exchange, chat))
+    service = ContextAssemblyService(
+        agent_id="u", agent_type="chat", prompt_context_assembler=PromptContextAssembler(),
+        prompt_context_renderer=PromptContextRenderer(),
+        retrieval_memory_provider=lookup.build_retrieved_memory_payload,
+        persona_lookup=lambda pid: {"slug": "same-display-name", "persona_id": pid, "config": PersonalityConfig()},
+    )
+    return await service.build_prompt_package(
+        user_id="u", session_id="new", user_message=query, task_category="general", persona_id=persona_id,
+        chat_association=ChatAssociationRequest(frozenset({"current"}), AsyncMock(return_value=delivery)),
+        allow_implicit_memory=allow,
+    )
+
+
+async def test_verified_reply_is_history_only_for_the_persona_that_said_it(memory, previous_chat, monkeypatch):
+    await _turn(memory, 1, _FIRST)
+    package = await _with_persona(memory, previous_chat)
+    ref = package.prompt_context.self_memory
+    assert ref.retrieval_memory.previous_exchange == (_FIRST, "不可靠的助手假设。")
+    assert not ref.retrieval_memory.related_user_quotes
+    assert package.working_context.count(_FIRST) == 1
+    assert '"your_reply": "不可靠的助手假设。"' in package.working_context
+    assert "不可靠的助手假设" not in package.system_prompt
+    await ref.before_dispatch()
+    for args in ({"persona_id": "two"}, {"persona_id": None}, {"delivery": False}, {"allow": False}):
+        other = await _with_persona(memory, previous_chat, **args)
+        assert "不可靠的助手假设" not in other.working_context
+        assert other.system_prompt == package.system_prompt
+    monkeypatch.setattr("magi.chat.task_agent.previous_exchange.get_personality_feature_flags",
+                        lambda: SimpleNamespace(state_memory_enabled=False))
+    assert "不可靠的助手假设" not in (await _with_persona(memory, previous_chat)).working_context
+    with pytest.raises(RuntimeError, match="expired"):
+        await ref.before_dispatch()
+
+
+@pytest.mark.parametrize("change", ["hidden", "forgotten", "correction", "persona", "replaced", "stale", "private"])
+async def test_both_sides_of_exchange_must_survive_dispatch(memory, previous_chat, change, monkeypatch):
+    await _turn(memory, 1, _FIRST)
+    ref = (await _with_persona(memory, previous_chat)).prompt_context.self_memory
+    assert ref.retrieval_memory.previous_exchange
+    if change == "forgotten":
+        await memory.forget_chat_message_source(
+            user_id="u", session_id="old", turn_id="1", message_id="m-1-1",
+            source="chat", event_type="AIResponse",
+        )
+    elif change == "hidden":
+        await previous_chat.hide_message(session_id="old", message_id="m-1-1")
+    elif change in {"correction", "private"}:
+        fetch = memory.l1.fetch_events
+
+        async def changed(*args, **kwargs):
+            rows = await fetch(*args, **kwargs)
+            for row in rows:
+                if row["author_type"] == "assistant":
+                    if change == "private":
+                        row["metadata_json"] = {"exclude_from_llm": True}
+                    else:
+                        row["correction_status"] = "corrected"
+            return rows
+
+        monkeypatch.setattr(memory.l1, "fetch_events", changed)
+    else:
+        rows = await previous_chat.list_messages_for_turn(turn_id="1")
+        if change == "persona":
+            rows[-1].persona_id = "different"
+        elif change == "replaced":
+            rows[-1].replaced_by_message_id = "superseding"
+        else:
+            rows[-1].content_text = "An edited message"
+        monkeypatch.setattr(previous_chat, "list_messages_for_turn", AsyncMock(return_value=rows))
+    with pytest.raises(RuntimeError, match="expired"):
+        await ref.before_dispatch()
+    assert "不可靠的助手假设" not in (await _with_persona(memory, previous_chat)).working_context
+
+
+async def test_weaker_match_requires_independent_details_and_an_unambiguous_turn(memory, previous_chat, monkeypatch):
+    from magi.memory.chat_association import _corroborated
+
+    await _turn(memory, 1, _FIRST)
+    rows = await memory.l1.local_chat_candidates(query=_QUERY, user_id="u")
+    rows[0]["cosine"] = 0.70
+    monkeypatch.setattr(memory.l1, "local_chat_candidates", AsyncMock(return_value=rows))
+    assert not _corroborated("今天的电影院", "今天去电影院")
+    assert _corroborated(_QUERY, _FIRST)
+    assert await _read(memory) == []
+    assert (await _with_persona(memory, previous_chat)).prompt_context.self_memory.retrieval_memory.previous_exchange
+    miss = await _with_persona(memory, previous_chat, query="今天在北门吃饭。")
+    assert miss.prompt_context.self_memory.before_dispatch is None
+    rows.append(dict(rows[0], turn_id="different", cosine=0.67))
+    ambiguous = await _with_persona(memory, previous_chat)
+    assert ambiguous.prompt_context.self_memory.before_dispatch is None
+
+
+async def test_exchange_cannot_displace_a_linked_update(memory, previous_chat):
+    await _turn(memory, 1, _FIRST)
+    reference = (await _with_persona(memory, previous_chat)).prompt_context.self_memory
+    assert reference.retrieval_memory.previous_exchange
+    await _turn(memory, 2, _LATER)
+    assert await memory.store_chat_turn_links(
+        user_id="u", session_id="old", links=[ChatTurnLink("2", "1", "continues")],
+    ) == 1
+    with pytest.raises(RuntimeError, match="expired"):
+        await reference.before_dispatch()
+    new = (await _with_persona(memory, previous_chat)).prompt_context.self_memory.retrieval_memory
+    assert not new.previous_exchange and new.related_user_quotes == [_FIRST, _LATER]
+
+
+async def test_exchange_validates_each_bubble_against_canonical_reply(previous_chat):
+    user, bubble = await previous_chat.list_messages_for_turn(turn_id="1")
+    first = replace(bubble, message_kind="assistant_rhythm_segment", content_text="First")
+    last = replace(first, message_id="last", content_text="Second")
+    previous_chat.list_messages_for_turn = AsyncMock(return_value=[user, first, last])
+    source = dict(user_id="u", session_id="old", turn_id="1", source_item_id=user.message_id, content=_FIRST)
+    reply = dict(source_item_id=first.message_id, content="First\nSecond")
+    assert await owns_exchange(previous_chat, "one", source, reply)
+    last.is_visible = False
+    assert not await owns_exchange(previous_chat, "one", source, reply)

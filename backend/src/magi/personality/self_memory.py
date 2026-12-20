@@ -1,4 +1,5 @@
 """SelfMemory facade for persona-scoped session carryover, relationships, norms, and milestones."""
+from copy import copy
 import logging
 from typing import Dict, Optional, List
 from dataclasses import asdict
@@ -41,6 +42,14 @@ class SelfMemory:
 
         # cache - store parsed personality config
         self._personality_config: Optional[PersonalityConfig] = personality_config
+
+    def prompt_snapshot(self) -> "SelfMemory":
+        """Pin config and engine references for the lifetime of one read-only prompt build.
+
+        Persona switches replace these objects. The engines themselves still read
+        live governed data, so the snapshot never caches conversation evidence.
+        """
+        return copy(self)
 
     async def init(self):
         """Initialize personality config and learned persona stores."""

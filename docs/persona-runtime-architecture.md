@@ -506,6 +506,22 @@ Seven should behave like this:
 
 These checks are maintained as prompt fixtures and automated tests.
 
+## Remembering an earlier conversation
+
+Chat pins the requested persona and its config and engine references before
+retrieval. An in-flight prompt retains that identity across an active-persona
+switch. The persistent persona ID scopes journal reads and transcript checks.
+A shared name, avatar or builtin slot cannot establish authorship.
+
+In plain native chat with persona state memory enabled, [bounded L1
+retrieval](./memory-system/retrieval.md) may return one verified earlier
+exchange with this persona. The dynamic context separates the user's words
+from the persona's earlier reply. That reply can ground an earlier opinion,
+without establishing a user preference, agreement or completed action. The
+chat and memory owners verify both sides again before provider dispatch.
+There is no background reflection requirement, additional model decision,
+change to the shared system instructions or new durable copy of the dialogue.
+
 ## Background reflection and recent thoughts
 
 Background reflection and proactive sharing are independent, opt-in personality
@@ -530,8 +546,8 @@ All writes recheck the memory epoch, evidence, persona revision and current flag
 The first implementation conservatively invalidates thoughts on any subject revision;
 finer dependency tracking can replace this only with equivalent correction coverage.
 
-Chat context retrieves at most two currently valid thoughts with lexical topic
-matches. Interpretations remain subordinate to current instructions and factual
+Chat context retrieves at most two currently valid thoughts using lexical
+matches and semantic similarity when available. Interpretations remain subordinate to current instructions and factual
 memory. Disabling new background reflection preserves existing thoughts; disabling
 persona state memory also prevents their prompt use and proactive sharing.
 

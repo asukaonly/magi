@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import inspect
 from typing import Any, Callable
 
@@ -109,6 +109,13 @@ class ContextAssemblyService:
             session_id=session_id,
             workspace_path=workspace_path,
         )
+        (
+            prompt_memory,
+            prompt_persona_name,
+            resolved_persona_id,
+        ) = await self._resolve_prompt_persona(persona_id)
+        if chat_association:
+            chat_association = replace(chat_association, persona_id=resolved_persona_id)
         retrieved_memory_payload = self._empty_retrieval_payload()
         should_retrieve = bool(
             allow_implicit_memory
@@ -147,11 +154,6 @@ class ContextAssemblyService:
                     if self._retrieval_payload_has_content(retrieved_memory_payload)
                     else "empty"
                 )
-        (
-            prompt_memory,
-            prompt_persona_name,
-            resolved_persona_id,
-        ) = await self._resolve_prompt_persona(persona_id)
         prompt_context = await self._prompt_context_assembler.assemble(
             agent_id=self._agent_id,
             agent_type=self._agent_type,
@@ -263,7 +265,10 @@ class ContextAssemblyService:
         self,
         persona_id: str | None,
     ) -> tuple[Any, str, str | None]:
-        base_memory = self._memory
+        from ..personality.self_memory import SelfMemory
+
+        # Capture the original engines before local search can yield to a persona switch.
+        base_memory = self._memory.prompt_snapshot() if isinstance(self._memory, SelfMemory) else self._memory
         base_persona_name = str(getattr(base_memory, "personality_name", "") or "").strip()
         normalized_persona_id = str(persona_id or "").strip()
         if not normalized_persona_id:
@@ -305,7 +310,7 @@ class ContextAssemblyService:
 
             repo = PersonaRepository(str(get_runtime_paths().persona_registry_db_path))
             await repo.init()
-            record = await repo.get(persona_id, include_deleted=True)
+            record = await repo.get(persona_id)
             return _ResolvedPromptPersona(
                 persona_id=record.persona_id,
                 persona_name=record.slug,
@@ -332,7 +337,7 @@ class ContextAssemblyService:
                 getattr(raw, "slug", None) or getattr(raw, "persona_name", None) or ""
             ).strip()
             resolved_id = str(getattr(raw, "persona_id", None) or persona_id).strip()
-        if config is None or not resolved_id or not persona_name:
+        if config is None or resolved_id != persona_id or not persona_name:
             return None
         return _ResolvedPromptPersona(
             persona_id=resolved_id,
