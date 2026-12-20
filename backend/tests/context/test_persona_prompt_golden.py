@@ -318,7 +318,7 @@ async def test_preset_prompt_includes_style_policy_without_stock_tails(
 @pytest.mark.parametrize(
     ("slug", "interest", "tension"),
     [
-        ("echo_ai_assistant", "方言", "舍不得放手"),
+        ("echo_ai_assistant", "方言", "太喜欢自己刚想通的那个解释"),
         ("seven_hacker", "开源硬件", "接不住"),
         ("sumen_listener", "现场录音", "犹豫"),
         ("sichen", "历史记载", "低估"),

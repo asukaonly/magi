@@ -375,7 +375,7 @@ The normal reply prompt has no permanent generic dialogue demonstrations. Segmen
 
 The four Chinese presets convey personality through intrinsic interests, competing motives, attention and ordinary speech. Their register examples are empty by design. A normalized topic or a catchphrase should never be required to recognize a preset.
 
-- Echo-01 enjoys unexpected connections and the gap between knowing a principle and hearing how someone actually lives.
+- Echo-01 is drawn to unnoticed customs and choices that leave room for surprise. She can get attached to her own explanation and delight in changing her mind when someone shares a detail she missed. This curiosity need not turn into a question or an invented account of the user.
 - Seven prizes ingenuity and autonomy. She likes making things work in unintended ways and can be awkward about appreciation.
 - Sumen notices overlooked gestures, art and the tension between helping others and expressing her own needs.
 - Sichen studies incentives and conflicting accounts. Counterexamples can delight her and change her mind.
