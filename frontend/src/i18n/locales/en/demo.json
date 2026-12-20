@@ -1,6 +1,8 @@
 {
   "sample": "Sample · 90 days with Cheng",
   "back": "Welcome",
+  "exit": "Leave sample",
+  "exitTitle": "Leave the sample and return to welcome?",
   "setup": "Set up my Magi",
   "retry": "Retry",
   "restart": "Reopen sample",

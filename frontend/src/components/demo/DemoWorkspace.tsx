@@ -9,7 +9,7 @@ import type { DemoScale, DemoSource } from '@/runtime/demo/contracts';
 import { DemoChat } from './DemoChat';
 import { DemoTimeline } from './DemoTimeline';
 import { DemoExperiences } from './DemoExperiences';
-import { DemoMemories } from './DemoMemories';
+import { DemoMemories, type MemorySection } from './DemoMemories';
 import { DemoSearch } from './DemoSearch';
 import { OriginalsSheet, type Selection } from './OriginalsSheet';
 import type { DemoVisitProps, ReaderProps } from './visit';
@@ -19,8 +19,13 @@ type Page =
   | { view: 'chat'; story: string }
   | { view: 'timeline'; day: string; recordId?: string; scale?: DemoScale; readChapters?: boolean }
   | { view: 'experiences'; experienceId?: string }
-  | { view: 'memory'; memoryId?: string }
+  | { view: 'memory'; memoryId?: string; section?: MemorySection }
   | { view: 'search'; query: string; source?: DemoSource };
+
+interface Entry {
+  page: Page;
+  position: NonNullable<ReaderProps['position']>;
+}
 
 interface WorkspaceProps extends DemoVisitProps {
   session: VisitSession;
@@ -37,25 +42,25 @@ function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 's
 }) {
   const { t } = useTranslation('demo');
   const { state, busy, problem, decide, effect, dismissEffect } = actions;
-  const [confirming, setConfirming] = useState(false);
-  const [pages, setPages] = useState<Page[]>([{ view: 'chat', story: 'sky' }]);
+  const [confirming, setConfirming] = useState<'exit' | 'reset'>();
+  const [pages, setPages] = useState<Entry[]>([{ page: { view: 'chat', story: 'sky' }, position: {} }]);
   const [selection, setSelection] = useState<Selection>();
   const [sheetOpen, setSheetOpen] = useState(false);
-  const page = pages[pages.length - 1];
+  const { page, position } = pages[pages.length - 1];
   const today = state.edition.as_of.slice(0, 10);
-  const currentStory = [...pages].reverse().find(item => item.view === 'chat')?.story ?? 'sky';
+  const currentStory = [...pages].reverse().map(entry => entry.page).find(item => item.view === 'chat')?.story ?? 'sky';
 
   function navigate(next: Page, replace = false) {
     dismissEffect();
     setSheetOpen(false);
-    setPages(stack => [...(replace ? stack.slice(0, -1) : stack.slice(-24)), next]);
+    setPages(stack => [...(replace ? stack.slice(0, -1) : stack.slice(-24)), { page: next, position: {} }]);
   }
   function open(selected: Selection) {
     setSelection(selected);
     setSheetOpen(true);
   }
   const reader: ReaderProps = {
-    state, client, busy, decide,
+    state, client, busy, decide, position,
     continueFriday: state.transcript.some(turn => turn.id === 'train')
       && !state.transcript.some(turn => turn.id === 'weekend'),
     openEvidence: ids => open({ type: 'evidence', ids }),
@@ -80,7 +85,8 @@ function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 's
         find={(query, source) => navigate({ view: 'search', query, source })} />;
       case 'timeline': return <DemoTimeline {...reader} {...page} onPeriodChange={period => navigate({ ...page, ...period }, true)} />;
       case 'experiences': return <DemoExperiences {...reader} experienceId={page.experienceId} />;
-      case 'memory': return <DemoMemories {...reader} memoryId={page.memoryId} />;
+      case 'memory': return <DemoMemories {...reader} memoryId={page.memoryId} section={page.section ?? 'about'}
+        onSectionChange={section => navigate({ ...page, section }, true)} />;
       case 'search': return <DemoSearch {...reader} query={page.query} source={page.source}
         search={(query, source) => navigate({ view: 'search', query, source }, true)} />;
     }
@@ -88,14 +94,17 @@ function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 's
 
   return <div className="absolute inset-0 flex flex-col overflow-hidden bg-[hsl(var(--app-chrome-surface))] text-foreground">
     <header className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-2 pt-1">
-      <Button size="sm" variant="ghost" onClick={() => onExit('welcome')}><LogOut className="size-4 rotate-180" />{t('back')}</Button>
-      <span className="mr-auto border-l border-border pl-4 text-sm font-medium">{t('sample')}</span>
       {pages.length > 1 && problem !== 'unavailable' && <Button size="sm" variant="ghost"
         onClick={() => { dismissEffect(); setPages(items => items.slice(0, -1)); }}>
         <ArrowLeft className="size-3.5" />{t('previous')}
       </Button>}
-      <Button size="sm" variant="ghost" disabled={busy || problem === 'unavailable'} onClick={() => setConfirming(true)}><RotateCcw className="size-3.5" />{t('reset')}</Button>
-      <Button size="sm" onClick={() => onExit('location')}>{t('setup')}<ArrowRight className="size-3.5" /></Button>
+      <span className="mr-auto pl-1 text-sm font-medium">{t('sample')}</span>
+      <Button size="sm" variant="ghost" onClick={() => {
+        if (state.transcript.length || Object.keys(state.decisions).length) setConfirming('exit');
+        else onExit('welcome');
+      }}><LogOut className="size-4" />{t('exit')}</Button>
+      <Button size="sm" variant="ghost" disabled={busy || problem === 'unavailable'} onClick={() => setConfirming('reset')}><RotateCcw className="size-3.5" />{t('reset')}</Button>
+      <Button size="sm" variant="outline" onClick={() => onExit('location')}>{t('setup')}<ArrowRight className="size-3.5" /></Button>
     </header>
     <div className="flex min-h-0 flex-1 flex-col gap-2 px-2 pb-2 md:flex-row">
       {problem !== 'unavailable' && <nav aria-label={t('sample')} className="flex shrink-0 gap-1 overflow-auto px-1 md:w-48 md:flex-col lg:w-52">
@@ -106,8 +115,12 @@ function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 's
         {state.stories.map(story => {
           const selected = page.view === 'chat' && page.story === story.id;
           return <Button key={story.id} variant="ghost" aria-current={selected ? 'true' : undefined}
-            className={cn(navClass(selected), 'text-[13px] font-normal')}
-            onClick={() => { if (!selected) reader.goStory(story.id); }}>{story.short}</Button>;
+            className={cn(navClass(false), 'gap-2 text-[13px] font-normal',
+              selected ? 'font-medium text-accent-foreground' : 'text-muted-foreground')}
+            onClick={() => { if (!selected) reader.goStory(story.id); }}>
+            <span aria-hidden className={cn('size-1.5 shrink-0 rounded-full', selected && 'bg-primary')} />
+            {story.short}
+          </Button>;
         })}
         <p className="mt-auto hidden px-3 py-4 text-xs leading-5 text-muted-foreground md:block">{t('temporary')}</p>
       </nav>}
@@ -123,8 +136,13 @@ function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 's
       </main>
     </div>
     {selection && problem !== 'unavailable' && <OriginalsSheet {...reader} selection={selection} open={sheetOpen} onClose={() => setSheetOpen(false)} />}
-    <ConfirmDialog open={confirming} title={t('resetTitle')} description={t('resetDescription')}
-      confirmLabel={t('reset')} onCancel={() => setConfirming(false)} onConfirm={() => { setConfirming(false); actions.reset(); }} />
+    <ConfirmDialog open={!!confirming} title={t(confirming === 'exit' ? 'exitTitle' : 'resetTitle')}
+      description={t('resetDescription')} confirmLabel={t(confirming === 'exit' ? 'exit' : 'reset')}
+      onCancel={() => setConfirming(undefined)} onConfirm={() => {
+        setConfirming(undefined);
+        if (confirming === 'exit') onExit('welcome');
+        else actions.reset();
+      }} />
   </div>;
 }
 

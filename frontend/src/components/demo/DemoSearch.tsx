@@ -9,6 +9,7 @@ import { PanelStatus } from '@/components/ui/panel-status';
 import type { DemoSource } from '@/runtime/demo/contracts';
 import { RecordRow } from './RecordRow';
 import { ReaderLink, ReaderStatus, TRAIN_TRACK } from './ReaderControls';
+import { useReadingPosition } from './useReadingPosition';
 import type { ReaderProps } from './visit';
 
 const sources: DemoSource[] = ['music', 'note', 'chat', 'browser', 'git', 'calendar', 'photo'];
@@ -34,7 +35,7 @@ function KeywordSuggestions({ source, onChoose }: { source?: DemoSource; onChoos
   );
 }
 
-export function DemoSearch({ state, client, query, source, search, goDay, openThread, continueFriday, goFriday }: ReaderProps & {
+export function DemoSearch({ state, client, query, source, search, position, goDay, openThread, continueFriday, goFriday }: ReaderProps & {
   query: string; source?: DemoSource; search: (query: string, source?: DemoSource) => void;
 }) {
   const { t } = useTranslation('demo');
@@ -46,6 +47,7 @@ export function DemoSearch({ state, client, query, source, search, goDay, openTh
     getNextPageParam: last => last.next_cursor,
   });
   const rows = results.data?.pages.flatMap(page => page.records);
+  const viewport = useReadingPosition(position, !!rows);
   const partial = results.data?.pages.some(page => page.partial);
   const trainSong = continueFriday && rows?.some(row =>
     row.id === TRAIN_TRACK && row.source === 'music' && row.title === query,
@@ -61,7 +63,7 @@ export function DemoSearch({ state, client, query, source, search, goDay, openTh
       <Button type="submit"><Search className="size-4" />{t('search.submit')}</Button>
     </form>
     <p className="text-xs leading-5 text-muted-foreground">{t('search.hint')}</p>
-    <div key={JSON.stringify([query, source])} className="min-h-0 flex-1 overflow-y-auto pb-6">
+    <div ref={viewport} key={JSON.stringify([query, source])} className="min-h-0 flex-1 overflow-y-auto pb-6">
       {!rows ? <ReaderStatus query={results} /> : <>
         {partial && <PanelStatus message={t('search.partial')} />}
         {!rows.length && !partial && !results.hasNextPage && (query

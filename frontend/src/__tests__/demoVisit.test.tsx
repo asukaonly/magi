@@ -301,4 +301,24 @@ it('keeps weekend as an open question and ties the correction and its next step 
   expect(screen.queryByText('这条猜错了')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '再问问七号怎么看露营' }));
   expect(screen.getByText(turn('reject').user)).toHaveFocus();
+  fireEvent.click(screen.getByText('返回上一页'));
+  expect(screen.getByRole('radio', { name: '待确认' })).toBeChecked();
+  expect(screen.getByRole('button', { name: '再问问七号怎么看露营' })).toHaveFocus();
+  expect(screen.getByText(/8 条浏览记录都还在/)).toBeVisible();
+});
+
+it('only discards a started visit when leaving is confirmed', async () => {
+  fetchSample.mockResolvedValueOnce(Response.json(sample))
+    .mockResolvedValueOnce(Response.json({ revision: second, records: evidence }));
+  const onExit = vi.fn();
+  render(<DemoVisit onExit={onExit} />);
+  await screen.findByText('11/24 10:35');
+  fireEvent.click(screen.getByText('退出示例'));
+  expect(onExit).not.toHaveBeenCalled();
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('取消'));
+  expect(screen.getByText('11/24 10:35')).toBeVisible();
+  fireEvent.click(screen.getByText('退出示例'));
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('退出示例'));
+  await waitFor(() => expect(onExit).toHaveBeenCalledWith('welcome'));
+  expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['start_demo_visit', 'stop_demo_visit']);
 });

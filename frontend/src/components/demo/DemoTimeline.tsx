@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { parseISO } from 'date-fns';
 import { ChevronRight } from 'lucide-react';
@@ -10,6 +10,7 @@ import type { DemoRecord, DemoTimeline as Timeline } from '@/runtime/demo/contra
 import { RecordRow } from './RecordRow';
 import { Originals, ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK, useDemoExperiences } from './ReaderControls';
 import { periodLabel, ReaderDate, type ReadingPeriod } from './ReaderDate';
+import { useReadingPosition } from './useReadingPosition';
 import type { ReaderProps } from './visit';
 
 interface TimelineProps extends ReaderProps {
@@ -175,15 +176,15 @@ export function DemoTimeline(visit: TimelineProps) {
     queryFn: ({ signal }) => client.timeline(day, scale, signal),
     retry: false,
   });
-  const body = useRef<HTMLDivElement>(null);
+  const body = useReadingPosition(visit.position, !!query.data);
   useLayoutEffect(() => {
     const panel = body.current;
-    if (!panel) return;
+    if (!panel || visit.position?.top !== undefined) return;
     const target = !guided && !directToChapters && recordId && panel.querySelector('li[aria-current="true"]');
     panel.scrollTop = target
       ? panel.scrollTop + target.getBoundingClientRect().top - panel.getBoundingClientRect().top - 40
       : 0;
-  }, [day, scale, guided, directToChapters, query.data, recordId]);
+  }, [body, day, scale, guided, directToChapters, query.data, recordId, visit.position]);
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-4 sm:px-7">

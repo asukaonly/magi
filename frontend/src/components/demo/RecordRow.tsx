@@ -42,6 +42,6 @@ export function RecordRow({ record, onClick, showDay, compact }: RecordRowProps)
   </>;
   const layout = 'flex w-full items-start gap-3 rounded-lg px-2 text-left ' + (compact ? 'py-1.5' : 'py-2');
   return onClick
-    ? <button type="button" className={layout + ' hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring'} onClick={onClick}>{body}</button>
+    ? <button type="button" data-reader-anchor={record.id} className={layout + ' hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring'} onClick={onClick}>{body}</button>
     : <div className={layout}>{body}</div>;
 }

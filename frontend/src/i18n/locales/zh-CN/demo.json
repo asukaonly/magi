@@ -1,6 +1,8 @@
 {
   "sample": "示例空间 · 小澄的 90 天",
   "back": "返回欢迎页",
+  "exit": "退出示例",
+  "exitTitle": "退出示例，回到欢迎页？",
   "setup": "开始我的 Magi",
   "retry": "重试",
   "restart": "重新打开示例",

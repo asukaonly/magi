@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useReadingPosition } from './useReadingPosition';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { CampingReview } from './CampingReview';
@@ -24,30 +24,34 @@ function MemoryItem({ memory, visit }: { memory: DemoMemory; visit: ReaderProps 
       </li>)}
     </ol>}
     {memory.id === 'camp' && <CampingReview visit={visit} />}
-    {memory.id === 'pace-check' && <ReaderLink label={t('memory.weekend')} onClick={visit.goFriday} />}
+    {memory.id === 'pace-check' && <ReaderLink anchor="pace-check" label={t('memory.weekend')} onClick={visit.goFriday} />}
   </li>;
 }
 
 const sections = ['about', 'pending', 'recaps', 'threads'] as const;
 
-export function DemoMemories({ memoryId, ...visit }: ReaderProps & { memoryId?: string }) {
+export type MemorySection = typeof sections[number];
+
+export function DemoMemories({ memoryId, section, onSectionChange, ...visit }: ReaderProps & {
+  memoryId?: string; section: MemorySection; onSectionChange: (section: MemorySection) => void;
+}) {
   const { t } = useTranslation('demo');
-  const [section, setSection] = useState<typeof sections[number]>('about');
   const { state, client, openThread, openEvidence } = visit;
   const result = useQuery({
     queryKey: ['demo', state.revision, 'memories'],
     queryFn: ({ signal }) => client.memories(signal),
   });
+  const viewport = useReadingPosition(visit.position, !!result.data);
   if (!result.data) return <ReaderStatus query={result} />;
   const { items, recaps } = result.data;
   const priority = memoryId ?? 'cup';
   const pending = items.filter(item => item.state === 'pending' && state.actions[item.id]?.length);
   const about = items.filter(item => !pending.includes(item))
     .sort((a, b) => Number(b.id === priority) - Number(a.id === priority));
-  return <div className="min-h-0 flex-1 overflow-y-auto">
+  return <div ref={viewport} className="min-h-0 flex-1 overflow-y-auto">
     <div className="mx-auto w-full max-w-3xl space-y-4 px-6 py-6">
       <h1 className="font-editorial text-2xl font-semibold">{t('memory.title')}</h1>
-      <SegmentedControl label={t('memory.title')} value={section} onChange={setSection}
+      <SegmentedControl label={t('memory.title')} value={section} onChange={onSectionChange}
         options={sections.map(value => ({ value, label: t(`memory.${value}`) }))} />
       {section === 'pending' && state.decisions.camp && <CampingReview visit={visit} />}
       {section === 'threads' ? <ul className="divide-y divide-border/60">

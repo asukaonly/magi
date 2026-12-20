@@ -7,6 +7,7 @@ import { PanelStatus } from '@/components/ui/panel-status';
 import type { DemoExperience, DemoExperiences as Collection, DemoSuggestion } from '@/runtime/demo/contracts';
 import { RecordRow } from './RecordRow';
 import { Originals, ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK, useDemoExperiences } from './ReaderControls';
+import { useReadingPosition } from './useReadingPosition';
 import type { ReaderProps } from './visit';
 
 interface ExperiencesProps extends ReaderProps {
@@ -67,7 +68,7 @@ function Shelf({ collection, visit }: { collection: Collection; visit: ReaderPro
       <ul className="mt-4 divide-y divide-border/60">
         {collection.saved.map(item => (
           <li key={item.id}>
-            <Button variant="ghost" className="h-auto w-full justify-between gap-3 whitespace-normal px-2 py-4 text-left"
+            <Button data-reader-anchor={item.id} variant="ghost" className="h-auto w-full justify-between gap-3 whitespace-normal px-2 py-4 text-left"
               onClick={() => visit.goExperience(item.id)}>
               <span className="min-w-0 space-y-1.5 font-normal">
                 <span className="block font-editorial text-lg font-semibold text-foreground">{item.title}</span>
@@ -86,7 +87,7 @@ function Shelf({ collection, visit }: { collection: Collection; visit: ReaderPro
         <section className="mt-7 space-y-2">
           <h2 className="text-sm font-medium text-muted-foreground">{t('suggestions')}</h2>
           {collection.suggestions.map(offer => (
-            <Button key={offer.id} variant="ghost" className="h-auto w-full justify-start gap-3 whitespace-normal bg-muted/40 px-4 py-3 text-left"
+            <Button data-reader-anchor={offer.id} key={offer.id} variant="ghost" className="h-auto w-full justify-start gap-3 whitespace-normal bg-muted/40 px-4 py-3 text-left"
               onClick={() => visit.goExperience(offer.id)}>
               <span className="shrink-0 text-xs text-muted-foreground">{t(offer.kind)}</span>
               <span className="flex-1">{offer.title}</span>
@@ -165,8 +166,9 @@ export function DemoExperiences(visit: ExperiencesProps) {
   const { t } = useTranslation('demoReader');
   const { experienceId, goExperience } = visit;
   const query = useDemoExperiences(visit);
+  const viewport = useReadingPosition(visit.position, !!query.data);
   return (
-    <div key={experienceId} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+    <div ref={viewport} key={experienceId} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       <div className="mx-auto w-full max-w-3xl px-4 pb-10 pt-6 sm:px-7">
         {experienceId && (
           <Button variant="ghost" size="sm" className="-ml-2 mb-2 gap-1 px-2" onClick={() => goExperience()}>

@@ -13,7 +13,7 @@ export function CampingReview({ visit, inChat = false }: { visit: ReviewProps; i
     return <section className="space-y-2 py-4" role="status">
       <h2 className="font-medium">{t('memory.camp')}</h2>
       <p className="text-sm">{t(`feedback.camp.${decisions.camp}`)}</p>
-      <ReaderLink label={t('memory.changed')} onClick={() => visit.goStory('gear')} />
+      <ReaderLink anchor="camp" label={t('memory.changed')} onClick={() => visit.goStory('gear')} />
     </section>;
   }
   if (!actions.camp?.length) return null;
@@ -22,7 +22,7 @@ export function CampingReview({ visit, inChat = false }: { visit: ReviewProps; i
     <div className="flex flex-wrap items-center gap-3">
       {actions.camp.map(({ to }) => <Button key={to} size="sm" variant="outline" disabled={visit.busy}
         onClick={() => visit.decide('camp', to)}>{t(`memory.correction.${to}`)}</Button>)}
-      {!inChat && <ReaderLink label={t('memory.ask')} onClick={() => visit.goStory('gear')} />}
+      {!inChat && <ReaderLink anchor="camp" label={t('memory.ask')} onClick={() => visit.goStory('gear')} />}
     </div>
   </div>;
 }

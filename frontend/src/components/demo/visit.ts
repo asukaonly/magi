@@ -1,7 +1,10 @@
 import type { DemoClient } from '@/runtime/demo/client';
 import type { DemoState } from '@/runtime/demo/contracts';
 
+import type { ReadingPosition } from './useReadingPosition';
+
 export interface ReaderProps {
+  position?: ReadingPosition;
   client: DemoClient;
   state: DemoState;
   busy: boolean;

@@ -79,7 +79,7 @@ export default function DemoVisit({ onExit }: DemoVisitProps) {
   const closing = phase === 'closing';
   return <main className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[hsl(var(--chat-surface))] p-6">
     <p className="text-sm text-muted-foreground">{t('sample')}</p>
-    <h1 className="font-editorial text-3xl font-semibold">{t('opening.title')}</h1>
+    <h1 className="font-editorial text-3xl font-semibold">{t(closing || phase === 'closeFailed' ? 'exit' : 'opening.title')}</h1>
     {phase === 'opening' || closing
       ? <PanelStatus loading className="py-2" message={t(`opening.${phase}`)} />
       : <p role="alert" className="text-sm">{t(`opening.${phase}`)}</p>}
