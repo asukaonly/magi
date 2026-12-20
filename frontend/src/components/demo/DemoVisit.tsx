@@ -16,7 +16,8 @@ export default function DemoVisit({ onExit }: DemoVisitProps) {
   const owner = useRef<Visit>();
   const leaving = useRef(false);
   const [cache] = useState(() => new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity, refetchOnWindowFocus: false } },
+    // The private loopback server remains reachable without an internet connection.
+    defaultOptions: { queries: { networkMode: 'always', retry: false, staleTime: Infinity, refetchOnWindowFocus: false } },
   }));
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { StrictMode } from 'react';
+import { onlineManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
@@ -173,4 +174,21 @@ it('does not enter setup while a failed native close is unresolved', async () =>
   fireEvent.click(screen.getByText('开始我的 Magi'));
   await waitFor(() => expect(onExit).toHaveBeenCalledWith('location'));
   expect(invoke.mock.calls[2]).toEqual(invoke.mock.calls[1]);
+});
+
+it('can still read local records when the system reports no internet connection', async () => {
+  fetchSample.mockResolvedValueOnce(Response.json(initial))
+    .mockResolvedValueOnce(Response.json({ revision: first, records: evidence, partial: false, next_cursor: null }));
+  const online = onlineManager.isOnline();
+  onlineManager.setOnline(false);
+  try {
+    render(<DemoVisit onExit={vi.fn()} />);
+    fireEvent.click(await screen.findByText('找记录'));
+    expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
+    expect(fetchSample.mock.calls[1][0]).toBe(launch.baseUrl + '/demo/search');
+    expect(onlineManager.isOnline()).toBe(false);
+  } finally {
+    cleanup();
+    onlineManager.setOnline(online);
+  }
 });
