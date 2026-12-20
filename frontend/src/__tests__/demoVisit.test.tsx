@@ -8,6 +8,7 @@ import DemoVisit from '@/components/demo/DemoVisit';
 import edition from '../../../demo-content/cheng/manifest.json';
 import stories from '../../../demo-content/cheng/stories.json';
 import dialogues from '../../../demo-content/cheng/dialogues.json';
+import september from '../../../demo-content/cheng/days/01.json';
 import last from '../../../demo-content/cheng/days/03.json';
 
 const { invoke, activate } = vi.hoisted(() => ({ invoke: vi.fn(), activate: vi.fn() }));
@@ -39,7 +40,7 @@ const initial = {
 };
 const sample = { ...initial, revision: second, transcript: [train] };
 const evidence = last.find(day => day.date === '2025-11-24')?.records
-  .filter(row => ['1124-1035', '1124-1038'].includes(row.id));
+  .filter(row => ['1124-0912', '1124-1019', '1124-1035', '1124-1126'].includes(row.id));
 function delayed<T>() {
   let finish!: (value: T) => void;
   const pending = new Promise<T>(resolve => { finish = resolve; });
@@ -48,6 +49,11 @@ function delayed<T>() {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  });
   vi.stubGlobal('fetch', fetchSample.mockReset());
   invoke.mockImplementation(async (cmd: string) => cmd === 'start_demo_visit' ? launch : undefined);
   await i18n.changeLanguage('zh-CN');
@@ -65,10 +71,14 @@ it('starts once on explicit opt-in, shows checked originals and waits for releas
   expect(screen.getByRole('heading')).toHaveTextContent('让时间沉淀为上下文');
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '体验小澄的 90 天' }));
-  fireEvent.click(await screen.findByRole('button', { name: train.user }));
+  const question = await screen.findByRole('button', { name: train.user });
+  expect(question).toHaveFocus();
+  fireEvent.click(question);
   expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
-  expect(screen.getByText('11/24 10:35')).toBeVisible();
-  expect(screen.getByText('11/24 10:38')).toBeVisible();
+  for (const time of ['09:12', '10:19', '10:35', '11:26']) {
+    expect(screen.getByText('11/24 ' + time)).toBeVisible();
+  }
+  expect(screen.queryByText('11/24 10:38')).toBeNull();
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(fetchSample.mock.calls.map(([url]) => url)).toEqual(['state', 'ask', 'state'].map(path => launch.baseUrl + '/demo/' + path));
   expect(JSON.parse(String(fetchSample.mock.calls[1][1]?.body))).toEqual({ id: 'train', revision: first });
@@ -191,4 +201,41 @@ it('can still read local records when the system reports no internet connection'
     cleanup();
     onlineManager.setOnline(online);
   }
+});
+
+it('retains expanded originals across a follow-up but reads them afresh after reset', async () => {
+  const weekend = turn('weekend');
+  const quiet = turn('quiet');
+  const prompts = [{ ...quiet, after: 'weekend' }];
+  const friday = { ...initial, transcript: [weekend], prompts };
+  const refs = [...new Set(weekend.parts.flatMap(part => part.refs ?? []))];
+  const all = [...september, ...last].flatMap(day => day.records);
+  const records = refs.map(id => all.find(record => record.id === id));
+  fetchSample.mockResolvedValueOnce(Response.json(friday))
+    .mockResolvedValueOnce(Response.json({ revision: first, records }))
+    .mockResolvedValueOnce(Response.json({ revision: second, turn: quiet, evidence: [] }))
+    .mockResolvedValueOnce(Response.json({ ...friday, revision: second, transcript: [weekend, quiet] }))
+    .mockResolvedValueOnce(Response.json({ ...initial, prompts: [...initial.prompts, { ...weekend, after: null }] }))
+    .mockResolvedValueOnce(Response.json({ revision: first, records: [records[0]] }))
+    .mockRejectedValueOnce(new Error('Lost answer'))
+    .mockResolvedValueOnce(Response.json({ ...friday, revision: second }))
+    .mockResolvedValueOnce(Response.json({ revision: second, records }));
+  render(<DemoVisit onExit={vi.fn()} />);
+  fireEvent.click(await screen.findByText('周五下班后'));
+  fireEvent.click(screen.getByText(/看这 .* 条记录/));
+  const original = await screen.findByText('11/24 21:16');
+  fireEvent.click(screen.getByText(quiet.user));
+  expect(await screen.findByText('嗯，我在。')).toBeVisible();
+  expect(original).toBeInTheDocument();
+  expect(fetchSample).toHaveBeenCalledTimes(4);
+  fireEvent.click(screen.getByText('从头体验'));
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('从头体验'));
+  expect(await screen.findByText(train.user)).toBeVisible();
+  expect(original).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('周五下班后'));
+  await screen.findByText('12/19 18:38');
+  fireEvent.click(screen.getByText(weekend.user));
+  fireEvent.click(await screen.findByText(/看这 .* 条记录/));
+  expect(await screen.findByText('11/24 21:16')).toBeVisible();
+  expect(fetchSample).toHaveBeenCalledTimes(9);
 });

@@ -1,3 +1,4 @@
+import { evidenceKey } from './readerQueries';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -15,12 +16,12 @@ function SelectionBody({ visit, selection, show }: {
   selection: Selection;
   show: (next: Selection) => void;
 }) {
-  const { client, state, goDay } = visit;
+  const { client, goDay } = visit;
   const { t } = useTranslation('demo');
   const focus = useRef<HTMLLIElement>(null);
   const result = useQuery({
-    queryKey: selection.type === 'evidence' ? ['demo', state.revision, 'evidence', selection.ids]
-      : ['demo', state.revision, 'thread', selection.id],
+    queryKey: selection.type === 'evidence' ? evidenceKey(selection.ids)
+      : ['demo', 'thread', selection.id],
     queryFn: async ({ signal }) => selection.type === 'thread'
       ? client.thread(selection.id, signal) : client.evidence(selection.ids, signal),
   });

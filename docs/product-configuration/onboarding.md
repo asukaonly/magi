@@ -222,8 +222,10 @@ active profiles and center onboarding keep their existing routes. The sample
 uses the device language for controls and identifies the fictional story as
 Chinese. It has no model, permission request, free-form chat or media playback.
 
-The first suggested question leads from a song to two original records,
-November 24 in Uji and a Friday evening 25 days later. Choosing quiet ends
+The song is first located using four ordinary traces (a route lookup,
+station photos on either side of the track update, and the update itself).
+The November 24 timeline reveals the contemporary exchange before the visit
+moves to a Friday evening 25 days later. Choosing quiet ends
 the suggestions. Six topics are accessible independently. The reader can
 switch to the complete timeline, review the history of a preference, inspect
 older conversations, search original records by keyword and source, and
@@ -233,7 +235,9 @@ On a lost write response the reader fetches state without replaying the write.
 
 The desktop owns the visit through `start_demo_visit` and `stop_demo_visit`.
 Both take only a per-visit UUID from the main window. The React subtree owns
-its own transport, query cache and navigation in memory. A confirmed reset
+its own transport, query cache and navigation in memory. Only immutable
+originals and old conversations can be reused across revision changes.
+Mutable views are keyed by revision. A confirmed reset
 replaces the workspace and discards its history and cached results. Returning
 to welcome or starting setup waits for shutdown, including during startup.
 Reload and app exit also release the native owner. Sample data, credentials

@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { evidenceKey } from './readerQueries';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronDown, ChevronRight, CornerDownLeft } from 'lucide-react';
 import magiMark from '@/assets/magi-mark.svg';
 import { Button } from '@/components/ui/button';
 import type { DemoSource, DemoTurn } from '@/runtime/demo/contracts';
+import { useConversationScroll } from './useConversationScroll';
 import { RecordRow } from './RecordRow';
 import { ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK } from './ReaderControls';
 import type { ReaderProps } from './visit';
@@ -18,7 +20,7 @@ interface ChatProps extends ReaderProps {
 
 function InlineRecords({ visit, ids }: { visit: ReaderProps; ids: string[] }) {
   const records = useQuery({
-    queryKey: ['demo', visit.state.revision, 'evidence', ids],
+    queryKey: evidenceKey(ids),
     queryFn: ({ signal }) => visit.client.evidence(ids, signal),
   });
   if (!records.data) return <ReaderStatus query={records} />;
@@ -80,17 +82,14 @@ export function DemoChat(visit: ChatProps) {
     return prompt && !turns.some(turn => turn.id === id) ? [prompt] : [];
   });
   const prompts = latest ? available : available.slice(0, 1);
-  const end = useRef<HTMLDivElement>(null);
+  const firstPrompt = useRef<HTMLButtonElement>(null);
+  const { viewport, content, reply } = useConversationScroll(latest?.id, firstPrompt);
   const quiet = latest?.id === 'quiet';
   const friday = story.id === 'rest';
 
-  useLayoutEffect(() => {
-    if (latest?.id) end.current?.scrollIntoView?.({ block: 'end' });
-  }, [latest?.id]);
-
   return <>
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 py-6">
+    <div ref={viewport} className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={content} className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 py-6">
         {!latest && <div className="my-auto space-y-4 pb-6">
           <p className="text-sm text-muted-foreground">{t(friday ? 'chat.friday' : 'chat.scene')}</p>
           <h1 className="font-editorial text-3xl font-semibold leading-snug">{story.title}</h1>
@@ -99,16 +98,15 @@ export function DemoChat(visit: ChatProps) {
           {!friday && <p className="text-[15px] leading-7">{story.hook}</p>}
           {prompts[0] && <div className="pt-4">
             <p className="mb-2 text-xs text-muted-foreground">{t('chat.choose')}</p>
-            <Button variant="outline" disabled={busy} className="h-auto w-full justify-between gap-4 whitespace-normal rounded-xl px-4 py-4 text-left text-[15px] leading-6"
+            <Button ref={firstPrompt} variant="outline" disabled={busy} className="h-auto w-full justify-between gap-4 whitespace-normal rounded-xl px-4 py-4 text-left text-[15px] leading-6"
               onClick={() => ask(prompts[0].id)}>
               {prompts[0].user}<ArrowRight className="size-5 shrink-0 text-primary" />
             </Button>
           </div>}
         </div>}
-        <div className="space-y-7" aria-live="polite">
+        <div ref={reply} tabIndex={-1} className="space-y-7 outline-none" aria-live="polite">
           {turns.map(turn => <Turn key={turn.id} visit={visit} turn={turn} />)}
         </div>
-        <div ref={end} />
       </div>
     </div>
     {!quiet && <footer className="mx-auto max-h-[36%] w-full max-w-3xl shrink-0 overflow-y-auto px-6 pb-5">

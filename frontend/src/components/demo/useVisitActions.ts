@@ -1,3 +1,4 @@
+import { evidenceKey } from './readerQueries';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { DemoError } from '@/runtime/demo/client';
@@ -46,7 +47,7 @@ export function useVisitActions({ state: initial, client }: VisitSession) {
       if (next.revision === result.revision) {
         if (result.evidence?.length) {
           const ids = result.evidence.map(record => record.id);
-          cache.setQueryData(['demo', next.revision, 'evidence', ids], {
+          cache.setQueryData(evidenceKey(ids), {
             revision: next.revision, records: result.evidence,
           });
         }

@@ -58,7 +58,7 @@ describe('dedicated offline visit', () => {
       expect(result.turn.id).toBe(id);
       expect(result.evidence.map(record => record.id)).toEqual(refs);
     }
-    expect(request).toHaveBeenCalledTimes(27);
+    expect(request).toHaveBeenCalledTimes(dialogues.length);
   });
 
   it('only accepts the native loopback announcement and never a deployment profile', () => {

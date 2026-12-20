@@ -1,3 +1,4 @@
+import { evidenceKey } from './readerQueries';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -13,9 +14,9 @@ interface ExperiencesProps extends ReaderProps {
 }
 
 function ChapterRecords({ visit, ids }: { visit: ReaderProps; ids: string[] }) {
-  const { client, state, openEvidence } = visit;
+  const { client, openEvidence } = visit;
   const query = useQuery({
-    queryKey: ['demo', state.revision, 'evidence', ids],
+    queryKey: evidenceKey(ids),
     queryFn: ({ signal }) => client.evidence(ids, signal),
     retry: false,
   });
