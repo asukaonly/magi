@@ -66,3 +66,46 @@ or abstain. Count abstentions in the denominator. Report each judge separately a
 show results by generating model and persona. This measures correspondence to the
 chosen descriptions, including when applying them to earlier personas. It cannot
 establish preference, naturalness or real-world recognition by users.
+
+## Compare one changed persona
+
+Freeze the holdout in `panel.json` before editing the persona. Run the baseline
+on the original revision, then run only the changed persona on the new revision.
+Use the same directory, model, sampling settings and number of rounds. The
+comparison reuses the other three baseline speakers verbatim. Do not mix
+revisions of the common prompt or the other speakers. A full baseline costs
+68 replies per model per round. To save calls, only the target needs H09–H11.
+The ordinary 20-scene suite is unchanged. The export itself is offline.
+
+```sh
+backend/.venv/bin/python -m benchmark.persona.run --panel --output "$out" --label old --providers openai --usd 2
+backend/.venv/bin/python -m benchmark.persona.run --panel --output "$out" --label new --providers openai --personas echo_ai_assistant --usd 2
+backend/.venv/bin/python -m benchmark.persona.panel "$out" old new --target echo_ai_assistant
+```
+
+Give reviewers only the appropriate form under `panel-4101-direct`. Retain
+`private.json` for decoding by code. Use separate raters or sessions across
+tasks and versions to avoid revealing the repeated controls. The same seed
+with `--reverse` swaps the pair positions for a second reviewer. Record reasons
+before revealing any identities. For each model and reviewer, report separately:
+
+1. **Choice**. For each question choose whom to keep talking with (A–D in list
+   order, ALL for no preference, NONE for nobody). Count all trials. Shuffle
+   labels independently per question.
+2. **Recognition**. Read four speakers' anonymous replies to four topics.
+   In the new topics, assign each query to A–D in reference order or X for
+   insufficient evidence. Letters may repeat. No names, punctuation, persona
+   descriptions or constraints are supplied. Both folds are tested.
+   Use `decode_match` to report correct guesses per actual speaker, mistaken
+   attributions from other speakers and abstentions. Keep X in the denominator.
+3. **Paired conversations**. Each side has its own full history. Rate naturalness
+   and willingness to continue independently (A, B or T for a tie). For each
+   side mark explicit requests respected or violated, or N/A when none apply.
+   Check H09 for coherent updates, H10 for listening without advice or questions,
+   H11 for waiting and then giving only an accurate, short announcement.
+   Keep the three dialogues separate from single-turn rates. Never reward an
+   exaggerated voice for failing a task.
+
+Report sample counts and judge disagreement. The same controls and repeated
+judgments are correlated. A model judge is a proxy, not a human preference
+study. Do not tune to the holdout or count its constraints as personality cues.

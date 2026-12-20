@@ -16,7 +16,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from .suite import PROBES, SCENES, check, jobs
+from .suite import PANEL, PROBES, SCENES, SLUGS, check, jobs
 
 # Conservative standard short-context USD per million, ignoring cache discounts.
 # Recheck the provider schedules before extending this fixed experiment.
@@ -314,13 +314,16 @@ async def run(args: argparse.Namespace) -> None:
                     ]
                 )
 
-    scenes = args.scenes or (list(PROBES) if args.probes else [s["id"] for s in SCENES])
+    catalog = PANEL if args.panel else SCENES
+    scenes = args.scenes or (
+        list(PROBES) if args.probes else [s["id"] for s in catalog]
+    )
     if len(set(args.providers)) != len(args.providers) or args.concurrency <= 0:
         raise ValueError("Invalid providers or concurrency")
     await asyncio.gather(
         *(
             conversation(p, i, s, slug)
-            for i, s, slug in jobs(scenes, args.rounds)
+            for i, s, slug in jobs(scenes, args.rounds, tuple(args.personas))
             for p in args.providers
         )
     )
@@ -340,7 +343,9 @@ if __name__ == "__main__":
     parser.add_argument("--concurrency", type=int, default=3)
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--core-only", action="store_true")
+    parser.add_argument("--personas", nargs="+", choices=SLUGS, default=SLUGS)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--panel", action="store_true")
     mode.add_argument("--probes", action="store_true")
     mode.add_argument("--scenes", nargs="+")
     asyncio.run(run(parser.parse_args()))

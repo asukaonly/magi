@@ -9,7 +9,7 @@ import pytest
 from benchmark.persona import run
 from benchmark.persona.blind import blind_rows
 from benchmark.persona.run import Budget, Meter
-from benchmark.persona.suite import PROBES, SCENES, check, jobs
+from benchmark.persona.suite import PROBES, SCENES, SLUGS, check, jobs
 
 
 def test_balanced_frozen_suite_and_blinding():
@@ -79,6 +79,8 @@ def test_isolated_multi_turn_and_resume(tmp_path, monkeypatch):
         label="C",
         usd=1,
         scenes=["19"],
+        panel=False,
+        personas=SLUGS,
         rounds=1,
         providers=["openai"],
         concurrency=2,

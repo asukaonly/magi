@@ -8,12 +8,12 @@ import json
 import random
 from pathlib import Path
 
-from .suite import SCENES, normalize
+from .suite import PANEL, SCENES, normalize
 
 
 def blind_rows(rows: list[dict], *, seed: int) -> tuple[list[dict], dict[str, str]]:
     """Hide provider, variant, persona, punctuation and grouping from reviewers."""
-    prompts = {s["id"]: s for s in SCENES}
+    prompts = {s["id"]: s for s in SCENES + PANEL}
     order = list(rows)
     random.Random(seed).shuffle(order)
     samples, key = [], {}
