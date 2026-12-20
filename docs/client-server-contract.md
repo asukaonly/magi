@@ -5,6 +5,12 @@ The service owns conversation acceptance, execution, persistence, plugin executi
 memory, scheduling and conflict arbitration. iOS, Android and desktop use the same
 HTTP product boundary; a desktop's local service launcher is not part of that boundary.
 
+The [offline sample service](product-configuration/onboarding.md#offline-sample-service)
+has an independent loopback gateway, a per-visit token and a separate worker.
+Its `/api/demo/` routes are absent from every deployment and from the public
+product export. A sample client must keep its transport and caches separate
+from all configured centers.
+
 ## Contract ownership
 
 - Product contracts cover sessions, messages, turn status, interactions, personal

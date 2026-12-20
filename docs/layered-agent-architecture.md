@@ -448,6 +448,11 @@ Primary packages:
 - `system_suggestions/` — API-facing suggestion generation (uses `llm`)
 - `notifications/` — API-facing notification helpers
 - `availability/` — leaf availability read model exposed by the API
+- `demo/` — offline edition reader and visit state. The isolated sample worker
+  in `bootstrap/demo_worker.py` wires a dedicated API to this package. It consumes
+  personal history, storage snapshot, timeline viewport and curation interfaces.
+  Production domains and ordinary service startup have no dependency on the
+  sample. See [offline sample ownership](product-configuration/onboarding.md#offline-sample-service).
 - `chat_preview/` — leaf chat-preview helper exposed by the API
 
 Notes:
@@ -652,7 +657,7 @@ The current codebase maps to the layered model like this:
 - `context/`, `user_profile/` -> L11 context
 - `agent/` (incl. `agent/runtime_tools/` host runtime-control tool agent_tool) -> L12 agent runtime
 - `timeline/` -> L13 timeline domain
-- `api/`, `chat/`, `tasks/`, `channels/`, `commands/`, `outreach/`, `system_suggestions/`, `notifications/`, `availability/`, `chat_preview/` -> L14 external services
+- `api/`, `chat/`, `tasks/`, `channels/`, `commands/`, `outreach/`, `system_suggestions/`, `notifications/`, `availability/`, `demo/`, `chat_preview/` -> L14 external services
 - `ipc/`, `transport/` and `crates/magi-gateway/` -> L15 connection and transport
 
 The boundary rules above should remain stable even as package internals evolve.

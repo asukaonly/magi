@@ -1,4 +1,6 @@
 mod delivery;
+mod demo;
+pub use demo::build_demo_router;
 mod events;
 mod health;
 mod maintenance;

@@ -58,6 +58,15 @@ pub enum Command {
         #[arg(long, value_parser = clap::value_parser!(u64).range(1..=60))]
         drain_secs: u64,
     },
+    /// Run a temporary offline sample for an owner connected via stdin.
+    Demo {
+        /// Absolute path to the bundled worker, or Python for a source checkout.
+        #[arg(long)]
+        worker: PathBuf,
+        /// Absolute path to backend/run_server.py in a source checkout.
+        #[arg(long)]
+        script: Option<PathBuf>,
+    },
     /// Create deployment configuration without prompts; does not start the service.
     Init,
     /// Run in the foreground without prompts. Ctrl+C stops the owned service.
@@ -191,6 +200,12 @@ pub fn execute(
     #[cfg(unix)]
     if let Some(Command::WorkerGuardian { drain_secs }) = cli.command {
         return magi_platform::worker_guardian::run(drain_secs);
+    }
+    if let Some(Command::Demo { worker, script }) = cli.command {
+        if cli.config.is_some() || cli.init.supplied() {
+            return Err("Demo mode does not accept deployment settings".into());
+        }
+        return crate::run_demo(worker, script);
     }
     let format = cli.output.format();
     if cli.output.json

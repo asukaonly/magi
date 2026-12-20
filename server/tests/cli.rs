@@ -32,6 +32,126 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn demo_refuses_deployment_settings_and_relative_executables() {
+    let fixture = Fixture::new();
+    let data = fixture.0.join("deployment");
+    for flag in [
+        "--config",
+        "--data-dir",
+        "--bundle-root",
+        "--development-root",
+        "--port",
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_magi-server"))
+            .args(["demo", "--worker"])
+            .arg(&fixture.0)
+            .arg(flag)
+            .arg(if flag == "--port" {
+                "5000"
+            } else {
+                data.to_str().unwrap()
+            })
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("does not accept deployment settings")
+        );
+        assert!(result.stdout.is_empty());
+    }
+    let result = Command::new(env!("CARGO_BIN_EXE_magi-server"))
+        .args(["demo", "--worker", "python"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("must be absolute"));
+    assert!(!data.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn demo_uses_a_private_worker_and_cleans_up_during_startup() {
+    use std::{
+        io::Write,
+        os::unix::fs::PermissionsExt,
+        process::Stdio,
+        thread::sleep,
+        time::{Duration, Instant},
+    };
+
+    for worker_failure in [false, true] {
+        let fixture = Fixture::new();
+        let script = fixture.0.join("worker");
+        // A packaged-worker stand-in reports its isolated home outside that home.
+        let checks = r#"#!/bin/sh
+set -eu
+test "$#" = 1
+test "$1" = --demo-worker
+test "$MAGI_HOME" = "$HOME"
+test "$MAGI_HOME" = "$PWD"
+test "$MAGI_HOME" = "$TMPDIR"
+test "$MAGI_IPC_SOCKET" = "$MAGI_HOME/runtime/ipc.sock"
+test -n "$MAGI_IPC_AUTH_TOKEN"
+test -z "${PYTHONPATH-}${OPENAI_API_KEY-}${MAGI_EXTERNAL_BACKEND_SESSION_TOKEN-}"
+echo "worker output is not a launch announcement"
+echo "$MAGI_HOME" > "$0.receipt"
+"#;
+        let finish = if worker_failure {
+            "exit 7"
+        } else {
+            "read line || echo done > \"$0.eof\""
+        };
+        fs::write(&script, format!("{checks}{finish}\n")).unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_magi-server"))
+            .args(["demo", "--worker"])
+            .arg(&script)
+            .env("HOME", &fixture.0)
+            .env("MAGI_HOME", fixture.0.join("deployment"))
+            .env("MAGI_EXTERNAL_BACKEND_SESSION_TOKEN", "private")
+            .env("PYTHONPATH", "private")
+            .env("OPENAI_API_KEY", "private")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let token = magi_gateway::api::security::generate_session_token();
+        writeln!(
+            child.stdin.as_mut().unwrap(),
+            "{}",
+            serde_json::json!({"session_token": token})
+        )
+        .unwrap();
+        let receipt = script.with_extension("receipt");
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while child.try_wait().unwrap().is_none() {
+            if !worker_failure && receipt.is_file() {
+                child.stdin.take();
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("Demo did not stop after cancellation or startup failure");
+            }
+            sleep(Duration::from_millis(20));
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.success(), !worker_failure, "{output:?}");
+        assert!(output.stdout.is_empty());
+        assert_eq!(script.with_extension("eof").exists(), !worker_failure);
+        assert!(!fixture.0.join("deployment").exists());
+        let home = PathBuf::from(fs::read_to_string(receipt).unwrap().trim());
+        assert!(home
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("magi-demo-"));
+        assert!(!home.exists());
+    }
+}
+
+#[test]
 fn run_rejects_an_active_lock_or_port_before_creating_runtime_data() {
     use std::{
         net::TcpListener,

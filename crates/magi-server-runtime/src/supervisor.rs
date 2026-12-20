@@ -1,3 +1,5 @@
+pub mod demo;
+
 use std::fs::{self, OpenOptions};
 use std::process::Stdio;
 use std::sync::{atomic::Ordering, Arc, RwLock};
@@ -65,7 +67,7 @@ pub async fn run(
     }
     magi_platform::private_data::protect_magi_data_root(&service_dir)?;
     let security = Arc::new(api::security::GatewaySecurity::with_auth(Arc::clone(&auth)));
-    let socket = ipc_address(&config)?;
+    let socket = ipc_address(&runtime_dir.join(format!("ipc-{}.sock", std::process::id())))?;
 
     let connection = Arc::new(RuntimeConnection::default());
     let mut state =
@@ -613,12 +615,9 @@ fn clear_server_logs(directory: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-fn ipc_address(config: &ServerConfig) -> Result<String, String> {
+fn ipc_address(path: &std::path::Path) -> Result<String, String> {
     #[cfg(unix)]
     {
-        let path = config
-            .data_dir
-            .join(format!("runtime/ipc-{}.sock", std::process::id()));
         if path.as_os_str().len() > 100 {
             return Err("Data directory is too long for a Unix socket path".into());
         }
@@ -626,7 +625,7 @@ fn ipc_address(config: &ServerConfig) -> Result<String, String> {
     }
     #[cfg(not(unix))]
     {
-        let _ = config;
+        let _ = path;
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| e.to_string())?;
         Ok(listener
             .local_addr()
@@ -675,10 +674,8 @@ impl WorkerProcess {
             .env_remove("MAGI_EXTERNAL_BACKEND_SESSION_TOKEN")
             .env_remove("MAGI_FULL_DATA_CLEAR_TRANSACTION_ID")
             .env_remove("MAGI_MEMORY_RESTORE_OPERATION_ID")
-            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+            .stderr(Stdio::piped());
         if let Some(cwd) = &config.worker.working_directory {
             command.current_dir(cwd);
         }
@@ -690,31 +687,46 @@ impl WorkerProcess {
         } else {
             command.env_remove("PYTHONPATH");
         }
-        #[cfg(unix)]
-        let guardian = magi_platform::worker_guardian::WorkerGuardian::prepare(
-            command.as_std_mut(),
-            &std::env::current_exe().map_err(|e| e.to_string())?,
-            config.shutdown_timeout_secs,
-        ).map_err(|e| format!("Failed to prepare worker guardian: {e}"))?;
-        #[cfg(windows)]
-        command.creation_flags(0x08000000);
         if let Some(clear_id) = clear_id {
             command.env("MAGI_FULL_DATA_CLEAR_TRANSACTION_ID", clear_id);
         }
         if let Some(restore_id) = restore_id {
             command.env("MAGI_MEMORY_RESTORE_OPERATION_ID", restore_id);
         }
+        Self::launch(command, config.shutdown_timeout_secs, Some(log))
+    }
+
+    fn launch(
+        mut command: Command,
+        shutdown_timeout_secs: u64,
+        log: Option<crate::logs::RotatingLog>,
+    ) -> Result<Self, String> {
+        command.stdin(Stdio::piped()).kill_on_drop(true);
+        #[cfg(not(unix))]
+        let _ = shutdown_timeout_secs;
+        #[cfg(unix)]
+        let guardian = magi_platform::worker_guardian::WorkerGuardian::prepare(
+            command.as_std_mut(),
+            &std::env::current_exe().map_err(|e| e.to_string())?,
+            shutdown_timeout_secs,
+        ).map_err(|e| format!("Failed to prepare worker guardian: {e}"))?;
+        #[cfg(windows)]
+        command.creation_flags(0x08000000);
         let mut child = command
             .spawn()
             .map_err(|e| format!("Failed to spawn Python: {e}"))?;
         let pid = child.id().ok_or("Python process has no PID")?;
         #[cfg(windows)]
         let job = crate::windows_job::WorkerJob::attach(&child)?;
-        let output = crate::logs::capture_worker_output(
-            child.stdout.take().ok_or("Python stdout is unavailable")?,
-            child.stderr.take().ok_or("Python stderr is unavailable")?,
-            log,
-        );
+        let output = if let Some(log) = log {
+            crate::logs::capture_worker_output(
+                child.stdout.take().ok_or("Python stdout is unavailable")?,
+                child.stderr.take().ok_or("Python stderr is unavailable")?,
+                log,
+            )
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             child,
             pid,

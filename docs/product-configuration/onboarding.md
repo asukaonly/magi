@@ -213,3 +213,73 @@ successful retry clears the current error without erasing earlier failures.
 A failed attempt must not appear as the latest successful sync time.
 
 The [provider selection hook](../../frontend/src/components/onboarding/useOnboardingProviderSelection.ts) resolves the catalog and builds the scenario assignments for the selected plan. Onboarding and Settings use the same [plan endpoint rules](../../frontend/src/components/config-forms/llm-provider-plans.ts) to choose the default address and recognize a saved region.
+
+## Offline sample service
+
+The optional [Cheng edition](../../demo-content/cheng/README.md) can run
+before a deployment exists. This is a service entry point only. The welcome
+screen and its two connection choices are unchanged. Entering or leaving the
+sample never completes onboarding, selects a connection, or transfers material
+into a profile.
+
+### Ownership and lifetime
+
+- A local owner launches `magi-server demo --worker <absolute executable>`.
+  In development the executable is the installed backend Python interpreter
+  and `--script <absolute path to backend/run_server.py>` selects the source
+  launcher. The owner chooses these trusted application paths. Requests cannot
+  provide an executable, content path, home, provider, database or server URL.
+- Generate a fresh random session token for every visit (32 random bytes encoded
+  as base64url). Send one JSON line with the field `session_token` on stdin and
+  keep the pipe open. Do not use a deployment token. Wait for the single stdout
+  announcement with `baseUrl` and `serverPid` after seeding and authenticated
+  worker attachment. The URL is loopback-only and already ends in `/api`.
+  Send the credential in `x-magi-session-token` and append `/demo` plus a path
+  below. Keep client state, request caches and credentials scoped to this
+  process and discard them on exit. Never retry against a configured center.
+- The supervisor creates a new private temporary directory and a separate IPC
+  secret. It clears inherited worker environment variables and directs home,
+  data, IPC and caches into the temporary tree. The worker checks the launch
+  envelope before opening stores. Only the dedicated in-memory app is mounted.
+  No collectors, plugins, machine accounts, live chat, external retrieval,
+  pairing, scheduled tasks or inference are started.
+- Closing stdin ends the visit. Wait for process exit before reporting cleanup.
+  Normal shutdown, startup cancellation and worker failure remove the directory.
+  A system crash or forcible termination of the supervisor can leave a private
+  temporary directory. New visits never adopt an old directory.
+
+### Reading and editing
+
+All endpoints require the visit token. POST bodies are JSON objects up to 64 KiB.
+Every successful response carries a revision. Always use the last observed
+revision for changes. A stale revision, expired search continuation or
+unavailable dialogue branch returns 409. Reload state before choosing again.
+An interrupted multi-step write retires the generation. On 503, close the
+visit and start a new one.
+
+| Method and path | Contract |
+| --- | --- |
+| GET `/state` | Frozen calendar, source counts, six story paths, available prompts, decision options, choices and scripted transcript. The transcript keeps the latest visit to each question. |
+| GET `/timeline/{day}` | ISO date with optional `scale=day\|week\|month`. Returns records for the selected day and a live viewport plus curated recaps for the requested period. Calendar days use the edition's travel clock. Weeks and months use the home calendar, clipped to the edition. |
+| GET `/threads/{thread}` | Historical turns with the assistant's cited originals. |
+| GET `/memories` | Authored items, entities and recaps. Pending items are questions. Only decisions listed under `state.actions` are interactive. |
+| GET `/experiences` | Saved chapters read from the temporary store, plus undecided suggestions. |
+| POST `/search` | Optional `query` (up to 128 characters), `source`, inclusive `start` and `end` dates, `limit` (1–100) and opaque `cursor`. Reuse the same filters for subsequent pages. |
+| POST `/evidence` | `ids` selects 1–100 authorized originals. A missing reference rejects the entire selection. |
+| POST `/ask` | `revision` and available prompt `id`. Returns the scripted turn and its checked originals. No free-form message field. |
+| POST `/decide` | `revision`, `id` and `action` from the corresponding option's `to`. Decisions are exclusive until reset. |
+| POST `/reset` | `revision` only. Rebuilds from the packaged edition with fresh databases, decisions, transcript and continuations. |
+
+The 1,140 original records are materialized in SQLite for governed local
+keyword search and timeline projections. Sixty assistant replies remain
+conversation context. Photo briefs, editorial notes and example answers
+never become evidence. Saved experiences and accepted suggestions go through
+timeline curation. Accepting `pin` appends just two commits. Accepting `tower`
+groups three music records. Dismissing `camp` removes the candidate without
+recording the opposite preference or deleting any browsing. Only the
+clarification choice supplies the scripted explanation.
+
+Label scripted replies and authored memories and recaps as examples. They
+do not measure extraction, generation, semantic recall or live L3 readiness.
+A pending generated summary does not imply background work in the sample.
+Use original IDs to resolve evidence and source fields for display.
