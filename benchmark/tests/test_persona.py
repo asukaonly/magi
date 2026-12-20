@@ -97,3 +97,17 @@ def test_isolated_multi_turn_and_resume(tmp_path, monkeypatch):
         assert all(
             t["content"] == row["slug"] for t in history if t["role"] == "assistant"
         )
+
+
+def test_judge_sees_no_source_labels_and_can_abstain_or_repeat():
+    from benchmark.persona.judge import packet, parse
+    from benchmark.persona.suite import SLUGS
+
+    item = {"code": "hidden", "context": "question", "reply": "answer"}
+    system, content, order = packet([item] * 3, 7)
+    assert "hidden" not in content and "hidden" not in system
+    assert json.loads(content)[0] == [1, "question", "answer"]
+    assert parse("1A\n2A\n3X", 3, order) == [SLUGS[order[0]], SLUGS[order[0]], "?"]
+    for invalid in ("1A", "1A 1B 2X", "2X 1C"):
+        with pytest.raises(ValueError):
+            parse(invalid, 2, order)

@@ -11,6 +11,7 @@ import math
 import os
 import time
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -106,43 +107,14 @@ class Meter:
         return cost
 
 
-async def sample(
-    provider: str,
-    slug: str,
-    history: list,
-    message: str,
-    meter: Meter,
-    *,
-    core_only: bool,
-) -> str:
-    from magi.api.routers.chat_preview_routes import (
-        _build_preview_delivery,
-        _resolve_persona_config,
-        _stream_preview_text,
-    )
-    from magi.chat_preview import (
-        PreviewMessage,
-        PreviewMode,
-        build_preview_prompt_package,
-        run_preview,
-    )
+@asynccontextmanager
+async def observed_bridge(meter: Meter) -> AsyncIterator[Any]:
+    """Meter one isolated model request, closing the client on all exits."""
     from magi.config import get_config
     from magi.llm.draft import build_adapter_from_provider
     from magi.llm.provider_bridge import LLMProviderBridge
-    from magi.personality.loader import Idiolect, Register
 
-    config = _resolve_persona_config(slug, "zh")
-    if core_only:
-        config.idiolect = Idiolect()
-        config.registers = {
-            k: (v if k == "crisis" else Register()) for k, v in config.registers.items()
-        }
-        config.situational_shifts = [
-            s for s in config.situational_shifts if s.serious_clamp
-        ]
-    package = await build_preview_prompt_package(
-        persona_config=config, user_message=message
-    )
+    provider = meter.provider
     model = MODELS[provider][0]
     settings = get_config().llm
     options = [
@@ -173,12 +145,54 @@ async def sample(
                     meter.usage = event.usage or {}
                 yield event
 
+    try:
+        yield Observed()
+    finally:
+        await client.close()
+
+
+async def sample(
+    provider: str,
+    slug: str,
+    history: list,
+    message: str,
+    meter: Meter,
+    *,
+    core_only: bool,
+) -> str:
+    from magi.api.routers.chat_preview_routes import (
+        _build_preview_delivery,
+        _resolve_persona_config,
+        _stream_preview_text,
+    )
+    from magi.chat_preview import (
+        PreviewMessage,
+        PreviewMode,
+        build_preview_prompt_package,
+        run_preview,
+    )
+    from magi.personality.loader import Idiolect, Register
+
+    config = _resolve_persona_config(slug, "zh")
+    if core_only:
+        config.idiolect = Idiolect()
+        config.registers = {
+            k: (v if k == "crisis" else Register()) for k, v in config.registers.items()
+        }
+        config.situational_shifts = [
+            s for s in config.situational_shifts if s.serious_clamp
+        ]
+    package = await build_preview_prompt_package(
+        persona_config=config, user_message=message
+    )
+    model = MODELS[provider][0]
+
     def invoke(*, system_prompt: str, messages: list, model: str) -> AsyncIterator[str]:
         return _stream_preview_text(
-            Observed(), system_prompt=system_prompt, messages=messages
+            bridge, system_prompt=system_prompt, messages=messages
         )
 
-    try:
+    async with observed_bridge(meter) as bridge:
         stream = run_preview(
             PreviewMode(seed_slug=slug, core_model=model),
             history=[PreviewMessage(**t) for t in history],
@@ -192,8 +206,6 @@ async def sample(
             "".join([part async for part in stream])
         )
         return "\n".join(text for text, _ in delivery)
-    finally:
-        await client.close()
 
 
 async def run(args: argparse.Namespace) -> None:
@@ -239,13 +251,16 @@ async def run(args: argparse.Namespace) -> None:
                     meter = Meter(provider, budget, key)
                     start = time.monotonic()
                     try:
-                        answer = await sample(
-                            provider,
-                            slug,
-                            history,
-                            question,
-                            meter,
-                            core_only=args.core_only,
+                        answer = await asyncio.wait_for(
+                            sample(
+                                provider,
+                                slug,
+                                history,
+                                question,
+                                meter,
+                                core_only=args.core_only,
+                            ),
+                            timeout=90,
                         )
                         cost = meter.settle()
                         if not answer.strip():

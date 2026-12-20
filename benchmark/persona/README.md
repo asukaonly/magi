@@ -48,3 +48,21 @@ separately. A style match does not imply preference. Inspect the original transc
 for tone, following corrections and coherence on turns 2–3 (blind rows omit earlier
 generated replies). The automatic checks only detect a five-table correction, a
 length limit and an exact numeric result. They do not judge politeness or reasoning.
+
+### Optional second pass
+
+For automated target recognition, the following command sends only the anonymized
+text of scenes 01–14 to one explicitly chosen provider. Use only on the synthetic
+output of this suite. Review runs use a separate cumulative USD ledger in the same
+folder. Run each judge sequentially. Incomplete batches can be resumed.
+
+```sh
+backend/.venv/bin/python -m benchmark.persona.judge "$out" --provider deepseek --usd 1
+```
+
+Judges receive independent rows in shuffled batches, with four short anonymous
+descriptions of the target perspectives in permuted order. They can reuse labels
+or abstain. Count abstentions in the denominator. Report each judge separately and
+show results by generating model and persona. This measures correspondence to the
+chosen descriptions, including when applying them to earlier personas. It cannot
+establish preference, naturalness or real-world recognition by users.
