@@ -11,6 +11,7 @@ import type { ReaderProps } from '@/components/demo/visit';
 import manifest from '../../../demo-content/cheng/manifest.json';
 import stories from '../../../demo-content/cheng/stories.json';
 import experiences from '../../../demo-content/cheng/experiences.json';
+import recaps from '../../../demo-content/cheng/recaps.json';
 import records from '../../../demo-content/cheng/days/03.json';
 import turns from '../../../demo-content/cheng/turns.json';
 
@@ -41,7 +42,8 @@ function timeline(date: string, scale: DemoScale) {
         reading: { stories: [] },
         periods: [{
           start, end: start + 86400, target_start: start - 6 * 86400, event_count: 1,
-          scale: scale === 'month' ? 'week' : 'day', summary: `First ${scale}`,
+          scale: scale === 'month' ? 'week' : 'day', source_types: ['browser', 'music'],
+          summary: '搜索「换鞋跟」 · 太聪明',
         }],
       },
     },
@@ -51,7 +53,10 @@ function timeline(date: string, scale: DemoScale) {
 function visit() {
   const query = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const client: DemoClient = {
-    state: vi.fn(), memories: vi.fn(), thread: vi.fn(), search: vi.fn(), ask: vi.fn(),
+    state: vi.fn(), thread: vi.fn(), search: vi.fn(), ask: vi.fn(),
+    memories: vi.fn().mockResolvedValue(demoResponses.memories.parse({
+      revision, origin: 'curated', items: [], entities: [], recaps,
+    })),
     decide: vi.fn(), reset: vi.fn(), dispose: vi.fn(),
     timeline: vi.fn(async (date, scale) => timeline(date, scale)),
     experiences: vi.fn().mockResolvedValue(collection),
@@ -101,14 +106,38 @@ it('limits period navigation to the edition and drills through its home calendar
   const view = render(show(<CalendarView {...props} day={first} />));
   expect(screen.getByRole('button', { name: '前一天' })).toBeDisabled();
   fireEvent.click(screen.getByRole('radio', { name: '月' }));
-  fireEvent.click(await screen.findByText('First month'));
+  fireEvent.click(await screen.findByText('一双太安静的鞋'));
   expect(screen.getByRole('button', { name: '上一周' })).toBeDisabled();
-  fireEvent.click(await screen.findByText('First week'));
+  fireEvent.click(await screen.findByText('一双太安静的鞋'));
   expect(props.client.timeline).toHaveBeenLastCalledWith(first, 'day', expect.any(AbortSignal));
+  expect(props.client.memories).toHaveBeenCalledOnce();
   view.rerender(show(<CalendarView key="last" {...props} day={last} />));
   expect(screen.getByRole('button', { name: '后一天' })).toBeDisabled();
   fireEvent.click(screen.getByRole('radio', { name: '月' }));
   expect(screen.getByRole('button', { name: '下个月' })).toBeDisabled();
+});
+
+it('only labels a period with an exact recap and otherwise uses its real sources and count', async () => {
+  const { props, show } = visit();
+  const month = timeline(first, 'month');
+  const periods = month.viewport.period_review!.periods;
+  const monday = periods[0].end;
+  const next = monday + 7 * 86400;
+  periods.push(
+    { ...periods[0], start: monday, end: next, target_start: monday, event_count: 37 },
+    { ...periods[0], start: next, end: next + 2 * 86400, target_start: next, event_count: 8 },
+  );
+  vi.mocked(props.client.timeline).mockResolvedValueOnce(month);
+  render(show(<DemoTimeline {...props} day={first} scale="month" onPeriodChange={vi.fn()} />));
+  expect(await screen.findByText('想做的地图，想拍的椅子')).toBeVisible();
+  expect(screen.queryByText('假期头两天')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /浏览记录 · 音乐.*8 条记录/ })).toBeVisible();
+  expect(screen.queryByText(/太聪明/)).not.toBeInTheDocument();
+  expect(demoResponses.timeline.safeParse({
+    ...month, viewport: {
+      ...month.viewport, period_review: { ...month.viewport.period_review, periods: [{ ...periods[0], source_types: ['unknown'] }] },
+    },
+  }).success).toBe(false);
 });
 
 it('cancels the old date on navigation and leaves the quiet day blank', async () => {

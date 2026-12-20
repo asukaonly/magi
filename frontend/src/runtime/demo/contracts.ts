@@ -80,7 +80,7 @@ const experiences = z.object({ revision, saved: z.array(experience), suggestions
 const link = z.object({ experience_id: id, title: text });
 const period = z.object({
   start: z.number(), end: z.number(), target_start: z.number(), scale: z.enum(['day', 'week']),
-  summary: text, event_count: count,
+  source_types: z.array(source), event_count: count,
 });
 const viewport = z.object({
   viewport: z.object({ start: z.number(), end: z.number(), scale, timezone: text }),

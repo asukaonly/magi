@@ -81,9 +81,22 @@ function JourneyDay({ visit, records }: { visit: TimelineProps; records: DemoRec
   );
 }
 
-function Periods({ data, onChange }: { data: Timeline; onChange: (period: ReadingPeriod) => void }) {
+interface ReviewProps {
+  data: Timeline;
+  visit: TimelineProps;
+  onChange: (period: ReadingPeriod) => void;
+}
+
+function Periods({ data, visit, onChange }: ReviewProps) {
   const { t, i18n } = useTranslation('demoReader');
   const { viewport, period_review: review } = data.viewport;
+  // The memory reader caches the edition's complete set of authored recaps.
+  const { data: recaps } = useQuery({
+    queryKey: ['demo', visit.state.revision, 'memories'],
+    queryFn: ({ signal }) => visit.client.memories(signal),
+    select: result => result.recaps,
+    retry: false,
+  });
   // The viewport owns the calendar. The viewer's computer may be in another timezone.
   const formatter = new Intl.DateTimeFormat('en', {
     timeZone: viewport.timezone, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -97,14 +110,20 @@ function Periods({ data, onChange }: { data: Timeline; onChange: (period: Readin
       {review?.periods.map(row => {
         const day = isoDay(row.start * 1000);
         const end = isoDay(row.end * 1000 - 1);
+        // Weeks at month boundaries can be shorter than the authored recap.
+        const recap = recaps?.find(item => item.start === day && item.end === end);
+        const sources = row.source_types.slice(0, 3).map(source => t(`demo:sources.${source}`));
         return (
           <li key={row.start}>
             <Button variant="ghost" className="h-auto w-full flex-wrap justify-start gap-x-4 gap-y-1 whitespace-normal px-2 py-4 text-left"
               onClick={() => onChange({ day, scale: row.scale })}>
               <span className="basis-28 whitespace-nowrap text-foreground">{periodLabel(parseISO(day), parseISO(end), i18n.language)}</span>
-              <span className="min-w-24 flex-1 break-words font-normal leading-6 text-muted-foreground">
-                {row.event_count ? row.summary : t('empty')}
+              <span className={cn('min-w-24 flex-1 break-words font-normal leading-6', !recap && 'text-muted-foreground')}>
+                {row.event_count ? recap?.title ?? sources.join(' · ') : t('periodEmpty')}
               </span>
+              {row.event_count > 0 && (
+                <span className="text-xs font-normal tabular-nums text-muted-foreground">{t('periodCount', { count: row.event_count })}</span>
+              )}
               <ChevronRight aria-hidden className="h-4 w-4 text-muted-foreground" />
             </Button>
           </li>
@@ -114,7 +133,7 @@ function Periods({ data, onChange }: { data: Timeline; onChange: (period: Readin
   );
 }
 
-function Review({ data, visit, onChange }: { data: Timeline; visit: TimelineProps; onChange: (period: ReadingPeriod) => void }) {
+function Review({ data, visit, onChange }: ReviewProps) {
   const { t } = useTranslation('demoReader');
   const links = data.scale === 'day'
     ? data.viewport.clusters.flatMap(cluster => cluster.experiences ?? [])
@@ -137,7 +156,7 @@ function Review({ data, visit, onChange }: { data: Timeline; visit: TimelineProp
           ))}
         </div>
       )}
-      {data.scale !== 'day' ? <Periods data={data} onChange={onChange} />
+      {data.scale !== 'day' ? <Periods data={data} visit={visit} onChange={onChange} />
         : data.records.length ? <Records {...visit} records={data.records} />
           : <PanelStatus message={t('empty')} />}
     </>
