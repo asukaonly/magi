@@ -14,8 +14,10 @@ from pathlib import Path
 from .inference_runtime import validate_inference_runtime
 
 SIDE_EFFECT_HIDDEN_IMPORTS = (
-    # dependency_injector C extensions import this module dynamically at runtime.
+    # These imports happen inside the dependency_injector extension, including
+    # the Pydantic v2 settings provider during offline worker startup.
     "dependency_injector.errors",
+    "pydantic_settings",
     # ssl._encode_hostname calls codecs.lookup('idna') dynamically; PyInstaller
     # cannot detect this so the codec must be listed explicitly.
     "encodings.idna",
@@ -135,6 +137,17 @@ def build_packaged_data_entries(
     project_checker = resolved_backend_root / "src" / "magi" / "tools" / "builtin" / "_typescript_check.cjs"
     if project_checker.exists():
         entries.append((project_checker, "magi/tools/builtin"))
+
+    # Ship only the fixed fictional edition, never scratch files or a live database.
+    from .demo_resources import EDITION_DIR, EDITION_FILES
+
+    sample = resolved_repo_root / EDITION_DIR
+    if sample.is_dir() or repo_root is None:
+        for name in EDITION_FILES:
+            asset = sample / name
+            if not asset.is_file() or asset.resolve() != asset:
+                raise ValueError("Missing or indirect demo content")
+            entries.append((asset, (EDITION_DIR / name).parent.as_posix()))
 
     # Include only core plugins as individual directories.
     plugins_root = resolved_repo_root / "plugins"

@@ -10,6 +10,13 @@ from fastapi import APIRouter, FastAPI
 from fastapi.routing import APIRoute
 
 _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
+    # Mounted only by the separate sample worker, never by register_api_routes.
+    "demo": {
+        "/state": {"GET"}, "/memories": {"GET"}, "/experiences": {"GET"},
+        "/threads/{thread}": {"GET"}, "/timeline/{day}": {"GET"},
+        "/search": {"POST"}, "/evidence": {"POST"}, "/ask": {"POST"},
+        "/decide": {"POST"}, "/reset": {"POST"},
+    },
     "personal_tasks": {
         "": {"GET"}, "/{item_id}": {"GET"}, "/mutations": {"POST"},
         "/watches": {"GET"}, "/watches/{watch_id}": {"GET"}, "/watch-mutations": {"POST"},

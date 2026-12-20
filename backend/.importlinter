@@ -28,6 +28,7 @@ layers =
     outreach
     commands
     api | chat | channels
+    demo
     chat_preview
     delivery
     timeline

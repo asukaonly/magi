@@ -38,7 +38,7 @@ def test_build_pyinstaller_command_includes_required_hidden_imports(tmp_path: Pa
     hidden_import_values = [
         command[index + 1] for index, value in enumerate(command[:-1]) if value == "--hidden-import"
     ]
-    assert "dependency_injector.errors" in hidden_import_values
+    assert {"dependency_injector.errors", "pydantic_settings"} <= set(hidden_import_values)
     assert "magi.db._alembic_env" in hidden_import_values
     assert {"onnxruntime", "tokenizers", "sherpa_onnx", "kaldifst", "espeakng_loader"} <= set(hidden_import_values)
     collect_all_values = [
@@ -79,7 +79,7 @@ def test_apple_silicon_bundle_collects_mlx_python_helpers(monkeypatch) -> None:
     monkeypatch.setattr(sidecar_build.platform, "machine", lambda: "arm64")
 
     command = build_pyinstaller_command()
-    assert ("--collect-submodules", "mlx") in zip(command, command[1:])
+    assert ("--collect-submodules", "mlx") in zip(command, command[1:], strict=False)
 
 
 def test_project_checker_is_included_in_desktop_resources() -> None:

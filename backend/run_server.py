@@ -17,6 +17,17 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
 
 def main() -> None:
+    if "--demo-worker" in sys.argv:
+        if sys.argv[1:] != ["--demo-worker"]:
+            raise ValueError("The sample worker accepts no configuration")
+        from magi.demo.environment import prepare_worker
+
+        root = prepare_worker()
+        from magi.bootstrap.demo_worker import run_demo
+
+        run_demo(root)
+        return
+
     if sys.argv[1:2] == ["--check-storage-runtime"]:
         import asyncio
         from magi.config.memory_models import ChromaVectorSettings
