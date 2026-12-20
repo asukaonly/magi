@@ -103,8 +103,9 @@ export function ConnectionOnboarding({
       <div className="w-full">
         <header className="mb-6">
           <h1 ref={headingRef} tabIndex={-1} className={ONBOARDING_TITLE_CLASS}>{t(step === 'remote' ? 'location.remoteTitle' : 'location.title')}</h1>
-          {step === 'location' && fromSample && <p className={ONBOARDING_DESCRIPTION_CLASS}>{t('welcome.afterSample')}</p>}
-          <p className={ONBOARDING_DESCRIPTION_CLASS}>{t(step === 'remote' ? 'location.remoteIntro' : 'location.description')}</p>
+          <p className={ONBOARDING_DESCRIPTION_CLASS}>
+            {t(step === 'remote' ? 'location.remoteIntro' : fromSample ? 'welcome.afterSample' : 'location.description')}
+          </p>
         </header>
         {step === 'location' ? <>
           <fieldset className="grid gap-4 sm:grid-cols-2 sm:gap-y-0" disabled={busy || !profiles}>

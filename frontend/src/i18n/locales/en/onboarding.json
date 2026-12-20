@@ -45,8 +45,8 @@
     "validationFailed": "Please complete all required configuration fields.",
     "completedTitle": "Ready to begin",
     "completedDesc": "Your chosen persona is ready. You can start chatting now.",
-    "completedNoteWithSources": "Connected sources will keep organizing in the background, and Magi will gradually use that context. You can backfill full history later from Memory → Sources.",
-    "completedNoteNoSources": "It's okay to start without history. Magi will get to know you from this conversation. You can connect history later from Memory → Sources.",
+    "completedNoteWithSources": "After setup, you can check your sync and import status in Memory → Sources.",
+    "completedNoteNoSources": "Start with something that happened today. To look for a song or a page you visited, check which apps you can connect in Memory → Sources.",
     "runtimeStartingSlow": "Setup finished, but the runtime is still starting. You can enter now and it will finish warming up in the background.",
     "centerConflict": "Another device changed the center setup. Your draft is preserved; reload before continuing.",
     "saveUnconfirmed": "The save result could not be confirmed. Reload the center before continuing.",
@@ -74,7 +74,7 @@
     "trySample": "Explore 90 days with Cheng",
     "opening": "Opening the sample…",
     "sampleHint": "A fictional story in Chinese, on this device. No model or permissions needed.",
-    "afterSample": "The sample is closed. Cheng’s records stay separate.",
+    "afterSample": "The sample is closed. Cheng’s records stay separate. After setup, you can start a chat or connect an app you use.",
     "getStarted": "Start Setup"
   },
   "location": {
@@ -395,13 +395,13 @@
   "firstContext": {
     "kicker": "Before your first conversation · Entirely optional",
     "title": "How would you like Magi to start getting to know you?",
-    "body": "Choose whichever feels most natural. This step is optional, and you can add more later.",
+    "body": "You can skip this step and add records later in Memory → Sources.",
     "routes": {
       "back": "Back to choices",
       "optional": "Optional",
       "question": {
-        "title": "Answer an easy question",
-        "body": "Pick whichever is easiest: what to call you, an interest, or a recent moment.",
+        "title": "Start a chat",
+        "body": "Tell Magi what to call you, or share a small moment from your day.",
         "meta": "About 30 seconds"
       },
       "history": {
@@ -410,16 +410,16 @@
         "meta": "Preview before importing"
       },
       "activity": {
-        "title": "Connect everyday activity",
-        "body": "Start with traces you naturally leave in browsing, music, photos, and more.",
-        "meta": "Only connect sources you choose"
+        "title": "Connect an app you use",
+        "body": "Trying to find a song you heard recently? Check what your music app can share.",
+        "meta": "Review access before connecting"
       },
-      "note": "No option comes first, and you can also skip this step."
+      "note": "How far back you can look depends on the records each source keeps and the access you grant."
     },
     "story": {
       "kicker": "A small introduction",
-      "title": "Let Magi know one thing about you",
-      "body": "No full introduction needed. Share what to call you, something you are into, or one small recent moment.",
+      "title": "Start with a message",
+      "body": "A nickname or a small moment from today is enough.",
       "badge": "Optional · About 30 seconds",
       "questionLabel": "A question for you",
       "questions": {
@@ -444,7 +444,7 @@
       "shortHint": "One sentence is enough",
       "inputHint": "Answer as you normally would. If this one does not fit, try another.",
       "inputLabel": "Answer this question",
-      "contextNote": "Your answer helps Magi understand what to call you, what interests you, and what has been happening lately. You can add to it or correct it at any time.",
+      "contextNote": "You can add details or correct yourself in chat later.",
       "privacyNote": "This becomes your first real conversation with Magi. The chat record is stored on the computer you chose to run Magi and can be deleted at any time.",
       "submit": "Tell Magi",
       "submitting": "Opening your conversation…",
@@ -461,7 +461,7 @@
     },
     "activity": {
       "title": "Connect your apps",
-      "body": "Choose an app to start a conversation from your recent activity."
+      "body": "Choose an app to review what Magi can read on the first sync. Older records depend on the app."
     },
     "history": {
       "kicker": "Past records",
@@ -673,15 +673,16 @@
     }
   },
   "completionPreview": {
-    "title": "First records Magi can see",
+    "title": "Record preview",
     "summarySourcesWithCount": "Connected {{sources}} source(s) and synced {{count}} record(s).",
-    "summarySourcesSyncing": "Connected {{sources}} source(s); initial records are syncing in the background.",
-    "summarySourcesZero": "Connected {{sources}} source(s); no recent records yet, background sync will keep checking.",
+    "summarySourcesSyncing": "Connected {{sources}} source(s). Record count not available yet.",
+    "summarySourcesZero": "Connected {{sources}} source(s). No new records this time.",
     "summaryHistory": "Prepared {{count}} history record(s).",
     "summaryMixed": "Connected {{sources}} source(s) and prepared history ({{count}} records total).",
     "loading": "Checking newly synced records…",
     "loadFailed": "Could not load synced records right now. You can still enter Magi.",
-    "emptySyncing": "Initial records are still syncing in the background. Refresh to check, or enter Magi now.",
+    "empty": "No records to preview yet. You can still enter Magi and start a chat.",
+    "trySearch": "Check the date and source, then search for a few words from the record in Memory → Search memories.",
     "refresh": "Refresh",
     "removeItem": "Forget",
     "removeFailed": "Could not remove this record. Please try again later."

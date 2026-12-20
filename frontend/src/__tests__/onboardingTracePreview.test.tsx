@@ -99,6 +99,8 @@ describe('OnboardingTracePreview via CompletionScreen', () => {
     );
 
     expect(await screen.findByText('Visited TypeScript Handbook')).toBeTruthy();
+    expect(memoryApi.getL1Events).toHaveBeenCalledWith({ source: 'chrome_history', limit: 3 });
+    expect(screen.getByText('completionPreview.trySearch')).toBeInTheDocument();
     expect(screen.queryByText('Should be filtered out')).toBeNull();
     expect(screen.getByText(/summarySourcesWithCount/)).toBeTruthy();
 
@@ -109,6 +111,45 @@ describe('OnboardingTracePreview via CompletionScreen', () => {
     await waitFor(() => {
       expect(screen.queryByText('Visited TypeScript Handbook')).toBeNull();
     });
+    expect(screen.queryByText('completionPreview.trySearch')).toBeNull();
+    expect(screen.getByText('completionPreview.empty')).toBeInTheDocument();
+  });
+
+  it('previews imported records without querying or presenting unrelated sources', async () => {
+    const record = {
+      event_id: 'imported',
+      source: 'history_import',
+      event_type: 'history_import.document',
+      timestamp: 1_760_000_000,
+      content: 'Train ticket from my journal',
+      memory_domain: 'external_activity',
+      retention_class: 'standard',
+      importance_score: 0.5,
+      cognition_eligible: true,
+    };
+    vi.mocked(memoryApi.getL1Events).mockResolvedValue({
+      items: [record, { ...record, event_id: 'other', source: 'photo_library', content: 'Unrelated photo' }],
+      total: 2, limit: 3, offset: 0,
+    });
+    render(<CompletionScreen historyPreparedCount={1} />);
+    expect(await screen.findByText(record.content)).toBeVisible();
+    expect(memoryApi.getL1Events).toHaveBeenCalledExactlyOnceWith({ source: 'history_import', limit: 3 });
+    expect(screen.queryByText('Unrelated photo')).toBeNull();
+  });
+
+  it('does not look up recent records when a source cannot identify its own records', () => {
+    render(<CompletionScreen connectedSources={[{ pluginId: 'unknown', sourceName: null, syncedCount: null }]} />);
+    expect(memoryApi.getL1Events).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('onboarding-trace-preview')).toBeNull();
+    expect(screen.getByText('messages.completedNoteWithSources')).toBeVisible();
+  });
+
+  it('does not suggest searching for a record when the first read was empty', async () => {
+    vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items: [], total: 0, limit: 3, offset: 0 });
+    render(<CompletionScreen connectedSources={[{ pluginId: 'git-activity', sourceName: 'git_activity', syncedCount: 0 }]} />);
+    expect(await screen.findByText('completionPreview.empty')).toBeVisible();
+    expect(screen.getByText(/summarySourcesZero/)).toBeVisible();
+    expect(screen.queryByText('completionPreview.trySearch')).toBeNull();
   });
 
   it('shows an honest error with retry when preview events fail to load', async () => {

@@ -45,8 +45,8 @@
     "validationFailed": "请补全必填配置项。",
     "completedTitle": "准备好了",
     "completedDesc": "你选择的人格已经准备好，现在可以开始聊天。",
-    "completedNoteWithSources": "刚接入的来源会继续在后台整理，Magi 会逐步使用这些内容。完整历史可稍后在「记忆 → 来源」里补回。",
-    "completedNoteNoSources": "没有接入历史也没关系，Magi 会从这次对话开始了解你。之后可以随时在「记忆 → 来源」接入历史记录。",
+    "completedNoteWithSources": "进入 Magi 后，可以在「记忆 → 来源」查看同步和导入情况。",
+    "completedNoteNoSources": "先聊聊今天发生的小事。想找回听过的歌或看过的网页时，可以到「记忆 → 来源」看看有哪些应用能连接。",
     "runtimeStartingSlow": "配置已保存，但运行时还在启动中。你现在可以先进入系统，它会在后台继续完成初始化。",
     "centerConflict": "其他设备已修改中心配置。草稿已保留，请重新载入后继续。",
     "saveUnconfirmed": "尚未确认保存结果，请重新载入中心状态后继续。",
@@ -74,7 +74,7 @@
     "trySample": "体验小澄的 90 天",
     "opening": "正在打开示例空间…",
     "sampleHint": "虚构故事，在本机体验。无需配置模型，也不用授权。",
-    "afterSample": "示例空间已关闭。小澄的记录不会带过来。",
+    "afterSample": "示例空间已关闭，小澄的记录不会带过来。配置好后，可以先聊一句，或连接一个你常用的应用。",
     "getStarted": "开始配置"
   },
   "location": {
@@ -395,13 +395,13 @@
   "firstContext": {
     "kicker": "第一次对话之前 · 完全可选",
     "title": "想让 Magi 从哪里开始认识你？",
-    "body": "选一种最自然的方式就好。这一步完全可选，之后也能随时补充。",
+    "body": "这一步可以跳过。以后也能在「记忆 → 来源」添加记录。",
     "routes": {
       "back": "返回选择",
       "optional": "可选",
       "question": {
-        "title": "回答一个轻松问题",
-        "body": "从称呼、兴趣或最近的小事里，挑一个容易回答的。",
+        "title": "先聊一句",
+        "body": "告诉 Magi 怎么称呼你，或聊聊最近的一件小事。",
         "meta": "约 30 秒"
       },
       "history": {
@@ -410,16 +410,16 @@
         "meta": "先预览，再决定是否导入"
       },
       "activity": {
-        "title": "连接日常活动",
-        "body": "从浏览、音乐、照片等自然留下的痕迹开始。",
-        "meta": "只连接你愿意分享的来源"
+        "title": "连接一个常用应用",
+        "body": "想找回最近听的一首歌？先看看播放器能提供哪些记录。",
+        "meta": "先看读取范围，再决定是否连接"
       },
-      "note": "三种方式没有先后之分，也可以直接跳过。"
+      "note": "能找回多久以前的事，取决于来源保留的记录和你允许读取的范围。"
     },
     "story": {
       "kicker": "先认识一点你",
-      "title": "先让 Magi 知道一点关于你的事",
-      "body": "不需要完整介绍自己。可以是一个称呼、一项最近的兴趣，或者一件刚发生的小事。",
+      "title": "从一句话开始",
+      "body": "不必介绍自己。说个昵称，或讲讲今天的小事就好。",
       "badge": "可选 · 约 30 秒",
       "questionLabel": "想问你",
       "questions": {
@@ -444,7 +444,7 @@
       "shortHint": "一句话也可以",
       "inputHint": "按你平时说话的方式回答就好；不想回答，可以换一个。",
       "inputLabel": "回答这个问题",
-      "contextNote": "你的回答会帮助 Magi 认识你的称呼、兴趣和最近生活；不用一次说完整，之后随时都能补充或改正。",
+      "contextNote": "以后想补充或改口，直接告诉 Magi 就好。",
       "privacyNote": "这会成为你和 Magi 的第一段真实对话。聊天记录保存在你选择运行 Magi 的电脑上，并且可以随时删除。",
       "submit": "说给 Magi 听",
       "submitting": "正在进入对话…",
@@ -461,7 +461,7 @@
     },
     "activity": {
       "title": "连接你的应用",
-      "body": "选一个应用，从最近的记录开始聊。"
+      "body": "选一个应用，确认首次会读取哪些记录。能否读取更早的历史，因应用而异。"
     },
     "history": {
       "kicker": "过去的记录",
@@ -673,15 +673,16 @@
     }
   },
   "completionPreview": {
-    "title": "已为你读到的第一批记录",
+    "title": "记录预览",
     "summarySourcesWithCount": "已接入 {{sources}} 个来源，同步到 {{count}} 条记录。",
-    "summarySourcesSyncing": "已接入 {{sources}} 个来源，首批记录正在后台同步中。",
-    "summarySourcesZero": "已接入 {{sources}} 个来源，暂未读到近期记录，后台会持续更新。",
+    "summarySourcesSyncing": "已接入 {{sources}} 个来源，记录数暂未更新。",
+    "summarySourcesZero": "已接入 {{sources}} 个来源，本次没有读到新记录。",
     "summaryHistory": "已准备好 {{count}} 条历史记录。",
     "summaryMixed": "已接入 {{sources}} 个来源并准备历史记录，共 {{count}} 条。",
     "loading": "正在查看刚同步的记录…",
     "loadFailed": "暂时无法读取刚同步的记录，不影响继续进入 Magi。",
-    "emptySyncing": "首批记录还在后台整理中，可以点刷新查看，或直接进入 Magi 开始聊天。",
+    "empty": "暂无记录可预览，可以先进入 Magi 聊天。",
+    "trySearch": "核对一下时间和来源，再去「记忆 → 找记忆」搜这条记录里的几个字。",
     "refresh": "刷新",
     "removeItem": "忘掉这条",
     "removeFailed": "移除这条记录失败，请稍后重试。"

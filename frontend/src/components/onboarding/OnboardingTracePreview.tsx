@@ -6,6 +6,7 @@ import { memoryApi, type L1Event } from '@/api/modules/memory';
 import { Button } from '@/components/ui/button';
 import type { FirstChatHandoffSource } from '@/domain/chat/first-context';
 import { asEventHandler } from '@/utils/as-event-handler';
+import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 
 export interface OnboardingTracePreviewProps {
   connectedSources: FirstChatHandoffSource[];
@@ -45,24 +46,22 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
   historyPreparedCount,
 }) => {
   const { t, i18n } = useTranslation('onboarding');
+  const { t: appT } = useTranslation('app');
   const [items, setItems] = useState<L1Event[]>([]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const sourceNames = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          connectedSources
-            .map((source) => source.sourceName?.trim() || '')
-            .filter(Boolean),
-        ),
-      ).slice(0, 3),
-    [connectedSources],
-  );
-  const sourceNamesKey = sourceNames.join('|');
-  const shouldFetch = connectedSources.length > 0 || historyPreparedCount > 0;
+  const sourceNames = useMemo(() => {
+    const names = new Set<string>();
+    for (const { sourceName } of connectedSources) {
+      const name = sourceName?.trim();
+      if (name && name !== 'chat') names.add(name);
+      if (names.size === MAX_PREVIEW_ITEMS) break;
+    }
+    if (historyPreparedCount > 0) names.add('history_import');
+    return [...names];
+  }, [connectedSources, historyPreparedCount]);
 
   const summaryText = useMemo(() => {
     const knownSourceTotal = connectedSources.reduce(
@@ -97,7 +96,7 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
   }, [connectedSources, historyPreparedCount, t]);
 
   useEffect(() => {
-    if (!shouldFetch) {
+    if (sourceNames.length === 0) {
       return;
     }
     let cancelled = false;
@@ -105,13 +104,9 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
 
     const load = async () => {
       try {
-        const activeNames = sourceNamesKey ? sourceNamesKey.split('|') : [];
-        const queries: Promise<{ items: L1Event[] }>[] = activeNames.map((source) =>
+        const queries = sourceNames.map((source) =>
           memoryApi.getL1Events({ source, limit: MAX_PREVIEW_ITEMS }),
         );
-        if (historyPreparedCount > 0 || activeNames.length === 0) {
-          queries.push(memoryApi.getL1Events({ limit: 8 }));
-        }
         const results = await Promise.all(queries);
         if (cancelled) {
           return;
@@ -119,7 +114,7 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
         const byId = new Map<string, L1Event>();
         for (const page of results) {
           for (const event of page.items ?? []) {
-            if (!event?.event_id || event.source === 'chat' || !event.content?.trim()) {
+            if (!event?.event_id || !event.source || !sourceNames.includes(event.source) || !event.content?.trim()) {
               continue;
             }
             if (!byId.has(event.event_id)) {
@@ -143,7 +138,7 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [shouldFetch, sourceNamesKey, historyPreparedCount, refreshKey]);
+  }, [sourceNames, refreshKey]);
 
   const handleRemove = useCallback(
     async (eventId: string) => {
@@ -164,7 +159,7 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
     [t],
   );
 
-  if (!shouldFetch) {
+  if (sourceNames.length === 0) {
     return null;
   }
 
@@ -216,7 +211,7 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
         </div>
       ) : items.length === 0 ? (
         <p className="mt-3 text-xs leading-5 text-muted-foreground">
-          {t('completionPreview.emptySyncing')}
+          {t('completionPreview.empty')}
         </p>
       ) : (
         <ul className="mt-3 divide-y divide-border/50">
@@ -232,12 +227,12 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                     {item.source ? (
                       <span className="rounded bg-background/80 px-1.5 py-0.5 font-medium text-foreground/80">
-                        {item.source}
+                        {getMemorySourceLabel(appT, item.source)}
                       </span>
                     ) : null}
                     {timeLabel ? <span>{timeLabel}</span> : null}
                   </div>
-                  <p className="text-xs leading-5 text-foreground/90">
+                  <p className="break-words text-xs leading-5 text-foreground/90">
                     {formatExcerpt(item.content)}
                   </p>
                 </div>
@@ -257,6 +252,11 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
             );
           })}
         </ul>
+      )}
+      {status === 'ready' && items.length > 0 && (
+        <p className="mt-3 text-xs leading-5 text-muted-foreground">
+          {t('completionPreview.trySearch')}
+        </p>
       )}
     </section>
   );
