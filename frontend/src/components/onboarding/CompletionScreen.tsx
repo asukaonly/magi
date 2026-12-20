@@ -1,14 +1,11 @@
 import React from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { FirstChatHandoffSource } from '@/domain/chat/first-context';
 import { ONBOARDING_DESCRIPTION_CLASS, ONBOARDING_TITLE_CLASS } from './onboardingStyles';
-import { OnboardingTracePreview } from './OnboardingTracePreview';
+import { OnboardingTracePreview, type OnboardingTracePreviewProps } from './OnboardingTracePreview';
 
-interface CompletionScreenProps {
+interface CompletionScreenProps extends Partial<OnboardingTracePreviewProps> {
   connectedSourceCount?: number;
-  connectedSources?: FirstChatHandoffSource[];
-  historyPreparedCount?: number;
 }
 
 export const CompletionScreen: React.FC<CompletionScreenProps> = ({

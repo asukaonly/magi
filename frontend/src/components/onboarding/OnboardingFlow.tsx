@@ -145,6 +145,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     firstContextSourceNamesByPluginId,
     firstContextProgress,
   } = onboardingProgress;
+  const [previewConnectionIds, setPreviewConnectionIds] = useState<Record<string, string | null>>({});
   const [saving, setSaving] = useState(false);
   const [choosingLocation, setChoosingLocation] = useState(false);
   const onboardingRevisionRef = useRef(initialConfig.revision);
@@ -488,6 +489,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         : null;
 
     const saved = onboardingProgressRef.current;
+    setPreviewConnectionIds((current) => ({ ...current, [pluginId]: info?.connectionId ?? null }));
     const nextPluginIds = saved.firstContextPluginIds.includes(pluginId)
       ? saved.firstContextPluginIds
       : [...saved.firstContextPluginIds, pluginId];
@@ -998,10 +1000,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
 
     if (current === COMPLETE_STEP) {
-      const connectedSources: FirstChatHandoffSource[] = firstContextPluginIds.map(
+      const connectedSources = firstContextPluginIds.map(
         (pluginId) => ({
           pluginId,
           sourceName: firstContextSourceNamesByPluginId[pluginId] ?? null,
+          connectionId: previewConnectionIds[pluginId],
           syncedCount: firstContextCountsByPluginId[pluginId] ?? null,
         }),
       );

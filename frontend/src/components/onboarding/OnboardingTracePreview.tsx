@@ -9,11 +9,12 @@ import { asEventHandler } from '@/utils/as-event-handler';
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 
 export interface OnboardingTracePreviewProps {
-  connectedSources: FirstChatHandoffSource[];
+  connectedSources: (FirstChatHandoffSource & { connectionId?: string | null })[];
   historyPreparedCount: number;
 }
 
 const MAX_PREVIEW_ITEMS = 3;
+const SOURCE_BATCH_SIZE = 3;
 const MAX_EXCERPT_CHARS = 140;
 
 function formatExcerpt(raw: string): string {
@@ -41,27 +42,35 @@ function formatTraceTime(timestamp: number, locale: string): string {
   }
 }
 
+interface PreviewQuery {
+  source: string;
+  connections: string[];
+}
+
+async function fetchPreview({ source, connections }: PreviewQuery): Promise<L1Event[]> {
+  const page = await memoryApi.getL1Events({ source, limit: MAX_PREVIEW_ITEMS });
+  return page.items.filter((event) => {
+    if (!event?.event_id || event.source !== source || !event.content?.trim()) return false;
+    const connection = event.metadata_json?.source_connection_id;
+    return connections.length === 0 || (typeof connection === 'string' && connections.includes(connection));
+  });
+}
+
 export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
   connectedSources,
   historyPreparedCount,
 }) => {
-  const { t, i18n } = useTranslation('onboarding');
-  const { t: appT } = useTranslation('app');
-  const [items, setItems] = useState<L1Event[]>([]);
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
-  const [refreshKey, setRefreshKey] = useState(0);
-
-  const sourceNames = useMemo(() => {
-    const names = new Set<string>();
-    for (const { sourceName } of connectedSources) {
-      const name = sourceName?.trim();
-      if (name && name !== 'chat') names.add(name);
-      if (names.size === MAX_PREVIEW_ITEMS) break;
-    }
-    if (historyPreparedCount > 0) names.add('history_import');
-    return [...names];
-  }, [connectedSources, historyPreparedCount]);
+  const { t } = useTranslation('onboarding');
+  const bySource = new Map<string, Set<string>>();
+  for (const { sourceName, connectionId } of connectedSources) {
+    const name = sourceName?.trim();
+    if (!name || name === 'chat') continue;
+    const connections = bySource.get(name) ?? new Set<string>();
+    if (connectionId) connections.add(connectionId);
+    bySource.set(name, connections);
+  }
+  if (historyPreparedCount > 0) bySource.set('history_import', new Set());
+  const queries = [...bySource].map(([source, ids]) => ({ source, connections: [...ids] }));
 
   const summaryText = useMemo(() => {
     const knownSourceTotal = connectedSources.reduce(
@@ -95,50 +104,51 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
     return t('completionPreview.summaryHistory', { count: historyPreparedCount });
   }, [connectedSources, historyPreparedCount, t]);
 
+  if (!queries.length) return null;
+  return <PreviewRecords key={JSON.stringify(queries)} queries={queries} summaryText={summaryText} />;
+};
+
+function PreviewRecords({ queries, summaryText }: { queries: PreviewQuery[]; summaryText: string }) {
+  const { t, i18n } = useTranslation('onboarding');
+  const { t: appT } = useTranslation('app');
+  // The parent keys this reader by its scope, not by the identity of each render's array.
+  const [scope] = useState(queries);
+  const [items, setItems] = useState<L1Event[]>([]);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'partial' | 'error'>('loading');
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+  const [refreshKey, setRefreshKey] = useState(0);
+
   useEffect(() => {
-    if (sourceNames.length === 0) {
-      return;
-    }
     let cancelled = false;
     setStatus('loading');
 
     const load = async () => {
-      try {
-        const queries = sourceNames.map((source) =>
-          memoryApi.getL1Events({ source, limit: MAX_PREVIEW_ITEMS }),
-        );
-        const results = await Promise.all(queries);
-        if (cancelled) {
-          return;
-        }
-        const byId = new Map<string, L1Event>();
-        for (const page of results) {
-          for (const event of page.items ?? []) {
-            if (!event?.event_id || !event.source || !sourceNames.includes(event.source) || !event.content?.trim()) {
-              continue;
-            }
-            if (!byId.has(event.event_id)) {
-              byId.set(event.event_id, event);
-            }
+      const byId = new Map<string, L1Event>();
+      let failed = false;
+      for (let offset = 0; offset < scope.length; offset += SOURCE_BATCH_SIZE) {
+        const batch = scope.slice(offset, offset + SOURCE_BATCH_SIZE);
+        const results = await Promise.allSettled(batch.map(fetchPreview));
+        if (cancelled) return;
+        for (const result of results) {
+          if (result.status === 'rejected') {
+            failed = true;
+            continue;
           }
-        }
-        const merged = [...byId.values()]
-          .sort((left, right) => (right.timestamp ?? 0) - (left.timestamp ?? 0))
-          .slice(0, MAX_PREVIEW_ITEMS);
-        setItems(merged);
-        setStatus('ready');
-      } catch {
-        if (!cancelled) {
-          setStatus('error');
+          for (const event of result.value) byId.set(event.event_id, event);
         }
       }
+      const merged = [...byId.values()]
+        .sort((left, right) => right.timestamp - left.timestamp)
+        .slice(0, MAX_PREVIEW_ITEMS);
+      setItems(merged);
+      setStatus(failed ? (merged.length ? 'partial' : 'error') : 'ready');
     };
 
     void load();
     return () => {
       cancelled = true;
     };
-  }, [sourceNames, refreshKey]);
+  }, [scope, refreshKey]);
 
   const handleRemove = useCallback(
     async (eventId: string) => {
@@ -158,10 +168,6 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
     },
     [t],
   );
-
-  if (sourceNames.length === 0) {
-    return null;
-  }
 
   return (
     <section
@@ -193,6 +199,9 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
         </Button>
       </div>
 
+      {status === 'partial' && (
+        <p role="status" className="mt-3 text-xs text-muted-foreground">{t('completionPreview.partial')}</p>
+      )}
       {status === 'loading' ? (
         <p role="status" className="mt-3 text-xs text-muted-foreground">
           {t('completionPreview.loading')}
@@ -253,13 +262,13 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
           })}
         </ul>
       )}
-      {status === 'ready' && items.length > 0 && (
+      {(status === 'ready' || status === 'partial') && items.length > 0 && (
         <p className="mt-3 text-xs leading-5 text-muted-foreground">
           {t('completionPreview.trySearch')}
         </p>
       )}
     </section>
   );
-};
+}
 
 export default OnboardingTracePreview;

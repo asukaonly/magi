@@ -411,7 +411,7 @@
       },
       "activity": {
         "title": "连接一个常用应用",
-        "body": "想找回最近听的一首歌？先看看播放器能提供哪些记录。",
+        "body": "想找回前几天看过的网页？可以从浏览器的历史记录开始。",
         "meta": "先看读取范围，再决定是否连接"
       },
       "note": "能找回多久以前的事，取决于来源保留的记录和你允许读取的范围。"
@@ -673,14 +673,15 @@
     }
   },
   "completionPreview": {
-    "title": "记录预览",
+    "title": "所选来源的近期记录，可能包含之前导入的内容",
     "summarySourcesWithCount": "已接入 {{sources}} 个来源，同步到 {{count}} 条记录。",
     "summarySourcesSyncing": "已接入 {{sources}} 个来源，记录数暂未更新。",
     "summarySourcesZero": "已接入 {{sources}} 个来源，本次没有读到新记录。",
     "summaryHistory": "已准备好 {{count}} 条历史记录。",
     "summaryMixed": "已接入 {{sources}} 个来源并准备历史记录，共 {{count}} 条。",
-    "loading": "正在查看刚同步的记录…",
-    "loadFailed": "暂时无法读取刚同步的记录，不影响继续进入 Magi。",
+    "loading": "正在读取预览…",
+    "partial": "部分来源暂时无法预览，可以刷新重试。",
+    "loadFailed": "暂时无法预览记录，不影响继续进入 Magi。",
     "empty": "暂无记录可预览，可以先进入 Magi 聊天。",
     "trySearch": "核对一下时间和来源，再去「记忆 → 找记忆」搜这条记录里的几个字。",
     "refresh": "刷新",

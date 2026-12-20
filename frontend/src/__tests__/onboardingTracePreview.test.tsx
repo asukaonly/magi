@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { memoryApi } from '@/api/modules/memory';
+import { memoryApi, type L1Event } from '@/api/modules/memory';
 import { CompletionScreen } from '@/components/onboarding/CompletionScreen';
 import { EmptyStateAvailableSources } from '@/components/empty-state/EmptyStateAvailableSources';
 import {
@@ -41,6 +41,19 @@ vi.mock('@/runtime/config', async (importOriginal) => {
       apiBaseUrl: 'http://127.0.0.1:8000/api',
     })),
   };
+});
+
+const previewEvent = (source: string, timestamp: number, connection?: string): L1Event => ({
+  event_id: String(timestamp),
+  source,
+  timestamp,
+  event_type: 'browsing',
+  content: `Record ${timestamp}`,
+  metadata_json: connection ? { source_connection_id: connection } : null,
+  memory_domain: 'external_activity',
+  retention_class: 'standard',
+  importance_score: 0.5,
+  cognition_eligible: true,
 });
 
 describe('OnboardingTracePreview via CompletionScreen', () => {
@@ -150,6 +163,50 @@ describe('OnboardingTracePreview via CompletionScreen', () => {
     expect(await screen.findByText('completionPreview.empty')).toBeVisible();
     expect(screen.getByText(/summarySourcesZero/)).toBeVisible();
     expect(screen.queryByText('completionPreview.trySearch')).toBeNull();
+  });
+
+  it('reads past three empty sources in bounded batches and keeps the scope stable across renders', async () => {
+    const sources = ['one', 'two', 'three', 'four'].map((name) => ({
+      pluginId: name, sourceName: name, syncedCount: name === 'four' ? 2 : 0,
+    }));
+    const page = { items: [], total: 0, limit: 3, offset: 0 };
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    vi.mocked(memoryApi.getL1Events).mockImplementation(async params => {
+      if (params?.source === 'one') await pending;
+      if (params?.source === 'four') return { ...page, items: [previewEvent('four', 4), previewEvent('four', 5)], total: 2 };
+      return page;
+    });
+    const { rerender } = render(<CompletionScreen connectedSources={sources} />);
+    expect(memoryApi.getL1Events).toHaveBeenCalledTimes(3);
+    release();
+    expect(await screen.findByText('Record 5')).toBeVisible();
+    expect(screen.getByText('Record 4')).toBeVisible();
+    rerender(<CompletionScreen connectedSources={sources.map(source => ({ ...source }))} />);
+    expect(memoryApi.getL1Events).toHaveBeenCalledTimes(4);
+    fireEvent.click(screen.getByRole('button', { name: 'completionPreview.refresh' }));
+    expect(await screen.findByText('Record 5')).toBeVisible();
+    expect(memoryApi.getL1Events).toHaveBeenCalledTimes(8);
+  });
+
+  it('keeps the newest three records across sources when one fails and ignores other connections', async () => {
+    const sources = ['one', 'two', 'three', 'four', 'five'].map((name) => ({
+      pluginId: name, sourceName: name, syncedCount: 1, connectionId: 'selected',
+    }));
+    vi.mocked(memoryApi.getL1Events).mockImplementation(async params => {
+      const name = params?.source ?? '';
+      if (name === 'two') throw new Error('Source unavailable');
+      const index = sources.findIndex(source => source.sourceName === name);
+      return {
+        items: [previewEvent(name, index + 1, 'selected'), previewEvent(name, 7, 'old'), previewEvent(name, 8)],
+        total: 3, limit: 3, offset: 0,
+      };
+    });
+    render(<CompletionScreen connectedSources={sources} />);
+    expect(await screen.findByText('completionPreview.partial')).toBeVisible();
+    expect(screen.getAllByText(/^Record /).map(item => item.textContent)).toEqual([
+      'Record 5', 'Record 4', 'Record 3',
+    ]);
   });
 
   it('shows an honest error with retry when preview events fail to load', async () => {

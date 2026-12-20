@@ -411,7 +411,7 @@
       },
       "activity": {
         "title": "Connect an app you use",
-        "body": "Trying to find a song you heard recently? Check what your music app can share.",
+        "body": "Looking for a page you visited a few days ago? Start with your browser history.",
         "meta": "Review access before connecting"
       },
       "note": "How far back you can look depends on the records each source keeps and the access you grant."
@@ -673,14 +673,15 @@
     }
   },
   "completionPreview": {
-    "title": "Record preview",
+    "title": "Recent records from your sources, including any earlier imports",
     "summarySourcesWithCount": "Connected {{sources}} source(s) and synced {{count}} record(s).",
     "summarySourcesSyncing": "Connected {{sources}} source(s). Record count not available yet.",
     "summarySourcesZero": "Connected {{sources}} source(s). No new records this time.",
     "summaryHistory": "Prepared {{count}} history record(s).",
     "summaryMixed": "Connected {{sources}} source(s) and prepared history ({{count}} records total).",
-    "loading": "Checking newly synced records…",
-    "loadFailed": "Could not load synced records right now. You can still enter Magi.",
+    "loading": "Loading the preview…",
+    "partial": "Some sources could not be previewed. Refresh to try again.",
+    "loadFailed": "Could not preview records right now. You can still enter Magi.",
     "empty": "No records to preview yet. You can still enter Magi and start a chat.",
     "trySearch": "Check the date and source, then search for a few words from the record in Memory → Search memories.",
     "refresh": "Refresh",
