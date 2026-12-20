@@ -14,6 +14,7 @@ from magi.utils.runtime import RuntimePaths
 
 
 class _FakeMemory:
+    persona_id = "test-active-id"
     personality_name = "default"
 
     async def get_core_personality(self):
@@ -101,6 +102,7 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
         request["user_message"] = "How have I been doing?"
         ordinary = await assembler.assemble(**request)
         self.assertEqual(ordinary.profile_memory.prompt_summary, ["test-profile-summary"])
+        journal.relevant.assert_awaited_once_with(user_id="owner", persona_id="test-active-id", query=request["user_message"])
         self.assertEqual(ordinary.self_memory.persona_journal_entries, [{"text": "test-journal-entry"}])
         self.assertEqual(ordinary.self_memory.recent_life_brief, ["test-life-brief"])
         self.assertEqual(ordinary.self_memory.retrieval_memory.l0_workbench, [{"text": "test-workbench"}])
@@ -328,6 +330,21 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
         session_workspace_provider.assert_awaited_once_with(user_id="u1", session_id="s1")
         self.assertEqual(package.prompt_context.runtime_system.cwd, "/tmp/magi")
         self.assertIn("* Working Directory: /tmp/magi", package.runtime_world_state)
+
+    async def test_missing_pinned_persona_never_uses_active_journal(self):
+        assembler = PromptContextAssembler()
+        journal = SimpleNamespace(relevant=AsyncMock())
+        assembler.persona_journal_service_factory = lambda: journal
+        service = ContextAssemblyService(
+            agent_id="chat", agent_type="chat", prompt_context_assembler=assembler,
+            prompt_context_renderer=PromptContextRenderer(), memory=_FakeMemory(),
+            retrieval_memory_provider=None, persona_lookup=lambda _: None,
+        )
+        package = await service.build_prompt_package(
+            user_id="owner", task_category="general", scenario="chat", persona_id="deleted",
+        )
+        journal.relevant.assert_not_awaited()
+        self.assertNotIn("persona_id", package.prompt_context.metadata)
 
     async def test_build_prompt_package_uses_stored_persona_id_for_prompt_identity(self):
         persona_config = PersonalityConfig.from_dict(

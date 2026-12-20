@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -16,13 +17,9 @@ def test_personality_config_parses_optional_chattiness(extra, expected):
 
 _PRESETS = Path(__file__).resolve().parents[2] / "personalities"
 
-_EXPECTED = {
-    "en/nova_assistant.json": 0.50,
-    "en/ember.json": 0.45,
-    "en/halberd.json": 0.30,
-    "en/jinx_hacker.json": 0.65,
-    "zh/echo_ai_assistant.json": 0.35,
-    "zh/sichen.json": 0.30,
-    "zh/sumen_listener.json": 0.40,
-    "zh/seven_hacker.json": 0.75,
-}
+
+@pytest.mark.parametrize("locale,suffix", [("zh", ""), ("en", "_en")])
+def test_shipped_voice_has_a_consistent_pace_per_persona(locale, suffix):
+    for name, expected in {"aning": 0.45, "xiaoxia": 0.6, "fangqiao": 0.35, "taotao": 0.65}.items():
+        raw = json.loads((_PRESETS / locale / f"{name}{suffix}.json").read_text())
+        assert PersonalityConfig.from_dict(raw).idiolect.chattiness == expected

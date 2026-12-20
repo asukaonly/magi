@@ -17,14 +17,14 @@ and ICNS assets under `frontend/src-tauri/icons/`; SVG is the editable brand
 source rather than a replacement for those packaging formats.
 
 The Chinese and English builtin personas use editable SVG avatars under
-`backend/personalities/avatar/`. The Chinese presets use `echo.svg`, `seven.svg`,
+`backend/personalities/avatar/`. The Chinese presets reuse `echo.svg`, `seven.svg`,
 `sichen.svg`, and `sumen.svg`; the English presets use `nova.svg`, `jinx.svg`,
 `halberd.svg`, and `ember.svg`. They share the canonical mark's exact head and
 face outlines, with personality expressed through facial features and small
 accessories. Keep the head-only proportions and black border consistent across
 the series. Chat and sidebar persona images render without an added background
 fill, so the transparent area outside the head shows the surrounding surface in
-both themes. Seven's Tux-themed hair clip credits the original penguin creator, Larry Ewing, in the
+both themes. The Tux-themed hair clip credits the original penguin creator, Larry Ewing, in the
 asset description and `ATTRIBUTION.txt` alongside the artwork.
 
 Bundled avatar files are served by the existing public `/static/avatars` mount.
@@ -41,6 +41,13 @@ expression variants remain design studies and do not switch
 automatically at runtime.
 
 ## Persona configuration
+
+New profiles offer Aning (default), Xiaoxia, Fangqiao and Taotao in that
+order. The Chinese and English bundles have distinct seed slugs. Installing
+the new seeds leaves earlier identities, their histories, edits and the
+active selection intact. The knowledge-partner quick setup selects Xiaoxia.
+Other quick setups select Aning. An explicit selection takes priority.
+
 
 The durable architecture source of truth for persona runtime behavior is [Persona Runtime Architecture](../persona-runtime-architecture.md). Product configuration should treat persona as a structured behavior model rather than a single prompt-style filter.
 

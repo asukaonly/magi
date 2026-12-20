@@ -18,23 +18,11 @@ from ..routers.config_schemas import (
 
 logger = get_logger(__name__)
 
-QUICK_MODE_PERSONALITY_SEEDS: dict[str, dict[str, str]] = {
-    "chat_assistant": {
-        "zh": "echo",
-        "en": "nova",
-    },
-    "life_monitor": {
-        "zh": "sumen",
-        "en": "ember",
-    },
-    "knowledge_partner": {
-        "zh": "sichen",
-        "en": "halberd",
-    },
-    "default": {
-        "zh": "echo",
-        "en": "nova",
-    },
+QUICK_MODE_PERSONALITY_SEEDS = {
+    "chat_assistant": {"zh": "aning", "en": "aning_en"},
+    "life_monitor": {"zh": "aning", "en": "aning_en"},
+    "knowledge_partner": {"zh": "xiaoxia", "en": "xiaoxia_en"},
+    "default": {"zh": "aning", "en": "aning_en"},
 }
 
 

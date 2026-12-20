@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import asdict
 import hashlib
 import json
 import math
@@ -271,11 +272,10 @@ class PersonaJournalService:
                 scores[str(item.id)] = _cosine_similarity(query_vec, vec)
         return scores
 
-    async def relevant(self, *, user_id: str, persona_name: str, query: str) -> list[dict]:
+    async def relevant(self, *, user_id: str, persona_id: str, query: str) -> list[dict]:
         if not get_config().agent.personality.enable_state_memory:
             return []
-        persona = await self.personas.get_by_slug(persona_name)
-        page = await self.page(user_id, persona.persona_id)
+        page = await self.page(user_id, persona_id)
         if not page.items:
             return []
 
@@ -355,8 +355,7 @@ class PersonaJournalService:
 
             try:
                 prompt = json.dumps({
-                    "persona": {"name": persona.name, "description": persona.config.description,
-                                "identity": persona.config.identity_core.identity_statement},
+                    "persona": {"name": persona.name, "identity_core": asdict(persona.config.identity_core)},
                     "previous_thoughts": [{"topic": row["topic"], "status": row["status"],
                                            "content": json.loads(row["content_json"])["content"]}
                                           for row in previous[:10] if row["status"] == "active"],

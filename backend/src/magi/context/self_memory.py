@@ -87,10 +87,11 @@ class PromptSelfMemoryMixin:
             self.persona_journal_service_factory()
             if allow_implicit_memory and self.persona_journal_service_factory else None
         )
-        if service is not None:
+        journal_persona_id = getattr(self_memory, "persona_id", None)
+        if service is not None and journal_persona_id:
             try:
                 journal_entries = await service.relevant(
-                    user_id=user_id, persona_name=persona_name, query=user_message,
+                    user_id=user_id, persona_id=journal_persona_id, query=user_message,
                 )
             except Exception:
                 # Reflection is optional; unavailable evidence must never reach the prompt.

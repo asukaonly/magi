@@ -278,10 +278,10 @@ class ContextAssemblyService:
         resolved = await self._lookup_persona_for_prompt(normalized_persona_id)
         if resolved is None:
             logger.warning(
-                "Prompt persona lookup failed; falling back to active persona | persona_id=%s",
+                "Prompt persona lookup failed; omitting persona context | persona_id=%s",
                 normalized_persona_id,
             )
-            return base_memory, base_persona_name, None
+            return None, "", None
         return (
             _PromptPersonaMemory(
                 persona_id=resolved.persona_id,

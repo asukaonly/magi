@@ -103,9 +103,9 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
             calls.append({"args": parameters, "ok": result.success})
             return result
 
-    preset = Path(__file__).resolve().parents[3] / "personalities/zh/echo_ai_assistant.json"
+    preset = Path(__file__).resolve().parents[3] / "personalities/zh/aning.json"
     config = PersonalityConfig.from_dict(json.loads(preset.read_text(encoding="utf-8")))
-    persona = _PromptPersonaMemory(persona_id="echo", persona_name=config.name, config=config)
+    persona = _PromptPersonaMemory(persona_id="aning", persona_name=config.name, config=config)
     registry = ToolRegistry()
     registry.register(ObservedMemoryQuery)
     with patch("magi.chat.task_agent.runtime_execution_builder.tool_registry", registry):

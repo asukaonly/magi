@@ -442,33 +442,34 @@ async def test_locale_preset_reaches_normal_prompt_assembly(tmp_path, monkeypatc
     from magi.api.routers.chat_preview_routes import _resolve_persona_config
     from magi.chat_preview import build_preview_prompt_package
 
-    bundled = json.loads((persona_seed._seed_dir("zh") / "echo_ai_assistant.json").read_text())
+    bundled = json.loads((persona_seed._seed_dir("zh") / "aning.json").read_text())
     expected = PersonalityConfig.from_dict(bundled)
-    actual = _resolve_persona_config("echo_ai_assistant", "zh")
+    actual = _resolve_persona_config("aning", "zh")
     assert actual.identity_core == expected.identity_core
     assert actual.idiolect == expected.idiolect
     for locale, identity, style in [
         ("zh", "Fixture Mandarin persona identity.", "Mandarin fixture short style."),
         ("en", "Fixture English persona identity.", "English fixture long style."),
     ]:
-        data = json.loads(json.dumps(bundled))
+        data = json.loads((persona_seed._seed_dir(locale) / ("aning.json" if locale == "zh" else "aning_en.json")).read_text())
         data["identity_core"]["identity_statement"] = identity
         data["idiolect"]["sentence_style"] = style
         directory = tmp_path / locale
         directory.mkdir()
-        (directory / "echo_ai_assistant.json").write_text(json.dumps(data))
+        (directory / "aning.json").write_text(json.dumps(data))
     monkeypatch.setattr(persona_seed, "_seed_dir", lambda locale: tmp_path / locale)
     for locale, identity, other in [
         ("zh", "Fixture Mandarin persona identity.", "Fixture English persona identity."),
         ("en", "Fixture English persona identity.", "Fixture Mandarin persona identity."),
     ]:
-        config = _resolve_persona_config("echo_ai_assistant", locale)
+        config = _resolve_persona_config("aning", locale)
         assert config.identity_core.identity_statement == identity
         package = await build_preview_prompt_package(persona_config=config, user_message="hi")
         assert identity in package.system_prompt and other not in package.system_prompt
-        assert "# Persona: Echo-01" in package.system_prompt
-        assert "# Persona Turn Steer" not in package.system_prompt
-        assert "# Persona Turn Steer" in package.working_context
+        assert ("# 角色：阿宁" if locale == "zh" else "# Persona: Aning") in package.system_prompt
+        marker = "# 本轮指引" if locale == "zh" else "# Persona Turn Steer"
+        assert marker not in package.system_prompt
+        assert marker in package.working_context
         assert "# Memory Library" not in package.working_context
         assert "* (empty)" not in package.working_context
         assert "# Tool Use Guidance" not in package.working_context

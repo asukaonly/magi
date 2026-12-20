@@ -79,8 +79,8 @@ The ordinary 20-scene suite is unchanged. The export itself is offline.
 
 ```sh
 backend/.venv/bin/python -m benchmark.persona.run --panel --output "$out" --label old --providers openai --usd 2
-backend/.venv/bin/python -m benchmark.persona.run --panel --output "$out" --label new --providers openai --personas echo_ai_assistant --usd 2
-backend/.venv/bin/python -m benchmark.persona.panel "$out" old new --target echo_ai_assistant
+backend/.venv/bin/python -m benchmark.persona.run --panel --output "$out" --label new --providers openai --personas aning --usd 2
+backend/.venv/bin/python -m benchmark.persona.panel "$out" old new --target aning
 ```
 
 Give reviewers only the appropriate form under `panel-4101-direct`. Retain

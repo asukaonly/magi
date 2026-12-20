@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from magi.config.models import PersonalitySettings
+from magi.personality.loader import IdentityCore
 from magi.personality.persona_journal_service import PersonaJournalService
 from magi.personality.reflection_store import ReflectionStore
 
@@ -25,7 +26,7 @@ def harness(tmp_path, ensure_db_schema, monkeypatch):
     settings = PersonalitySettings(enable_background_reflection=True)
     monkeypatch.setattr("magi.personality.persona_journal_service.get_config", lambda: SimpleNamespace(agent=SimpleNamespace(personality=settings)))
     persona = SimpleNamespace(persona_id="p1", updated_at=1, name="Magi", config=SimpleNamespace(
-        description="Quiet and curious", identity_core=SimpleNamespace(identity_statement="Consider evidence"), idiolect=None,
+        description="Quiet and curious", identity_core=IdentityCore("Consider evidence", ["craft"], ["waste"], ["details"]), idiolect=None,
     ))
     events = [{"event_id": "e1", "user_id": "u1", "source": "chat", "author_type": "user",
                "content": "Please consider maintenance costs.", "timestamp": time.time()-1800},
@@ -55,11 +56,17 @@ async def test_reflection_is_grounded_idempotent_and_only_used_when_relevant(har
     assert await h.service.reflect("u1", "p1") == "completed"
     assert await h.service.reflect("u1", "p1") == "unchanged_or_budget"
     h.generate.assert_awaited_once()
+    assert json.loads(h.generate.await_args.args[0])["persona"] == {
+        "name": "Magi", "identity_core": {
+            "identity_statement": "Consider evidence", "values_loved": ["craft"],
+            "values_rejected": ["waste"], "attention_biases": ["details"],
+        },
+    }
     page = await h.service.page("u1", "p1")
     assert len(page.items) == 1
     assert len((await h.service.detail("u1", "p1", page.items[0].id)).evidence) == 2
-    assert await h.service.relevant(user_id="u1", persona_name="magi", query="maintenance costs")
-    assert await h.service.relevant(user_id="u1", persona_name="magi", query="weather") == []
+    assert await h.service.relevant(user_id="u1", persona_id="p1", query="maintenance costs")
+    assert await h.service.relevant(user_id="u1", persona_id="p1", query="weather") == []
     assert await h.store.rows("other-user", "p1") == []
     assert await h.store.rows("u1", "other-persona") == []
 
@@ -77,7 +84,7 @@ async def test_changed_evidence_cannot_reach_later_context(harness, change):
     else:
         h.persona.updated_at = 2
     assert (await h.service.page("u1", "p1")).items == []
-    assert await h.service.relevant(user_id="u1", persona_name="magi", query="maintenance") == []
+    assert await h.service.relevant(user_id="u1", persona_id="p1", query="maintenance") == []
 
 
 async def test_dismissed_topic_cannot_be_recreated_by_new_run(harness):

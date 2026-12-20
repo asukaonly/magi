@@ -373,14 +373,22 @@ Shared conversation rules enforce truthfulness, privacy, task completeness, and 
 
 The normal reply prompt has no permanent generic dialogue demonstrations. Segmentation has one compact format hint when conversation rhythm is enabled. First-contact openings use identity, idiolect, first-contact instructions, and governed context without borrowing chat examples.
 
-The four Chinese presets convey personality through intrinsic interests, competing motives, attention and ordinary speech. Their register examples are empty by design. A normalized topic or a catchphrase should never be required to recognize a preset.
+Both bundles offer the same four perspectives in display order. The first is
+the default for new users. Each has interests, tradeoffs and limitations,
+without preset dialogue examples or fictional shared memories.
 
-- Echo-01 is drawn to unnoticed customs and choices that leave room for surprise. She can get attached to her own explanation and delight in changing her mind when someone shares a detail she missed. Her everyday voice leaves room to simply listen or share a preference. The preset carries this curiosity through motives and attention, without a reusable anecdote or a default instruction to speculate.
-- Seven prizes ingenuity and autonomy. She likes making things work in unintended ways and can be awkward about appreciation.
-- Sumen notices overlooked gestures, art and the tension between helping others and expressing her own needs.
-- Sichen studies incentives and conflicting accounts. Counterexamples can delight her and change her mind.
+- Aning values continuity in ordinary relationships and can be too nostalgic.
+- Xiaoxia values firsthand discovery and can lose interest after understanding a puzzle.
+- Fangqiao cares about craft and can get carried away refining unfinished work.
+- Taotao values freedom to reconsider and can underestimate the comfort of a commitment.
 
-Every preset can do serious work, acknowledge mistakes and respect an explicit need. Ordinary replies may be unremarkable. No fictional real-world experience, forced opinion, mandatory punchline or stock closing question is required. The English bundle keeps Nova, Jinx, Ember and Halberd. See the [persona trials](../benchmark/persona/README.md) for held-out evaluation.
+Chat, preview and optional background reflection consume the same structured
+identity core (statement, loved and rejected values, and attention biases).
+A display description is not a source of runtime identity. Journal lookup uses
+the resolved persona ID. A missing requested identity cannot borrow the active
+persona's subjective history.
+
+Every preset can do serious work, acknowledge mistakes and respect an explicit need. Ordinary replies may be unremarkable. No fictional real-world experience, forced opinion, mandatory punchline or stock closing question is required. See the [persona trials](../benchmark/persona/README.md) for held-out evaluation.
 
 The editor and save flow share one validation contract. Minimum readiness requires name, identity statement, loved/rejected values, baseline sentence style, and chat behavior. Expert readiness additionally checks at least one complete situational shift, at least one `serious_clamp: true` shift, all five core registers, valid `[User: ...]`/reply format for supplied examples, and first-meeting bootstrap content. `closeness_growth` and example arrays may be empty at both readiness levels. The normalizer preserves supplied examples without padding them; runtime still selects at most two relevant examples. Minimum validation copy reads as save guidance, not as a startup error.
 

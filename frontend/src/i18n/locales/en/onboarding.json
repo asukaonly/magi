@@ -117,20 +117,20 @@
     "defaultHint": "Uses system defaults. All features can be enabled or adjusted in Settings at any time.",
     "personas": {
       "chatAssistant": {
-        "name": "Nova",
-        "desc": "A precise, low-friction general assistant that keeps both chat and task help clean and steady."
+        "name": "Aning",
+        "desc": "Loves hearing how a small story turned out, and having a next time to look forward to."
       },
       "lifeMonitor": {
-        "name": "Ember",
-        "desc": "Warmer and better suited for long-running companionship and life logging over time."
+        "name": "Aning",
+        "desc": "Loves hearing how a small story turned out, and having a next time to look forward to."
       },
       "knowledgePartner": {
-        "name": "Halberd",
-        "desc": "More direct and demanding, well suited for pressure-testing ideas, research, and deeper analysis."
+        "name": "Xiaoxia",
+        "desc": "Happy to take a detour out of curiosity. Especially happy to find out she was wrong."
       },
       "default": {
-        "name": "Nova",
-        "desc": "A balanced, neutral general assistant that is safe to start with before tuning further."
+        "name": "Aning",
+        "desc": "Loves hearing how a small story turned out, and having a next time to look forward to."
       }
     },
     "features": {

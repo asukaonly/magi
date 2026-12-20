@@ -485,3 +485,20 @@ async def test_seed_builtin_personas_is_idempotent_under_concurrency(
     assert len(records) == 1
     assert len(first_result) + len(second_result) == 1
 
+
+
+@pytest.mark.parametrize("locale,suffix", [("zh", ""), ("en", "_en")])
+async def test_new_builtin_identities_leave_an_older_active_choice_intact(repo, locale, suffix):
+    from magi.personality.lifecycle import _ensure_active_persona
+    from magi.personality.persona_seed import list_seed_previews, seed_builtin_personas
+
+    previews = await list_seed_previews(locale)
+    assert [p["seed_slug"] for p in previews] == [s + suffix for s in ("aning", "xiaoxia", "fangqiao", "taotao")]
+    assert [p["is_default"] for p in previews] == [True, False, False, False]
+    ids = await seed_builtin_personas(repo, locale)
+    assert len(set(ids)) == 4
+    assert await _ensure_active_persona(repo, "") == (await repo.get_by_seed_slug("aning" + suffix)).persona_id
+    previous = await repo.create(config_json='{"name":"Previous"}', slug="earlier", is_builtin=True, seed_slug="earlier")
+    await repo.set_active(previous)
+    assert await seed_builtin_personas(repo, locale) == []
+    assert await _ensure_active_persona(repo, "") == previous

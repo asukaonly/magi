@@ -29,6 +29,7 @@ from magi.memory.event_contracts import (
     TomDepth,
 )
 from magi.memory.l3.models import L3Candidate
+from magi.personality.loader import IdentityCore
 from magi.personality.persona_journal_service import PersonaJournalService
 from magi.personality.reflection_store import ReflectionStore
 
@@ -325,7 +326,7 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
         name="Magi",
         config=SimpleNamespace(
             description="Thoughtful",
-            identity_core=SimpleNamespace(identity_statement="Stay grounded"),
+            identity_core=IdentityCore(identity_statement="Stay grounded"),
             idiolect=None,
         ),
     )
@@ -408,7 +409,7 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
     # Cross-wording semantic match ("旋律" does not literally appear in thought text).
     semantic_hits = await service.relevant(
         user_id="u1",
-        persona_name="magi",
+        persona_id="p1",
         query="今晚想放点轻缓旋律",
     )
     assert len(semantic_hits) == 1
@@ -417,7 +418,7 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
     # Unrelated query yields empty list even with semantic scoring enabled.
     unrelated = await service.relevant(
         user_id="u1",
-        persona_name="magi",
+        persona_id="p1",
         query="tomorrow flight ticket",
     )
     assert unrelated == []
@@ -426,7 +427,7 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
     evidence.memory.embedding_service = None
     lexical_hits = await service.relevant(
         user_id="u1",
-        persona_name="magi",
+        persona_id="p1",
         query="又在听爵士了",
     )
     assert len(lexical_hits) == 1

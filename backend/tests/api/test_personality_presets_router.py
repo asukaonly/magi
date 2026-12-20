@@ -37,16 +37,16 @@ def test_builtin_avatar_dir_prefers_pyinstaller_internal_layout(tmp_path, monkey
     ("locale", "expected"),
     [
         ("zh", {
-            "echo_ai_assistant": "/static/avatars/echo.svg",
-            "seven_hacker": "/static/avatars/seven.svg",
-            "sichen": "/static/avatars/sichen.svg",
-            "sumen_listener": "/static/avatars/sumen.svg",
+            "xiaoxia": "/static/avatars/echo.svg",
+            "taotao": "/static/avatars/seven.svg",
+            "fangqiao": "/static/avatars/sichen.svg",
+            "aning": "/static/avatars/sumen.svg",
         }),
         ("en", {
-            "nova_assistant": "/static/avatars/nova.svg",
-            "jinx_hacker": "/static/avatars/jinx.svg",
-            "halberd": "/static/avatars/halberd.svg",
-            "ember": "/static/avatars/ember.svg",
+            "xiaoxia_en": "/static/avatars/nova.svg",
+            "taotao_en": "/static/avatars/jinx.svg",
+            "fangqiao_en": "/static/avatars/halberd.svg",
+            "aning_en": "/static/avatars/ember.svg",
         }),
     ],
 )

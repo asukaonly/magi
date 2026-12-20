@@ -23,7 +23,7 @@ def _rows():
                         "slug": slug,
                         "turn": i,
                         "question": q,
-                        "answer": f"Echo-01，七号。苏眠！司辰？{label}-{SLUGS.index(slug)}-{i}",
+                        "answer": f"阿宁，小夏。方乔！陶陶？{label}-{SLUGS.index(slug)}-{i}",
                     }
                 )
     return rows
@@ -34,7 +34,7 @@ def test_panel_is_blind_balanced_and_holds_out_topics():
     assert Counter(x["kind"] for x in forms) == {"choice": 16, "match": 4, "pair": 11}
     assert all(
         name not in str(forms)
-        for name in (*SLUGS, "private-model", "Echo-01", "七号", "苏眠", "司辰")
+        for name in (*SLUGS, "private-model", "阿宁", "小夏", "方乔", "陶陶")
     )
     for form in forms:
         truth = key[form["code"]]
