@@ -134,6 +134,16 @@ If the remote marketplace and its local cache are both unavailable, the first-co
 
 The pre-context persistence described above must use the scoped onboarding save rather than replace the full configuration document.
 
+The completion screen can preview recent L1 records from the chosen sources
+and prepared history imports. The preview requests three records per source
+with at most three simultaneous requests. It filters by connection ID when
+available in this onboarding session, then deduplicates and displays up to
+three recent records. A restored setup or a history import can include older
+records of the same source type. The preview does not establish that a record
+came from this sync attempt. A partial result identifies the failure and
+keeps the other results visible. An empty preview must allow entry to chat.
+Only offer a concrete first search when there is a record to check.
+
 The optional follow-up and question switch share a compact composer row. A
 change of question or dismissal must preserve the draft and never send it.
 
@@ -231,18 +241,24 @@ are accessible independently. The bookshop thread can be opened at Seven's
 first use of the nickname. Only Cheng's original messages support the answer.
 Dismissing a suggested music experience leaves its three track records
 available. Appending to the photo map prioritizes its newly available question.
-The reader can switch to the complete timeline, review the history of a preference, inspect
-older conversations, search original records by keyword and source, and
+The reader can switch to the complete timeline, review preference changes,
+inspect older conversations, search original records by keyword and source, and
 accept or dismiss proposals. Only options returned by the service can change
-the sample. The current transcript and decisions come from the service.
+the sample. The review tab shows actionable questions and the outcome of
+the camping decision. The weekend question remains open for discussion
+without creating a preference. Display localized feedback for a confirmed
+decision, separately from the characters' own words.
+The current transcript and decisions come from the service.
 On a lost write response the reader fetches state without replaying the write.
 
 The desktop owns the visit through `start_demo_visit` and `stop_demo_visit`.
 Both take only a per-visit UUID from the main window. The React subtree owns
 its own transport, query cache and navigation in memory. Only immutable
 originals and old conversations can be reused across revision changes.
-Mutable views are keyed by revision. A confirmed reset
-replaces the workspace and discards its history and cached results. Returning
+Mutable views are keyed by revision. Back navigation preserves the memory
+tab, reading position and the selected item where available. Leaving a visit
+for the welcome screen asks for confirmation once it has answers or choices.
+A confirmed reset replaces the workspace and discards its history and cached results. Returning
 to welcome or starting setup waits for shutdown, including during startup.
 Reload and app exit also release the native owner. Sample data, credentials
 and decisions never enter a connection profile or an onboarding draft.
