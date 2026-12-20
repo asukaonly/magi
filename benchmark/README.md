@@ -195,3 +195,7 @@ MAGI_LIVE_EVERYDAY_CHAT=1 MAGI_EVAL_BASE_URL=http://127.0.0.1:11434/v1 \
 ```
 
 With a local model that supports native tool calls, also set `MAGI_EVERYDAY_ANSWER_MODE=agent`. That mode runs the actual chat execution loop with `memory_query` available, reports the model's own calls, and fails if the run cannot complete. The diagnostic calls do not supply any evidence to that loop. Ollama's completion-only `llama3:latest` rejects native tool requests.
+
+## Persona trials
+
+[The persona suite](persona/README.md) compares the four Chinese bundled presets through the production preview assembly, with isolated follow-ups, separate task checks and an anonymous review export.
