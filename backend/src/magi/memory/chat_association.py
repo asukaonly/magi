@@ -101,9 +101,18 @@ def _corroborated(query: str, original: str, rivals: tuple[str, ...] = ()) -> bo
                              "today", "yesterday", "again", "last", "this", "that", "have", "about"}
         }
 
-    shared = terms(query) & terms(original)
-    independent = {term for term in shared if not any(term != other and term in other for other in shared)}
-    return len(independent) >= 2 and all(len(independent & terms(rival)) < 2 for rival in rivals)
+    tokens = terms(query)
+    distinct = {t for t in tokens if not any(t != other and t in other for other in tokens)}
+    shared = distinct & terms(original)
+    if len(shared) < 2 or 2 * len(shared) < len(distinct):
+        return False
+    # One repeated compound can split into two tokens in both messages.
+    if len(shared) == 2:
+        first, second = sorted(shared)
+        current, prior = _identity(query), _identity(original)
+        if any(phrase in current and phrase in prior for phrase in (first + second, second + first)):
+            return False
+    return all(len(shared & terms(rival)) < 2 for rival in rivals)
 
 
 @dataclass(frozen=True, slots=True)

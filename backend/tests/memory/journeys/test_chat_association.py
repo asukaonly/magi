@@ -425,6 +425,10 @@ async def test_weaker_match_requires_independent_details_and_an_unambiguous_turn
     rows[0]["cosine"] = 0.70
     monkeypatch.setattr(memory.l1, "local_chat_candidates", AsyncMock(return_value=rows))
     assert not _corroborated("今天的电影院", "今天去电影院")
+    assert not _corroborated("Water pump", "The water pump stopped")
+    assert not _corroborated("Museum display features camera models from Kyoto", "My camera broke in Kyoto")
+    assert _corroborated("Camera arrived from Kyoto", "My camera broke in Kyoto")
+    assert not _corroborated("Camera arrived from Kyoto", "My camera broke in Kyoto", ("Kyoto camera shop",))
     assert _corroborated(_QUERY, _FIRST)
     assert await _read(memory) == []
     assert (await _with_persona(memory, previous_chat)).prompt_context.self_memory.retrieval_memory.previous_exchange

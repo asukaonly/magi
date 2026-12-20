@@ -457,8 +457,10 @@ this set of user statements.
 With persona state memory enabled, the same local search can instead supply
 one historical exchange. Only the user's side can trigger a match, including a
 question or request. The best distinct original must lead by 0.05. Below 0.80
-it must reach 0.65 and share two independent terms with the current message
-that no rival also shares together. Exact repeats and linked follow-ups are
+it must reach 0.65 and cover at least half of the current message's distinct
+content terms. Two independent shared terms are required. A single repeated
+two-token phrase is insufficient, as is a match where a rival also shares
+two of those terms. Exact repeats and linked follow-ups are
 excluded from this path. A linked update still uses the user-statement path.
 
 The exchange needs exactly two active L1 originals of at most 240 characters
