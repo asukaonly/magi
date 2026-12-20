@@ -467,7 +467,9 @@ completed, unreplaced transcript, including all visible reply segments and the
 same persistent persona ID on both sides. Both originals must pass scope,
 governance and cloud egress checks. A miss can still yield eligible user
 statements under the original thresholds. The assistant text stays
-`conversation_only` and is labeled separately in the dynamic prompt.
+`conversation_only` and is labeled separately in the dynamic prompt. The
+exchange includes the original user message's local calendar date. Dispatch
+checks both source timestamps alongside the text.
 
 Before adding any quote, the host resolves inherited delivery preferences and
 pins a native-only plan for the same conversation through response persistence.

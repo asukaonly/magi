@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 import math
 from typing import Any
 
@@ -25,13 +26,22 @@ ExchangeVerifier = Callable[[str, _Row, _Row], Awaitable[bool]]
 _MIN_CORROBORATED_COSINE = 0.65
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class PreviousExchange:
+    """One dated conversation, with the original authors kept separate."""
+
+    started_on: str
+    user: str
+    your_reply: str
+
+
 @dataclass(frozen=True, slots=True)
 class ChatAssociation:
     """Keep quoted text and its request-local dispatch check inseparable."""
 
     quotes: tuple[str, ...] = field(repr=False)
     before_dispatch: Callable[[], Awaitable[None]] = field(repr=False)
-    exchange: tuple[str, str] | None = field(default=None, repr=False)
+    exchange: PreviousExchange | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +51,7 @@ class _QuoteSource:
     session_id: str
     turn_id: str
     session_seq: int
+    timestamp: float
     text: str = field(repr=False)
 
 
@@ -68,7 +79,7 @@ def _sources(rows: list[_Row], egress: MemoryModelEgress) -> tuple[_QuoteSource,
             return ()
         sources.append(_QuoteSource(
             row["event_id"], row["source_item_id"], row["session_id"], row["turn_id"],
-            row["session_seq"], prepared["content"].strip(),
+            row["session_seq"], row["timestamp"], prepared["content"].strip(),
         ))
     return tuple(sources)
 
@@ -237,7 +248,9 @@ def _association(
         raise RuntimeError("Chat reference authorization expired")
 
     if exchange is not None:
-        return ChatAssociation((), before_dispatch, (sources[0].text, sources[1].text))
+        user, reply = sources
+        date = datetime.fromtimestamp(user.timestamp).date().isoformat()
+        return ChatAssociation((), before_dispatch, PreviousExchange(date, user.text, reply.text))
     ordered = sorted(sources, key=lambda item: item.session_seq)
     return ChatAssociation(tuple(dict.fromkeys(item.text for item in ordered)), before_dispatch)
 

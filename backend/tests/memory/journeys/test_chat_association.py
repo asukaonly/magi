@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import replace
+from datetime import datetime
 from functools import partial
 import math
 import os
@@ -22,7 +23,7 @@ from magi.config.models import LocalEmbeddingSettings
 from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
 from magi.context.contracts import ChatAssociationRequest
 from magi.context.retrieval import ContextRetrievalService
-from magi.memory.chat_association import related_user_quotes
+from magi.memory.chat_association import PreviousExchange, related_user_quotes
 from magi.memory.chat_turn_links import ChatTurnLink
 from magi.memory.embedding.embedding_service import EmbeddingResult, MemoryEmbeddingService
 from magi.memory.embedding.local_embedding_manager import LocalEmbeddingManager
@@ -347,7 +348,9 @@ async def test_verified_reply_is_history_only_for_the_persona_that_said_it(memor
     await _turn(memory, 1, _FIRST)
     package = await _with_persona(memory, previous_chat)
     ref = package.prompt_context.self_memory
-    assert ref.retrieval_memory.previous_exchange == (_FIRST, "不可靠的助手假设。")
+    started_on = datetime.fromtimestamp(10).date().isoformat()
+    assert ref.retrieval_memory.previous_exchange == PreviousExchange(started_on, _FIRST, "不可靠的助手假设。")
+    assert f'"started_on": "{started_on}"' in package.working_context
     assert not ref.retrieval_memory.related_user_quotes
     assert package.working_context.count(_FIRST) == 1
     assert '"your_reply": "不可靠的助手假设。"' in package.working_context
@@ -364,7 +367,9 @@ async def test_verified_reply_is_history_only_for_the_persona_that_said_it(memor
         await ref.before_dispatch()
 
 
-@pytest.mark.parametrize("change", ["hidden", "forgotten", "correction", "persona", "replaced", "stale", "private"])
+@pytest.mark.parametrize("change", [
+    "hidden", "forgotten", "correction", "persona", "replaced", "stale", "private", "timestamp",
+])
 async def test_both_sides_of_exchange_must_survive_dispatch(memory, previous_chat, change, monkeypatch):
     await _turn(memory, 1, _FIRST)
     ref = (await _with_persona(memory, previous_chat)).prompt_context.self_memory
@@ -376,7 +381,7 @@ async def test_both_sides_of_exchange_must_survive_dispatch(memory, previous_cha
         )
     elif change == "hidden":
         await previous_chat.hide_message(session_id="old", message_id="m-1-1")
-    elif change in {"correction", "private"}:
+    elif change in {"correction", "private", "timestamp"}:
         fetch = memory.l1.fetch_events
 
         async def changed(*args, **kwargs):
@@ -385,6 +390,8 @@ async def test_both_sides_of_exchange_must_survive_dispatch(memory, previous_cha
                 if row["author_type"] == "assistant":
                     if change == "private":
                         row["metadata_json"] = {"exclude_from_llm": True}
+                    elif change == "timestamp":
+                        row["timestamp"] += 10
                     else:
                         row["correction_status"] = "corrected"
             return rows
@@ -401,7 +408,13 @@ async def test_both_sides_of_exchange_must_survive_dispatch(memory, previous_cha
         monkeypatch.setattr(previous_chat, "list_messages_for_turn", AsyncMock(return_value=rows))
     with pytest.raises(RuntimeError, match="expired"):
         await ref.before_dispatch()
-    assert "不可靠的助手假设" not in (await _with_persona(memory, previous_chat)).working_context
+    rebuilt = await _with_persona(memory, previous_chat)
+    if change == "timestamp":
+        # A new prompt may cite the corrected time after a fresh read.
+        assert rebuilt.prompt_context.self_memory.retrieval_memory.previous_exchange
+        await rebuilt.prompt_context.self_memory.before_dispatch()
+    else:
+        assert "不可靠的助手假设" not in rebuilt.working_context
 
 
 async def test_weaker_match_requires_independent_details_and_an_unambiguous_turn(memory, previous_chat, monkeypatch):
