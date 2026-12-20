@@ -191,19 +191,14 @@ def test_profile_memory_recent_emotion_uses_labels_without_scores() -> None:
 
 
 def test_persona_identity_in_head_per_turn_steer_in_tail() -> None:
-    # The persona DEFINITION (Identity Core + Baseline Voice + cached baseline
-    # voice-anchor examples) is stable across turns and stays in the cached head.
-    # The per-turn run input (register, modulation, extra matched examples) is
-    # recomputed every turn by PersonaTurnPlanner, so it must sit below the
-    # boundary or it invalidates the cached prefix each turn.
+    # Only stable identity and voice belong in the head. Matched examples
+    # follow the turn and must never invalidate the cached prefix.
     ctx_a = _assembly_context(["alpha_tool"])
-    ctx_a.self_memory.persona_turn_plan.baseline_examples = ["[User: ping]\nSeven: pong"]
     ctx_a.self_memory.persona_turn_plan.selected_examples = [
         "[User: ping]\nSeven: pong",
         "[User: hi]\nSeven: yo",
     ]
     ctx_b = _assembly_context(["alpha_tool"])
-    ctx_b.self_memory.persona_turn_plan.baseline_examples = ["[User: ping]\nSeven: pong"]
     ctx_b.self_memory.persona_turn_plan.register = "chat"
     ctx_b.self_memory.persona_turn_plan.register_behavior = "Keep it light."
     ctx_b.self_memory.persona_turn_plan.session_carryover = {
@@ -222,8 +217,8 @@ def test_persona_identity_in_head_per_turn_steer_in_tail() -> None:
     assert layers_a.system_prompt == layers_b.system_prompt
     assert "# Persona: Seven" in layers_a.system_prompt
     assert "## Baseline Voice" in layers_a.system_prompt
-    assert "## Voice Reference" in layers_a.system_prompt
-    assert "[User: ping]" in layers_a.system_prompt
+    assert "## Voice Reference" not in layers_a.system_prompt
+    assert "[User: ping]" not in layers_a.system_prompt
     assert "# Persona Turn Steer" not in layers_a.system_prompt
     assert "Recent Carryover" not in layers_a.system_prompt
     assert "## Shared Norms" not in layers_a.system_prompt
@@ -234,8 +229,9 @@ def test_persona_identity_in_head_per_turn_steer_in_tail() -> None:
     assert "Give conclusions first." in layers_a.working_context
     assert "## Relevant Persona Examples" in layers_a.working_context
     assert "[User: hi]" in layers_a.working_context
-    # Baseline examples already cached in system_prompt are not duplicated in working_context.
-    assert "[User: ping]" not in layers_a.working_context
+    assert "[User: ping]" in layers_a.working_context
+    assert "[User: ping]" not in layers_b.working_context
+    assert "[User: bye]" in layers_b.working_context
 
 
 class _FakeToolRegistry:

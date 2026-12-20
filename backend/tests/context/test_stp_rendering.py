@@ -74,7 +74,7 @@ class TestPersonaTurnPlanRendering:
         for fact in [
             "Register (analysis)",
             "## Situational Shifts",
-            "Increase technical judgment.",
+            "Only if this applies (User discusses architecture.): Increase technical judgment.",
             "focused_work",
         ]:
             assert fact in layers.working_context

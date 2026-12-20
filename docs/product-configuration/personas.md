@@ -62,7 +62,7 @@ Design expectations:
 - chat response generation should also resolve prompt identity from the stored turn `persona_id`, so switching the active persona after enqueue does not change the persona used for that pending reply
 - persona deletion is soft deletion. Ordinary persona lists hide deleted records, while historical chat rendering may use `include_deleted` registry lookups so old messages can still resolve their persona identity.
 - personality content should remain language-aware
-- persona behavior is planned per turn by the Personality Layer before prompt rendering; final response prompts receive a byte-stable cached persona head (above `SYSTEM_PROMPT_CACHE_BOUNDARY`) plus only the per-turn register, matched situational shifts (and serious clamps), closeness guidance, learned shared norms, and eligible session tone carryover in `working_context`
+- persona behavior is planned per turn by the Personality Layer before prompt rendering; final response prompts receive a byte-stable cached persona head (above `SYSTEM_PROMPT_CACHE_BOUNDARY`) plus the per-turn register, matched conditions and their guidance, serious clamps, relevant examples, closeness guidance, learned shared norms, and eligible session tone carryover in `working_context`
 - onboarding persona preview reuses normal first-turn persona prompt assembly and reply rhythm for both presets and unsaved generated personas; it omits tools and durable writes, while unavailable history, memory, relationship, and carryover inputs remain naturally empty
 - ordinary low-performance persona expression should be valid most of the time; personality should usually appear through attention bias, judgment, and conversational stance rather than constant catchphrases
 - after the user confirms a fictional or public reference, generation first prepares a structured, explicitly unverified profile from model knowledge, then applies the shared research policy. Natural presence must attempt representative behavioral research rather than treating a complete-looking model prior as verified. When research is needed, discovery and page fetching run through the normal governed web-tool path, web content is treated as untrusted evidence, and only distilled claims with valid source IDs enter generation prompts.
@@ -76,7 +76,7 @@ The custom personality editor exposes a streamlined, plain-language form:
 
 - basic profile (name, card summary description, avatar)
 - identity core (identity statement, likes, dislikes, attention biases) and baseline voice (`idiolect`)
-- registers for `chat`, `analysis`, `task`, `emotional`, and `crisis` turns with block-based few-shot examples
+- registers for `chat`, `analysis`, `task`, `emotional`, and `crisis` turns with optional block-based examples. Only relevant examples are selected per turn
 - `situational_shifts` (`when`, `shift`, `serious_clamp` toggle) combining scenario shifts and serious-moment style restraint
 - spoiler-gated `closeness_growth` (`familiar`, `close`, optional `turning_point`) without numeric thresholds or modifier tables
 - appearance prompt (image-generation only)

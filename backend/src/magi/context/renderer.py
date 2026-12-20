@@ -163,8 +163,7 @@ class PromptContextRenderer:
     def _render_persona_identity(
         self, plan: PersonaTurnPlan | None, *, cjk: bool = False
     ) -> List[str]:
-        """Render the byte-stable persona definition (Identity Core, Baseline
-        Voice, and cached baseline voice-anchor examples) in the system head."""
+        """Keep stable identity and voice above the cache boundary."""
         if plan is None:
             return []
 
@@ -177,7 +176,6 @@ class PromptContextRenderer:
         vocab_available = self._string_list(plan.idiolect.get("vocab_available"))
         vocab_avoided = self._string_list(plan.idiolect.get("vocab_avoided"))
         quirks = self._string_list(plan.idiolect.get("structural_quirks"))
-        baseline_examples = self._string_list(getattr(plan, "baseline_examples", None))
 
         if cjk:
             lines = [f"# 角色：{plan.persona_name}"]
@@ -206,11 +204,6 @@ class PromptContextRenderer:
                     lines.append(f"  - {quirk}")
             lines.append("")
 
-            if baseline_examples:
-                lines.append("## 常驻语感参考（只学说话节奏、口气和低用力感，不照搬里面事件）")
-                for example in baseline_examples:
-                    lines.append(example)
-                lines.append("")
             return lines
 
         lines = [f"# Persona: {plan.persona_name}"]
@@ -239,11 +232,6 @@ class PromptContextRenderer:
                 lines.append(f"  - {quirk}")
         lines.append("")
 
-        if baseline_examples:
-            lines.append("## Voice Reference (match rhythm and tone, never copy circumstances)")
-            for example in baseline_examples:
-                lines.append(example)
-            lines.append("")
         return lines
 
     def _render_response_protocols(self, *, cjk: bool = False) -> List[str]:
@@ -288,7 +276,7 @@ class PromptContextRenderer:
             else:
                 lines.append(f"* Required Register ({plan.register}): {plan.register_behavior or plan.register_description}")
         else:
-            candidates = plan.register_candidates or []
+            candidates = [c for c in plan.register_candidates if c.behavior or c.description]
             if len(candidates) == 1:
                 only = candidates[0]
                 text = only.behavior or only.description
@@ -354,9 +342,13 @@ class PromptContextRenderer:
             lines.append("")
             lines.append("## 情境变化参考" if cjk else "## Situational Shifts")
             for shift in plan.active_shifts:
-                detail = str(shift.shift or shift.when or "").strip()
-                if detail:
-                    lines.append(f"- {detail}" if cjk else f"* {detail}")
+                when, detail = shift.when.strip(), shift.shift.strip()
+                if when and detail:
+                    lines.append(
+                        f"- 仅在符合「{when}」时参考：{detail}"
+                        if cjk
+                        else f"* Only if this applies ({when}): {detail}"
+                    )
 
         if plan.closeness_guidance:
             lines.append("")
@@ -412,13 +404,15 @@ class PromptContextRenderer:
                 else f"* Background cue from last 24h (keep lightly in mind without lecturing): {plan.recent_user_context_cue}"
             )
 
-        baseline_set = set(self._string_list(getattr(plan, "baseline_examples", None)))
-        extra_examples = [
-            ex for ex in self._string_list(plan.selected_examples) if ex not in baseline_set
-        ]
+        extra_examples = self._string_list(plan.selected_examples)
         if extra_examples:
             lines.append("")
             lines.append("## 本轮相关示例" if cjk else "## Relevant Persona Examples")
+            lines.append(
+                "只参考表达方式，不照搬答案，也不把示例当作共同经历。"
+                if cjk
+                else "Use for voice only. Do not copy answers or treat examples as shared history."
+            )
             for example in extra_examples:
                 lines.append(example)
 

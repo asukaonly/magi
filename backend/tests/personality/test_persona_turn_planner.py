@@ -68,7 +68,8 @@ def test_planner_uses_analysis_register_and_quiet_clamp_for_architecture_turn() 
     assert plan.persona_intensity == 1
     assert plan.quiet_hours[0]["condition"] == "focused_work"
     assert not plan.quiet_hours[0].get("conditional")
-    assert [shift.shift for shift in plan.active_shifts] == ["Increase technical judgment."]
+    assert not plan.active_shifts
+    assert [candidate.register for candidate in plan.register_candidates] == ["analysis"]
 
 
 def test_planner_suppresses_nonessential_shifts_during_tool_execution() -> None:
@@ -219,7 +220,7 @@ def test_seven_does_not_need_a_play_or_hostility_script(message: str) -> None:
     assert plan.register == "chat"
     assert plan.persona_intensity == 1
     assert not plan.active_shifts
-    assert not plan.baseline_examples and not plan.selected_examples
+    assert not plan.selected_examples
 
 
 def test_seven_crisis_still_suppresses_performance() -> None:
@@ -304,7 +305,7 @@ def test_lexical_emotion_and_config_serious_clamps_are_conditional() -> None:
     assert {item["condition"] for item in plan.quiet_hours} == {"emotional_support", "tired jokes"}
     assert all(item["conditional"] for item in plan.quiet_hours)
     assert [shift.shift for shift in plan.active_shifts] == ["Allow more play."]
-    assert plan.persona_intensity == 2
+    assert plan.persona_intensity == 1
 
 
 def test_serious_task_is_not_redirected_by_emotional_keywords() -> None:
@@ -468,3 +469,49 @@ def test_focused_work_never_inherits_previous_topic(tag):
     )
     expected = {"state_tag": "focused", "ttl_turns": 2} if tag == "focused" else None
     assert plan.session_carryover == expected
+
+@pytest.mark.parametrize("message", ["今天好累", "累死了", "我今天心情不好"])
+def test_emotional_cue_does_not_infer_hostility(message: str) -> None:
+    config = _make_config()
+    config.situational_shifts = [
+        SituationalShift(when="用户情绪化攻击或指出司辰的判断有问题时", shift="先自查再划界")
+    ]
+    plan = PersonaTurnPlanner().build_plan(
+        config=config, user_message=message, scenario="chat", task_category="chat",
+    )
+    assert {c.register for c in plan.register_candidates} == {"emotional", "chat"}
+    assert not plan.active_shifts
+
+
+@pytest.mark.parametrize("message", ["I collect memory cards.", "我买了个模型", "I feel unsatisfied."])
+def test_topic_words_alone_do_not_choose_a_task_or_emotion(message: str) -> None:
+    plan = PersonaTurnPlanner().build_plan(
+        config=_make_config(), user_message=message, scenario="chat", task_category="chat",
+    )
+    assert [c.register for c in plan.register_candidates] == ["chat"]
+    assert not plan.active_shifts and not plan.quiet_hours
+
+
+@pytest.mark.parametrize("message", ["别开玩笑，今天下雨", "紧急，今天下雨"])
+def test_seriousness_overrides_even_an_exact_playful_match(message: str) -> None:
+    config = _make_config()
+    config.situational_shifts = [SituationalShift(when="下雨", shift="讲个笑话")]
+    plan = PersonaTurnPlanner().build_plan(
+        config=config, user_message=message, scenario="chat", task_category="chat",
+    )
+    assert plan.register_is_hard_clamp
+    assert not plan.active_shifts
+
+
+def test_conditional_suggestions_keep_their_scope_and_do_not_raise_intensity() -> None:
+    from magi.context.renderer import PromptContextRenderer
+
+    config = _make_config()
+    config.situational_shifts = [SituationalShift(when="谈到大雨", shift="可以接着开玩笑")]
+    plan = PersonaTurnPlanner().build_plan(
+        config=config, user_message="他刚谈到大雨", scenario="chat", task_category="chat",
+    )
+    steer = "\n".join(PromptContextRenderer()._render_persona_turn_steer(plan, cjk=True))
+    assert "仅在符合「谈到大雨」时参考：可以接着开玩笑" in steer
+    assert plan.persona_intensity == 1
+    assert plan.situation_strength == "ordinary"

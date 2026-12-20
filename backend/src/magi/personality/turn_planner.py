@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import datetime
 from typing import Any
 
-from .loader import PersonalityConfig, Register, SituationalShift
+from .loader import PersonalityConfig, Register
 from .session_state import SESSION_STATE_TAGS
 
 # Match a report about an affected asset, rather than a general security topic.
@@ -74,44 +74,6 @@ _EMOTIONAL_TERMS = (
     "难过",
     "emo",
 )
-_DOMAIN_TERMS = (
-    "architecture",
-    "code",
-    "system",
-    "prompt",
-    "model",
-    "runtime",
-    "schema",
-    "架构",
-    "代码",
-    "系统",
-    "模型",
-    "链路",
-    "配置",
-)
-_PLAY_TERMS = (
-    "absurd",
-    "weird",
-    "joke",
-    "meme",
-    "funny",
-    "离谱",
-    "抽象",
-    "整活",
-    "笑话",
-    "乐子",
-)
-_VALUE_TERMS = (
-    "evaluate",
-    "opinion",
-    "judge",
-    "should",
-    "worth",
-    "评价",
-    "怎么看",
-    "该不该",
-    "值不值",
-)
 _SHIFT_CRISIS_HINTS = (
     "crisis",
     "danger",
@@ -131,66 +93,6 @@ _SHIFT_CRISIS_HINTS = (
     "紧急",
     "风险",
 )
-_SHIFT_PLAY_HINTS = (
-    "absurd",
-    "joke",
-    "meme",
-    "whimsy",
-    "nonsens",
-    "surreal",
-    "chaotic",
-    "off the rails",
-    "离谱",
-    "笑话",
-    "荒诞",
-    "搞怪",
-    "整活",
-    "无厘头",
-)
-_SHIFT_EMOTIONAL_HINTS = (
-    "emotion",
-    "vulnerab",
-    "distress",
-    "fatigue",
-    "exhaust",
-    "sad",
-    "anxious",
-    "情绪",
-    "脆弱",
-    "痛苦",
-    "低谷",
-    "疲惫",
-    "难受",
-    "依赖",
-)
-_SHIFT_DOMAIN_HINTS = (
-    "architecture",
-    "code",
-    "technical",
-    "system",
-    "model",
-    "debug",
-    "技术",
-    "代码",
-    "架构",
-    "系统",
-    "模型",
-    "排错",
-)
-_SHIFT_VALUE_HINTS = (
-    "argument",
-    "scrutiny",
-    "critic",
-    "judgment",
-    "evidence",
-    "论点",
-    "论证",
-    "审视",
-    "评判",
-    "说教",
-    "权威",
-    "宏大叙事",
-)
 _SERIOUS_REQUEST = re.compile(
     r"(?:^|[。！？!?，,;；\n])\s*(?:(?:请|麻烦|先|这次|现在)\s*)?"
     r"(?:别开玩笑了?|不要开玩笑了?|别闹了?|认真(?:点|回答|说)|严肃(?:点|回答)|说正经的)"
@@ -203,7 +105,7 @@ _SERIOUS_REQUEST = re.compile(
 
 @dataclass(slots=True)
 class ActiveSituationalShift:
-    """One situational shift activated for the current turn."""
+    """A conditional suggestion, whose applicability is decided by the reply model."""
 
     when: str
     shift: str
@@ -241,7 +143,6 @@ class PersonaTurnPlan:
     closeness_guidance: str = ""
     session_carryover: dict[str, Any] | None = None
     shared_norms: list[dict[str, str]] = field(default_factory=list)
-    baseline_examples: list[str] = field(default_factory=list)
     selected_examples: list[str] = field(default_factory=list)
     recent_user_context_cue: str | None = None
 
@@ -459,14 +360,9 @@ class PersonaTurnPlanner:
         quiet_hours.extend(shift_clamps)
         persona_intensity = self._persona_intensity(
             register=register_name,
-            active_shifts=active_shifts,
             quiet_hours=quiet_hours,
         )
-        situation_strength = (
-            "crisis"
-            if register_name == "crisis"
-            else ("strong" if active_shifts else "ordinary")
-        )
+        situation_strength = "crisis" if register_name == "crisis" else "ordinary"
         return _TurnPlanState(
             register_name=register_name,
             register=register,
@@ -527,34 +423,11 @@ class PersonaTurnPlanner:
             closeness_guidance=state.closeness_guidance,
             session_carryover=effective_carryover,
             shared_norms=state.shared_norms,
-            baseline_examples=self._extract_baseline_examples(turn.config),
             selected_examples=self._select_examples(
                 register=state.register,
                 user_message=turn.user_message,
             ),
         )
-
-    @staticmethod
-    def _extract_baseline_examples(
-        config: PersonalityConfig,
-        *,
-        limit: int = 7,
-    ) -> list[str]:
-        """Return stable voice-anchor examples from the persona's everyday chat register."""
-        if limit <= 0:
-            return []
-        chat_register = config.registers.get("chat") or config.registers.get("casual")
-        if chat_register is None or not chat_register.examples:
-            return []
-        anchors: list[str] = []
-        for example in chat_register.examples:
-            cue = re.match(r"\s*\[User:\s*(.*?)\]\s*\n", example, flags=re.DOTALL)
-            if cue is None or not example[cue.end():].strip():
-                continue
-            anchors.append(example.strip())
-            if len(anchors) >= limit:
-                break
-        return anchors
 
     def _select_register_candidates(
         self,
@@ -568,33 +441,14 @@ class PersonaTurnPlanner:
         if _SERIOUS_REQUEST.search(user_message):
             return [fallback_register], True
 
+        # A possible emotional cue is ambiguous. Leave ordinary chat available
+        # without adding analysis or task instructions from topic keywords.
         candidates = [fallback_register]
-        if self._contains_any(user_message, _EMOTIONAL_TERMS):
-            candidates.extend(("emotional", "casual", "chat"))
-        elif self._contains_any(user_message, _DOMAIN_TERMS):
-            candidates.extend(("analysis", "task", "casual"))
-        elif self._contains_any(user_message, _PLAY_TERMS):
-            candidates.extend(("casual", "chat"))
-        else:
-            candidates.extend(("casual", "chat"))
-        return self._available_registers(config, tuple(candidates), limit=3), False
-
-    @staticmethod
-    def _available_registers(
-        config: PersonalityConfig,
-        candidates: tuple[str, ...],
-        *,
-        limit: int,
-    ) -> list[str]:
-        selected: list[str] = []
-        for candidate in candidates:
-            if candidate in config.registers and candidate not in selected:
-                selected.append(candidate)
-            if len(selected) >= limit:
-                break
-        if not selected:
-            selected.append(next(iter(config.registers), candidates[0]))
-        return selected
+        if fallback_register == "emotional":
+            ordinary = next((name for name in ("casual", "chat") if name in config.registers), None)
+            if ordinary:
+                candidates.append(ordinary)
+        return candidates, False
 
     def _select_register(
         self,
@@ -638,27 +492,24 @@ class PersonaTurnPlanner:
         for item in config.situational_shifts:
             when = str(item.when or "").strip()
             shift_text = str(item.shift or "").strip()
-            if not when and not shift_text:
+            if not when or not shift_text:
                 continue
-            reason = self._shift_match_reason(
-                item=item,
-                user_message=user_message,
-                register=register,
+            is_hard_crisis = (
+                item.serious_clamp and register == "crisis" and self._contains_any(when, _SHIFT_CRISIS_HINTS)
             )
-            if not reason:
+            if not is_hard_crisis and not self._condition_overlap(user_message, when):
                 continue
             if item.serious_clamp:
-                is_hard_crisis = register == "crisis" and self._contains_any(when, _SHIFT_CRISIS_HINTS)
                 shift_clamps.append(
                     _quiet_hour_record(
-                        when or "serious_clamp",
+                        when,
                         {"persona_intensity_max": 0 if is_hard_crisis else 1},
                         conditional=not is_hard_crisis,
                         shift=shift_text,
                     )
                 )
                 continue
-            if tools and not self._shift_allowed_during_tools(when):
+            if tools or register == "crisis" or _SERIOUS_REQUEST.search(user_message):
                 continue
             if len(active_shifts) < 2:
                 active_shifts.append(
@@ -666,48 +517,10 @@ class PersonaTurnPlanner:
                         when=when,
                         shift=shift_text,
                         serious_clamp=False,
-                        reason=reason,
+                        reason="matched condition, subject to conversational context",
                     )
                 )
         return active_shifts, shift_clamps
-
-    def _shift_match_reason(
-        self,
-        *,
-        item: SituationalShift,
-        user_message: str,
-        register: str,
-    ) -> str:
-        when = str(item.when or "").strip()
-        if not when:
-            return ""
-        if self._contains_any(when, _SHIFT_CRISIS_HINTS) and _reports_incident(user_message):
-            return "crisis signal in user turn"
-        if self._contains_any(when, _SHIFT_PLAY_HINTS) and self._contains_any(
-            user_message, _PLAY_TERMS
-        ):
-            return "playful or absurdity signal in user turn"
-        if self._contains_any(when, _SHIFT_EMOTIONAL_HINTS) and self._contains_any(
-            user_message, _EMOTIONAL_TERMS
-        ):
-            return "user emotional state is salient"
-        if self._contains_any(when, _SHIFT_DOMAIN_HINTS) and (
-            register in {"analysis", "task"} or self._contains_any(user_message, _DOMAIN_TERMS)
-        ):
-            return "domain or technical analysis signal"
-        if self._contains_any(when, _SHIFT_VALUE_HINTS) and self._contains_any(
-            user_message, _VALUE_TERMS
-        ):
-            return "user asks for judgment or stance"
-        if self._condition_overlap(user_message, when):
-            return "persona shift condition overlaps the user turn"
-        return ""
-
-    @classmethod
-    def _shift_allowed_during_tools(cls, when: str) -> bool:
-        return cls._contains_any(when, _SHIFT_CRISIS_HINTS) or cls._contains_any(
-            when, _SHIFT_EMOTIONAL_HINTS
-        )
 
     @staticmethod
     def _select_examples(*, register: Register, user_message: str, limit: int = 2) -> list[str]:
@@ -739,12 +552,11 @@ class PersonaTurnPlanner:
     def _persona_intensity(
         *,
         register: str,
-        active_shifts: list[ActiveSituationalShift],
         quiet_hours: list[dict[str, Any]],
     ) -> int:
         if register == "crisis":
             return 0
-        intensity = 2 if active_shifts else 1
+        intensity = 1
         for quiet_hour in quiet_hours:
             if quiet_hour.get("conditional"):
                 continue
@@ -866,7 +678,10 @@ class PersonaTurnPlanner:
     @staticmethod
     def _contains_any(text: str, terms: tuple[str, ...]) -> bool:
         normalized = text.lower()
-        return any(term.lower() in normalized for term in terms)
+        return any(
+            re.search(rf"\b{re.escape(term)}\b", normalized) if term.isascii() else term in normalized
+            for term in terms
+        )
 
     @staticmethod
     def _condition_overlap(user_message: str, condition: str) -> bool:

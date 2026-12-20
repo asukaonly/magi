@@ -387,8 +387,8 @@ def test_post_preview_accepts_complete_persona_override() -> None:
     assert "a calm, curious companion" in prompt
     assert "short and warm" in prompt
     assert "Use short sentences and quick particles." in working_context
-    assert "[User: hello]" in prompt
-    assert "[User: hello]" not in working_context
+    assert "[User: hello]" not in prompt
+    assert "[User: hello]" in working_context
     assert "Keep ordinary chat concise, and expand whenever technical work, code, or explanation needs depth." in prompt
     assert "# Tool Use Guidance" not in working_context
     assert "Persona preview scene" not in working_context

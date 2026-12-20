@@ -225,7 +225,8 @@ async def test_seven_prompt_uses_analysis_register_without_play_trigger_for_arch
         task_category="analysis",
     )
 
-    assert "- analysis：" in layers.working_context
+    assert "- 当前模式（analysis）：" in layers.working_context
+    assert "chat：" not in layers.working_context
     assert "- focused_work" in layers.working_context
     assert "本轮保持一条完整消息" in layers.working_context
     assert "absurdity" not in layers.working_context
@@ -344,7 +345,8 @@ async def test_seven_prompt_suppresses_play_shift_during_tool_execution() -> Non
         tools=["edit_file"],
     )
 
-    assert "- task：" in layers.working_context
+    assert "- 当前模式（task）：" in layers.working_context
+    assert "chat：" not in layers.working_context
     assert "- focused_work" in layers.working_context
     assert "## 情境变化参考" not in layers.working_context
 

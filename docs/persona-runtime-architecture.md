@@ -124,7 +124,7 @@ Magi supports five core registers:
 | `emotional` | User vulnerability, fatigue, frustration, or support needs | Lower sarcasm; increase steadiness and care. |
 | `crisis` | Safety, privacy, security, urgent risk | No performance; short, concrete instructions. |
 
-The planner retrieves a compact register candidate set before rendering. Except for a hard requirement, the reply model chooses among those candidates from the user's actual meaning; the lexical fallback is not a semantic verdict.
+The planner follows the runtime scenario, task category and selected tools for focused work. A topic word alone does not add a work or analysis register to chat. A possible emotional cue keeps ordinary conversation available unless the user explicitly requests seriousness. The reply model interprets the full context in the same generation call.
 
 ### 4. Situational Shifts (Unified Triggers & Serious Clamps)
 
@@ -140,7 +140,8 @@ Situational shifts unify scenario reactions and restraint rules into a single hu
 
 - When `serious_clamp: false`, a matched shift acts as a conditional tone/focus cue (for example, opening up on a favorite topic, pushing back on hollow buzzwords, or slowing down for late-night conversation).
 - When `serious_clamp: true`, a matched shift constrains banter, sarcasm, and performance so clarity or steady support takes priority.
-- The planner inspects all configured shifts locally and passes only the matched subset into the turn plan; the full list is never dumped into the prompt.
+- The planner retrieves at most two soft suggestions by evidence in the condition itself. Broad topic categories cannot activate them. Each suggestion retains its original condition, never increases performance intensity and is suppressed during tool use, an incident or explicitly serious conversation.
+- A confirmed incident can activate matching safety clamps directly. Other matched clamps are conditional. The model never receives the full list.
 
 ### Modulator A: Closeness Growth & Shared Norms
 
@@ -195,7 +196,6 @@ Minimum shape:
     "[style] Skip pleasantries when debugging together"
   ],
   "session_carryover": "engaged (Just had a lively back-and-forth on architecture)",
-  "baseline_examples": ["chat_anchor_1", "chat_anchor_2"],
   "selected_examples": ["analysis_domain_1"]
 }
 ```
@@ -240,7 +240,6 @@ The rendered prompt layers are shaped from a plan, not from raw persona config, 
 ## 核心底线 / ## Core Truths & Boundaries
 # 角色：{name} / # Persona: {name}
 ## 说话方式 / ## Baseline Voice
-## 常驻语感参考 / ## Voice Reference      (up to 7 static chat-register voice anchors)
 ## 回应与气泡 / ## Chat Response Choices
 # Tool Use Guidance
 ```
@@ -256,7 +255,7 @@ The rendered prompt layers are shaped from a plan, not from raw persona config, 
 ## 共同默契 / ## Shared Norms                    (up to 5 user-visible learned norms)
 ## 会话余温 / ## Session Tone Carryover          (1 line when active and not clamped)
 ## 近期背景线索 / ## Recent User Context Cue     (when present)
-## 本轮相关示例 / ## Relevant Persona Examples   (0-2 extra matches, deduplicated against baseline)
+## 本轮相关示例 / ## Relevant Persona Examples   (0-2 relevant user-cue matches)
   - reply pacing hint (when conversation rhythm is enabled)
 ```
 
@@ -349,7 +348,7 @@ Recommended fields for stable behavior:
 - task, analysis, emotional, and crisis registers
 - situational shifts including at least one `serious_clamp: true` entry
 - optional `closeness_growth` (`familiar`, `close`, optional `turning_point`)
-- concise, natural examples embedded in each register, especially everyday `chat` voice anchors
+- optional, concise examples for a specific cue when the author needs them
 - first-meeting `bootstrap` guidance
 
 ## Frontend Configuration Model
@@ -368,11 +367,11 @@ On the Persona detail page, saved personas also render a **Relationship & Shared
 
 The top-level `description` is selector and card summary text, not a second identity field. Runtime identity comes from `identity_core.identity_statement`. Register examples are edited as block-based few-shot templates, with one short user turn and one AI turn per block separated by blank lines.
 
-Each runtime example uses `[User: ...]`, a newline, and the actual good reply. Up to seven valid everyday examples from the `chat`/`casual` register are extracted as static `baseline_examples` and cached above `SYSTEM_PROMPT_CACHE_BOUNDARY` so the persona's spoken rhythm stays anchored even on unseen topics without invalidating prompt cache. Per-turn `selected_examples` compares only the user cue with the current message (never the assistant reply or a negative demonstration), selecting at most two examples via conservative lexical similarity (exact normalized matches or token Dice similarity of at least 0.5; ties retain declaration order) and deduplicating any example already cached in `baseline_examples`. Empty, malformed, and unrelated examples are omitted from `working_context`, with no extra model call.
+Each optional example uses `[User: ...]`, a newline, and a good reply. The system head caches identity and voice without demonstrations. Per-turn `selected_examples` compares only the user cue with the current message. Up to two normalized exact matches or token Dice matches of at least 0.5 enter `working_context` in descending relevance order with ties in declaration order. Malformed and unrelated examples stay out. Examples illustrate voice and never establish shared history.
 
 Shared conversation rules enforce truthfulness, privacy, task completeness, and explicit user needs. They do not prescribe one emotional response or a hard conversational length for every persona. Ambiguous complaints can invite practical help, humor, or listening according to the persona and context. Relationship depth and session carryover never unlock honesty or reduce task reliability. Fictional backstory does not establish real activities or shared memories.
 
-The normal reply prompt has no permanent generic dialogue demonstrations. Segmentation has one compact format hint when conversation rhythm is enabled. First-contact openings use identity, idiolect, first-contact instructions, and governed context without borrowing chat examples. Ordinary turns cache the persona's baseline chat voice anchors in the system head and append zero to two extra non-baseline cue matches in `working_context`.
+The normal reply prompt has no permanent generic dialogue demonstrations. Segmentation has one compact format hint when conversation rhythm is enabled. First-contact openings use identity, idiolect, first-contact instructions, and governed context without borrowing chat examples.
 
 The four Chinese presets convey personality through intrinsic interests, competing motives, attention and ordinary speech. Their register examples are empty by design. A normalized topic or a catchphrase should never be required to recognize a preset.
 

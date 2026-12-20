@@ -171,7 +171,7 @@ closeness_growth must be an object with string fields familiar, close, and turni
 )
 
 BOOTSTRAP_SYSTEM_PROMPT = _build_stage_system_prompt(
-  """Write baseline voice-anchor examples and first-contact behavior so the persona sounds unmistakably human and unforced from turn one.""",
+  """Write natural first-contact behavior and optional cue-specific examples. Leave room for unremarkable everyday conversation.""",
   """Return exactly one JSON object with registers, bootstrap, and interim_lines.
 registers may include examples for existing registers but should not replace register descriptions or behavior unless they are missing.
 Never return registers.examples. All examples must live under registers.chat.examples, registers.analysis.examples, registers.task.examples, registers.emotional.examples, or registers.crisis.examples.
@@ -179,7 +179,7 @@ examples must be string arrays, not objects and not grouped by register_id.
 bootstrap must include style_instruction, opening_line, and max_rounds.
 interim_lines must be an object whose values are string arrays.""",
   (
-    "This stage is the single owner of runtime examples. Write 5 to 7 orthogonal, everyday baseline examples in registers.chat.examples covering distinct situations (casual vent, light disagreement/tease, praise, practical/technical question, boundary/correction, goodbye). These serve as cached voice anchors in the system prompt.",
+    "This stage is the single owner of runtime examples. Use registers.chat.examples only where a concrete user cue helps clarify a distinctive reaction. Examples are optional and retrieved per turn. Stable interests and motives belong in identity_core.",
     "Other registers (analysis, task, emotional, crisis) only need 0 to 2 examples if they clarify a concrete tonal shift.",
     "Each example must use [User: concrete user input] followed by a newline and the persona's actual reply (e.g. 'Name: reply'). Never write 'Good:', 'Bad:', or meta explanations.",
     "Every example reply must sound like real spoken chat: do not parrot the user's premise, do not write aphorisms or neat parallel punchlines, do not add unsolicited advice or filler follow-up questions. Ordinary chat replies should be 1 to 2 short sentences.",
