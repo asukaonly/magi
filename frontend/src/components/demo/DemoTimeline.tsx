@@ -201,7 +201,7 @@ export function DemoTimeline(visit: TimelineProps) {
           : guided ? <JourneyDay visit={visit} records={query.data.records} />
             : <Review data={query.data} visit={visit} onChange={changePeriod} />}
       </div>
-      {guided && query.data && (
+      {train && query.data && (
         <footer className="shrink-0 py-3">
           <Button size="sm" variant="secondary" onClick={visit.goFriday}>
             {t('fridayLater')} <ChevronRight className="h-4 w-4" aria-hidden />

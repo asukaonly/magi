@@ -8,12 +8,12 @@ import { ChoiceField } from '@/components/ui/select';
 import { PanelStatus } from '@/components/ui/panel-status';
 import type { DemoSource } from '@/runtime/demo/contracts';
 import { RecordRow } from './RecordRow';
-import { ReaderStatus } from './ReaderControls';
+import { ReaderLink, ReaderStatus, TRAIN_TRACK } from './ReaderControls';
 import type { ReaderProps } from './visit';
 
 const sources: DemoSource[] = ['music', 'note', 'chat', 'browser', 'git', 'calendar', 'photo'];
 
-export function DemoSearch({ state, client, query, source, search, goDay, openThread }: ReaderProps & {
+export function DemoSearch({ state, client, query, source, search, goDay, openThread, continueFriday, goFriday }: ReaderProps & {
   query: string; source?: DemoSource; search: (query: string, source?: DemoSource) => void;
 }) {
   const { t } = useTranslation('demo');
@@ -25,6 +25,9 @@ export function DemoSearch({ state, client, query, source, search, goDay, openTh
     getNextPageParam: last => last.next_cursor,
   });
   const rows = results.data?.pages.flatMap(page => page.records);
+  const trainSong = continueFriday && rows?.some(row =>
+    row.id === TRAIN_TRACK && row.source === 'music' && row.title === query,
+  );
   return <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 px-6 pt-6">
     <h1 className="font-editorial text-2xl font-semibold">{t('search.title')}</h1>
     <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); search(draft.trim(), source); }}>
@@ -48,6 +51,7 @@ export function DemoSearch({ state, client, query, source, search, goDay, openTh
             }} />
           </li>)}
         </ul>
+        {trainSong && <ReaderLink label={t('demoReader:friday')} onClick={goFriday} />}
         {results.hasNextPage && <Button variant="outline" className="mt-3" busy={results.isFetchingNextPage}
           onClick={() => { void results.fetchNextPage(); }}>{t(results.isFetchNextPageError ? 'retry' : 'search.more')}</Button>}
       </>}

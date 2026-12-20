@@ -6,6 +6,7 @@ import i18n from '@/i18n';
 import { demoResponses, type DemoScale } from '@/runtime/demo/contracts';
 import type { DemoClient } from '@/runtime/demo/client';
 import { DemoTimeline } from '@/components/demo/DemoTimeline';
+import { DemoSearch } from '@/components/demo/DemoSearch';
 import { DemoExperiences } from '@/components/demo/DemoExperiences';
 import type { ReaderProps } from '@/components/demo/visit';
 import manifest from '../../../demo-content/cheng/manifest.json';
@@ -97,8 +98,30 @@ it('pairs the train and river chapters with the old conversation without using r
   fireEvent.click(screen.getByText('查看全天'));
   expect(screen.getByText(/宇治市の天気/)).toBeVisible();
   expect(screen.getAllByRole('listitem')).toHaveLength(28);
+  fireEvent.click(screen.getByText('25 天后，回到周五晚上'));
+  expect(props.goFriday).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByText('读一读当天的两章'));
   expect(screen.getByText('没赶下一站')).toBeVisible();
+  fireEvent.click(screen.getByRole('radio', { name: '周' }));
+  expect(screen.queryByText('25 天后，回到周五晚上')).not.toBeInTheDocument();
+});
+
+it('continues to Friday from the train song results only during its story', async () => {
+  const { props, show } = visit();
+  const song = timeline(day, 'day').records.find(row => row.id === '1124-1035');
+  vi.mocked(props.client.search).mockResolvedValue(demoResponses.search.parse({
+    revision, records: [song], partial: false, next_cursor: null,
+  }));
+  const search = (continuing: boolean, query = '花の塔') =>
+    show(<DemoSearch {...props} continueFriday={continuing} query={query} source="music" search={vi.fn()} />);
+  const view = render(search(true));
+  fireEvent.click(await screen.findByRole('button', { name: '回到周五晚上' }));
+  expect(props.goFriday).toHaveBeenCalledOnce();
+  view.rerender(search(false));
+  expect(screen.queryByText('回到周五晚上')).not.toBeInTheDocument();
+  view.rerender(search(true, ''));
+  expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
+  expect(screen.queryByText('回到周五晚上')).not.toBeInTheDocument();
 });
 
 it('limits period navigation to the edition and drills through its home calendar even in another device timezone', async () => {
