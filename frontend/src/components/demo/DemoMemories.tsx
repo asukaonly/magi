@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
-import { Button } from '@/components/ui/button';
+import { CampingReview } from './CampingReview';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import type { DemoMemory } from '@/runtime/demo/contracts';
 import { Originals, ReaderLink, ReaderStatus } from './ReaderControls';
@@ -9,11 +9,12 @@ import type { ReaderProps } from './visit';
 
 function MemoryItem({ memory, visit }: { memory: DemoMemory; visit: ReaderProps }) {
   const { t } = useTranslation('demo');
-  const { state, busy, openEvidence, decide } = visit;
+  const { openEvidence } = visit;
+  const question = memory.state === 'pending' && !visit.state.actions[memory.id]?.length;
   return <li className="space-y-1 py-5">
     <div className="flex items-center gap-3">
       <h2 className="font-medium">{memory.label}</h2>
-      <span className="text-xs text-muted-foreground">{t(`memory.${memory.state}`)}</span>
+      <span className="text-xs text-muted-foreground">{t(question ? 'memory.question' : `memory.${memory.state}`)}</span>
     </div>
     <p className="text-sm leading-6">{memory.text}</p>
     <Originals ids={memory.refs} open={openEvidence} />
@@ -22,11 +23,8 @@ function MemoryItem({ memory, visit }: { memory: DemoMemory; visit: ReaderProps 
         {entry.text}<Originals ids={entry.refs} open={openEvidence} />
       </li>)}
     </ol>}
-    {memory.id === 'camp' && <div className="flex flex-wrap items-center gap-3 pt-1">
-      {state.actions.camp?.map(action => <Button key={action.to} size="sm" variant="outline" disabled={busy}
-        onClick={() => decide('camp', action.to)}>{action.title}</Button>)}
-      <ReaderLink label={t('memory.ask')} onClick={() => visit.goStory('gear')} />
-    </div>}
+    {memory.id === 'camp' && <CampingReview visit={visit} />}
+    {memory.id === 'pace-check' && <ReaderLink label={t('memory.weekend')} onClick={visit.goFriday} />}
   </li>;
 }
 
@@ -43,16 +41,15 @@ export function DemoMemories({ memoryId, ...visit }: ReaderProps & { memoryId?: 
   if (!result.data) return <ReaderStatus query={result} />;
   const { items, recaps } = result.data;
   const priority = memoryId ?? 'cup';
-  const about = items.filter(item => item.state !== 'pending')
+  const pending = items.filter(item => item.state === 'pending' && state.actions[item.id]?.length);
+  const about = items.filter(item => !pending.includes(item))
     .sort((a, b) => Number(b.id === priority) - Number(a.id === priority));
-  const pending = items.filter(item => item.state === 'pending');
   return <div className="min-h-0 flex-1 overflow-y-auto">
     <div className="mx-auto w-full max-w-3xl space-y-4 px-6 py-6">
       <h1 className="font-editorial text-2xl font-semibold">{t('memory.title')}</h1>
       <SegmentedControl label={t('memory.title')} value={section} onChange={setSection}
         options={sections.map(value => ({ value, label: t(`memory.${value}`) }))} />
-      {section === 'pending' && state.decisions.camp &&
-        <ReaderLink label={t('memory.changed')} onClick={() => visit.goStory('gear')} />}
+      {section === 'pending' && state.decisions.camp && <CampingReview visit={visit} />}
       {section === 'threads' ? <ul className="divide-y divide-border/60">
         {Object.entries(state.edition.threads).map(([id, title]) =>
           <li key={id} className="py-2"><ReaderLink label={title} onClick={() => openThread(id)} /></li>)}

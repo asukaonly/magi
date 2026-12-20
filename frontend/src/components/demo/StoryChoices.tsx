@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronDown, CornerDownLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { DemoPrompt, DemoSource, DemoStory } from '@/runtime/demo/contracts';
+import { CampingReview } from './CampingReview';
 import { ReaderLink, TRAIN_DAY, TRAIN_TRACK } from './ReaderControls';
 import type { ReaderProps } from './visit';
 
@@ -41,10 +42,7 @@ export function TurnLinks({ visit, id, ids }: { visit: ChatProps; id: string; id
     case 'cup':
       return <ReaderLink label={t('chat.history')} onClick={() => visit.goMemory('cup')} />;
     case 'gear':
-      return actions.camp && <div className="mt-3 flex flex-wrap gap-2">
-        {actions.camp.map(action => <Button key={action.to} variant="outline" size="sm" disabled={visit.busy}
-          onClick={() => visit.decide('camp', action.to)}>{action.title}</Button>)}
-      </div>;
+      return <CampingReview visit={visit} inChat />;
     default:
       return null;
   }

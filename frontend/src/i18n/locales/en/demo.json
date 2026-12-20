@@ -67,7 +67,26 @@
     "observed": "Observed",
     "dated": "At the time",
     "ask": "Ask Seven",
-    "changed": "Ask what Seven thinks now"
+    "camp": "Camping gear",
+    "guess": "Were you looking up gear for your own camping trip?",
+    "question": "Still open",
+    "weekend": "Talk about this weekend",
+    "correction": { "dismissed": "That guess was wrong", "clarified": "I was looking for Ahe" },
+    "changed": "Ask Seven about camping again"
+  },
+  "feedback": {
+    "camp": {
+      "dismissed": "The guess was removed. All eight browsing records are still here.",
+      "clarified": "Those searches were for Ahe. Whether Cheng wants to go is still open."
+    },
+    "pin": {
+      "accepted": "The photo map now includes both commits through December 18.",
+      "dismissed": "The photo map still ends on December 16. You can find both later commits."
+    },
+    "tower": {
+      "accepted": "The three days featuring 花の塔 are together in one experience.",
+      "dismissed": "The three music records are still here, stored separately."
+    }
   },
   "search": {
     "title": "Find original records",

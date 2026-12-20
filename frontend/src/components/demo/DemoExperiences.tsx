@@ -50,7 +50,7 @@ function Suggestion({ visit, offer, target }: { visit: ReaderProps; offer: DemoS
           return (
             <Button key={action.to} disabled={busy} size="sm" variant={accept ? 'secondary' : 'ghost'}
               onClick={() => decide(offer.id, action.to)}>
-              {action.title ?? t(accept ? (offer.kind === 'new' ? 'acceptNew' : 'acceptAppend') : 'skip')}
+              {t(accept ? (offer.kind === 'new' ? 'acceptNew' : 'acceptAppend') : 'skip')}
             </Button>
           );
         })}

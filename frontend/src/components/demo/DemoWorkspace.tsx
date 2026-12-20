@@ -116,8 +116,8 @@ function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 's
           {t(`change.${problem}`)}
           {problem === 'unavailable' && <Button size="sm" onClick={restart}>{t('restart')}</Button>}
         </div>}
-        {effect && <div role="status" className="flex items-center justify-between gap-2 bg-muted/50 px-6 py-2 text-sm">
-          {effect}<Button size="icon-sm" variant="ghost" aria-label={t('close')} onClick={dismissEffect}><X className="size-4" /></Button>
+        {effect && !(effect.id === 'camp' && page.view === 'memory') && <div role="status" className="flex items-center justify-between gap-2 bg-muted/50 px-6 py-2 text-sm">
+          {t(`feedback.${effect.id}.${effect.decision}`)}<Button size="icon-sm" variant="ghost" aria-label={t('close')} onClick={dismissEffect}><X className="size-4" /></Button>
         </div>}
         {problem !== 'unavailable' && <div key={page.view === 'chat' ? page.story : page.view} className="flex min-h-0 flex-1 flex-col overflow-hidden">{content()}</div>}
       </main>

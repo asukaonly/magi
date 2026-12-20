@@ -6,6 +6,7 @@ import i18n from '@/i18n';
 import { ConnectionOnboarding } from '@/components/onboarding/ConnectionOnboarding';
 import DemoVisit from '@/components/demo/DemoVisit';
 import edition from '../../../demo-content/cheng/manifest.json';
+import memories from '../../../demo-content/cheng/memories.json';
 import stories from '../../../demo-content/cheng/stories.json';
 import dialogues from '../../../demo-content/cheng/dialogues.json';
 import september from '../../../demo-content/cheng/days/01.json';
@@ -274,4 +275,30 @@ it.each([
     expect(await originals.findAllByText('花の塔 · さユり')).toHaveLength(3);
     expect(fetchSample.mock.calls[2][0]).toBe(launch.baseUrl + '/demo/evidence');
   }
+});
+
+it('keeps weekend as an open question and ties the correction and its next step to camping', async () => {
+  const actions = { camp: [{ to: 'dismissed', title: 'internal action' }, { to: 'clarified' }] };
+  const list = { revision: first, origin: 'curated', items: memories, recaps: [], entities: [] };
+  fetchSample.mockResolvedValueOnce(Response.json({ ...initial, actions }))
+    .mockResolvedValueOnce(Response.json(list))
+    .mockResolvedValueOnce(Response.json({ revision: second, id: 'camp', decision: 'dismissed', effect: 'internal effect' }))
+    .mockResolvedValueOnce(Response.json({
+      ...initial, revision: second, decisions: { camp: 'dismissed' }, prompts: [{ ...turn('reject'), after: 'gear' }],
+    }))
+    .mockResolvedValueOnce(Response.json({ ...list, revision: second, items: memories.filter(item => item.id !== 'camp') }));
+  render(<DemoVisit onExit={vi.fn()} />);
+  fireEvent.click(await screen.findByText('记忆'));
+  expect(await screen.findByText('周末空出半天')).toBeVisible();
+  expect(screen.getByText('还没定下来的事')).toBeVisible();
+  fireEvent.click(screen.getByRole('radio', { name: '待确认' }));
+  expect(screen.queryByText('周末空出半天')).toBeNull();
+  expect(screen.getByText(/你自己也想试着去露营吗/)).toBeVisible();
+  fireEvent.click(screen.getByText('这条猜错了'));
+  const outcome = await screen.findByText(/8 条浏览记录都还在/);
+  expect(outcome).toBeVisible();
+  expect(screen.queryByText('internal effect')).toBeNull();
+  expect(screen.queryByText('这条猜错了')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '再问问七号怎么看露营' }));
+  expect(screen.getByText(turn('reject').user)).toHaveFocus();
 });

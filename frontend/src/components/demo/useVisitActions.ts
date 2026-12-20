@@ -12,7 +12,7 @@ export function useVisitActions({ state: initial, client }: VisitSession) {
   const [state, setState] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<'updated' | 'unavailable'>();
-  const [effect, setEffect] = useState<string>();
+  const [effect, setEffect] = useState<{ id: string; decision: string }>();
   const [generation, setGeneration] = useState(0);
   const active = useRef(true);
   const writing = useRef(false);
@@ -51,7 +51,9 @@ export function useVisitActions({ state: initial, client }: VisitSession) {
             revision: next.revision, records: result.evidence,
           });
         }
-        if ('effect' in result && result.effect && location.current === origin) setEffect(result.effect);
+        if ('decision' in result && location.current === origin && next.decisions[result.id] === result.decision) {
+          setEffect({ id: result.id, decision: result.decision });
+        }
       }
       setState(next);
     } catch (error) {
