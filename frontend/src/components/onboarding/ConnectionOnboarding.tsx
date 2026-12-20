@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRight, Check, Laptop, Loader2, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PanelStatus } from '@/components/ui/panel-status';
 import { RemoteConnectionForm, isRemoteConnectionDraftComplete } from '@/components/connections/RemoteConnectionForm';
 import { ConnectionRepairDialog } from '@/components/connections/ConnectionRepairDialog';
 import type { ConnectionProfile } from '@/runtime/connections';
@@ -12,7 +13,10 @@ import WelcomeScreen from './WelcomeScreen';
 import { OnboardingFrame } from './OnboardingFrame';
 import { ONBOARDING_DESCRIPTION_CLASS, ONBOARDING_PRIMARY_ACTION_CLASS, ONBOARDING_SECONDARY_ACTION_CLASS, ONBOARDING_TITLE_CLASS } from './onboardingStyles';
 
+const DemoVisit = lazy(() => import('@/components/demo/DemoVisit'));
+
 interface ConnectionOnboardingProps {
+  offerDemo?: boolean;
   initialStep?: 'welcome' | 'location';
   initialLocation?: 'local' | 'remote';
   onBack?: () => void;
@@ -24,12 +28,14 @@ interface ConnectionOnboardingProps {
 
 /** Device-owned introduction, available before any center runtime is started. */
 export function ConnectionOnboarding({
+  offerDemo = false,
   initialStep = 'welcome', initialLocation = 'local', onBack, onUseActive, onActivate, progress, onLanguageChange,
 }: ConnectionOnboardingProps) {
   const { t, i18n } = useTranslation('onboarding');
   const { t: appT } = useTranslation('app');
   const [managed, setManaged] = useState<{ profile: Extract<ConnectionProfile, { mode: 'remote' }>; action: 'repair' | 'forget' } | null>(null);
-  const [step, setStep] = useState<'welcome' | 'location' | 'remote'>(initialStep);
+  const [step, setStep] = useState<'welcome' | 'demo' | 'location' | 'remote'>(initialStep);
+  const [fromSample, setFromSample] = useState(false);
   const [location, setLocation] = useState(initialLocation);
   const [language, setLanguage] = useState(resolveInitialLanguage);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -63,7 +69,15 @@ export function ConnectionOnboarding({
     ? [t('steps.location'), t('location.connectStep')]
     : [t('steps.location'), t('steps.llmSetup'), t('steps.personaPreview'), t('steps.firstContext'), t('steps.complete')];
 
-  if (step === 'welcome') return <WelcomeScreen language={language} onLanguageChange={changeLanguage} onContinue={() => setStep('location')} />;
+  if (step === 'welcome') return <WelcomeScreen language={language} onLanguageChange={changeLanguage}
+    onTry={offerDemo ? () => setStep('demo') : undefined}
+    onContinue={() => { setFromSample(false); setStep('location'); }} />;
+
+  if (step === 'demo' && offerDemo) return (
+    <Suspense fallback={<PanelStatus loading message={t('welcome.opening')} />}>
+      <DemoVisit onExit={target => { setFromSample(target === 'location'); setStep(target); }} />
+    </Suspense>
+  );
 
   return <OnboardingFrame
       steps={steps}
@@ -89,6 +103,7 @@ export function ConnectionOnboarding({
       <div className="w-full">
         <header className="mb-6">
           <h1 ref={headingRef} tabIndex={-1} className={ONBOARDING_TITLE_CLASS}>{t(step === 'remote' ? 'location.remoteTitle' : 'location.title')}</h1>
+          {step === 'location' && fromSample && <p className={ONBOARDING_DESCRIPTION_CLASS}>{t('welcome.afterSample')}</p>}
           <p className={ONBOARDING_DESCRIPTION_CLASS}>{t(step === 'remote' ? 'location.remoteIntro' : 'location.description')}</p>
         </header>
         {step === 'location' ? <>

@@ -71,6 +71,10 @@
   "welcome": {
     "brand": "Magi",
     "title": "让时间沉淀为上下文",
+    "trySample": "体验小澄的 90 天",
+    "opening": "正在打开示例空间…",
+    "sampleHint": "虚构故事，在本机体验。无需配置模型，也不用授权。",
+    "afterSample": "示例空间已关闭。小澄的记录不会带过来。",
     "getStarted": "开始配置"
   },
   "location": {

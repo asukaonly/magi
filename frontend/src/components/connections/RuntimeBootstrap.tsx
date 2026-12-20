@@ -271,6 +271,7 @@ export const RuntimeBootstrap: React.FC = () => {
       {connectionEntry && <PreAppWindowFrame>
         <ConnectionOnboarding
           initialStep={connectionEntry}
+          offerDemo={connectionEntry === 'welcome' && !connecting && !ready}
           onBack={error ? () => setConnectionEntry(null) : undefined}
           onActivate={connectionEntry === 'welcome' ? startFirstConnection : undefined}
           progress={ready ? 'preparing' : connecting ? 'connecting' : undefined}

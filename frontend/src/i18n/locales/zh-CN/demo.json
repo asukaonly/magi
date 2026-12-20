@@ -1,0 +1,77 @@
+{
+  "sample": "示例空间 · 小澄的 90 天",
+  "back": "返回欢迎页",
+  "setup": "开始我的 Magi",
+  "retry": "重试",
+  "restart": "重新打开示例",
+  "reset": "从头体验",
+  "resetTitle": "从头体验小澄的 90 天？",
+  "resetDescription": "这次的问答和选择会清空。小澄原来的记录都还在。",
+  "close": "关闭",
+  "previous": "返回上一页",
+  "opening": {
+    "title": "没拍到的那片天",
+    "opening": "正在本机打开小澄的记录…",
+    "closing": "正在关闭示例空间…",
+    "failed": "没能打开示例。可以重试，也可以直接开始配置。",
+    "closeFailed": "还没能关闭示例空间。请再选一次去向。"
+  },
+  "change": {
+    "updated": "没能确认刚才的操作。已重新读取示例，请核对后再选。",
+    "unavailable": "示例空间已断开。重新打开会清空这次的问答和选择。"
+  },
+  "nav": { "chat": "对话", "timeline": "时间线", "experiences": "经历", "memory": "记忆", "search": "找记录" },
+  "stories": "换个话题",
+  "temporary": "这里的人和事都是虚构的。离开后，本次问答和选择会清空。",
+  "chat": {
+    "scene": "12 月 19 日 · 杭州",
+    "friday": "12 月 19 日 · 周五 19:30 · 杭州",
+    "intro": "你是小澄。上个月去京都，坐电车时听到一首歌。今天又想听了。",
+    "choose": "替小澄问问七号",
+    "scripted": "点选预写的对话。每条引用都能翻到原始记录。",
+    "basis_one": "看这 {{count}} 条记录",
+    "basis_other": "看这 {{count}} 条记录",
+    "trainDay": "回到那一天",
+    "song": "这首歌后来还听过吗？",
+    "group": "把几次听歌放在一起看",
+    "continue": "看看后来那两次提交",
+    "updated": "翻开续写后的摄影地图",
+    "history": "看看口味怎么变了"
+  },
+  "sources": { "music": "音乐", "git": "Git", "browser": "浏览记录", "note": "手记", "chat": "对话", "photo": "照片", "calendar": "日历" },
+  "record": {
+    "originals": "原始记录",
+    "context": "过去的对话。七号的回复只用来还原当时的上下文。",
+    "local": "时间按记录发生地显示。照片只保留时间和已有的地点。",
+    "noPlace": "未记录地点",
+    "thread": "查看当时的对话",
+    "day": "查看当天",
+    "user": "小澄",
+    "assistant": "七号",
+    "recording": "本地录音",
+    "scheduled": "{{start}} 计划 · {{title}}"
+  },
+  "memory": {
+    "title": "关于小澄的记忆示例",
+    "about": "关于小澄",
+    "pending": "待确认",
+    "recaps": "回顾",
+    "threads": "过去的对话",
+    "current": "现在",
+    "observed": "留意到的事",
+    "dated": "当时",
+    "ask": "问问七号",
+    "changed": "问问七号现在怎么想"
+  },
+  "search": {
+    "title": "找原始记录",
+    "source": "来源",
+    "all": "全部来源",
+    "submit": "查找",
+    "placeholder": "试试「花の塔」「冰美式」或「宇治」",
+    "hint": "在这 90 天里按关键词查找。清空关键词可以只看一个来源。",
+    "more": "再看一些",
+    "partial": "只查到了部分结果。",
+    "empty": "没找到。换个词，或者看看其他来源。"
+  }
+}

@@ -1,0 +1,176 @@
+import { StrictMode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import i18n from '@/i18n';
+import { ConnectionOnboarding } from '@/components/onboarding/ConnectionOnboarding';
+import DemoVisit from '@/components/demo/DemoVisit';
+import edition from '../../../demo-content/cheng/manifest.json';
+import stories from '../../../demo-content/cheng/stories.json';
+import dialogues from '../../../demo-content/cheng/dialogues.json';
+import last from '../../../demo-content/cheng/days/03.json';
+
+const { invoke, activate } = vi.hoisted(() => ({ invoke: vi.fn(), activate: vi.fn() }));
+vi.mock('@tauri-apps/api/core', async importOriginal => ({
+  ...await importOriginal<typeof import('@tauri-apps/api/core')>(), invoke,
+}));
+vi.mock('@/runtime/connections', async importOriginal => ({
+  ...await importOriginal<typeof import('@/runtime/connections')>(),
+  activateConnection: activate,
+  listConnectionProfiles: async () => ({ supports_remote: true, state: { active_profile_id: null, profiles: [] } }),
+}));
+
+const launch = { baseUrl: 'http://127.0.0.1:58929/api', sessionToken: 'x'.repeat(43) };
+const fetchSample = vi.fn<typeof fetch>();
+const first = 'a'.repeat(32);
+const second = 'b'.repeat(32);
+const days = Array.from({ length: 90 }, (_, i) => ({
+  date: new Date(Date.parse(edition.begins) + i * 86400000).toISOString().slice(0, 10), count: 0,
+}));
+function turn(id: string) {
+  const row = dialogues.find(item => item.id === id);
+  if (!row) throw new Error('Unknown scripted question');
+  return { ...row, origin: 'scripted' };
+}
+const train = turn('train');
+const initial = {
+  edition, days, stories, revision: first, mode: 'offline_sample', search: 'local_keyword', answers: 'scripted',
+  actions: {}, decisions: {}, transcript: [], prompts: [{ id: train.id, user: train.user, after: null }],
+};
+const sample = { ...initial, revision: second, transcript: [train] };
+const evidence = last.find(day => day.date === '2025-11-24')?.records
+  .filter(row => ['1124-1035', '1124-1038'].includes(row.id));
+function delayed<T>() {
+  let finish!: (value: T) => void;
+  const pending = new Promise<T>(resolve => { finish = resolve; });
+  return { pending, finish };
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  vi.stubGlobal('fetch', fetchSample.mockReset());
+  invoke.mockImplementation(async (cmd: string) => cmd === 'start_demo_visit' ? launch : undefined);
+  await i18n.changeLanguage('zh-CN');
+  localStorage.clear();
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('starts once on explicit opt-in, shows checked originals and waits for release before location', async () => {
+  const stop = delayed<void>();
+  invoke.mockImplementation((cmd: string) => cmd === 'start_demo_visit' ? Promise.resolve(launch) : stop.pending);
+  fetchSample.mockResolvedValueOnce(Response.json(initial))
+    .mockResolvedValueOnce(Response.json({ turn: train, revision: second, evidence }))
+    .mockResolvedValueOnce(Response.json(sample));
+  render(<StrictMode><ConnectionOnboarding offerDemo /></StrictMode>);
+  expect(screen.getByRole('heading')).toHaveTextContent('让时间沉淀为上下文');
+  expect(invoke).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '体验小澄的 90 天' }));
+  fireEvent.click(await screen.findByRole('button', { name: train.user }));
+  expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
+  expect(screen.getByText('11/24 10:35')).toBeVisible();
+  expect(screen.getByText('11/24 10:38')).toBeVisible();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(fetchSample.mock.calls.map(([url]) => url)).toEqual(['state', 'ask', 'state'].map(path => launch.baseUrl + '/demo/' + path));
+  expect(JSON.parse(String(fetchSample.mock.calls[1][1]?.body))).toEqual({ id: 'train', revision: first });
+  fireEvent.click(screen.getByRole('button', { name: '开始我的 Magi' }));
+  expect(screen.queryByRole('radio')).toBeNull();
+  await act(async () => stop.finish());
+  expect(await screen.findByText(/小澄的记录不会带过来/)).toBeVisible();
+  expect(screen.getAllByRole('radio')).toHaveLength(2);
+  expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['start_demo_visit', 'stop_demo_visit']);
+  expect(invoke.mock.calls[1][1]).toEqual(invoke.mock.calls[0][1]);
+  expect(activate).not.toHaveBeenCalled();
+  expect(JSON.stringify(localStorage)).not.toContain('小澄');
+  expect(JSON.stringify(localStorage)).not.toContain(launch.sessionToken);
+});
+
+it('keeps the start setup shortcut and omits the sample outside device first use', async () => {
+  render(<ConnectionOnboarding />);
+  expect(screen.queryByText('体验小澄的 90 天')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '开始配置' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: '下一步' })).toBeEnabled());
+  expect(invoke).not.toHaveBeenCalled();
+  expect(fetchSample).not.toHaveBeenCalled();
+});
+
+it('cancels a pending launch and ignores its late announcement', async () => {
+  const startup = delayed<typeof launch>();
+  invoke.mockImplementation(async (cmd: string) => cmd === 'start_demo_visit' ? startup.pending : undefined);
+  const onExit = vi.fn();
+  render(<DemoVisit onExit={onExit} />);
+  await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByText('返回欢迎页'));
+  await waitFor(() => expect(onExit).toHaveBeenCalledWith('welcome'));
+  await act(async () => startup.finish(launch));
+  expect(invoke).toHaveBeenCalledWith('stop_demo_visit', invoke.mock.calls[0][1]);
+  expect(fetchSample).not.toHaveBeenCalled();
+});
+
+it('releases a failed launch and retries with a fresh visit id', async () => {
+  invoke.mockRejectedValueOnce(new Error('Worker unavailable'));
+  fetchSample.mockResolvedValueOnce(Response.json(initial));
+  render(<DemoVisit onExit={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: '重试' }));
+  expect(await screen.findByText(train.user)).toBeVisible();
+  expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['start_demo_visit', 'stop_demo_visit', 'start_demo_visit']);
+  expect(invoke.mock.calls[0][1]).not.toEqual(invoke.mock.calls[2][1]);
+});
+
+it('reconciles an ambiguous write once and never resends the prompt', async () => {
+  fetchSample.mockResolvedValueOnce(Response.json(initial))
+    .mockRejectedValueOnce(new Error('Connection lost after commit'))
+    .mockResolvedValueOnce(Response.json(sample))
+    .mockResolvedValueOnce(Response.json({ records: evidence, revision: second }));
+  render(<DemoVisit onExit={vi.fn()} />);
+  fireEvent.click(await screen.findByText(train.user));
+  expect(await screen.findByText(/已重新读取示例/)).toBeVisible();
+  expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
+  expect(fetchSample.mock.calls.filter(([url]) => String(url).endsWith('/ask'))).toHaveLength(1);
+});
+
+it('stops suggesting prompts after the quiet reply and discards the visit transcript on reset', async () => {
+  const weekend = turn('weekend');
+  const quiet = turn('quiet');
+  const friday = {
+    ...initial, transcript: [weekend], prompts: [{ ...quiet, after: 'weekend' }, { ...turn('full'), after: 'weekend' }],
+  };
+  fetchSample.mockResolvedValueOnce(Response.json(friday))
+    .mockResolvedValueOnce(Response.json({ revision: second, turn: quiet, evidence: [] }))
+    .mockResolvedValueOnce(Response.json({ ...friday, revision: second, transcript: [weekend, quiet] }))
+    .mockResolvedValueOnce(Response.json(initial));
+  render(<DemoVisit onExit={vi.fn()} />);
+  fireEvent.click(await screen.findByText('周五下班后'));
+  fireEvent.click(screen.getByText(quiet.user));
+  expect(await screen.findByText('嗯，我在。')).toBeVisible();
+  expect(screen.queryByText(turn('full').user)).toBeNull();
+  fireEvent.click(screen.getByText('从头体验'));
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('从头体验'));
+  expect(await screen.findByText(train.user)).toBeVisible();
+  expect(screen.queryByText(weekend.user)).toBeNull();
+  expect(JSON.parse(String(fetchSample.mock.calls[3][1]?.body))).toEqual({ revision: second });
+});
+
+it('retires a failed generation without offering edits or silently starting over', async () => {
+  fetchSample.mockResolvedValueOnce(Response.json(initial)).mockResolvedValueOnce(new Response(null, { status: 503 }));
+  render(<DemoVisit onExit={vi.fn()} />);
+  fireEvent.click(await screen.findByText(train.user));
+  expect(await screen.findByText(/示例空间已断开/)).toBeVisible();
+  expect(screen.getByRole('button', { name: '从头体验' })).toBeDisabled();
+  expect(screen.queryByRole('navigation')).toBeNull();
+  expect(screen.getByText('重新打开示例')).toBeVisible();
+  expect(fetchSample).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+
+it('does not enter setup while a failed native close is unresolved', async () => {
+  fetchSample.mockResolvedValueOnce(Response.json(initial));
+  const onExit = vi.fn();
+  render(<DemoVisit onExit={onExit} />);
+  await screen.findByText(train.user);
+  invoke.mockRejectedValueOnce(new Error('Close timed out'));
+  fireEvent.click(screen.getByText('开始我的 Magi'));
+  expect(await screen.findByText(/还没能关闭示例空间/)).toBeVisible();
+  expect(onExit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('开始我的 Magi'));
+  await waitFor(() => expect(onExit).toHaveBeenCalledWith('location'));
+  expect(invoke.mock.calls[2]).toEqual(invoke.mock.calls[1]);
+});

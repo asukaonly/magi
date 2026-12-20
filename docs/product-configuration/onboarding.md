@@ -32,10 +32,10 @@ Safety and configuration ownership rules:
   draft and offer explicit reload without resubmitting it. All configuration
   save receipts are captured under the persistence lock before runtime refresh.
 
-First use begins with a device-owned welcome screen, followed by “Where would you
-like Magi to run?” in the same guided layout. Both screens are available before
-starting a local service or accessing center configuration. The welcome action
-reveals two choices; it does not start the local runtime implicitly:
+First use begins with a device-owned welcome screen. When no profile is active,
+the user can [explore Cheng's sample](#offline-sample-service) or go straight
+to setup. Neither opening the welcome screen nor choosing setup launches a
+service. Setup asks “Where would you like Magi to run?” and offers two choices.
 
 - **This computer** activates the local profile, then continues with model,
   persona, and first-context setup when that center is incomplete.
@@ -67,7 +67,7 @@ navigation disabled until it settles. Saved-center management remains available
 from the application shell and startup recovery can return directly to location
 selection.
 
-After the welcome screen, onboarding uses one shared full-window frame: the
+After choosing setup, onboarding uses one shared full-window frame. The
 progress rail, content inset, heading typography, and footer action positions
 stay consistent across device connection and center configuration. Compact
 windows keep the language selector beside the horizontal progress rail. Step content
@@ -216,11 +216,30 @@ The [provider selection hook](../../frontend/src/components/onboarding/useOnboar
 
 ## Offline sample service
 
-The optional [Cheng edition](../../demo-content/cheng/README.md) can run
-before a deployment exists. This is a service entry point only. The welcome
-screen and its two connection choices are unchanged. Entering or leaving the
-sample never completes onboarding, selects a connection, or transfers material
-into a profile.
+The optional [Cheng edition](../../demo-content/cheng/README.md) runs before
+a deployment exists. Only the device welcome offers this visit. Recovery,
+active profiles and center onboarding keep their existing routes. The sample
+uses the device language for controls and identifies the fictional story as
+Chinese. It has no model, permission request, free-form chat or media playback.
+
+The first suggested question leads from a song to two original records,
+November 24 in Uji and a Friday evening 25 days later. Choosing quiet ends
+the suggestions. Six topics are accessible independently. The reader can
+switch to the complete timeline, review the history of a preference, inspect
+older conversations, search original records by keyword and source, and
+accept or dismiss proposals. Only options returned by the service can change
+the sample. The current transcript and decisions come from the service.
+On a lost write response the reader fetches state without replaying the write.
+
+The desktop owns the visit through `start_demo_visit` and `stop_demo_visit`.
+Both take only a per-visit UUID from the main window. The React subtree owns
+its own transport, query cache and navigation in memory. A confirmed reset
+replaces the workspace and discards its history and cached results. Returning
+to welcome or starting setup waits for shutdown, including during startup.
+Reload and app exit also release the native owner. Sample data, credentials
+and decisions never enter a connection profile or an onboarding draft.
+Setup after a visit goes to the regular location selection. The user still
+chooses their own model, persona and optional first context.
 
 ### Ownership and lifetime
 

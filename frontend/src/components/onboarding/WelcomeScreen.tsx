@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import magiMark from '@/assets/magi-mark.svg';
 import { ONBOARDING_PRIMARY_ACTION_CLASS } from './onboardingStyles';
@@ -13,12 +14,14 @@ interface WelcomeScreenProps {
   language: LanguageCode;
   onLanguageChange: (lang: LanguageCode) => void;
   onContinue: () => void;
+  onTry?: () => void;
 }
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   language,
   onLanguageChange,
   onContinue,
+  onTry,
 }) => {
   const { t } = useTranslation('onboarding');
   const shouldReduceMotion = useReducedMotion();
@@ -49,22 +52,25 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           {t('welcome.title')}
         </h1>
 
-        {/* Get Started CTA */}
-        <motion.button
-          type="button"
-          onClick={onContinue}
-          className={cn(
-            'group mt-10 inline-flex items-center justify-center gap-2.5',
-            ONBOARDING_PRIMARY_ACTION_CLASS,
-            'h-12 min-w-38 px-6',
-          )}
-          whileHover={shouldReduceMotion ? undefined : { y: -1 }}
-          whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
-          transition={{ duration: shouldReduceMotion ? 0 : 0.15, ease: 'easeOut' }}
-        >
-          {t('welcome.getStarted')}
-          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-        </motion.button>
+        <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
+          <motion.button
+            type="button"
+            onClick={onTry ?? onContinue}
+            className={cn(
+              'group inline-flex items-center justify-center gap-2.5',
+              ONBOARDING_PRIMARY_ACTION_CLASS,
+              'h-12 min-w-38 px-6',
+            )}
+            whileHover={shouldReduceMotion ? undefined : { y: -1 }}
+            whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.15, ease: 'easeOut' }}
+          >
+            {t(onTry ? 'welcome.trySample' : 'welcome.getStarted')}
+            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+          </motion.button>
+          {onTry && <Button variant="outline" className="h-12 rounded-lg px-6" onClick={onContinue}>{t('welcome.getStarted')}</Button>}
+        </div>
+        {onTry && <p className="mt-4 text-xs leading-5 text-muted-foreground">{t('welcome.sampleHint')}</p>}
       </motion.div>
 
       {/* Language toggle - bottom left */}

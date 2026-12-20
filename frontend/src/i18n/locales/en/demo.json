@@ -1,0 +1,77 @@
+{
+  "sample": "Sample · 90 days with Cheng",
+  "back": "Welcome",
+  "setup": "Set up my Magi",
+  "retry": "Retry",
+  "restart": "Reopen sample",
+  "reset": "Start over",
+  "resetTitle": "Start Cheng’s 90 days again?",
+  "resetDescription": "This clears your sample conversations and choices. Cheng’s original records will stay.",
+  "close": "Close",
+  "previous": "Go back",
+  "opening": {
+    "title": "The sky she missed",
+    "opening": "Opening Cheng’s records on this device…",
+    "closing": "Closing the sample…",
+    "failed": "The sample couldn’t open. Try again or go straight to setup.",
+    "closeFailed": "The sample hasn’t closed yet. Choose a destination to try again."
+  },
+  "change": {
+    "updated": "We couldn’t confirm that change. Check the refreshed sample before choosing again.",
+    "unavailable": "The sample lost its connection. Reopening clears this visit’s conversations and choices."
+  },
+  "nav": { "chat": "Chat", "timeline": "Timeline", "experiences": "Experiences", "memory": "Memory", "search": "Find records" },
+  "stories": "Other topics",
+  "temporary": "Fictional story in Chinese. Your sample conversations and choices clear when you leave.",
+  "chat": {
+    "scene": "December 19 · Hangzhou",
+    "friday": "Friday, December 19 · 19:30 · Hangzhou",
+    "intro": "You’re Cheng. Last month on a train near Kyoto, you heard a song. Today you want to hear it again.",
+    "choose": "Ask Seven as Cheng",
+    "scripted": "Choose a scripted exchange. Open a citation to see the original record.",
+    "basis_one": "See {{count}} record",
+    "basis_other": "See {{count}} records",
+    "trainDay": "Go back to that day",
+    "song": "Did it come up again?",
+    "group": "See these plays together",
+    "continue": "See the two later commits",
+    "updated": "Open the updated photo map",
+    "history": "See how her tastes changed"
+  },
+  "sources": { "music": "Music", "git": "Git", "browser": "Browsing", "note": "Notes", "chat": "Chat", "photo": "Photos", "calendar": "Calendar" },
+  "record": {
+    "originals": "Original records",
+    "context": "Earlier conversation. Seven’s replies are here for context only.",
+    "local": "Times are local to each record. Photos show time and location when available.",
+    "noPlace": "No location recorded",
+    "thread": "See the conversation",
+    "day": "View day",
+    "user": "Cheng",
+    "assistant": "Seven",
+    "recording": "Local recording",
+    "scheduled": "Planned for {{start}} · {{title}}"
+  },
+  "memory": {
+    "title": "Sample memories of Cheng",
+    "about": "About Cheng",
+    "pending": "For review",
+    "recaps": "Recaps",
+    "threads": "Past chats",
+    "current": "Current",
+    "observed": "Observed",
+    "dated": "At the time",
+    "ask": "Ask Seven",
+    "changed": "Ask what Seven thinks now"
+  },
+  "search": {
+    "title": "Find original records",
+    "source": "Source",
+    "all": "All sources",
+    "submit": "Find",
+    "placeholder": "Try 花の塔, 冰美式 or 宇治",
+    "hint": "Search these 90 days by keyword. Clear the keyword to browse by source.",
+    "more": "Load more",
+    "partial": "Only some results were available.",
+    "empty": "No matches. Try another word or source."
+  }
+}

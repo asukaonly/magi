@@ -1,3 +1,7 @@
+import enDemo from './locales/en/demo.json';
+import enDemoReader from './locales/en/demoReader.json';
+import zhDemo from './locales/zh-CN/demo.json';
+import zhDemoReader from './locales/zh-CN/demoReader.json';
 import zhControls from './locales/zh-CN/controls.json';
 import enControls from './locales/en/controls.json';
 import i18n from 'i18next';
@@ -38,6 +42,8 @@ void i18n.use(initReactI18next).init({
         },
       },
       onboarding: zhOnboarding,
+      demo: zhDemo,
+      demoReader: zhDemoReader,
       control: zhControl,
     },
     en: {
@@ -52,6 +58,8 @@ void i18n.use(initReactI18next).init({
         },
       },
       onboarding: enOnboarding,
+      demo: enDemo,
+      demoReader: enDemoReader,
       control: enControl,
     },
   },
@@ -61,7 +69,7 @@ void i18n.use(initReactI18next).init({
     escapeValue: false,
   },
   defaultNS: 'app',
-  ns: ['app', 'onboarding', 'control'],
+  ns: ['app', 'onboarding', 'control', 'demo', 'demoReader'],
 });
 
 document.documentElement.lang = defaultLanguage;

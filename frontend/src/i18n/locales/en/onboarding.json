@@ -71,6 +71,10 @@
   "welcome": {
     "brand": "Magi",
     "title": "Turning Time Into Context",
+    "trySample": "Explore 90 days with Cheng",
+    "opening": "Opening the sample…",
+    "sampleHint": "A fictional story in Chinese, on this device. No model or permissions needed.",
+    "afterSample": "The sample is closed. Cheng’s records stay separate.",
     "getStarted": "Start Setup"
   },
   "location": {

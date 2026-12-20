@@ -1,0 +1,205 @@
+import { useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import i18n from '@/i18n';
+import { demoResponses, type DemoScale } from '@/runtime/demo/contracts';
+import type { DemoClient } from '@/runtime/demo/client';
+import { DemoTimeline } from '@/components/demo/DemoTimeline';
+import { DemoExperiences } from '@/components/demo/DemoExperiences';
+import type { ReaderProps } from '@/components/demo/visit';
+import manifest from '../../../demo-content/cheng/manifest.json';
+import stories from '../../../demo-content/cheng/stories.json';
+import experiences from '../../../demo-content/cheng/experiences.json';
+import records from '../../../demo-content/cheng/days/03.json';
+import turns from '../../../demo-content/cheng/turns.json';
+
+const revision = 'a'.repeat(32);
+const day = '2025-11-24';
+const first = manifest.begins;
+const last = manifest.as_of.slice(0, 10);
+const collection = demoResponses.experiences.parse({ revision, ...experiences });
+const state = demoResponses.state.parse({
+  revision, edition: manifest, stories, mode: 'offline_sample', answers: 'scripted', search: 'local_keyword',
+  days: Array.from({ length: 90 }, (_, i) => ({
+    date: new Date(Date.parse(first) + i * 86400000).toISOString().slice(0, 10), count: 0,
+  })),
+  transcript: [], prompts: [], decisions: {},
+  actions: { pin: [{ to: 'accepted' }, { to: 'dismissed' }], tower: [{ to: 'accepted' }, { to: 'dismissed' }] },
+});
+
+function timeline(date: string, scale: DemoScale) {
+  const rows = records.find(row => row.date === date)?.records ?? [];
+  const start = Date.parse(`${first}T00:00:00+08:00`) / 1000;
+  return demoResponses.timeline.parse({
+    revision, date, scale, recaps: [],
+    records: rows.map(row => ({ ...row, refs: turns.find(turn => turn.reply === row.id)?.refs })),
+    viewport: {
+      viewport: { timezone: 'Asia/Shanghai', scale, start, end: start + 86400 },
+      summary: { event_count: rows.length }, clusters: [], source_mix: [],
+      period_review: scale === 'day' ? undefined : {
+        reading: { stories: [] },
+        periods: [{
+          start, end: start + 86400, target_start: start - 6 * 86400, event_count: 1,
+          scale: scale === 'month' ? 'week' : 'day', summary: `First ${scale}`,
+        }],
+      },
+    },
+  });
+}
+
+function visit() {
+  const query = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  const client: DemoClient = {
+    state: vi.fn(), memories: vi.fn(), thread: vi.fn(), search: vi.fn(), ask: vi.fn(),
+    decide: vi.fn(), reset: vi.fn(), dispose: vi.fn(),
+    timeline: vi.fn(async (date, scale) => timeline(date, scale)),
+    experiences: vi.fn().mockResolvedValue(collection),
+    evidence: vi.fn(async (ids: readonly string[]) => demoResponses.evidence.parse({
+      revision, records: records.flatMap<{ id: string }>(row => row.records).filter(row => ids.includes(row.id)),
+    })),
+  };
+  const props: ReaderProps = {
+    client, state, busy: false, goFriday: vi.fn(), goStory: vi.fn(), goDay: vi.fn(), goExperience: vi.fn(),
+    openEvidence: vi.fn(), openThread: vi.fn(), decide: vi.fn(),
+  };
+  const show = (content: React.ReactNode) => <QueryClientProvider client={query}>{content}</QueryClientProvider>;
+  return { props, show };
+}
+
+function CalendarView({ day, ...props }: ReaderProps & { day: string; recordId?: string }) {
+  const [period, setPeriod] = useState<{ day: string; scale?: DemoScale; readChapters?: boolean }>({ day });
+  return <DemoTimeline {...props} {...period} onPeriodChange={setPeriod} />;
+}
+
+beforeEach(async () => { await i18n.changeLanguage('zh-CN'); });
+
+it('pairs the train and river chapters with the old conversation without using replies as evidence', async () => {
+  const { props, show } = visit();
+  render(show(<CalendarView {...props} day={day} recordId="1124-1035" />));
+  expect(await screen.findByText('来不及拍的一张')).toBeVisible();
+  expect(screen.getByText('没赶下一站')).toBeVisible();
+  expect(screen.getByText(/花の塔 · さユり/)).toBeVisible();
+  expect(screen.getByText(/我没去伏见稻荷/)).toBeVisible();
+  expect(screen.getByText(/鸟肯走了吗/)).toBeVisible();
+  expect(screen.queryByText(/宇治市の天気/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText(/这条消息就当那一张/));
+  expect(props.openThread).toHaveBeenCalledWith('trip', '1124-1038.a');
+  fireEvent.click(screen.getAllByText('整章依据 · 4 条')[0]);
+  expect(props.openEvidence).toHaveBeenCalledWith(['1124-1035', '1124-1038', '1124-1041', '1124-1126']);
+  fireEvent.click(screen.getByText('25 天后，回到周五晚上'));
+  expect(props.goFriday).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText('查看全天'));
+  expect(screen.getByText(/宇治市の天気/)).toBeVisible();
+  expect(screen.getAllByRole('listitem')).toHaveLength(28);
+  fireEvent.click(screen.getByText('读一读当天的两章'));
+  expect(screen.getByText('没赶下一站')).toBeVisible();
+});
+
+it('limits period navigation to the edition and drills through its home calendar even in another device timezone', async () => {
+  const { props, show } = visit();
+  const view = render(show(<CalendarView {...props} day={first} />));
+  expect(screen.getByRole('button', { name: '前一天' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('radio', { name: '月' }));
+  fireEvent.click(await screen.findByText('First month'));
+  expect(screen.getByRole('button', { name: '上一周' })).toBeDisabled();
+  fireEvent.click(await screen.findByText('First week'));
+  expect(props.client.timeline).toHaveBeenLastCalledWith(first, 'day', expect.any(AbortSignal));
+  view.rerender(show(<CalendarView key="last" {...props} day={last} />));
+  expect(screen.getByRole('button', { name: '后一天' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('radio', { name: '月' }));
+  expect(screen.getByRole('button', { name: '下个月' })).toBeDisabled();
+});
+
+it('cancels the old date on navigation and leaves the quiet day blank', async () => {
+  const { props, show } = visit();
+  vi.mocked(props.client.timeline).mockImplementationOnce(() => new Promise(() => {}));
+  render(show(<CalendarView {...props} day="2025-11-29" />));
+  const signal = vi.mocked(props.client.timeline).mock.calls[0][2];
+  fireEvent.click(screen.getByRole('button', { name: '后一天' }));
+  expect(signal?.aborted).toBe(true);
+  expect(await screen.findByText('这一天没有留下记录。')).toBeVisible();
+  expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+});
+
+it('opens originals and the Uji chapter route from the saved journey', async () => {
+  const { props, show } = visit();
+  const view = render(show(<DemoExperiences {...props} />));
+  fireEvent.click(await screen.findByText('京都五天，慢下来的那一格'));
+  expect(props.goExperience).toHaveBeenCalledWith('journey');
+  view.rerender(show(<DemoExperiences {...props} experienceId="journey" />));
+  fireEvent.click(screen.getAllByText('看 4 条原始记录')[0]);
+  expect(props.openEvidence).toHaveBeenCalledWith(collection.saved[0].chapters[0].refs);
+  fireEvent.click(screen.getByText('回到去宇治的那天'));
+  expect(props.goDay).toHaveBeenCalledWith(day, '1124-1035');
+});
+
+it.each([
+  { id: 'pin', ids: ['1217-2156', '1218-2237'], action: '续写这一章' },
+  { id: 'tower', ids: ['1124-1035', '1203-0817', '1210-1814'], action: '留作一段经历' },
+])('presents only the proposed originals and waits for the $id decision', async ({ id, ids, action }) => {
+  const { props, show } = visit();
+  const view = render(show(<DemoExperiences {...props} experienceId={id} />));
+  expect(await screen.findAllByRole('listitem')).toHaveLength(ids.length);
+  expect(props.client.evidence).toHaveBeenCalledWith(ids, expect.any(AbortSignal));
+  expect(props.decide).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText(action));
+  expect(props.decide).toHaveBeenCalledWith(id, 'accepted');
+  view.rerender(show(<DemoExperiences {...props} busy experienceId={id} />));
+  expect(screen.getByText(action)).toBeDisabled();
+  expect(screen.getByText('这次先不')).toBeDisabled();
+});
+
+it('reads the saved suggestion again after the server revision changes', async () => {
+  const { props, show } = visit();
+  const view = render(show(<DemoExperiences {...props} experienceId="tower" />));
+  fireEvent.click(await screen.findByText('这次先不'));
+  expect(props.decide).toHaveBeenCalledWith('tower', 'dismissed');
+  const updated = { ...state, revision: 'b'.repeat(32), decisions: { tower: 'dismissed' } };
+  vi.mocked(props.client.experiences).mockResolvedValue({ ...collection, revision: updated.revision, suggestions: [] });
+  view.rerender(show(<DemoExperiences {...props} state={updated} experienceId="tower" />));
+  expect(await screen.findByText('这次先放一放，原始记录都还在。')).toBeVisible();
+  expect(screen.queryByText('留作一段经历')).not.toBeInTheDocument();
+});
+
+it('reopens the confirmed map chapter with its two commits and a way back to the conversation', async () => {
+  const { props, show } = visit();
+  const view = render(show(<DemoExperiences {...props} experienceId="pin" />));
+  fireEvent.click(await screen.findByText('续写这一章'));
+  const updated = { ...state, revision: 'c'.repeat(32), decisions: { pin: 'accepted' } };
+  const chapter = { title: '保存和撤回', text: '', refs: ['1217-2156', '1218-2237'] };
+  const saved = collection.saved.map(item => item.id === 'atlas'
+    ? { ...item, chapters: [...item.chapters, chapter] } : item);
+  vi.mocked(props.client.experiences).mockResolvedValue({ saved, revision: updated.revision, suggestions: [] });
+  view.rerender(show(<DemoExperiences {...props} state={updated} experienceId="pin" />));
+  expect(await screen.findByText(chapter.title)).toBeVisible();
+  expect(await screen.findAllByRole('listitem')).toHaveLength(2);
+  expect(screen.queryByText('续写这一章')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('和七号接着聊照片地图'));
+  expect(props.goStory).toHaveBeenCalledWith('return');
+});
+
+it('restores the regular day on back and marks the selected original in English', async () => {
+  await i18n.changeLanguage('en');
+  const { props, show } = visit();
+  const change = vi.fn();
+  render(show(<DemoTimeline {...props} day={day} recordId="1124-2116" readChapters={false} onPeriodChange={change} />));
+  const note = await screen.findByText(/本来只给宇治留了两个多小时/);
+  expect(note.closest('li')).toHaveAttribute('aria-current', 'true');
+  fireEvent.click(note);
+  expect(props.openEvidence).toHaveBeenCalledWith(['1124-2116']);
+  fireEvent.click(screen.getByText('Read the two chapters from this day'));
+  expect(change).toHaveBeenCalledWith({ day, scale: 'day', readChapters: true });
+});
+
+it('allows a failed day to be retried without changing the date', async () => {
+  const { props, show } = visit();
+  vi.mocked(props.client.timeline).mockRejectedValueOnce(new Error('offline'));
+  render(show(<CalendarView {...props} day={day} />));
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('没能读到这部分记录');
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByText(/宇治市の天気/)).toBeVisible();
+  expect(props.client.timeline).toHaveBeenCalledTimes(2);
+  expect(props.client.timeline).toHaveBeenLastCalledWith(day, 'day', expect.any(AbortSignal));
+});

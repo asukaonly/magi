@@ -1,0 +1,56 @@
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { Search } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { ChoiceField } from '@/components/ui/select';
+import { PanelStatus } from '@/components/ui/panel-status';
+import type { DemoSource } from '@/runtime/demo/contracts';
+import { RecordRow } from './RecordRow';
+import { ReaderStatus } from './ReaderControls';
+import type { ReaderProps } from './visit';
+
+const sources: DemoSource[] = ['music', 'note', 'chat', 'browser', 'git', 'calendar', 'photo'];
+
+export function DemoSearch({ state, client, query, source, search, goDay, openThread }: ReaderProps & {
+  query: string; source?: DemoSource; search: (query: string, source?: DemoSource) => void;
+}) {
+  const { t } = useTranslation('demo');
+  const [draft, setDraft] = useState(query);
+  const results = useInfiniteQuery({
+    queryKey: ['demo', state.revision, 'search', query, source],
+    initialPageParam: null as string | null,
+    queryFn: ({ signal, pageParam }) => client.search({ query, source, cursor: pageParam, limit: 25 }, signal),
+    getNextPageParam: last => last.next_cursor,
+  });
+  const rows = results.data?.pages.flatMap(page => page.records);
+  return <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 px-6 pt-6">
+    <h1 className="font-editorial text-2xl font-semibold">{t('search.title')}</h1>
+    <form className="flex flex-wrap gap-2" onSubmit={event => { event.preventDefault(); search(draft.trim(), source); }}>
+      <Input value={draft} maxLength={128} onChange={event => setDraft(event.target.value)}
+        aria-label={t('search.title')} placeholder={t('search.placeholder')} className="min-w-32 flex-1" />
+      <ChoiceField<DemoSource | ''> value={source ?? ''} onChange={value => search(draft.trim(), value || undefined)}
+        ariaLabel={t('search.source')} className="w-40"
+        options={[{ label: t('search.all'), value: '' }, ...sources.map(value => ({ value, label: t(`sources.${value}`) }))]} />
+      <Button type="submit"><Search className="size-4" />{t('search.submit')}</Button>
+    </form>
+    <p className="text-xs leading-5 text-muted-foreground">{t('search.hint')}</p>
+    <div key={JSON.stringify([query, source])} className="min-h-0 flex-1 overflow-y-auto pb-6">
+      {!rows ? <ReaderStatus query={results} /> : <>
+        {results.data?.pages.some(page => page.partial) && <PanelStatus message={t('search.partial')} />}
+        {!rows.length && !results.hasNextPage && <PanelStatus message={t('search.empty')} />}
+        <ul className="divide-y divide-border/60">
+          {rows.map(record => <li key={record.id} className="py-1">
+            <RecordRow record={record} showDay onClick={() => {
+              if (record.source === 'chat') openThread(record.thread, record.id);
+              else goDay(record.at.slice(0, 10), record.id);
+            }} />
+          </li>)}
+        </ul>
+        {results.hasNextPage && <Button variant="outline" className="mt-3" busy={results.isFetchingNextPage}
+          onClick={() => { void results.fetchNextPage(); }}>{t(results.isFetchNextPageError ? 'retry' : 'search.more')}</Button>}
+      </>}
+    </div>
+  </div>;
+}
