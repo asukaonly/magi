@@ -281,7 +281,7 @@ async def test_explicit_seriousness_renders_a_clamp_separately_from_candidates()
             "Echo-01",
             "随便聊聊",
             "发现自己想错了",
-            ["我在", "服务队列", "固定追加在场确认句"],
+            ["我在", "服务队列", "固定追加在场确认句", "全家还在跟着念", "先把自己的猜法", "猜得没把握"],
         ),
         (
             "en",
