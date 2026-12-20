@@ -153,6 +153,11 @@ it('stops suggesting prompts after the quiet reply and discards the visit transc
   fireEvent.click(screen.getByText(quiet.user));
   expect(await screen.findByText('嗯，我在。')).toBeVisible();
   expect(screen.queryByText(turn('full').user)).toBeNull();
+  expect(screen.queryByText('再聊聊这个周末')).toBeNull();
+  fireEvent.click(screen.getByText('电车上的歌'));
+  fireEvent.click(screen.getByText('周五下班后'));
+  fireEvent.click(screen.getByRole('button', { name: '再聊聊这个周末' }));
+  expect(screen.getByText(turn('full').user)).toBeVisible();
   fireEvent.click(screen.getByText('从头体验'));
   fireEvent.click(within(screen.getByRole('dialog')).getByText('从头体验'));
   expect(await screen.findByText(train.user)).toBeVisible();
@@ -208,8 +213,8 @@ it('retains expanded originals across a follow-up but reads them afresh after re
   const quiet = turn('quiet');
   const prompts = [{ ...quiet, after: 'weekend' }];
   const friday = { ...initial, transcript: [weekend], prompts };
-  const refs = [...new Set(weekend.parts.flatMap(part => part.refs ?? []))];
-  const all = [...september, ...last].flatMap(day => day.records);
+  const refs = [...new Set(weekend.parts.flatMap(part => 'refs' in part ? part.refs : []))];
+  const all = [...september, ...last].flatMap<{ id: string }>(day => day.records);
   const records = refs.map(id => all.find(record => record.id === id));
   fetchSample.mockResolvedValueOnce(Response.json(friday))
     .mockResolvedValueOnce(Response.json({ revision: first, records }))
@@ -238,4 +243,35 @@ it('retains expanded originals across a follow-up but reads them afresh after re
   fireEvent.click(await screen.findByText(/看这 .* 条记录/));
   expect(await screen.findByText('11/24 21:16')).toBeVisible();
   expect(fetchSample).toHaveBeenCalledTimes(9);
+});
+
+it('opens the latest permitted question after adding a chapter directly from Experiences', async () => {
+  const prompts = [turn('resume'), turn('album-after')].map(row => ({ id: row.id, user: row.user, after: row.after ?? null }));
+  fetchSample.mockResolvedValueOnce(Response.json({ ...initial, prompts, decisions: { pin: 'accepted' } }));
+  render(<DemoVisit onExit={vi.fn()} />);
+  fireEvent.click(await screen.findByText('摄影地图'));
+  expect(screen.getByText(turn('album-after').user)).toHaveFocus();
+  expect(screen.queryByText(turn('resume').user)).toBeNull();
+});
+
+it.each([
+  ['waiting', '把几次听歌放在一起看'],
+  ['accepted', '查看已保存的听歌经历'],
+  ['dismissed', '查看三天的原曲记录'],
+])('offers the correct song destination after %s', async (decision, label) => {
+  const actions = decision === 'waiting' ? { tower: [{ to: 'accepted' }, { to: 'dismissed' }] } : {};
+  const decisions = decision === 'waiting' ? {} : { tower: decision };
+  fetchSample.mockResolvedValueOnce(Response.json({ ...sample, actions, decisions, transcript: [train, turn('count')] }))
+    .mockResolvedValueOnce(Response.json({ revision: second, records: evidence }));
+  render(<DemoVisit onExit={vi.fn()} />);
+  const link = await screen.findByRole('button', { name: label });
+  await screen.findByText('11/24 09:12');
+  if (decision === 'dismissed') {
+    const tracks = last.flatMap<{ id: string }>(day => day.records).filter(row => ['1124-1035', '1203-0817', '1210-1814'].includes(row.id));
+    fetchSample.mockResolvedValueOnce(Response.json({ revision: second, records: tracks }));
+    fireEvent.click(link);
+    const originals = within(await screen.findByRole('dialog'));
+    expect(await originals.findAllByText('花の塔 · さユり')).toHaveLength(3);
+    expect(fetchSample.mock.calls[2][0]).toBe(launch.baseUrl + '/demo/evidence');
+  }
 });

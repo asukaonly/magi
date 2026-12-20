@@ -5,6 +5,7 @@ export interface ReaderProps {
   client: DemoClient;
   state: DemoState;
   busy: boolean;
+  continueFriday?: boolean;
   decide: (id: string, action: string) => void;
   openEvidence: (ids: string[]) => void;
   openThread: (id: string, recordId?: string) => void;

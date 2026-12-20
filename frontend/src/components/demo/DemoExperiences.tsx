@@ -1,4 +1,4 @@
-import { evidenceKey } from './readerQueries';
+import { evidenceKey, originalIds } from './readerQueries';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -138,7 +138,13 @@ function Detail({ collection, visit, id }: { collection: Collection; visit: Read
   }
   const albumId = id === 'pin' && visit.state.decisions.pin === 'accepted' ? 'atlas' : id;
   const album = collection.saved.find(item => item.id === albumId);
-  if (!album) return <PanelStatus message={t('skipped')} />;
+  if (!album) {
+    const count = id === 'tower' && visit.state.transcript.find(turn => turn.id === 'count');
+    return <>
+      <PanelStatus message={t('skipped')} />
+      {count && <ChapterRecords visit={visit} ids={originalIds(count)} />}
+    </>;
+  }
   // Open the newly added chapter directly when the reader came from its suggestion.
   if (id !== album.id && album.chapters.length) {
     const latest = album.chapters[album.chapters.length - 1];
@@ -167,6 +173,8 @@ export function DemoExperiences(visit: ExperiencesProps) {
             <ChevronLeft className="h-4 w-4" aria-hidden /> {t('all')}
           </Button>
         )}
+        {experienceId === 'tower' && visit.continueFriday &&
+          <ReaderLink label={t('friday')} onClick={visit.goFriday} />}
         {!query.data ? <ReaderStatus query={query} />
           : experienceId ? <Detail collection={query.data} visit={visit} id={experienceId} />
             : <Shelf collection={query.data} visit={visit} />}

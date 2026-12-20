@@ -225,9 +225,13 @@ Chinese. It has no model, permission request, free-form chat or media playback.
 The song is first located using four ordinary traces (a route lookup,
 station photos on either side of the track update, and the update itself).
 The November 24 timeline reveals the contemporary exchange before the visit
-moves to a Friday evening 25 days later. Choosing quiet ends
-the suggestions. Six topics are accessible independently. The reader can
-switch to the complete timeline, review the history of a preference, inspect
+moves to a Friday evening 25 days later. Choosing quiet ends suggestions
+until the reader explicitly revisits Friday and asks to continue. Six topics
+are accessible independently. The bookshop thread can be opened at Seven's
+first use of the nickname. Only Cheng's original messages support the answer.
+Dismissing a suggested music experience leaves its three track records
+available. Appending to the photo map prioritizes its newly available question.
+The reader can switch to the complete timeline, review the history of a preference, inspect
 older conversations, search original records by keyword and source, and
 accept or dismiss proposals. Only options returned by the service can change
 the sample. The current transcript and decisions come from the service.

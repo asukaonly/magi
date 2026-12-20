@@ -56,6 +56,8 @@ function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 's
   }
   const reader: ReaderProps = {
     state, client, busy, decide,
+    continueFriday: state.transcript.some(turn => turn.id === 'train')
+      && !state.transcript.some(turn => turn.id === 'weekend'),
     openEvidence: ids => open({ type: 'evidence', ids }),
     openThread: (id, recordId) => open({ type: 'thread', id, recordId }),
     goDay: (day, recordId) => navigate({ view: 'timeline', day, recordId }),
