@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import magi.context.renderer as renderer_module
 from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
-from magi.context.assembler import PromptContextRenderer
+from magi.context.assembler import PromptContextAssembler, PromptContextRenderer
 from magi.context.schema import (
     IdentityConstraintContext,
     ProfileMemoryContext,
@@ -112,3 +112,20 @@ def test_segmentation_blocks_absent_when_rhythm_disabled(monkeypatch) -> None:
     assert "‖" not in layers.system_prompt
     assert "‖" not in layers.working_context
     assert "2-3 short bubbles" not in layers.working_context
+
+
+def test_scope_of_reply_is_shared_across_bubble_settings_and_registers(monkeypatch) -> None:
+    assembler = PromptContextAssembler()
+    renderer = PromptContextRenderer()
+    for name, cue in (("Seven", "One plain line can be enough"), ("陶陶", "平常地接一句就够了")):
+        for enabled, register in ((True, "chat"), (False, "task")):
+            _set_rhythm(monkeypatch, on=enabled)
+            context = _context(persona_name=name, register=register)
+            context.identity_constraints = assembler._build_identity_constraints(
+                persona_turn_plan=context.self_memory.persona_turn_plan
+            )
+            layers = renderer.render_prompt_layers(context)
+            prefix = layers.system_prompt.split(SYSTEM_PROMPT_CACHE_BOUNDARY)[0]
+            assert prefix.count(cue) == 1
+            assert ("‖" in prefix) == enabled
+            assert cue not in layers.working_context

@@ -389,7 +389,10 @@ def test_post_preview_accepts_complete_persona_override() -> None:
     assert "Use short sentences and quick particles." in working_context
     assert "[User: hello]" not in prompt
     assert "[User: hello]" in working_context
-    assert "Keep ordinary chat concise, and expand whenever technical work, code, or explanation needs depth." in prompt
+    assert "One plain line can be enough" in prompt
+    assert "Leave unstated feelings and facts open" in prompt
+    assert "deliver what was requested in full" in prompt
+    assert "Only claim a reminder or other action succeeded after confirmation" in prompt
     assert "# Tool Use Guidance" not in working_context
     assert "Persona preview scene" not in working_context
     assert "seed prompt" not in working_context

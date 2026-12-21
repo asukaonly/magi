@@ -134,19 +134,22 @@ avoids treating conversational verbosity as typing speed.
 
 ## Prompt Interaction With Chat Scenario
 
-The default casual chat scenario historically enforced ultra-short replies. That
-is incompatible with conversation rhythm when the user asks for architecture,
-planning, emotional support, or multi-part help.
+The shared system instructions in the context assembler guide how much to say
+in both preview and regular chat. They apply with either bubble setting and
+across personas. The model uses the conversation to determine the scope of
+the turn. There is no added classification call, length cap or truncation.
 
-The prompt policy should distinguish sentence style from whole-answer length:
+- A reaction to a shared moment or complaint can stand on its own. Avoid
+  obligatory restatements, advice, punchlines and follow-up questions.
+- When someone is thinking aloud, give one relevant perspective and leave
+  room for their response. Leave unstated facts and feelings open.
+- Respect explicit requests for listening, advice or concrete work and take
+  distress and safety needs seriously. Deliver requested drafts, explanations
+  and technical work in full. Use authorized tools where available and require
+  confirmation before reporting a successful action such as setting a reminder.
 
-- lightweight casual chat can remain one or two short sentences
-- substantive work should answer fully using compact semantic paragraphs
-- each paragraph should perform one conversational move: acknowledge, answer,
-  explain a trade-off, or suggest a next step
-
-This keeps the product's instant-message tone while giving the model clear
-semantic boundaries for where a bubble split is acceptable.
+The renderer separately guides bubble placement. Splitting a message never
+creates a requirement to add more content.
 
 ## Natural endings and reactions
 

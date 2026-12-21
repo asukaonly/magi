@@ -209,7 +209,10 @@ async def test_taotao_prompt_keeps_ordinary_chat_low_intensity() -> None:
     assert "你喜欢吃什么" not in prompt
     assert "## 情境变化参考" not in layers.working_context
     assert "所有阴阳怪气消失" not in prompt
-    assert "遇到技术、代码或需要深度拆解的问题就讲透讲全" in layers.system_prompt
+    assert "平常地接一句就够了" in layers.system_prompt
+    assert "没说的前提和心情别替人定" in layers.system_prompt
+    assert "按要求一次给全" in layers.system_prompt
+    assert "提醒等操作有成功确认才能说已办好" in layers.system_prompt
     assert "在任何关系阶段都要诚实认错" in layers.system_prompt
     assert "不为了演性格故意答错" in layers.system_prompt
     assert "Contrast Examples" not in prompt
