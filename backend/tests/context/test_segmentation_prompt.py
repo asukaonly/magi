@@ -117,8 +117,11 @@ def test_segmentation_blocks_absent_when_rhythm_disabled(monkeypatch) -> None:
 def test_scope_of_reply_is_shared_across_bubble_settings_and_registers(monkeypatch) -> None:
     assembler = PromptContextAssembler()
     renderer = PromptContextRenderer()
-    for name, cue in (("Seven", "One plain line can be enough"), ("陶陶", "平常地接一句就够了")):
-        for enabled, register in ((True, "chat"), (False, "task")):
+    for name, cue in (
+        ("Seven", "A few words, a fragment or even an emoji can be a whole chat message"),
+        ("陶陶", "闲聊时几个词、半句话、一个表情也可以是一条完整的消息"),
+    ):
+        for enabled, register in ((True, "chat"), (False, "chat"), (True, "task"), (False, "task")):
             _set_rhythm(monkeypatch, on=enabled)
             context = _context(persona_name=name, register=register)
             context.identity_constraints = assembler._build_identity_constraints(
@@ -127,5 +130,7 @@ def test_scope_of_reply_is_shared_across_bubble_settings_and_registers(monkeypat
             layers = renderer.render_prompt_layers(context)
             prefix = layers.system_prompt.split(SYSTEM_PROMPT_CACHE_BOUNDARY)[0]
             assert prefix.count(cue) == 1
+            assert prefix.count("[[SILENT]]") == 1
+            assert prefix.count("[[REACT:") == 1
             assert ("‖" in prefix) == enabled
             assert cue not in layers.working_context

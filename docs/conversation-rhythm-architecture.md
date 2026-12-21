@@ -139,10 +139,13 @@ in both preview and regular chat. They apply with either bubble setting and
 across personas. The model uses the conversation to determine the scope of
 the turn. There is no added classification call, length cap or truncation.
 
-- A reaction to a shared moment or complaint can stand on its own. Avoid
-  obligatory restatements, advice, punchlines and follow-up questions.
-- When someone is thinking aloud, give one relevant perspective and leave
-  room for their response. Leave unstated facts and feelings open.
+- In casual conversation, rely on shared context. A few words, a fragment
+  or an emoji can convey a reaction without repeating the user's point,
+  explaining common knowledge or forcing a joke, summary or follow-up.
+  A plain emoji message is ordinary chat text. The controls below have
+  separate delivery semantics.
+- When someone is thinking aloud, the persona can take a position,
+  express uncertainty or listen. Leave unstated facts and feelings open.
 - Respect explicit requests for listening, advice or concrete work and take
   distress and safety needs seriously. Deliver requested drafts, explanations
   and technical work in full. Use authorized tools where available and require

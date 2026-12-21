@@ -389,7 +389,9 @@ def test_post_preview_accepts_complete_persona_override() -> None:
     assert "Use short sentences and quick particles." in working_context
     assert "[User: hello]" not in prompt
     assert "[User: hello]" in working_context
-    assert "One plain line can be enough" in prompt
+    assert "Skip what's obvious or already understood" in prompt
+    assert "You can take a side, be unsure or just listen" in prompt
+    assert "Be truthful about your AI identity when asked" in prompt
     assert "Leave unstated feelings and facts open" in prompt
     assert "deliver what was requested in full" in prompt
     assert "Only claim a reminder or other action succeeded after confirmation" in prompt
