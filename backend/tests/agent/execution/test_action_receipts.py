@@ -71,3 +71,30 @@ async def test_failure_never_appends_the_unverified_proposal_as_partial_work():
     )
     assert outcome.status == "blocked"
     assert "没拿到" in outcome.content and "设好了" not in outcome.content
+
+
+@pytest.mark.parametrize("request_text,response", [
+    ("帮我设个提醒", "我看了下，设置失败了。"),
+    ("帮我设个提醒", "已设置失败，请再试一次。"),
+    ("帮我设个提醒", "明天几点提醒你？"),
+    ("帮我设个提醒", "明天十点提醒你，还是下午？"),
+    ("请帮我发条消息", "我查了一下，找不到收件人。"),
+    ("Set a reminder", "I checked my calendar. Which day?"),
+    ("Send Bob a message", "I opened the address book. Which Bob?"),
+    ("我妈提醒我明天考试", "我看了一遍你的复习计划。"),
+])
+def test_other_actions_and_questions_do_not_imply_success(request_text, response):
+    assert not claimed_action(request_text, response)
+
+
+@pytest.mark.parametrize("request_text,response,domain", [
+    ("帮我给同事发条消息", "已发送。", "send"),
+    ("请帮我发封邮件", "我发好了。", "send"),
+    (ASK, "已安排。", "reminder"),
+    (ASK, "好，明天十点提醒你。", "reminder"),
+    (ASK, "目前无法保存。等恢复了我再帮你补上。", "reminder"),
+    ("Set a reminder", "The write failed. I'll retry later.", "reminder"),
+    ("请打开桌面的 a.txt 文件", "我已读取文件。", "file"),
+])
+def test_action_specific_success_or_unattended_retry(request_text, response, domain):
+    assert claimed_action(request_text, response) == domain
