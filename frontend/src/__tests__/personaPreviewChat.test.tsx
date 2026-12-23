@@ -26,7 +26,7 @@ vi.mock('../api/modules/chatPreview', () => ({
   streamChatPreview: (...args: any[]) => mockStream(...args),
 }));
 
-function makeAsyncIter(chunks: string[]) {
+function makeAsyncIter(chunks: (string | { reactionEmoji: string })[]) {
   return (async function* () {
     for (const c of chunks) yield c;
   })();
@@ -1455,6 +1455,76 @@ describe('PersonaPreviewChat', () => {
       { role: 'user', content: 'first question' },
       { role: 'assistant', content: 'first reply\nsecond reply' },
     ]);
+  });
+
+  it('closes silent and reaction turns without assistant placeholders or artificial history', async () => {
+    mockStream
+      .mockImplementationOnce(() => makeAsyncIter([]))
+      .mockImplementationOnce(() => makeAsyncIter([{ reactionEmoji: '👋' }]))
+      .mockImplementationOnce(() => makeAsyncIter(['next reply']));
+    renderPersonaPreview({ previews });
+    const input = screen.getByPlaceholderText(/composerPlaceholder/i);
+    const send = screen.getByRole('button', { name: /^(personaPreview\.)?send$/i });
+    for (const message of ['Done', 'Thanks']) {
+      await userEvent.type(input, message);
+      await userEvent.click(send);
+      await waitFor(() => expect(screen.queryByTestId('persona-preview-assistant-bubble')).not.toBeInTheDocument());
+    }
+    const users = screen.getAllByTestId('persona-preview-user-bubble');
+    expect(within(users[1]).getByTestId('persona-preview-reaction')).toHaveTextContent('👋');
+    await userEvent.type(input, 'Next');
+    await userEvent.click(send);
+    expect(await screen.findByText('next reply')).toBeInTheDocument();
+    expect(mockStream.mock.calls[2][0].history).toEqual([
+      { role: 'user', content: 'Done' },
+      { role: 'user', content: 'Thanks' },
+    ]);
+  });
+
+  it('clears stale reactions and the revision divider on a silent re-answer', async () => {
+    const config = makeGeneratedConfig();
+    vi.spyOn(personasApi, 'adjust').mockResolvedValue({ success: true, message: 'ok', data: config });
+    mockStream
+      .mockImplementationOnce(() => makeAsyncIter([{ reactionEmoji: '👌' }]))
+      .mockImplementationOnce(() => makeAsyncIter([]))
+      .mockImplementationOnce(() => makeAsyncIter(['reply']));
+    renderPersonaPreview({
+      previews,
+      initialActiveSeed: 'custom-1',
+      initialCustomPersonas: [{
+        personaId: '11111111-1111-4111-8111-111111111111', slug: 'custom-1',
+        name: 'Sage', description: 'wise mentor', config,
+      }],
+    });
+    const input = screen.getByPlaceholderText(/composerPlaceholder/i);
+    const send = screen.getByRole('button', { name: /^(personaPreview\.)?send$/i });
+    await userEvent.type(input, 'Thanks');
+    await userEvent.click(send);
+    expect(await screen.findByTestId('persona-preview-reaction')).toHaveTextContent('👌');
+    await userEvent.type(screen.getByTestId('persona-adjustment-input'), 'Allow silence');
+    await userEvent.click(screen.getByTestId('persona-adjustment-submit'));
+    await waitFor(() => expect(input).toBeEnabled());
+    expect(screen.queryByTestId('persona-preview-assistant-bubble')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('persona-adjustment-divider')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('persona-preview-reaction')).not.toBeInTheDocument();
+    await userEvent.type(input, 'Next');
+    await userEvent.click(send);
+    expect(await screen.findByText('reply')).toBeInTheDocument();
+    expect(mockStream.mock.calls[2][0].history).toEqual([{ role: 'user', content: 'Thanks' }]);
+  });
+
+  it('does not pass a failed preview as assistant dialogue', async () => {
+    mockStream.mockImplementationOnce(() => { throw new Error('Invalid response'); });
+    renderPersonaPreview({ previews });
+    const input = screen.getByPlaceholderText(/composerPlaceholder/i);
+    const send = screen.getByRole('button', { name: /^(personaPreview\.)?send$/i });
+    await userEvent.type(input, 'First');
+    await userEvent.click(send);
+    expect(await screen.findByText('personaPreview.replyFailed')).toBeInTheDocument();
+    await userEvent.type(input, 'Second');
+    await userEvent.click(send);
+    expect(await screen.findByText('hello world')).toBeInTheDocument();
+    expect(mockStream.mock.calls[1][0].history).toEqual([{ role: 'user', content: 'First' }]);
   });
 
   it('disables every persona control and keeps confirmation errors visible', () => {

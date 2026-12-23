@@ -175,6 +175,15 @@ The streaming sink buffers a possible leading control until it can distinguish
 it from prose; ordinary answers continue streaming normally. These choices are
 available with either token streaming or natural reply rhythm.
 
+The onboarding preview parses the buffered whole reply with the same expression
+parser before segmenting it. The preview endpoint returns an empty `segments`
+array for silence and adds `reaction_emoji` for a reaction on the incoming user
+message. The client removes the typing placeholder in both cases, including
+when a custom persona re-answers after an adjustment. Only visible dialogue
+enters the next preview history. A plain emoji remains a text bubble. Invalid
+expressions, unsupported sticker controls and empty provider output surface
+as errors and stay out of history.
+
 ## Picture stickers
 
 The main chat model receives the current user's saved sticker names and IDs in

@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   streamChatPreview,
+  type ChatPreviewRequest,
   type PreviewTurn,
 } from "../../../api/modules/chatPreview";
 import type { LLMConfig } from "../../../api/modules/config";
 import {
   buildPreviewHistory,
+  createStableId,
   PREVIEW_GUIDANCE_USER_TURN_COUNT,
   splitPreviewReply,
   type PreviewDisplayTurn,
@@ -118,72 +120,57 @@ export function usePersonaPreviewConversation({
     [updateTranscripts],
   );
 
-  const updateAssistantStreamContent = useCallback(
-    (seedSlug: string, content: string) => {
-      updateTranscripts((current) => {
-        const list = current[seedSlug] ?? [];
-        let currentUserIndex = list.length - 1;
-        while (
-          currentUserIndex >= 0 &&
-          list[currentUserIndex].role !== "user"
-        ) {
-          currentUserIndex -= 1;
-        }
-        if (
-          currentUserIndex < 0 ||
-          currentUserIndex === list.length - 1
-        ) {
-          return current;
-        }
-        const segments = splitPreviewReply(content);
-        const assistantTurns = (
-          segments.length > 0 ? segments : [content]
-        ).map<PreviewTurn>((segment) => ({
-          role: "assistant",
-          content: segment,
-        }));
-        return {
-          ...current,
-          [seedSlug]: [
-            ...list.slice(0, currentUserIndex + 1),
-            ...assistantTurns,
-          ],
-        };
-      });
-    },
-    [updateTranscripts],
-  );
+  const deliverReply = useCallback(
+    async (seed: string, streamGroupId: string, request: ChatPreviewRequest) => {
+      const replace = (turns: PreviewDisplayTurn[], reactionEmoji?: string) => {
+        updateTranscripts((current) => {
+          const list = current[seed] ?? [];
+          const first = list.findIndex((turn) => turn.streamGroupId === streamGroupId);
+          if (first < 0) return current;
 
-  const updateAdjustmentStreamContent = useCallback(
-    (seedSlug: string, streamGroupId: string, content: string) => {
-      updateTranscripts((current) => {
-        const list = current[seedSlug] ?? [];
-        const firstIndex = list.findIndex(
-          (turn) => turn.streamGroupId === streamGroupId,
-        );
-        if (firstIndex < 0) return current;
-        const withoutGroup = list.filter(
-          (turn) => turn.streamGroupId !== streamGroupId,
-        );
-        const segments = splitPreviewReply(content);
-        const assistantTurns = (
-          segments.length > 0 ? segments : [content]
-        ).map<PreviewDisplayTurn>((segment) => ({
-          role: "assistant",
-          content: segment,
-          streamGroupId,
-        }));
-        return {
-          ...current,
-          [seedSlug]: [
-            ...withoutGroup.slice(0, firstIndex),
-            ...assistantTurns,
-            ...withoutGroup.slice(firstIndex),
-          ],
-        };
-      });
+          const before = list.slice(0, first);
+          if (!turns.length && before[before.length - 1]?.kind === "revision-divider") {
+            before.pop();
+          }
+          if (reactionEmoji) {
+            for (let i = before.length - 1; i >= 0; i -= 1) {
+              if (before[i].role === "user") {
+                before[i] = { ...before[i], reactionEmoji };
+                break;
+              }
+            }
+          }
+          return {
+            ...current,
+            [seed]: [
+              ...before,
+              ...turns,
+              ...list.slice(first).filter((turn) => turn.streamGroupId !== streamGroupId),
+            ],
+          };
+        });
+      };
+
+      let text = "";
+      try {
+        for await (const chunk of streamChatPreview(request)) {
+          if (!mountedRef.current) return;
+          if (typeof chunk !== "string") {
+            replace([], chunk.reactionEmoji);
+            return;
+          }
+          text += chunk;
+          const segments = splitPreviewReply(text);
+          if (segments.length) {
+            replace(segments.map((content) => ({ role: "assistant", content, streamGroupId })));
+          }
+        }
+        if (!text.trim()) replace([]);
+      } catch {
+        replace([{ role: "assistant", kind: "error", content: t("personaPreview.replyFailed") }]);
+      }
     },
-    [updateTranscripts],
+    [t, updateTranscripts],
   );
 
   const activeTranscript = useMemo(
@@ -219,33 +206,21 @@ export function usePersonaPreviewConversation({
       activeItem?.isCustom && activeItem.config
         ? activeItem.config
         : undefined;
+    const streamGroupId = createStableId();
     appendTurn(seed, userTurn);
-    appendTurn(seed, { role: "assistant", content: "" });
+    appendTurn(seed, { role: "assistant", content: "", streamGroupId });
     dispatch({ type: "setDraft", value: "" });
     dispatch({ type: "setBusy", value: true });
 
-    let responseText = "";
     try {
-      for await (const chunk of streamChatPreview({
+      await deliverReply(seed, streamGroupId, {
         seed_slug: personaOverride ? undefined : seed,
         locale,
         persona_override: personaOverride,
         history: snapshotHistory,
         message: userTurn,
         llm_override: llmConfig,
-      })) {
-        if (!mountedRef.current) return;
-        responseText += chunk;
-        updateAssistantStreamContent(seed, responseText);
-      }
-    } catch (error) {
-      if (mountedRef.current) {
-        const prefix = responseText ? `${responseText}\n` : "";
-        updateAssistantStreamContent(
-          seed,
-          `${prefix}[error: ${(error as Error).message}]`,
-        );
-      }
+      });
     } finally {
       sendInFlightRef.current = false;
       if (mountedRef.current) {
@@ -259,7 +234,7 @@ export function usePersonaPreviewConversation({
     disabled,
     llmConfig,
     locale,
-    updateAssistantStreamContent,
+    deliverReply,
   ]);
 
   const adjustActivePersona = useCallback(async () => {
@@ -294,7 +269,7 @@ export function usePersonaPreviewConversation({
         registry,
         getTranscripts: () => stateRef.current.transcripts,
         updateTranscripts,
-        updateStreamContent: updateAdjustmentStreamContent,
+        deliverReply,
         onInstructionConsumed: () =>
           dispatch({ type: "setAdjustmentDraft", value: "" }),
         isActive: () => mountedRef.current,
@@ -323,7 +298,7 @@ export function usePersonaPreviewConversation({
     locale,
     registry,
     t,
-    updateAdjustmentStreamContent,
+    deliverReply,
     updateTranscripts,
   ]);
   const clearTranscript = useCallback(

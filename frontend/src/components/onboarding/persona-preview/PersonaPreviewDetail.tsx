@@ -226,7 +226,7 @@ export function PersonaPreviewDetail({
               ) : (
                 <div
                   key={turn.id || index}
-                  className={`mb-2 flex ${
+                  className={`flex ${turn.reactionEmoji ? "mb-6" : "mb-2"} ${
                     turn.role === "user"
                       ? "justify-end"
                       : "justify-start"
@@ -238,7 +238,7 @@ export function PersonaPreviewDetail({
                         ? "persona-preview-assistant-bubble"
                         : "persona-preview-user-bubble"
                     }
-                    className={`inline-block max-w-[80%] whitespace-pre-wrap border border-border/55 bg-card px-4 py-2.5 text-sm text-foreground shadow-xs ${
+                    className={`relative inline-block max-w-[80%] whitespace-pre-wrap border border-border/55 bg-card px-4 py-2.5 text-sm text-foreground shadow-xs ${
                       turn.role === "user"
                         ? "rounded-xl rounded-tr-sm"
                         : "rounded-xl rounded-tl-sm"
@@ -252,6 +252,14 @@ export function PersonaPreviewDetail({
                       />
                     ) : (
                       turn.content
+                    )}
+                    {turn.reactionEmoji && (
+                      <span
+                        data-testid="persona-preview-reaction"
+                        className="absolute -bottom-4 right-1 rounded-full border border-border/55 bg-card px-1.5 py-0.5 text-sm leading-4 shadow-xs"
+                      >
+                        {turn.reactionEmoji}
+                      </span>
                     )}
                   </span>
                 </div>

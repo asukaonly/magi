@@ -65,7 +65,8 @@ export interface PersonaCreationDraft {
 
 export interface PreviewDisplayTurn extends PreviewTurn {
   id?: string;
-  kind?: "message" | "revision-divider";
+  kind?: "message" | "revision-divider" | "error";
+  reactionEmoji?: string;
   superseded?: boolean;
   streamGroupId?: string;
 }
@@ -107,7 +108,7 @@ export function buildPreviewHistory(
   turns: PreviewDisplayTurn[],
 ): PreviewTurn[] {
   const history = turns.reduce<PreviewTurn[]>((collapsed, turn) => {
-    if (turn.kind === "revision-divider" || turn.superseded) {
+    if (turn.kind === "revision-divider" || turn.kind === "error" || turn.superseded || !turn.content.trim()) {
       return collapsed;
     }
     const previous = collapsed[collapsed.length - 1];

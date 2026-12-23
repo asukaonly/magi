@@ -299,6 +299,7 @@
     "generationTimedOut": "Generation is taking too long. Please try again in a moment.",
     "generationFailedUnknown": "Generation did not finish. Please try again in a moment.",
     "waiting": "Typing…",
+    "replyFailed": "Couldn't load the preview reply. Please try again.",
     "reference": {
       "resolving": "Checking for a character or person reference…",
       "verifying": "Verifying the reference and public sources…",

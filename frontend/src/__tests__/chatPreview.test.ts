@@ -66,6 +66,30 @@ describe('chatPreview client', () => {
     }).rejects.toThrow(/unknown seed/);
   });
 
+  it('keeps reactions separate from ordinary emoji bubbles', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ segments: [], reaction_emoji: '👩🏽‍💻' }))
+      .mockResolvedValueOnce(Response.json({ segments: [{ content: '👩🏽‍💻', delay_ms: 0 }] }));
+    const request = { seed_slug: 'nova', history: [], message: { role: 'user' as const, content: 'Done' } };
+    const reaction = streamChatPreview(request);
+    await expect(reaction.next()).resolves.toEqual({ value: { reactionEmoji: '👩🏽‍💻' }, done: false });
+    await expect(reaction.next()).resolves.toEqual({ value: undefined, done: true });
+    await expect(streamChatPreview(request).next()).resolves.toEqual({ value: '👩🏽‍💻', done: false });
+  });
+
+  it.each([
+    { segments: [], reaction_emoji: 42 },
+    { segments: [{ content: 'hello', delay_ms: 0 }], reaction_emoji: '👋' },
+    { segments: [{ content: '', delay_ms: 0 }] },
+    { segments: [{ content: 'hi', delay_ms: -1 }] },
+  ])('rejects malformed preview delivery %o', async (body) => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(body));
+    const preview = streamChatPreview({
+      seed_slug: 'nova', history: [], message: { role: 'user', content: 'Done' },
+    });
+    await expect(preview.next()).rejects.toThrow(/Invalid chat preview/);
+  });
+
   it('serializes history in order', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ segments: [] }), {

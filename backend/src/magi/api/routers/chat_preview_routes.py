@@ -31,7 +31,9 @@ from magi.api.routers.chat_preview_schemas import (
     PreviewMessageResponse,
 )
 from magi.agent.response_rhythm import (
+    SEGMENT_SENTINEL,
     ResponseRhythmPlanner,
+    split_on_sentinel,
     strip_segmentation_sentinel,
 )
 from magi.chat_preview import (
@@ -41,6 +43,7 @@ from magi.chat_preview import (
     run_preview,
 )
 from magi.config import get_config
+from magi.core.chat_expression import parse_chat_expression
 from magi.core.logger import get_logger
 from magi.personality.loader import PersonalityConfig
 from magi.api.services.config_secrets import (
@@ -86,7 +89,7 @@ def build_default_chat_preview_router(
     """
     router = APIRouter()
 
-    @router.post("/chat/preview")
+    @router.post("/chat/preview", response_model_exclude_none=True)
     async def chat_preview(request: PreviewMessageRequest) -> PreviewMessageResponse:
         logger.info(
             "chat_preview.request",
@@ -143,13 +146,7 @@ def build_default_chat_preview_router(
         ):
             chunks.append(chunk)
 
-        delivery = await _build_preview_delivery("".join(chunks))
-        return PreviewMessageResponse(
-            segments=[
-                PreviewDeliverySegment(content=content, delay_ms=delay_ms)
-                for content, delay_ms in delivery
-            ]
-        )
+        return await _build_preview_delivery("".join(chunks))
 
     return router
 
@@ -183,16 +180,36 @@ def _resolve_persona_config(seed_slug: str, locale: str) -> PersonalityConfig:
 
 async def _build_preview_delivery(
     response_text: str,
-) -> list[tuple[str, int]]:
-    """Return validated preview bubbles with normal-chat delivery delays."""
+) -> PreviewMessageResponse:
+    """Consume whole-reply expressions before planning visible bubbles."""
+    try:
+        expression = parse_chat_expression(response_text)
+        if SEGMENT_SENTINEL in response_text and any(
+            parse_chat_expression(part) is not None for part in split_on_sentinel(response_text)
+        ):
+            raise ValueError("A preview expression cannot be a bubble segment.")
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="Invalid preview expression.") from exc
+    if expression is not None:
+        if expression.sticker_id is not None:
+            raise HTTPException(status_code=502, detail="Stickers are unavailable in preview.")
+        return PreviewMessageResponse(segments=[], reaction_emoji=expression.emoji)
+
     plan = await ResponseRhythmPlanner().plan(
         response_text=response_text,
         streamed=False,
     )
     if plan is not None:
-        return [(segment.content, segment.delay_ms) for segment in plan.segments]
+        return PreviewMessageResponse(
+            segments=[
+                PreviewDeliverySegment(content=segment.content, delay_ms=segment.delay_ms)
+                for segment in plan.segments
+            ]
+        )
     visible_text = strip_segmentation_sentinel(response_text)
-    return [(visible_text, 0)] if visible_text else []
+    if not visible_text.strip():
+        raise HTTPException(status_code=502, detail="Empty preview response.")
+    return PreviewMessageResponse(segments=[PreviewDeliverySegment(content=visible_text, delay_ms=0)])
 
 
 def _default_persona_loader_dep() -> Callable[[str, str], PersonalityConfig]:

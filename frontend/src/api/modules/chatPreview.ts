@@ -7,6 +7,7 @@
  */
 
 import { authenticatedFetch, resolveApiBaseUrl } from '../client';
+import { isRecord } from '../../utils/value-guards';
 import type { LLMConfig } from './config';
 import type { PersonalityConfig } from './personas';
 
@@ -49,8 +50,11 @@ interface PreviewDeliverySegment {
   delay_ms: number;
 }
 
-interface ChatPreviewResponse {
-  segments: PreviewDeliverySegment[];
+function isPreviewSegment(value: unknown): value is PreviewDeliverySegment {
+  return isRecord(value)
+    && typeof value.content === 'string' && value.content.trim().length > 0
+    && typeof value.delay_ms === 'number' && Number.isInteger(value.delay_ms)
+    && value.delay_ms >= 0 && value.delay_ms <= 10_000;
 }
 
 function waitForPreviewDelay(delayMs: number): Promise<void> {
@@ -61,7 +65,7 @@ function waitForPreviewDelay(delayMs: number): Promise<void> {
 export async function* streamChatPreview(
   request: ChatPreviewRequest,
   init?: { signal?: AbortSignal },
-): AsyncGenerator<string, void, unknown> {
+): AsyncGenerator<string | { reactionEmoji: string }, void, unknown> {
   const baseUrl = resolveApiBaseUrl();
   const response = await authenticatedFetch(`${baseUrl}/chat/preview`, {
     method: 'POST',
@@ -75,9 +79,16 @@ export async function* streamChatPreview(
     throw new Error(`chat preview failed (${response.status}): ${detail}`);
   }
 
-  const payload = (await response.json()) as ChatPreviewResponse;
-  if (!Array.isArray(payload.segments)) {
-    throw new Error('chat preview response had no segments');
+  const payload: unknown = await response.json();
+  if (!isRecord(payload) || !Array.isArray(payload.segments) || !payload.segments.every(isPreviewSegment)) {
+    throw new Error('Invalid chat preview segments.');
+  }
+  if (payload.reaction_emoji !== undefined) {
+    if (typeof payload.reaction_emoji !== 'string' || !payload.reaction_emoji.trim() || payload.segments.length) {
+      throw new Error('Invalid chat preview reaction.');
+    }
+    yield { reactionEmoji: payload.reaction_emoji };
+    return;
   }
 
   for (const [index, segment] of payload.segments.entries()) {

@@ -23,7 +23,10 @@ class PreviewDeliverySegment(BaseModel):
 
 
 class PreviewMessageResponse(BaseModel):
+    """No segments means silence or a reaction on the incoming user message."""
+
     segments: list[PreviewDeliverySegment]
+    reaction_emoji: str | None = None
 
 
 class PreviewPersonaOverride(PersonalityConfigModel):

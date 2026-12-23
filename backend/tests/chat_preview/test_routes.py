@@ -549,4 +549,46 @@ async def test_build_preview_delivery_strips_invalid_bubble_markers(monkeypatch)
         staticmethod(lambda: True),
     )
     result = await _build_preview_delivery("one‖two‖three‖four‖five‖six‖seven")
-    assert result == [("one two three four five six seven", 0)]
+    assert result.model_dump(exclude_none=True) == {
+        "segments": [{"content": "one two three four five six seven", "delay_ms": 0}],
+    }
+
+
+@pytest.mark.parametrize(
+    "reply,status,expected",
+    [
+        (" [[SILENT]]\n", 200, {"segments": []}),
+        ("[[REACT:👩🏽‍💻]]", 200, {"segments": [], "reaction_emoji": "👩🏽‍💻"}),
+        ("😂", 200, {"segments": [{"content": "😂", "delay_ms": 0}]}),
+        ("Quoted `[[SILENT]]`", 200, {"segments": [{"content": "Quoted `[[SILENT]]`", "delay_ms": 0}]}),
+        ("[[REACT:😂😂]]", 502, None),
+        ("OK‖[[REACT:😂]]", 502, None),
+        ("[[SILENT]]‖", 502, None),
+        ("[[STICKER:st_123456789012345678901234]]", 502, None),
+        ("", 502, None),
+        (" \n ", 502, None),
+    ],
+)
+def test_public_preview_consumes_expressions_before_delivery(reply, status, expected) -> None:
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+
+    async def fake_llm(**kwargs):
+        yield reply[:5]
+        yield reply[5:]
+
+    router = build_default_chat_preview_router(
+        persona_loader_dep=lambda: lambda slug, locale: _persona_config(),
+        llm_call_dep=lambda override=None: fake_llm,
+        core_model_dep=lambda override=None: "core",
+    )
+    app = FastAPI()
+    app.include_router(_build_public_router(router, _PUBLIC_ROUTE_METHODS["chat_preview"]), prefix="/api")
+    response = TestClient(app).post(
+        "/api/chat/preview",
+        json={"seed_slug": "nova", "message": {"role": "user", "content": "Thanks!"}},
+    )
+    assert response.status_code == status
+    if expected is not None:
+        assert response.json() == expected
+    else:
+        assert "[[" not in response.text

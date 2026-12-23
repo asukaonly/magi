@@ -1,4 +1,4 @@
-import { streamChatPreview } from "../../../api/modules/chatPreview";
+import type { ChatPreviewRequest } from "../../../api/modules/chatPreview";
 import type { LLMConfig } from "../../../api/modules/config";
 import { personasApi } from "../../../api/modules/personas";
 import {
@@ -21,11 +21,11 @@ interface RunPersonaAdjustmentOptions {
   updateTranscripts: (
     update: (current: TranscriptMap) => TranscriptMap,
   ) => void;
-  updateStreamContent: (
+  deliverReply: (
     seedSlug: string,
     streamGroupId: string,
-    content: string,
-  ) => void;
+    request: ChatPreviewRequest,
+  ) => Promise<void>;
   onInstructionConsumed: () => void;
   isActive: () => boolean;
 }
@@ -40,7 +40,7 @@ export async function runPersonaAdjustment({
   registry,
   getTranscripts,
   updateTranscripts,
-  updateStreamContent,
+  deliverReply,
   onInstructionConsumed,
   isActive,
 }: RunPersonaAdjustmentOptions): Promise<void> {
@@ -85,11 +85,12 @@ export async function runPersonaAdjustment({
     return {
       ...current,
       [seedSlug]: [
-        ...list.map((turn, index) =>
-          index > lastUserIndex && turn.role === "assistant"
+        ...list.map((turn, index) => {
+          if (index === lastUserIndex) return { ...turn, reactionEmoji: undefined };
+          return index > lastUserIndex && turn.role === "assistant"
             ? { ...turn, superseded: true }
-            : turn,
-        ),
+            : turn;
+        }),
         {
           id: createStableId(),
           kind: "revision-divider",
@@ -106,27 +107,11 @@ export async function runPersonaAdjustment({
     };
   });
 
-  let responseText = "";
-  try {
-    for await (const chunk of streamChatPreview({
-      persona_override: response.data,
-      history,
-      message: { role: "user", content: lastUser.content },
-      llm_override: llmConfig,
-      locale,
-    })) {
-      if (!isActive()) return;
-      responseText += chunk;
-      updateStreamContent(seedSlug, streamGroupId, responseText);
-    }
-  } catch (error) {
-    if (isActive()) {
-      const prefix = responseText ? `${responseText}\n` : "";
-      updateStreamContent(
-        seedSlug,
-        streamGroupId,
-        `${prefix}[error: ${(error as Error).message}]`,
-      );
-    }
-  }
+  await deliverReply(seedSlug, streamGroupId, {
+    persona_override: response.data,
+    history,
+    message: { role: "user", content: lastUser.content },
+    llm_override: llmConfig,
+    locale,
+  });
 }
