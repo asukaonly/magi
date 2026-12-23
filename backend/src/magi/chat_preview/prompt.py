@@ -6,7 +6,7 @@ from typing import Any
 
 from magi.context.assembler import PromptContextAssembler
 from magi.context.contracts import PromptPackage
-from magi.context.renderer import PromptContextRenderer
+from magi.context.renderer import PromptContextRenderer, is_cjk_persona_plan
 from magi.context.scenarios import Scenario
 from magi.context.service import ContextAssemblyService
 from magi.personality.loader import PersonalityConfig
@@ -21,8 +21,8 @@ async def build_preview_prompt_package(
 
     The service is intentionally ephemeral: it has no chat session, memory
     provider, journal service, profile service, or tool catalog. Those normal
-    first-turn inputs therefore stay empty without introducing preview-only
-    prompt rules or persistence paths.
+    first-turn inputs stay empty. Declare the missing action capability in
+    the working layer, without changing the persona or cached system prompt.
     """
     persona_id = "onboarding-preview"
 
@@ -43,7 +43,7 @@ async def build_preview_prompt_package(
         session_workspace_provider=None,
         persona_lookup=resolve_persona,
     )
-    return await service.build_prompt_package(
+    package = await service.build_prompt_package(
         user_id="default_user",
         user_message=user_message,
         task_category="chat",
@@ -52,6 +52,13 @@ async def build_preview_prompt_package(
         include_tool_catalog=False,
         persona_id=persona_id,
     )
+    availability = (
+        "当前仅能对话，无法实际设置提醒、发消息或访问本地文件。不要承诺稍后执行。"
+        if is_cjk_persona_plan(package.prompt_context.self_memory.persona_turn_plan)
+        else "Chat only. You cannot set reminders, send messages or access local files. Do not promise to act later."
+    )
+    package.working_context = f"{package.working_context}\n\n{availability}".strip()
+    return package
 
 
 __all__ = ["build_preview_prompt_package"]

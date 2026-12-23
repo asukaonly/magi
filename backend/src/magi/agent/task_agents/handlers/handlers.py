@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 
 from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any, Callable
@@ -15,7 +16,9 @@ from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
 from magi.control.run_control import null_run_control
 from ....agent.turn_input import UserTurnInput
+from ....agent.execution.action_claims import requested_action
 from ....agent.execution.function_calling import AgentRunRequest
+from ....llm.streaming_events import stream_scope
 from ....agent.execution.reasoning import ReasoningPolicy
 from ....agent.execution.run_plan_port import BoundRunPlanReader
 from ....agent.execution.model_context_port import ModelContextPort
@@ -465,8 +468,11 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
 
     async def execute(self, request: PreparedAgentRunRequest) -> ExecutionResult:
         execution_workspace = _resolve_execution_workspace(request)
+        # Only deliver an action acknowledgement after the completion gate.
+        guarded = requested_action(getattr(request.context, "latest_user_message", "") or "")
         streaming_enabled = (
-            getattr(request.context, "streaming_chat_enabled", False)
+            not guarded
+            and getattr(request.context, "streaming_chat_enabled", False)
             and getattr(request.admission, "required_memory_query", None) is None
         )
         turn_id = getattr(request.context.latest_payload, "turn_id", None)
@@ -498,12 +504,13 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             detach_signal=detach_signal,
         )
         try:
-            execution_outcome = await self._execute_orchestrator_run(
-                request,
-                execution_workspace=execution_workspace,
-                turn_id=turn_id,
-                control=control,
-            )
+            async with stream_scope(None) if guarded else nullcontext():
+                execution_outcome = await self._execute_orchestrator_run(
+                    request,
+                    execution_workspace=execution_workspace,
+                    turn_id=turn_id,
+                    control=control,
+                )
 
             fc_result = self._build_execution_result(
                 request=request,

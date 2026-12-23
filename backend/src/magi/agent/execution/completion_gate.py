@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .action_receipts import missing_receipt
 from .completion_policy import CompletionPolicy
 from .contracts import CompletionDecision, CompletionOutcome
 from .evidence import (
@@ -52,6 +53,14 @@ class CompletionGate:
                 observations=(
                     "An external effect has an uncertain outcome and must be reconciled before completion.",
                 ),
+                evidence_refs=refs,
+            )
+
+        if missing_receipt(user_input, final_response, evidence):
+            return CompletionDecision(
+                outcome=CompletionOutcome.BLOCKED,
+                reason_code="missing_action_receipt",
+                observations=("No matching confirmed action receipt was available.",),
                 evidence_refs=refs,
             )
 

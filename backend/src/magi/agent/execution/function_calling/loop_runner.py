@@ -6,6 +6,8 @@ from typing import Any, cast
 
 from ....config.models import ThinkingDepth
 from ....core.logger import get_logger
+from ..action_claims import unconfirmed_message
+from ..action_receipts import missing_receipt
 from ....core.memory_lookup_policy import declines_record_lookup
 from ....llm.streaming_events import (
     LLMStreamEvent,
@@ -597,7 +599,11 @@ class FunctionCallingLoopRunner:
             )
         return ExecutionOutcome(
             status="blocked",
-            content=_blocked_outcome_message(decision, step_outcome.content),
+            content=(
+                unconfirmed_message(run_input.turn.text)
+                if missing_receipt(run_input.turn.text, step_outcome.content, state.tool_evidence)
+                else _blocked_outcome_message(decision, step_outcome.content)
+            ),
             failure_reason=decision.reason_code,
             error_text=" ".join(decision.observations),
             tool_failures=list(state.tool_failures),
@@ -612,6 +618,14 @@ class FunctionCallingLoopRunner:
     ) -> ExecutionOutcome:
         if outcome.status != "completed":
             return await self._record_terminal_outcome(state, outcome)
+        # The no-tools fallback appends its proposal before the gate sees it.
+        if (
+            state.messages
+            and state.messages[-1].get("role") == "assistant"
+            and state.messages[-1].get("content") == outcome.content
+            and missing_receipt(run_input.turn.text, outcome.content, state.tool_evidence)
+        ):
+            state.messages.pop()
         gated = await self._evaluate_proposed_final(
             state=state,
             step_outcome=FunctionCallingStepOutcome(

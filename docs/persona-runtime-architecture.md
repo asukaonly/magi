@@ -456,7 +456,10 @@ config to this path, so registers, examples, and situational shifts
 are interpreted by the same planner. The preview is an ephemeral session
 with no tool catalog or durable chat, memory, relationship, milestone, or
 session-carryover store; those inputs therefore remain naturally empty, as they do
-for a new conversation without prior context. The preview response carries each
+for a new conversation without prior context. The working context explicitly
+states that no real action is available. Direct execution requests are buffered
+and recognized unverified action confirmations receive a localized capability
+notice. The preview response carries each
 validated segment together with the same computed inter-bubble delay as normal
 chat. The onboarding client applies those delays locally because the desktop
 gateway buffers proxied HTTP responses. Subsequent preview turns still send the

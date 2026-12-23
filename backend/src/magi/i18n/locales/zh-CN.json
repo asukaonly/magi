@@ -10,6 +10,10 @@
     "internal_server_error": "服务器内部错误"
   },
   "chat": {
+    "action": {
+      "unconfirmed": "我没拿到这次操作的成功确认，请先别当作已经办好了。",
+      "preview": "试聊里我没法实际执行，这件事还没办。"
+    },
     "forget": {
       "withdrawn": "已撤回 {count} 条相关的原始记忆。",
       "not_found": "没找到能确认属于这个主题的原始记忆。",

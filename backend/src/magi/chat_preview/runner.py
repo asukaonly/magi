@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import AsyncIterator, Iterable, Protocol
 
+from magi.agent.execution.action_claims import claimed_action, requested_action, unconfirmed_message
 from magi.utils.model_context_messages import (
     build_runtime_world_state_message,
     build_working_context_message,
@@ -72,9 +73,18 @@ async def run_preview(
         wire_messages.append(working_message)
     wire_messages.append({"role": message.role, "content": message.content})
 
+    # Do not release a partial success claim before the entire reply is available.
+    guarded = requested_action(message.content)
+    pending: list[str] = []
     async for chunk in invoke_llm(
         system_prompt=system_prompt,
         messages=wire_messages,
         model=mode.core_model,
     ):
-        yield chunk
+        if guarded:
+            pending.append(chunk)
+        else:
+            yield chunk
+    if pending:
+        reply = "".join(pending)
+        yield unconfirmed_message(message.content, preview=True) if claimed_action(message.content, reply) else reply

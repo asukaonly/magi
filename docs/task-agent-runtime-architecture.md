@@ -995,6 +995,15 @@ It enforces these current invariants:
 - other local-write and unknown-effect work retains its validation requirements;
 - repair cannot exceed the configured budget.
 
+On direct Chinese or English requests for reminders, sending messages or
+reading local files, the chat handler holds the reply until the gate has run.
+A bounded check rejects recognized success assertions or promises without a
+matching current-run receipt. A due date alone, a read-only schedule lookup
+and a pending reminder registration are insufficient. A rejected claim is
+never included as a partial deliverable, and the gate does not replay a write.
+This safeguard covers common explicit phrasings and native receipt shapes.
+It does not infer authorization or verify arbitrary prose, recipients or dates.
+
 Every rejected proposal produces a stable completion reason. A repairable
 rejection emits a repair observation for the next model step. If the repair or
 task budget is exhausted, the journal emits `REPAIR_EXHAUSTED` and the run ends
