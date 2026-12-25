@@ -11,6 +11,9 @@
   },
   "chat": {
     "action": {
+      "file": "I couldn’t read the file. You can upload it here or paste the relevant text.",
+      "history": "I’m not sure, and I can’t tell whether you mentioned it before.",
+      "tasks_only": "I found no matching to-dos. I can’t confirm any other plans.",
       "unconfirmed": "I could not verify that this action succeeded. Please do not rely on it yet.",
       "preview": "I can’t perform actions in this preview. This hasn’t been done."
     },

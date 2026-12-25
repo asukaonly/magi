@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .action_receipts import missing_receipt
+from .action_receipts import receipt_gap
 from .completion_policy import CompletionPolicy
 from .contracts import CompletionDecision, CompletionOutcome
 from .evidence import (
@@ -56,11 +56,16 @@ class CompletionGate:
                 evidence_refs=refs,
             )
 
-        if missing_receipt(user_input, final_response, evidence):
+        gap = receipt_gap(user_input, final_response, evidence)
+        if gap:
+            read_scope = gap in {"tasks_only", "history"}
             return CompletionDecision(
                 outcome=CompletionOutcome.BLOCKED,
-                reason_code="missing_action_receipt",
-                observations=("No matching confirmed action receipt was available.",),
+                reason_code="insufficient_read_scope" if read_scope else "missing_action_receipt",
+                observations=(
+                    "The available record scope does not support this conclusion."
+                    if read_scope else "No matching confirmed action receipt was available.",
+                ),
                 evidence_refs=refs,
             )
 

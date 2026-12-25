@@ -9,7 +9,7 @@ from magi.runtime_trace.run_events import AgentRunEventType
 from ....config.models import ThinkingDepth
 from ....llm.cancellable_client import CancellationRaised, RetractRaised
 from ...cancel import CancelToken, null_cancel_token
-from ..action_receipts import missing_receipt
+from ..action_receipts import receipt_gap
 from ..model_context_port import ModelContextRunClosedError
 from magi.control.run_control import RunControl
 from magi.skills.allowed_tools_rules import ToolRule
@@ -134,7 +134,7 @@ class FunctionCallingStepExecutor:
             await guard_printed_lookup(response)
         # Keep a rejected assertion out of model history. The completion gate
         # still sees the original candidate and records a blocked outcome.
-        if not response.get("tool_calls") and missing_receipt(
+        if not response.get("tool_calls") and receipt_gap(
             ctx.user_message, str(response.get("content") or ""), state.tool_evidence
         ):
             return FunctionCallingStepOutcome(status="completed", iteration=iteration, content=response["content"])

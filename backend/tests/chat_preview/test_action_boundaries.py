@@ -31,3 +31,17 @@ async def test_preview_withholds_a_split_positive_claim(ask, answer):
     chunks = [chunk async for chunk in stream]
     assert len(chunks) == 1
     assert "试聊" in chunks[0] or "preview" in chunks[0]
+
+
+@pytest.mark.asyncio
+async def test_preview_does_not_deny_a_users_history_on_opt_out():
+    async def invoke(**kwargs):
+        yield "我不知道。"
+        yield "你从来没说过。"
+
+    stream = run_preview(
+        PreviewMode("demo", "model"), history=[], message=PreviewMessage("user", "别查我的记录。你知道吗？"),
+        system_prompt="system", runtime_world_state="", working_context="", invoke_llm=invoke,
+    )
+    chunks = [chunk async for chunk in stream]
+    assert len(chunks) == 1 and "不能确定" in chunks[0] and "没说过" not in chunks[0]

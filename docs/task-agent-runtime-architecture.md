@@ -605,7 +605,10 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   Feedback on a previous answer keeps its bounded scope.
 - a short, standalone question with a personal historical anchor and a requested
   detail can set `verify_personal_fact`. This flag only requires a first
-  evidence read. It changes neither the execution mode nor the tool catalog.
+  evidence read. A question about plans the user already made can have a
+  historical anchor even when the planned activity is in the future. This
+  does not create a calendar entry or a task. Explicit to-do-only requests
+  stay outside this record read. It changes neither the execution mode nor the tool catalog.
   It excludes mixed work, explicit account restrictions, attachments, external
   delivery, quoted commands, previous-answer feedback and opt-outs. The owner,
   session and current text must agree. A crisis or emotional register takes
@@ -1003,6 +1006,14 @@ and a pending reminder registration are insufficient. A rejected claim is
 never included as a partial deliverable, and the gate does not replay a write.
 This safeguard covers common explicit phrasings and native receipt shapes.
 It does not infer authorization or verify arbitrary prose, recipients or dates.
+
+The same check withholds a standalone promise to inspect a file without a
+read receipt. On a record-lookup opt-out, an admission of uncertainty is
+valid, but a categorical denial of prior disclosure is unsupported. Empty
+personal-task results alone cannot establish an empty schedule or an absence
+of prior conversations. Chat holds these guarded responses through completion
+and returns a scope-limited explanation on rejection. These checks cannot
+authorize another read, execute an action or bypass the model's tool policy.
 
 Every rejected proposal produces a stable completion reason. A repairable
 rejection emits a repair observation for the next model step. If the repair or

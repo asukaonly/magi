@@ -7,7 +7,7 @@ from typing import Any, cast
 from ....config.models import ThinkingDepth
 from ....core.logger import get_logger
 from ..action_claims import unconfirmed_message
-from ..action_receipts import missing_receipt
+from ..action_receipts import receipt_gap
 from ....core.memory_lookup_policy import declines_record_lookup
 from ....llm.streaming_events import (
     LLMStreamEvent,
@@ -597,11 +597,12 @@ class FunctionCallingLoopRunner:
                 observations=decision.observations,
                 max_repair_iterations=run_input.completion_policy.max_repair_iterations,
             )
+        gap = receipt_gap(run_input.turn.text, step_outcome.content, state.tool_evidence)
         return ExecutionOutcome(
             status="blocked",
             content=(
-                unconfirmed_message(run_input.turn.text)
-                if missing_receipt(run_input.turn.text, step_outcome.content, state.tool_evidence)
+                unconfirmed_message(run_input.turn.text, key=gap)
+                if gap
                 else _blocked_outcome_message(decision, step_outcome.content)
             ),
             failure_reason=decision.reason_code,
@@ -623,7 +624,7 @@ class FunctionCallingLoopRunner:
             state.messages
             and state.messages[-1].get("role") == "assistant"
             and state.messages[-1].get("content") == outcome.content
-            and missing_receipt(run_input.turn.text, outcome.content, state.tool_evidence)
+            and receipt_gap(run_input.turn.text, outcome.content, state.tool_evidence)
         ):
             state.messages.pop()
         gated = await self._evaluate_proposed_final(

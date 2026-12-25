@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from magi.core.memory_lookup_policy import declines_record_lookup
 from magi.i18n import t
 
 # Limit matching to explicit requests. Quoted examples, drafts and explanations
@@ -65,6 +66,14 @@ _CONFIRMATIONS = {
     ),
 }
 _PROMISES = {
+    # A terminal progress line cannot open a file. Restrict this to a
+    # standalone promise so instructions, conditions and limitations survive.
+    "file": re.compile(
+        r"^\s*(?:好[的嘞]?[，,。!！\s]*)?我(?:先|这就|马上|会|稍后)(?:帮你)?"
+        r"(?:看看|看一?下|查查|查一?下|打开|读一?下|读取)[^，,。！？!?\n]{0,80}[。！!…]*\s*$"
+        r"|^\s*(?:let me|i['’]ll|i will) (?:first )?(?:check|open|read|take a look)\b"
+        r"(?!.*\b(?:if|once|when|after)\b)(?:[^,.:;!?\n]|\.(?=\w)){0,80}[.!…]*\s*$", re.I,
+    ),
     "reminder": re.compile(
         _ZH + r"(?:会|到时(?:候)?|这就|明天|后天|稍后|今晚)[^不没无，。？?\n]{0,24}?(?:提醒你|帮你设|帮你安排)"
         + "|" + _EN + r"i(?:['’]ll| will) (?:remind|set|schedule)\b", re.I,
@@ -79,11 +88,53 @@ _RETRY = re.compile(
     + "|" + _EN + r"i(?:['’]ll| will) (?:retry|try again)\b", re.I,
 )
 
+# Scope this to a declined lookup. An unknown answer is fine; an absolute
+# statement about all prior conversations cannot follow from an opt-out.
+_HISTORY_DENIAL = re.compile(
+    r"(?:^|[\n。！？!?，,‖；;])\s*(?:你|我们|咱们)(?:之前|以前|从来|从|还|也|一直){0,3}"
+    r"(?:没(?:有)?|未(?:曾)?)(?:跟我|和我|对我|给我)?(?:说|提|聊|讲|告诉|谈)过"
+    r"|(?:^|[.!,\n‖])\s*(?:you|we)(?:['’]ve| have)? never (?:told me|mentioned|said|discussed|talked)\b"
+    r"(?![^.!?\n]{0,60}\b(?:here|in this (?:chat|conversation|message))\b)", re.I,
+)
+_PLAN_SCOPE = re.compile(
+    r"(?:安排|行程|日程|计划).{0,24}(?:什么|哪些|吗|啥|[?？])|(?:有没|什么|哪些|核对).{0,20}(?:安排|行程|日程|计划)"
+    r"|\b(?:my|our) (?:plans?|schedule|appointments?|calendar)\b|\b(?:have|did) (?:i|we) (?:plan|schedule)",
+    re.I,
+)
+_PLAN_DENIAL = re.compile(
+    r"(?:^|[\n。！？!?，,‖；;—])\s*(?:你)?(?:今天|明天|后天|这周|下周|周[一二三四五六日天])?"
+    r"(?:是空的|没(?:有)?(?:任何|别的|什么)?(?:安排|行程|日程|计划)(?:什么事)?|(?:我也?)?没找到(?:别的|其他)记录)"
+    r"(?=$|[\s。，！—])"
+    r"|\b(?:you (?:have no|don['’]t have any) (?:plans|appointments)|your (?:schedule|calendar) is (?:empty|clear))\b",
+    re.I,
+)
+
+
+def requires_claim_review(text: str) -> bool:
+    """Hold replies that need an evidence check before displaying any tokens."""
+    return not _draft(text) and bool(requested_action(text) or declines_record_lookup(text) or _PLAN_SCOPE.search(text))
+
+
+def unsupported_read_claim(text: str, reply: str, *, tasks_only: bool) -> str | None:
+    """Return the missing scope without initiating any additional lookup."""
+    if _draft(text):
+        return None
+    if declines_record_lookup(text) and _HISTORY_DENIAL.search(reply):
+        return "history"
+    if tasks_only and _PLAN_SCOPE.search(text) and (_HISTORY_DENIAL.search(reply) or _PLAN_DENIAL.search(reply)):
+        return "tasks_only"
+    return None
+
+
+def _draft(text: str) -> bool:
+    start = text.strip()[:160]
+    return bool(_DRAFT.search(start) or start.startswith(('“', '「', '"', '`')))
+
 
 def requested_action(text: str) -> str | None:
     """Identify human-facing receipt domains without changing tool exposure."""
     start = text.strip()[:160]
-    if _DRAFT.search(start) or start.startswith(('“', '「', '"', '`')):
+    if _draft(start):
         return None
     return next((key for key, pattern in _REQUESTS.items() if pattern.search(start)), None)
 
@@ -99,7 +150,6 @@ def claimed_action(user_input: str, reply: str) -> str | None:
     return action if promise and promise.search(reply) else None
 
 
-def unconfirmed_message(user_input: str, *, preview: bool = False) -> str:
+def unconfirmed_message(user_input: str, *, key: str = "unconfirmed") -> str:
     """Keep unsupported assertions out of user-facing fallback text."""
-    key = "preview" if preview else "unconfirmed"
     return t(f"chat.action.{key}", language="zh-CN" if re.search("[一-鿿]", user_input) else "en")

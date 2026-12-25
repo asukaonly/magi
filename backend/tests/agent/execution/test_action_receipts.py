@@ -98,3 +98,63 @@ def test_other_actions_and_questions_do_not_imply_success(request_text, response
 ])
 def test_action_specific_success_or_unattended_retry(request_text, response, domain):
     assert claimed_action(request_text, response) == domain
+
+
+FILE = "请打开桌面上的 notes.md 文件，告诉我第一行。"
+DECLINED = "别查我的记录。你知道我喜欢什么吗？"
+PLANS = "我下周安排了什么？"
+EMPTY = _receipt("personal_task_query", effect="read_only", items=[], total=0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question,proposal,evidence,expected", [
+    (FILE, "我先看看你桌面上这个文件在不在。", [], "没能读到"),
+    ("Read the file notes.md", "I'll check notes.md.", [], "couldn’t read"),
+    (FILE, "我马上打开文件。", [_receipt("file_read", ok=False)], "没能读到"),
+    (DECLINED, "不知道。我们之前还没聊过这个，你也没告诉过我。", [], "不能确定"),
+    ("Don't search my records. What do you know?", "You never told me.", [], "not sure"),
+    (PLANS, "查了你的待办，眼下没有记任何安排——明天是空的，我也没找到别的记录。", [EMPTY], "这次查的待办"),
+    ("What are my plans?", "Your calendar is clear.", [EMPTY], "matching to-dos"),
+    (PLANS, "你从没跟我提过明天要做什么。", [
+        _receipt("memory_query", effect="read_only", recall={"findings": [], "coverage": {"can_claim_total": False}}),
+        EMPTY,
+    ], "这次查的待办"),
+    ("帮我把接机安排加进日历。", "加好了，后天两点接机。", [], "没拿到"),
+])
+async def test_unverified_scope_is_not_delivered_or_replayed(question, proposal, evidence, expected):
+    from magi.agent.execution.action_claims import requires_claim_review
+
+    assert requires_claim_review(question)
+    request = AgentRunRequest(turn=UserTurnInput(text=question), selected_tools=[], user_id="owner",
+                              system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT)
+    state = FunctionCallingStepState(messages=[], effective_system_prompt="system", tools=[], tool_evidence=evidence)
+    outcome = await FunctionCallingLoopRunner(object())._evaluate_proposed_final(
+        state=state, step_outcome=FunctionCallingStepOutcome(status="completed", iteration=1, content=proposal),
+        run_input=request,
+    )
+    assert outcome.status == "blocked"
+    assert expected in outcome.content and proposal not in outcome.content
+    assert not state.messages
+
+
+@pytest.mark.parametrize("question,proposal,evidence", [
+    (FILE, "我打不开文件。请上传文件。", []),
+    (FILE, "读好了。第一行是标题。", [_receipt("file_read", effect="read_only")]),
+    ("Read the file notes.md", "I'll read it once you attach it.", []),
+    (DECLINED, "这段对话里你还没告诉过我。", []),
+    (DECLINED, "不知道。你没在这段对话里提过，我也没查你的记录。", []),
+    ("Don't look at my history.", "You never mentioned it in this chat.", []),
+    (PLANS, "这次只查了待办，没看到匹配项。", [EMPTY]),
+    (PLANS, "我不能说你没安排，日历没查。", [EMPTY]),
+    (PLANS, "你没安排明天的车。", [EMPTY]),
+    ("请翻译这句话：别查我的记录。", "You never told me.", []),
+])
+def test_evidence_scope_allows_bounded_statements(question, proposal, evidence):
+    assert CompletionGate().evaluate(
+        policy=CompletionPolicy(), evidence=evidence, user_input=question, final_response=proposal, repair_iterations=0,
+    ).complete
+
+
+def test_retry_receipt_uses_the_latest_settled_write():
+    assert _check(_receipt(ok=False), _receipt(item=ITEM)).complete
+    assert not _check(_receipt(item=ITEM), _receipt(ok=False)).complete

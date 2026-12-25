@@ -557,3 +557,40 @@ async def test_no_forced_read_for_priority_turns_or_missing_capability(chat_runt
     assert result.content == "Hello."
     retrieve.assert_not_awaited()
     host._call_llm_with_tools.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_existing_plan_question_verifies_the_original_detail(chat_runtime):
+    host, retrieve = chat_runtime
+    question = "想和你核对一下我给明天安排了什么，我从没提过的就别猜。"
+    retrieve.return_value = recall("我明天下午准备去修琴。")
+    host._call_llm_with_tools.return_value = {"content": "你说过下午要去修琴。"}
+    result = await run(chat_runtime, question)
+    assert result.succeeded and "修琴" in result.content
+    retrieve.assert_awaited_once()
+    assert retrieve.await_args.args[0].query == question
+    assert retrieve.await_args.kwargs["retrieval_policy"] == "memory_only"
+
+
+@pytest.mark.parametrize("question", [
+    "我明天应该安排什么？", "帮我安排一下明天好吗？", "我安排了什么？只查待办",
+    "我给明天安排了什么，别查我的记录。", "请翻译我给明天安排了什么。",
+    "What did I plan for Monday, tasks only?", "What did I plan for Monday, only my to-dos?",
+])
+def test_plan_advice_or_restriction_does_not_initiate_a_lookup(question):
+    assert not admit(question)[1].verify_personal_fact
+
+
+@pytest.mark.asyncio
+async def test_declined_lookup_rejects_absolute_history_without_reading_or_persisting_it(chat_runtime):
+    host, retrieve = chat_runtime
+    text = "你从没告诉过我。"
+    host._call_llm_with_tools.return_value = {
+        "content": text, "assistant_message": {"role": "assistant", "content": text}
+    }
+    result = await run(chat_runtime, "别翻我的记录。你知道我喜欢什么吗？", tools=False)
+    assert result.status == "blocked" and result.failure_reason == "insufficient_read_scope"
+    assert "不能确定" in result.content and text not in result.content
+    assert all(message.get("content") != text for message in host._current_messages)
+    retrieve.assert_not_awaited()
+    host._call_llm_with_tools.assert_awaited_once()

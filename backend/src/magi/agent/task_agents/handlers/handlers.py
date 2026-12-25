@@ -16,7 +16,7 @@ from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
 from magi.control.run_control import null_run_control
 from ....agent.turn_input import UserTurnInput
-from ....agent.execution.action_claims import requested_action
+from ....agent.execution.action_claims import requires_claim_review
 from ....agent.execution.function_calling import AgentRunRequest
 from ....llm.streaming_events import stream_scope
 from ....agent.execution.reasoning import ReasoningPolicy
@@ -468,8 +468,8 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
 
     async def execute(self, request: PreparedAgentRunRequest) -> ExecutionResult:
         execution_workspace = _resolve_execution_workspace(request)
-        # Only deliver an action acknowledgement after the completion gate.
-        guarded = requested_action(getattr(request.context, "latest_user_message", "") or "")
+        # Only deliver guarded claims after the completion gate.
+        guarded = requires_claim_review(getattr(request.context, "latest_user_message", "") or "")
         streaming_enabled = (
             not guarded
             and getattr(request.context, "streaming_chat_enabled", False)
