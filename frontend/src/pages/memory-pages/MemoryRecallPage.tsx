@@ -1,13 +1,14 @@
 import { cn } from '@/lib/utils';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { Search } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
-import { useRecallFromRecord } from '@/hooks/useRecallFromRecord';
+import { readRecallEventId, useRecallFromRecord } from '@/hooks/useRecallFromRecord';
 import { useMemory } from '@/hooks/useMemory';
 import { useDeveloperMode } from '@/hooks/useDeveloperMode';
 import { shouldSubmitOnEnter } from '@/utils/keyboard';
@@ -233,9 +234,20 @@ const BODY_FIELDS = [
   'details',
 ];
 
-const META_FIELDS = ['status', 'source_domain', 'source_type', 'source', 'memory_domain', 'score', 'confidence', 'importance_score'];
+const META_FIELDS = ['status', 'source_domain', 'source_type', 'source', 'memory_domain'];
+
+// An evidence reference inside a summary is not an independent original hit.
+function isOriginalHit(field: RecallResultField, item: MemorySearchItem, id: string): boolean {
+  if (field === 'l1_events') return item.event_id === id;
+  return field === 'structured_results' && getEvidenceDedupeKey(item) === `event:${id}`;
+}
 
 export const MemoryRecallPage = () => {
+  const eventId = readRecallEventId(useLocation().state);
+  return <RecallView key={eventId} eventId={eventId} />;
+};
+
+function RecallView({ eventId }: { eventId: string | null }) {
   const { t, i18n } = useTranslation('app');
   const developerMode = useDeveloperMode();
   const [activeTab, setActiveTab] = useState<'active' | 'history'>('active');
@@ -249,7 +261,15 @@ export const MemoryRecallPage = () => {
     includeConversation, setIncludeConversation, cancelSearch, searchInterrupted,
   } = useMemory({ initialLoadScope: 'overview' });
 
-  const recordDraft = useRecallFromRecord(setSearchQuery);
+  const resetSearch = useCallback(() => {
+    setHasSearched(false);
+    setSearchQuery('');
+    setIncludeConversation(false);
+  }, [setSearchQuery, setIncludeConversation]);
+  const recordDraft = useRecallFromRecord(eventId, setSearchQuery, resetSearch);
+  const { selected } = recordDraft;
+  const speaker = selected && traceSpeaker(selected, t);
+  const oneTimeScope = selected?.conversationOnly === true;
   const isDeveloper = developerMode === true;
   const effectiveRawLayers = isDeveloper && showRawLayers;
   const effectiveDiagnostics = isDeveloper && showDiagnostics;
@@ -312,6 +332,7 @@ export const MemoryRecallPage = () => {
     })();
 
   const runSearch = () => {
+    if (!searchQuery.trim() || searching) return;
     setHasSearched(true);
     void handleSearch();
   };
@@ -319,14 +340,16 @@ export const MemoryRecallPage = () => {
   const noResults = displaySections.length === 0;
   const hasLoadedMemoryTotal = typeof stats.stored_records === 'number';
   const memoryTotal = stats.stored_records ?? 0;
-  const showColdStartGuide = !loading && hasLoadedMemoryTotal && memoryTotal === 0 && !hasSearched && noResults;
+  const showColdStartGuide = !recordDraft.status && !loading && hasLoadedMemoryTotal && memoryTotal === 0 && !hasSearched && noResults;
   const showSearching = hasSearched && searching;
   const partial = searchResults.trace?.assertion_semantic_incomplete === true;
   const archive = searchResults.trace?.archive_coverage;
   const continuation = archive?.next_cursor;
   const archiveIncomplete = archive && archive.status !== 'complete';
-  const showNoResults = hasSearched && !searching && !searchError && !searchInterrupted
-    && !archiveIncomplete && !partial && noResults;
+  const complete = hasSearched && !searching && !searchError && !searchInterrupted && !archiveIncomplete && !partial;
+  const selectedHit = selected && hasSearched && displaySections.some(section =>
+    section.entries.some(({ field, item }) => isOriginalHit(field, item, selected.event_id)),
+  );
   const changeTab = (tab: 'active' | 'history') => {
     if (tab !== activeTab && searching) cancelSearch();
     setActiveTab(tab);
@@ -347,18 +370,38 @@ export const MemoryRecallPage = () => {
         </div>
       )}
       <section data-testid="memory-recall-search" className="space-y-4">
-        {recordDraft.status && !hasSearched && (
+        {selected ? (
+          <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+            <div className="min-w-0 space-y-1">
+              {speaker && <span className="text-xs font-medium text-foreground">{speaker}</span>}
+              <p className="wrap-break-word" role="status">
+                {hasSearched || searchQuery !== selected.excerpt
+                  ? t('memory.recall.selectedExcerpt', { excerpt: selected.excerpt })
+                  : t('memory.recall.fromRecord')}
+              </p>
+            </div>
+            <Button size="sm" variant="ghost" className="shrink-0 px-2" aria-label={t('memory.recall.endSelection')}
+              onClick={() => { recordDraft.reset(); recordDraft.input.current?.focus(); }}>
+              <X className="size-4" aria-hidden />
+            </Button>
+          </div>
+        ) : recordDraft.status && (
           <p role="status" className="text-sm text-muted-foreground">
-            {t(recordDraft.status === 'ready' ? 'memory.recall.fromRecord' :
-              recordDraft.status === 'loading' ? 'common.loading' : 'memory.recall.unavailableRecord')}
+            {t(recordDraft.status === 'loading' ? 'common.loading' : 'memory.recall.unavailableRecord')}
           </p>
         )}
         <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
           <Input
+            ref={recordDraft.input}
             className={MEMORY_FILTER_INPUT_CLASS}
             value={searchQuery}
             aria-label={t('memory.recall.searchPlaceholder')}
-            onChange={(e) => { recordDraft.release(); setHasSearched(false); setSearchQuery(e.target.value); }}
+            onChange={(e) => {
+              if (recordDraft.status && !selected) recordDraft.release();
+              if (oneTimeScope && hasSearched && includeConversation) setIncludeConversation(false);
+              setHasSearched(false);
+              setSearchQuery(e.target.value);
+            }}
             placeholder={t('memory.recall.searchPlaceholder')}
             onCompositionStart={() => { composing.current = true; }}
             onCompositionEnd={() => { composing.current = false; }}
@@ -367,7 +410,7 @@ export const MemoryRecallPage = () => {
               if (shouldSubmitOnEnter(event, composing.current)) runSearch();
             }}
           />
-          <Button onClick={runSearch} disabled={searching} aria-label={t('common.search')}>
+          <Button onClick={runSearch} disabled={searching || !searchQuery.trim()} aria-label={t('common.search')}>
             {searching ? <LoadingSpinner className="h-4 w-4" /> : <Search className="h-4 w-4" />}
           </Button>
         </div>
@@ -377,7 +420,7 @@ export const MemoryRecallPage = () => {
             setHasSearched(false);
             setIncludeConversation(event.target.checked);
           }} />
-          {t('memory.recall.includeConversation')}
+          {t(oneTimeScope ? 'memory.recall.includeThisDialogue' : 'memory.recall.includeConversation')}
         </label>
 
         {hasSearched && searchInterrupted ? (
@@ -420,7 +463,18 @@ export const MemoryRecallPage = () => {
           </div>
         ) : null}
 
-        {showNoResults ? (
+        {complete && selected && !selectedHit ? (
+          <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <span>{t(oneTimeScope && !includeConversation ? 'memory.recall.outsideDialogue' : 'memory.recall.selectionMiss')}</span>
+            <Button variant="outline" size="sm" onClick={() => {
+              recordDraft.input.current?.focus();
+              recordDraft.input.current?.select();
+            }}>{t('memory.recall.tryOtherWords')}</Button>
+            <MemoryEvidenceButton label={t('memory.recall.viewOriginal')} target={{
+              recordRef: { kind: 'event', id: selected.event_id }, title: selected.excerpt,
+            }} onChanged={recordDraft.reset} />
+          </div>
+        ) : complete && noResults ? (
           <div className={MEMORY_EMPTY_PANEL_CLASS}>{t('memory.recall.noResults')}</div>
         ) : null}
 
@@ -455,7 +509,8 @@ export const MemoryRecallPage = () => {
                       ? getAssertionDisplayText(item)
                       : getSearchItemTitle(item, getResultFallback(field, item, index, t));
                     const body = assertion ? null : getSearchItemBody(item, title);
-                    const meta = getSearchItemMeta(item, t);
+                    const marked = selected && selectedHit && isOriginalHit(field, item, selected.event_id);
+                    const meta = getSearchItemMeta(item, t, effectiveRawLayers);
                     if (item.archived === true) meta.unshift(t('memory.recall.archived'));
                     const occurredAt = item.timestamp ?? item.occurred_at ?? item.time_start ?? item.period_start;
                     if (field === 'l1_events') {
@@ -473,6 +528,9 @@ export const MemoryRecallPage = () => {
                       >
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                           <div className="min-w-0 space-y-1">
+                            {marked && <span className="inline-flex rounded bg-[hsl(var(--memory-accent-soft))] px-2 py-1 text-xs font-medium text-[hsl(var(--memory-title))]">
+                              {t('memory.recall.selectionHit')}
+                            </span>}
                             <h3 className="wrap-break-word text-sm font-semibold leading-6 text-[hsl(var(--memory-title))]">
                               {title}
                             </h3>
@@ -495,7 +553,7 @@ export const MemoryRecallPage = () => {
                             </div>
                           ) : null}
                         </div>
-                        <MemoryEvidenceButton target={searchEvidenceTarget(item, title)} onChanged={runSearch} />
+                        <MemoryEvidenceButton target={searchEvidenceTarget(item, title)} onChanged={marked ? recordDraft.reset : runSearch} />
                       </article>
                     );
                   })}
@@ -571,7 +629,7 @@ export const MemoryRecallPage = () => {
       </MemoryPageFrame>
     </Tabs>
   );
-};
+}
 
 export default MemoryRecallPage;
 
@@ -613,24 +671,27 @@ const getSearchItemBody = (item: MemorySearchItem, title: string): string | null
   return pickReadableValue(item, BODY_FIELDS, new Set([title]));
 };
 
-const getSearchItemMeta = (item: MemorySearchItem, t: (key: string) => string): string[] => {
+const getSearchItemMeta = (item: MemorySearchItem, t: (key: string) => string, raw: boolean): string[] => {
   const values: string[] = [];
   for (const field of META_FIELDS) {
     const value = item[field];
-    const formatted = field.includes('score') || field === 'confidence'
-      ? formatScore(value)
-      : typeof value !== 'string' || !value.trim()
-        ? null
-        : field === 'status'
-          ? getAssertionStatusLabel(value, t)
-          : field === 'memory_domain'
-            ? translatedMetadata(t, `memory.l1.domains.${value}`)
-            : getMemorySourceLabel(t, value);
+    if (typeof value !== 'string' || !value.trim()) continue;
+    const formatted = field === 'status'
+      ? getAssertionStatusLabel(value, t)
+      : field === 'memory_domain'
+        ? translatedMetadata(t, `memory.l1.domains.${value}`)
+        : getMemorySourceLabel(t, value);
     if (formatted && !values.includes(formatted)) {
       values.push(formatted);
     }
   }
-  return values.slice(0, 3);
+  if (raw) {
+    for (const key of ['score', 'confidence', 'importance_score']) {
+      const score = item[key];
+      if (typeof score === 'number' && Number.isFinite(score)) values.push(`${key} ${score.toFixed(2)}`);
+    }
+  }
+  return raw ? values : values.slice(0, 3);
 };
 
 const translatedMetadata = (t: (key: string) => string, key: string): string | null => {
@@ -685,11 +746,4 @@ const formatMemoryValue = (value: unknown): string | null => {
       || null;
   }
   return null;
-};
-
-const formatScore = (value: unknown): string | null => {
-  if (typeof value !== 'number' || Number.isNaN(value)) {
-    return formatMemoryValue(value);
-  }
-  return value >= 0 && value <= 1 ? value.toFixed(2) : String(value);
 };

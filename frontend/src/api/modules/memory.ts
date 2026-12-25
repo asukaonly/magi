@@ -69,6 +69,7 @@ export interface L1Event {
   retention_class: string;
   importance_score: number;
   cognition_eligible: boolean;
+  l1_retrieval_scope?: string;
   level?: string | null;
   media_path?: string | null;
   metadata_json?: Record<string, unknown> | null;

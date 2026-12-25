@@ -76,11 +76,13 @@ describe('MemoryRecallPage', () => {
       items: [{ ...firstContextEvent, source: 'history_import', event_id: 'hi', content: '# 青柚陶艺坊\n海盐蓝的杯子' }],
       total: 1, limit: 1, offset: 0,
     });
-    const { setSearchQuery, handleSearch } = vi.mocked(useMemory)();
+    const original = vi.mocked(useMemory)();
+    const { setSearchQuery, handleSearch } = original;
+    vi.mocked(useMemory).mockReturnValue({ ...original, searchQuery: '海盐蓝的杯子' });
     renderPage('hi');
     expect(await screen.findByText('memory.recall.fromRecord')).toBeInTheDocument();
     expect(read).toHaveBeenCalledWith({ event_id: 'hi', limit: 1 });
-    expect(setSearchQuery).toHaveBeenCalledWith('青柚陶艺坊');
+    expect(setSearchQuery).toHaveBeenCalledWith('海盐蓝的杯子');
     expect(handleSearch).not.toHaveBeenCalled();
   });
 
@@ -171,7 +173,7 @@ describe('MemoryRecallPage', () => {
 
   it('shows incomplete semantic retrieval without claiming there are no memories', async () => {
     const original = vi.mocked(useMemory)();
-    vi.mocked(useMemory).mockReturnValue({ ...original, searchResults: { ...original.searchResults, trace: { assertion_semantic_incomplete: true } } });
+    vi.mocked(useMemory).mockReturnValue({ ...original, searchQuery: 'ferry', searchResults: { ...original.searchResults, trace: { assertion_semantic_incomplete: true } } });
     renderPage();
     await userEvent.click(screen.getByRole('button', { name: 'common.search' }));
     expect(screen.getByRole('alert')).toHaveTextContent('memory.recall.partial');
@@ -182,7 +184,7 @@ describe('MemoryRecallPage', () => {
   it('shows a retryable error instead of an empty-result claim', async () => {
     const original = vi.mocked(useMemory)();
     const handleSearch = vi.fn();
-    vi.mocked(useMemory).mockReturnValue({ ...original, searchError: true, handleSearch });
+    vi.mocked(useMemory).mockReturnValue({ ...original, searchQuery: 'ferry', searchError: true, handleSearch });
     renderPage();
     expect(screen.getByRole('alert')).toHaveTextContent('memory.recall.searchFailed');
     expect(screen.queryByText('没找到合适的记忆')).not.toBeInTheDocument();
