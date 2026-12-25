@@ -71,10 +71,10 @@
   "welcome": {
     "brand": "Magi",
     "title": "Turning Time Into Context",
-    "trySample": "Explore 90 days with Cheng",
+    "trySample": "Explore 90 days with $t(demo:cast.user)",
     "opening": "Opening the sample…",
     "sampleHint": "A fictional story in Chinese, on this device. No model or permissions needed.",
-    "afterSample": "The sample is closed. Cheng’s records stay separate. After setup, you can start a chat or connect an app you use.",
+    "afterSample": "The sample is closed. $t(demo:cast.user)’s records stay separate. After setup, you can start a chat or connect an app you use.",
     "getStarted": "Start Setup"
   },
   "location": {
@@ -277,6 +277,7 @@
     "continuationHint": "You've chatted for a few rounds. If {{name}} feels right, continue to the next step — or keep asking questions.",
     "starterPromptsLabel": "Opening questions",
     "createCustom": "Custom persona",
+    "sampleCompanion": "From $t(demo:cast.user)’s sample",
     "backToPicker": "Back to personas",
     "chatAction": "Chat with me",
     "profileAction": "View profile",

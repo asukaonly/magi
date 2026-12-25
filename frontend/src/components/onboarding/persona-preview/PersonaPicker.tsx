@@ -4,6 +4,7 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { isDemoCompanion } from "@/runtime/demo/companion";
 import type { RailItem } from "./personaPreviewModel";
 import { PreviewAvatar } from "./PersonaPreviewPrimitives";
 
@@ -47,11 +48,14 @@ export function PersonaPicker({
           const selected = activeSeed === item.slug;
           const nameId = `${pickerId}-name-${index}`;
           const descriptionId = `${pickerId}-description-${index}`;
+          const sampleId = !item.isCustom && isDemoCompanion(item.slug)
+            ? `${pickerId}-sample-${index}`
+            : null;
           return (
             <div
               key={item.slug}
               className={cn(
-                "relative flex min-w-0 flex-col items-center gap-2 rounded-xl px-4 pt-4 pb-3 text-center shadow-[inset_0_0_0_1px_hsl(var(--border)/0.58)] transition-[background-color,box-shadow] duration-200 hover:bg-card hover:shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.35),0_10px_28px_-24px_hsl(var(--shadow-color)/0.3)] motion-reduce:transition-none",
+                "relative flex min-w-0 flex-col items-center gap-1.5 rounded-xl px-4 pt-4 pb-3 text-center shadow-[inset_0_0_0_1px_hsl(var(--border)/0.58)] transition-[background-color,box-shadow] duration-200 hover:bg-card hover:shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.35),0_10px_28px_-24px_hsl(var(--shadow-color)/0.3)] motion-reduce:transition-none",
                 selected
                   ? "bg-card shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.38)]"
                   : "bg-transparent",
@@ -62,7 +66,7 @@ export function PersonaPicker({
                 data-testid={`persona-pick-${item.slug}`}
                 aria-pressed={selected}
                 aria-labelledby={nameId}
-                aria-describedby={descriptionId}
+                aria-describedby={sampleId ? `${descriptionId} ${sampleId}` : descriptionId}
                 disabled={disabled}
                 onClick={() => onSelect(item.slug)}
                 className="absolute inset-0 rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -75,7 +79,7 @@ export function PersonaPicker({
                   <Check className="h-3 w-3" />
                 </span>
               ) : null}
-              <span className="pointer-events-none flex w-full flex-col items-center gap-2">
+              <span className="pointer-events-none flex w-full flex-col items-center gap-1.5">
                 <PreviewAvatar
                   name={item.name}
                   avatar={item.avatar}
@@ -87,6 +91,11 @@ export function PersonaPicker({
                 <span id={descriptionId} className="line-clamp-2 min-h-5 w-full wrap-anywhere text-xs leading-5 text-muted-foreground">
                   {item.description}
                 </span>
+                {sampleId && (
+                  <span id={sampleId} className="max-w-full rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
+                    {t("personaPreview.sampleCompanion")}
+                  </span>
+                )}
               </span>
               <div className="relative mt-auto flex flex-wrap justify-center gap-1">
                 {(["chat", "profile"] as const).map((mode) => (

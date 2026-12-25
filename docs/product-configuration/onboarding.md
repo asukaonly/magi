@@ -271,6 +271,9 @@ Reload and app exit also release the native owner. Sample data, credentials
 and decisions never enter a connection profile or an onboarding draft.
 Setup after a visit goes to the regular location selection. The user still
 chooses their own model, persona and optional first context.
+The persona picker labels the builtin Seven preset by seed slug, even if the
+user skipped the sample. This label preserves Xiaoman as the default and
+leaves any existing selection unchanged.
 
 ### Ownership and lifetime
 

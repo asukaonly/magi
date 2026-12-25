@@ -71,10 +71,10 @@
   "welcome": {
     "brand": "Magi",
     "title": "让时间沉淀为上下文",
-    "trySample": "体验小澄的 90 天",
+    "trySample": "体验$t(demo:cast.user)的 90 天",
     "opening": "正在打开示例空间…",
     "sampleHint": "虚构故事，在本机体验。无需配置模型，也不用授权。",
-    "afterSample": "示例空间已关闭，小澄的记录不会带过来。配置好后，可以先聊一句，或连接一个你常用的应用。",
+    "afterSample": "示例空间已关闭，$t(demo:cast.user)的记录不会带过来。配置好后，可以先聊一句，或连接一个你常用的应用。",
     "getStarted": "开始配置"
   },
   "location": {
@@ -277,6 +277,7 @@
     "continuationHint": "已经聊了几轮。喜欢{{name}}的话，可以进入下一步；也可以继续问。",
     "starterPromptsLabel": "试试开场问题",
     "createCustom": "自定义人格",
+    "sampleCompanion": "$t(demo:cast.user)示例中的人格",
     "backToPicker": "返回人格列表",
     "chatAction": "和我聊聊",
     "profileAction": "看看简介",
