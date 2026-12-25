@@ -9,8 +9,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from magi.config.models import PersonalitySettings
+from magi.memory.l0.contracts import AttentionExchange
 from magi.personality.loader import IdentityCore
 from magi.personality.persona_journal_service import PersonaJournalService
+from magi.personality.reflection_situation import ReflectionHints
 from magi.personality.reflection_store import ReflectionStore
 
 
@@ -322,6 +324,29 @@ async def test_proactive_opt_out_still_allows_an_explicit_question(harness):
     h.events.pop()
     with pytest.raises(RuntimeError, match="authorization expired"):
         await state.before_dispatch()
+
+
+async def test_continuation_can_rank_but_cannot_authorize_a_restricted_subject(harness):
+    h = harness
+    assert await h.service.reflect("u1", "p1") == "completed"
+    prior = AttentionExchange("t1", "How about maintenance?", "Let's see.")
+    hints = ReflectionHints(exchanges=(prior,))
+    query = "It needs repairs."
+    assert not await h.service.relevant(user_id="u1", persona_id="p1", query=query)
+    state = await h.service.chat_state(user_id="u1", persona_id="p1", query=query, hints=hints)
+    assert state.entries
+    await state.before_dispatch()
+
+    await _apply_limit(h, "Don't bring up maintenance unless I ask.")
+    with pytest.raises(RuntimeError, match="limits changed"):
+        await state.before_dispatch()
+    restricted = await h.service.chat_state(user_id="u1", persona_id="p1", query=query, hints=hints)
+    assert not restricted.entries
+    explicit = await h.service.chat_state(user_id="u1", persona_id="p1", query=prior.user_text, hints=hints)
+    assert explicit.entries
+    h.evidence.governance_revision.return_value = "r2"
+    with pytest.raises(RuntimeError, match="authorization expired"):
+        await explicit.before_dispatch()
 
 
 async def test_limit_arriving_during_generation_aborts_review(harness):
