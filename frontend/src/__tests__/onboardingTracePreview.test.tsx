@@ -141,7 +141,9 @@ describe('OnboardingTracePreview via CompletionScreen', () => {
   it('previews imported records without querying or presenting unrelated sources', async () => {
     const record = {
       event_id: 'imported',
-      source: 'history_import',
+      source: 'history_import' as const,
+      author_type: 'user',
+      metadata_json: {},
       event_type: 'history_import.document',
       timestamp: 1_760_000_000,
       content: 'Train ticket from my journal',
