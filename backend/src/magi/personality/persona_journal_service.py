@@ -29,6 +29,7 @@ from .reflection_grounding import has_grounded_authorship, review_payload, valid
 from .reflection_lineage import ReflectionLineage, build_lineage
 from .reflection_models import ReflectionBatch, ReflectionDetail, ReflectionEvidenceDetail, ReflectionPage, ReflectionReview, ReflectionShare
 from .reflection_policy import PersonaChatState, ReflectionPolicy, Use, read_policy
+from .reflection_selection import ReflectionCandidate
 from .reflection_situation import ReflectionHints
 from .reflection_store import ReflectionStore
 
@@ -156,6 +157,7 @@ class PersonaJournalService:
     async def _valid_rows(
         self, user_id: str, persona_id: str, *, use: Use = "display",
         policy: ReflectionPolicy | None = None, query: str = "", selected_ids: set[str] | None = None,
+        chat_candidates: list[ReflectionCandidate] | None = None,
     ) -> list[dict]:
         """Validate complete generation inputs under the caller's memory guard."""
         persona = await self.personas.get(persona_id)
@@ -186,6 +188,8 @@ class PersonaJournalService:
                         # A temporary restriction hides a thought without retiring its evidence.
                         if policy.allows(draft, use, query=query, material=material):
                             valid_rows.append(row)
+                            if use == "chat" and chat_candidates is not None:
+                                chat_candidates.append(ReflectionCandidate.from_validated(draft, material))
                         continue
             await self.store.set_status(user_id, persona_id, row["id"], "stale")
         return valid_rows
@@ -326,8 +330,11 @@ class PersonaJournalService:
             epoch = memory.memory_operation_epoch()
             policy = await self._policy(user_id, persona_id, session_id)
             norms = policy.chat_norms(query)
-            rows = await self._valid_rows(user_id, persona_id, use="chat", query=query, policy=policy)
-        selected = await self._rank(query, [self.store.thought(row) for row in rows]) if rows else []
+            candidates: list[ReflectionCandidate] = []
+            await self._valid_rows(
+                user_id, persona_id, use="chat", query=query, policy=policy, chat_candidates=candidates,
+            )
+        selected = await self._rank(query, [item.thought for item in candidates]) if candidates else []
         if not norms and not selected:
             return PersonaChatState()
 

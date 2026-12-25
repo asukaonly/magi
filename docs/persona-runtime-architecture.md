@@ -609,3 +609,9 @@ user session and a pinned association's user side can corroborate an existing
 cue. These hints are ephemeral. Never append them to search or embedding
 queries, prompts, trace payloads, or the raw message used by relationship
 policy. They confer no new authority to recall or disclose anything.
+
+The chat selector distinguishes the original topic, directly cited user
+excerpts, applicability and subjective text. Uncited dependencies still
+participate in withdrawal but never supply a match. Vague priority labels
+in the applicability field supply no scope. This projection changes neither
+stored thoughts nor the input to the background reviewer.
