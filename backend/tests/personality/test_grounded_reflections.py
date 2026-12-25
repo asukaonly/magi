@@ -177,3 +177,89 @@ async def test_assistant_only_claim_removed_before_review_without_losing_valid_s
     assert [c["author"] for c in reviewed["thoughts"][0]["citations"]] == ["user", "assistant"]
     assert "evidence" not in reviewed
     assert [thought.topic for thought in (await h.service.page("u1", "p1")).items] == ["Maintenance costs"]
+
+
+async def _make_descendant(h):
+    """Generate a second thought with no shared direct sources."""
+    h.events[0].update(turn_id="early", session_id="first")
+    assert await h.service.reflect("u1", "p1") == "completed"
+    first = (await h.service.page("u1", "p1")).items[0]
+    h.events.extend([dict(event, event_id="new-" + event["event_id"], turn_id="late", session_id="second")
+                     for event in h.events])
+    h.evidence.recent.return_value = h.events[2:]
+    successor = dict(h.draft, topic="Schedule", citations=[
+        {**c, "event_id": "new-" + c["event_id"]} for c in h.draft["citations"]
+    ])
+    h.generate.return_value = json.dumps({"thoughts": [successor]})
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert len(json.loads(h.generate.await_args.args[0])["previous_thoughts"]) == 1
+    items = (await h.service.page("u1", "p1")).items
+    assert len(items) == 2
+    return first, next(t for t in items if t.id != first.id)
+
+
+@pytest.mark.parametrize("source", ["e1", "early", "session"])
+async def test_forgetting_withdraws_derivatives_of_previous_thoughts(harness, source):
+    from magi.memory.source_event_governance import chat_session_source_reference
+
+    h = harness
+    first, second = await _make_descendant(h)
+    detail = await h.service.detail("u1", "p1", second.id)
+    assert {e.event_id for e in detail.evidence} == {"new-e1", "new-e2"}
+    await h.store.forget_events(["unrelated"])
+    assert len((await h.service.page("u1", "p1")).items) == 2
+    await h.service.dismiss("u1", "p1", first.id)
+    assert (await h.service.page("u1", "p1")).items == []
+    if source == "session":
+        source = chat_session_source_reference(user_id="u1", session_id="first")
+    await h.store.forget_events([source])
+    assert await h.store.rows("u1", "p1") == []
+
+
+async def test_uncited_material_must_stay_visible_but_not_appear_as_a_citation(harness):
+    h = harness
+    h.events.append(dict(h.events[0], event_id="e3", content="A child announced each subway stop."))
+    assert await h.service.reflect("u1", "p1") == "completed"
+    item = (await h.service.page("u1", "p1")).items[0]
+    assert len((await h.service.detail("u1", "p1", item.id)).evidence) == 2
+    h.service._allow_event.side_effect = lambda event, persona: event["event_id"] != "e3"
+    with pytest.raises(KeyError):
+        await h.service.detail("u1", "p1", item.id)
+    assert (await h.service.page("u1", "p1")).items == []
+    await h.store.forget_events(["e3"])
+    assert not await h.store.rows("u1", "p1")
+
+
+@pytest.mark.parametrize("change", ["suppress", "delete", "edited"])
+async def test_review_cannot_publish_after_prior_thought_lost_support(harness, change):
+    h = harness
+    first, _ = await _make_descendant(h)
+    h.events.append(dict(h.events[-1], event_id="third"))
+    h.evidence.recent.return_value = h.events[2:]
+    h.settings.reflection_daily_limit = 5
+
+    async def review(_):
+        if change == "suppress":
+            await h.service.dismiss("u1", "p1", first.id)
+        elif change == "delete":
+            h.events.pop(0)
+        else:
+            h.events[0]["content"] += " changed"
+        return '{"supported":[true]}'
+
+    h.service._verify.side_effect = review
+    assert await h.service.reflect("u1", "p1") == "stale"
+    assert not (await h.service.page("u1", "p1")).items
+
+
+async def test_incomplete_manifests_fail_closed_and_are_scrubbed_on_forget(harness):
+    from magi.core.sqlite import sqlite_connection_async
+
+    h = harness
+    await h.service.reflect("u1", "p1")
+    async with sqlite_connection_async(h.store.db_path) as db:
+        await db.execute("UPDATE persona_reflections SET evidence_json='{}'")
+        await db.commit()
+    assert not (await h.service.page("u1", "p1")).items
+    await h.store.forget_events(["uncited"])
+    assert not await h.store.rows("u1", "p1")

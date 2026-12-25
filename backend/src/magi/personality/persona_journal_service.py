@@ -22,10 +22,11 @@ from ..config.models import LLMScenario
 from ..llm.background_budget import get_background_llm_budget_guard
 from ..llm.provider import get_scenario_llm_pool
 from ..llm.provider_bridge import LLMProviderBridge
-from ..memory.reflection_evidence import ReflectionEvidenceReader, evidence_digest
+from ..memory.reflection_evidence import JournalEvidenceReader, journal_digest
 from .loader import PersonalityConfig
 from .persona_repository import PersonaRepository
 from .reflection_grounding import has_grounded_authorship, review_payload, validate_citations
+from .reflection_lineage import ReflectionLineage, build_lineage
 from .reflection_models import ReflectionBatch, ReflectionDetail, ReflectionEvidenceDetail, ReflectionPage, ReflectionReview, ReflectionShare
 from .reflection_store import ReflectionStore
 
@@ -128,7 +129,7 @@ def get_persona_journal_service() -> PersonaJournalService | None:
 
 
 class PersonaJournalService:
-    def __init__(self, *, store: ReflectionStore, evidence: ReflectionEvidenceReader,
+    def __init__(self, *, store: ReflectionStore, evidence: JournalEvidenceReader,
                  personas: PersonaRepository,
                  allow_event: Callable[[dict, str], Awaitable[bool]],
                  generate: Callable[[str], Awaitable[str]] | None = None,
@@ -142,23 +143,38 @@ class PersonaJournalService:
         self._lock = asyncio.Lock()
         self._reflection_embedding_cache: dict[tuple[str, str, str], list[float]] = {}
 
+    async def _current(self, user_id: str, persona_id: str, ids: list[str]) -> dict[str, dict]:
+        return {event["event_id"]: event for event in await self.evidence.current(user_id, ids)
+                if await self._allow_event(event, persona_id)}
+
     async def _valid_rows(self, user_id: str, persona_id: str) -> list[dict]:
+        """Validate complete generation inputs under the caller's memory guard."""
         persona = await self.personas.get(persona_id)
+        rows = await self.store.rows(user_id, persona_id, active_only=True)
+        if not rows:
+            return []
         revision = await self.evidence.governance_revision()
-        rows = await self.store.rows(user_id, persona_id)
-        active = [row for row in rows if row["status"] == "active"]
-        ids = list(dict.fromkeys(key for row in active for key in json.loads(row["evidence_json"])))
-        current = {event["event_id"]: event for event in await self.evidence.current(user_id, ids)}
-        for row in active:
-            expected = json.loads(row["evidence_json"])
-            valid = (row["persona_revision"] == persona.updated_at
-                     and row["governance_revision"] == revision
-                     and all(key in current and evidence_digest(current[key]) == digest
-                             for key, digest in expected.items()))
-            if not valid:
-                await self.store.set_status(user_id, persona_id, row["id"], "stale")
-                row["status"] = "stale"
-        return rows
+        manifests = {row["id"]: ReflectionLineage.read(row) for row in rows}
+        ids = list(dict.fromkeys(key for manifest in manifests.values() if manifest for key in manifest.events))
+        current = await self._current(user_id, persona_id, ids)
+        digests = {key: journal_digest(event) for key, event in current.items()}
+        valid_rows = []
+        for row in rows:
+            manifest = manifests[row["id"]]
+            if (manifest and row["persona_revision"] == persona.updated_at
+                    and row["governance_revision"] == revision
+                    and all(digests.get(key) == value for key, value in manifest.events.items())):
+                try:
+                    draft = self.store.thought(row)
+                except (ValueError, TypeError):
+                    pass
+                else:
+                    material = {key: current[key] for key in manifest.events}
+                    if has_grounded_authorship(draft, material):
+                        valid_rows.append(row)
+                        continue
+            await self.store.set_status(user_id, persona_id, row["id"], "stale")
+        return valid_rows
 
     async def page(self, user_id: str, persona_id: str) -> ReflectionPage:
         async with self.evidence.memory.memory_operation_guard():
@@ -179,11 +195,15 @@ class PersonaJournalService:
             row = next((row for row in rows if row["id"] == identity and row["status"] == "active"), None)
             if row is None:
                 raise KeyError("Thought is no longer available")
-            evidence = await self.evidence.current(user_id, list(json.loads(row["evidence_json"])))
-            return ReflectionDetail(thought=self.store.thought(row), evidence=[
+            thought = self.store.thought(row)
+            ids = list(dict.fromkeys(c.event_id for c in thought.citations))
+            evidence = await self._current(user_id, persona_id, ids)
+            if set(evidence) != set(ids):
+                raise KeyError("Thought is no longer available")
+            return ReflectionDetail(thought=thought, evidence=[
                 ReflectionEvidenceDetail(event_id=event["event_id"], source=event["source"],
                                          content=event["content"], occurred_at=event["timestamp"],
-                                         session_id=event.get("session_id")) for event in evidence
+                                         session_id=event.get("session_id")) for event in evidence.values()
             ])
 
     async def dismiss(self, user_id: str, persona_id: str, identity: str) -> None:
@@ -337,20 +357,26 @@ class PersonaJournalService:
                     return "no_material"
                 if await self.evidence.last_chat_at(user_id) > time.time() - 900:
                     return "waiting_for_idle"
-                snapshot = {event["event_id"]: evidence_digest(event) for event in events}
+                snapshot = {event["event_id"]: journal_digest(event) for event in events}
                 run_key = hashlib.sha256(json.dumps([user_id, persona_id, persona_revision, revision, snapshot], sort_keys=True).encode()).hexdigest()
                 if not await self.store.reserve(user_id, persona_id, run_key, daily_limit=settings.reflection_daily_limit):
                     return "unchanged_or_budget"
                 previous = await self._valid_rows(user_id, persona_id)
+                lineage, previous_thoughts = build_lineage(snapshot, events, previous)
+                prior_ids = {row["id"] for row in previous if row["id"] in lineage.parents}
 
             async def still_current() -> bool:
                 """Recheck under the memory guard before review and publication."""
                 current_settings = get_config().agent.personality
                 current_persona = await self.personas.get(persona_id)
-                current = {event["event_id"]: evidence_digest(event)
-                           for event in await self.evidence.current(user_id, list(snapshot))}
+                current = await self._current(user_id, persona_id, list(lineage.events))
+                if prior_ids:
+                    active = await self.store.rows(user_id, persona_id, active_only=True)
+                    if not prior_ids.issubset(row["id"] for row in active):
+                        return False
                 return bool(
-                    epoch == memory.memory_operation_epoch() and current == snapshot
+                    epoch == memory.memory_operation_epoch()
+                    and {key: journal_digest(event) for key, event in current.items()} == lineage.events
                     and revision == await self.evidence.governance_revision()
                     and current_persona.updated_at == persona_revision
                     and current_settings.enable_background_reflection
@@ -360,9 +386,7 @@ class PersonaJournalService:
             try:
                 prompt = json.dumps({
                     "persona": {"name": persona.name, "identity_core": asdict(persona.config.identity_core)},
-                    "previous_thoughts": [{"topic": row["topic"], "status": row["status"],
-                                           "content": json.loads(row["content_json"])["content"]}
-                                          for row in previous[:10] if row["status"] == "active"],
+                    "previous_thoughts": previous_thoughts,
                     "events": [{"event_id": event["event_id"], "author": event["author_type"],
                                 "content": event["content"][:1800]} for event in events],
                 }, ensure_ascii=False)
@@ -390,7 +414,7 @@ class PersonaJournalService:
                         return "stale"
                     for draft in batch.thoughts:
                         await self.store.save(user_id, persona_id, run_key=run_key, draft=draft,
-                                              evidence={c.event_id: snapshot[c.event_id] for c in draft.citations},
+                                              lineage=lineage,
                                               persona_revision=persona_revision, governance_revision=revision)
                     await self.store.finish(run_key, "completed")
                 return "completed"

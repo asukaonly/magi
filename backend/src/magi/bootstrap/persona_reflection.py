@@ -1,7 +1,7 @@
 """Connect quiet reflection to existing memory, chat and scheduling owners."""
 
 from ..identity.defaults import CANONICAL_LOCAL_USER
-from ..memory.reflection_evidence import ReflectionEvidenceReader
+from ..memory.reflection_evidence import JournalEvidenceReader
 from ..personality.growth_memory import forget_persona_growth_sources
 from ..personality.session_state import forget_session_state_sources
 from ..personality.persona_journal_service import PersonaJournalService, bind_persona_journal_service
@@ -50,7 +50,7 @@ class PersonaReflectionModule(LifecycleModule):
         memory = require_initialized(self._context.memory.unified_memory, "memory")
         self._personas = PersonaRepository(str(paths.persona_registry_db_path))
         self._service = PersonaJournalService(
-            store=ReflectionStore(str(paths.growth_db_path)), evidence=ReflectionEvidenceReader(memory),
+            store=ReflectionStore(str(paths.growth_db_path)), evidence=JournalEvidenceReader(memory),
             personas=self._personas, allow_event=self._allow_event,
         )
         bind_persona_journal_service(self._service)
@@ -68,6 +68,9 @@ class PersonaReflectionModule(LifecycleModule):
             return False
         message = await store.get_message(event.get("source_item_id") or "")
         return bool(message and message.persona_id == persona_id
+                    and turn.session_id == event.get("session_id") == message.session_id
+                    and turn.turn_id == message.turn_id and not turn.superseded_by_turn_id
+                    and message.role == event.get("author_type") and message.role in {"user", "assistant"}
                     and message.user_id == event["user_id"] and message.is_visible
                     and not message.replaced_by_message_id)
 

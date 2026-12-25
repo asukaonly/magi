@@ -537,17 +537,34 @@ share one reflection attempt. No tools or external discovery run in this workflo
 `PersonaJournalService` now produces structured perspectives, self-reviews and open
 questions from eligible L1 records. Chat evidence must belong to the captured
 persona and a completed, visible turn. Memory owns source reads, correction and
-forget barriers. Exact citations and an independent model review must pass before
-publication. Model review is a fallible screening step, not factual proof.
+forget barriers. Each excerpt must occur in the supplied window. The host rejects
+assistant-only testimony about other people and checks attributed quotations.
+The separate reviewer receives only each thought's attributed excerpts. It still
+has to judge paraphrases and unsupported inferences. Its verdict is fallible.
 
 The growth-memory owner stores thoughts and bounded-run receipts in dedicated
 tables, independently of relationship counters and milestones. Existing ungrounded
 journal milestones remain historical records and are not injected into prompts.
-User suppression is durable by persona and topic. Missing or modified evidence,
-changed memory-governance revisions and edited personas invalidate active thoughts.
-All writes recheck the memory epoch, evidence, persona revision and current flags.
-The first implementation conservatively invalidates thoughts on any subject revision;
-finer dependency tracking can replace this only with equivalent correction coverage.
+User suppression is durable by persona and topic. A newer thought on the same
+topic retires the old one.
+
+The citations shown in detail are a subset of the withdrawal dependencies.
+The latter include identities and digests for **every** generation input,
+turn/session references and the transitive sources of earlier thoughts supplied
+to the generator. A predecessor that cannot fit the 96-event, 24-ancestor budget
+is omitted before generation. Never truncate a published lineage. Dismissing a
+thought retires existing descendants. Forgetting an input physically withdraws
+even stale and dismissed derivatives. Incomplete manifests are ineligible and
+are conservatively scrubbed on source withdrawal.
+
+The journal reader checks authoritative source, session, time-range, correction,
+egress and identity barriers on reuse. Ordinary subject revisions no longer
+expire a journal. A mapped correction excludes its evidence, including uncited
+inputs. Unknown evidence scope fails closed. Clears, identity decisions, unscoped
+corrections and edited personas retain conservative version fences. Attention
+watches keep their independent revision contract. Review and publication
+revalidate the memory epoch, entire lineage, persona revision, suppression and
+current settings under the memory guard.
 
 Chat context retrieves at most two currently valid thoughts using lexical
 matches and semantic similarity when available. Interpretations remain subordinate to current instructions and factual

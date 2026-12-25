@@ -7,6 +7,7 @@ import time
 import aiosqlite
 
 from ..core.sqlite import sqlite_connection_async, secure_compact_sqlite
+from .reflection_lineage import ReflectionLineage
 from .reflection_models import PersonaReflection, ReflectionDraft
 
 
@@ -18,21 +19,30 @@ class ReflectionStore:
         if not event_ids:
             return
         async with sqlite_connection_async(self.db_path) as db:
-            cursor = await db.execute(
-                "DELETE FROM persona_reflections WHERE EXISTS (SELECT 1 FROM json_each(evidence_json) "
-                "WHERE key IN (SELECT value FROM json_each(?)))", (json.dumps(event_ids),),
+            await db.execute(
+                # An incomplete manifest cannot prove a forgotten input was absent.
+                """DELETE FROM persona_reflections WHERE CASE
+                     WHEN NOT json_valid(evidence_json) THEN 1
+                     WHEN json_type(evidence_json, '$.events') IS NOT 'object' THEN 1
+                     WHEN json_type(evidence_json, '$.parents') IS NOT 'array' THEN 1
+                     WHEN json_type(evidence_json, '$.references') IS NOT 'array' THEN 1
+                     ELSE EXISTS (SELECT 1 FROM json_each(evidence_json, '$.events')
+                                  WHERE key IN (SELECT value FROM json_each(?1)))
+                       OR EXISTS (SELECT 1 FROM json_each(evidence_json, '$.references')
+                                  WHERE value IN (SELECT value FROM json_each(?1))) END""",
+                (json.dumps(event_ids),),
             )
-            changed = cursor.rowcount > 0
             await db.commit()
-        if changed:
-            await secure_compact_sqlite(self.db_path)
+        # A retry may follow a crash after commit but before physical cleanup.
+        await secure_compact_sqlite(self.db_path)
 
-    async def rows(self, user_id: str, persona_id: str, *, limit: int = 100) -> list[dict]:
+    async def rows(self, user_id: str, persona_id: str, *, limit: int = 100, active_only: bool = False) -> list[dict]:
         async with sqlite_connection_async(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             cursor = await db.execute(
-                "SELECT * FROM persona_reflections WHERE user_id=? AND persona_id=? ORDER BY created_at DESC LIMIT ?",
-                (user_id, persona_id, limit),
+                "SELECT * FROM persona_reflections WHERE user_id=? AND persona_id=? AND (?=0 OR status='active') "
+                "ORDER BY created_at DESC, id DESC LIMIT ?",
+                (user_id, persona_id, active_only, limit),
             )
             return [dict(row) for row in await cursor.fetchall()]
 
@@ -95,7 +105,7 @@ class ReflectionStore:
             return cursor.rowcount > 0
 
     async def save(self, user_id: str, persona_id: str, *, run_key: str, draft: ReflectionDraft,
-                   evidence: dict[str, str], persona_revision: float, governance_revision: str) -> None:
+                   lineage: ReflectionLineage, persona_revision: float, governance_revision: str) -> None:
         topic = draft.topic.strip().casefold()
         identity = hashlib.sha256(f"{run_key}:{topic}".encode()).hexdigest()
         async with sqlite_connection_async(self.db_path) as db:
@@ -114,16 +124,26 @@ class ReflectionStore:
                 "INSERT OR IGNORE INTO persona_reflections "
                 "(id,user_id,persona_id,topic,content_json,evidence_json,persona_revision,governance_revision,created_at) "
                 "VALUES (?,?,?,?,?,?,?,?,?)",
-                (identity, user_id, persona_id, topic, draft.model_dump_json(), json.dumps(evidence),
+                (identity, user_id, persona_id, topic, draft.model_dump_json(), lineage.model_dump_json(),
                  persona_revision, governance_revision, time.time()),
             )
             await db.commit()
 
     async def set_status(self, user_id: str, persona_id: str, identity: str, status: str) -> bool:
         async with sqlite_connection_async(self.db_path) as db:
+            await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
                 "UPDATE persona_reflections SET status=? WHERE user_id=? AND persona_id=? AND id=? AND status!='dismissed'",
                 (status, user_id, persona_id, identity),
             )
+            if status == "dismissed" and cursor.rowcount:
+                await db.execute(
+                    """UPDATE persona_reflections SET status='stale'
+                       WHERE user_id=? AND persona_id=? AND status='active' AND
+                       CASE WHEN json_valid(evidence_json) THEN EXISTS (
+                           SELECT 1 FROM json_each(evidence_json, '$.parents') WHERE value=?
+                       ) ELSE 1 END""",
+                    (user_id, persona_id, identity),
+                )
             await db.commit()
             return cursor.rowcount > 0

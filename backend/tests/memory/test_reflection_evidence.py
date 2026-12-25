@@ -71,3 +71,63 @@ async def test_background_generation_and_reuse_check_current_egress_rules(tmp_pa
     policy.enabled = True
     assert [event["event_id"] for event in await reader.current("u1", list(events))] == ["public"]
     assert [event["event_id"] for event in await reader.recent("u1")] == ["public"]
+
+
+async def test_journal_checks_scoped_ledger_instead_of_ordinary_subject_updates(tmp_path, ensure_db_schema):
+    from magi.memory.l2.corrections.models import CorrectionKind, CorrectionTargetKind, NewMemoryCorrection
+    from magi.memory.l2.corrections.repository import MemoryCorrectionRepository
+    from magi.memory.reflection_evidence import JournalEvidenceReader
+
+    path = tmp_path / "memory.db"
+    ensure_db_schema("memory_shared", path)
+    base = dict(user_id="u", source="chat", event_type="USER_MESSAGE", cognition_eligible=True,
+                content="A user statement", timestamp=12, memory_domain="user_authored", author_type="user",
+                l1_retrieval_scope="fact_authoritative")
+    rows = [dict(base, event_id=key, turn_id=f"turn-{key}") for key in ("a", "b", "c")]
+    l1 = SimpleNamespace(query_events=AsyncMock(return_value=rows), fetch_events=AsyncMock(return_value=rows))
+    journal = JournalEvidenceReader(SimpleNamespace(l1=l1, memory_db_path=str(path)))
+    ids = ["a", "b", "c"]
+    initial = await journal.governance_revision()
+    async with sqlite_connection_async(path) as db:
+        await db.execute("INSERT INTO memory_subject_revisions VALUES ('unrelated', 1, 12)")
+        await db.commit()
+    assert await journal.governance_revision() == initial
+    repository = MemoryCorrectionRepository(str(path))
+
+    async def correct(key, events):
+        await repository.create(NewMemoryCorrection(
+            correction_id=key, request_id=key, actor_id="u", target_kind=CorrectionTargetKind.ASSERTION,
+            target_id=key, slot_key="interest", claim_fingerprint=key, correction_kind=CorrectionKind.RECORD_ERROR,
+            before={"evidence_events": events}, request_fingerprint=key, created_at=13,
+        ), subject_keys=["subject"])
+
+    await correct("scoped", ["b"])
+    assert await journal.governance_revision() == initial
+    assert [r["event_id"] for r in await journal.current("u", ids)] == ["a", "c"]
+    async with sqlite_connection_async(path) as db:
+        await db.execute("INSERT INTO memory_source_event_tombstones VALUES ('turn-a','removed',14)")
+        await db.commit()
+    assert [r["event_id"] for r in await journal.recent("u")] == ["c"]
+    await correct("unknown", "malformed")
+    assert await journal.governance_revision() != initial
+    assert not await journal.current("u", ids)
+    assert not await journal.recent("u")
+
+
+async def test_journal_identity_and_clear_fences_are_durable(tmp_path, ensure_db_schema):
+    from magi.memory.reflection_evidence import JournalEvidenceReader
+
+    path = tmp_path / "memory.db"
+    ensure_db_schema("memory_shared", path)
+    journal = JournalEvidenceReader(SimpleNamespace(memory_db_path=str(path)))
+    initial = await journal.governance_revision()
+    async with sqlite_connection_async(path) as db:
+        await db.execute("""INSERT INTO entity_identity_operations VALUES
+            ('identity', 'request', 'hash', 'merge', 'old', 'new', 'person', 'person', 'u', '{}', 23)""")
+        await db.commit()
+    merged = await journal.governance_revision()
+    assert merged != initial
+    async with sqlite_connection_async(path) as db:
+        await db.execute("UPDATE memory_clear_state SET generation = generation + 1")
+        await db.commit()
+    assert await journal.governance_revision() != merged
