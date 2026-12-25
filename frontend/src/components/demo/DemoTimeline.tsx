@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { PanelStatus } from '@/components/ui/panel-status';
 import type { DemoRecord, DemoTimeline as Timeline } from '@/runtime/demo/contracts';
 import { RecordRow } from './RecordRow';
+import { originalIds } from './readerQueries';
 import { Originals, ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK, useDemoExperiences } from './ReaderControls';
 import { periodLabel, ReaderDate, type ReadingPeriod } from './ReaderDate';
 import { useReadingPosition } from './useReadingPosition';
@@ -52,19 +53,27 @@ function JourneyDay({ visit, records }: { visit: TimelineProps; records: DemoRec
   const journey = experiences.data.saved.find(item => item.id === 'journey');
   const chapters = journey?.chapters.filter(chapter => records.some(row => chapter.refs.includes(row.id)));
   if (!journey || !chapters?.length) return <Records {...visit} records={records} />;
+  const song = visit.state.transcript.find(turn => turn.id === 'train');
+  const songIds = song ? originalIds(song) : [];
 
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <ReaderLink label={journey.title} onClick={() => visit.goExperience(journey.id)} />
+        <h1 className="text-sm font-medium">{t('highlights', { count: chapters.length })}</h1>
         <Button variant="outline" size="xs" onClick={() => visit.onPeriodChange({ day: visit.day, scale: 'day', readChapters: false })}>
           {t('seeDay')}
         </Button>
       </div>
+      <div className="flex flex-wrap items-center gap-x-5">
+        <ReaderLink label={journey.title} onClick={() => visit.goExperience(journey.id)} />
+        {songIds.length > 0 && (
+          <ReaderLink label={t('songEvidence', { count: songIds.length })} onClick={() => visit.openEvidence(songIds)} />
+        )}
+      </div>
       <div className="divide-y divide-border/60">
         {chapters.map(chapter => {
           // Replies belong beside the original message, never in its evidence count.
-          const rows = records.filter(row => row.source !== 'photo' && chapter.refs.includes(
+          const rows = records.filter(row => chapter.refs.includes(
             row.source === 'chat' && row.role === 'assistant' ? row.reply_to : row.id,
           ));
           return (

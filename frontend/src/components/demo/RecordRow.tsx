@@ -1,7 +1,12 @@
 import { ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SourceIcon } from '@/components/timeline/immersive/SourceIcon';
-import type { DemoRecord } from '@/runtime/demo/contracts';
+import type { DemoRecord, DemoSource } from '@/runtime/demo/contracts';
+
+export function RecordSourceIcon({ source, className }: { source: DemoSource; className?: string }) {
+  const icon = source === 'browser' ? 'chrome_history' : source === 'note' ? 'manual_entry' : source;
+  return <SourceIcon sourceType={icon} className={className} />;
+}
 
 interface RecordRowProps {
   record: DemoRecord;
@@ -14,7 +19,6 @@ interface RecordRowProps {
 export function RecordRow({ record, onClick, showDay, compact }: RecordRowProps) {
   const { t } = useTranslation('demo');
   const { source, at } = record;
-  const icon = source === 'browser' ? 'chrome_history' : source === 'note' ? 'manual_entry' : source;
   const description = () => {
     switch (record.source) {
       case 'chat': case 'note': return record.text;
@@ -34,7 +38,7 @@ export function RecordRow({ record, onClick, showDay, compact }: RecordRowProps)
     </time>
     <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
       <span className="inline-flex shrink-0 items-center gap-1.5 text-xs leading-6 text-muted-foreground">
-        <SourceIcon sourceType={icon} className="size-3.5 self-center" />{label}
+        <RecordSourceIcon source={source} className="size-3.5 self-center" />{label}
       </span>
       <span className="min-w-[min(12rem,100%)] flex-1 wrap-anywhere text-sm leading-6">{description()}</span>
     </span>

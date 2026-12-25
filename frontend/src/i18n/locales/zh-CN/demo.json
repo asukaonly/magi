@@ -47,6 +47,28 @@
     "history": "看看口味怎么变了"
   },
   "sources": { "music": "音乐", "git": "Git", "browser": "浏览记录", "note": "手记", "chat": "对话", "photo": "照片", "calendar": "日历" },
+  "origin": {
+    "open": "这些记录是怎么留下来的？",
+    "sample": "这段故事用的是虚构记录。示例在本机运行，没有读取你的应用或文件。",
+    "song": "$t(demo:cast.user)不用特意记下歌名",
+    "trace": {
+      "browser": "她出发前查了去宇治的电车，浏览器里还留着网页标题。",
+      "photo": "京都站和宇治站的两张照片，留下了拍摄时间和地点。",
+      "music": "两次拍照之间，播放器记下了当时的曲名。"
+    },
+    "all": "查看全部来源",
+    "collapse": "收起全部来源",
+    "connected": "这 90 天里，连接应用后留下的记录",
+    "written": "$t(demo:cast.user)写下的手记和她与$t(demo:cast.assistant)的对话",
+    "records_one": "{{count}} 条",
+    "records_other": "{{count}} 条",
+    "messages_one": "{{count}} 条消息",
+    "messages_other": "{{count}} 条消息",
+    "context": "消息数包含$t(demo:cast.assistant)的回复。回复只用来还原当时的对话。",
+    "control": "换成你，可以只连一个应用",
+    "permission": "在「记忆 → 来源」里选择应用，查看它能读取的内容，再决定是否授权。你可以暂停同步，已经同步的记录需要单独删除。",
+    "privacy": "使用云端模型时，允许发送的内容可能交给模型服务商处理。"
+  },
   "record": {
     "originals": "原始记录",
     "context": "过去的对话。$t(demo:cast.assistant)的回复只用来还原当时的上下文。",

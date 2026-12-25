@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { demoResponses, type DemoScale } from '@/runtime/demo/contracts';
 import type { DemoClient } from '@/runtime/demo/client';
 import { DemoTimeline } from '@/components/demo/DemoTimeline';
+import { DemoChat } from '@/components/demo/DemoChat';
 import { DemoSearch } from '@/components/demo/DemoSearch';
 import { DemoExperiences } from '@/components/demo/DemoExperiences';
 import { DemoMemories, type MemorySection } from '@/components/demo/DemoMemories';
@@ -17,6 +18,7 @@ import recaps from '../../../demo-content/cheng/recaps.json';
 import records from '../../../demo-content/cheng/days/03.json';
 import turns from '../../../demo-content/cheng/turns.json';
 import memories from '../../../demo-content/cheng/memories.json';
+import dialogues from '../../../demo-content/cheng/dialogues.json';
 
 const revision = 'a'.repeat(32);
 const day = '2025-11-24';
@@ -30,6 +32,9 @@ const state = demoResponses.state.parse({
   })),
   transcript: [], prompts: [], decisions: {},
   actions: { pin: [{ to: 'accepted' }, { to: 'dismissed' }], tower: [{ to: 'accepted' }, { to: 'dismissed' }] },
+});
+const trainState = demoResponses.state.parse({
+  ...state, transcript: [{ ...dialogues.find(row => row.id === 'train'), origin: 'scripted' }],
 });
 
 function timeline(date: string, scale: DemoScale) {
@@ -82,6 +87,46 @@ function CalendarView({ day, ...props }: ReaderProps & { day: string; recordId?:
 
 beforeEach(async () => { await i18n.changeLanguage('zh-CN'); });
 
+it('explains the song using only its sources, then shows all manifest counts without connecting anything', async () => {
+  const { props, show } = visit();
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  try {
+    render(show(<DemoChat {...props} state={trainState} storyId="sky" ask={vi.fn()} goMemory={vi.fn()} find={vi.fn()} />));
+    fireEvent.click(await screen.findByRole('button', { name: '这些记录是怎么留下来的？' }));
+    const sheet = within(screen.getByRole('dialog'));
+    expect(sheet.getByText(/没有读取你的应用或文件/)).toBeVisible();
+    expect(sheet.getByText(/已经同步的记录需要单独删除/)).toBeVisible();
+    expect(sheet.getByText(/云端模型/)).toBeVisible();
+    expect(sheet.getAllByRole('term').map(item => item.textContent)).toEqual(['浏览记录', '照片', '音乐']);
+    fireEvent.click(sheet.getByRole('button', { name: '查看全部来源' }));
+    for (const [kind, count] of Object.entries(manifest.sources)) {
+      expect(sheet.getByText(kind === 'chat' ? `${count} 条消息` : `${count} 条`)).toBeVisible();
+    }
+    expect(sheet.getByText(/回复只用来还原当时的对话/)).toBeVisible();
+    fireEvent.click(sheet.getByRole('button', { name: '收起全部来源' }));
+    expect(sheet.queryByText('手记')).toBeNull();
+    expect(props.client.evidence).toHaveBeenCalledOnce();
+    expect(props.client.state).not.toHaveBeenCalled();
+    expect(props.client.search).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('keeps the song answer evidence distinct from nearby highlights and their chapter sources', async () => {
+  const { props, show } = visit();
+  render(show(<CalendarView {...props} state={trainState} day={day} recordId="1124-1035" />));
+  expect(await screen.findByText('当天精选 · 2 个片段')).toBeVisible();
+  expect(screen.getByText('京都府·车厢内')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '找歌用到的 4 条记录' }));
+  expect(props.openEvidence).toHaveBeenCalledWith(['1124-0912', '1124-1019', '1124-1035', '1124-1126']);
+  fireEvent.click(screen.getAllByText('整章依据 · 4 条')[0]);
+  expect(props.openEvidence).toHaveBeenLastCalledWith(['1124-1035', '1124-1038', '1124-1041', '1124-1126']);
+  fireEvent.click(screen.getByText('查看全天'));
+  expect(screen.queryByText(/当天精选/)).toBeNull();
+  expect(screen.getAllByRole('listitem')).toHaveLength(28);
+});
+
 it('surfaces a genuine review, keeps the clarification outside the profile and lets the reader ask again', async () => {
   const { props, show } = visit();
   const updated = { ...state, revision: 'b'.repeat(32), decisions: { camp: 'clarified' } };
@@ -114,6 +159,7 @@ it('pairs the train and river chapters with the old conversation without using r
   const { props, show } = visit();
   render(show(<CalendarView {...props} day={day} recordId="1124-1035" />));
   expect(await screen.findByText('来不及拍的一张')).toBeVisible();
+  expect(screen.queryByText(/找歌用到的/)).toBeNull();
   expect(screen.getByText('没赶下一站')).toBeVisible();
   expect(screen.getByText(/花の塔 · さユり/)).toBeVisible();
   expect(screen.getByText(/我没去伏见稻荷/)).toBeVisible();

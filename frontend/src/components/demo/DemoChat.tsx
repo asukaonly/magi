@@ -1,29 +1,35 @@
-import { useRef, useState, type Ref } from 'react';
+import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronDown, ChevronRight } from 'lucide-react';
 import { demoAvatar } from '@/runtime/demo/companion';
 import { Button } from '@/components/ui/button';
-import type { DemoTurn } from '@/runtime/demo/contracts';
+import type { DemoOriginal, DemoTurn } from '@/runtime/demo/contracts';
 import { evidenceKey, originalIds } from './readerQueries';
 import { useConversationScroll } from './useConversationScroll';
 import { RecordRow } from './RecordRow';
+import { SongSources } from './SongSources';
 import { ReaderStatus } from './ReaderControls';
 import type { ReaderProps } from './visit';
 import { FollowUps, TurnLinks, type ChatProps } from './StoryChoices';
 
-function InlineRecords({ visit, ids }: { visit: ReaderProps; ids: string[] }) {
+function InlineRecords({ visit, ids, children }: {
+  visit: ReaderProps; ids: string[]; children?: (records: DemoOriginal[]) => ReactNode;
+}) {
   const records = useQuery({
     queryKey: evidenceKey(ids),
     queryFn: ({ signal }) => visit.client.evidence(ids, signal),
   });
   if (!records.data) return <ReaderStatus query={records} />;
-  return <div className="divide-y divide-border/50 border-l-2 border-border/70 pl-2">
-    {records.data.records.map(record =>
-      <RecordRow key={record.id} compact showDay record={record} onClick={() => {
-        if (record.source === 'chat') visit.openThread(record.thread, record.id);
-        else visit.goDay(record.at.slice(0, 10), record.id);
-      }} />)}
+  return <div className="border-l-2 border-border/70 pl-2">
+    <div className="divide-y divide-border/50">
+      {records.data.records.map(record =>
+        <RecordRow key={record.id} compact showDay record={record} onClick={() => {
+          if (record.source === 'chat') visit.openThread(record.thread, record.id);
+          else visit.goDay(record.at.slice(0, 10), record.id);
+        }} />)}
+    </div>
+    {children?.(records.data.records)}
   </div>;
 }
 
@@ -48,7 +54,9 @@ function Turn({ visit, turn, answerRef }: {
             {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
             {t('chat.basis', { count: ids.length })}
           </Button>
-          {expanded && <InlineRecords visit={visit} ids={ids} />}
+          {expanded && <InlineRecords visit={visit} ids={ids}>
+            {records => turn.id === 'train' && <SongSources records={records} counts={visit.state.edition.sources} />}
+          </InlineRecords>}
         </div>}
         <TurnLinks visit={visit} id={turn.id} ids={ids} />
       </div>

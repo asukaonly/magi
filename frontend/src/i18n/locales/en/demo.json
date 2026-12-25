@@ -47,6 +47,28 @@
     "history": "See how her tastes changed"
   },
   "sources": { "music": "Music", "git": "Git", "browser": "Browsing", "note": "Notes", "chat": "Chat", "photo": "Photos", "calendar": "Calendar" },
+  "origin": {
+    "open": "Where did these records come from?",
+    "sample": "This sample runs on your device with fictional records. It doesn’t read your apps or files.",
+    "song": "$t(demo:cast.user) didn’t need to write down the song",
+    "trace": {
+      "browser": "The page title in her browsing history shows the train route she looked up before leaving.",
+      "photo": "Photos at Kyoto and Uji stations show when and where she took them.",
+      "music": "Between the photos, her music player logged the title of the song."
+    },
+    "all": "See all sources",
+    "collapse": "Hide all sources",
+    "connected": "Records from connected apps over 90 days",
+    "written": "$t(demo:cast.user)’s notes and conversations with $t(demo:cast.assistant)",
+    "records_one": "{{count}} record",
+    "records_other": "{{count}} records",
+    "messages_one": "{{count}} message",
+    "messages_other": "{{count}} messages",
+    "context": "The message count includes $t(demo:cast.assistant)’s replies, which only provide context.",
+    "control": "You can start with just one app",
+    "permission": "Under Memory → Sources, choose an app and review what it can read before granting access. You can pause sync. Records already synced are deleted separately.",
+    "privacy": "If you use a cloud model, the provider may process content you allow Magi to send."
+  },
   "record": {
     "originals": "Original records",
     "context": "Earlier conversation. $t(demo:cast.assistant)’s replies are here for context only.",
