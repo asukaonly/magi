@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Search, X } from 'lucide-react';
@@ -21,6 +21,7 @@ import { memoryEvidenceIds, parseMemoryRecordRef, searchEvidenceTarget } from '@
 import { EmptyStateAvailableSources } from '@/components/empty-state/EmptyStateAvailableSources';
 import { QuickEntrySheet } from '@/components/timeline/manual-entries/QuickEntrySheet';
 import { MemoryArchiveHistory } from './MemoryArchiveHistory';
+import { RecallResults } from './RecallResults';
 import MemoryPageFrame, {
   memoryToolbarItemClass,
   MEMORY_FILTER_INPUT_CLASS,
@@ -264,11 +265,12 @@ function RecallView({ eventId }: { eventId: string | null }) {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [entrySheetOpen, setEntrySheetOpen] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
   const composing = useRef(false);
   const {
     loading, stats, searchQuery, setSearchQuery, searchResults, searching, searchError, handleSearch,
-    includeConversation, setIncludeConversation, cancelSearch, searchInterrupted,
-  } = useMemory({ initialLoadScope: 'overview' });
+    includeConversation, setIncludeConversation, cancelSearch, searchInterrupted, searchAccessDenied,
+  } = useMemory({ initialLoadScope: 'overview', progressiveSearch: true });
 
   const resetSearch = useCallback(() => {
     setHasSearched(false);
@@ -276,7 +278,11 @@ function RecallView({ eventId }: { eventId: string | null }) {
     setIncludeConversation(false);
   }, [setSearchQuery, setIncludeConversation]);
   const recordDraft = useRecallFromRecord(eventId, setSearchQuery, resetSearch);
-  const { selected } = recordDraft;
+  const { release } = recordDraft;
+  useEffect(() => {
+    if (searchAccessDenied) release();
+  }, [release, searchAccessDenied]);
+  const selected = searchAccessDenied ? undefined : recordDraft.selected;
   const speaker = selected && traceSpeaker(selected, t);
   const oneTimeScope = selected?.conversationOnly === true;
   const isDeveloper = developerMode === true;
@@ -356,7 +362,9 @@ function RecallView({ eventId }: { eventId: string | null }) {
   const memoryTotal = stats.stored_records ?? 0;
   const showColdStartGuide = !recordDraft.status && !loading && hasLoadedMemoryTotal && memoryTotal === 0 && !hasSearched && noResults;
   const showSearching = hasSearched && searching;
-  const partial = searchResults.trace?.assertion_semantic_incomplete === true;
+  const preview = showSearching && !noResults;
+  const degraded = searchResults.trace?.model_budget?.degraded === true;
+  const partial = degraded || searchResults.trace?.assertion_semantic_incomplete === true;
   const archive = searchResults.trace?.archive_coverage;
   const continuation = archive?.next_cursor;
   const archiveIncomplete = archive && archive.status !== 'complete';
@@ -402,7 +410,7 @@ function RecallView({ eventId }: { eventId: string | null }) {
               <X className="size-4" aria-hidden />
             </Button>
           </div>
-        ) : recordDraft.status && (
+        ) : !searchAccessDenied && recordDraft.status && (
           <p role="status" className="text-sm text-muted-foreground">
             {t(recordDraft.status === 'loading' ? 'common.loading' : 'memory.recall.unavailableRecord')}
           </p>
@@ -432,18 +440,26 @@ function RecallView({ eventId }: { eventId: string | null }) {
           </Button>
         </div>
 
-        <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
-          <Checkbox checked={includeConversation} onChange={(event) => {
-            setHasSearched(false);
-            setIncludeConversation(event.target.checked);
-          }} />
-          {t(oneTimeScope ? 'memory.recall.includeThisDialogue' : 'memory.recall.includeConversation')}
-        </label>
+        <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+            <Checkbox checked={includeConversation} onChange={(event) => {
+              setHasSearched(false);
+              setIncludeConversation(event.target.checked);
+            }} />
+            {t(oneTimeScope ? 'memory.recall.includeThisDialogue' : 'memory.recall.includeConversation')}
+          </label>
+          {showSearching && (
+            <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span>{t(preview ? 'memory.recall.searchingMore' : 'memory.recall.searching')}</span>
+              <Button variant="ghost" size="sm" className="h-8" onClick={cancelSearch}>{t('common.cancel')}</Button>
+            </div>
+          )}
+        </div>
 
         {hasSearched && searchInterrupted ? (
           <div role="status" className={MEMORY_EMPTY_PANEL_CLASS}>
             <p>{t('memory.recall.interrupted')}</p>
-            <Button variant="outline" onClick={runSearch}>{t('common.retry')}</Button>
+            {searchQuery.trim() && <Button variant="outline" onClick={runSearch}>{t('common.retry')}</Button>}
           </div>
         ) : null}
 
@@ -472,14 +488,6 @@ function RecallView({ eventId }: { eventId: string | null }) {
           </aside>
         ) : null}
 
-        {showSearching ? (
-          <div role="status" className={`${MEMORY_EMPTY_PANEL_CLASS} flex items-center gap-2`}>
-            <LoadingSpinner className="h-4 w-4" />
-            <span>{t('memory.recall.searching')}</span>
-            <Button variant="ghost" onClick={cancelSearch}>{t('common.cancel')}</Button>
-          </div>
-        ) : null}
-
         {complete && selected && !selectedHit ? (
           <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span>{t(oneTimeScope && !includeConversation ? 'memory.recall.outsideDialogue' : 'memory.recall.selectionMiss')}</span>
@@ -493,20 +501,29 @@ function RecallView({ eventId }: { eventId: string | null }) {
         ) : null}
 
         {hasSearched && !searching && partial ? <div role="alert" className={MEMORY_EMPTY_PANEL_CLASS}>
-          <p>{t('memory.recall.partial')}</p>
+          <p>{t(degraded ? 'memory.recall.semanticIncomplete' : 'memory.recall.partial')}</p>
           <Button variant="outline" onClick={runSearch}>{t('common.retry')}</Button>
         </div> : null}
 
         {searchError ? (
           <div role="alert" className={MEMORY_EMPTY_PANEL_CLASS}>
-            <p>{t('memory.recall.searchFailed')}</p>
-            <Button variant="outline" onClick={runSearch}>{t('common.retry')}</Button>
+            <p>{t(searchAccessDenied ? 'memory.recall.accessDenied' : noResults ? 'memory.recall.searchFailed' : 'memory.recall.previewOnly')}</p>
+            {!searchAccessDenied && <Button variant="outline" onClick={runSearch}>{t('common.retry')}</Button>}
           </div>
         ) : null}
 
-        {displaySections.length > 0 ? (
-          <div data-testid="memory-recall-results" className="space-y-5">
-            {displaySections.map((section) => (
+        {(!noResults || complete) && (
+          <RecallResults
+            stage={preview ? 'preview' : searchError || archiveIncomplete || partial ? 'partial' : 'complete'}
+            viewport={viewport}
+            input={recordDraft.input}
+            onChanged={() => {
+              if (selected) recordDraft.reset();
+              else if (searching) cancelSearch();
+              else runSearch();
+            }}
+          >
+            {open => noResults ? null : displaySections.map((section) => (
               <section key={section.key} data-testid={`memory-recall-group-${section.key}`} className="space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="text-sm font-semibold text-[hsl(var(--memory-title))]">
@@ -537,7 +554,7 @@ function RecallView({ eventId }: { eventId: string | null }) {
                     }
                     return (
                       <article
-                        key={`${field}-${getSearchItemKey(item, index)}`}
+                        key={effectiveRawLayers ? `${field}-${getSearchItemKey(item, index)}` : getEvidenceDedupeKey(item) ?? `${field}-${index}`}
                         className="rounded-lg border border-[hsl(var(--memory-border)/0.46)] bg-[hsl(var(--memory-panel-elevated)/0.62)] px-4 py-3"
                       >
                         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -567,15 +584,15 @@ function RecallView({ eventId }: { eventId: string | null }) {
                             </div>
                           ) : null}
                         </div>
-                        <MemoryEvidenceButton target={searchEvidenceTarget(item, title)} onChanged={marked ? recordDraft.reset : runSearch} />
+                        <MemoryEvidenceButton target={searchEvidenceTarget(item, title)} onOpen={open} />
                       </article>
                     );
                   })}
                 </div>
               </section>
             ))}
-          </div>
-        ) : null}
+          </RecallResults>
+        )}
 
         {isDeveloper ? (
           <div className="space-y-3 pt-1">
@@ -613,6 +630,7 @@ function RecallView({ eventId }: { eventId: string | null }) {
       if (value === 'active' || value === 'history') changeTab(value);
     }}>
       <MemoryPageFrame
+        viewportRef={viewport}
         title={t('memory.recall.title')}
         description={t('memory.recall.subtitle')}
         hideHeader
@@ -656,7 +674,7 @@ const isRecord = (value: unknown): value is MemorySearchItem => (
 );
 
 const getSearchItemKey = (item: MemorySearchItem, index: number): string => {
-  const key = pickReadableValue(item, ['id', 'event_id', 'summary_id', 'episode_id', 'experience_id', 'skill_id']);
+  const key = pickReadableValue(item, ['event_id', 'id', 'summary_id', 'episode_id', 'experience_id', 'skill_id']);
   return key || String(index);
 };
 

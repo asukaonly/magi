@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { memoryApi, type L1Event } from '@/api/modules/memory';
-import { APP_EVENTS } from '@/constants/events';
+import { subscribeRecallInvalidation } from './recallInvalidation';
 
 export function readRecallEventId(state: unknown) {
   if (!state || typeof state !== 'object' || !('recallEventId' in state)) return null;
@@ -51,11 +51,6 @@ export function useRecallFromRecord(eventId: string | null, setQuery: (value: st
       active = false;
       reset();
     };
-    const onChange = (event: Event) => {
-      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
-      if (detail && typeof detail === 'object' && 'resource' in detail && detail.resource !== 'memory') return;
-      invalidate();
-    };
     if (draft.status === 'loading') {
       void memoryApi.getL1Events({ event_id: eventId, limit: 1 }).then(({ items }) => {
         if (!active) return;
@@ -69,14 +64,10 @@ export function useRecallFromRecord(eventId: string | null, setQuery: (value: st
         setDraft({ status: 'ready', selected });
       }).catch(() => { if (active) setDraft({ status: 'unavailable' }); });
     }
-    window.addEventListener(APP_EVENTS.MEMORY_CLEAR_STARTED, invalidate);
-    window.addEventListener(APP_EVENTS.CENTER_MAINTENANCE, invalidate);
-    window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, onChange);
+    const unsubscribe = subscribeRecallInvalidation(invalidate);
     return () => {
       active = false;
-      window.removeEventListener(APP_EVENTS.MEMORY_CLEAR_STARTED, invalidate);
-      window.removeEventListener(APP_EVENTS.CENTER_MAINTENANCE, invalidate);
-      window.removeEventListener(APP_EVENTS.CENTER_STATE_CHANGED, onChange);
+      unsubscribe();
     };
   }, [eventId, draft.status, reset, setQuery]);
 

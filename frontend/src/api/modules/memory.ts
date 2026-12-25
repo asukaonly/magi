@@ -439,6 +439,11 @@ const archiveCoverage = z.object({
   next_cursor: z.string().regex(/^[a-zA-Z0-9_-]{32}$/).nullable(),
 });
 
+const searchTrace = z.object({
+  archive_coverage: archiveCoverage.optional(),
+  model_budget: z.object({ degraded: z.boolean() }).optional(),
+});
+
 export interface MemorySearchResultPayload {
   l0_workbench: Array<Record<string, unknown>>;
   l1_events: Array<Record<string, unknown>>;
@@ -454,8 +459,26 @@ export interface MemorySearchResultPayload {
   l3_reflections: Array<Record<string, unknown>>;
   l4_procedures: Array<Record<string, unknown>>;
   structured_results?: Array<Record<string, unknown>>;
-  trace: Record<string, unknown> & { archive_coverage?: z.infer<typeof archiveCoverage> };
+  trace: Record<string, unknown> & z.infer<typeof searchTrace>;
 }
+
+// The preview can only contribute original records, never facts, bundles or coverage.
+const originalPreview = z.object({
+  l1_events: z.array(z.object({
+    event_id: z.string().trim().min(1),
+    content: z.string().refine(value => value.trim().length > 0),
+    title: z.string().nullish(),
+    source: z.string().nullish(),
+    event_type: z.string().nullish(),
+    author_type: z.string().nullish(),
+    timestamp: z.number().finite().nullish(),
+    metadata_json: z.record(z.string(), z.unknown()).nullish(),
+    memory_domain: z.string().nullish(),
+    conversation_only: z.boolean().optional(),
+    l1_retrieval_scope: z.string().nullish(),
+    deleted_at: z.null().optional(),
+  })),
+});
 
 export type MemorySearchQueryMode =
   | 'event_stream'
@@ -675,6 +698,19 @@ export const memoryApi = {
     unwrapMemoryResponse(await api.get<EmbeddingRebuildJob>(`/memory/embeddings/rebuild/${jobId}`)),
   cancelEmbeddingRebuild: async (jobId: string): Promise<EmbeddingRebuildJob> =>
     unwrapMemoryResponse(await api.post<EmbeddingRebuildJob>(`/memory/embeddings/rebuild/${jobId}/cancel`)),
+  previewSearch: async (query: string, options: {
+    include_conversation: boolean;
+    signal: AbortSignal;
+  }): Promise<Pick<MemorySearchResultPayload, 'l1_events'>> => {
+    const { signal, include_conversation } = options;
+    const payload = unwrapMemoryResponse(await api.post<unknown>(
+      '/memory/search/preview', { query, limit: 20, include_conversation }, { signal, timeout: 5_000 },
+    ));
+    const { l1_events } = originalPreview.parse(payload);
+    return { l1_events: l1_events.filter(event => include_conversation || (
+      !event.conversation_only && event.l1_retrieval_scope !== 'conversation_only' && event.author_type !== 'assistant'
+    )) };
+  },
   search: async (query: string, options?: {
     limit?: number;
     query_mode?: MemorySearchQueryMode;
@@ -687,7 +723,7 @@ export const memoryApi = {
       // A local model can be busy indexing the same import. Keep explicit cancellation available.
       '/memory/search', { ...filters, query, limit: options?.limit ?? 20 }, { signal, timeout: 90_000 },
     ));
-    z.object({ trace: z.object({ archive_coverage: archiveCoverage.optional() }) }).parse(result);
+    z.object({ trace: searchTrace }).parse(result);
     validateMemorySearchDisplay(result);
     return result;
   },

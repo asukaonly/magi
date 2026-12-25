@@ -18,13 +18,23 @@ import { memoryEvidenceIds, type MemoryEvidenceTarget } from '@/domain/memory/ev
 
 type Detail = { original?: L1Event; title: string; eventIds: string[]; correction: MemoryCorrectionUiTarget | null; status?: string };
 
-export function MemoryEvidenceButton({ target, onChanged, onCorrect, label, compact = false }: { target: MemoryEvidenceTarget; onChanged?: () => void; onCorrect?: () => void; label?: string; compact?: boolean }) {
+interface EvidenceAction {
+  target: MemoryEvidenceTarget;
+  label?: string;
+  compact?: boolean;
+  onChanged?: () => void;
+  onCorrect?: () => void;
+  /** Delegate to a list-owned reader when results can be reordered during a read. */
+  onOpen?: (target: MemoryEvidenceTarget, trigger: HTMLButtonElement) => void;
+}
+
+export function MemoryEvidenceButton({ target, onChanged, onCorrect, onOpen, label, compact = false }: EvidenceAction) {
   const { t } = useTranslation('app');
   const [open, setOpen] = useState(false);
   const actionLabel = label || t('memory.evidence.open');
   if (target.experienceId) return <div className="flex items-center gap-2">
     <Link to={experiencePath(target.experienceId)} className="text-xs text-primary hover:underline">{t('timeline.find.openExperience')}</Link>
-    {target.eventIds?.length ? <MemoryEvidenceButton target={{title:target.title, eventIds:target.eventIds}} onChanged={onChanged} label={t('timeline.find.original')}/> : null}
+    {target.eventIds?.length ? <MemoryEvidenceButton target={{ title: target.title, eventIds: target.eventIds }} onChanged={onChanged} onOpen={onOpen} label={t('timeline.find.original')} /> : null}
   </div>;
   return <>
     <Button
@@ -36,7 +46,7 @@ export function MemoryEvidenceButton({ target, onChanged, onCorrect, label, comp
       className={compact
         ? 'ml-1 inline-flex h-6 w-6 items-center justify-center rounded-md p-0 text-[hsl(var(--memory-muted)/0.75)] opacity-0 transition-opacity hover:text-[hsl(var(--memory-title))] focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100'
         : 'h-7 rounded-md px-2 text-xs text-[hsl(var(--memory-muted))] hover:text-[hsl(var(--memory-title))]'}
-      onClick={() => setOpen(true)}
+      onClick={event => onOpen ? onOpen(target, event.currentTarget) : setOpen(true)}
     >
       {compact ? <Info className="h-3.5 w-3.5" aria-hidden="true" /> : actionLabel}
     </Button>
@@ -44,7 +54,13 @@ export function MemoryEvidenceButton({ target, onChanged, onCorrect, label, comp
   </>;
 }
 
-function MemoryEvidenceDetail({ target, onChanged, onCorrect, onClose }: { target: MemoryEvidenceTarget; onChanged?: () => void; onCorrect?: () => void; onClose: () => void }) {
+export function MemoryEvidenceDetail({ target, onChanged, onCorrect, onClose, restoreFocus }: {
+  target: MemoryEvidenceTarget;
+  onChanged?: () => void;
+  onCorrect?: () => void;
+  onClose: () => void;
+  restoreFocus?: () => void;
+}) {
   const { t } = useTranslation('app');
   const scope = JSON.stringify(target);
   const targetRef = useRef(target);
@@ -144,7 +160,10 @@ function MemoryEvidenceDetail({ target, onChanged, onCorrect, onClose }: { targe
   const hasSummaryCard = Boolean(detail && (detail.title || detail.status || detail.correction || onCorrect));
   return <>
     <Dialog open={!correcting} onOpenChange={(value) => { if (!value) onClose(); }}>
-      <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto p-0">
+      <DialogContent
+        className="max-h-[85vh] max-w-lg overflow-y-auto p-0"
+        onCloseAutoFocus={restoreFocus && !correcting ? event => { event.preventDefault(); restoreFocus(); } : undefined}
+      >
         <DialogHeader className="border-b border-[hsl(var(--memory-divider)/0.5)] px-6 py-4">
           <DialogTitle className="text-base font-semibold text-[hsl(var(--memory-title))]">{t('memory.evidence.title')}</DialogTitle>
           <DialogDescription className="text-xs leading-5 text-[hsl(var(--memory-muted))]">{t('memory.evidence.description')}</DialogDescription>

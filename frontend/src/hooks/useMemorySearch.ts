@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { memoryApi, type MemorySearchQueryMode, type MemorySearchResultPayload } from '@/api/modules/memory';
-import { APP_EVENTS } from '@/constants/events';
+import { subscribeRecallInvalidation } from './recallInvalidation';
 
 const DEFAULT_SEARCH_RESULTS: MemorySearchResultPayload = {
   l0_workbench: [],
@@ -20,22 +20,24 @@ const DEFAULT_SEARCH_RESULTS: MemorySearchResultPayload = {
   trace: {},
 };
 
-export function useMemorySearch() {
+interface SearchSnapshot {
+  phase: 'idle' | 'searching' | 'interrupted' | 'result' | 'error' | 'denied';
+  results: MemorySearchResultPayload;
+}
+
+export function useMemorySearch(progressive = false) {
   const [searchQuery, updateQuery] = useState('');
   const [includeConversation, updateConversation] = useState(false);
-  const [searchResults, setSearchResults] = useState(DEFAULT_SEARCH_RESULTS);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState(false);
-  const [searchInterrupted, setInterrupted] = useState(false);
+  const [{ phase, results: searchResults }, setSnapshot] = useState<SearchSnapshot>({
+    phase: 'idle', results: DEFAULT_SEARCH_RESULTS,
+  });
   const pending = useRef<{ key: string; controller: AbortController } | null>(null);
 
   const invalidate = useCallback((interrupted: boolean) => {
     pending.current?.controller.abort();
     pending.current = null;
-    setSearching(false);
-    setSearchError(false);
-    setInterrupted(interrupted);
-    setSearchResults(DEFAULT_SEARCH_RESULTS);
+    const phase = interrupted ? 'interrupted' : 'idle';
+    setSnapshot(previous => previous.phase === phase ? previous : { phase, results: DEFAULT_SEARCH_RESULTS });
   }, []);
   const setSearchQuery = useCallback((query: string) => {
     invalidate(false);
@@ -48,21 +50,19 @@ export function useMemorySearch() {
   const cancelSearch = useCallback(() => invalidate(true), [invalidate]);
 
   useEffect(() => {
-    const onChanged = (event: Event) => {
-      const detail: unknown = event instanceof CustomEvent ? event.detail : null;
-      if (event.type === APP_EVENTS.CENTER_STATE_CHANGED && detail && typeof detail === 'object'
-        && 'resource' in detail && typeof detail.resource === 'string'
-        && !['memory', 'chat', 'plugins', 'config'].includes(detail.resource)) return;
-      invalidate(true);
-    };
-    const events = [APP_EVENTS.CENTER_STATE_CHANGED, APP_EVENTS.MEMORY_CLEAR_STARTED, APP_EVENTS.CENTER_MAINTENANCE];
-    events.forEach((event) => window.addEventListener(event, onChanged));
+    const unsubscribe = subscribeRecallInvalidation(resetOwner => {
+      cancelSearch();
+      if (resetOwner) {
+        updateQuery('');
+        updateConversation(false);
+      }
+    });
     return () => {
-      events.forEach((event) => window.removeEventListener(event, onChanged));
+      unsubscribe();
       pending.current?.controller.abort();
       pending.current = null;
     };
-  }, [invalidate]);
+  }, [cancelSearch]);
 
   const handleSearch = useCallback(async (queryMode?: MemorySearchQueryMode, archiveCursor?: string) => {
     const query = searchQuery.trim();
@@ -72,31 +72,70 @@ export function useMemorySearch() {
     pending.current?.controller.abort();
     const controller = new AbortController();
     pending.current = { key, controller };
-    setSearching(true);
-    setSearchError(false);
-    setInterrupted(false);
     // Each window gets a fresh authorization check. Never append stale results from an earlier page.
-    setSearchResults(DEFAULT_SEARCH_RESULTS);
-    try {
-      const result = await memoryApi.search(query, {
-        query_mode: queryMode,
-        include_conversation: includeConversation,
-        archive_cursor: archiveCursor,
-        signal: controller.signal,
+    setSnapshot({ phase: 'searching', results: DEFAULT_SEARCH_RESULTS });
+    const scope = { include_conversation: includeConversation, signal: controller.signal };
+    const previewIds = new Set<string>();
+    const readOriginals = async () => {
+      try {
+        return (await memoryApi.previewSearch(query, scope)).l1_events;
+      } catch {
+        // A missing preview is not a miss. Only the complete search can settle the request.
+        return [];
+      }
+    };
+    const recheckOriginals = async () => {
+      if (!previewIds.size || controller.signal.aborted) return [];
+      // Reread under the current policy. Never restore old text, even for a known event.
+      const fresh = await readOriginals();
+      return fresh.filter(row => typeof row.event_id === 'string' && previewIds.has(row.event_id));
+    };
+    if (progressive && !archiveCursor && !queryMode) {
+      void readOriginals().then(l1_events => {
+        if (controller.signal.aborted || !l1_events.length) return;
+        for (const row of l1_events) if (typeof row.event_id === 'string') previewIds.add(row.event_id);
+        setSnapshot({ phase: 'searching', results: { ...DEFAULT_SEARCH_RESULTS, l1_events } });
       });
-      if (!controller.signal.aborted) setSearchResults(result);
-    } catch {
-      if (!controller.signal.aborted) setSearchError(true);
+    }
+    try {
+      let result = await memoryApi.search(query, {
+        ...scope,
+        query_mode: queryMode,
+        archive_cursor: archiveCursor,
+      });
+      if (controller.signal.aborted) return;
+      if (previewIds.size && result.trace.model_budget?.degraded
+        && (!result.trace.archive_coverage || result.trace.archive_coverage.status === 'complete')
+        && !Object.values(result).some(value => Array.isArray(value) && value.length)) {
+        result = { ...result, l1_events: await recheckOriginals() };
+      }
+      if (!controller.signal.aborted) setSnapshot({ phase: 'result', results: result });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error && typeof error === 'object' && 'status' in error && (error.status === 401 || error.status === 403)) {
+        updateQuery('');
+        updateConversation(false);
+        setSnapshot({ phase: 'denied', results: DEFAULT_SEARCH_RESULTS });
+        return;
+      }
+      // Only retain verified originals on transport failures. Rejections, including
+      // permission and connection changes, must clear the entire snapshot.
+      const offline = error && typeof error === 'object' && 'kind' in error && error.kind === 'network';
+      const results = offline && previewIds.size
+        ? { ...DEFAULT_SEARCH_RESULTS, l1_events: await recheckOriginals() } : DEFAULT_SEARCH_RESULTS;
+      if (!controller.signal.aborted) setSnapshot({ phase: 'error', results });
     } finally {
       if (!controller.signal.aborted) {
         pending.current = null;
-        setSearching(false);
+        controller.abort();
       }
     }
-  }, [searchQuery, includeConversation]);
+  }, [searchQuery, includeConversation, progressive]);
 
   return {
-    searchQuery, setSearchQuery, searchResults, searching, searchError, handleSearch,
-    includeConversation, setIncludeConversation, cancelSearch, searchInterrupted,
+    searchQuery, setSearchQuery, searchResults, handleSearch,
+    includeConversation, setIncludeConversation, cancelSearch,
+    searching: phase === 'searching', searchError: phase === 'error' || phase === 'denied',
+    searchAccessDenied: phase === 'denied', searchInterrupted: phase === 'interrupted',
   };
 }

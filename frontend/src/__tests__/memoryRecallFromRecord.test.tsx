@@ -41,8 +41,162 @@ beforeEach(() => {
   });
   vi.spyOn(memoryApi, 'getL1Events').mockResolvedValue(page(selected));
   vi.spyOn(memoryApi, 'search').mockResolvedValue(empty);
+  vi.spyOn(memoryApi, 'previewSearch').mockResolvedValue({ l1_events: [] });
 });
 afterEach(() => vi.restoreAllMocks());
+
+async function searchWithPreview() {
+  let finish!: (value: MemorySearchResultPayload) => void;
+  let fail!: (error: unknown) => void;
+  vi.mocked(memoryApi.search).mockImplementationOnce(() => new Promise((resolve, reject) => {
+    finish = resolve;
+    fail = reject;
+  }));
+  vi.mocked(memoryApi.previewSearch).mockResolvedValueOnce({ l1_events: [selected] });
+  open();
+  await waitFor(() => expect(inputField()).toHaveFocus());
+  fireEvent.keyDown(inputField(), { key: 'Enter' });
+  const list = await screen.findByTestId('memory-recall-results');
+  expect(list).toHaveAttribute('data-search-stage', 'preview');
+  expect(screen.getByText('memory.recall.searchingMore')).toBeVisible();
+  expect(screen.queryByText('memory.recall.selectionMiss')).toBeNull();
+  expect(within(list).getByText('memory.recall.selectionHit')).toBeVisible();
+  expect(memoryApi.search).toHaveBeenCalledTimes(1);
+  expect(memoryApi.previewSearch).toHaveBeenCalledTimes(1);
+  return { list, finish, fail };
+}
+
+describe('progressive recall', () => {
+  it('keeps a focused original stable as ranked results replace the preview', async () => {
+    const { list, finish } = await searchWithPreview();
+    const trigger = within(list).getByRole('button');
+    const frame = screen.getByTestId('memory-theme-root');
+    const row = within(list).getByRole('article');
+    let offset = 110;
+    vi.spyOn(row, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, offset, 200, 48));
+    trigger.focus();
+    offset += 52;
+    await act(async () => finish({
+      ...empty,
+      l1_events: [{ event_id: 'first', content: 'First' }, { ...selected, id: 42, content: 'Revised' }],
+    }));
+    expect(list).toHaveAttribute('data-search-stage', 'complete');
+    expect(within(list).getAllByRole('heading', { level: 3 }).map(row => row.textContent)).toEqual(['First', 'Revised']);
+    expect(trigger).toHaveFocus();
+    expect(frame.scrollTop).toBe(52);
+    expect(screen.queryByText('memory.recall.searchingMore')).toBeNull();
+  });
+
+  it('returns focus to the query if the focused preview row disappears', async () => {
+    const { list, finish } = await searchWithPreview();
+    within(list).getByRole('button').focus();
+    await act(async () => finish(empty));
+    expect(inputField()).toHaveFocus();
+    expect(screen.queryByTestId('memory-recall-results')).toBeNull();
+  });
+
+  it('keeps the independently opened original readable even if the final ranking drops it', async () => {
+    const user = userEvent.setup();
+    const { list, finish } = await searchWithPreview();
+    await user.click(within(list).getByRole('button'));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog).toHaveTextContent('桥西旧书摊'));
+    await act(async () => finish(empty));
+    expect(screen.queryByTestId('memory-recall-results')).toBeNull();
+    expect(dialog).toBeVisible();
+    expect(memoryApi.getL1Events).toHaveBeenCalledTimes(2);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(inputField()).toHaveFocus());
+    expect(screen.getByText('memory.recall.selectionMiss')).toBeVisible();
+    expect(memoryApi.previewSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a visible preview and the open reader when the source is revoked', async () => {
+    const { list, finish } = await searchWithPreview();
+    await userEvent.click(within(list).getByRole('button'));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'sources' } })));
+    await act(async () => finish({ ...empty, l1_events: [selected] }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByTestId('memory-recall-results')).toBeNull();
+    expect(inputField()).toHaveValue('');
+    expect(document.body).not.toHaveTextContent('桥西旧书摊');
+  });
+
+  it('shows only freshly reauthorized originals on degraded empty retrieval', async () => {
+    const { finish } = await searchWithPreview();
+    vi.mocked(memoryApi.previewSearch).mockResolvedValueOnce({ l1_events: [
+      { ...selected, content: 'Rechecked' }, { event_id: 'extra', content: 'Not a preview hit' },
+    ] });
+    await act(async () => finish({ ...empty, trace: { model_budget: { degraded: true } } }));
+    const list = screen.getByTestId('memory-recall-results');
+    expect(list).toHaveAttribute('data-search-stage', 'partial');
+    expect(list).toHaveTextContent('Rechecked');
+    expect(list).not.toHaveTextContent('Not a preview hit');
+    expect(list).not.toHaveTextContent('桥西旧书摊');
+    expect(memoryApi.previewSearch).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent('memory.recall.semanticIncomplete');
+    expect(screen.queryByText('memory.recall.selectionMiss')).toBeNull();
+    expect(screen.getByRole('button', { name: 'common.retry' })).toBeEnabled();
+  });
+
+  it('does not mix preview items into a non-empty degraded result', async () => {
+    const { finish } = await searchWithPreview();
+    await act(async () => finish({
+      ...empty, l1_events: [{ event_id: 'different', content: 'Ranked match' }], trace: { model_budget: { degraded: true } },
+    }));
+    expect(memoryApi.previewSearch).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('memory-recall-results')).toHaveTextContent('Ranked match');
+    expect(screen.queryByText('memory.recall.selectionHit')).toBeNull();
+    expect(screen.queryByText('memory.recall.selectionMiss')).toBeNull();
+  });
+
+  it('does not reuse stale originals if reauthorization returns nothing', async () => {
+    const { finish } = await searchWithPreview();
+    await act(async () => finish({ ...empty, trace: { model_budget: { degraded: true } } }));
+    expect(screen.queryByTestId('memory-recall-results')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('memory.recall.semanticIncomplete');
+    expect(screen.queryByText('memory.recall.selectionMiss')).toBeNull();
+  });
+
+  it('never restores a late recheck after cancellation', async () => {
+    const { finish } = await searchWithPreview();
+    let recheck!: (value: MemorySearchResultPayload) => void;
+    vi.mocked(memoryApi.previewSearch).mockImplementationOnce(() => new Promise(resolve => { recheck = resolve; }));
+    await act(async () => finish({ ...empty, trace: { model_budget: { degraded: true } } }));
+    await userEvent.click(screen.getByRole('button', { name: 'common.cancel' }));
+    await act(async () => recheck({ ...empty, l1_events: [selected] }));
+    expect(screen.queryByTestId('memory-recall-results')).toBeNull();
+    expect(screen.getByText('memory.recall.interrupted')).toBeVisible();
+    expect(screen.queryByText('memory.recall.selectionMiss')).toBeNull();
+  });
+
+  it('retries a timeout with verified originals but discards a permission failure', async () => {
+    const { fail } = await searchWithPreview();
+    vi.mocked(memoryApi.previewSearch).mockResolvedValue({ l1_events: [selected] });
+    await act(async () => fail({ kind: 'network', code: 'REQUEST_TIMEOUT' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('memory.recall.previewOnly');
+    expect(screen.getByTestId('memory-recall-results')).toHaveAttribute('data-search-stage', 'partial');
+    vi.mocked(memoryApi.search).mockRejectedValueOnce({ kind: 'http', status: 403 });
+    await userEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('memory.recall.accessDenied');
+    expect(inputField()).toHaveValue('');
+    expect(document.body).not.toHaveTextContent('桥西旧书摊');
+    expect(screen.queryByTestId('memory-recall-results')).toBeNull();
+    expect(memoryApi.previewSearch).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText('memory.recall.selectionMiss')).toBeNull();
+  });
+
+  it('lets full retrieval succeed after a preview failure', async () => {
+    vi.mocked(memoryApi.previewSearch).mockRejectedValueOnce(new Error('Preview unavailable'));
+    vi.mocked(memoryApi.search).mockResolvedValueOnce({ ...empty, l1_events: [selected] });
+    open();
+    await waitFor(() => expect(inputField()).toHaveFocus());
+    fireEvent.keyDown(inputField(), { key: 'Enter' });
+    expect(await screen.findByTestId('memory-recall-results')).toHaveAttribute('data-search-stage', 'complete');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
 
 describe('recall from a selected original', () => {
   it('selects editable words, preserves result order and labels the actual event only after search', async () => {

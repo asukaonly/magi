@@ -303,6 +303,41 @@ describe('memory fact display response boundaries', () => {
     await expect(memoryApi.submitAssertionFeedback('assert-strawberry', 'confirmed')).rejects.toThrow();
   });
 
+  it('narrows previews to readable event data and honors the requested dialogue scope', async () => {
+    const original = { event_id: 'song', content: 'Humming on the ferry' };
+    const chat = { event_id: 'question', content: 'What was that song?', conversation_only: true };
+    const post = vi.spyOn(api, 'post').mockResolvedValue(response({
+      l1_events: [{ ...original, assertion_id: 'unrelated' }, chat],
+      l2_assertions: [{ assertion_id: 'unrelated' }],
+      trace: { diagnostics: 'not for display' },
+    }));
+    const { signal } = new AbortController();
+    await expect(memoryApi.previewSearch('ferry', { signal, include_conversation: false }))
+      .resolves.toEqual({ l1_events: [original] });
+    expect(post).toHaveBeenCalledWith('/memory/search/preview', {
+      query: 'ferry', limit: 20, include_conversation: false,
+    }, { signal, timeout: 5_000 });
+    await expect(memoryApi.previewSearch('ferry', { signal, include_conversation: true }))
+      .resolves.toEqual({ l1_events: [original, chat] });
+  });
+
+  it.each([
+    { content: 'missing id' },
+    { event_id: 'bad', content: ' ' },
+    { event_id: 'gone', content: 'withdrawn', deleted_at: 123 },
+    { event_id: 'bad', content: 'untrusted flag', conversation_only: 1 },
+  ])('rejects malformed or deleted preview rows: %j', async row => {
+    vi.spyOn(api, 'post').mockResolvedValue(response({ l1_events: [row] }));
+    await expect(memoryApi.previewSearch('ferry', {
+      signal: new AbortController().signal, include_conversation: false,
+    })).rejects.toThrow();
+  });
+
+  it('rejects an ambiguous model completion flag', async () => {
+    vi.spyOn(api, 'post').mockResolvedValue(response({ trace: { model_budget: { degraded: 'false' } } }));
+    await expect(memoryApi.search('ferry')).rejects.toThrow();
+  });
+
   it('sends a continuation outside the URL and rejects invalid archive coverage', async () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue(response({ trace: { archive_coverage: {
       status: 'complete', reason: 'range', scanned_files: 0, total_candidate_files: 0,

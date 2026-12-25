@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { cn } from '@/lib/utils';
 
 export { MEMORY_FILTER_INPUT_CLASS } from '@/components/memory/memoryFieldStyles';
@@ -20,6 +20,7 @@ interface MemoryPageFrameProps {
   contentClassName?: string;
   hideHeader?: boolean;
   scrollable?: boolean;
+  viewportRef?: Ref<HTMLDivElement>;
 }
 
 export const MemoryPageFrame = ({
@@ -35,8 +36,10 @@ export const MemoryPageFrame = ({
   contentClassName,
   hideHeader = false,
   scrollable = true,
+  viewportRef,
 }: MemoryPageFrameProps) => (
   <div
+    ref={viewportRef}
     data-testid="memory-theme-root"
     className={cn(
       'memory-theme-surface flex h-full w-full flex-col',

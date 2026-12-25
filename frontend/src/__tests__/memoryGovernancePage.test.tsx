@@ -224,6 +224,7 @@ const baseMemoryState = {
   },
   searching: false,
   searchError: false,
+  searchAccessDenied: false,
   handleSearch: vi.fn(),
   includeConversation: false,
   setIncludeConversation: vi.fn(),

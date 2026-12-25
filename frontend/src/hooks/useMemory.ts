@@ -121,6 +121,7 @@ export type MemoryInitialLoadScope = 'all' | 'overview' | 'l0' | 'l1' | 'l2' | '
 
 export interface UseMemoryOptions {
   initialLoadScope?: MemoryInitialLoadScope;
+  progressiveSearch?: boolean;
 }
 
 const DEFAULT_STATS: MemoryStatistics = {
@@ -197,7 +198,7 @@ export function useMemory(options: UseMemoryOptions = {}): UseMemoryReturn {
   const [l4Skills, setL4Skills] = useState<L4Skill[]>([]);
   const [l4Total, setL4Total] = useState(0);
 
-  const search = useMemorySearch();
+  const search = useMemorySearch(options.progressiveSearch);
   const { setSearchQuery } = search;
 
   // Clear dialog state
