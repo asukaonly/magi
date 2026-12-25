@@ -730,8 +730,11 @@ unselected raw metadata to a statement.
 
 The Find Memories page may issue two authenticated, cancellable reads in
 parallel for a new automatic search. POST `/api/memory/search/preview` returns
-up to five provisional, literal L1 originals from the active store. It uses an
-authorized BM25 window or a single bounded recent page for unindexed text.
+up to five provisional, literal L1 originals from the active store. It checks
+one recent page first. If that page is full with no eligible literal, it can
+check one strict BM25 page. Each page has at most 32 candidates. Only full
+search refills denied hits. The literal must still match the visible text
+after dialogue trimming and privacy filtering.
 It performs no model calls, no archive scan and no expansion. It applies the
 same caller, source, device, time, dialogue and privacy constraints as search
 and uses the stricter fact correction policy until the final mode is known.

@@ -59,8 +59,7 @@ class L1Handler(L1ExecutionMixin):
             domain_filters=request.domain_filters, context_scope=request.context_scope,
         )
         scope = search_scope(conditions, time_range, request.session_id, request.user_id, self._l1_retrieval_scopes)
-        # Use the stateless lexical path. The full search may be using this handler concurrently.
-        keys, _ = await self._bm25_path_with_details(request.query, 32, scope, strict=False)
+        page_size = 32
         needle = request.query.strip().casefold()
 
         def matches(row: dict[str, Any]) -> bool:
@@ -70,22 +69,25 @@ class L1Handler(L1ExecutionMixin):
                 and needle in str(row.get("content") or "").casefold()
             )
 
-        rows = await self._store.fetch_events(keys, **scope) if keys else []
-        by_id = {row["event_id"]: row for row in rows if matches(row)}
-        hits = [by_id[key] for key in dict.fromkeys(keys) if key in by_id]
-        if hits:
-            return hits
-
-        # Very short literals and newly written text may have no FTS posting.
-        # Inspect one recent page only. A second unbounded LIKE scan would contend
-        # with the exhaustive search on large stores.
+        # A new library often fits in one page. Reading that page first avoids
+        # cold tokenizer initialization and also covers unindexed short text.
         recent = await self._store.query_events(
             session_id=scope["session_id"], user_id=scope["user_id"], source_filters=scope["source_filters"],
             start_time=scope["time_start"], end_time=scope["time_end"],
             exclude_memory_domain=scope["exclude_domain"], l1_retrieval_scopes=scope["l1_retrieval_scopes"],
-            limit=32, include_embedding_fields=False,
+            limit=page_size, include_embedding_fields=False,
         )
-        return [row for row in recent if matches(row)]
+        hits = [row for row in recent if matches(row)]
+        if hits or len(recent) < page_size:
+            return hits
+
+        # Filter after one strict page. Authorization-driven refill and broader
+        # lexical fallback belong to the full search running alongside us.
+        ranked = await self._store.bm25_search(request.query, limit=page_size, strict=True, scope=scope)
+        keys = list(dict.fromkeys(key for key, _ in ranked))
+        rows = await self._store.fetch_events(keys, **scope) if keys else []
+        by_id = {row["event_id"]: row for row in rows if matches(row)}
+        return [by_id[key] for key in keys if key in by_id]
 
     async def covers_literal_scope(
         self, request: RetrievalQuery, window: TimeRange | None, candidates: list[dict[str, Any]],

@@ -235,7 +235,11 @@ class HybridRetrievalService(
             payload = scope.restrict(payload)
         await self._govern_l1_candidates(payload, request=request, mode_plan=plan)
         payload = self._apply_llm_egress_privacy(request=request, payload=payload)
-        payload.l1_events = payload.l1_events[:min(5, request.limit)]
+        # Governance may have removed the question or a private span that matched.
+        needle = request.query.strip().casefold()
+        payload.l1_events = [
+            row for row in payload.l1_events if needle in str(row.get("content") or "").casefold()
+        ][:min(5, request.limit)]
         return payload
 
     async def _query(self, request: RetrievalQuery) -> RetrievalPayload:

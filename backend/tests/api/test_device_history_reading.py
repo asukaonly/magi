@@ -110,6 +110,47 @@ async def test_literal_preview_uses_public_scope_and_never_calls_models(device, 
 
 
 @pytest.mark.asyncio
+async def test_preview_literal_must_survive_dialogue_and_privacy_filters(device, monkeypatch):
+    _, memory, retrieval = device
+    await memory.l1.store(replace(
+        _event("mixed", content="我上周搬去了南京，还记得是哪天吗？"), user_id=CANONICAL_LOCAL_USER,
+    ))
+    lexical = AsyncMock(side_effect=AssertionError("A small library should not need lexical search"))
+    monkeypatch.setattr(memory.l1, "bm25_search", lexical)
+    request = RetrievalQuery(query="还记得是哪天吗", user_id=CANONICAL_LOCAL_USER)
+    assert not (await retrieval.preview(request)).l1_events
+    visible = await retrieval.preview(replace(request, query="搬去了南京"))
+    assert [row["content"] for row in visible.l1_events] == ["我上周搬去了南京"]
+    lexical.assert_not_awaited()
+
+    def redact(*, request, payload):
+        assert payload.l1_events
+        for row in payload.l1_events:
+            row["content"] = "[hidden]"
+        return payload
+
+    monkeypatch.setattr(retrieval, "_apply_llm_egress_privacy", redact)
+    assert not (await retrieval.preview(replace(request, query="Kyoto"))).l1_events
+
+
+@pytest.mark.asyncio
+async def test_preview_limits_denied_hits_to_one_strict_lexical_page(device, monkeypatch):
+    client, memory, _ = device
+    recent = AsyncMock(return_value=[{"event_id": str(i), "content": "Other"} for i in range(32)])
+    lexical = AsyncMock(return_value=[("b", 1.0)])
+    monkeypatch.setattr(memory.l1, "query_events", recent)
+    monkeypatch.setattr(memory.l1, "bm25_search", lexical)
+    response = await client.post("memory/search/preview", json={"query": "Kyoto"})
+    assert response.status_code == 200
+    assert not response.json()["l1_events"]
+    recent.assert_awaited_once()
+    lexical.assert_awaited_once()
+    params = lexical.await_args.kwargs
+    assert params["strict"] and params["limit"] == recent.await_args.kwargs["limit"] == 32
+    assert not params.get("authorize")
+
+
+@pytest.mark.asyncio
 async def test_preview_rechecks_corrections_forgetting_and_cloud_privacy(device, monkeypatch):
     _, memory, retrieval = device
     request = RetrievalQuery(query="Kyoto", user_id=CANONICAL_LOCAL_USER, is_local_llm=False)
