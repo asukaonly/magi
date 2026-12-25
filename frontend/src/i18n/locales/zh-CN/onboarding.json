@@ -638,6 +638,7 @@
         "history_import_unsupported_source_kind": "所选内容的类型暂不支持导入，请重新选择。",
         "history_import_selection_empty": "至少保留一项要导入的内容。",
         "history_import_selection_changed": "所选内容已经变化，请重新确认导入范围。",
+        "memory_changed_during_import": "导入期间记忆有变动。请核对已导入的记录，再重试。",
         "history_import_selection_locked": "导入开始后不能再更改内容范围。",
         "history_import_append_type_mismatch": "当前导入类型不支持继续添加 Markdown 文件。",
         "history_import_source_name_conflict": "已有同名但内容不同的文件。请重命名其中一个文件，或清空后一起重新选择。",

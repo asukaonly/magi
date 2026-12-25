@@ -638,6 +638,7 @@
         "history_import_unsupported_source_kind": "This type of content is not supported for import. Choose something else.",
         "history_import_selection_empty": "Keep at least one item selected for import.",
         "history_import_selection_changed": "The selected content changed. Confirm the import scope again.",
+        "memory_changed_during_import": "Memory changed during import. Check the imported records before trying again.",
         "history_import_selection_locked": "The content scope cannot change after import starts.",
         "history_import_append_type_mismatch": "This import type cannot accept additional Markdown files.",
         "history_import_source_name_conflict": "A different file with the same name is already selected. Rename one file, or clear the list and choose them together.",
