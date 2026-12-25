@@ -80,7 +80,6 @@ class ProviderBridgeChatStreamingMixin:
 
         async with host._limit_concurrency(
             request_family="chat",
-            limit=host._resolve_chat_concurrency_limit(),
             priority=priority,
         ):
             await host.check_dispatch()

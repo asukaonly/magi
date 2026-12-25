@@ -11,6 +11,10 @@ from urllib.parse import urlparse
 
 T = TypeVar("T")
 
+# Give sequential foreground calls a chance to re-enter between local CPU steps.
+_FOREGROUND_GRACE_SECONDS = 0.2
+_MAX_BACKGROUND_BYPASSES = 8
+
 
 class LLMRequestPriority(IntEnum):
     """Priority class for model-capacity scheduling."""
@@ -45,14 +49,24 @@ class LLMConcurrencyStats:
     waiting: int
 
 
+@dataclass(slots=True, eq=False)
+class _Waiter:
+    priority: LLMRequestPriority
+
+
 @dataclass(slots=True)
 class _LimiterState:
     condition: asyncio.Condition
     limit: int
     active: int = 0
-    waiting: int = 0
+    waiters: list[_Waiter] = field(default_factory=list)
     active_by_priority: dict[LLMRequestPriority, int] = field(default_factory=dict)
-    waiting_by_priority: dict[LLMRequestPriority, int] = field(default_factory=dict)
+    defer_background: bool = False
+    foreground_until: float = 0
+    background_bypasses: int = 0
+
+    def oldest_background(self) -> _Waiter | None:
+        return next((w for w in self.waiters if w.priority != LLMRequestPriority.HIGH), None)
 
 
 class LLMConcurrencyLimiter:
@@ -114,7 +128,7 @@ class LLMConcurrencyLimiter:
         state = self._states.get(key)
         if state is None:
             return LLMConcurrencyStats(limit=self._default_limit, active=0, waiting=0)
-        return LLMConcurrencyStats(limit=state.limit, active=state.active, waiting=state.waiting)
+        return LLMConcurrencyStats(limit=state.limit, active=state.active, waiting=len(state.waiters))
 
     async def run_with_limit(
         self,
@@ -123,9 +137,10 @@ class LLMConcurrencyLimiter:
         *,
         limit: int | None = None,
         priority: LLMRequestPriority | str | int | None = None,
+        defer_background: bool = False,
     ) -> T:
         """Run an awaitable factory while holding one permit for the key."""
-        async with self.limit(key, limit=limit, priority=priority):
+        async with self.limit(key, limit=limit, priority=priority, defer_background=defer_background):
             return await operation()
 
     @asynccontextmanager
@@ -135,11 +150,14 @@ class LLMConcurrencyLimiter:
         *,
         limit: int | None = None,
         priority: LLMRequestPriority | str | int | None = None,
+        defer_background: bool = False,
     ) -> AsyncIterator[None]:
         """Hold one model-capacity permit for the duration of a block."""
         state = self._state_for(key, limit=limit)
         request_priority = LLMRequestPriority.coerce(priority)
-        await self._acquire_slot(state, request_priority, limit=limit)
+        await self._acquire_slot(
+            state, request_priority, limit=limit, defer_background=defer_background
+        )
         try:
             yield
         finally:
@@ -151,32 +169,39 @@ class LLMConcurrencyLimiter:
         request_priority: LLMRequestPriority,
         *,
         limit: int | None,
+        defer_background: bool,
     ) -> None:
+        waiter = _Waiter(request_priority)
+        loop = asyncio.get_running_loop()
         async with state.condition:
             self._maybe_update_limit(state, limit)
-            state.waiting += 1
-            self._increment(state.waiting_by_priority, request_priority)
-            acquired = False
+            if state.defer_background != defer_background:
+                state.defer_background = defer_background
+                state.foreground_until = 0
+                state.condition.notify_all()
+            state.waiters.append(waiter)
             try:
-                while not self._can_acquire(state, request_priority):
-                    await state.condition.wait()
-                state.waiting -= 1
-                self._decrement(state.waiting_by_priority, request_priority)
+                while True:
+                    grace = state.foreground_until - loop.time()
+                    if self._next_waiter(state, grace) is waiter:
+                        break
+                    if grace > 0 and state.active == 0:
+                        try:
+                            await asyncio.wait_for(state.condition.wait(), grace)
+                        except asyncio.TimeoutError:
+                            pass
+                    else:
+                        await state.condition.wait()
+                oldest = state.oldest_background()
+                if oldest is None or oldest is waiter:
+                    state.background_bypasses = 0
+                else:
+                    state.background_bypasses += 1
                 state.active += 1
                 self._increment(state.active_by_priority, request_priority)
-                acquired = True
-            except asyncio.CancelledError:
-                if not acquired:
-                    state.waiting -= 1
-                    self._decrement(state.waiting_by_priority, request_priority)
+            finally:
+                state.waiters.remove(waiter)
                 state.condition.notify_all()
-                raise
-            except Exception:
-                if not acquired:
-                    state.waiting -= 1
-                    self._decrement(state.waiting_by_priority, request_priority)
-                state.condition.notify_all()
-                raise
 
     async def _release_slot(
         self,
@@ -186,33 +211,33 @@ class LLMConcurrencyLimiter:
         async with state.condition:
             state.active -= 1
             self._decrement(state.active_by_priority, request_priority)
+            if state.defer_background and request_priority == LLMRequestPriority.HIGH:
+                state.foreground_until = asyncio.get_running_loop().time() + _FOREGROUND_GRACE_SECONDS
             state.condition.notify_all()
 
-    def _can_acquire(self, state: _LimiterState, priority: LLMRequestPriority) -> bool:
+    def _next_waiter(self, state: _LimiterState, grace: float) -> _Waiter | None:
+        """Preserve FIFO ties and grant one older background turn after sustained demand."""
         if state.active >= state.limit:
-            return False
-        if self._has_higher_priority_waiter(state, priority):
-            return False
-        if priority is LLMRequestPriority.HIGH:
-            return True
-
-        lower_priority_active = sum(
-            count
-            for active_priority, count in state.active_by_priority.items()
-            if active_priority is not LLMRequestPriority.HIGH
-        )
-        lower_priority_limit = max(1, state.limit - self._high_priority_reserved_slots)
-        return lower_priority_active < lower_priority_limit
-
-    @staticmethod
-    def _has_higher_priority_waiter(
-        state: _LimiterState,
-        priority: LLMRequestPriority,
-    ) -> bool:
-        return any(
-            waiting_priority < priority and count > 0
-            for waiting_priority, count in state.waiting_by_priority.items()
-        )
+            return None
+        high = LLMRequestPriority.HIGH
+        foreground = next((w for w in state.waiters if w.priority == high), None)
+        background_active = state.active - state.active_by_priority.get(high, 0)
+        oldest = state.oldest_background()
+        give_turn = oldest is not None and state.background_bypasses >= _MAX_BACKGROUND_BYPASSES
+        if state.defer_background:
+            # Keep the queue here, where cancellation and prioritization still work.
+            # A single-slot endpoint cannot preempt an already admitted request.
+            if background_active:
+                return None
+            if give_turn:
+                return oldest if state.active == 0 else None
+            if state.active or grace > 0:
+                return foreground
+        elif background_active >= max(1, state.limit - self._high_priority_reserved_slots):
+            return foreground
+        if give_turn:
+            return oldest
+        return foreground or min(state.waiters, key=lambda w: w.priority)
 
     @staticmethod
     def _increment(bucket: dict[LLMRequestPriority, int], priority: LLMRequestPriority) -> None:

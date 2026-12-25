@@ -19,7 +19,7 @@ from urllib.parse import urlsplit, urlunsplit
 from ..config.models import LLMScenario
 from ..core.logger import get_logger
 from ..i18n import llm_language_label
-from ..llm import LLMProviderBridge
+from ..llm import LLMProviderBridge, LLMRequestPriority
 from ..llm.provider import get_scenario_llm_pool
 from ..memory.history_imports.import_contracts import HISTORY_IMPORT_SOURCE
 from ..memory.privacy_filter import (
@@ -669,6 +669,7 @@ class BootstrapDialogueService:
                 max_tokens=150,
                 temperature=0.9,
                 disable_thinking=True,
+                priority=LLMRequestPriority.MEDIUM,
                 timeout_seconds=BOOTSTRAP_OPENING_LLM_TIMEOUT_SECONDS,
                 event_context={
                     "request_kind": "personality:bootstrap_opening",

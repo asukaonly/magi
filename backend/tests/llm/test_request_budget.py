@@ -72,7 +72,7 @@ async def test_queue_expiry_skips_provider_and_later_calls_without_billing() -> 
     bridge = _bridge()
     limiter = bridge._concurrency_limiter
     key = bridge._operations._build_concurrency_key("chat")
-    bridge._operations._resolve_chat_concurrency_limit = lambda: 1
+    bridge._operations._chat_limiter_options = lambda key: {"limit": 1}
     bridge._operations._emit_usage_event = AsyncMock()
     async with limiter.limit(key, limit=1):
         with interactive_model_budget(seconds=0.05) as budget:
@@ -92,7 +92,7 @@ async def test_http_timeout_starts_after_admission_and_keeps_guard() -> None:
     bridge = _bridge()
     limiter = bridge._concurrency_limiter
     key = bridge._operations._build_concurrency_key("chat")
-    bridge._operations._resolve_chat_concurrency_limit = lambda: 1
+    bridge._operations._chat_limiter_options = lambda key: {"limit": 1}
     guard = AsyncMock()
     with interactive_model_budget(seconds=2) as budget:
         async with limiter.limit(key, limit=1):
@@ -106,6 +106,43 @@ async def test_http_timeout_starts_after_admission_and_keeps_guard() -> None:
         assert bridge.llm.chat.await_args.kwargs["timeout"] == 0.05
         assert not budget.trace()["degraded"]
         assert budget.trace()["queue_ms"] > 50
+
+
+async def test_loopback_import_does_not_swamp_interactive_search() -> None:
+    bridge = _bridge()
+    bridge.llm.base_url = "http://127.0.0.1:11434/v1"
+    entered = []
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handle(**kwargs) -> str:
+        name = kwargs["messages"][-1]["content"]
+        entered.append(name)
+        if name == "history-1":
+            started.set()
+            await release.wait()
+        return "ok"
+
+    bridge.llm.chat.side_effect = handle
+
+    async def submit(name: str, priority: str) -> str:
+        return await bridge.chat("system", [{"role": "user", "content": name}], priority=priority)
+
+    first = asyncio.create_task(submit("history-1", "low"))
+    await asyncio.wait_for(started.wait(), 1)
+    second = asyncio.create_task(submit("history-2", "low"))
+    opening = asyncio.create_task(submit("opening", "medium"))
+    with interactive_model_budget(seconds=2) as budget:
+        intent = asyncio.create_task(submit("intent", "high"))
+        await asyncio.sleep(0)
+        assert entered == ["history-1"]
+        release.set()
+        await intent
+        await submit("expansion", "high")
+    await asyncio.wait_for(asyncio.gather(first, second, opening), 2)
+    assert entered == ["history-1", "intent", "expansion", "opening", "history-2"]
+    assert budget.trace()["attempts"] == 2
+    assert not budget.trace()["degraded"]
 
 
 async def test_deadline_cancels_unresponsive_adapter_and_releases_permit() -> None:

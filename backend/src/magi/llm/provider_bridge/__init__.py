@@ -372,7 +372,6 @@ class LLMProviderBridge:
         async def schedule(operation: Callable[[], Awaitable[ProviderResponse]]) -> ProviderResponse:
             return await self._operations._run_with_concurrency_limit(
                 request_family="chat",
-                limit=self._operations._resolve_chat_concurrency_limit(),
                 priority=priority,
                 operation=operation,
             )
@@ -495,7 +494,6 @@ class LLMProviderBridge:
     ) -> ProviderResponse:
         return await self._operations._run_with_concurrency_limit(
             request_family="chat",
-            limit=self._operations._resolve_chat_concurrency_limit(),
             priority=priority,
             operation=lambda: self._operations._chat_with_tools_impl(
                 system_prompt=system_prompt,
@@ -575,7 +573,6 @@ class LLMProviderBridge:
     ) -> ToolStreamResult:
         return await self._operations._run_with_concurrency_limit(
             request_family="chat",
-            limit=self._operations._resolve_chat_concurrency_limit(),
             priority=priority,
             operation=lambda: self._operations._chat_with_tools_stream_impl(
                 system_prompt=system_prompt,

@@ -329,3 +329,82 @@ async def test_high_priority_waiter_runs_before_queued_low_priority_work() -> No
     assert await high_task == "high"
     assert await low_task == "low"
     assert entered == ["running", "high", "low"]
+
+
+async def test_local_queue_preserves_capacity_for_successive_interactive_calls() -> None:
+    limiter = LLMConcurrencyLimiter(default_limit=4)
+    entered: list[str] = []
+
+    async def record(name: str) -> None:
+        entered.append(name)
+
+    def submit(name: str, priority: str) -> asyncio.Task[None]:
+        return asyncio.create_task(
+            limiter.run_with_limit(
+                "local", lambda: record(name), priority=priority, defer_background=True
+            )
+        )
+
+    async with limiter.limit("local", priority="low", defer_background=True):
+        history = submit("history", "low")
+        opening = submit("opening", "medium")
+        intent = submit("intent", "high")
+        await asyncio.sleep(0)
+        assert limiter.get_stats("local").waiting == 3
+        assert not entered
+
+    await asyncio.wait_for(intent, 1)
+    await asyncio.sleep(0)
+    assert entered == ["intent"]
+    await submit("expansion", "high")
+    await asyncio.wait_for(asyncio.gather(history, opening), 1)
+    assert entered == ["intent", "expansion", "opening", "history"]
+
+
+@pytest.mark.parametrize("priority", ["high", "medium"])
+async def test_oldest_background_job_gets_a_turn_without_draining_the_backlog(priority: str) -> None:
+    limiter = LLMConcurrencyLimiter(default_limit=4)
+    entered: list[str] = []
+
+    async def record(name: str) -> None:
+        entered.append(name)
+
+    def submit(name: str, level: str) -> asyncio.Task[None]:
+        return asyncio.create_task(
+            limiter.run_with_limit(
+                "local", lambda: record(name), priority=level, defer_background=True
+            )
+        )
+
+    async with limiter.limit("local", priority="low", defer_background=True):
+        tasks = [submit("oldest", "low"), submit("second", "low")]
+        tasks += [submit(f"next-{index}", priority) for index in range(10)]
+        await asyncio.sleep(0)
+    await asyncio.wait_for(asyncio.gather(*tasks), 2)
+    assert entered == [
+        *(f"next-{index}" for index in range(8)),
+        "oldest", "next-8", "next-9", "second",
+    ]
+
+
+async def test_cancelling_one_waiter_keeps_other_jobs_of_same_priority() -> None:
+    limiter = LLMConcurrencyLimiter(default_limit=4)
+    entered: list[int] = []
+
+    async def record(index: int) -> None:
+        entered.append(index)
+
+    async with limiter.limit("local", priority="low", defer_background=True):
+        tasks = [
+            asyncio.create_task(limiter.run_with_limit(
+                "local", lambda i=index: record(i), priority="medium", defer_background=True
+            ))
+            for index in range(3)
+        ]
+        await asyncio.sleep(0)
+        tasks[1].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await tasks[1]
+    await asyncio.wait_for(asyncio.gather(tasks[0], tasks[2]), 1)
+    assert entered == [0, 2]
+    assert limiter.get_stats("local").waiting == 0

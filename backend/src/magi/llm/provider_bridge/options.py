@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from functools import lru_cache
-from typing import Any, AsyncIterator, Awaitable, Callable, Dict, TypeVar, cast
+from ipaddress import ip_address
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, TypedDict, TypeVar, cast
+from urllib.parse import urlsplit
 
 from ..anthropic import AnthropicAdapter
 from ..openai_transport import openai_reasoning_effort
@@ -47,6 +49,23 @@ from ...config.vendor_detection import detect_vendor_from_hints
 
 DEFAULT_CHAT_CONCURRENCY_FALLBACK = 4
 T = TypeVar("T")
+
+
+class _LimiterOptions(TypedDict, total=False):
+    limit: int
+    defer_background: bool
+
+
+def _is_loopback_endpoint(base_url: str | None) -> bool:
+    """Keep LAN servers and unspecified endpoints on the shared concurrency policy."""
+    url = str(base_url or "").strip()
+    if not url:
+        return False
+    try:
+        host = urlsplit(url if "://" in url else f"//{url}").hostname or ""
+        return host.rstrip(".") == "localhost" or ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 @lru_cache(maxsize=1)
@@ -475,25 +494,26 @@ class ProviderBridgeOptionsMixin:
             ),
         )
 
-    def _resolve_chat_concurrency_limit(self) -> int:
-        """Resolve the effective concurrency cap for chat requests."""
-        key = self._build_concurrency_key("chat")
+    def _chat_limiter_options(self, key: str) -> _LimiterOptions:
+        """Explicit limits take precedence over the conservative loopback default."""
         runtime_config = get_config()
         runtime_override = getattr(runtime_config.llm, "model_runtime_overrides", {}) or {}
         override = runtime_override.get(key)
         if override is not None:
             override_limit = getattr(override, "max_concurrency", None)
             if override_limit is not None:
-                return int(override_limit)
+                return {"limit": int(override_limit)}
 
-        return DEFAULT_CHAT_CONCURRENCY_FALLBACK
+        options: _LimiterOptions = {"limit": DEFAULT_CHAT_CONCURRENCY_FALLBACK}
+        if _is_loopback_endpoint(getattr(self.llm, "base_url", None)):
+            options["defer_background"] = True
+        return options
 
     async def _run_with_concurrency_limit(
         self,
         *,
         request_family: str,
         operation: Callable[[], Awaitable[T]],
-        limit: int | None = None,
         priority: LLMRequestPriority | str | int | None = None,
     ) -> T:
         key = self._build_concurrency_key(request_family)
@@ -502,8 +522,8 @@ class ProviderBridgeOptionsMixin:
             await self._concurrency_limiter.run_with_limit(
                 key,
                 operation,
-                limit=limit,
                 priority=priority,
+                **self._chat_limiter_options(key),
             ),
         )
 
@@ -512,9 +532,10 @@ class ProviderBridgeOptionsMixin:
         self,
         *,
         request_family: str,
-        limit: int | None = None,
         priority: LLMRequestPriority | str | int | None = None,
     ) -> AsyncIterator[None]:
         key = self._build_concurrency_key(request_family)
-        async with self._concurrency_limiter.limit(key, limit=limit, priority=priority):
+        async with self._concurrency_limiter.limit(
+            key, priority=priority, **self._chat_limiter_options(key)
+        ):
             yield

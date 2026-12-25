@@ -491,6 +491,31 @@ async def test_chat_response_stream_uses_shared_concurrency_limiter() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("endpoint", "defer_background"),
+    [
+        ("http://127.0.0.1:11434/v1", True),
+        ("http://[::1]:8080/v1", True),
+        ("LOCALHOST:1234/v1", True),
+        ("http://192.168.1.23:8000/v1", False),
+        ("https://api.openai.com/v1", False),
+        (None, False),
+    ],
+)
+def test_only_implicit_loopback_limits_defer_background(monkeypatch, endpoint, defer_background):
+    config = _build_test_llm_config()
+    monkeypatch.setattr("magi.llm.provider_bridge.options.get_config", lambda: config)
+    bridge = LLMProviderBridge(DummyLLMAdapter(base_url=endpoint))
+    key = bridge._operations._build_concurrency_key("chat")
+    options = bridge._operations._chat_limiter_options(key)
+    assert options["limit"] == 4
+    assert options.get("defer_background", False) is defer_background
+
+    for limit in (1, 4, 8):
+        config.llm.model_runtime_overrides[key] = LLMConcurrencyOverrideSettings(max_concurrency=limit)
+        assert bridge._operations._chat_limiter_options(key) == {"limit": limit}
+
+
 @pytest.mark.asyncio
 async def test_chat_response_prefers_shared_override_over_local_fallback(
     monkeypatch,

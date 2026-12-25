@@ -321,6 +321,7 @@ async def test_live_batch_requires_complete_bindings_and_exact_effect_keys(monke
 
     parsed = await analyze(rows)
     assert parsed is not None
+    assert bridge.chat.await_args.kwargs["priority"] is subject.LLMRequestPriority.MEDIUM
     assert parsed.attention_actions[0].target_item_id == "attention"
     assert parsed.turn_analyses["one:accepted"].memory_observations[0].arguments == {"trait_name": "fruit"}
     assert parsed.turn_analyses["two:accepted"].milestone_keys == ["known"]
