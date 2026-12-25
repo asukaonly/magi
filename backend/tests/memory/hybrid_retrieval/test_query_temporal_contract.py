@@ -438,6 +438,16 @@ async def test_service_executes_unbounded_plans_for_rejected_time_phrase(monkeyp
     assert payload.trace["resolved_query_mode"] == "event_stream"
 
 
+@pytest.mark.parametrize(("unit", "count"), [(None, 2), ("day", None), ("month", 1)])
+def test_incomplete_rolling_window_keeps_query_unbounded(unit, count):
+    judgment = QueryTemporalJudgment(
+        kind="rolling_window", raw_expression="recent", unit=unit, count=count
+    )
+    assert resolve_query_temporal(
+        judgment, query="recent messages", anchor_timestamp=ANCHOR, timezone_id=ZONE
+    ) is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("unit", "seconds"), [("minute", 60), ("hour", 3600), ("day", 86400), ("week", 604800)]

@@ -82,6 +82,8 @@ TYPE_GATE_DIRS=(
 
 TYPE_GATE_FILES=(
   "${PLUGIN_INSTALL_FILES[@]}"
+  magi/agent/execution/action_claims.py
+  magi/agent/execution/action_receipts.py
   magi/chat/cleanup_plan.py
   magi/chat/service.py
   magi/chat/read_ports.py
@@ -260,6 +262,7 @@ BOUNDARY_TARGETS=(
   magi/chat/runtime_forgetting.py magi/chat/session_mutations.py magi/chat/storage_snapshot.py
   magi/chat/surface_writes.py magi/chat/task_agent/delivery_dispatch.py
   magi/chat/task_agent/execution_state_store.py magi/chat/task_agent/fact_classifier.py
+  magi/chat/task_agent/record_lookup.py
   magi/chat/task_agent/factory.py magi/chat/task_agent/forget_handler.py
   magi/chat/task_agent/prompt_service.py magi/chat/task_agent/recall_feedback_context.py
   magi/chat/task_agent/remember_handler.py magi/chat/task_agent/run_input_queue.py
@@ -307,6 +310,8 @@ BOUNDARY_TARGETS=(
   magi/memory/history_anchor.py magi/memory/history_signals.py
   magi/memory/hybrid_retrieval/models.py magi/memory/hybrid_retrieval/protocols.py
   magi/memory/hybrid_retrieval/reducers magi/memory/l0/contracts.py
+  magi/memory/l0/working/projection.py magi/memory/hybrid_retrieval/planned_mentions.py
+  magi/memory/hybrid_retrieval/query_temporal.py magi/memory/hybrid_retrieval/recall_shape.py
   magi/memory/l1/embedding_contracts.py magi/memory/l1/maintenance_contracts.py
   magi/memory/l1/overview_contracts.py magi/memory/l2/corrections/models.py
   magi/memory/l2/corrections/ports.py magi/memory/l2/experiences/models.py

@@ -83,6 +83,8 @@ def resolve_query_temporal(
     if not judgment.raw_expression or judgment.raw_expression not in query:
         return None
     if judgment.kind == "rolling_window":
+        if not judgment.unit or judgment.unit not in _ROLLING_SECONDS or judgment.count is None:
+            return None
         return TimeRange(
             start=anchor_timestamp - _ROLLING_SECONDS[judgment.unit] * judgment.count,
             end=anchor_timestamp,

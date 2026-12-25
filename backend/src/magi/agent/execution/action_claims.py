@@ -155,4 +155,4 @@ def claimed_action(user_input: str, reply: str) -> str | None:
 
 def unconfirmed_message(user_input: str, *, key: str = "unconfirmed") -> str:
     """Keep unsupported assertions out of user-facing fallback text."""
-    return t(f"chat.action.{key}", language="zh-CN" if re.search("[一-鿿]", user_input) else "en")
+    return str(t(f"chat.action.{key}", language="zh-CN" if re.search("[一-鿿]", user_input) else "en"))
