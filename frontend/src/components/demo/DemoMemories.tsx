@@ -7,13 +7,15 @@ import type { DemoMemory } from '@/runtime/demo/contracts';
 import { Originals, ReaderLink, ReaderStatus } from './ReaderControls';
 import type { ReaderProps } from './visit';
 
+const memoryAnchor = (id: string) => `memory-${id}`;
+
 function MemoryItem({ memory, visit }: { memory: DemoMemory; visit: ReaderProps }) {
   const { t } = useTranslation('demo');
   const { openEvidence } = visit;
   const question = memory.state === 'pending' && !visit.state.actions[memory.id]?.length;
   return <li className="space-y-1 py-5">
     <div className="flex items-center gap-3">
-      <h2 className="font-medium">{memory.label}</h2>
+      <h2 tabIndex={-1} data-reader-anchor={memoryAnchor(memory.id)} className="font-medium">{memory.label}</h2>
       <span className="text-xs text-muted-foreground">{t(question ? 'memory.question' : `memory.${memory.state}`)}</span>
     </div>
     <p className="text-sm leading-6">{memory.text}</p>
@@ -33,7 +35,7 @@ const sections = ['about', 'pending', 'recaps', 'threads'] as const;
 export type MemorySection = typeof sections[number];
 
 export function DemoMemories({ memoryId, section, onSectionChange, ...visit }: ReaderProps & {
-  memoryId?: string; section: MemorySection; onSectionChange: (section: MemorySection) => void;
+  memoryId?: string; section: MemorySection; onSectionChange: (section: MemorySection, anchor?: string) => void;
 }) {
   const { t } = useTranslation('demo');
   const { state, client, openThread, openEvidence } = visit;
@@ -55,7 +57,7 @@ export function DemoMemories({ memoryId, section, onSectionChange, ...visit }: R
         <SegmentedControl label={t('memory.title')} value={section} onChange={onSectionChange}
           options={sections.map(value => ({ value, label: t(`memory.${value}`) }))} />
         {section === 'about' && pending.length > 0 && (
-          <ReaderLink label={t('memory.review')} onClick={() => onSectionChange('pending')} />
+          <ReaderLink label={t('memory.review')} onClick={() => onSectionChange('pending', memoryAnchor(pending[0].id))} />
         )}
       </div>
       {(section === 'pending' || section === 'about') && state.decisions.camp && <CampingReview visit={visit} />}

@@ -367,7 +367,8 @@ it('keeps weekend as an open question and ties the correction and its next step 
   fireEvent.click(await screen.findByText('记忆'));
   expect(await screen.findByText('周末空出半天')).toBeVisible();
   expect(screen.getByText('还没定下来的事')).toBeVisible();
-  fireEvent.click(screen.getByRole('radio', { name: '待确认' }));
+  fireEvent.click(screen.getByRole('button', { name: '七号有件事想问问小澄' }));
+  expect(screen.getByRole('heading', { name: '露营装备' })).toHaveFocus();
   expect(screen.queryByText('周末空出半天')).toBeNull();
   expect(screen.getByText(/你自己也想试着去露营吗/)).toBeVisible();
   fireEvent.click(screen.getByText('这条猜错了'));

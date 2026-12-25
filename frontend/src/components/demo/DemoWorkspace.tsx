@@ -93,7 +93,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
       case 'timeline': return <DemoTimeline {...reader} {...page} onPeriodChange={period => navigate({ ...page, ...period }, true)} />;
       case 'experiences': return <DemoExperiences {...reader} experienceId={page.experienceId} />;
       case 'memory': return <DemoMemories {...reader} memoryId={page.memoryId} section={page.section ?? 'about'}
-        onSectionChange={section => navigate({ ...page, section }, true)} />;
+        onSectionChange={(section, anchor) => navigate({ ...page, section }, true, { anchor })} />;
       case 'search': return <DemoSearch {...reader} query={page.query} source={page.source}
         search={(query, source) => navigate({ view: 'search', query, source }, true)} />;
     }
