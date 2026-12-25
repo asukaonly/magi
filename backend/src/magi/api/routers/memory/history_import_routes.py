@@ -297,6 +297,7 @@ def _raise_service_error(exc: Exception) -> None:
             "self_participant_locked_after_import",
             "history_import_selection_locked",
             "memory_cleared_during_import",
+            "memory_changed_during_import",
         }
         raise HTTPException(
             status_code=(

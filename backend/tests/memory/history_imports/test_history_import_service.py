@@ -530,6 +530,93 @@ async def test_start_recovers_partially_finished_quick_import_without_rewriting_
 
 
 @pytest.mark.asyncio
+async def test_quick_epoch_change_preserves_partial_import_until_retry(
+    tmp_path: Path, history_store: HistoryImportStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    memory = _MemoryStub()
+    service = HistoryImportService(store=history_store, memory=memory)
+    store_raw = memory.store_governed_l1_event_under_write_lock
+
+    async def advance_after_first_record(event):
+        stored = await store_raw(event)
+        if len(memory.raw_events) == 1:
+            memory.epoch += 1
+        return stored
+
+    monkeypatch.setattr(memory, "store_governed_l1_event_under_write_lock", advance_after_first_record)
+    try:
+        files = [tmp_path / "first.md", tmp_path / "second.md"]
+        for path in files:
+            path.write_text(f"A diary entry for {path.stem}.", encoding="utf-8")
+        preview = await service.preview_markdown_paths([str(path) for path in files])
+        job_id = preview.job_id
+        with pytest.raises(HistoryImportValidationError, match="memory_changed_during_import"):
+            await service.confirm(
+                job_id=job_id, confirm_personal_writing=True, included_source_ids=preview.included_source_ids,
+            )
+        paused = await service.get_job(job_id)
+        assert paused.status == "failed"
+        assert paused.error_text == "memory_changed_during_import"
+        assert paused.imported_count == 1
+        assert await history_store.list_quick_resumable_job_ids() == []
+        await service.resume(job_id)
+        await _wait_for_completed_job(service, job_id)
+        assert len(memory.raw_events) == len({event.event_id for event in memory.raw_events}) == 2
+
+        await service.delete(job_id)
+        assert await service.processing._pause_after_memory_change(job_id) == "memory_cleared_during_import"
+        assert (await history_store.get_job_progress(job_id)).status == "deleted"
+    finally:
+        await service.stop()
+
+
+@pytest.mark.asyncio
+async def test_background_epoch_change_keeps_visible_members_without_replaying_forgotten_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    memory = _build_real_memory(tmp_path)
+    await memory.initialize()
+    store = HistoryImportStore(db_path=str(tmp_path / "memory.db"))
+    service = HistoryImportService(store=store, memory=memory)
+    project = memory.ingest_event
+    forgotten: list[str] = []
+
+    async def forget_before_first_projection(event, *, expected_epoch):
+        if not forgotten:
+            forgotten.append(event.event_id)
+            await memory.forget_source_events(forgotten)
+        return await project(event, expected_epoch=expected_epoch)
+
+    monkeypatch.setattr(memory, "ingest_event", forget_before_first_projection)
+    try:
+        files = [tmp_path / "first.md", tmp_path / "second.md"]
+        for path in files:
+            path.write_text(f"A diary entry for {path.stem}.", encoding="utf-8")
+        preview = await service.preview_markdown_paths([str(path) for path in files])
+        job_id = preview.job_id
+        await service.confirm(
+            job_id=job_id, confirm_personal_writing=True, included_source_ids=preview.included_source_ids,
+        )
+        background = service._tasks.get(job_id)
+        if background is not None:
+            await asyncio.wait_for(background, timeout=5)
+        paused = await service.get_job(job_id)
+        assert paused.status == "failed"
+        assert paused.error_text == "memory_changed_during_import"
+        assert paused.quick_ready and paused.imported_count == 2
+        assert await store.list_resumable_job_ids() == []
+        remaining = await service.recent_visible_events(job_id)
+        assert len(remaining) == 1 and remaining[0]["event_id"] != forgotten[0]
+        await service.resume(job_id)
+        await _wait_for_completed_job(service, job_id)
+        assert await memory.l1.get_user_visible_event(forgotten[0]) is None
+        assert len(await service.recent_visible_events(job_id)) == 1
+    finally:
+        await service.stop()
+        await memory.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_resume_restarts_failed_confirmed_quick_import(
     tmp_path: Path,
     history_store: HistoryImportStore,

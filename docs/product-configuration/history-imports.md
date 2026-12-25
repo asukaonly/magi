@@ -110,6 +110,12 @@ Import jobs are durable and idempotent for the same selected content, resume aft
 interruption, and appear after onboarding under Memory → Sources with progress,
 retry, new-import, and whole-batch deletion controls.
 
+Forgetting even an unrelated record can invalidate a running write. The worker
+stops on an epoch change and retains the confirmed job and its progress for
+explicit retry (`memory_changed_during_import`). It cannot infer deletion of the
+batch from the epoch alone. Retry goes through the same deletion checks as
+initial ingestion. Cleared and deleted jobs stay unavailable.
+
 Deleting an import removes both its stored source events and memory derived from them
 without modifying the original files. Clearing all memory removes the import jobs and
 records as well.

@@ -87,15 +87,8 @@ class HistoryImportProcessing:
             )
             raise
         except _HistoryImportEpochChanged as exc:
-            logger.warning(
-                "History import quick task stopped because the memory clear epoch changed",
-                process_id=os.getpid(),
-                job_id=job_id,
-            )
-            async with self.jobs._operation():
-                async with self.jobs._lock_for(job_id):
-                    await self._store.mark_deleted(job_id=job_id)
-            raise HistoryImportValidationError("memory_cleared_during_import") from exc
+            reason = await self._pause_after_memory_change(job_id)
+            raise HistoryImportValidationError(reason) from exc
         except HistoryImportValidationError:
             raise
         except Exception as exc:
@@ -196,14 +189,7 @@ class HistoryImportProcessing:
             )
             raise
         except _HistoryImportEpochChanged:
-            logger.warning(
-                "History import stopped because the memory clear epoch changed",
-                process_id=os.getpid(),
-                job_id=job_id,
-            )
-            async with self.jobs._operation():
-                async with self.jobs._lock_for(job_id):
-                    await self._store.mark_deleted(job_id=job_id)
+            await self._pause_after_memory_change(job_id)
         except Exception as exc:
             logger.exception(
                 "History import failed",
@@ -216,6 +202,21 @@ class HistoryImportProcessing:
                         job_id=job_id,
                         error_text=type(exc).__name__,
                     )
+
+    async def _pause_after_memory_change(self, job_id: str) -> str:
+        """A single forgotten event can advance the epoch without deleting this job."""
+        async with self.jobs._operation(), self.jobs._lock_for(job_id):
+            job = await self._store.get_job_progress(job_id)
+            if job is None or job.deleted_at is not None or job.status == "deleted":
+                return "memory_cleared_during_import"
+            reason = "memory_changed_during_import"
+            await self._store.mark_failed(job_id=job_id, error_text=reason)
+            logger.warning(
+                "History import paused because the memory epoch changed",
+                process_id=os.getpid(),
+                job_id=job_id,
+            )
+            return reason
 
     async def _store_raw_record(
         self,

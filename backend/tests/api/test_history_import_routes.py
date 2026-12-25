@@ -86,6 +86,8 @@ def test_warning_summary_preserves_pre_truncation_count() -> None:
             "history_import_selection_locked",
             "history_import_speaker_role_conflict",
             "history_importer_non_append_update",
+            "memory_changed_during_import",
+            "memory_cleared_during_import",
         ]
     ]
     + [(HistoryImportNotFoundError(), 404, "history_import_not_found")],
