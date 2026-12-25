@@ -254,7 +254,7 @@ export function PersonaPreviewChat({
         </div>
       )}
       {/* Keep the step heading and preview controls on the shared top baseline. */}
-      <div className="mb-6 flex shrink-0 flex-wrap items-center justify-between gap-3">
+      <div className="mb-6 [@media(max-height:760px)]:mb-3 flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-1.5">
           {stage === 'detail' ? (
             <button

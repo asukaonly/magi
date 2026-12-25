@@ -51,7 +51,7 @@ export function PreviewAvatar({
   const [failed, setFailed] = useState(false);
   const url = avatar ? personasApi.getAvatarUrl(avatar) : "";
   const initial = name.trim().charAt(0).toUpperCase() || "?";
-  const boxClass = size === "lg" ? "h-16 w-16" : "h-10 w-10";
+  const boxClass = size === "lg" ? "size-16 [@media(max-height:760px)]:size-12" : "h-10 w-10";
   const textClass = size === "lg" ? "text-lg" : "text-sm";
 
   if (!url || failed) {

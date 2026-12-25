@@ -183,7 +183,7 @@ export function LLMSetupStep({
               ) : null}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
               {providerCards.map((card) => {
                 const selected = selectedCardId === card.id || selectedCardId === card.providerType;
                 return (

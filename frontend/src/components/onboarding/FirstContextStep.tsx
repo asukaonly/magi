@@ -84,7 +84,7 @@ function RouteOptionCard({
     <button
       type="button"
       data-testid={testId}
-      className="group flex items-center gap-4 rounded-xl bg-card p-5 text-left shadow-[inset_0_0_0_1px_hsl(var(--border)/0.62),0_14px_32px_-30px_hsl(var(--shadow-color)/0.28)] transition-[background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:bg-accent/45 hover:shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.18),0_18px_36px_-30px_hsl(var(--shadow-color)/0.34)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
+      className="group flex items-center gap-4 rounded-xl bg-card p-5 text-left [@media(max-height:760px)]:py-3 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.62),0_14px_32px_-30px_hsl(var(--shadow-color)/0.28)] transition-[background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:bg-accent/45 hover:shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.18),0_18px_36px_-30px_hsl(var(--shadow-color)/0.34)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
       onClick={onSelect}
     >
       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -97,7 +97,7 @@ function RouteOptionCard({
         <span className="mt-1 block text-sm leading-6 text-muted-foreground">
           {body}
         </span>
-        <span className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <span className="mt-2.5 [@media(max-height:760px)]:mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {meta.map((entry, index) => (
             <span key={entry} className="inline-flex items-center gap-2">
               {index > 0 ? (
@@ -199,7 +199,7 @@ export function FirstContextStep({
   }, [route]);
 
   const renderRouteChooser = () => (
-    <div className="space-y-6" data-testid="first-context-route-chooser">
+    <div className="space-y-6 [@media(max-height:760px)]:space-y-3" data-testid="first-context-route-chooser">
       <div>
         <h1 ref={routeHeadingRef} tabIndex={-1} className={HEADING_CLASS}>
           {t("firstContext.title")}
@@ -209,7 +209,7 @@ export function FirstContextStep({
         </p>
       </div>
 
-      <div className="grid w-full grid-cols-1 gap-4">
+      <div className="grid w-full grid-cols-1 gap-4 [@media(max-height:760px)]:gap-2.5">
         <RouteOptionCard
           testId="first-context-route-question"
           icon={<MessageCircleQuestion className="h-5 w-5" aria-hidden="true" />}

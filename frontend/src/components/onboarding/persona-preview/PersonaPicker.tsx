@@ -55,7 +55,7 @@ export function PersonaPicker({
             <div
               key={item.slug}
               className={cn(
-                "relative flex min-w-0 flex-col items-center gap-1.5 rounded-xl px-4 pt-4 pb-3 text-center shadow-[inset_0_0_0_1px_hsl(var(--border)/0.58)] transition-[background-color,box-shadow] duration-200 hover:bg-card hover:shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.35),0_10px_28px_-24px_hsl(var(--shadow-color)/0.3)] motion-reduce:transition-none",
+                "relative flex min-w-0 flex-col items-center gap-1.5 rounded-xl px-4 pt-4 pb-3 [@media(max-height:760px)]:py-2 text-center shadow-[inset_0_0_0_1px_hsl(var(--border)/0.58)] transition-[background-color,box-shadow] duration-200 hover:bg-card hover:shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.35),0_10px_28px_-24px_hsl(var(--shadow-color)/0.3)] motion-reduce:transition-none",
                 selected
                   ? "bg-card shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.38)]"
                   : "bg-transparent",

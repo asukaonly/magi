@@ -38,7 +38,9 @@ export function OnboardingFrame({ children, steps, current, language, onLanguage
       <GuidedConfigFrame
         className="h-full"
         layoutClassName="h-full"
-        contentClassName={cn(scrollable ? 'overflow-y-auto' : 'overflow-hidden', column === 'sources' && 'px-0 sm:px-0 lg:px-0 xl:px-0 [--onboarding-content-width:44rem]')}
+        sidebarClassName="[@media(max-height:760px)]:py-2"
+        footerClassName="[@media(max-height:760px)]:py-2"
+        contentClassName={cn('[@media(max-height:760px)]:py-3', scrollable ? 'overflow-y-auto' : 'overflow-hidden', column === 'sources' && 'px-0 sm:px-0 lg:px-0 xl:px-0 [--onboarding-content-width:44rem]')}
         sidebar={<div className="flex items-center justify-between gap-2 lg:h-full lg:flex-col lg:items-stretch">
           <div className="hidden select-none px-3 pt-1 lg:block" aria-hidden="true"><span className="font-editorial text-2xl font-bold tracking-[0.22em] text-foreground/85">Magi</span></div>
           <div className="min-w-0 max-lg:overflow-x-auto lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:justify-center"><StepIndicator steps={steps} current={current} /></div>
