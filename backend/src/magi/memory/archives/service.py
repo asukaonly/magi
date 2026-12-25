@@ -29,6 +29,13 @@ class MemoryArchiveSearch:
         self._operation_epoch = operation_epoch
         self._clear_in_progress = clear_in_progress
 
+    async def is_empty(self) -> bool:
+        epoch = self._operation_epoch()
+        self._check_epoch(epoch)
+        empty = await self._repository.is_empty()
+        self._check_epoch(epoch)
+        return empty
+
     async def history_revision(self) -> bytes:
         return await self._repository.history_revision()
 

@@ -15,6 +15,10 @@ class ArchiveGovernanceUnavailable(RuntimeError):
 
 
 class ArchiveSearchRepository(Protocol):
+    async def is_empty(self) -> bool:
+        """Return true only when no retained segment can contribute evidence."""
+        ...
+
     async def history_revision(self) -> bytes: ...
 
     async def search(

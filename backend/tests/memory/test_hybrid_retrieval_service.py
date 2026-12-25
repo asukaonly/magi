@@ -300,15 +300,16 @@ async def test_standalone_expansion_requires_room_for_another_original():
     store = _make_l1_store([event])
     store.query_events = AsyncMock(return_value=[event])
     service = HybridRetrievalService(_make_memory(l1=store))
+    service._memory.archives.is_empty = AsyncMock(return_value=True)
     service._llm_provider_bridge = MagicMock()
     expansion = AsyncMock()
     request = RetrievalQuery(query="Kyoto", user_id="me", interactive_search=True)
     decision = IntentDecision(time_range=TimeRange(start=12, end=27))
 
-    async def run(query=request, intent=decision, mode="event_stream", events=None):
+    async def run(query=request, intent=decision, mode="event_stream", events=None, **layers):
         expansion.reset_mock()
         payload = RetrievalPayload(
-            l1_events=events if events is not None else [event], trace={"resolved_query_mode": mode},
+            l1_events=events if events is not None else [event], trace={"resolved_query_mode": mode}, **layers,
         )
         await service._maybe_run_query_expansion(service, intent, query, payload, l1=service._l1)
         return payload.trace
@@ -320,6 +321,16 @@ async def test_standalone_expansion_requires_room_for_another_original():
         scope = store.query_events.await_args.kwargs
         assert (scope["user_id"], scope["limit"], scope["start_time"], scope["end_time"]) == ("me", 2, 12, 27)
         assert not scope.get("query")
+        service._memory.archives.is_empty.return_value = False
+        await run()
+        expansion.assert_awaited_once()
+        service._memory.archives.is_empty.side_effect = OSError("unavailable")
+        await run()
+        expansion.assert_awaited_once()
+        service._memory.archives.is_empty.side_effect = None
+        with patch.object(service._config, "confidence_fallback_enabled", True):
+            await run()
+            expansion.assert_awaited_once()
         for args in (
             {"query": replace(request, interactive_search=False)},
             {"query": replace(request, query="京都")},
@@ -327,7 +338,8 @@ async def test_standalone_expansion_requires_room_for_another_original():
             {"query": replace(request, archive_cursor="x" * 32)},
             {"intent": replace(decision, recall_shape=RecallShape(operation="count"))},
             {"intent": replace(decision, expanded_queries=["京都"])},
-            {"mode": "current_state"}, {"events": []},
+            {"mode": "current_state"}, {"mode": "exact_fact"}, {"events": []},
+            {"l2_assertions": [{"text": "Kyoto"}]}, {"l3_reflections": [{"content": "Kyoto"}]},
         ):
             await run(**args)
             expansion.assert_awaited_once()
@@ -337,6 +349,41 @@ async def test_standalone_expansion_requires_room_for_another_original():
         store.query_events.side_effect = RuntimeError("no coverage proof")
         await run()
         expansion.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_literal_coverage_cannot_skip_reranking_competing_long_records():
+    from magi.memory.hybrid_retrieval.heuristic_reranker import HeuristicRetrievalReranker
+    from magi.memory.hybrid_retrieval.result_fusion import ResultFusion
+
+    originals = [
+        {"event_id": key, "source": "note", "content": f"Kyoto {word}" + " journal" * 775}
+        for key, word in [("a", "walk"), ("b", "travel")]
+    ]
+    store = _make_l1_store(originals)
+    store.query_events = AsyncMock(return_value=originals)
+    config = RetrievalConfig()
+    service = HybridRetrievalService(_make_memory(l1=store), config=config)
+    service._memory.archives.is_empty = AsyncMock(return_value=True)
+    service._llm_provider_bridge = MagicMock()
+    request = RetrievalQuery(query="Kyoto", interactive_search=True)
+    ranker = HeuristicRetrievalReranker(config)
+    primary = await ranker.rerank(
+        layer="L1", results=originals, query=request.query, fused_scores={"a": 1.5 / 61, "b": 1.5 / 62},
+    )
+    extra = await ranker.rerank(
+        layer="L1", results=[originals[1]], query="Kyoto travel", fused_scores={"b": 1.5 / 61},
+    )
+    fusion = ResultFusion(config)
+    assert [row["event_id"] for row in fusion.apply(RetrievalPayload(l1_events=primary.copy())).l1_events] == ["a"]
+    payload = RetrievalPayload(l1_events=primary, trace={"resolved_query_mode": "event_stream"})
+
+    async def expand(*, payload, **kwargs):
+        payload.l1_events.extend(extra)
+
+    with patch.object(service, "_run_query_expansion", expand):
+        await service._maybe_run_query_expansion(service, IntentDecision(), request, payload, l1=service._l1)
+    assert [row["event_id"] for row in fusion.apply(payload).l1_events] == ["b"]
 
 
 @pytest.mark.asyncio

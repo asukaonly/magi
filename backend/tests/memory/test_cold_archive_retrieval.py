@@ -44,6 +44,7 @@ async def test_limit_one_ranks_retained_originals_before_truncation(tmp_path):
     try:
         now = time.time()
         await store.l1.store(_event("active", content="A ferry timetable at the station.", timestamp=now))
+        assert await store.archives.is_empty()
         template = await store.l1.get_event("active")
         for event_id, days_ago, content in (
             ("exact", 110, "The night ferry bicycle gate is at Juniper Pier."),
@@ -53,6 +54,7 @@ async def test_limit_one_ranks_retained_originals_before_truncation(tmp_path):
                 {**template, "event_id": event_id, "content": content, "timestamp": now - days_ago * 86400},
                 archived_at=now,
             )
+        assert not await store.archives.is_empty()
         retrieval = HybridRetrievalService(
             store, config=RetrievalConfig(intent_decider_llm_enabled=False, query_expansion_enabled=False),
         )

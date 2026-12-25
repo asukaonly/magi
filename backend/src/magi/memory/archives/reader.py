@@ -204,6 +204,15 @@ class ArchiveReader:
         self._catalogue = ArchiveCatalogue()
         self._memory_db_path = Path(memory_db_path)
 
+    async def is_empty(self) -> bool:
+        def check() -> bool:
+            try:
+                return not any(path.suffix == ".db" for path in self._archive_dir.iterdir())
+            except FileNotFoundError:
+                return True
+
+        return await asyncio.to_thread(check)
+
     async def history_revision(self) -> bytes:
         def revision() -> bytes:
             paths = sorted(self._archive_dir.glob("*.db"), reverse=True)

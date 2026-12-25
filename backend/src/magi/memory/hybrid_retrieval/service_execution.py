@@ -18,6 +18,7 @@ from .models import (
 from .service_backstops import HybridRetrievalBackstopMixin
 from .service_plan_augmentation import HybridRetrievalPlanAugmentationMixin
 from .service_plan_execution import execute_layer_plan
+from .service_policy import count_payload_results, rule_backstop_reason
 from .service_query_expansion import HybridRetrievalQueryExpansionMixin
 
 logger = logging.getLogger(__name__)
@@ -26,23 +27,28 @@ _execute_plan = execute_layer_plan
 
 
 def _can_omit_redundant_expansion(
-    request: RetrievalQuery, decision: IntentDecision, payload: RetrievalPayload,
+    request: RetrievalQuery, decision: IntentDecision, payload: RetrievalPayload, config: RetrievalConfig,
 ) -> bool:
     """Limit coverage checks to automatic, ordinary original-record browsing."""
     if not request.interactive_search or request.query_mode or request.archive_cursor or request.include_conversation:
         return False
     shape = decision.recall_shape
     return (
-        payload.trace.get("resolved_query_mode") in {"event_stream", "exact_fact"}
+        payload.trace.get("resolved_query_mode") == "event_stream"
+        and len(payload.l1_events) == 1 and count_payload_results(payload) == 1
+        and not payload.l0_workbench and not payload.structured_results
+        and config.fallback_trigger_threshold <= 1 and not config.confidence_fallback_enabled
         and not payload.trace.get("indexical_resolved")
         and not decision.planned_day
         and shape.operation == "search" and shape.desired_coverage != "exhaustive"
         and shape.time_basis == "recorded" and shape.freshness == "retained"
         and shape.required_fields == ("content",)
+        and rule_backstop_reason(query=request.query, payload=payload, decision_source=decision.source) is None
     )
 
 
 class _HybridRetrievalExecutionHost(Protocol):
+    _memory: Any
     _config: RetrievalConfig
     _llm_provider_bridge: Any
     _intent_decider: Any
@@ -71,6 +77,18 @@ class _HybridRetrievalExecutionHost(Protocol):
         payload: RetrievalPayload,
         time_range: TimeRange | None,
     ) -> None: ...
+
+
+async def _archives_empty(host: _HybridRetrievalExecutionHost) -> bool:
+    """Expansion can change the winning score even without introducing new IDs."""
+    archives = getattr(host._memory, "archives", None)
+    if archives is None:
+        return True
+    try:
+        return await archives.is_empty() is True
+    except Exception as exc:
+        logger.debug("Cannot establish archive coverage: %s", type(exc).__name__)
+        return False
 
 
 class HybridRetrievalExecutionMixin(
@@ -234,8 +252,9 @@ class HybridRetrievalExecutionMixin(
         if host._llm_provider_bridge:
             if (
                 l1 is not None
-                and _can_omit_redundant_expansion(request, decision, payload)
+                and _can_omit_redundant_expansion(request, decision, payload, host._config)
                 and await l1.covers_literal_scope(request, decision.time_range, payload.l1_events)
+                and await _archives_empty(host)
             ):
                 payload.trace["query_expansion_skipped"] = "literal_scope_covered"
                 return

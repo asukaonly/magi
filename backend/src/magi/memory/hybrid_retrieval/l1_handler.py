@@ -94,13 +94,10 @@ class L1Handler(L1ExecutionMixin):
     ) -> bool:
         """Prove that another active L1 plan cannot contribute a different original."""
         needle = request.query.strip().casefold()
-        if not needle or not candidates or self._retained_scope is not None:
+        if not needle or len(candidates) != 1 or self._retained_scope is not None:
             return False
-        ids = {
-            row["event_id"] for row in candidates
-            if row.get("event_id") and needle in str(row.get("content") or "").casefold()
-        }
-        if not ids or len(ids) > min(request.limit, 5):
+        event = candidates[0]
+        if not event.get("event_id") or needle not in str(event.get("content") or "").casefold():
             return False
         # Read at most one extra row, without a keyword or an inferred intent
         # filter. This is a superset of the scope available to the expander.
@@ -108,13 +105,13 @@ class L1Handler(L1ExecutionMixin):
             page = await self._store.query_events(
                 session_id=request.session_id, user_id=request.user_id, source_filters=request.source_filters or None,
                 start_time=window.start if window else None, end_time=window.event_end if window else None,
-                l1_retrieval_scopes=self._l1_retrieval_scopes, limit=len(ids) + 1,
+                l1_retrieval_scopes=self._l1_retrieval_scopes, limit=2,
                 include_embedding_fields=False,
             )
         except Exception as exc:
             logger.debug("Cannot establish active coverage: %s", type(exc).__name__)
             return False
-        return len(page) == len(ids) and {row.get("event_id") for row in page} == ids
+        return len(page) == 1 and page[0].get("event_id") == event["event_id"]
 
     async def prior_plan_candidates(
         self, request: RetrievalQuery, decision: IntentDecision,

@@ -141,6 +141,9 @@ def _fact(position: int, record: Row) -> FactSnapshot:
 class _NoArchives:
     """All edition originals live in L1. Never consult the user's retained archives."""
 
+    async def is_empty(self) -> bool:
+        return True
+
     async def history_revision(self) -> bytes:
         return b""
 
