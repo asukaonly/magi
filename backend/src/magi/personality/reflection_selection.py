@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from typing import Any, Mapping
 
@@ -73,3 +73,112 @@ class ReflectionMatch:
             _matches(cues.previous, subject), _matches(cues.supported, subject),
             _matches(cues.mentioned, thought.topic),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class ReflectionDecision:
+    thought_id: str
+    route: str
+    reason: str
+    score: float
+    semantic: float | None
+    selected: bool = False
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ReflectionSelection:
+    selected: tuple[PersonaReflection, ...]
+    decisions: tuple[ReflectionDecision, ...]
+
+
+def _admit(
+    item: ReflectionCandidate, cues: ReflectionSituation, match: ReflectionMatch, similarity: Similarity,
+) -> tuple[str, str]:
+    """Require an independent cue before spending any of the two context slots."""
+    if not cues.current:
+        return "none", "no_content"
+    body = similarity.semantic or 0.0
+    topic = similarity.topic or 0.0
+    scope = similarity.scope or 0.0
+    subject = match.topic | match.evidence
+    corroborated = bool(subject & (match.scope | match.perspective | match.supported))
+    if subject and (corroborated or len(subject) > 1 or similarity.semantic is None
+                    or max(body, topic) >= 0.40):
+        return "episode", "current_subject"
+
+    # An unresolved question is about a specific incident. Do not transfer
+    # speculation about the participants to a different person or event.
+    if item.thought.kind == "open_question":
+        return "none", "unanchored_question"
+    if match.previous and (match.perspective or body >= 0.32 or similarity.semantic is None):
+        return "continuation", "previous_subject"
+    if match.scope and (match.perspective or len(match.scope) > 1 or body >= 0.44):
+        return "application", "applicable_cue"
+    if match.perspective and (body >= 0.50 or len(match.perspective) > 1):
+        return "application", "perspective_cue"
+
+    # A similar situation can recur in a different story. A scope and the
+    # viewpoint should independently agree, especially on a short follow-up.
+    if len(cues.current) >= 2 or cues.previous:
+        if scope >= 0.54 and body >= 0.45:
+            return "analogy", "applicability_and_view"
+        if cues.previous and topic >= 0.42 and body >= 0.45:
+            return "continuation", "topic_and_view"
+        if body >= 0.61 and (similarity.topic is None or max(topic, scope) >= 0.40):
+            return "analogy", "strong_paraphrase"
+    return "none", "insufficient_support"
+
+
+def _priority(match: ReflectionMatch, similarity: Similarity) -> float:
+    """Prefer a supported current focus over repeated or incidental references."""
+    return (
+        (similarity.semantic or 0.0)
+        + 0.20 * (similarity.scope or 0.0)
+        + 0.18 * bool(match.topic)
+        + 0.15 * bool(match.evidence)
+        + 0.14 * bool(match.scope)
+        + 0.08 * bool(match.perspective)
+        + 0.12 * bool(match.previous)
+        + 0.06 * bool(match.supported)
+        - 0.06 * bool(match.repeated - match.topic)
+    )
+
+
+def select_reflections(
+    items: list[ReflectionCandidate], cues: ReflectionSituation, similarities: Mapping[str, Similarity],
+) -> ReflectionSelection:
+    """Choose up to two complementary thoughts without rewarding a large pool."""
+    decisions = []
+    anchors = []
+    for item in items:
+        values = similarities.get(item.thought.id, Similarity())
+        match = ReflectionMatch.compare(item, cues)
+        route, reason = _admit(item, cues, match, values)
+        score = _priority(match, values)
+        decisions.append(ReflectionDecision(item.thought.id, route, reason, score, values.semantic))
+        anchors.append(match.topic | match.evidence | match.scope | match.previous)
+
+    selected: list[PersonaReflection] = []
+    used: set[str] = set()
+    order = sorted(range(len(items)), key=lambda i: (
+        decisions[i].route != "analogy", decisions[i].score, items[i].thought.created_at,
+    ), reverse=True)
+    for i in order:
+        thought = items[i].thought
+        decision = decisions[i]
+        if decision.route == "none":
+            continue
+        if len(selected) >= 2:
+            decisions[i] = replace(decision, reason="budget")
+            continue
+        if selected:
+            # A second slot must add a distinct, anchored perspective. A
+            # loose analogy must never force its source story into a new one.
+            if (decision.route in {"analogy", "continuation"}
+                    or (not anchors[i] - used and (not anchors[i] or thought.kind == selected[0].kind))):
+                decisions[i] = replace(decision, reason="no_added_focus")
+                continue
+        selected.append(thought)
+        used.update(anchors[i])
+        decisions[i] = replace(decision, selected=True)
+    return ReflectionSelection(tuple(selected), tuple(decisions))

@@ -7,15 +7,9 @@ from dataclasses import asdict
 import hashlib
 import json
 import math
-import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
-
-try:
-    import jieba
-except ImportError:  # pragma: no cover - optional fallback
-    jieba = None  # type: ignore[assignment]
 
 from ..config import get_config
 from ..config.models import LLMScenario
@@ -29,37 +23,13 @@ from .reflection_grounding import has_grounded_authorship, review_payload, valid
 from .reflection_lineage import ReflectionLineage, build_lineage
 from .reflection_models import ReflectionBatch, ReflectionDetail, ReflectionEvidenceDetail, ReflectionPage, ReflectionReview, ReflectionShare
 from .reflection_policy import PersonaChatState, ReflectionPolicy, Use, read_policy
-from .reflection_selection import ReflectionCandidate
-from .reflection_situation import ReflectionHints
+from .reflection_selection import ReflectionCandidate, ReflectionSelection, Similarity, select_reflections
+from .reflection_situation import ReflectionHints, ReflectionSituation
 from .reflection_store import ReflectionStore
 
 _VOICE_DRIFT_HIT_THRESHOLD = 2
-_REFLECTION_SEMANTIC_THRESHOLD = 0.32
 _REFLECTION_EMBEDDING_CACHE_LIMIT = 128
-_REFLECTION_TEXT_BUILDER_VERSION = "persona_reflection_v1"
-_LATIN_TOKEN_RE = re.compile(r"[a-z0-9_]{2,}")
-_CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
-
-
-def _tokenize_reflection_text(text: str) -> set[str]:
-    """Extract normalized Latin and Chinese lexical tokens for reflection matching."""
-    normalized = str(text or "").lower().strip()
-    if not normalized:
-        return set()
-    tokens: set[str] = set(_LATIN_TOKEN_RE.findall(normalized))
-    cjk_runs = _CJK_RUN_RE.findall(normalized)
-    for run in cjk_runs:
-        if jieba is not None:
-            for seg in jieba.cut_for_search(run):
-                cleaned = seg.strip()
-                if len(cleaned) >= 2:
-                    tokens.add(cleaned)
-        # Always add overlapping 2-grams so short CJK substrings still match
-        # even when segmentation boundaries differ.
-        if len(run) <= 12:
-            for idx in range(len(run) - 1):
-                tokens.add(run[idx : idx + 2])
-    return tokens
+_REFLECTION_TEXT_BUILDER_VERSION = "persona_reflection_v2"
 
 
 def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
@@ -71,6 +41,7 @@ def _cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     if norm_a <= 0.0 or norm_b <= 0.0:
         return 0.0
     return dot / (norm_a * norm_b)
+
 
 def _detect_voice_drift(
     text: str,
@@ -144,7 +115,7 @@ class PersonaJournalService:
         self._generate = generate or self._call_llm
         self._verify = verify or self._verify_llm
         self._lock = asyncio.Lock()
-        self._reflection_embedding_cache: dict[tuple[str, str, str], list[float]] = {}
+        self._reflection_embedding_cache: dict[tuple[str, str, str], list[list[float]]] = {}
 
     async def _current(self, user_id: str, persona_id: str, ids: list[str]) -> dict[str, dict]:
         return {event["event_id"]: event for event in await self.evidence.current(user_id, ids)
@@ -250,12 +221,13 @@ class PersonaJournalService:
     async def _compute_semantic_scores(
         self,
         query: str,
-        items: list[Any],
-    ) -> dict[str, float]:
+        items: list[ReflectionCandidate],
+    ) -> dict[str, Similarity]:
         embedding_service = self._resolve_embedding_service()
         if embedding_service is None or not query.strip() or not items:
             return {}
         profile_key = "default"
+        local_facets = False
         profile_getter = getattr(embedding_service, "get_active_profile", None)
         if callable(profile_getter):
             try:
@@ -264,6 +236,7 @@ class PersonaJournalService:
                 return {}
             if profile is None:
                 return {}
+            local_facets = getattr(profile, "identity_kind", "") == "local"
             profile_key = str(getattr(profile, "profile_id", None) or getattr(profile, "model_name", "active"))
 
         try:
@@ -274,45 +247,53 @@ class PersonaJournalService:
         if not isinstance(query_vec, list) or not query_vec:
             return {}
 
-        missing_items: list[tuple[Any, tuple[str, str, str], str]] = []
-        vectors_by_id: dict[str, list[float]] = {}
-        for item in items:
-            text = f"{item.topic}\n{item.applicability}\n{item.content}".strip()
-            digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
-            cache_key = (profile_key, str(item.id), digest)
+        # Only on-device document encoding separates fields. Remote services
+        # keep one document per thought. No hints or citations leave this process.
+        missing: list[tuple[str, tuple[str, str, str], int]] = []
+        texts: list[str] = []
+        vectors: dict[str, list[list[float]]] = {}
+        for candidate in items:
+            item = candidate.thought
+            parts = [item.content, item.topic]
+            if candidate.scope:
+                parts.append(candidate.scope)
+            if not local_facets:
+                parts = [f"{item.topic}\n{candidate.scope}\n{item.content}".strip()]
+            digest = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
+            cache_key = (profile_key, item.id, digest)
             cached = self._reflection_embedding_cache.get(cache_key)
             if cached is not None:
-                vectors_by_id[str(item.id)] = cached
+                vectors[item.id] = cached
             else:
-                missing_items.append((item, cache_key, text))
+                missing.append((item.id, cache_key, len(parts)))
+                texts.extend(parts)
 
-        if missing_items:
+        if missing:
             try:
-                if hasattr(embedding_service, "embed_texts"):
-                    results = await embedding_service.embed_texts(
-                        [text for _, _, text in missing_items]
-                    )
+                if local_facets:
+                    results = await embedding_service.embed_local_documents(texts)
+                elif hasattr(embedding_service, "embed_texts"):
+                    results = await embedding_service.embed_texts(texts)
                 else:
-                    results = [
-                        await embedding_service.embed_text(text)
-                        for _, _, text in missing_items
-                    ]
+                    results = [await embedding_service.embed_text(text) for text in texts]
             except Exception:
                 return {}
-            for (item, cache_key, _text), result in zip(missing_items, results or [], strict=False):
-                vec = getattr(result, "vector", None) if result is not None else None
-                if isinstance(vec, list) and vec:
-                    if len(self._reflection_embedding_cache) >= _REFLECTION_EMBEDDING_CACHE_LIMIT:
-                        self._reflection_embedding_cache.clear()
-                    self._reflection_embedding_cache[cache_key] = vec
-                    vectors_by_id[str(item.id)] = vec
-
-        scores: dict[str, float] = {}
-        for item in items:
-            vec = vectors_by_id.get(str(item.id))
-            if vec:
-                scores[str(item.id)] = _cosine_similarity(query_vec, vec)
-        return scores
+            if not results or len(results) != len(texts):
+                return {}
+            offset = 0
+            for identity, cache_key, length in missing:
+                batch = [getattr(result, "vector", None) for result in results[offset:offset + length]]
+                offset += length
+                if not all(isinstance(vec, list) and len(vec) == len(query_vec) for vec in batch):
+                    continue
+                if len(self._reflection_embedding_cache) >= _REFLECTION_EMBEDDING_CACHE_LIMIT:
+                    self._reflection_embedding_cache.pop(next(iter(self._reflection_embedding_cache)))
+                self._reflection_embedding_cache[cache_key] = batch
+                vectors[identity] = batch
+        return {
+            identity: Similarity(*(_cosine_similarity(query_vec, v) for v in parts))
+            for identity, parts in vectors.items()
+        }
 
     async def relevant(self, *, user_id: str, persona_id: str, query: str, session_id: str = "") -> list[dict]:
         state = await self.chat_state(user_id=user_id, persona_id=persona_id, query=query, session_id=session_id)
@@ -320,7 +301,7 @@ class PersonaJournalService:
 
     async def chat_state(
         self, *, user_id: str, persona_id: str, query: str, session_id: str = "",
-        hints: ReflectionHints = ReflectionHints(),
+        hints: ReflectionHints | None = None,
     ) -> PersonaChatState:
         """Bind dynamic context to one recipient and recheck it at provider dispatch."""
         if not get_config().agent.personality.enable_state_memory:
@@ -334,7 +315,11 @@ class PersonaJournalService:
             await self._valid_rows(
                 user_id, persona_id, use="chat", query=query, policy=policy, chat_candidates=candidates,
             )
-        selected = await self._rank(query, [item.thought for item in candidates]) if candidates else []
+        if candidates:
+            situation = await asyncio.to_thread(ReflectionSituation.prepare, query, hints or ReflectionHints())
+            selected = (await self._rank(query, candidates, situation)).selected
+        else:
+            selected = ()
         if not norms and not selected:
             return PersonaChatState()
 
@@ -366,32 +351,11 @@ class PersonaJournalService:
             norms=norms, before_dispatch=recheck,
         )
 
-    async def _rank(self, query: str, items: list[Any]) -> list[Any]:
-        query_tokens = _tokenize_reflection_text(query)
-        semantic_scores = await self._compute_semantic_scores(query, items)
-        scored: list[tuple[float, Any]] = []
-        for item in items:
-            haystack = f"{item.topic} {item.applicability} {item.content}"
-            item_tokens = _tokenize_reflection_text(haystack)
-            if query_tokens and item_tokens:
-                overlap = len(query_tokens & item_tokens)
-                lexical = overlap / max(1, min(len(query_tokens), 6))
-                lexical = min(1.0, lexical)
-            else:
-                lexical = 0.0
-            semantic = max(0.0, float(semantic_scores.get(str(item.id), 0.0)))
-            if semantic_scores:
-                if semantic < _REFLECTION_SEMANTIC_THRESHOLD and lexical <= 0.0:
-                    continue
-                combined = 0.65 * semantic + 0.35 * lexical
-            else:
-                if lexical <= 0.0:
-                    continue
-                combined = lexical
-            scored.append((combined, item))
-
-        scored.sort(key=lambda pair: (pair[0], pair[1].created_at), reverse=True)
-        return [item for _score, item in scored[:2]]
+    async def _rank(
+        self, query: str, items: list[ReflectionCandidate], situation: ReflectionSituation,
+    ) -> ReflectionSelection:
+        scores = await self._compute_semantic_scores(query, items) if situation.current else {}
+        return select_reflections(items, situation, scores)
 
     async def reflect(self, user_id: str, persona_id: str) -> str:
         settings = get_config().agent.personality

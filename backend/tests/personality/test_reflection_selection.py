@@ -1,7 +1,12 @@
 """Exercise local interpretation selection independently of provider generation."""
 
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from magi.memory.l0.contracts import AttentionExchange
+from magi.personality.persona_journal_service import PersonaJournalService
 from magi.personality.reflection_models import PersonaReflection
-from magi.personality.reflection_selection import ReflectionCandidate, ReflectionMatch
+from magi.personality.reflection_selection import ReflectionCandidate, ReflectionMatch, Similarity, select_reflections
 from magi.personality.reflection_situation import ReflectionHints, ReflectionSituation
 
 
@@ -45,3 +50,72 @@ def test_empty_scope_and_partial_english_words_do_not_supply_anchors():
 def test_lexical_match_keeps_a_short_chinese_subject_inside_a_phrase():
     match = ReflectionMatch.compare(candidate(topic="古典吉他", quote="修理吉他"), situation("吉他"))
     assert match.topic == match.evidence == {"吉他"}
+
+
+def test_low_signal_and_common_words_do_not_choose_an_episode():
+    item = candidate("山顶日出", content="我觉得一个人也可以看日出。", quote="之前一个人去过")
+    for text in ("我觉得还是一个人。", "今天又搞砸了。", "…"):
+        assert not select_reflections([item], situation(text), {"1": Similarity(.49, .35, .4)}).selected
+
+
+def test_focus_follows_a_pronoun_but_not_an_assistant_guess():
+    right = candidate("风筝", quote="风筝没挂住", content="有意思的是线缠住了。")
+    wrong = candidate("降落伞", quote="昨天下雨了", identity="2")
+    hints = ReflectionHints(exchanges=(AttentionExchange("t1", "我把风筝拿出来了", "要带降落伞吗"),))
+    cues = ReflectionSituation.prepare("它又挂住了。", hints)
+    result = select_reflections([wrong, right], cues, {"1": Similarity(.35), "2": Similarity(.49)})
+    assert result.selected == (right.thought,)
+
+
+def test_new_subject_displaces_continuation_and_repeated_topic_does_not_fill_second_slot():
+    old = candidate("music", quote="record")
+    current = candidate("tickets", quote="tickets", identity="2")
+    duplicate = candidate("tickets", quote="tickets", identity="3")
+    hints = ReflectionHints(exchanges=(AttentionExchange("t1", "music", "record"),))
+    cues = ReflectionSituation.prepare("But where are my tickets?", hints)
+    result = select_reflections([old, current, duplicate], cues, {})
+    assert result.selected == (current.thought,)
+
+
+def test_separate_current_subjects_can_use_two_slots():
+    items = [candidate(topic, identity=str(i)) for i, topic in enumerate(("train", "hotel", "ship"))]
+    result = select_reflections(items, situation("train and hotel and ship"), {})
+    assert result.selected == tuple(item.thought for item in items[:2])
+
+
+def test_transfer_needs_a_situation_and_a_view_not_just_a_close_vector():
+    cues = situation("My roommates quietly left me space to finish talking")
+    for kind in ("self_review", "perspective", "open_question"):
+        item = candidate("debate", kind=kind, scope="When a friend needs time to speak")
+        selected = select_reflections([item], cues, {"1": Similarity(.51, .23, .63)})
+        assert bool(selected.selected) == (kind != "open_question")
+        assert not select_reflections([item], cues, {"1": Similarity(.51, .23, .25)}).selected
+
+
+async def test_only_local_documents_split_fields_and_caches_stay_profile_scoped():
+    engine = SimpleNamespace(
+        embed_text=AsyncMock(return_value=SimpleNamespace(vector=[1., 0.])),
+        embed_local_documents=AsyncMock(return_value=[
+            SimpleNamespace(vector=v) for v in ([1., 0.], [0., 1.], [1., 0.])
+        ]),
+        embed_texts=AsyncMock(return_value=[SimpleNamespace(vector=[0., 1.])]),
+        get_active_profile=AsyncMock(return_value=SimpleNamespace(profile_id="a", identity_kind="local")),
+    )
+    journal = PersonaJournalService(
+        store=None, evidence=SimpleNamespace(memory=SimpleNamespace(embedding_service=engine)),
+        personas=None, allow_event=None,
+    )
+    item = candidate(quote="private excerpt")
+    scores = await journal._compute_semantic_scores("music", [item])
+    assert scores["1"] == Similarity(1., 0., 1.)
+    await journal._compute_semantic_scores("another", [item])
+    engine.embed_local_documents.assert_awaited_once_with([item.thought.content, "concert", item.scope])
+    engine.get_active_profile.return_value = SimpleNamespace(profile_id="b", identity_kind="remote")
+    scores = await journal._compute_semantic_scores("music", [item])
+    assert scores["1"] == Similarity(0.)
+    engine.embed_texts.assert_awaited_once_with([f"concert\n{item.scope}\n{item.thought.content}"])
+    assert "private excerpt" not in repr(engine.embed_text.await_args_list)
+    engine.get_active_profile.return_value = SimpleNamespace(profile_id="c", identity_kind="local")
+    engine.embed_local_documents.return_value = []
+    assert not await journal._compute_semantic_scores("broken", [item])
+    assert engine.embed_texts.await_count == 1

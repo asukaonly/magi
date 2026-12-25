@@ -615,3 +615,12 @@ excerpts, applicability and subjective text. Uncited dependencies still
 participate in withdrawal but never supply a match. Vague priority labels
 in the applicability field supply no scope. This projection changes neither
 stored thoughts nor the input to the background reviewer.
+
+Chat admits an episode, a locally supported continuation, an applicable
+view or an analogy. The selector may abstain. A second slot needs additional
+grounding. An unresolved question cannot transfer by analogy. Lexical
+support works without an embedding service. Native local encoding compares
+the current message with content, topic and useful applicability separately,
+in one cached document batch. Remote encoding retains one document per thought.
+Neither mode embeds the citation excerpts or previous exchanges. Ranking never
+changes the source checks after selection and immediately before dispatch.
