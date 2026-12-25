@@ -38,6 +38,7 @@ describe('dedicated offline visit', () => {
     sample.stories.forEach(story => expect(story).not.toHaveProperty('boundary'));
     for (const change of [
       { edition: { ...edition, fictional: false } }, { answers: 'chat' }, { search: 'cloud' }, { days: [] },
+      { edition: { ...edition, cast: { ...edition.cast, zh: { ...edition.cast.zh, seed: 'other' } } } },
     ]) {
       request.mockResolvedValueOnce(Response.json({ ...state, ...change }));
       await expect(client.state()).rejects.toMatchObject({ status: 502 });

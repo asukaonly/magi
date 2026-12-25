@@ -232,6 +232,13 @@ active profiles and center onboarding keep their existing routes. The sample
 uses the device language for controls and identifies the fictional story as
 Chinese. It has no model, permission request, free-form chat or media playback.
 
+The story opens on Cheng's 90th day with Seven. The edition manifest owns
+both localized names and their builtin companion seed slugs. The client
+bundles the corresponding preset avatars for offline use. Changing the
+interface language changes labels and artwork only. Keep the original
+messages and the story in Chinese. Sample visits never read or activate
+an installed persona, and the assistant's earlier replies are context only.
+
 The song is first located using four ordinary traces (a route lookup,
 station photos on either side of the track update, and the update itself).
 The November 24 timeline reveals the contemporary exchange before the visit

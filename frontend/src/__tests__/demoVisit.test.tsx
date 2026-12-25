@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { ConnectionOnboarding } from '@/components/onboarding/ConnectionOnboarding';
 import DemoVisit from '@/components/demo/DemoVisit';
+import chineseSeven from '../../../backend/personalities/zh/qihao.json';
+import englishSeven from '../../../backend/personalities/en/qihao_en.json';
 import edition from '../../../demo-content/cheng/manifest.json';
 import memories from '../../../demo-content/cheng/memories.json';
 import stories from '../../../demo-content/cheng/stories.json';
@@ -21,6 +23,16 @@ vi.mock('@/runtime/connections', async importOriginal => ({
   activateConnection: activate,
   listConnectionProfiles: async () => ({ supports_remote: true, state: { active_profile_id: null, profiles: [] } }),
 }));
+
+const artwork = import.meta.glob<string>('../../../backend/personalities/avatar/{seven,jinx}.svg', {
+  eager: true, import: 'default',
+});
+function expectSpeaker(answer: HTMLElement, preset: { name: string; avatar: string }) {
+  expect(within(answer).getByText(preset.name)).toBeVisible();
+  const avatar = artwork[`../../../backend/personalities/avatar/${preset.avatar}`];
+  expect(avatar).toBeTruthy();
+  expect(answer.querySelector('img')).toHaveAttribute('src', avatar);
+}
 
 const launch = { baseUrl: 'http://127.0.0.1:58929/api', sessionToken: 'x'.repeat(43) };
 const fetchSample = vi.fn<typeof fetch>();
@@ -73,9 +85,12 @@ it('starts once on explicit opt-in, shows checked originals and waits for releas
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '体验小澄的 90 天' }));
   const question = await screen.findByRole('button', { name: train.user });
+  expect(screen.getByText(/你和七号认识的第 90 天/)).toBeVisible();
   expect(question).toHaveFocus();
   fireEvent.click(question);
   expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
+  const answer = screen.getByRole('article');
+  expectSpeaker(answer, chineseSeven);
   for (const time of ['09:12', '10:19', '10:35', '11:26']) {
     expect(screen.getByText('11/24 ' + time)).toBeVisible();
   }
@@ -93,6 +108,21 @@ it('starts once on explicit opt-in, shows checked originals and waits for releas
   expect(activate).not.toHaveBeenCalled();
   expect(JSON.stringify(localStorage)).not.toContain('小澄');
   expect(JSON.stringify(localStorage)).not.toContain(launch.sessionToken);
+});
+
+it('localizes the companion and offline artwork without changing the scripted story', async () => {
+  fetchSample.mockResolvedValueOnce(Response.json(sample))
+    .mockResolvedValueOnce(Response.json({ records: evidence, revision: second }));
+  await i18n.changeLanguage('en');
+  render(<DemoVisit onExit={vi.fn()} />);
+  const answer = await screen.findByRole('article');
+  expectSpeaker(answer, englishSeven);
+  expect(screen.getByText('Sample · 90 days with Cheng')).toBeVisible();
+  expect(screen.getByText(train.user)).toBeVisible();
+  expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
+  await act(async () => { await i18n.changeLanguage('zh-CN'); });
+  expectSpeaker(answer, chineseSeven);
+  expect(fetchSample).toHaveBeenCalledTimes(2);
 });
 
 it('keeps the start setup shortcut and omits the sample outside device first use', async () => {

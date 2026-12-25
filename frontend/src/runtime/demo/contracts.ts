@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { demoCast } from './companion';
 
 // The visit is served by a separate worker and has no deployment or product API scope.
 const revision = z.string().regex(/^[0-9a-f]{32}$/);
@@ -46,12 +47,16 @@ const story = z.object({
   id, title: text, short: text, hook: text, beats: z.array(passage),
   dialogues: refs, memories: refs, experiences: refs, related: refs, branch: id.optional(),
 });
+// Keep the offline artwork and pre-visit labels paired with the shipped edition.
+const castMemberNames = (names: typeof demoCast.zh) => z.object({
+  user: z.literal(names.user), assistant: z.literal(names.assistant), seed: z.literal(names.seed),
+});
 const edition = z.object({
   schema: z.literal(1), id: z.literal('cheng-90'), fictional: z.literal(true), title: text,
   locale: text, begins: date, as_of: z.iso.datetime({ offset: true }),
   zones: z.array(z.object({ since: text, zone: text })), days: z.array(text),
   sources: z.record(source, count), threads: z.record(id, text),
-  cast: z.object({ user: text, assistant: text }),
+  cast: z.object({ zh: castMemberNames(demoCast.zh), en: castMemberNames(demoCast.en) }),
 });
 const state = z.object({
   revision, edition, mode: z.literal('offline_sample'), answers: z.literal('scripted'),

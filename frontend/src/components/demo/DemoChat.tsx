@@ -2,7 +2,7 @@ import { useRef, useState, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronDown, ChevronRight } from 'lucide-react';
-import magiMark from '@/assets/magi-mark.svg';
+import { demoAvatar } from '@/runtime/demo/companion';
 import { Button } from '@/components/ui/button';
 import type { DemoTurn } from '@/runtime/demo/contracts';
 import { evidenceKey, originalIds } from './readerQueries';
@@ -30,16 +30,16 @@ function InlineRecords({ visit, ids }: { visit: ReaderProps; ids: string[] }) {
 function Turn({ visit, turn, answerRef }: {
   visit: ChatProps; turn: DemoTurn; answerRef?: Ref<HTMLDivElement>;
 }) {
-  const { t } = useTranslation('demo');
+  const { t, i18n } = useTranslation('demo');
   const [expanded, setExpanded] = useState(turn.id === 'train');
   const ids = originalIds(turn);
 
   return <article className="space-y-5">
     <p className="ml-auto w-fit max-w-[88%] rounded-2xl border border-[hsl(var(--chat-user-border))] bg-[hsl(var(--chat-user-background))] px-4 py-2.5 text-sm leading-6 text-[hsl(var(--chat-user-foreground))]">{turn.user}</p>
     <div className="flex items-start gap-3">
-      <img src={magiMark} alt="" className="size-7 shrink-0" />
+      <img src={demoAvatar(i18n.resolvedLanguage ?? i18n.language)} alt="" className="size-7 shrink-0" />
       <div className="min-w-0 flex-1">
-        <p className="mb-1 text-xs font-medium leading-6 text-muted-foreground">{visit.state.edition.cast.assistant}</p>
+        <p className="mb-1 text-xs font-medium leading-6 text-muted-foreground">{t('cast.assistant')}</p>
         <div ref={answerRef} tabIndex={-1} className="space-y-1.5 text-[15px] leading-7 outline-none">
           {turn.parts.map((part, index) => <p key={index}>{part.text}</p>)}
         </div>

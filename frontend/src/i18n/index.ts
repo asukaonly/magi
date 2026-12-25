@@ -1,3 +1,4 @@
+import { demoCast } from '@/runtime/demo/companion';
 import enDemo from './locales/en/demo.json';
 import enDemoReader from './locales/en/demoReader.json';
 import zhDemo from './locales/zh-CN/demo.json';
@@ -42,7 +43,7 @@ void i18n.use(initReactI18next).init({
         },
       },
       onboarding: zhOnboarding,
-      demo: zhDemo,
+      demo: { ...zhDemo, cast: demoCast.zh },
       demoReader: zhDemoReader,
       control: zhControl,
     },
@@ -58,7 +59,7 @@ void i18n.use(initReactI18next).init({
         },
       },
       onboarding: enOnboarding,
-      demo: enDemo,
+      demo: { ...enDemo, cast: demoCast.en },
       demoReader: enDemoReader,
       control: enControl,
     },

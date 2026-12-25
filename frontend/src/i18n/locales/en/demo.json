@@ -1,5 +1,5 @@
 {
-  "sample": "Sample · 90 days with Cheng",
+  "sample": "Sample · 90 days with $t(demo:cast.user)",
   "back": "Welcome",
   "exit": "Leave sample",
   "exitTitle": "Leave the sample and return to welcome?",
@@ -7,13 +7,13 @@
   "retry": "Retry",
   "restart": "Reopen sample",
   "reset": "Start over",
-  "resetTitle": "Start Cheng’s 90 days again?",
-  "resetDescription": "This clears your sample conversations and choices. Cheng’s original records will stay.",
+  "resetTitle": "Start $t(demo:cast.user)’s 90 days again?",
+  "resetDescription": "This clears your sample conversations and choices. $t(demo:cast.user)’s original records will stay.",
   "close": "Close",
   "previous": "Go back",
   "opening": {
     "title": "The sky she missed",
-    "opening": "Opening Cheng’s records on this device…",
+    "opening": "Opening $t(demo:cast.user)’s records on this device…",
     "closing": "Closing the sample…",
     "failed": "The sample couldn’t open. Try again or go straight to setup.",
     "closeFailed": "The sample hasn’t closed yet. Choose a destination to try again."
@@ -28,8 +28,8 @@
   "chat": {
     "scene": "December 19 · Hangzhou",
     "friday": "Friday, December 19 · 19:30 · Hangzhou",
-    "intro": "You’re Cheng. Last month on a train near Kyoto, you heard a song. Today you want to hear it again.",
-    "choose": "Ask Seven as Cheng",
+    "intro": "You’re $t(demo:cast.user). It’s your 90th day with $t(demo:cast.assistant). You heard a song on a train near Kyoto last month. Today you want to hear it again.",
+    "choose": "Ask $t(demo:cast.assistant) as $t(demo:cast.user)",
     "scripted": "Choose a scripted exchange. Open a citation to see the original record.",
     "basis_one": "See {{count}} record",
     "basis_other": "See {{count}} records",
@@ -49,37 +49,35 @@
   "sources": { "music": "Music", "git": "Git", "browser": "Browsing", "note": "Notes", "chat": "Chat", "photo": "Photos", "calendar": "Calendar" },
   "record": {
     "originals": "Original records",
-    "context": "Earlier conversation. Seven’s replies are here for context only.",
+    "context": "Earlier conversation. $t(demo:cast.assistant)’s replies are here for context only.",
     "local": "Times are local to each record. Photos show time and location when available.",
     "noPlace": "No location recorded",
     "thread": "See the conversation",
     "day": "View day",
-    "user": "Cheng",
-    "assistant": "Seven",
     "recording": "Local recording",
     "scheduled": "Planned for {{start}} · {{title}}"
   },
   "memory": {
-    "title": "Sample memories of Cheng",
-    "about": "About Cheng",
+    "title": "Sample memories of $t(demo:cast.user)",
+    "about": "About $t(demo:cast.user)",
     "pending": "For review",
     "recaps": "Recaps",
     "threads": "Past chats",
     "current": "Current",
     "observed": "Observed",
     "dated": "At the time",
-    "ask": "Ask Seven",
+    "ask": "Ask $t(demo:cast.assistant)",
     "camp": "Camping gear",
     "guess": "Were you looking up gear for your own camping trip?",
     "question": "Still open",
     "weekend": "Talk about this weekend",
     "correction": { "dismissed": "That guess was wrong", "clarified": "I was looking for Ahe" },
-    "changed": "Ask Seven about camping again"
+    "changed": "Ask $t(demo:cast.assistant) about camping again"
   },
   "feedback": {
     "camp": {
       "dismissed": "The guess was removed. All eight browsing records are still here.",
-      "clarified": "Those searches were for Ahe. Whether Cheng wants to go is still open."
+      "clarified": "Those searches were for Ahe. Whether $t(demo:cast.user) wants to go is still open."
     },
     "pin": {
       "accepted": "The photo map now includes both commits through December 18.",
