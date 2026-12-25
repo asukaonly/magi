@@ -1,9 +1,9 @@
 import {
   defineChatPageSuite,
 } from "@/test/chatPageHarness";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { chatMemoryChangesApi, type ChatMemoryReceipt } from "@/api/modules/memory/chatChanges";
 import { memoryApi } from "@/api/modules/memory";
 import { memoryPortraitSelfApi } from "@/api/modules/memoryPortraitSelf";
@@ -14,13 +14,42 @@ vi.mock("@/api/modules/memoryPortraitSelf", () => ({ memoryPortraitSelfApi: { ge
 import { ChatPage } from "@/pages/Chat";
 import { useConversationStore } from "@/stores/conversation-store";
 import { normalizeHistoryMessages } from "@/domain/chat/state";
-import { messagesApi } from "@/api";
+import { messagesApi, sourcesApi } from "@/api";
+import { pluginsApi } from "@/api/modules/plugins";
+import { usePluginInstallPanelStore } from "@/stores/pluginInstallPanel";
+import { loadFirstChatSourceHandoff } from "@/domain/chat/first-context";
+import { APP_EVENTS } from "@/constants/events";
 import { centerStorageKey } from "@/runtime/center-storage";
 
 const proposed: ChatMemoryReceipt = { status: 'ready', items: [{
   change_id: 'change', event_id: 'event', version: 'v1', state: 'proposed', kind: 'address',
   text: '', value: 'Asuka', assertion_id: 'name', actions: ['confirm', 'edit', 'dismiss'],
 }] };
+
+const connectLabel = 'chat.firstContextContinuation.connect';
+async function chooseSource() {
+  const catalog = vi.spyOn(pluginsApi, 'getSourceCatalog').mockResolvedValue({
+    catalog_mode: 'full',
+    items: [{
+      plugin_id: 'chrome-history', name: 'Chrome', name_i18n: {}, description: '', description_i18n: {},
+      icon: '', installed: false, scope: null, status: 'available',
+    }],
+  });
+  seedFirstContextConversation();
+  render(<ChatPage />);
+  const button = await screen.findByRole('button', { name: connectLabel });
+  expect(catalog).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  const item = await screen.findByTestId('add-source-item-chrome-history');
+  expect(screen.getByTestId('memory-sources-add-sheet')).toContainElement(item);
+  expect(catalog).toHaveBeenCalledTimes(1);
+  fireEvent.click(within(item).getByRole('button', { name: 'memory.sourcesPage.addSheet.installAndConnect' }));
+  const panel = usePluginInstallPanelStore.getState();
+  expect(panel).toMatchObject({ open: true, context: 'first_context', pluginId: 'chrome-history', installMode: true });
+  expect(loadFirstChatSourceHandoff()).toBeNull();
+  if (!panel.onDone) throw new Error('Missing first context connection callback');
+  return panel.onDone;
+}
 
 const seedFirstContextConversation = (questionId: string | null = "preferred_name", turnId: string | null = "turn-name") => {
   useConversationStore.getState().receiveHistory(
@@ -60,6 +89,75 @@ defineChatPageSuite("ChatPage first-context continuation", () => {
     vi.clearAllMocks();
     vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items: [firstContextEvent], total: 1, limit: 1, offset: 0 });
     vi.mocked(memoryPortraitSelfApi.get).mockResolvedValue(firstContextPortrait());
+  });
+
+  afterEach(() => {
+    usePluginInstallPanelStore.getState().closePanel();
+    vi.mocked(pluginsApi.getSourceCatalog).mockRestore?.();
+  });
+
+  it('opens the real catalog on demand and previews only the new connection after installation', async () => {
+    const finish = await chooseSource();
+    const items = ['different-connection', 'new-connection'].map(id => ({
+      ...firstContextEvent, event_id: id, source: 'chrome_history', content: 'record-' + id,
+      metadata_json: { source_connection_id: id },
+    }));
+    vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items, total: 2, limit: 3, offset: 0 });
+    act(() => finish({ pluginId: 'chrome-history', sourceName: 'chrome_history', connectionId: 'new-connection', firstContextCount: 1 }));
+    expect(await screen.findByText('record-new-connection')).toBeVisible();
+    expect(screen.queryByText('record-different-connection')).toBeNull();
+    expect(screen.queryByTestId('first-context-continuation-offer')).toBeNull();
+    expect(loadFirstChatSourceHandoff()?.sessionId).toBe('session-1');
+    expect(loadFirstChatSourceHandoff()?.sources).toEqual([
+      { pluginId: 'chrome-history', sourceName: 'chrome_history', connectionId: 'new-connection', syncedCount: 1 },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'chat.firstContextSource.draft' }));
+    expect(screen.getByRole('textbox')).toHaveValue('chat.firstContextSource.starterWithTrace');
+    expect(messagesApi.sendMessage).not.toHaveBeenCalled();
+    act(() => useConversationStore.getState().setCurrentSessionId('session-2'));
+    expect(screen.queryByTestId('first-context-source-preview')).toBeNull();
+    act(() => useConversationStore.getState().setCurrentSessionId('session-1'));
+    expect(await screen.findByText('record-new-connection')).toBeVisible();
+  });
+
+  it('ignores a late connection callback once memory clearing begins', async () => {
+    const finish = await chooseSource();
+    act(() => { window.dispatchEvent(new Event(APP_EVENTS.MEMORY_CLEAR_STARTED)); });
+    act(() => finish({ pluginId: 'chrome-history', sourceName: 'chrome_history', connectionId: 'retired' }));
+    expect(loadFirstChatSourceHandoff()).toBeNull();
+    expect(screen.queryByTestId('first-context-source-preview')).toBeNull();
+    expect(messagesApi.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it.each(['connected', 'unavailable'])('keeps the shortcut hidden when source status is %s', async status => {
+    if (status === 'connected') {
+      vi.mocked(sourcesApi.getStatus).mockResolvedValueOnce({ sources: [{
+        connection_id: 'connected', connection_display_name: 'Chrome', connection_revision: 1,
+        source_name: 'chrome_history', contribution_id: 'history', plugin_id: 'chrome-history',
+        display_name: 'Chrome', description: '', fields: [], current_settings: {}, enabled: true,
+        sync_mode: 'manual', sync_interval_minutes: 30, storage_mode: 'local', fetch_page_content: false,
+        edge_whitelist: [], supports_pull_sync: true,
+      }] });
+    } else vi.mocked(sourcesApi.getStatus).mockRejectedValueOnce(new Error('unavailable'));
+    seedFirstContextConversation();
+    render(<ChatPage />);
+    await screen.findByTestId('first-context-continuation-offer');
+    expect(sourcesApi.getStatus).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: connectLabel })).toBeNull();
+  });
+
+  it('keeps later guided replies free of the first-turn connection prompt', async () => {
+    seedFirstContextConversation();
+    const first = useConversationStore.getState().messagesBySession['session-1'];
+    const next = first.map(message => ({
+      ...message, id: 'next-' + message.id, messageId: 'next-' + message.messageId,
+      turnId: 'turn-two', timestamp: message.timestamp + 2000,
+    }));
+    useConversationStore.getState().receiveHistory('session-1', [...first, ...next]);
+    render(<ChatPage />);
+    await screen.findByTestId('first-context-continuation-offer');
+    expect(screen.queryByRole('button', { name: connectLabel })).toBeNull();
+    expect(sourcesApi.getStatus).not.toHaveBeenCalled();
   });
 
   it("preserves a draft when asking about a supported memory without sending", async () => {

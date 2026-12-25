@@ -67,6 +67,7 @@ export interface OnboardingProgressState {
   firstContextPluginIds: string[];
   firstContextCountsByPluginId: Record<string, number | null>;
   firstContextSourceNamesByPluginId: Record<string, string>;
+  firstContextConnectionIdsByPluginId: Record<string, string>;
   firstContextProgress: FirstContextProgress;
 }
 
@@ -80,6 +81,7 @@ export interface SaveOnboardingProgress {
   firstContextPluginIds?: string[];
   firstContextCountsByPluginId?: Record<string, number | null>;
   firstContextSourceNamesByPluginId?: Record<string, string>;
+  firstContextConnectionIdsByPluginId?: Record<string, string>;
   firstContextProgress?: FirstContextProgress;
 }
 
@@ -128,6 +130,9 @@ export function serializeOnboardingProgress(
     ) as Record<string, number | null>,
     firstContextSourceNamesByPluginId: stripOnboardingCredentialFields(
       state.firstContextSourceNamesByPluginId,
+    ) as Record<string, string>,
+    firstContextConnectionIdsByPluginId: stripOnboardingCredentialFields(
+      state.firstContextConnectionIdsByPluginId,
     ) as Record<string, string>,
     firstContextProgress: stripOnboardingCredentialFields(
       state.firstContextProgress,
@@ -217,7 +222,7 @@ function normalizeCounts(
   return counts;
 }
 
-function normalizeSourceNames(
+function normalizePluginStrings(
   raw: unknown,
 ): Record<string, string> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -246,6 +251,7 @@ function createInitialProgress(
     firstContextPluginIds: [],
     firstContextCountsByPluginId: {},
     firstContextSourceNamesByPluginId: {},
+    firstContextConnectionIdsByPluginId: {},
     firstContextProgress: DEFAULT_FIRST_CONTEXT_PROGRESS,
   };
 }
@@ -313,8 +319,11 @@ export function restoreOnboardingProgress(
       firstContextCountsByPluginId: normalizeCounts(
         parsed.firstContextCountsByPluginId,
       ),
-      firstContextSourceNamesByPluginId: normalizeSourceNames(
+      firstContextSourceNamesByPluginId: normalizePluginStrings(
         parsed.firstContextSourceNamesByPluginId,
+      ),
+      firstContextConnectionIdsByPluginId: normalizePluginStrings(
+        parsed.firstContextConnectionIdsByPluginId,
       ),
       firstContextProgress: normalizeFirstContextProgress(
         parsed.firstContextProgress,

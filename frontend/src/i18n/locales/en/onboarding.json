@@ -693,7 +693,7 @@
     "partial": "Some sources could not be previewed. Refresh to try again.",
     "loadFailed": "Could not preview records right now. You can still enter Magi.",
     "empty": "No records to preview yet. You can still enter Magi and start a chat.",
-    "trySearch": "Check the date and source, then search for a few words from the record in Memory → Search memories.",
+    "trySearch": "In chat, choose “Try finding it” beside a record above the composer. Search with a few words you remember.",
     "refresh": "Refresh",
     "removeItem": "Forget",
     "removeFailed": "Could not remove this record. Please try again later."

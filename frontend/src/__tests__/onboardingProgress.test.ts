@@ -23,6 +23,7 @@ describe("onboarding progress restoration", () => {
       personaPreviewRoute: "create",
       firstContextPluginIds: ["chrome-history"],
       firstContextCountsByPluginId: { "chrome-history": 42 },
+      firstContextConnectionIdsByPluginId: { "chrome-history": "private-connection" },
       firstContextProgress: {
         route: "story",
         questionId: "easy_topic",
@@ -51,6 +52,7 @@ describe("onboarding progress restoration", () => {
       seedSlug: "ember",
       firstContextPluginIds: ["chrome-history"],
       firstContextCountsByPluginId: {},
+      firstContextConnectionIdsByPluginId: {},
       customPersonas: [],
       personaCreationDraft: null,
       personaPreviewRoute: "picker",
@@ -114,6 +116,7 @@ describe("onboarding progress restoration", () => {
         version: 1,
         current: 3,
         values: DEFAULT_SYSTEM_CONFIG,
+        firstContextConnectionIdsByPluginId: { valid: " connection ", invalid: 4 },
         firstContextCountsByPluginId: {
           valid: 3,
           nullable: null,
@@ -138,6 +141,7 @@ describe("onboarding progress restoration", () => {
       null,
     );
 
+    expect(restored.firstContextConnectionIdsByPluginId).toEqual({ valid: "connection" });
     expect(restored.firstContextCountsByPluginId).toEqual({
       valid: 3,
       nullable: null,

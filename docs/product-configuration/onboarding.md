@@ -134,15 +134,29 @@ If the remote marketplace and its local cache are both unavailable, the first-co
 
 The pre-context persistence described above must use the scoped onboarding save rather than replace the full configuration document.
 
-The completion screen can preview recent L1 records from the chosen sources
-and prepared history imports. The preview requests three records per source
-with at most three simultaneous requests. It filters by connection ID when
-available in this onboarding session, then deduplicates and displays up to
-three recent records. A restored setup or a history import can include older
-records of the same source type. The preview does not establish that a record
-came from this sync attempt. A partial result identifies the failure and
-keeps the other results visible. An empty preview must allow entry to chat.
-Only offer a concrete first search when there is a record to check.
+Completion and the first chat use the same recent-record preview. Save the
+selected connection IDs with the center's setup progress and clear them with
+onboarding content. Read up to three sources concurrently in pages of three.
+For a selected connection, check at most three pages for matching records.
+Without an ID, never show records belonging to another connection. Read
+history only from `history_import`. Unknown sources never trigger a global
+read. Deduplicate by event ID and show at most three recent originals.
+These may include older imports. The preview does not identify a specific
+sync job. Keep partial results available and always allow entry to chat.
+
+After the first completed guided reply, offer a secondary connection action
+when the center reports no enabled sources. Open the shared source catalog
+only on request and use the first-context sync scope. The full Sources page
+remains available for manual configuration and history imports. Bind the
+preview to the first chat session and retire it on dismissal, memory clearing
+or the second user turn. Do not carry record text in the handoff.
+
+Offer evidence, an editable question draft and a recall action only for
+visible records. Recall passes an event ID in navigation state, checks that
+the original is still visible and pre-fills an editable excerpt. The user
+decides when to search or send. In ordinary results a single original, its
+singleton evidence bundle and its timeline excerpt count once. Preserve
+multi-record summaries and the developer's raw layer view.
 
 The optional follow-up and question switch share a compact composer row. A
 change of question or dismissal must preserve the draft and never send it.
@@ -226,9 +240,14 @@ The [provider selection hook](../../frontend/src/components/onboarding/useOnboar
 
 ## Offline sample service
 
-The optional [Cheng edition](../../demo-content/cheng/README.md) runs before
-a deployment exists. Only the device welcome offers this visit. Recovery,
-active profiles and center onboarding keep their existing routes. The sample
+The optional [Cheng edition](../../demo-content/cheng/README.md) is available
+from the device welcome and during unfinished setup. Recovery and completed
+installations do not expose a sample route. Disable entry during pending
+connection, verification or save operations. A visit launched during setup
+keeps the form mounted and hidden. On exit, stop the sample before restoring
+the same step, draft and focus. A new visit starts with a fresh workspace.
+Before leaving the welcome sample for setup, explain the model requirement
+and that the visit will be discarded. The sample
 uses the device language for controls and identifies the fictional story as
 Chinese. It has no model, permission request, free-form chat or media playback.
 
@@ -241,6 +260,9 @@ an installed persona, and the assistant's earlier replies are context only.
 
 The song is first located using four ordinary traces (a route lookup,
 station photos on either side of the track update, and the update itself).
+The source sheet explains these records, distinguishes photo metadata from
+image access and shows the seven source counts from the edition. The reader
+can distinguish the four citations, the selected chapters and the full day.
 The November 24 timeline reveals the contemporary exchange before the visit
 moves to a Friday evening 25 days later. Choosing quiet ends suggestions
 until the reader explicitly revisits Friday and asks to continue. Six topics
@@ -252,7 +274,9 @@ The reader can switch to the complete timeline, review preference changes,
 inspect older conversations, search original records by keyword and source, and
 accept or dismiss proposals. Only options returned by the service can change
 the sample. The review tab shows actionable questions and the outcome of
-the camping decision. The weekend question remains open for discussion
+the camping decision. Clarifying that the research was for someone else
+unlocks a scripted follow-up using the same original evidence. Dismissing
+the suggestion never implies that clarification. The weekend question remains open for discussion
 without creating a preference. Display localized feedback for a confirmed
 decision, separately from the characters' own words.
 The current transcript and decisions come from the service.
@@ -269,7 +293,7 @@ A confirmed reset replaces the workspace and discards its history and cached res
 to welcome or starting setup waits for shutdown, including during startup.
 Reload and app exit also release the native owner. Sample data, credentials
 and decisions never enter a connection profile or an onboarding draft.
-Setup after a visit goes to the regular location selection. The user still
+Setup from the welcome sample goes to the regular location selection. The user still
 chooses their own model, persona and optional first context.
 The persona picker labels the builtin Seven preset by seed slug, even if the
 user skipped the sample. This label preserves Xiaoman as the default and

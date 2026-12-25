@@ -1,12 +1,14 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryApi } from '@/api/modules/memory';
 import { FirstContextSourcePreview } from '@/components/chat/FirstContextSourcePreview';
+import { APP_EVENTS } from '@/constants/events';
 
 const navigateMock = vi.fn();
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: { language: 'zh-CN' },
     t: (key: string, params?: Record<string, unknown>) =>
       params ? `${key}:${JSON.stringify(params)}` : key,
   }),
@@ -40,7 +42,7 @@ describe('FirstContextSourcePreview', () => {
     cleanup();
   });
 
-  it('renders synced non-chat traces with evidence buttons and clickable grounded starter chips', async () => {
+  it('passes only a record ID to recall and keeps chat drafts separate', async () => {
     vi.mocked(memoryApi.getL1Events).mockResolvedValue({
       items: [
         {
@@ -91,7 +93,11 @@ describe('FirstContextSourcePreview', () => {
     expect(screen.queryByText('Chat message should be excluded')).toBeNull();
     expect(screen.getByTestId('evidence-evt-git-1')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /starterWithTrace/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'chat.firstContextSource.find' }));
+    expect(navigateMock).toHaveBeenCalledWith('/memory/recall', { state: { recallEventId: 'evt-git-1' } });
+    expect(onAsk).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /firstContextSource.draft/ }));
     expect(onAsk).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'chat.firstContextSource.manageSources' }));
@@ -99,6 +105,50 @@ describe('FirstContextSourcePreview', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'chat.firstContextSource.dismiss' }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('never falls back to unfiltered activity or offers a question without visible records', async () => {
+    render(
+      <FirstContextSourcePreview
+        handoff={{
+          kind: 'sources', sources: [{ pluginId: 'unknown', sourceName: null, syncedCount: 15 }],
+          historyPreparedCount: 0, createdAt: Date.now(),
+        }}
+        onAsk={vi.fn()} onDismiss={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText('chat.firstContextSource.empty')).toBeInTheDocument();
+    expect(memoryApi.getL1Events).not.toHaveBeenCalled();
+    expect(screen.queryByText(/firstContextSource\.(draft|find)/)).not.toBeInTheDocument();
+  });
+
+  it('keeps only the chosen connection on partial failure and discards it when a clear starts', async () => {
+    const row = {
+      event_type: 'commit', source: 'git_activity', timestamp: 1_760_000_000, memory_domain: 'external_activity',
+      retention_class: 'standard', importance_score: 0.7, cognition_eligible: true,
+    };
+    vi.mocked(memoryApi.getL1Events).mockResolvedValueOnce({
+      items: [
+        { ...row, event_id: '1', metadata_json: { source_connection_id: 'selected' }, content: 'picked' },
+        { ...row, event_id: '2', metadata_json: { source_connection_id: 'other' }, content: 'unrelated' },
+      ],
+      total: 2, limit: 3, offset: 0,
+    }).mockRejectedValueOnce(new Error('offline'));
+    render(
+      <FirstContextSourcePreview
+        handoff={{
+          kind: 'mixed', sources: [{ pluginId: 'git', sourceName: 'git_activity', connectionId: 'selected', syncedCount: 1 }],
+          historyPreparedCount: 4, createdAt: Date.now(),
+        }}
+        onAsk={vi.fn()} onDismiss={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText('picked')).toBeInTheDocument();
+    expect(memoryApi.getL1Events).toHaveBeenCalledWith({ source: 'history_import', limit: 3 });
+    expect(screen.queryByText('unrelated')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('chat.firstContextSource.partial');
+    act(() => { window.dispatchEvent(new Event(APP_EVENTS.MEMORY_CLEAR_STARTED)); });
+    expect(screen.queryByText('picked')).not.toBeInTheDocument();
   });
 
   it('shows an honest error with retry when loading traces fails', async () => {

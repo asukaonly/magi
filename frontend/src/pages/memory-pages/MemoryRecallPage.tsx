@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
+import { useRecallFromRecord } from '@/hooks/useRecallFromRecord';
 import { useMemory } from '@/hooks/useMemory';
 import { useDeveloperMode } from '@/hooks/useDeveloperMode';
 import { shouldSubmitOnEnter } from '@/utils/keyboard';
@@ -131,6 +132,18 @@ function classifyStandardRecallGroup(
   return 'records';
 }
 
+/** A singleton evidence bundle and its timeline excerpt describe the same L1 hit. */
+function singleSupportingRecord(field: RecallResultField, item: MemorySearchItem): string | undefined {
+  if (field !== 'l1_evidence_bundles' && field !== 'l1_timeline_summary') return;
+  const ids = memoryEvidenceIds([
+    ...memoryEvidenceIds(item.hit_event_ids),
+    ...memoryEvidenceIds(item.supporting_event_ids),
+    ...getSearchItems(item.events).map(event => event.event_id),
+    ...getSearchItems(item.answer_events).map(event => event.event_id),
+  ]);
+  return ids.length === 1 ? ids[0] : undefined;
+}
+
 function getEvidenceDedupeKey(item: MemorySearchItem): string | null {
   if (typeof item.assertion_id === 'string' && item.assertion_id.trim()) {
     return `assertion:${item.assertion_id.trim()}`;
@@ -235,6 +248,7 @@ export const MemoryRecallPage = () => {
     includeConversation, setIncludeConversation, cancelSearch, searchInterrupted,
   } = useMemory({ initialLoadScope: 'overview' });
 
+  const recordDraft = useRecallFromRecord(setSearchQuery);
   const isDeveloper = developerMode === true;
   const effectiveRawLayers = isDeveloper && showRawLayers;
   const effectiveDiagnostics = isDeveloper && showDiagnostics;
@@ -268,6 +282,8 @@ export const MemoryRecallPage = () => {
         for (const item of getSearchItems(searchResults[field])) {
           const groupId = classifyStandardRecallGroup(field, item);
           if (!groupId) continue;
+          const originalId = singleSupportingRecord(field, item);
+          if (originalId && seenIndexByKey.has(`event:${originalId}`)) continue;
           const entry = { field, item };
           const dedupeKey = getEvidenceDedupeKey(item);
           if (dedupeKey) {
@@ -330,12 +346,18 @@ export const MemoryRecallPage = () => {
         </div>
       )}
       <section data-testid="memory-recall-search" className="space-y-4">
+        {recordDraft.status && !hasSearched && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t(recordDraft.status === 'ready' ? 'memory.recall.fromRecord' :
+              recordDraft.status === 'loading' ? 'common.loading' : 'memory.recall.unavailableRecord')}
+          </p>
+        )}
         <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
           <Input
             className={MEMORY_FILTER_INPUT_CLASS}
             value={searchQuery}
             aria-label={t('memory.recall.searchPlaceholder')}
-            onChange={(e) => { setHasSearched(false); setSearchQuery(e.target.value); }}
+            onChange={(e) => { recordDraft.release(); setHasSearched(false); setSearchQuery(e.target.value); }}
             placeholder={t('memory.recall.searchPlaceholder')}
             onCompositionStart={() => { composing.current = true; }}
             onCompositionEnd={() => { composing.current = false; }}

@@ -38,6 +38,7 @@ import { useSystemSuggestions } from '@/hooks/useSystemSuggestions';
 import type { SuggestionProposal } from '@/api/modules/systemSuggestions';
 import { ComposerAskQuickReplies } from '@/components/chat/ComposerAskQuickReplies';
 import { ChatMemoryFeedback } from '@/components/chat/ChatMemoryFeedback';
+import { FirstContextSourceOffer } from '@/components/chat/FirstContextSourceOffer';
 import { FirstContextSourcePreview } from '@/components/chat/FirstContextSourcePreview';
 import { FirstContextContinuationCard } from '@/components/chat/FirstContextContinuationCard';
 import { ChatPageOverlays } from '@/components/chat/ChatPageOverlays';
@@ -112,7 +113,7 @@ export const ChatPage: React.FC = () => {
   const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const {
     activeFirstContextQuestion, firstContextSelection, firstChatSourceHandoff, userMessageCount,
-    handleDismissSourceHandoff, continueFirstContext, handleChangeFirstContextQuestion, handleDismissFirstContext,
+    handleSourceConnected, handleDismissSourceHandoff, continueFirstContext, handleChangeFirstContextQuestion, handleDismissFirstContext,
   } = useChatFirstContext(currentSessionId, messages, composerTextareaRef);
   const appendPendingTurnToStore = useConversationStore((state) => state.appendPendingTurn);
   const upsertMessage = useConversationStore((state) => state.upsertMessage);
@@ -610,10 +611,14 @@ export const ChatPage: React.FC = () => {
             onChangeQuestion={handleChangeFirstContextQuestion}
           />
         ) : !recallFeedbackDraft
+          && !firstChatSourceHandoff
           && firstContextSelection?.mode !== 'dismissed'
           && canOfferFirstContextContinuation(messages, waitingForReply) ? (
           <FirstContextContinuationCard
             mode="offer"
+            alternative={userMessageCount === 1 && currentSessionId ? (
+              <FirstContextSourceOffer key={currentSessionId} onConnected={handleSourceConnected} />
+            ) : null}
             onContinue={handleContinueFirstContext}
             onDismiss={handleDismissFirstContext}
           />

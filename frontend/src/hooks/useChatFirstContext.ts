@@ -10,6 +10,8 @@ import {
   loadFirstChatSourceHandoff,
   loadFirstContextContinuationSelection,
   saveFirstContextContinuationSelection,
+  saveFirstChatSourceHandoff,
+  type FirstChatHandoffSource,
   type FirstChatSourceHandoff,
   type FirstContextContinuationSelection,
   type FirstContextQuestionContext,
@@ -28,9 +30,10 @@ export function useChatFirstContext(
     sessionId: currentSessionId,
     selection: loadFirstContextContinuationSelection(currentSessionId),
   }));
-  const [firstChatSourceHandoff, setFirstChatSourceHandoff] = useState<FirstChatSourceHandoff | null>(
+  const [handoff, setFirstChatSourceHandoff] = useState<FirstChatSourceHandoff | null>(
     () => loadFirstChatSourceHandoff(),
   );
+  const firstChatSourceHandoff = handoff?.sessionId && handoff.sessionId !== currentSessionId ? null : handoff;
   const userMessageCount = useMemo(
     () => messages.filter((message) => message.role === 'user').length,
     [messages],
@@ -41,8 +44,11 @@ export function useChatFirstContext(
   }, []);
 
   useEffect(() => {
-    setFirstChatSourceHandoff(loadFirstChatSourceHandoff());
-  }, [currentSessionId]);
+    if (!handoff || handoff.sessionId || !currentSessionId) return;
+    const bound = { ...handoff, sessionId: currentSessionId };
+    saveFirstChatSourceHandoff(bound);
+    setFirstChatSourceHandoff(bound);
+  }, [currentSessionId, handoff]);
 
   useEffect(() => {
     const handleClear = () => {
@@ -177,12 +183,23 @@ export function useChatFirstContext(
     composerTextareaRef,
   ]);
 
+  const handleSourceConnected = React.useCallback((source: FirstChatHandoffSource) => {
+    if (!currentSessionId) return;
+    const connected: FirstChatSourceHandoff = {
+      sessionId: currentSessionId,
+      kind: 'sources', sources: [source], historyPreparedCount: 0, createdAt: Date.now(),
+    };
+    updateFirstContextSelection({ mode: 'dismissed' });
+    saveFirstChatSourceHandoff(connected);
+    setFirstChatSourceHandoff(connected);
+  }, [currentSessionId, updateFirstContextSelection]);
+
   const handleDismissFirstContext = React.useCallback(() => {
     updateFirstContextSelection({ mode: 'dismissed' });
     window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
   }, [composerTextareaRef, updateFirstContextSelection]);
   return {
     activeFirstContextQuestion, firstContextSelection, firstChatSourceHandoff, userMessageCount,
-    handleDismissSourceHandoff, continueFirstContext, handleChangeFirstContextQuestion, handleDismissFirstContext,
+    handleSourceConnected, handleDismissSourceHandoff, continueFirstContext, handleChangeFirstContextQuestion, handleDismissFirstContext,
   };
 }

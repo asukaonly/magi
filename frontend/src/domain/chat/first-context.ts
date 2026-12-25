@@ -37,12 +37,14 @@ const CONTINUATION_STORAGE_PREFIX = "magi.first-context-continuation";
 const SOURCE_HANDOFF_STORAGE_KEY = "magi.first-chat-source-handoff";
 
 export interface FirstChatHandoffSource {
+  connectionId?: string | null;
   pluginId: string;
   sourceName: string | null;
   syncedCount: number | null;
 }
 
 export interface FirstChatSourceHandoff {
+  sessionId?: string;
   kind: "sources" | "history" | "mixed";
   sources: FirstChatHandoffSource[];
   historyPreparedCount: number;
@@ -248,6 +250,10 @@ function normalizeHandoffSource(raw: unknown): FirstChatHandoffSource | null {
     typeof candidate.syncedCount === "number" && Number.isFinite(candidate.syncedCount)
       ? Math.max(0, Math.floor(candidate.syncedCount))
       : null;
+  if (candidate.connectionId != null) {
+    if (typeof candidate.connectionId !== "string" || !candidate.connectionId.trim()) return null;
+    return { pluginId, sourceName, syncedCount, connectionId: candidate.connectionId.trim() };
+  }
   return { pluginId, sourceName, syncedCount };
 }
 
@@ -301,7 +307,9 @@ export function loadFirstChatSourceHandoff(): FirstChatSourceHandoff | null {
     if (sources.length === 0 && historyPreparedCount === 0) {
       return null;
     }
+    if (record.sessionId != null && (typeof record.sessionId !== "string" || !record.sessionId.trim())) return null;
     return {
+      ...(typeof record.sessionId === "string" ? { sessionId: record.sessionId.trim() } : {}),
       kind,
       sources,
       historyPreparedCount,

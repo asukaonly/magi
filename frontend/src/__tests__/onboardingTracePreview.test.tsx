@@ -209,6 +209,18 @@ describe('OnboardingTracePreview via CompletionScreen', () => {
     ]);
   });
 
+  it('looks beyond a first page from a different connection', async () => {
+    vi.mocked(memoryApi.getL1Events)
+      .mockResolvedValueOnce({ items: [4, 3, 2].map(n => previewEvent('git', n, 'old')), total: 4, limit: 3, offset: 0 })
+      .mockResolvedValueOnce({ items: [previewEvent('git', 1, 'chosen')], total: 4, limit: 3, offset: 3 });
+    render(<CompletionScreen connectedSources={[
+      { pluginId: 'git', sourceName: 'git', syncedCount: 1, connectionId: 'chosen' },
+    ]} />);
+    expect(await screen.findByText('Record 1')).toBeVisible();
+    expect(screen.queryByText('Record 4')).not.toBeInTheDocument();
+    expect(memoryApi.getL1Events).toHaveBeenLastCalledWith({ source: 'git', limit: 3, offset: 3 });
+  });
+
   it('shows an honest error with retry when preview events fail to load', async () => {
     vi.mocked(memoryApi.getL1Events).mockRejectedValueOnce(new Error('network error'));
 

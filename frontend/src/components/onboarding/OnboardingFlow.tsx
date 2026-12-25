@@ -145,7 +145,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     firstContextSourceNamesByPluginId,
     firstContextProgress,
   } = onboardingProgress;
-  const [previewConnectionIds, setPreviewConnectionIds] = useState<Record<string, string | null>>({});
   const [saving, setSaving] = useState(false);
   const [choosingLocation, setChoosingLocation] = useState(false);
   const onboardingRevisionRef = useRef(initialConfig.revision);
@@ -348,7 +347,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     nextFirstContextProgress?: FirstContextProgress,
     nextPersonaCreationDraft?: PersonaCreationDraft | null,
     nextPersonaPreviewRoute?: PersonaPreviewRoute,
-    nextFirstContextSourceNamesByPluginId?: Record<string, string>,
   ) => {
     const saved = onboardingProgressRef.current;
     saveOnboardingProgress({
@@ -368,9 +366,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       firstContextCountsByPluginId:
         nextFirstContextCountsByPluginId ??
         saved.firstContextCountsByPluginId,
-      firstContextSourceNamesByPluginId:
-        nextFirstContextSourceNamesByPluginId ??
-        saved.firstContextSourceNamesByPluginId,
       firstContextProgress:
         nextFirstContextProgress ?? saved.firstContextProgress,
     });
@@ -489,7 +484,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         : null;
 
     const saved = onboardingProgressRef.current;
-    setPreviewConnectionIds((current) => ({ ...current, [pluginId]: info?.connectionId ?? null }));
     const nextPluginIds = saved.firstContextPluginIds.includes(pluginId)
       ? saved.firstContextPluginIds
       : [...saved.firstContextPluginIds, pluginId];
@@ -497,28 +491,20 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       ...saved.firstContextCountsByPluginId,
       [pluginId]: count,
     };
-    const normalizedSourceName =
-      typeof info?.sourceName === "string" && info.sourceName.trim()
-        ? info.sourceName.trim()
-        : null;
-    const nextSourceNames = normalizedSourceName
-      ? {
-          ...saved.firstContextSourceNamesByPluginId,
-          [pluginId]: normalizedSourceName,
-        }
-      : saved.firstContextSourceNamesByPluginId;
-    saveProgress(
+    const names = { ...saved.firstContextSourceNamesByPluginId };
+    const connections = { ...saved.firstContextConnectionIdsByPluginId };
+    if (info?.sourceName?.trim()) names[pluginId] = info.sourceName.trim();
+    else delete names[pluginId];
+    if (info?.connectionId?.trim()) connections[pluginId] = info.connectionId.trim();
+    else delete connections[pluginId];
+    saveOnboardingProgress({
       values,
-      saved.seedSlug,
-      saved.customPersonas,
-      FIRST_CONTEXT_STEP,
-      nextPluginIds,
-      nextCounts,
-      undefined,
-      undefined,
-      undefined,
-      nextSourceNames,
-    );
+      current: FIRST_CONTEXT_STEP,
+      firstContextPluginIds: nextPluginIds,
+      firstContextCountsByPluginId: nextCounts,
+      firstContextSourceNamesByPluginId: names,
+      firstContextConnectionIdsByPluginId: connections,
+    });
   };
 
   const persistOnboardingDraft = async (): Promise<boolean> => {
@@ -593,15 +579,13 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     const handoffSources: FirstChatHandoffSource[] = savedProgress.firstContextPluginIds.map(
       (pluginId) => ({
         pluginId,
+        connectionId: savedProgress.firstContextConnectionIdsByPluginId[pluginId],
         sourceName: savedProgress.firstContextSourceNamesByPluginId[pluginId] ?? null,
         syncedCount: savedProgress.firstContextCountsByPluginId[pluginId] ?? null,
       }),
     );
     const historyPreparedCount = savedProgress.firstContextProgress.historyPreparedCount;
-    if (
-      !savedProgress.firstContextProgress.submitted &&
-      (handoffSources.length > 0 || historyPreparedCount > 0)
-    ) {
+    if (handoffSources.length > 0 || historyPreparedCount > 0) {
       saveFirstChatSourceHandoff({
         kind:
           handoffSources.length > 0 && historyPreparedCount > 0
@@ -609,6 +593,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             : handoffSources.length > 0
               ? "sources"
               : "history",
+        sessionId: normalizedSessionId || undefined,
         sources: handoffSources,
         historyPreparedCount,
         createdAt: Date.now(),
@@ -1004,7 +989,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         (pluginId) => ({
           pluginId,
           sourceName: firstContextSourceNamesByPluginId[pluginId] ?? null,
-          connectionId: previewConnectionIds[pluginId],
+          connectionId: onboardingProgress.firstContextConnectionIdsByPluginId[pluginId],
           syncedCount: firstContextCountsByPluginId[pluginId] ?? null,
         }),
       );

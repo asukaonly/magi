@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
@@ -6,6 +6,8 @@ import { MemoryRouter } from 'react-router';
 import { MemoryRecallPage } from '@/pages/memory-pages/MemoryRecallPage';
 import { useMemory } from '@/hooks/useMemory';
 import { useDeveloperMode } from '@/hooks/useDeveloperMode';
+import { memoryApi } from '@/api/modules/memory';
+import { firstContextEvent } from './fixtures/firstContextMemory';
 
 vi.mock('react-i18next', () => {
   const labels: Record<string, string> = {
@@ -46,8 +48,8 @@ vi.mock('@/components/empty-state/EmptyStateAvailableSources', () => ({
   EmptyStateAvailableSources: () => <div data-testid="available-sources" />,
 }));
 
-const renderPage = () => render(
-  <MemoryRouter>
+const renderPage = (recallEventId?: string) => render(
+  <MemoryRouter initialEntries={[{ pathname: '/memory/recall', state: { recallEventId } }]}>
     <MemoryRecallPage />
   </MemoryRouter>
 );
@@ -67,6 +69,45 @@ beforeEach(() => {
 });
 
 describe('MemoryRecallPage', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('rechecks a visible original and pre-fills an editable excerpt without starting a search', async () => {
+    const read = vi.spyOn(memoryApi, 'getL1Events').mockResolvedValue({
+      items: [{ ...firstContextEvent, source: 'history_import', event_id: 'hi', content: '# 青柚陶艺坊\n海盐蓝的杯子' }],
+      total: 1, limit: 1, offset: 0,
+    });
+    const { setSearchQuery, handleSearch } = vi.mocked(useMemory)();
+    renderPage('hi');
+    expect(await screen.findByText('memory.recall.fromRecord')).toBeInTheDocument();
+    expect(read).toHaveBeenCalledWith({ event_id: 'hi', limit: 1 });
+    expect(setSearchQuery).toHaveBeenCalledWith('青柚陶艺坊');
+    expect(handleSearch).not.toHaveBeenCalled();
+  });
+
+  it('does not restore a forgotten record from the navigation state', async () => {
+    vi.spyOn(memoryApi, 'getL1Events').mockResolvedValue({ items: [], total: 0, limit: 1, offset: 0 });
+    const { setSearchQuery } = vi.mocked(useMemory)();
+    renderPage('deleted');
+    expect(await screen.findByText('memory.recall.unavailableRecord')).toBeInTheDocument();
+    expect(setSearchQuery).not.toHaveBeenCalled();
+  });
+
+  it('displays one imported record once while keeping a multi-record summary', () => {
+    const original = vi.mocked(useMemory)();
+    vi.mocked(useMemory).mockReturnValue({ ...original, searchResults: {
+      ...original.searchResults,
+      l1_events: [{ event_id: 'one', content: 'The pottery studio' }],
+      l1_evidence_bundles: [{ hit_event_ids: ['one', 'one'], events: [{ event_id: 'one' }] }],
+      l1_timeline_summary: [
+        { supporting_event_ids: ['one'], summary: 'Another copy' },
+        { supporting_event_ids: ['one', 'two'], summary: 'Two visits' },
+      ],
+    } });
+    renderPage();
+    expect(screen.getAllByRole('heading', { level: 3 }).map(element => element.textContent))
+      .toEqual(['The pottery studio', 'Two visits']);
+  });
+
   it('waits for a separate Enter after the input method confirms a candidate', () => {
     const original = vi.mocked(useMemory)();
     vi.mocked(useMemory).mockReturnValue({ ...original, searchQuery: '本地' });

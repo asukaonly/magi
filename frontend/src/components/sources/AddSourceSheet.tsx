@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
@@ -42,6 +42,8 @@ interface AddSourceSheetProps {
   onOpenChange: (open: boolean) => void;
   onConnected?: (info?: PluginInstallDoneInfo) => void;
   onOpenFullMarketplace?: () => void;
+  context?: 'source_marketplace' | 'first_context';
+  footer?: ReactNode;
 }
 
 const DIRECT_CONNECT_STATUSES = new Set<SourceCatalogItem['status']>([
@@ -67,6 +69,8 @@ export function AddSourceSheet({
   onOpenChange,
   onConnected,
   onOpenFullMarketplace,
+  context = 'source_marketplace',
+  footer,
 }: AddSourceSheetProps) {
   const { t, i18n } = useTranslation('app');
   const language = i18n.resolvedLanguage ?? i18n.language;
@@ -108,7 +112,10 @@ export function AddSourceSheet({
   }, [open, loadCatalog]);
 
   const sortedItems = useMemo(() => {
-    const rawItems = catalog?.items ?? [];
+    const items = catalog?.items ?? [];
+    const rawItems = context === 'first_context'
+      ? items.filter(item => DIRECT_CONNECT_STATUSES.has(item.status))
+      : items;
     const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
     const filtered = normalizedSearch
       ? rawItems.filter((item) => {
@@ -131,7 +138,7 @@ export function AddSourceSheet({
       const rightName = localizedPluginText(right.name, right.name_i18n, language);
       return leftName.localeCompare(rightName);
     });
-  }, [catalog?.items, language, searchQuery]);
+  }, [catalog?.items, context, language, searchQuery]);
 
   const openSource = (item: SourceCatalogItem) => {
     const displayName = localizedPluginText(item.name, item.name_i18n, language);
@@ -141,7 +148,7 @@ export function AddSourceSheet({
       install: !item.installed,
       pluginName: displayName,
       pluginIcon: item.icon,
-      context: MANUAL_SETUP_STATUSES.has(item.status) ? 'manual_source' : 'source_marketplace',
+      context: MANUAL_SETUP_STATUSES.has(item.status) ? 'manual_source' : context,
       sourceScope: item.scope ?? undefined,
       onDone: (info) => {
         onConnected?.(info);
@@ -299,6 +306,7 @@ export function AddSourceSheet({
           )}
         </SheetBody>
 
+        {footer && <SheetFooter>{footer}</SheetFooter>}
         {onOpenFullMarketplace ? (
           <SheetFooter className="justify-between py-3">
             <span className="text-xs text-muted-foreground">

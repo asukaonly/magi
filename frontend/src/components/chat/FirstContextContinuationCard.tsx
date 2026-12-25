@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { RefreshCw, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -5,7 +6,7 @@ import { Button } from "@/components/ui/button";
 type FirstContextContinuationCardProps = {
   onDismiss: () => void;
 } & (
-  | { mode: "offer"; onContinue: () => void }
+  | { mode: "offer"; onContinue: () => void; alternative?: ReactNode }
   | { mode: "question"; question: string; onChangeQuestion: () => void }
 );
 
@@ -16,7 +17,7 @@ export function FirstContextContinuationCard(props: FirstContextContinuationCard
 
   return (
     <div
-      className="mb-2 flex items-center gap-2 border-b border-border/70 pb-2 text-muted-foreground"
+      className="mb-2 flex flex-wrap items-center gap-1 border-b border-border/70 pb-2 text-muted-foreground"
       data-testid={asking ? "first-context-continuation-question" : "first-context-continuation-offer"}
     >
       {asking ? (
@@ -24,7 +25,7 @@ export function FirstContextContinuationCard(props: FirstContextContinuationCard
           {props.question}
         </p>
       ) : (
-        <p className="min-w-0 flex-1 text-sm">{t("chat.firstContextContinuation.title")}</p>
+        <p className="min-w-20 flex-1 text-sm">{t("chat.firstContextContinuation.title")}</p>
       )}
       <Button
         type="button"
@@ -36,6 +37,7 @@ export function FirstContextContinuationCard(props: FirstContextContinuationCard
         {asking && <RefreshCw className="h-3 w-3" aria-hidden="true" />}
         {t(asking ? "chat.firstContextContinuation.changeQuestion" : "chat.firstContextContinuation.continue")}
       </Button>
+      {!asking && props.alternative}
       <Button
         type="button"
         variant="ghost"
