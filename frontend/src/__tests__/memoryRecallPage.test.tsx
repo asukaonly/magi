@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 
@@ -32,12 +32,8 @@ vi.mock('react-i18next', () => {
     'memory.recall.sections.procedures': '做事方式',
     'memory.recall.sections.workbench': '当前上下文',
   };
-  return {
-    useTranslation: () => ({
-      t: (key: string, opts?: { defaultValue?: string }) => labels[key] ?? opts?.defaultValue ?? key,
-      i18n: { language: 'zh-CN' },
-    }),
-  };
+  const t = (key: string, opts?: { defaultValue?: string }) => labels[key] ?? opts?.defaultValue ?? key;
+  return { useTranslation: () => ({ t, i18n: { language: 'zh-CN' } }) };
 });
 
 vi.mock('@/hooks/useMemory');
@@ -94,20 +90,67 @@ describe('MemoryRecallPage', () => {
     expect(setSearchQuery).not.toHaveBeenCalled();
   });
 
-  it('displays one imported record once while keeping a multi-record summary', () => {
+  it('keeps expanded dialogue neighbors out of results and retains evidence for a multi-record summary', async () => {
     const original = vi.mocked(useMemory)();
+    const hit = { event_id: 'one', content: 'The pottery studio' };
+    const question = { event_id: 'question', content: 'Where can I buy flowers?', conversation_only: true };
+    const reply = { event_id: 'reply', content: 'Try the market.', conversation_only: true };
     vi.mocked(useMemory).mockReturnValue({ ...original, searchResults: {
       ...original.searchResults,
-      l1_events: [{ event_id: 'one', content: 'The pottery studio' }],
-      l1_evidence_bundles: [{ hit_event_ids: ['one', 'one'], events: [{ event_id: 'one' }] }],
+      l1_events: [hit],
+      l1_evidence_bundles: [{
+        hit_event_ids: ['one'], events: [question, reply, hit], answer_events: [hit], neighbor_expansion_applied: true,
+      }],
       l1_timeline_summary: [
         { supporting_event_ids: ['one'], summary: 'Another copy' },
         { supporting_event_ids: ['one', 'two'], summary: 'Two visits' },
       ],
     } });
+    const read = vi.spyOn(memoryApi, 'getL1Events').mockImplementation(async ({ event_id = '' } = {}) => ({
+      items: [{ ...firstContextEvent, event_id, content: `Visit ${event_id}` }], total: 1, limit: 1, offset: 0,
+    }));
     renderPage();
     expect(screen.getAllByRole('heading', { level: 3 }).map(element => element.textContent))
       .toEqual(['The pottery studio', 'Two visits']);
+    await userEvent.click(within(screen.getAllByRole('article')[1]).getByRole('button'));
+    expect(await screen.findByText('Visit one')).toBeVisible();
+    expect(await screen.findByText('Visit two')).toBeVisible();
+    expect(read.mock.calls.map(([params]) => params?.event_id)).toEqual(['one', 'two']);
+  });
+
+  it.each([false, true])('preserves governed hits missing from the ranked list without adding neighbors (dialogue %s)', (includeConversation) => {
+    const original = vi.mocked(useMemory)();
+    const ranked = { event_id: 'ranked', content: 'First hit' };
+    const missing = { event_id: 'missing', content: 'Additional hit' };
+    const neighbor = { event_id: 'other', content: 'Not a hit' };
+    const unavailable = { event_id: 'blocked', content: 'No longer eligible' };
+    const dialogue = { event_id: 'reply', content: 'Response', l1_retrieval_scope: 'conversation_only' };
+    vi.mocked(useMemory).mockReturnValue({ ...original, includeConversation, searchResults: {
+      ...original.searchResults, l1_events: [ranked],
+      l1_evidence_bundles: [{
+        hit_event_ids: ['missing', 'ranked', 'blocked', 'reply'],
+        events: [ranked, missing, neighbor, unavailable, dialogue],
+        answer_events: [neighbor, missing, ranked, dialogue],
+      }],
+      l1_timeline_summary: [{ supporting_event_ids: ['missing'], summary: 'Duplicate copy' }],
+    } });
+    renderPage();
+    expect(within(screen.getByTestId('memory-recall-group-records')).getAllByRole('heading', { level: 3 })
+      .map(element => element.textContent)).toEqual(['First hit', 'Additional hit']);
+    if (includeConversation) expect(screen.getByTestId('memory-recall-group-dialogue')).toHaveTextContent('Response');
+    else expect(screen.queryByText('Response')).toBeNull();
+  });
+
+  it('shows a session context bundle only in the developer raw view, even if it has multiple hits', async () => {
+    vi.mocked(useDeveloperMode).mockReturnValue(true);
+    const original = vi.mocked(useMemory)();
+    vi.mocked(useMemory).mockReturnValue({ ...original, searchResults: {
+      ...original.searchResults, l1_evidence_bundles: [{ hit_event_ids: ['one', 'two'], events: [] }],
+    } });
+    renderPage();
+    expect(screen.queryByRole('article')).toBeNull();
+    await userEvent.click(screen.getByText('按 14 层原始结构查看'));
+    expect(screen.getByTestId('memory-recall-group-l1_evidence_bundles')).toBeVisible();
   });
 
   it('waits for a separate Enter after the input method confirms a candidate', () => {

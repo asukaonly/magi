@@ -87,12 +87,33 @@ const STANDARD_GROUP_SOURCE_FIELDS: readonly RecallResultField[] = [
   'l2_assertions',
   'l2_entity_cards',
   'l1_events',
-  'l1_evidence_bundles',
   'l1_timeline_summary',
 ];
 
 const FACT_STRUCTURED_DOMAINS = new Set(['profile', 'fact', 'assertion', 'relationship', 'entity']);
 const MEMORY_STRUCTURED_DOMAINS = new Set(['experience', 'episode', 'summary', 'reflection']);
+
+/** Preserve ranked hits first. Session bundles are containers, not extra records.
+ * Only explicit hits in their governed subset may supplement the ranked list.
+ */
+function standardOriginals(results: MemorySearchResultPayload, includeConversation: boolean): MemorySearchItem[] {
+  const originals = getSearchItems(results.l1_events);
+  const seen = new Set(originals.map(item => item.event_id));
+  for (const bundle of getSearchItems(results.l1_evidence_bundles)) {
+    const eligible = new Map(getSearchItems(bundle.answer_events).map(event => [event.event_id, event]));
+    for (const id of memoryEvidenceIds(bundle.hit_event_ids)) {
+      if (seen.has(id)) continue;
+      const event = eligible.get(id);
+      if (!event || !pickReadableValue(event, TITLE_FIELDS)) continue;
+      const dialogue = event.conversation_only === true || event.l1_retrieval_scope === 'conversation_only'
+        || event.author_type === 'assistant';
+      if (dialogue && !includeConversation) continue;
+      seen.add(id);
+      originals.push(dialogue ? { ...event, conversation_only: true } : event);
+    }
+  }
+  return originals;
+}
 
 function classifyStandardRecallGroup(
   field: RecallResultField,
@@ -114,7 +135,7 @@ function classifyStandardRecallGroup(
   ) {
     return 'aboutYou';
   }
-  if (field === 'l1_events' || field === 'l1_evidence_bundles' || field === 'l1_timeline_summary') {
+  if (field === 'l1_events' || field === 'l1_timeline_summary') {
     return 'records';
   }
   // Classify structured_results by item semantics instead of blindly by field name:
@@ -132,18 +153,6 @@ function classifyStandardRecallGroup(
     return 'memories';
   }
   return 'records';
-}
-
-/** A singleton evidence bundle and its timeline excerpt describe the same L1 hit. */
-function singleSupportingRecord(field: RecallResultField, item: MemorySearchItem): string | undefined {
-  if (field !== 'l1_evidence_bundles' && field !== 'l1_timeline_summary') return;
-  const ids = memoryEvidenceIds([
-    ...memoryEvidenceIds(item.hit_event_ids),
-    ...memoryEvidenceIds(item.supporting_event_ids),
-    ...getSearchItems(item.events).map(event => event.event_id),
-    ...getSearchItems(item.answer_events).map(event => event.event_id),
-  ]);
-  return ids.length === 1 ? ids[0] : undefined;
 }
 
 function getEvidenceDedupeKey(item: MemorySearchItem): string | null {
@@ -300,11 +309,16 @@ function RecallView({ eventId }: { eventId: string | null }) {
       const seenIndexByKey = new Map<string, { groupId: StandardRecallGroupId; index: number }>();
 
       for (const field of STANDARD_GROUP_SOURCE_FIELDS) {
-        for (const item of getSearchItems(searchResults[field])) {
+        const items = field === 'l1_events'
+          ? standardOriginals(searchResults, includeConversation)
+          : getSearchItems(searchResults[field]);
+        for (const item of items) {
           const groupId = classifyStandardRecallGroup(field, item);
           if (!groupId) continue;
-          const originalId = singleSupportingRecord(field, item);
-          if (originalId && seenIndexByKey.has(`event:${originalId}`)) continue;
+          if (field === 'l1_timeline_summary') {
+            const originals = memoryEvidenceIds(item.supporting_event_ids);
+            if (originals.length === 1 && seenIndexByKey.has(`event:${originals[0]}`)) continue;
+          }
           const entry = { field, item };
           const dedupeKey = getEvidenceDedupeKey(item);
           if (dedupeKey) {

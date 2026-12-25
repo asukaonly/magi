@@ -40,7 +40,9 @@ export function searchEvidenceTarget(item: Record<string, unknown>, title: strin
   const reference = typeof item.assertion_id === 'string' ? { kind: 'assertion', id: item.assertion_id }
     : typeof item.triple_id === 'string' ? { kind: 'relationship', id: item.triple_id }
       : typeof item.event_id === 'string' ? { kind: 'event', id: item.event_id } : item.record_ref;
-  const directEventIds = memoryEvidenceIds(item.evidence_event_ids ?? item.evidence_events ?? item.source_event_ids ?? item.evidence_ids);
+  const directEventIds = memoryEvidenceIds(
+    item.evidence_event_ids ?? item.evidence_events ?? item.source_event_ids ?? item.evidence_ids ?? item.supporting_event_ids,
+  );
   const nestedEventIds = directEventIds.length > 0
     ? directEventIds
     : Array.isArray(item.items)
