@@ -84,6 +84,11 @@ class _ChatResponseRequest:
     timeout_seconds: Optional[float]
     event_context: Optional[Dict[str, Any]]
     cache_system: bool
+    single_attempt: bool
+
+    def sdk_client(self, client: Any) -> Any:
+        """Override retries for this request only, preserving the shared HTTP pool."""
+        return client.with_options(max_retries=0) if self.single_attempt else client
 
 
 def _log_provider_test_request(
@@ -182,6 +187,7 @@ class ProviderBridgeRequestMixin:
         timeout_seconds: Optional[float],
         event_context: Optional[Dict[str, Any]],
         cache_system: bool = False,
+        single_attempt: bool = False,
         before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> ProviderResponse:
         host = cast(_ProviderBridgeRequestHostProtocol, self)
@@ -221,6 +227,7 @@ class ProviderBridgeRequestMixin:
             timeout_seconds=timeout_seconds,
             event_context=event_context,
             cache_system=cache_system,
+            single_attempt=single_attempt,
         )
         if host.is_anthropic():
             return await self._chat_response_anthropic(host, request)
@@ -239,7 +246,7 @@ class ProviderBridgeRequestMixin:
             request=anthropic_kwargs,
         )
         capture_billing_context(request.event_context, anthropic_kwargs)
-        response = await host.llm._client.messages.create(**anthropic_kwargs)
+        response = await request.sdk_client(host.llm._client).messages.create(**anthropic_kwargs)
         RawProviderResponseLogger(host.llm, request.event_context).log_response(response)
         if hasattr(response, "content"):
             parsed_response = host._parse_anthropic_response(response)
@@ -272,7 +279,7 @@ class ProviderBridgeRequestMixin:
             request=chat_kwargs,
         )
         capture_billing_context(request.event_context, chat_kwargs)
-        response = await create_completion(host.llm._client,**chat_kwargs)
+        response = await create_completion(request.sdk_client(host.llm._client), **chat_kwargs)
 
         RawProviderResponseLogger(host.llm, request.event_context).log_response(response)
         raw_response_summary = _summarize_raw_provider_response(response)

@@ -11,6 +11,7 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 from ..base import LLMAdapter
 from ..output_limit import OutputLimitReached
+from ..request_budget import ModelWaitExpired, current_model_budget
 from ..concurrency_limiter import (
     LLMConcurrencyLimiter,
     LLMRequestPriority,
@@ -249,6 +250,9 @@ class LLMProviderBridge:
                 provider_response, started_at, depth, event_context, messages
             )
             return provider_response
+        except ModelWaitExpired:
+            # Queue expiry is counted in the request trace, not as a provider call.
+            raise
         except Exception as exc:
             await self._record_chat_failure(
                 exc, started_at, event_context, messages, operation="chat"
@@ -363,23 +367,34 @@ class LLMProviderBridge:
         priority: LLMRequestPriority | str | int | None,
         before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> ProviderResponse:
-        return await self._operations._run_with_concurrency_limit(
-            request_family="chat",
-            limit=self._operations._resolve_chat_concurrency_limit(),
-            priority=priority,
-            operation=lambda: self._operations._chat_response_impl(
+        budget = current_model_budget() if LLMRequestPriority.coerce(priority) == LLMRequestPriority.HIGH else None
+
+        async def schedule(operation: Callable[[], Awaitable[ProviderResponse]]) -> ProviderResponse:
+            return await self._operations._run_with_concurrency_limit(
+                request_family="chat",
+                limit=self._operations._resolve_chat_concurrency_limit(),
+                priority=priority,
+                operation=operation,
+            )
+
+        async def dispatch(timeout: float | None) -> ProviderResponse:
+            return await self._operations._chat_response_impl(
                 system_prompt=system_prompt,
                 messages=messages,
                 max_tokens=max_tokens,
                 temperature=temperature,
                 thinking_depth=thinking_depth,
                 json_mode=json_mode,
-                timeout_seconds=timeout_seconds,
+                timeout_seconds=timeout,
+                single_attempt=budget is not None,
                 event_context=event_context,
                 cache_system=cache_system,
                 before_dispatch=before_dispatch,
-            ),
-        )
+            )
+
+        if budget is None:
+            return await schedule(lambda: dispatch(timeout_seconds))
+        return await budget.run(schedule, dispatch, timeout_seconds)
 
     async def _record_chat_success(
         self,
