@@ -28,7 +28,7 @@
   "chat": {
     "scene": "12 月 19 日 · 杭州",
     "friday": "12 月 19 日 · 周五 19:30 · 杭州",
-    "intro": "你是$t(demo:cast.user)，今天是你和$t(demo:cast.assistant)认识的第 90 天。上个月去京都，坐电车时听到一首歌。今天又想听了。",
+    "intro": "$t(demo:cast.user)和$t(demo:cast.assistant)认识 90 天了。今晚，她想找一首上个月在京都的电车上听过的歌。",
     "choose": "替$t(demo:cast.user)问问$t(demo:cast.assistant)",
     "scripted": "点选预写的对话。每条引用都能翻到原始记录。",
     "basis_one": "看这 {{count}} 条记录",

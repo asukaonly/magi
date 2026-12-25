@@ -28,7 +28,7 @@
   "chat": {
     "scene": "December 19 · Hangzhou",
     "friday": "Friday, December 19 · 19:30 · Hangzhou",
-    "intro": "You’re $t(demo:cast.user). It’s your 90th day with $t(demo:cast.assistant). You heard a song on a train near Kyoto last month. Today you want to hear it again.",
+    "intro": "$t(demo:cast.user) and $t(demo:cast.assistant) have known each other for 90 days. Tonight she wants to find a song she heard on a train near Kyoto last month.",
     "choose": "Ask $t(demo:cast.assistant) as $t(demo:cast.user)",
     "scripted": "Choose a scripted exchange. Open a citation to see the original record.",
     "basis_one": "See {{count}} record",

@@ -85,7 +85,7 @@ it('starts once on explicit opt-in, shows checked originals and waits for releas
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '体验小澄的 90 天' }));
   const question = await screen.findByRole('button', { name: train.user });
-  expect(screen.getByText(/你和七号认识的第 90 天/)).toBeVisible();
+  expect(screen.getByText(/小澄和七号认识 90 天了/)).toBeVisible();
   expect(question).toHaveFocus();
   fireEvent.click(question);
   expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
