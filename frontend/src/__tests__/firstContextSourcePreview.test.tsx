@@ -157,11 +157,13 @@ describe('FirstContextSourcePreview', () => {
     expect(screen.queryByText('picked')).not.toBeInTheDocument();
   });
 
-  it('collapses the history preview on withdrawal and never substitutes other imports', async () => {
-    vi.mocked(historyImportsApi.getEvents).mockResolvedValueOnce([{
+  it.each(['last event', 'entire job'])('collapses a withdrawn %s without substituting other imports', async reason => {
+    const getEvents = vi.mocked(historyImportsApi.getEvents).mockResolvedValueOnce([{
       event_id: 'visible', event_type: 'history_import.document', source: 'history_import', metadata_json: {},
       timestamp: 1_760_000_000, author_type: 'user', content: 'A private journal',
-    }]).mockResolvedValueOnce([]);
+    }]);
+    if (reason === 'last event') getEvents.mockResolvedValueOnce([]);
+    else getEvents.mockRejectedValueOnce({ status: 404, details: 'history_import_not_found' });
     render(<FirstContextSourcePreview handoff={{
       kind: 'history', sources: [], historyPreparedCount: 1, historyJobId: 'job-5', createdAt: Date.now(),
     }} onAsk={vi.fn()} onDismiss={vi.fn()} />);

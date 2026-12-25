@@ -30,7 +30,16 @@ export function firstTraceScope(sources: FirstChatHandoffSource[], historyPrepar
 }
 
 async function fetchPreview(query: PreviewQuery, current: () => boolean): Promise<Trace[]> {
-  if ('historyJobId' in query) return historyImportsApi.getEvents(query.historyJobId);
+  if ('historyJobId' in query) {
+    try {
+      return await historyImportsApi.getEvents(query.historyJobId);
+    } catch (error) {
+      // Another client can delete this job while its preview is open.
+      if (error && typeof error === 'object' && 'status' in error && error.status === 404
+        && 'details' in error && error.details === 'history_import_not_found') return [];
+      throw error;
+    }
+  }
   const { source, connections } = query;
   const matches: L1Event[] = [];
   // The L1 list is paginated by source. Look past other connections without scanning the whole source.
