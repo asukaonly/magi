@@ -94,8 +94,9 @@
     "guess": "Were you looking up gear for your own camping trip?",
     "question": "Still open",
     "weekend": "Talk about this weekend",
-    "correction": { "dismissed": "That guess was wrong", "clarified": "I was looking for Ahe" },
-    "changed": "Ask $t(demo:cast.assistant) about camping again"
+    "correction": { "dismissed": "That guess was wrong", "clarified": "I was checking gear for Ahe" },
+    "changed": "Ask $t(demo:cast.assistant) about camping again",
+    "revisit": "See $t(demo:cast.assistant)’s reply about camping"
   },
   "feedback": {
     "camp": {

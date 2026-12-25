@@ -10,10 +10,11 @@ export function CampingReview({ visit, inChat = false }: { visit: ReviewProps; i
   const { actions, decisions } = visit.state;
   if (decisions.camp) {
     if (inChat) return null;
+    const answered = visit.state.transcript.some(turn => turn.id === 'reject' || turn.id === 'camp-again');
     return <section className="space-y-1 rounded-lg bg-muted/50 px-4 py-3">
       <h2 className="text-sm font-medium">{t('memory.camp')}</h2>
       <p role="status" className="text-sm leading-6">{t(`feedback.camp.${decisions.camp}`)}</p>
-      <ReaderLink anchor="camp" label={t('memory.changed')} onClick={() => visit.goStory('gear')} />
+      <ReaderLink anchor="camp" label={t(answered ? 'memory.revisit' : 'memory.changed')} onClick={() => visit.goStory('gear')} />
     </section>;
   }
   if (!actions.camp?.length) return null;

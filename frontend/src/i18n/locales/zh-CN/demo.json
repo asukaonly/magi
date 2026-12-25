@@ -95,7 +95,8 @@
     "question": "还没定下来的事",
     "weekend": "聊聊这周末怎么过",
     "correction": { "dismissed": "这条猜错了", "clarified": "补一句，帮阿禾查的" },
-    "changed": "再问问$t(demo:cast.assistant)怎么看露营"
+    "changed": "再问问$t(demo:cast.assistant)怎么看露营",
+    "revisit": "看看$t(demo:cast.assistant)后来怎么回答的"
   },
   "feedback": {
     "camp": {

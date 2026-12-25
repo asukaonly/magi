@@ -153,6 +153,13 @@ it('surfaces a genuine review, keeps the clarification outside the profile and l
   expect(screen.getByRole('status').closest('li')).toBeNull();
   fireEvent.click(screen.getByText('再问问七号怎么看露营'));
   expect(props.goStory).toHaveBeenCalledWith('gear');
+  const revisited = demoResponses.state.parse({
+    ...updated, transcript: dialogues.filter(row => ['help', 'camp-again'].includes(row.id)).map(row => ({ ...row, origin: 'scripted' })),
+  });
+  view.rerender(show(<Profile state={revisited} />));
+  expect(screen.queryByText('再问问七号怎么看露营')).toBeNull();
+  fireEvent.click(screen.getByText('看看七号后来怎么回答的'));
+  expect(props.goStory).toHaveBeenCalledTimes(2);
 });
 
 it('pairs the train and river chapters with the old conversation without using replies as evidence', async () => {
