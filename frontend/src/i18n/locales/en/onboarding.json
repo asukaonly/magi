@@ -77,6 +77,14 @@
     "afterSample": "The sample is closed. $t(demo:cast.user)’s records stay separate. After setup, you can start a chat or connect an app you use.",
     "getStarted": "Start Setup"
   },
+  "sampleVisit": {
+    "open": "View sample",
+    "resume": "Back to setup",
+    "resumeTitle": "Leave the sample and resume setup?",
+    "startTitle": "Ready to set up Magi?",
+    "startDescription": "You’ll need a chat model. Use a provider’s API key or connect to a model already running on your computer. Leaving clears your sample conversations and choices. You can reopen the sample during setup.",
+    "stay": "Keep exploring"
+  },
   "location": {
     "title": "Where would you like Magi to run?",
     "starting": "Starting Magi…",

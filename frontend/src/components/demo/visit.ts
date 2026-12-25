@@ -21,4 +21,5 @@ export interface ReaderProps {
 export type Destination = 'welcome' | 'location';
 export interface DemoVisitProps {
   onExit: (target: Destination) => void;
+  returnToSetup?: boolean;
 }

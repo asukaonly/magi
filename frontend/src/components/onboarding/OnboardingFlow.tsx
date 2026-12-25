@@ -1023,6 +1023,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   if (choosingLocation) {
     return <ConnectionOnboarding
       initialStep="location"
+      offerDemo
       initialLocation={runtimeConfig.mode ?? 'local'}
       onUseActive={() => setChoosingLocation(false)}
       onLanguageChange={handleLanguageChange}
@@ -1033,6 +1034,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   return (
     <OnboardingFrame
       steps={steps}
+      sampleAccess={previousDisabled || llmConnectionTestState.loading || finishingRuntime || historyImportRestoring ? 'disabled' : 'enabled'}
       current={current}
       language={onboardingLanguage}
       onLanguageChange={handleLanguageChange}

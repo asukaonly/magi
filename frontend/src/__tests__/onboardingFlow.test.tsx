@@ -39,6 +39,7 @@ import { personasApi } from "@/api/modules/personas";
 import { pluginsApi } from "@/api/modules/plugins";
 import * as systemSuggestions from "@/api/modules/systemSuggestions";
 import OnboardingFlow from "@/components/onboarding/OnboardingFlow";
+import type { DemoVisitProps } from '@/components/demo/visit';
 import { FIRST_CONTEXT_QUESTION_IDS } from "@/domain/chat/first-context";
 import { useConversationStore } from "@/stores/conversation-store";
 import { usePluginInstallPanelStore } from "@/stores/pluginInstallPanel";
@@ -56,6 +57,12 @@ vi.mock("react-i18next", () => ({
 
 vi.mock("react-router", () => ({
   useNavigate: () => navigateMock,
+}));
+
+vi.mock('@/components/demo/DemoVisit', () => ({
+  default: ({ onExit, returnToSetup }: DemoVisitProps) => (
+    <button onClick={() => onExit('location')}>{returnToSetup ? 'resume-setup' : 'start-setup'}</button>
+  ),
 }));
 
 vi.mock('@/runtime/connections', () => ({
@@ -646,7 +653,27 @@ describe("OnboardingFlow (linear 5-step)", () => {
     );
   });
 
-  it('returns through runtime location to welcome and resumes the unsaved model draft', async () => {
+  it('reopens the sample in setup without saving, revealing or changing the current model draft', async () => {
+    const user = userEvent.setup();
+    render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: 'a'.repeat(64) }} />);
+    await user.click(await screen.findByTestId('llm-setup-provider-openai'));
+    const credential = screen.getByTestId('llm-setup-api-key');
+    await user.type(credential, 'unsaved-model-key');
+    const open = screen.getByRole('button', { name: 'sampleVisit.open' });
+    await user.click(open);
+    const resume = await screen.findByRole('button', { name: 'resume-setup' });
+    expect(credential).not.toBeVisible();
+    expect(screen.queryByRole('button', { name: 'actions.next' })).toBeNull();
+    await user.click(resume);
+    expect(open).toHaveFocus();
+    expect(credential).toBeVisible();
+    expect(credential).toHaveValue('unsaved-model-key');
+    expect(configApi.testLLMProviderConnection).not.toHaveBeenCalled();
+    expect(configApi.updateOnboardingDraft).not.toHaveBeenCalled();
+    expect(JSON.stringify(localStorageMock.setItem.mock.calls)).not.toContain('unsaved-model-key');
+  });
+
+  it.each(['direct', 'sample'])('returns through welcome and resumes the unsaved model draft via %s setup', async route => {
     const user = userEvent.setup();
     render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: 'a'.repeat(64) }} />);
     await user.click(await screen.findByTestId('llm-setup-provider-openai'));
@@ -656,7 +683,12 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await user.click(screen.getByRole('button', { name: 'actions.previous' }));
     expect(screen.getByRole('heading', { name: 'welcome.title' })).toBeInTheDocument();
     expect(screen.queryByTestId('llm-setup-api-key')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'welcome.getStarted' }));
+    if (route === 'sample') {
+      await user.click(screen.getByRole('button', { name: 'welcome.trySample' }));
+      await user.click(await screen.findByRole('button', { name: 'start-setup' }));
+    } else {
+      await user.click(screen.getByRole('button', { name: 'welcome.getStarted' }));
+    }
     expect(screen.getByRole('heading', { name: 'location.title' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'actions.next' })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: 'actions.next' }));
@@ -1743,6 +1775,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
     });
     expect(nextButton).toBeDisabled();
     expect(previousButton).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'sampleVisit.open' })).toBeDisabled();
     expect(screen.getByTestId("llm-setup-api-key")).toBeDisabled();
     resolvePlanCatalog?.(stubCodePlanCatalog());
     await waitFor(() => expect(nextButton).toBeEnabled());

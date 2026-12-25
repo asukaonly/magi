@@ -3,13 +3,16 @@ import { useTranslation } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { PanelStatus } from '@/components/ui/panel-status';
 import { startVisit, type Visit, type VisitSession } from '@/runtime/demo/visit';
 import { DemoWorkspace } from './DemoWorkspace';
 import type { DemoVisitProps, Destination } from './visit';
 
-export default function DemoVisit({ onExit }: DemoVisitProps) {
+export default function DemoVisit({ onExit, returnToSetup = false }: DemoVisitProps) {
   const { t } = useTranslation('demo');
+  const { t: setupT } = useTranslation('onboarding');
+  const [confirmSetup, setConfirmSetup] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [session, setSession] = useState<VisitSession>();
   const [phase, setPhase] = useState<'opening' | 'failed' | 'closing' | 'closeFailed'>('opening');
@@ -70,23 +73,35 @@ export default function DemoVisit({ onExit }: DemoVisitProps) {
     });
   }
 
-  if (session) return (
-    <QueryClientProvider client={cache}>
-      <DemoWorkspace session={session} onExit={leave} restart={() => leave('retry')} />
-    </QueryClientProvider>
-  );
+  function requestExit(target: Destination) {
+    if (target === 'location' && !returnToSetup && phase !== 'closeFailed') setConfirmSetup(true);
+    else leave(target);
+  }
 
   const closing = phase === 'closing';
-  return <main className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[hsl(var(--chat-surface))] p-6">
-    <p className="text-sm text-muted-foreground">{t('sample')}</p>
-    <h1 className="font-editorial text-3xl font-semibold">{t(closing || phase === 'closeFailed' ? 'exit' : 'opening.title')}</h1>
-    {phase === 'opening' || closing
-      ? <PanelStatus loading className="py-2" message={t(`opening.${phase}`)} />
-      : <p role="alert" className="text-sm">{t(`opening.${phase}`)}</p>}
-    <div className="flex flex-wrap gap-2">
-      <Button variant="ghost" onClick={() => leave('welcome')} disabled={closing}><ArrowLeft className="size-4" />{t('back')}</Button>
-      {phase === 'failed' && <Button onClick={() => leave('retry')}>{t('retry')}</Button>}
-      <Button variant="outline" onClick={() => leave('location')} disabled={closing}>{t('setup')}</Button>
-    </div>
-  </main>;
+  return <>
+    {session ? (
+      <QueryClientProvider client={cache}>
+        <DemoWorkspace session={session} returnToSetup={returnToSetup} onExit={requestExit} restart={() => leave('retry')} />
+      </QueryClientProvider>
+    ) : <main className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[hsl(var(--chat-surface))] p-6">
+      <p className="text-sm text-muted-foreground">{t('sample')}</p>
+      <h1 className="font-editorial text-3xl font-semibold">{t(closing || phase === 'closeFailed' ? 'exit' : 'opening.title')}</h1>
+      {phase === 'opening' || closing
+        ? <PanelStatus loading className="py-2" message={t(`opening.${phase}`)} />
+        : <p role="alert" className="text-sm">{t(`opening.${phase}`)}</p>}
+      <div className="flex flex-wrap gap-2">
+        {!returnToSetup && <Button variant="ghost" onClick={() => leave('welcome')} disabled={closing}><ArrowLeft className="size-4" />{t('back')}</Button>}
+        {phase === 'failed' && <Button onClick={() => leave('retry')}>{t('retry')}</Button>}
+        <Button variant="outline" onClick={() => requestExit('location')} disabled={closing}>
+          {returnToSetup ? setupT('sampleVisit.resume') : t('setup')}
+        </Button>
+      </div>
+    </main>}
+    <ConfirmDialog open={confirmSetup} title={setupT('sampleVisit.startTitle')}
+      description={setupT('sampleVisit.startDescription')}
+      confirmLabel={setupT('welcome.getStarted')} cancelLabel={setupT('sampleVisit.stay')}
+      onCancel={() => setConfirmSetup(false)}
+      onConfirm={() => { setConfirmSetup(false); leave('location'); }} />
+  </>;
 }

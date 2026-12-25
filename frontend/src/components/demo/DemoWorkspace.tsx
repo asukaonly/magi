@@ -37,10 +37,11 @@ export function DemoWorkspace({ session, ...props }: WorkspaceProps) {
   return <Workspace key={actions.generation} {...props} client={session.client} actions={actions} />;
 }
 
-function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 'session'> & {
+function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<WorkspaceProps, 'session'> & {
   client: VisitSession['client']; actions: ReturnType<typeof useVisitActions>;
 }) {
   const { t } = useTranslation('demo');
+  const { t: setupT } = useTranslation('onboarding');
   const { state, busy, problem, decide, effect, dismissEffect } = actions;
   const [confirming, setConfirming] = useState<'exit' | 'reset'>();
   const [pages, setPages] = useState<Entry[]>([{ page: { view: 'chat', story: 'sky' }, position: {} }]);
@@ -49,6 +50,11 @@ function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 's
   const { page, position } = pages[pages.length - 1];
   const today = state.edition.as_of.slice(0, 10);
   const currentStory = [...pages].reverse().map(entry => entry.page).find(item => item.view === 'chat')?.story ?? 'sky';
+  const exitLabel = returnToSetup ? setupT('sampleVisit.resume') : t('exit');
+  const exitTitle = returnToSetup ? setupT('sampleVisit.resumeTitle') : t('exitTitle');
+  function exit() {
+    onExit(returnToSetup ? 'location' : 'welcome');
+  }
 
   function navigate(next: Page, replace = false) {
     dismissEffect();
@@ -99,12 +105,12 @@ function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 's
         <ArrowLeft className="size-3.5" />{t('previous')}
       </Button>}
       <span className="mr-auto pl-1 text-sm font-medium">{t('sample')}</span>
-      <Button size="sm" variant="ghost" onClick={() => {
+      <Button size="sm" variant={returnToSetup ? 'outline' : 'ghost'} onClick={() => {
         if (state.transcript.length || Object.keys(state.decisions).length) setConfirming('exit');
-        else onExit('welcome');
-      }}><LogOut className="size-4" />{t('exit')}</Button>
+        else exit();
+      }}><LogOut className="size-4" />{exitLabel}</Button>
       <Button size="sm" variant="ghost" disabled={busy || problem === 'unavailable'} onClick={() => setConfirming('reset')}><RotateCcw className="size-3.5" />{t('reset')}</Button>
-      <Button size="sm" variant="outline" onClick={() => onExit('location')}>{t('setup')}<ArrowRight className="size-3.5" /></Button>
+      {!returnToSetup && <Button size="sm" variant="outline" onClick={() => onExit('location')}>{t('setup')}<ArrowRight className="size-3.5" /></Button>}
     </header>
     <div className="flex min-h-0 flex-1 flex-col gap-2 px-2 pb-2 md:flex-row">
       {problem !== 'unavailable' && <nav aria-label={t('sample')} className="flex shrink-0 gap-1 overflow-auto px-1 md:w-48 md:flex-col lg:w-52">
@@ -140,11 +146,11 @@ function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 's
       </main>
     </div>
     {selection && problem !== 'unavailable' && <OriginalsSheet {...reader} selection={selection} open={sheetOpen} onClose={() => setSheetOpen(false)} />}
-    <ConfirmDialog open={!!confirming} title={t(confirming === 'exit' ? 'exitTitle' : 'resetTitle')}
-      description={t('resetDescription')} confirmLabel={t(confirming === 'exit' ? 'exit' : 'reset')}
+    <ConfirmDialog open={!!confirming} title={confirming === 'exit' ? exitTitle : t('resetTitle')}
+      description={t('resetDescription')} confirmLabel={confirming === 'exit' ? exitLabel : t('reset')}
       onCancel={() => setConfirming(undefined)} onConfirm={() => {
         setConfirming(undefined);
-        if (confirming === 'exit') onExit('welcome');
+        if (confirming === 'exit') exit();
         else actions.reset();
       }} />
   </div>;

@@ -77,6 +77,14 @@
     "afterSample": "示例空间已关闭，$t(demo:cast.user)的记录不会带过来。配置好后，可以先聊一句，或连接一个你常用的应用。",
     "getStarted": "开始配置"
   },
+  "sampleVisit": {
+    "open": "查看示例",
+    "resume": "返回配置",
+    "resumeTitle": "退出示例，回到刚才的配置？",
+    "startTitle": "准备好开始配置了吗？",
+    "startDescription": "使用自己的 Magi 需要一个可用的对话模型。可以用服务商的 API 密钥，也可以连接已在本机运行的模型。退出后，这次示例里的问答和选择会清空。配置过程中仍可重新体验。",
+    "stay": "继续体验"
+  },
   "location": {
     "title": "你想在哪里运行 Magi？",
     "starting": "正在启动 Magi…",

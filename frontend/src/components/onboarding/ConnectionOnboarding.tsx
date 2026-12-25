@@ -1,8 +1,7 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ArrowRight, Check, Laptop, Loader2, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { PanelStatus } from '@/components/ui/panel-status';
 import { RemoteConnectionForm, isRemoteConnectionDraftComplete } from '@/components/connections/RemoteConnectionForm';
 import { ConnectionRepairDialog } from '@/components/connections/ConnectionRepairDialog';
 import type { ConnectionProfile } from '@/runtime/connections';
@@ -11,9 +10,8 @@ import { resolveInitialLanguage, toI18nLanguage } from '@/utils/language';
 import { cn } from '@/lib/utils';
 import WelcomeScreen from './WelcomeScreen';
 import { OnboardingFrame } from './OnboardingFrame';
+import { OnboardingSample } from './OnboardingSample';
 import { ONBOARDING_DESCRIPTION_CLASS, ONBOARDING_PRIMARY_ACTION_CLASS, ONBOARDING_SECONDARY_ACTION_CLASS, ONBOARDING_TITLE_CLASS } from './onboardingStyles';
-
-const DemoVisit = lazy(() => import('@/components/demo/DemoVisit'));
 
 interface ConnectionOnboardingProps {
   offerDemo?: boolean;
@@ -74,13 +72,12 @@ export function ConnectionOnboarding({
     onContinue={() => { setFromSample(false); setStep('location'); }} />;
 
   if (step === 'demo' && offerDemo) return (
-    <Suspense fallback={<PanelStatus loading message={t('welcome.opening')} />}>
-      <DemoVisit onExit={target => { setFromSample(target === 'location'); setStep(target); }} />
-    </Suspense>
+    <OnboardingSample onExit={target => { setFromSample(target === 'location'); setStep(target); }} />
   );
 
   return <OnboardingFrame
       steps={steps}
+      sampleAccess={offerDemo ? (busy ? 'disabled' : 'enabled') : undefined}
       current={step === 'remote' ? 1 : 0}
       language={language}
       onLanguageChange={changeLanguage}

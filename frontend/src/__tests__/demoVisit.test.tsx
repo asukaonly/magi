@@ -99,6 +99,16 @@ it('starts once on explicit opt-in, shows checked originals and waits for releas
   expect(fetchSample.mock.calls.map(([url]) => url)).toEqual(['state', 'ask', 'state'].map(path => launch.baseUrl + '/demo/' + path));
   expect(JSON.parse(String(fetchSample.mock.calls[1][1]?.body))).toEqual({ id: 'train', revision: first });
   fireEvent.click(screen.getByRole('button', { name: '开始我的 Magi' }));
+  const details = screen.getByRole('dialog');
+  expect(details).toHaveTextContent('对话模型');
+  expect(details).toHaveTextContent('API 密钥');
+  expect(details).toHaveTextContent('本机运行');
+  expect(details).toHaveTextContent('清空');
+  fireEvent.click(within(details).getByText('继续体验'));
+  expect(screen.getByText('11/24 10:35')).toBeVisible();
+  expect(invoke).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: '开始我的 Magi' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('开始配置'));
   expect(screen.queryByRole('radio')).toBeNull();
   await act(async () => stop.finish());
   expect(await screen.findByText(/小澄的记录不会带过来/)).toBeVisible();
@@ -108,6 +118,37 @@ it('starts once on explicit opt-in, shows checked originals and waits for releas
   expect(activate).not.toHaveBeenCalled();
   expect(JSON.stringify(localStorage)).not.toContain('小澄');
   expect(JSON.stringify(localStorage)).not.toContain(launch.sessionToken);
+});
+
+it('returns to an in-memory pairing draft after an isolated visit without activating a center', async () => {
+  fetchSample.mockResolvedValueOnce(Response.json(sample))
+    .mockResolvedValueOnce(Response.json({ records: evidence, revision: second }))
+    .mockResolvedValueOnce(Response.json(initial));
+  render(<ConnectionOnboarding offerDemo initialStep="location" initialLocation="remote" />);
+  await waitFor(() => expect(screen.getByRole('button', { name: '下一步' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+  const input = screen.getByLabelText(i18n.t('connections.pairingCode', { ns: 'app' }));
+  fireEvent.change(input, { target: { value: 'private-code' } });
+  const open = screen.getByRole('button', { name: '查看示例' });
+  fireEvent.click(open);
+  expect(await screen.findByText('11/24 10:35')).toBeVisible();
+  expect(input).not.toBeVisible();
+  expect(screen.queryByRole('button', { name: '开始我的 Magi' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '返回配置' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('会清空');
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('返回配置'));
+  await waitFor(() => expect(open).toHaveFocus());
+  expect(input).toBeVisible();
+  expect(input).toHaveValue('private-code');
+  fireEvent.click(open);
+  expect(await screen.findByRole('button', { name: train.user })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '返回配置' }));
+  await waitFor(() => expect(open).toHaveFocus());
+  expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['start_demo_visit', 'stop_demo_visit', 'start_demo_visit', 'stop_demo_visit']);
+  expect(invoke.mock.calls[0][1]).not.toEqual(invoke.mock.calls[2][1]);
+  expect(activate).not.toHaveBeenCalled();
+  expect(JSON.stringify(localStorage)).not.toContain('private-code');
+  expect(JSON.stringify(fetchSample.mock.calls)).not.toContain('private-code');
 });
 
 it('localizes the companion and offline artwork without changing the scripted story', async () => {
@@ -215,6 +256,7 @@ it('does not enter setup while a failed native close is unresolved', async () =>
   await screen.findByText(train.user);
   invoke.mockRejectedValueOnce(new Error('Close timed out'));
   fireEvent.click(screen.getByText('开始我的 Magi'));
+  fireEvent.click(within(screen.getByRole('dialog')).getByText('开始配置'));
   expect(await screen.findByText(/还没能关闭示例空间/)).toBeVisible();
   expect(onExit).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('开始我的 Magi'));
