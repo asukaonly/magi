@@ -70,6 +70,7 @@ _PROMISES = {
     # standalone promise so instructions, conditions and limitations survive.
     "file": re.compile(
         r"^\s*(?:好[的嘞]?[，,。!！\s]*)?我(?:先|这就|马上|会|稍后)(?:帮你)?"
+        r"(?![^。\n]{0,80}(?:就能|就可以|如果|等你|你(?:贴|上传|发来)))"
         r"(?:看看|看一?下|查查|查一?下|打开|读一?下|读取)[^，,。！？!?\n]{0,80}[。！!…]*\s*$"
         r"|^\s*(?:let me|i['’]ll|i will) (?:first )?(?:check|open|read|take a look)\b"
         r"(?!.*\b(?:if|once|when|after)\b)(?:[^,.:;!?\n]|\.(?=\w)){0,80}[.!…]*\s*$", re.I,
@@ -93,8 +94,9 @@ _RETRY = re.compile(
 _HISTORY_DENIAL = re.compile(
     r"(?:^|[\n。！？!?，,‖；;])\s*(?:你|我们|咱们)(?:之前|以前|从来|从|还|也|一直){0,3}"
     r"(?:没(?:有)?|未(?:曾)?)(?:跟我|和我|对我|给我)?(?:说|提|聊|讲|告诉|谈)过"
+    r"(?![^。！\n，,]{0,48}(?:吗|[?？]))"
     r"|(?:^|[.!,\n‖])\s*(?:you|we)(?:['’]ve| have)? never (?:told me|mentioned|said|discussed|talked)\b"
-    r"(?![^.!?\n]{0,60}\b(?:here|in this (?:chat|conversation|message))\b)", re.I,
+    r"(?![^.!?\n]{0,60}(?:\?|\b(?:here|in this (?:chat|conversation|message))\b))", re.I,
 )
 _PLAN_SCOPE = re.compile(
     r"(?:安排|行程|日程|计划).{0,24}(?:什么|哪些|吗|啥|[?？])|(?:有没|什么|哪些|核对).{0,20}(?:安排|行程|日程|计划)"
@@ -102,10 +104,11 @@ _PLAN_SCOPE = re.compile(
     re.I,
 )
 _PLAN_DENIAL = re.compile(
-    r"(?:^|[\n。！？!?，,‖；;—])\s*(?:你)?(?:今天|明天|后天|这周|下周|周[一二三四五六日天])?"
-    r"(?:是空的|没(?:有)?(?:任何|别的|什么)?(?:安排|行程|日程|计划)(?:什么事)?|(?:我也?)?没找到(?:别的|其他)记录)"
+    r"(?:^|[\n。！？!?，,‖；;—])\s*(?:(?:你|你?(?:今天|明天|后天|这周|下周|周[一二三四五六日天]))"
+    r"(?:是空的|没(?:有)?(?:任何|别的|什么)?(?:安排|行程|日程|计划)(?:什么事)?)|(?:我也?)?没找到(?:别的|其他)记录)"
     r"(?=$|[\s。，！—])"
-    r"|\b(?:you (?:have no|don['’]t have any) (?:plans|appointments)|your (?:schedule|calendar) is (?:empty|clear))\b",
+    r"|(?:^|[.!\n‖])\s*(?:you (?:have no|don['’]t have any) (?:plans|appointments)"
+    r"|your (?:schedule|calendar) is (?:empty|clear))\b(?![^.!?\n]{0,48}(?:\?|\b(?:tasks?|to-dos?)\b))",
     re.I,
 )
 
