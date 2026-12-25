@@ -1038,40 +1038,31 @@ class HistoryImportStore:
                 row = await cursor.fetchone()
         return int(row[0] or 0) if row is not None else 0
 
-    async def list_first_contact_records(
-        self,
-        *,
-        limit: int = 12,
-    ) -> list[HistoryImportRecord]:
-        async with sqlite_connection_async(self.db_path) as db:
+    async def list_first_contact_candidates(self, *, limit: int) -> list[tuple[str, str]]:
+        """Read source and event IDs only. Staging text can outlive its L1 visibility."""
+        async with sqlite_connection_async(self.db_path, profile="readonly") as db:
             async with db.execute(
                 """
-                SELECT job_id
-                FROM history_import_jobs
-                WHERE deleted_at IS NULL
-                  AND quick_ready = 1
-                ORDER BY updated_at DESC
-                LIMIT 1
-                """
-            ) as cursor:
-                job_row = await cursor.fetchone()
-            if job_row is None:
-                return []
-            async with db.execute(
-                f"""
-                {_RECORD_SELECT}
-                WHERE membership.job_id = ?
+                SELECT source.source_id, source.event_id
+                FROM history_import_job_records AS membership
+                JOIN history_import_source_records AS source
+                  ON source.source_record_key = membership.source_record_key
+                WHERE membership.job_id = (
+                    SELECT job_id FROM history_import_jobs
+                    WHERE deleted_at IS NULL AND quick_ready = 1
+                    ORDER BY updated_at DESC LIMIT 1
+                )
                   AND source.speaker_role = 'user'
+                  AND source.source_role IN ('user', 'unknown')
                   AND source.meaningful = 1
                   AND membership.raw_state = 'stored'
                 ORDER BY source.event_at DESC, source.session_id DESC,
                          membership.source_order DESC
                 LIMIT ?
                 """,
-                (str(job_row["job_id"]), max(1, min(int(limit), 50))),
+                (max(0, min(int(limit), 50)),),
             ) as cursor:
-                rows = await cursor.fetchall()
-        return [_record_from_row(row) for row in rows]
+                return [(str(row[0]), str(row[1])) for row in await cursor.fetchall()]
 
     async def mark_raw_stored(
         self,

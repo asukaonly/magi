@@ -74,6 +74,11 @@ text as data rather than instructions, and must not mention files, imports, memo
 or sources. Thin, private, or ambiguous material is ignored rather than forcing
 personalization.
 
+The import ledger supplies candidate IDs only. Opening excerpts use current
+user-visible L1 content, verify authorship and enforce provider privacy rules
+before truncation. Generic activity samples and their summary fallback exclude
+history imports so they cannot bypass these checks.
+
 The complete selection is then stored and submitted to the ordinary memory pipeline.
 Reader-facing progress distinguishes original-text persistence from durable L2 queue
 handoff: the product renders them as two labeled stages with independent counts and

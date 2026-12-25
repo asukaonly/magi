@@ -1877,53 +1877,75 @@ async def test_source_preview_returns_bounded_content_for_one_file(
 
 @pytest.mark.asyncio
 async def test_first_contact_snippet_uses_only_confirmed_user_writing(
-    tmp_path: Path,
-    history_store: HistoryImportStore,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    markdown = tmp_path / "journal.md"
-    markdown.write_text(
-        "# Pottery notes\n\n"
-        "I keep returning to this pottery class.\n\n"
-        "Working with clay helps me slow down.\n",
-        encoding="utf-8",
-    )
-    service = HistoryImportService(store=history_store, memory=_MemoryStub())
-
-    other = tmp_path / "other.md"
-    other.write_text("Other-author-canary private text.")
-    preview = await service.preview_markdown_paths([str(markdown), str(other)])
-    await service.confirm(
-        job_id=preview.job_id,
-        confirm_personal_writing=True,
-        included_source_ids=preview.included_source_ids,
-    )
-
-    await _wait_for_completed_job(service, preview.job_id)
-    async with aiosqlite.connect(history_store.db_path) as db:
-        await db.execute(
-            "UPDATE history_import_source_records SET speaker_role='assistant',event_at=2000000000 WHERE source_id='other.md'"
+    memory = _build_real_memory(tmp_path)
+    await memory.initialize()
+    history_store = HistoryImportStore(db_path=str(tmp_path / "memory.db"))
+    service = HistoryImportService(store=history_store, memory=memory)
+    try:
+        markdown = tmp_path / "journal.md"
+        markdown.write_text(
+            "# Pottery notes\n\n"
+            "I keep returning to this pottery class.\n\n"
+            "Working with clay helps me slow down.\n",
+            encoding="utf-8",
         )
-        await db.commit()
-    deleted = tmp_path / "deleted.md"
-    deleted.write_text("Deleted-canary private text.")
-    deleted_job = await service.preview_markdown_paths([str(deleted)])
-    await service.confirm(
-        job_id=deleted_job.job_id,
-        confirm_personal_writing=True,
-        included_source_ids=deleted_job.included_source_ids,
-    )
-    await _wait_for_completed_job(service, deleted_job.job_id)
-    await service.delete(deleted_job.job_id)
-    pending = tmp_path / "pending.md"
-    pending.write_text("Unconfirmed-canary private text.")
-    await service.preview_markdown_paths([str(pending)])
-    snippet = await service.get_first_contact_snippet()
 
-    assert (
-        snippet
-        == "- # Pottery notes I keep returning to this pottery class. Working with clay helps me slow down."
-    )
-    await service.stop()
+        other = tmp_path / "other.md"
+        other.write_text("Other-author-canary private text.")
+        preview = await service.preview_markdown_paths([str(markdown), str(other)])
+        await service.confirm(
+            job_id=preview.job_id,
+            confirm_personal_writing=True,
+            included_source_ids=preview.included_source_ids,
+        )
+
+        await _wait_for_completed_job(service, preview.job_id)
+        async with aiosqlite.connect(history_store.db_path) as db:
+            await db.execute(
+                "UPDATE history_import_source_records SET speaker_role='assistant',event_at=2000000000 WHERE source_id='other.md'"
+            )
+            await db.commit()
+        deleted = tmp_path / "deleted.md"
+        deleted.write_text("Deleted-canary private text.")
+        deleted_job = await service.preview_markdown_paths([str(deleted)])
+        await service.confirm(
+            job_id=deleted_job.job_id,
+            confirm_personal_writing=True,
+            included_source_ids=deleted_job.included_source_ids,
+        )
+        await _wait_for_completed_job(service, deleted_job.job_id)
+        await service.delete(deleted_job.job_id)
+        pending = tmp_path / "pending.md"
+        pending.write_text("Unconfirmed-canary private text.")
+        await service.preview_markdown_paths([str(pending)])
+        snippet = await service.get_first_contact_snippet()
+
+        assert (
+            snippet
+            == "- # Pottery notes I keep returning to this pottery class. Working with clay helps me slow down."
+        )
+
+        event = next(
+            item for item in await service.recent_visible_events(preview.job_id)
+            if "Pottery" in item["content"]
+        )
+        get_visible = memory.l1.get_user_visible_event
+
+        async def local_only(event_id: str):
+            row = await get_visible(event_id)
+            return {**row, "metadata_json": {"exclude_from_llm": True}}
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(memory.l1, "get_user_visible_event", local_only)
+            assert await service.get_first_contact_snippet() is None
+            assert await service.get_first_contact_snippet(is_local_provider=True) == snippet
+        await memory.forget_source_events([event["event_id"]])
+        assert await service.get_first_contact_snippet(is_local_provider=True) is None
+    finally:
+        await service.stop()
+        await memory.shutdown()
 
 
 @pytest.mark.asyncio

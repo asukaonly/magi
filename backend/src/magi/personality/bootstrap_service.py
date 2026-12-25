@@ -21,6 +21,7 @@ from ..core.logger import get_logger
 from ..i18n import llm_language_label
 from ..llm import LLMProviderBridge
 from ..llm.provider import get_scenario_llm_pool
+from ..memory.history_imports.import_contracts import HISTORY_IMPORT_SOURCE
 from ..memory.privacy_filter import (
     is_active_chat_llm_local,
     is_excluded_from_llm,
@@ -216,17 +217,30 @@ def _collect_clean_samples(
     return samples
 
 
+async def _bootstrap_activity_sources(memory: Any) -> list[str]:
+    """Keep user-selected archives behind the dedicated authorship and visibility checks."""
+    l1 = getattr(memory, "l1", None)
+    if l1 is None or not hasattr(l1, "summarize_event_sources"):
+        return []
+    rows = await l1.summarize_event_sources(cognition_eligible=True)
+    sources = [str((row or {}).get("source") or "").strip() for row in rows or []]
+    return [source for source in sources if source and source != HISTORY_IMPORT_SOURCE]
+
+
 async def _fetch_recent_import_activity_snippet(
     memory: Any,
     *,
+    sources: list[str] | None = None,
     is_local_provider: bool | None = None,
 ) -> Optional[str]:
     l1 = getattr(memory, "l1", None)
-    if l1 is None or not hasattr(l1, "summarize_event_sources") or not hasattr(l1, "query_events"):
+    if l1 is None or not hasattr(l1, "query_events"):
         return None
 
-    source_rows = await l1.summarize_event_sources(cognition_eligible=True)
-    if not source_rows:
+    if sources is None:
+        sources = await _bootstrap_activity_sources(memory)
+    candidate_sources = [source for source in sources if source != "chat"]
+    if not candidate_sources:
         return None
 
     resolved_is_local = (
@@ -234,14 +248,6 @@ async def _fetch_recent_import_activity_snippet(
     )
     now = time.time()
     cutoff = now - BOOTSTRAP_IMPORT_SAMPLE_WINDOW_SECONDS
-    candidate_sources = [
-        str((source_row or {}).get("source") or "").strip()
-        for source_row in source_rows
-    ]
-    candidate_sources = [source for source in candidate_sources if source and source != "chat"]
-    if not candidate_sources:
-        return None
-
     source_blocks: list[tuple[str, list[str], bool]] = []
     for source in candidate_sources:
         rows = await _query_source_bootstrap_samples(l1, source, cutoff)
@@ -292,12 +298,15 @@ async def _fetch_recent_activity_snippet() -> Optional[str]:
         from ..memory.provider import get_unified_memory
 
         memory = get_unified_memory()
+        sources = await _bootstrap_activity_sources(memory)
+        if not sources:
+            return None
     except Exception as exc:  # noqa: BLE001 - best-effort, never block the opening
         logger.info("bootstrap memory unavailable: %s", exc)
         return None
 
     try:
-        import_snippet = await _fetch_recent_import_activity_snippet(memory)
+        import_snippet = await _fetch_recent_import_activity_snippet(memory, sources=sources)
         if import_snippet:
             return import_snippet
     except Exception as exc:  # noqa: BLE001 - import samples are best-effort
@@ -306,7 +315,7 @@ async def _fetch_recent_activity_snippet() -> Optional[str]:
     try:
         summary = await memory.generate_source_activity_summary(
             summary_category="bootstrap_opening",
-            source_filter=[],
+            source_filter=sources,
             period_type="day",
             min_events=1,
         )
@@ -328,7 +337,7 @@ async def _fetch_history_import_snippet() -> Optional[str]:
         from ..memory.provider import get_history_import_service
 
         service = get_history_import_service()
-        snippet = await service.get_first_contact_snippet()
+        snippet = await service.get_first_contact_snippet(is_local_provider=is_active_chat_llm_local())
         return str(snippet or "").strip() or None
     except Exception as exc:  # noqa: BLE001 - best-effort, never block the opening
         logger.info("bootstrap history-import snippet unavailable: %s", exc)

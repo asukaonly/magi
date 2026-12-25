@@ -949,6 +949,34 @@ async def test_bootstrap_activity_excludes_local_only_events_for_cloud_llm(monke
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("other_source", [None, "git_activity"])
+async def test_opening_activity_fallback_never_resamples_history_imports(monkeypatch, other_source):
+    import magi.memory.provider as memory_provider
+    import magi.personality.bootstrap_service as mod
+
+    memory = MagicMock()
+    rows = [{"source": "history_import"}]
+    if other_source:
+        rows.append({"source": other_source})
+    memory.l1.summarize_event_sources = AsyncMock(return_value=rows)
+    memory.l1.query_events = AsyncMock(return_value=[])
+    memory.generate_source_activity_summary = AsyncMock(return_value={"content": "A Git update"})
+    monkeypatch.setattr(memory_provider, "get_unified_memory", lambda: memory)
+
+    snippet = await mod._fetch_recent_activity_snippet()
+    if other_source:
+        assert snippet == "A Git update"
+        assert memory.l1.query_events.await_count > 0
+        for query in memory.l1.query_events.await_args_list:
+            assert query.kwargs["source_filters"] == [other_source]
+        assert memory.generate_source_activity_summary.await_args.kwargs["source_filter"] == [other_source]
+    else:
+        assert snippet is None
+        memory.l1.query_events.assert_not_awaited()
+        memory.generate_source_activity_summary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_generate_opening_redacts_cloud_egress_secrets():
     from magi.config.memory_models import PrivacyFilterSettings
 

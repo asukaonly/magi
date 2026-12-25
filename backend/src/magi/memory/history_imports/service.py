@@ -13,11 +13,14 @@ from typing import Any
 from ...core.logger import get_logger
 from ...core.operation_barrier import AsyncOperationBarrier
 from ...plugins.history_importers import HistoryImporterRegistry, RegisteredHistoryImporter
+from ..event_contracts import AuthorType
+from ..privacy_filter import should_exclude_event_from_llm
 from .import_content import (
     _confirmation_payload,
     _validate_included_sources,
 )
 from .import_contracts import (
+    HISTORY_IMPORT_SOURCE,
     MAX_MARKDOWN_FILE_BYTES,
     MAX_MARKDOWN_FILES,
     MAX_MARKDOWN_TOTAL_BYTES,
@@ -37,7 +40,6 @@ from .markdown_parser import DOCUMENT_AUTHOR
 from .models import (
     HistoryImportAppendResult,
     HistoryImportJob,
-    HistoryImportRecord,
     HistoryImportSourcePreview,
 )
 from .store import HistoryImportStore
@@ -189,12 +191,19 @@ class HistoryImportService:
             )
             visible: list[dict[str, Any]] = []
             for event_id in candidates:
-                event = await self._memory.l1.get_user_visible_event(event_id)
-                if event and event.get("source") == "history_import" and event.get("content", "").strip():
+                event = await self._visible_import_event(event_id)
+                if event:
                     visible.append(event)
                     if len(visible) == RECENT_IMPORT_PREVIEW_LIMIT:
                         break
             return visible
+
+    async def _visible_import_event(self, event_id: str) -> dict[str, Any] | None:
+        event = await self._memory.l1.get_user_visible_event(event_id)
+        if not event or event.get("event_id") != event_id or event.get("source") != HISTORY_IMPORT_SOURCE:
+            return None
+        content = event.get("content")
+        return event if isinstance(content, str) and content.strip() else None
 
     async def get_source_preview(
         self,
@@ -340,42 +349,29 @@ class HistoryImportService:
                 raise HistoryImportNotFoundError() from exc
             return await self._get_job_progress(job_id)
 
-    async def get_first_contact_snippet(self) -> str | None:
-        """Return bounded user-authored excerpts from the latest confirmed import."""
-
-        async with self._operation():
-            return await self._get_first_contact_snippet()
-
-    async def _get_first_contact_snippet(self) -> str | None:
-        """Read first-contact excerpts while the service operation boundary is held."""
-
-        records = await self._store.list_first_contact_records(limit=16)
-        if not records:
-            return None
-        selected: list[HistoryImportRecord] = []
-        seen_sources: set[str] = set()
-        for record in records:
-            if record.source_id in seen_sources:
-                continue
-            selected.append(record)
-            seen_sources.add(record.source_id)
-            if len(selected) >= 4:
-                break
-        if len(selected) < 4:
-            selected_ids = {record.job_record_id for record in selected}
-            for record in records:
-                if record.job_record_id in selected_ids:
+    async def get_first_contact_snippet(self, *, is_local_provider: bool = False) -> str | None:
+        """Use only visible, shareable user writing from the latest confirmed import."""
+        async with self._operation(), self._deletion_lock:
+            candidates = await self._store.list_first_contact_candidates(limit=16)
+            selected: list[str] = []
+            additional: list[str] = []
+            seen_sources: set[str] = set()
+            for source_id, event_id in candidates:
+                event = await self._visible_import_event(event_id)
+                if not event or event.get("author_type") != AuthorType.USER.label:
                     continue
-                selected.append(record)
+                if should_exclude_event_from_llm(event, is_local_provider=is_local_provider):
+                    continue
+                compact = re.sub(r"\s+", " ", event["content"]).strip().replace("<", "‹").replace(">", "›")
+                line = f"- {compact[:320]}"
+                if source_id in seen_sources:
+                    additional.append(line)
+                    continue
+                seen_sources.add(source_id)
+                selected.append(line)
                 if len(selected) >= 4:
                     break
-        lines: list[str] = []
-        for record in selected:
-            compact = re.sub(r"\s+", " ", record.content).strip()
-            if compact:
-                compact = compact.replace("<", "‹").replace(">", "›")
-                lines.append(f"- {compact[:320]}")
-        return "\n".join(lines) or None
+            return "\n".join((selected + additional)[:4]) or None
 
     async def resume(self, job_id: str) -> HistoryImportJob:
         async with self._operation():
