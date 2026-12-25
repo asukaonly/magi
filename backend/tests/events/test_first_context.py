@@ -45,6 +45,20 @@ def test_registered_questions_match_onboarding_locale(language: str) -> None:
         }
 
 
+def test_chinese_name_guidance_is_scoped_to_the_registered_question() -> None:
+    question = "希望 Magi 平时怎么称呼你？昵称就可以。"
+    context = {"question_id": "preferred_name", "question_text": question}
+    metadata = {"interaction_kind": "first_context_story", "first_context": context}
+    guidance = build_first_context_runtime_guidance(metadata)
+    assert question in guidance
+    assert "照原样称呼对方" in guidance
+    assert "不要只发表情" in guidance
+    assert "不要说已保存" in guidance
+    assert "不追问" in guidance
+    context["question_id"] = "easy_topic"
+    assert build_first_context_runtime_guidance(metadata) == ""
+
+
 @pytest.mark.parametrize("question_id", ["recent_feeling", "preferred_name"])
 def test_runtime_guidance_only_renders_registered_question_context(question_id):
     question_text = sorted(FIRST_CONTEXT_QUESTIONS[question_id])[0]

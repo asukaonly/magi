@@ -8,10 +8,11 @@ from typing import Any
 
 FIRST_CONTEXT_STORY_INTERACTION_KIND = "first_context_story"
 FIRST_CONTEXT_METADATA_KEY = "first_context"
+_PREFERRED_NAME_ZH = "希望 Magi 平时怎么称呼你？昵称就可以。"
 FIRST_CONTEXT_QUESTIONS: dict[str, frozenset[str]] = {
     "preferred_name": frozenset(
         {
-            "希望 Magi 平时怎么称呼你？昵称就可以。",
+            _PREFERRED_NAME_ZH,
             "What would you like Magi to call you? A nickname is perfectly fine.",
         }
     ),
@@ -83,6 +84,18 @@ def build_first_context_runtime_guidance(metadata: object) -> str:
     context = first_context_from_metadata(metadata)
     if context is None:
         return ""
+    # Only a registered prompt selects the instructions. The answer remains unparsed.
+    if context["question_text"] == _PREFERRED_NAME_ZH:
+        return "\n".join([
+            "# First Conversation Context",
+            f"- question_id: {context['question_id']}",
+            f"- question: {context['question_text']}",
+            "这是界面问用户的可选问题。用户消息里的「我」指用户。请用用户的语言和你自己的口吻简短回应。",
+            "用户问你问题或换了话题，就回应实际消息。不愿回答就接受，不追问。没看懂就说没看懂，不猜名字或意图。",
+            "如果用户给了昵称，照原样称呼对方，像当面打招呼一样。用户说「叫我…」时，"
+            "你可以说「好，…。」其中省略号只换成用户给的昵称。不要复述「叫我」，也不要介绍自己。",
+            "中文交流就用中文。不要只发表情，不翻译、不评价名字，不要说已保存或已经记住。",
+        ])
     return "\n".join(
         [
             "# First Conversation Context",

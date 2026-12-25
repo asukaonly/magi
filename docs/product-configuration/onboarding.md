@@ -155,6 +155,10 @@ Keep partial results available and always allow entry to chat.
 For a registered first-context question, request a brief written reply in
 the same chat turn. Use the user's own wording for a nickname and keep
 example names out of the guidance. This does not confirm a profile write.
+For the registered Chinese nickname prompt, address the user in the second
+person. Do not echo the first-person request as the companion's own name.
+Use the memory receipt to distinguish a manual entry, a proposed name and
+a confirmed name. A greeting alone cannot change the displayed status.
 Ordinary chat retains its usual response options.
 
 After the first completed guided reply, offer a secondary connection action
