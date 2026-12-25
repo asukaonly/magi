@@ -161,3 +161,19 @@ async def test_forgetting_source_scrubs_even_dismissed_thoughts(harness):
     await h.service.dismiss("u1", "p1", thought.id)
     await h.store.forget_events(["e1"])
     assert await h.store.rows("u1", "p1") == []
+
+
+async def test_assistant_only_claim_removed_before_review_without_losing_valid_sibling(harness):
+    h = harness
+    unsupported = {
+        **h.draft, "kind": "perspective", "topic": "Unconfirmed preference",
+        "content": "The user likes speed more than maintenance.",
+        "citations": [h.draft["citations"][1]],
+    }
+    h.generate.return_value = json.dumps({"thoughts": [unsupported, h.draft]})
+    assert await h.service.reflect("u1", "p1") == "completed"
+    reviewed = json.loads(h.service._verify.await_args.args[0])
+    assert [item["topic"] for item in reviewed["thoughts"]] == ["Maintenance costs"]
+    assert [c["author"] for c in reviewed["thoughts"][0]["citations"]] == ["user", "assistant"]
+    assert "evidence" not in reviewed
+    assert [thought.topic for thought in (await h.service.page("u1", "p1")).items] == ["Maintenance costs"]
