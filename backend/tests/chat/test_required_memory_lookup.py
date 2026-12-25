@@ -560,9 +560,14 @@ async def test_no_forced_read_for_priority_turns_or_missing_capability(chat_runt
 
 
 @pytest.mark.asyncio
-async def test_existing_plan_question_verifies_the_original_detail(chat_runtime):
+@pytest.mark.parametrize("question", [
+    "想和你核对一下我给明天安排了什么，我从没提过的就别猜。",
+    "我明天有什么安排？", "下周三我有预约吗？", "我们26号的行程有哪些？",
+    "What plans do I have tomorrow?", "What do we have scheduled for next Tuesday?",
+    "Do I have any appointments today?",
+])
+async def test_existing_plan_question_verifies_the_original_detail(chat_runtime, question):
     host, retrieve = chat_runtime
-    question = "想和你核对一下我给明天安排了什么，我从没提过的就别猜。"
     retrieve.return_value = recall("我明天下午准备去修琴。")
     host._call_llm_with_tools.return_value = {"content": "你说过下午要去修琴。"}
     result = await run(chat_runtime, question)
@@ -575,6 +580,10 @@ async def test_existing_plan_question_verifies_the_original_detail(chat_runtime)
 @pytest.mark.parametrize("question", [
     "我明天应该安排什么？", "帮我安排一下明天好吗？", "我安排了什么？只查待办",
     "我给明天安排了什么，别查我的记录。", "请翻译我给明天安排了什么。",
+    "我明天有什么安排，只看待办。", "我明天有什么安排？别翻记录。", "我明天有什么安排建议？",
+    "明天你有什么安排？", "我明天有什么安排就告诉你。", "我想知道你明天有什么安排。",
+    "What plans do I have tomorrow, only in my calendar?", "Do I have any plans tomorrow, then book a taxi.",
+    "What plans should I make for tomorrow?", "Do you have any appointments today?",
     "What did I plan for Monday, tasks only?", "What did I plan for Monday, only my to-dos?",
 ])
 def test_plan_advice_or_restriction_does_not_initiate_a_lookup(question):

@@ -607,7 +607,9 @@ responsibilities: `admit_context`, `resolve_capabilities`,
   detail can set `verify_personal_fact`. This flag only requires a first
   evidence read. A question about plans the user already made can have a
   historical anchor even when the planned activity is in the future. This
-  does not create a calendar entry or a task. Explicit to-do-only requests
+  includes direct first-person questions about an existing day's schedule
+  without a past-tense verb. The host leaves date resolution to retrieval.
+  This does not create a calendar entry or a task. Explicit to-do-only requests
   stay outside this record read. It changes neither the execution mode nor the tool catalog.
   It excludes mixed work, explicit account restrictions, attachments, external
   delivery, quoted commands, previous-answer feedback and opt-outs. The owner,

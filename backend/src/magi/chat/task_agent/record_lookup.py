@@ -100,6 +100,20 @@ _EXCLUDE = re.compile(
 )
 
 
+# An existing schedule need not have a past-tense verb. Match the whole
+# question so a request for ideas or a narrower source cannot share this path.
+_DAY_ZH = r"(?:今天|明天|后天|(?:这|下|本)?(?:周|星期)[一二三四五六日天]|(?:\d{1,2}月)?\d{1,2}[号日])"
+_EXISTING_PLAN = re.compile(
+    rf"(?:我(?:们)?{_DAY_ZH}|{_DAY_ZH}我(?:们)?)"
+    r"(?:有(?:什么|哪些|啥|没有)(?:安排|行程|日程|预约|计划)|有(?:安排|行程|预约)吗|"
+    r"的(?:安排|行程|日程|预约|计划)(?:是什么|有哪些))"
+    r"|(?:what (?:plans do (?:i|we) have|do (?:i|we) have (?:planned|scheduled)|are (?:my|our) plans)"
+    r"|do (?:i|we) have (?:any )?(?:plans|appointments)) (?:for |on )?"
+    r"(?:today|tomorrow|the day after tomorrow|(?:this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day)",
+    re.I,
+)
+
+
 def asks_personal_fact(payload: UserMessagePayload) -> bool:
     """Require a first read only for a standalone owner question about a recorded detail."""
     text = payload.content.strip()
@@ -109,6 +123,8 @@ def asks_personal_fact(payload: UserMessagePayload) -> bool:
         and len(text) <= 320
         and not _OTHER_TASK.search(text)
         and not _EXCLUDE.search(text)
-        and _DETAIL.search(text)
-        and _PERSONAL.search(text)
+        and (
+            (_DETAIL.search(text) and _PERSONAL.search(text))
+            or _EXISTING_PLAN.fullmatch(text.rstrip(_TRIM))
+        )
     )
