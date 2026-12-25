@@ -76,11 +76,23 @@ export function useMemorySearch(progressive = false) {
     setSnapshot({ phase: 'searching', results: DEFAULT_SEARCH_RESULTS });
     const scope = { include_conversation: includeConversation, signal: controller.signal };
     const previewIds = new Set<string>();
+    const revokeIfDenied = (error: unknown) => {
+      if (controller.signal.aborted || pending.current?.controller !== controller) return;
+      if (!error || typeof error !== 'object' || !('status' in error)
+        || (error.status !== 401 && error.status !== 403)) return;
+      // A denial on any read supersedes every in-flight response for this search.
+      pending.current = null;
+      controller.abort();
+      updateQuery('');
+      updateConversation(false);
+      setSnapshot({ phase: 'denied', results: DEFAULT_SEARCH_RESULTS });
+    };
     const readOriginals = async () => {
       try {
         return (await memoryApi.previewSearch(query, scope)).l1_events;
-      } catch {
-        // A missing preview is not a miss. Only the complete search can settle the request.
+      } catch (error) {
+        revokeIfDenied(error);
+        // Other preview failures leave the complete search in charge.
         return [];
       }
     };
@@ -111,13 +123,8 @@ export function useMemorySearch(progressive = false) {
       }
       if (!controller.signal.aborted) setSnapshot({ phase: 'result', results: result });
     } catch (error) {
+      revokeIfDenied(error);
       if (controller.signal.aborted) return;
-      if (error && typeof error === 'object' && 'status' in error && (error.status === 401 || error.status === 403)) {
-        updateQuery('');
-        updateConversation(false);
-        setSnapshot({ phase: 'denied', results: DEFAULT_SEARCH_RESULTS });
-        return;
-      }
       // Only retain verified originals on transport failures. Rejections, including
       // permission and connection changes, must clear the entire snapshot.
       const offline = error && typeof error === 'object' && 'kind' in error && error.kind === 'network';

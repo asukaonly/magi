@@ -187,6 +187,60 @@ describe('progressive recall', () => {
     expect(screen.queryByText('memory.recall.selectionMiss')).toBeNull();
   });
 
+  it.each([401, 403])('revokes the entire search when the first preview returns %i', async status => {
+    let finish!: (value: MemorySearchResultPayload) => void;
+    vi.mocked(memoryApi.search).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    vi.mocked(memoryApi.previewSearch).mockRejectedValueOnce({ kind: 'http', status });
+    open();
+    await waitFor(() => expect(inputField()).toHaveFocus());
+    await userEvent.click(screen.getByRole('checkbox'));
+    expect(screen.getByRole('checkbox')).toBeChecked();
+    fireEvent.keyDown(inputField(), { key: 'Enter' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('memory.recall.accessDenied');
+    expect(vi.mocked(memoryApi.search).mock.lastCall?.[1]?.signal?.aborted).toBe(true);
+    expect(vi.mocked(memoryApi.previewSearch).mock.lastCall?.[1].signal.aborted).toBe(true);
+    await act(async () => finish({ ...empty, l1_events: [selected] }));
+    expect(screen.getByRole('alert')).toHaveTextContent('memory.recall.accessDenied');
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(inputField()).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'memory.recall.viewOriginal' })).toBeNull();
+    expect(screen.queryByTestId('memory-recall-results')).toBeNull();
+    expect(document.body).not.toHaveTextContent('桥西旧书摊');
+  });
+
+  it.each(['timeout', 'degraded'])('clears the original and reader on denied recheck after %s', async reason => {
+    const { list, finish, fail } = await searchWithPreview();
+    await userEvent.click(within(list).getByRole('button'));
+    expect(await screen.findByRole('dialog')).toBeVisible();
+    vi.mocked(memoryApi.previewSearch).mockRejectedValueOnce({ kind: 'http', status: reason === 'timeout' ? 403 : 401 });
+    await act(async () => {
+      if (reason === 'timeout') fail({ kind: 'network', code: 'REQUEST_TIMEOUT' });
+      else finish({ ...empty, trace: { model_budget: { degraded: true } } });
+    });
+    expect(memoryApi.previewSearch).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent('memory.recall.accessDenied');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(inputField()).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'memory.recall.viewOriginal' })).toBeNull();
+    expect(screen.queryByTestId('memory-recall-results')).toBeNull();
+    expect(document.body).not.toHaveTextContent('桥西旧书摊');
+  });
+
+  it('ignores a late permission failure from a superseded recheck', async () => {
+    const { finish } = await searchWithPreview();
+    let deny!: (reason: unknown) => void;
+    vi.mocked(memoryApi.previewSearch).mockImplementationOnce(() => new Promise((_resolve, reject) => { deny = reject; }));
+    await act(async () => finish({ ...empty, trace: { model_budget: { degraded: true } } }));
+    vi.mocked(memoryApi.search).mockResolvedValueOnce({ ...empty, l1_events: [{ event_id: 'fresh', content: 'Next match' }] });
+    fireEvent.change(inputField(), { target: { value: 'next' } });
+    fireEvent.keyDown(inputField(), { key: 'Enter' });
+    expect(await screen.findByText('Next match')).toBeVisible();
+    await act(async () => deny({ kind: 'http', status: 403 }));
+    expect(screen.getByText('Next match')).toBeVisible();
+    expect(inputField()).toHaveValue('next');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('lets full retrieval succeed after a preview failure', async () => {
     vi.mocked(memoryApi.previewSearch).mockRejectedValueOnce(new Error('Preview unavailable'));
     vi.mocked(memoryApi.search).mockResolvedValueOnce({ ...empty, l1_events: [selected] });
