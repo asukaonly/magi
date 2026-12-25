@@ -4539,6 +4539,15 @@
     "recall": {
       "title": "Search memories",
       "subtitle": "Dig up the past in natural language.",
+      "speaker": {
+        "you": "You",
+        "assistant": "Assistant reply",
+        "other": "Other participant",
+        "unknown": "Unknown speaker"
+      },
+      "untimed": "Time unknown",
+      "modifiedTime": "File modified {{date}}",
+      "approximateTime": "Around {{date}}",
       "fromRecord": "Start with this excerpt or change it to a few words you remember, then select Search.",
       "unavailableRecord": "This record is unavailable. You can still enter your own keywords.",
       "searchPlaceholder": "Find a conversation, a name, something you did...",

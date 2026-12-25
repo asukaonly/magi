@@ -28,6 +28,16 @@ const archivePage = (items: ArchiveRecord[] = []) => ({ items, total: items.leng
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(memoryArchivesApi.getEvents).mockReset().mockResolvedValue(archivePage()); });
 
 describe('shared memory evidence', () => {
+  it('reads and shows a direct original only once with its governed action', async () => {
+    vi.mocked(memoryApi.getL1Events).mockResolvedValue(page('record') as never);
+    render(<MemoryEvidenceButton target={{ title: 'Cached title', recordRef: { kind: 'event', id: 'record' } }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'memory.evidence.open' }));
+    expect(await screen.findByRole('button', { name: 'memory.evidence.forgetSource' })).toBeInTheDocument();
+    expect(screen.getAllByText('Original record')).toHaveLength(1);
+    expect(screen.queryByText('Cached title')).not.toBeInTheDocument();
+    expect(memoryApi.getL1Events).toHaveBeenCalledTimes(1);
+  });
+
   it('resolves missing active evidence to governed historical originals without active mutation controls', async () => {
     vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items: [], total: 0, limit: 1, offset: 0 });
     vi.mocked(memoryArchivesApi.getEvents).mockResolvedValue(archivePage([archived('source')]));

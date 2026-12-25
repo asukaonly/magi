@@ -7,6 +7,7 @@ import { manualEntriesApi, type ManualEntry } from '@/api/modules/manualEntries'
 import { Button } from '@/components/ui/button';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
+import { traceSpeaker, traceTime } from '@/domain/memory/tracePresentation';
 import { memoryEvidenceIds } from '@/domain/memory/evidence';
 
 const PAGE_SIZE = 5;
@@ -14,7 +15,14 @@ type EvidenceRow = { id: string; state: 'ready'; record: L1Event }
   | { id: string; state: 'archived'; record: ArchiveRecord }
   | { id: string; state: 'missing' | 'failed' };
 
-export function MemoryEvidenceRecords({ eventIds, onChanged }: { eventIds: string[]; onChanged?: () => void }) {
+interface EvidenceRecordsProps {
+  eventIds: string[];
+  /** Already read through the current dialog's governed detail request. */
+  original?: L1Event;
+  onChanged?: () => void;
+}
+
+export function MemoryEvidenceRecords({ eventIds, original, onChanged }: EvidenceRecordsProps) {
   const { t, i18n } = useTranslation('app');
   const scope = JSON.stringify(memoryEvidenceIds(eventIds));
   const [page, setPage] = useState(0);
@@ -33,9 +41,14 @@ export function MemoryEvidenceRecords({ eventIds, onChanged }: { eventIds: strin
   const load = useCallback(async () => {
     const current = ownRequest('evidence');
     const keys = memoryEvidenceIds(JSON.parse(scope)).slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+    setArchivePartial(false);
+    if (original && keys.length === 1 && keys[0] === original.event_id) {
+      setRows([{ id: original.event_id, state: 'ready', record: original }]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setRows([]);
-    setArchivePartial(false);
     const results = await Promise.allSettled(keys.map((eventId) => memoryApi.getL1Events({ event_id: eventId, limit: 1 })));
     if (!current()) return;
     let nextRows = results.map((result, index): EvidenceRow => {
@@ -64,7 +77,7 @@ export function MemoryEvidenceRecords({ eventIds, onChanged }: { eventIds: strin
     if (!current()) return;
     setRows(nextRows);
     setLoading(false);
-  }, [ownRequest, scope, page]);
+  }, [ownRequest, scope, page, original]);
   useEffect(() => {
     void load();
     return () => { ownRequest('evidence'); };
@@ -147,7 +160,8 @@ export function MemoryEvidenceRecords({ eventIds, onChanged }: { eventIds: strin
                 {getMemorySourceLabel(t, row.record.source || row.record.event_type)}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{new Date(row.record.timestamp * 1000).toLocaleString(i18n.language)}</span>
+              {traceSpeaker(row.record, t)}
+              <span className="tabular-nums">{traceTime(row.record, i18n.language, t)}</span>
             </div>
             {confirmId !== row.id && !(row.record.source === 'manual_entry' && (!row.record.source_item_id || ownerUnavailableId === row.id)) ? (
               <Button

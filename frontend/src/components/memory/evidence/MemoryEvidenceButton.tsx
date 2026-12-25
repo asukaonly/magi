@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { experiencePath } from '@/components/timeline/experiences/navigation';
 import { Info, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { memoryApi } from '@/api/modules/memory';
+import { type L1Event, memoryApi } from '@/api/modules/memory';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { MemoryCorrectionDialog } from '@/components/memory/correction/MemoryCorrectionDialog';
@@ -16,7 +16,7 @@ import { APP_EVENTS } from '@/constants/events';
 import { MemoryEvidenceRecords } from './MemoryEvidenceRecords';
 import { memoryEvidenceIds, type MemoryEvidenceTarget } from '@/domain/memory/evidence';
 
-type Detail = { title: string; eventIds: string[]; correction: MemoryCorrectionUiTarget | null; status?: string };
+type Detail = { original?: L1Event; title: string; eventIds: string[]; correction: MemoryCorrectionUiTarget | null; status?: string };
 
 export function MemoryEvidenceButton({ target, onChanged, onCorrect, label, compact = false }: { target: MemoryEvidenceTarget; onChanged?: () => void; onCorrect?: () => void; label?: string; compact?: boolean }) {
   const { t } = useTranslation('app');
@@ -103,7 +103,7 @@ function MemoryEvidenceDetail({ target, onChanged, onCorrect, onClose }: { targe
         const result = await memoryApi.getL1Events({ event_id: ref.id, limit: 1 });
         const record = result.items.find((item) => item.event_id === ref.id);
         if (!record) { unavailable(); return; }
-        next = { title: record.content, eventIds: [ref.id], correction: null };
+        next = { title: '', original: record, eventIds: [ref.id], correction: null };
       }
       if (current()) {
         setFailed(false);
@@ -207,7 +207,7 @@ function MemoryEvidenceDetail({ target, onChanged, onCorrect, onClose }: { targe
                 </div>
               </div>
             ) : null}
-            <MemoryEvidenceRecords eventIds={detail.eventIds} onChanged={changed} />
+            <MemoryEvidenceRecords original={detail.original} eventIds={detail.eventIds} onChanged={changed} />
           </> : null}
         </div>
       </DialogContent>

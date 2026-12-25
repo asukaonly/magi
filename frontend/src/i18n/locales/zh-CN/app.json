@@ -4537,6 +4537,15 @@
     "recall": {
       "title": "找记忆",
       "subtitle": "用自然语言把过去翻出来。",
+      "speaker": {
+        "you": "你",
+        "assistant": "助手回复",
+        "other": "其他参与者",
+        "unknown": "发言人不详"
+      },
+      "untimed": "时间未知",
+      "modifiedTime": "文件修改于 {{date}}",
+      "approximateTime": "约 {{date}}",
       "fromRecord": "已填入一小段原文。可以改成你记得的几个字，再点搜索。",
       "unavailableRecord": "这条记录已无法读取。你仍可以自己输入关键词查找。",
       "searchPlaceholder": "想找一段对话、一个名字、一件做过的事…",

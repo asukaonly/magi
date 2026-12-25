@@ -12,6 +12,7 @@ import { useMemory } from '@/hooks/useMemory';
 import { useDeveloperMode } from '@/hooks/useDeveloperMode';
 import { shouldSubmitOnEnter } from '@/utils/keyboard';
 import { getAssertionDisplayText, getAssertionStatusLabel } from '@/utils/memory-assertion-copy';
+import { traceSpeaker, traceTime } from '@/domain/memory/tracePresentation';
 import { getMemorySourceLabel } from '@/utils/memory-source-copy';
 import type { MemorySearchResultPayload } from '@/api/modules/memory';
 import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenceButton';
@@ -457,7 +458,12 @@ export const MemoryRecallPage = () => {
                     const meta = getSearchItemMeta(item, t);
                     if (item.archived === true) meta.unshift(t('memory.recall.archived'));
                     const occurredAt = item.timestamp ?? item.occurred_at ?? item.time_start ?? item.period_start;
-                    if (typeof occurredAt === 'number' && Number.isFinite(occurredAt) && Math.abs(occurredAt) <= 8.64e12) {
+                    if (field === 'l1_events') {
+                      const speaker = traceSpeaker(item, t);
+                      const time = traceTime(item, i18n.language, t);
+                      if (speaker) meta.unshift(speaker);
+                      if (time) meta.unshift(time);
+                    } else if (typeof occurredAt === 'number' && Number.isFinite(occurredAt) && Math.abs(occurredAt) <= 8.64e12) {
                       meta.unshift(new Date(occurredAt * 1000).toLocaleString(i18n.language));
                     }
                     return (
