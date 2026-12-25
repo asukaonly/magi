@@ -43,6 +43,7 @@ from .models import (
 from .store import HistoryImportStore
 
 logger = get_logger(__name__)
+RECENT_IMPORT_PREVIEW_LIMIT = 3
 
 
 class HistoryImportService:
@@ -173,6 +174,27 @@ class HistoryImportService:
 
         async with self._operation():
             return await self._store.list_active_jobs(limit=limit)
+
+    async def recent_visible_events(self, job_id: str) -> list[dict[str, Any]]:
+        """Preview only currently visible L1 records stored for this confirmed job."""
+        async with self._operation(), self._deletion_lock:
+            job = await self._get_job_progress(job_id)
+            if job.deleted_at is not None or job.status == "deleted":
+                raise HistoryImportNotFoundError()
+            if not job.quick_ready or not self._scope_confirmed(job):
+                return []
+            # Allow for withdrawn records, without scanning an entire chat archive.
+            candidates = await self._store.recent_stored_event_ids(
+                job_id=job_id, limit=RECENT_IMPORT_PREVIEW_LIMIT * 3,
+            )
+            visible: list[dict[str, Any]] = []
+            for event_id in candidates:
+                event = await self._memory.l1.get_user_visible_event(event_id)
+                if event and event.get("source") == "history_import" and event.get("content", "").strip():
+                    visible.append(event)
+                    if len(visible) == RECENT_IMPORT_PREVIEW_LIMIT:
+                        break
+            return visible
 
     async def get_source_preview(
         self,

@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ....memory.history_imports.markdown_parser import DOCUMENT_AUTHOR
 from ....memory.history_imports.models import HistoryImportDetectedKind, HistoryImportStatus
 from ....memory.history_imports.service import (
+    RECENT_IMPORT_PREVIEW_LIMIT,
     HistoryImportNotFoundError,
     HistoryImportValidationError,
 )
@@ -85,6 +86,21 @@ class HistoryImportSourcePreviewResponse(BaseModel):
     detected_kind: HistoryImportDetectedKind
     records: list[HistoryImportRecordPreviewResponse]
     truncated: bool
+
+
+class HistoryImportEventResponse(BaseModel):
+    event_id: str = Field(min_length=1)
+    event_type: str
+    source: Literal["history_import"]
+    author_type: str | None
+    timestamp: float
+    content: str = Field(min_length=1)
+    metadata_json: dict[str, Any]
+
+
+class HistoryImportEventsResponse(BaseModel):
+    job_id: str
+    items: list[HistoryImportEventResponse] = Field(max_length=RECENT_IMPORT_PREVIEW_LIMIT)
 
 
 class HistoryImportWarningSummaryResponse(BaseModel):
@@ -401,6 +417,22 @@ async def get_history_import(job_id: str) -> HistoryImportJobResponse:
         _raise_service_error(exc)
         raise
     return _response(job)
+
+
+@memory_router.get(
+    "/history-imports/{job_id}/events",
+    response_model=HistoryImportEventsResponse,
+)
+async def get_history_import_events(job_id: str) -> HistoryImportEventsResponse:
+    try:
+        events = await _require_service().recent_visible_events(job_id)
+    except Exception as exc:
+        _raise_service_error(exc)
+        raise
+    return HistoryImportEventsResponse(
+        job_id=job_id,
+        items=[HistoryImportEventResponse.model_validate(event) for event in events],
+    )
 
 
 @memory_router.get(

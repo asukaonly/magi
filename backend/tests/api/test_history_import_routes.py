@@ -126,6 +126,30 @@ def test_history_import_scope_rejects_unbounded_source_lists() -> None:
         )
 
 
+def test_public_recent_events_accepts_only_visible_job_records(monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+
+    event = {
+        "event_id": "hi-1", "source": "history_import", "event_type": "history_import.document",
+        "content": "One note", "timestamp": 123.0, "author_type": "user", "metadata_json": {},
+    }
+    recent = AsyncMock(return_value=[{**event, "idempotency_key": "internal"}])
+    monkeypatch.setattr(history_import_routes, "_require_service", lambda: SimpleNamespace(recent_visible_events=recent))
+    app = FastAPI()
+    app.include_router(_build_public_router(history_import_routes.memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
+    with TestClient(app) as client:
+        path = "/api/memory/history-imports/first-job/events"
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.json() == {"job_id": "first-job", "items": [event]}
+        recent.assert_awaited_once_with("first-job")
+        recent.side_effect = HistoryImportNotFoundError()
+        assert client.get(path).status_code == 404
+
+
 def test_public_preview_route_requires_and_forwards_connection_id(monkeypatch) -> None:
     from unittest.mock import AsyncMock
     from fastapi import FastAPI

@@ -9,6 +9,15 @@ describe('historyImportsApi contract', () => {
     vi.restoreAllMocks();
   });
 
+  it('accepts visible records only from the requested import', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(examples.importEvents);
+    expect(await historyImportsApi.getEvents('fixture-import')).toEqual(examples.importEvents.items);
+    expect(get).toHaveBeenCalledWith('/memory/history-imports/fixture-import/events');
+    await expect(historyImportsApi.getEvents('another')).rejects.toThrow();
+    get.mockResolvedValue({ ...examples.importEvents, items: [{ ...examples.importEvents.items[0], source: 'chat' }] });
+    await expect(historyImportsApi.getEvents('fixture-import')).rejects.toThrow();
+  });
+
   it('discovers plugin importers through the stable collection route', async () => {
     const getSpy = vi.spyOn(api, 'get').mockResolvedValue([] as never);
 

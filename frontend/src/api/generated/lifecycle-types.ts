@@ -180,6 +180,35 @@ export interface components {
             duplicate_source_count: number;
             job: components["schemas"]["HistoryImportJobResponse"];
         };
+        /** HistoryImportEventResponse */
+        HistoryImportEventResponse: {
+            /** Author Type */
+            author_type: string | null;
+            /** Content */
+            content: string;
+            /** Event Id */
+            event_id: string;
+            /** Event Type */
+            event_type: string;
+            /** Metadata Json */
+            metadata_json: {
+                [key: string]: unknown;
+            };
+            /**
+             * Source
+             * @constant
+             */
+            source: "history_import";
+            /** Timestamp */
+            timestamp: number;
+        };
+        /** HistoryImportEventsResponse */
+        HistoryImportEventsResponse: {
+            /** Items */
+            items: components["schemas"]["HistoryImportEventResponse"][];
+            /** Job Id */
+            job_id: string;
+        };
         /** HistoryImportJobResponse */
         HistoryImportJobResponse: {
             /** Connection Id */

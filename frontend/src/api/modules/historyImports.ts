@@ -1,5 +1,5 @@
 import { api, apiClient } from '../client';
-import { type LifecycleWire, parseHistoryImportJob, parseHistoryImportAppend, parseHistoryImporters, parseHistoryImportList, parseHistorySourcePreview } from '../lifecycle-contract';
+import { type LifecycleWire, parseHistoryImportJob, parseHistoryImportAppend, parseHistoryImporters, parseHistoryImportList, parseHistorySourcePreview, parseHistoryImportEvents } from '../lifecycle-contract';
 import { ApiContractError } from '../config-contract';
 
 const HISTORY_IMPORTER_PREVIEW_TIMEOUT_MS = 75_000;
@@ -68,6 +68,11 @@ export const historyImportsApi = {
       '/memory/history-imports',
     );
     return parseHistoryImportList(response);
+  },
+
+  async getEvents(jobId: string): Promise<LifecycleWire<'HistoryImportEventsResponse'>['items']> {
+    const response = await api.get<unknown>(`/memory/history-imports/${encodeURIComponent(jobId)}/events`);
+    return parseHistoryImportEvents(response, jobId).items;
   },
 
   async getSourcePreview(

@@ -168,6 +168,24 @@
       }
     }
   },
+  "importEvents": {
+    "items": [
+      {
+        "author_type": "user",
+        "content": "A note",
+        "event_id": "fixture-event",
+        "event_type": "history_import.document",
+        "metadata_json": {
+          "history_import": {
+            "source_kind": "document"
+          }
+        },
+        "source": "history_import",
+        "timestamp": 1.0
+      }
+    ],
+    "job_id": "fixture-import"
+  },
   "importJob": {
     "connection_id": null,
     "created_at": 1.0,

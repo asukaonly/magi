@@ -1,7 +1,7 @@
 import { ApiContractError } from './config-contract';
 import type { components } from './generated/lifecycle-types';
 import {
-  validateHistoryImportJobResponse, validateHistoryImportAppendResponse,
+  validateHistoryImportJobResponse, validateHistoryImportAppendResponse, validateHistoryImportEventsResponse,
   validateHistoryImporterResponse, validateHistoryImportSourcePreviewResponse,
   validateMemoryPortabilityOperation, validateClearMemoryResponseModel,
   validateDeleteL1EventResponse, validateForgetEntityResponse, validateForgetEpisodeResponse,
@@ -24,6 +24,14 @@ export function parseConfirmed<T extends { success: boolean }>(
 export function parseHistoryImportJob(value: unknown, jobId?: string): LifecycleWire<'HistoryImportJobResponse'> {
   if (!validateHistoryImportJobResponse(value) || !value.job_id.trim() || (jobId !== undefined && value.job_id !== jobId)) {
     throw new ApiContractError('Invalid history import job response');
+  }
+  return value;
+}
+
+export function parseHistoryImportEvents(value: unknown, jobId: string): LifecycleWire<'HistoryImportEventsResponse'> {
+  if (!validateHistoryImportEventsResponse(value) || !jobId.trim() || value.job_id !== jobId
+    || value.items.some(item => !item.event_id.trim() || !item.content.trim())) {
+    throw new ApiContractError('Invalid history import event preview');
   }
   return value;
 }

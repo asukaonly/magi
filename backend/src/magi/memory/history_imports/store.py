@@ -937,6 +937,24 @@ class HistoryImportStore:
                 rows = await cursor.fetchall()
         return [_record_from_row(row) for row in rows]
 
+    async def recent_stored_event_ids(self, *, job_id: str, limit: int) -> list[str]:
+        """Read a bounded set of confirmed members without hydrating archive text."""
+        async with sqlite_connection_async(self.db_path, profile="readonly") as db:
+            async with db.execute(
+                """
+                SELECT source.event_id
+                FROM history_import_job_records AS membership
+                JOIN history_import_source_records AS source
+                  ON source.source_record_key = membership.source_record_key
+                WHERE membership.job_id = ? AND membership.raw_state = 'stored'
+                ORDER BY source.event_at DESC, source.session_id DESC, membership.source_order DESC
+                LIMIT ?
+                """,
+                (job_id, max(0, limit)),
+            ) as cursor:
+                rows = await cursor.fetchall()
+        return [str(row[0]) for row in rows]
+
     async def list_imported_event_ids(self, *, job_id: str) -> list[str]:
         async with sqlite_connection_async(self.db_path) as db:
             async with db.execute(

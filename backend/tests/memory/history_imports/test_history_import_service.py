@@ -306,6 +306,44 @@ async def test_confirmed_markdown_persists_one_author_document_and_one_prompt_oc
 
 
 @pytest.mark.asyncio
+async def test_recent_events_are_visible_stored_members_of_the_requested_job(tmp_path: Path) -> None:
+    memory = _build_real_memory(tmp_path)
+    await memory.initialize()
+    store = HistoryImportStore(db_path=str(tmp_path / "memory.db"))
+    service = HistoryImportService(store=store, memory=memory)
+    try:
+        files = [tmp_path / f"2024-05-{day:02}.md" for day in range(1, 7)]
+        for path in files:
+            path.write_text(f"A note for {path.stem}", encoding="utf-8")
+        first = await service.preview_markdown_paths([str(path) for path in files[:5]])
+        assert await service.recent_visible_events(first.job_id) == []
+        await service.confirm(
+            job_id=first.job_id, confirm_personal_writing=True, included_source_ids=first.included_source_ids,
+        )
+        second = await service.preview_markdown_paths([str(files[-1])])
+        await service.confirm(
+            job_id=second.job_id, confirm_personal_writing=True, included_source_ids=second.included_source_ids,
+        )
+        await _wait_for_completed_job(service, first.job_id)
+        await _wait_for_completed_job(service, second.job_id)
+        events = await service.recent_visible_events(first.job_id)
+        assert [event["content"] for event in events] == [
+            "A note for 2024-05-05", "A note for 2024-05-04", "A note for 2024-05-03",
+        ]
+        await memory.forget_reimportable_source_events([events[0]["event_id"]], reason="history_import_deleted")
+        assert [event["content"] for event in await service.recent_visible_events(first.job_id)] == [
+            "A note for 2024-05-04", "A note for 2024-05-03", "A note for 2024-05-02",
+        ]
+        await service.delete(first.job_id)
+        with pytest.raises(HistoryImportNotFoundError):
+            await service.recent_visible_events(first.job_id)
+        assert len(await service.recent_visible_events(second.job_id)) == 1
+    finally:
+        await service.stop()
+        await memory.shutdown()
+
+
+@pytest.mark.asyncio
 async def test_progress_reads_committed_state_during_import_write(
     tmp_path: Path,
     history_store: HistoryImportStore,

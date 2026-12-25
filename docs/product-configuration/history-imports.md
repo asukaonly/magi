@@ -91,6 +91,12 @@ action and cannot silently finish while the import is still waiting for confirma
 An explicit discard action remains available. Once the recent raw slice is ready, the
 footer changes to the normal completion action.
 
+The first-chat preview reads `GET /api/memory/history-imports/{job_id}/events`.
+It checks at most nine recent stored members of the confirmed job and shows
+up to three records still visible in L1. It never reads withdrawn content from
+staging or fills gaps with another job's records. An unconfirmed job returns
+no records. Deleted or unknown jobs are unavailable.
+
 ## Job recovery and progress
 
 Import jobs are durable and idempotent for the same selected content, resume after

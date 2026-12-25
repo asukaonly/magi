@@ -393,6 +393,82 @@
         "title": "HistoryImportAppendResponse",
         "type": "object"
       },
+      "HistoryImportEventResponse": {
+        "properties": {
+          "author_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Type"
+          },
+          "content": {
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "event_id": {
+            "minLength": 1,
+            "title": "Event Id",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "metadata_json": {
+            "additionalProperties": true,
+            "title": "Metadata Json",
+            "type": "object"
+          },
+          "source": {
+            "const": "history_import",
+            "title": "Source",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "number"
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "source",
+          "author_type",
+          "timestamp",
+          "content",
+          "metadata_json"
+        ],
+        "title": "HistoryImportEventResponse",
+        "type": "object"
+      },
+      "HistoryImportEventsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryImportEventResponse"
+            },
+            "maxItems": 3,
+            "title": "Items",
+            "type": "array"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "items"
+        ],
+        "title": "HistoryImportEventsResponse",
+        "type": "object"
+      },
       "HistoryImportJobResponse": {
         "properties": {
           "connection_id": {
