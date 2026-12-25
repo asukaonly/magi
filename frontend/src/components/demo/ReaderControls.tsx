@@ -33,11 +33,14 @@ export function ReaderLink({ label, onClick, anchor, disabled }: { label: string
   );
 }
 
-export function Originals({ ids, open, chapter }: { ids: string[]; open: ReaderProps['openEvidence']; chapter?: boolean }) {
+export function Originals({ ids, open, chapter }: { ids: string[]; open: ReaderProps['openEvidence']; chapter?: string }) {
   const { t } = useTranslation('demoReader');
   if (!ids.length) return null;
   return (
-    <Button variant="ghost" size="xs" className="-ml-2 text-muted-foreground" onClick={() => open(ids)}>
+    <Button variant="ghost" size="xs" className="-ml-2 text-muted-foreground" onClick={() => {
+      if (chapter) open(ids, t('chapterEvidence', { title: chapter }));
+      else open(ids);
+    }}>
       {t(chapter ? 'chapterSources' : 'originals', { count: ids.length })}
       <ChevronRight className="h-3 w-3" aria-hidden />
     </Button>

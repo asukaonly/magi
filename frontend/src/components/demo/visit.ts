@@ -11,7 +11,7 @@ export interface ReaderProps {
   continueFriday?: boolean;
   ask: (id: string) => void;
   decide: (id: string, action: string) => void;
-  openEvidence: (ids: string[]) => void;
+  openEvidence: (ids: string[], title?: string) => void;
   openThread: (id: string, recordId?: string) => void;
   goDay: (day: string, recordId?: string) => void;
   goExperience: (id?: string) => void;

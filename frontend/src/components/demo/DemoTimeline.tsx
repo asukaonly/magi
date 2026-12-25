@@ -55,6 +55,7 @@ function JourneyDay({ visit, records }: { visit: TimelineProps; records: DemoRec
   if (!journey || !chapters?.length) return <Records {...visit} records={records} />;
   const song = visit.state.transcript.find(turn => turn.id === 'train');
   const songIds = song ? originalIds(song) : [];
+  const songTitle = t('songEvidence', { count: songIds.length });
 
   return (
     <>
@@ -67,7 +68,7 @@ function JourneyDay({ visit, records }: { visit: TimelineProps; records: DemoRec
       <div className="flex flex-wrap items-center gap-x-5">
         <ReaderLink label={journey.title} onClick={() => visit.goExperience(journey.id)} />
         {songIds.length > 0 && (
-          <ReaderLink label={t('songEvidence', { count: songIds.length })} onClick={() => visit.openEvidence(songIds)} />
+          <ReaderLink label={songTitle} onClick={() => visit.openEvidence(songIds, songTitle)} />
         )}
       </div>
       <div className="divide-y divide-border/60">
@@ -80,7 +81,7 @@ function JourneyDay({ visit, records }: { visit: TimelineProps; records: DemoRec
             <section key={chapter.title} className="space-y-1 py-2 last:pb-0">
               <div className="flex flex-wrap items-baseline justify-between gap-x-4">
                 <h2 className="font-editorial text-xl font-semibold">{chapter.title}</h2>
-                <Originals chapter ids={chapter.refs} open={visit.openEvidence} />
+                <Originals chapter={chapter.title} ids={chapter.refs} open={visit.openEvidence} />
               </div>
               <Records {...visit} compact records={rows} />
             </section>
@@ -185,6 +186,8 @@ export function DemoTimeline(visit: TimelineProps) {
     queryFn: ({ signal }) => client.timeline(day, scale, signal),
     retry: false,
   });
+  const note = train && query.data?.records.find(row => row.id === '1124-2116' && row.source === 'note');
+  const noteTitle = note && t('eveningNote', { time: note.at.slice(11, 16) });
   const body = useReadingPosition(visit.position, !!query.data);
   useLayoutEffect(() => {
     const panel = body.current;
@@ -212,7 +215,8 @@ export function DemoTimeline(visit: TimelineProps) {
             : <Review data={query.data} visit={visit} onChange={changePeriod} />}
       </div>
       {train && query.data && (
-        <footer className="shrink-0 py-3">
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 py-3">
+          {note && noteTitle && <ReaderLink label={noteTitle} onClick={() => visit.openEvidence([note.id], noteTitle)} />}
           <Button size="sm" variant="secondary" onClick={visit.goFriday}>
             {t('fridayLater')} <ChevronRight className="h-4 w-4" aria-hidden />
           </Button>

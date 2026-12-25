@@ -9,7 +9,7 @@ import { ReaderLink, ReaderStatus, Originals } from './ReaderControls';
 import { RecordRow } from './RecordRow';
 import type { ReaderProps } from './visit';
 
-export type Selection = { type: 'evidence'; ids: string[] } | { type: 'thread'; id: string; recordId?: string };
+export type Selection = { type: 'evidence'; ids: string[]; title?: string } | { type: 'thread'; id: string; recordId?: string };
 
 function SelectionBody({ visit, selection, show }: {
   visit: ReaderProps;
@@ -54,7 +54,7 @@ function SelectionReader({ visit, initial }: { visit: ReaderProps; initial: Sele
   const selection = path[path.length - 1];
   return <>
     <SheetHeader>
-      <SheetTitle>{selection.type === 'thread' ? visit.state.edition.threads[selection.id] : t('record.originals')}</SheetTitle>
+      <SheetTitle>{selection.type === 'thread' ? visit.state.edition.threads[selection.id] : selection.title ?? t('record.originals')}</SheetTitle>
       <SheetDescription>{t(selection.type === 'thread' ? 'record.context' : 'record.local')}</SheetDescription>
       {path.length > 1 && <Button size="xs" variant="ghost" className="w-fit" onClick={() => setPath(items => items.slice(0, -1))}>
         <ArrowLeft className="size-3.5" />{t('previous')}

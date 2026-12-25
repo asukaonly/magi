@@ -12,6 +12,8 @@
   "songEvidence_one": "找歌用到的 {{count}} 条记录",
   "songEvidence_other": "找歌用到的 {{count}} 条记录",
   "seeChapters": "读一读当天的两章",
+  "eveningNote": "$t(demo:cast.user) {{time}} 的手记",
+  "chapterEvidence": "「{{title}}」整章依据",
   "fridayLater": "25 天后，回到周五晚上",
   "backToMap": "和$t(demo:cast.assistant)接着聊摄影地图",
   "friday": "回到周五晚上",

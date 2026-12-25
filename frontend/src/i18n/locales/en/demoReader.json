@@ -12,6 +12,8 @@
   "songEvidence_one": "{{count}} record used to find the song",
   "songEvidence_other": "{{count}} records used to find the song",
   "seeChapters": "Read the two chapters from this day",
+  "eveningNote": "$t(demo:cast.user)’s note at {{time}}",
+  "chapterEvidence": "Chapter sources for “{{title}}”",
   "fridayLater": "25 days later, back to Friday evening",
   "backToMap": "Talk to $t(demo:cast.assistant) about the photo map",
   "friday": "Back to Friday evening",

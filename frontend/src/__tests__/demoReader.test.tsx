@@ -119,9 +119,12 @@ it('keeps the song answer evidence distinct from nearby highlights and their cha
   expect(await screen.findByText('当天精选 · 2 个片段')).toBeVisible();
   expect(screen.getByText('京都府·车厢内')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '找歌用到的 4 条记录' }));
-  expect(props.openEvidence).toHaveBeenCalledWith(['1124-0912', '1124-1019', '1124-1035', '1124-1126']);
+  expect(props.openEvidence).toHaveBeenCalledWith(['1124-0912', '1124-1019', '1124-1035', '1124-1126'], '找歌用到的 4 条记录');
+  fireEvent.click(screen.getByRole('button', { name: '小澄 21:16 的手记' }));
+  expect(props.openEvidence).toHaveBeenLastCalledWith(['1124-2116'], '小澄 21:16 的手记');
+  expect(props.goFriday).not.toHaveBeenCalled();
   fireEvent.click(screen.getAllByText('整章依据 · 4 条')[0]);
-  expect(props.openEvidence).toHaveBeenLastCalledWith(['1124-1035', '1124-1038', '1124-1041', '1124-1126']);
+  expect(props.openEvidence).toHaveBeenLastCalledWith(['1124-1035', '1124-1038', '1124-1041', '1124-1126'], '「来不及拍的一张」整章依据');
   fireEvent.click(screen.getByText('查看全天'));
   expect(screen.queryByText(/当天精选/)).toBeNull();
   expect(screen.getAllByRole('listitem')).toHaveLength(28);
@@ -181,7 +184,7 @@ it('pairs the train and river chapters with the old conversation without using r
   fireEvent.click(screen.getByText(/这条消息就当那一张/));
   expect(props.openThread).toHaveBeenCalledWith('trip', '1124-1038.a');
   fireEvent.click(screen.getAllByText('整章依据 · 4 条')[0]);
-  expect(props.openEvidence).toHaveBeenCalledWith(['1124-1035', '1124-1038', '1124-1041', '1124-1126']);
+  expect(props.openEvidence).toHaveBeenCalledWith(['1124-1035', '1124-1038', '1124-1041', '1124-1126'], '「来不及拍的一张」整章依据');
   fireEvent.click(screen.getByText('25 天后，回到周五晚上'));
   expect(props.goFriday).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText('查看全天'));
@@ -193,6 +196,7 @@ it('pairs the train and river chapters with the old conversation without using r
   expect(screen.getByText('没赶下一站')).toBeVisible();
   fireEvent.click(screen.getByRole('radio', { name: '周' }));
   expect(screen.queryByText('25 天后，回到周五晚上')).not.toBeInTheDocument();
+  expect(screen.queryByText('小澄 21:16 的手记')).toBeNull();
 });
 
 it('continues to Friday from the train song results only during its story', async () => {

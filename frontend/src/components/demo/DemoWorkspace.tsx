@@ -70,7 +70,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
     state, client, busy, ask: actions.ask, decide, position,
     continueFriday: state.transcript.some(turn => turn.id === 'train')
       && !state.transcript.some(turn => turn.id === 'weekend'),
-    openEvidence: ids => open({ type: 'evidence', ids }),
+    openEvidence: (ids, title) => open({ type: 'evidence', ids, title }),
     openThread: (id, recordId) => open({ type: 'thread', id, recordId }),
     goDay: (day, recordId) => navigate({ view: 'timeline', day, recordId }),
     goStory: (story, answerId) => navigate({ view: 'chat', story }, false, answerId ? { anchor: answerAnchor(answerId) } : {}),
