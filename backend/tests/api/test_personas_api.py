@@ -654,6 +654,13 @@ def test_persona_relationship_and_norm_deletion_routes_are_public_and_functional
     assert after_resp.status_code == 200
     assert after_resp.json()["data"]["norms"] == []
 
+    for i in range(6):
+        asyncio.run(growth.upsert_norm(user_id="local_user", category="boundary", content=f"别拿话题{i}开玩笑"))
+    all_norms = client.get(f"/api/personas/{persona_id}/relationship").json()["data"]["norms"]
+    assert len(all_norms) == 6
+    last = all_norms[-1]["norm_id"]
+    assert client.delete(f"/api/personas/{persona_id}/relationship/norms/{last}").json()["deleted"]
+
 
 def test_updating_active_persona_refreshes_live_memory_immediately_via_public_router(
     tmp_path,

@@ -31,6 +31,7 @@ from .interaction_analyzer import (
     _with_memory_observations,
     parse_analysis,
 )
+from .interaction_observation_router import select_turn_observations
 from .interaction_links import LINK_INSTRUCTIONS, LinkView, build_link_view
 
 logger = get_logger(__name__)
@@ -78,8 +79,10 @@ Memory observations are optional explicit durable evidence from the user's own w
   Emit shared_norm only for durable interpersonal norms, boundaries, or memorable shared moments
   explicitly expressed by the user. Copy the complete user message verbatim into both
   norm_text and evidence_text. Skip mixed topics, quotes, hypotheticals, corrections,
-  ambiguous or one-off requests, or messages over 160 characters. Preserve all conditions.
-Do not infer durable preferences from one-off wording. Emit at most three observations total.
+  ambiguous or one-off requests, and truncated messages. Preserve all conditions.
+  Reserve one shared_norm per qualifying turn independently of the batch budget. A boundary
+  takes priority. Never also submit a relationship norm as a global profile or task preference.
+Do not infer durable preferences from one-off wording. Emit at most three other observations across the batch.
 
 Attention is not a transcript summary or a task list. It is the minimum state needed to
 understand and naturally continue the next few turns. Supported kinds:
@@ -258,6 +261,8 @@ def parse_interaction_batch(
         logger.warning("Invalid shared analysis turn binding or required fields", turn_count=len(batch))
         return None
     analyses: dict[str, InteractionAnalysis] = {}
+    user_messages = {turn.turn_id: turn.user_message for turn in batch}
+    ordinary_budget = 3
     total_observations = 0
     proposed_observations = 0
     for row in payload["turns"]:
@@ -278,8 +283,6 @@ def parse_interaction_batch(
             raw_observations = []
         proposed_observations += len(raw_observations)
         for observation in raw_observations:
-            if total_observations >= 3:
-                break
             if not isinstance(observation, dict):
                 continue
             kind = str(observation.get("kind") or "").strip()
@@ -292,7 +295,14 @@ def parse_interaction_batch(
                     arguments=_compact_observation_args(arguments),
                 )
             )
-            total_observations += 1
+        observations = select_turn_observations(
+            observations, user_message=user_messages[turn_id], ordinary_budget=ordinary_budget,
+        )
+        ordinary_budget -= sum(
+            not (item.kind == "persona_relationship_signal" and item.arguments.get("signal_type") == "shared_norm")
+            for item in observations
+        )
+        total_observations += len(observations)
         if (
             row.get("engagement") == analysis.engagement.value
             or row.get("outcome") == analysis.outcome_str

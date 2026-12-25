@@ -205,8 +205,8 @@ class SelfMemory:
             return
         await self._session_state_engine.clear_session_state(session_id)
 
-    async def list_relationship_norms(self, user_id: str, limit: int = 5) -> List[Dict]:
-        """Return bounded dynamic shared norms for this persona and user."""
+    async def list_relationship_norms(self, user_id: str, limit: int | None = None) -> List[Dict]:
+        """Return dynamic shared norms for this persona and user."""
         if not self.enable_evolution or self._growth_engine is None:
             return []
         norms = await self._growth_engine.list_norms(user_id, limit=limit)

@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
 from ..memory.l2.profile_protection import requires_profile_confirmation
-from .growth_norms import MAX_NORM_CONTENT_CHARS
+from .growth_norms import ALLOWED_NORM_CATEGORIES, MAX_NORM_CONTENT_CHARS
 from .interaction_analyzer import InteractionObservation
 
 _PROFILE_FAMILIES = {
@@ -35,6 +35,39 @@ _AMBIGUOUS_NORM = re.compile(
 )
 
 
+def select_turn_observations(
+    observations: Iterable[InteractionObservation], *, user_message: str, ordinary_budget: int,
+) -> list[InteractionObservation]:
+    """Reserve one whole-utterance slot per turn, also when replaying a frozen batch."""
+    ordinary: list[InteractionObservation] = []
+    norm = None
+    for item in observations:
+        args = item.arguments
+        if item.kind != "persona_relationship_signal" or args.get("signal_type") != "shared_norm":
+            if len(ordinary) < ordinary_budget:
+                ordinary.append(item)
+            continue
+        category = _text(args.get("category")).casefold()
+        confidence = args.get("confidence")
+        if (
+            category not in ALLOWED_NORM_CATEGORIES
+            or isinstance(confidence, bool)
+            or not isinstance(confidence, (int, float))
+            or not 0.65 <= confidence <= 1
+            or not _is_norm_grounded(
+                norm_text=_text(args.get("norm_text")), evidence_text=_text(args.get("evidence_text")),
+                user_message=user_message,
+            )
+        ):
+            continue
+        if norm is None or category == "boundary":
+            norm = item
+    if norm is None:
+        return ordinary
+    # A relationship-specific convention is not a global user trait or a task preference.
+    return [norm, *(item for item in ordinary if item.kind == "persona_relationship_signal")]
+
+
 async def apply_interaction_observations(
     *,
     observations: Iterable[InteractionObservation],
@@ -58,7 +91,8 @@ async def apply_interaction_observations(
     )
 
     updated = False
-    for index, observation in enumerate(list(observations or [])[:3]):
+    selected = select_turn_observations(observations or (), user_message=user_message, ordinary_budget=3)
+    for index, observation in enumerate(selected):
         if before_effect is not None:
             await before_effect()
         if observation.kind == "profile_signal":

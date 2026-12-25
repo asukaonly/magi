@@ -111,12 +111,12 @@ async def test_session_state_shift_decay_expiry_and_isolation(stores) -> None:
 
 
 @pytest.mark.asyncio
-async def test_relationship_norms_deduplicate_cap_at_five_and_delete(stores) -> None:
+async def test_relationship_norms_deduplicate_cap_soft_rules_separately_and_delete(stores) -> None:
     growth = GrowthMemoryEngine(str(stores.growth_db_path), persona_id="p1")
     await growth.init()
 
     base_ts = 1_800_000_000.0
-    for idx in range(7):
+    for idx in range(13):
         saved = await growth.upsert_norm(
             user_id="u1",
             category="style" if idx % 2 == 0 else "boundary",
@@ -128,9 +128,10 @@ async def test_relationship_norms_deduplicate_cap_at_five_and_delete(stores) -> 
         assert saved is not None
 
     norms = await growth.list_norms("u1")
-    assert len(norms) == 5
-    # Boundaries (1, 3, 5) are protected ahead of newer style items (6, 4)
-    assert [item.content for item in norms] == [f"默契规则 {idx}" for idx in (5, 3, 1, 6, 4)]
+    assert len(norms) == 11
+    # All six boundaries remain accessible independently of the five soft conventions.
+    assert [item.content for item in norms] == [f"默契规则 {idx}" for idx in (11, 9, 7, 5, 3, 1, 12, 10, 8, 6, 4)]
+    assert await growth.list_norms("u1", limit=5) == norms[:5]
 
     # Duplicate content updates existing row rather than adding a duplicate
     dup = await growth.upsert_norm(
@@ -138,19 +139,19 @@ async def test_relationship_norms_deduplicate_cap_at_five_and_delete(stores) -> 
         category="style",
         content="默契规则 4",
         confidence=0.95,
-        now=base_ts + 100,
+        now=base_ts + 200,
     )
     assert dup is not None
     norms_after_dup = await growth.list_norms("u1")
-    assert len(norms_after_dup) == 5
-    assert [item.content for item in norms_after_dup] == [f"默契规则 {idx}" for idx in (5, 3, 1, 4, 6)]
+    assert len(norms_after_dup) == 11
+    assert [item.content for item in norms_after_dup] == [f"默契规则 {idx}" for idx in (11, 9, 7, 5, 3, 1, 4, 12, 10, 8, 6)]
 
     # A late independent confirmation returns the same projection readers will see.
     late = await growth.upsert_norm(
         user_id="u1", category="style", content="默契规则 4", evidence_text="早先的证据",
         confidence=0.75, source_turn_id="earlier", now=base_ts + 5,
     )
-    assert late == (await growth.list_norms("u1"))[3]
+    assert late == (await growth.list_norms("u1"))[6]
     assert late.evidence_text == dup.evidence_text
     evicted = await growth.upsert_norm(
         user_id="u1", category="style", content="更早的默契", now=base_ts - 10,
@@ -171,7 +172,7 @@ async def test_relationship_norms_deduplicate_cap_at_five_and_delete(stores) -> 
     # Delete removes only the targeted norm
     assert await growth.delete_norm("u1", norms_after_dup[0].norm_id) is True
     assert await growth.delete_norm("u1", "nonexistent") is False
-    assert len(await growth.list_norms("u1")) == 4
+    assert len(await growth.list_norms("u1")) == 10
 
 
 @pytest.mark.asyncio
@@ -206,7 +207,7 @@ async def test_boundary_norms_survive_overflow_of_new_shared_moments_and_active_
         )
 
     retained = await growth.list_norms("u1")
-    assert len(retained) == 5
+    assert len(retained) == 6
     assert retained[0].category == "boundary"
     assert retained[0].content == "别拿熬夜开玩笑"
 
@@ -804,3 +805,59 @@ async def test_forget_carryover_uses_origin_not_last_decay(stores):
 def test_complete_durable_norm_preserves_qualifiers(statement):
     from magi.personality.interaction_observation_router import _is_norm_grounded
     assert _is_norm_grounded(norm_text=statement, evidence_text=statement, user_message=statement)
+
+
+@pytest.mark.asyncio
+async def test_boundary_reservation_survives_batch_and_recovery_without_profile_leakage(stores):
+    from unittest.mock import AsyncMock
+
+    message = "以后我跟你聊我爸的事，别替他猜心思，想知道的我可以自己去问。"
+    long_message = "以后别主动跟我提" + "那件事、" * 140 + "\n除非  我自己问起。"
+    batch = tuple(
+        AcceptedL0AttentionTurn("u", "session", f"turn-{i}", text, "ok", 1)
+        for i, text in enumerate(("我喜欢橙子", "我喜欢猫", "我喜欢音乐", message, long_message))
+    )
+
+    def profile(text):
+        return dict(kind="profile_signal", arguments=dict(
+            trait_family="preference_profile", trait_name="preference.food", trait_value=text,
+            evidence_text=text, confidence=0.9,
+        ))
+
+    def norm(text):
+        return dict(kind="persona_relationship_signal", arguments=dict(
+            signal_type="shared_norm", category="boundary", norm_text=text, evidence_text=text, confidence=0.9,
+        ))
+
+    rows = [
+        dict(turn_id=t.turn_id, sentiment=0, engagement="medium", complexity=0.3,
+             outcome="success", satisfaction="neutral", memory_observations=[profile(t.user_message)])
+        for t in batch
+    ]
+    rows[3]["memory_observations"].extend([norm("以后这条是编造的"), norm(message)])
+    rows[4]["memory_observations"].append(norm(long_message))
+    parsed = parse_interaction_batch(json.dumps({"turns": rows, "attention_actions": []}),
+                                     batch=batch, current_attention=[], require_complete=True)
+    assert parsed
+    saved = encode_interaction_analysis(parsed, snapshot={"revision": 0, "items": []})
+    recovered = decode_interaction_analysis(saved, batch=batch)
+    assert [len(v.memory_observations) for v in recovered.turn_analyses.values()] == [1, 1, 1, 1, 1]
+    memory = SelfMemory("seven", persona_id="seven-id", personality_config=PersonalityConfig(name="七号"))
+    await memory.init()
+    unified_memory = AsyncMock()
+    for t in batch[3:]:
+        items = recovered.turn_analyses[t.turn_id].memory_observations
+        assert items[0].kind == "persona_relationship_signal"
+        # A caller with unfiltered observations must not bypass the independent slot.
+        noise = [InteractionObservation(**profile(t.user_message)) for _ in range(3)]
+        kwargs = dict(observations=[*noise, *items], outcome_id=t.turn_id, user_id="u",
+                      user_message=t.user_message, unified_memory=unified_memory, self_memory=memory,
+                      persona_id="seven-id", session_id="session", turn_id=t.turn_id)
+        assert await apply_interaction_observations(**kwargs)
+        assert not await apply_interaction_observations(**kwargs)
+    unified_memory.l2.upsert_assertion_candidate.assert_not_awaited()
+    stored = await memory.list_relationship_norms("u")
+    assert {item["content"] for item in stored} == {message, long_message}
+    assert all(item["content"] == item["evidence_text"] for item in stored)
+    growth = GrowthMemoryEngine(str(stores.growth_db_path), persona_id="seven-id")
+    assert not await growth.upsert_norm(user_id="u", category="boundary", content="以后" + "一" * 1600)

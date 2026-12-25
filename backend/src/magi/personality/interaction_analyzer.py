@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 from ..config.models import LLMScenario
 from ..llm.provider import get_scenario_llm_pool
 from ..llm.provider_bridge import LLMProviderBridge
+from .growth_norms import MAX_NORM_CONTENT_CHARS
 from .models import EngagementLevel, InteractionOutcome, SatisfactionLevel
 from .session_state import SessionStateShift, parse_session_state_shift
 
@@ -84,6 +85,13 @@ def _compact_observation_args(args: dict[str, Any]) -> dict[str, Any]:
         if not key_text:
             continue
         if isinstance(value, str):
+            if args.get("signal_type") == "shared_norm" and key_text in {"norm_text", "evidence_text"}:
+                # Preserve the exact source, including whitespace. Never turn a
+                # longer fabricated candidate into an apparent match by clipping.
+                if len(value.strip()) > MAX_NORM_CONTENT_CHARS:
+                    return {}
+                compacted[key_text] = value.strip()
+                continue
             text = " ".join(value.split())
             if text:
                 compacted[key_text] = text[:500]

@@ -22,9 +22,8 @@ from .source_evidence import persona_source_refs
 logger = logging.getLogger(__name__)
 
 ALLOWED_NORM_CATEGORIES = frozenset({"style", "boundary", "shared_moment"})
-MAX_NORMS_PER_PAIR = 5
-MAX_NORM_CONTENT_CHARS = 160
-MAX_NORM_EVIDENCE_CHARS = 240
+MAX_SOFT_NORMS_PER_PAIR = 5
+MAX_NORM_CONTENT_CHARS = 1_600
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,10 +102,10 @@ async def withdraw_norm_sources(db: aiosqlite.Connection, forgotten: set[str]) -
 class GrowthNormsMixin:
     """CRUD, bounded pruning, and source forgetting for dynamic relationship norms."""
 
-    async def list_norms(self, user_id: str, *, limit: int = MAX_NORMS_PER_PAIR) -> list[RelationshipNorm]:
+    async def list_norms(self, user_id: str, *, limit: int | None = None) -> list[RelationshipNorm]:
         host = self._norms_host
         uid = str(user_id or "").strip()
-        if not uid or limit <= 0:
+        if not uid or (limit is not None and limit <= 0):
             return []
         async with sqlite_connection_async(host._expanded_db_path) as db:
             async with db.execute(
@@ -121,7 +120,7 @@ class GrowthNormsMixin:
                     confidence DESC
                 LIMIT ?
                 """,
-                (host.persona_id, uid, int(limit)),
+                (host.persona_id, uid, -1 if limit is None else int(limit)),
             ) as cursor:
                 rows = await cursor.fetchall()
         return [
@@ -154,12 +153,14 @@ class GrowthNormsMixin:
         source_event_ids: Iterable[str] = (),
         now: float | None = None,
     ) -> RelationshipNorm | None:
-        """Persist one validated relationship norm, deduplicating and capping at 5 per pair."""
+        """Persist a complete norm. Only soft conventions can be evicted by newer ones."""
         host = self._norms_host
         uid = str(user_id or "").strip()
         cat = str(category or "").strip().lower()
-        text = " ".join(str(content or "").split()).strip()[:MAX_NORM_CONTENT_CHARS]
-        evidence = " ".join(str(evidence_text or "").split()).strip()[:MAX_NORM_EVIDENCE_CHARS]
+        text = str(content or "").strip()
+        evidence = str(evidence_text or "").strip()
+        if max(len(text), len(evidence)) > MAX_NORM_CONTENT_CHARS:
+            return None
         if not uid or cat not in ALLOWED_NORM_CATEGORIES or not text:
             return None
         score = max(0.0, min(1.0, float(confidence)))
@@ -186,7 +187,7 @@ class GrowthNormsMixin:
 
             rows = await db.execute_fetchall(
                 """SELECT norm_id, content, evidence_entries_json FROM relationship_norms
-                   WHERE persona_id=? AND user_id=?""", (host.persona_id, uid),
+                   WHERE persona_id=? AND user_id=? AND category=?""", (host.persona_id, uid, cat),
             )
             target_id = norm_id
             entries = []
@@ -214,23 +215,15 @@ class GrowthNormsMixin:
                  created_at, latest["at"]),
             )
 
-            # Enforce bounded cap per (persona_id, user_id): protect explicit boundaries first,
-            # then keep newest/highest-confidence items up to MAX_NORMS_PER_PAIR.
-            async with db.execute(
-                """
-                SELECT norm_id
-                FROM relationship_norms
-                WHERE persona_id = ? AND user_id = ?
-                ORDER BY
-                    CASE WHEN category = 'boundary' THEN 0 ELSE 1 END ASC,
-                    updated_at DESC,
-                    confidence DESC
-                """,
-                (host.persona_id, uid),
-            ) as cursor:
-                ordered_ids = [str(row[0]) for row in await cursor.fetchall()]
-            for overflow_id in ordered_ids[MAX_NORMS_PER_PAIR:]:
-                await db.execute("DELETE FROM relationship_norms WHERE norm_id = ?", (overflow_id,))
+            overflow = await db.execute_fetchall(
+                """SELECT norm_id FROM relationship_norms
+                   WHERE persona_id=? AND user_id=? AND category <> 'boundary'
+                   ORDER BY updated_at DESC, confidence DESC, norm_id
+                   LIMIT -1 OFFSET ?""",
+                (host.persona_id, uid, MAX_SOFT_NORMS_PER_PAIR),
+            )
+            if overflow:
+                await db.executemany("DELETE FROM relationship_norms WHERE norm_id=?", overflow)
 
             if outcome_id and effect_kind:
                 await db.execute(
@@ -240,7 +233,7 @@ class GrowthNormsMixin:
 
             await db.commit()
 
-        if target_id not in ordered_ids[:MAX_NORMS_PER_PAIR]:
+        if any(row[0] == target_id for row in overflow):
             return None
         return RelationshipNorm(
             norm_id=target_id,
@@ -287,7 +280,7 @@ class GrowthNormsMixin:
 __all__ = [
     "ALLOWED_NORM_CATEGORIES",
     "GrowthNormsMixin",
-    "MAX_NORMS_PER_PAIR",
+    "MAX_SOFT_NORMS_PER_PAIR",
     "MAX_NORM_CONTENT_CHARS",
     "RelationshipNorm",
     "forget_relationship_norms_for_sources",
