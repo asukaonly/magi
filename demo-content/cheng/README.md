@@ -47,14 +47,14 @@
 | [experiences.json](experiences.json) | 5 段设定为小澄已整理的第一人称经历，另有 2 条待选建议。章节是示例编辑稿，不是新原话。`exclude` 是关联时要排除的干扰项。 |
 | [recaps.json](recaps.json) | 26 日、10 周和 4 个自然月的精选回顾。九月和十二月只覆盖有样本的部分。每条的支持材料来自相同区间。 |
 | [stories.json](stories.json) | 阅读顺序、跨故事关联、可追问的问题、记忆和经历索引。编排与答案不得进入检索语料。 |
-| [dialogues.json](dialogues.json) | 28 段示例问答，独立于 60 轮历史聊天。`after` 给出上文，`requires` 约束所需分支。回答按句关联证据。 |
+| [dialogues.json](dialogues.json) | 29 段示例问答，独立于 60 轮历史聊天。`after` 给出上文，`requires` 约束所需分支。回答按句关联证据。 |
 | [branches.json](branches.json) | 两种操作的互斥结果。均从 `waiting` 开始。重新体验时复位，不能把分支预先混入历史。 |
 
 回答中 `fact` 是事实转述，`likely` 是保留余地的推断，`suggest` 是当下建议，`limit` 解释证据极限，`collection` 还要看经历当前收录范围。这些类型逐段列出 `refs`。另有三类不适合硬挂旧记录的回应，分别按本轮补充 `input`、本轮动作 `action` 和当下陪伴 `respond` 处理。
 
 ### 两条路径的验收
 
-1. 从 `gear` 出发。仅拒绝时走 `camp.dismissed`，保留浏览，不写入反向偏好。选择补充时走 `camp.clarified`，先由小澄说出 `help.user`，再回答。只有这条分支能说帮阿禾查过，仍不知阿禾买了什么。
+1. 从 `gear` 出发。仅拒绝时走 `camp.dismissed`，保留浏览，不写入反向偏好。选择补充时走 `camp.clarified`，先由小澄说出 `help.user`，再回答。两条分支分别用 `reject` 和 `camp-again` 追问同一个问题「现在你觉得我喜欢露营吗？」。只有澄清后才能说帮阿禾查过，仍不知阿禾买了什么。
 2. 从 `album-before` 出发。接受时 `pin.accepted` 只续入 `1217-2156`、`1218-2237`，可以查看 `album-after`。搁置时 `pin.dismissed` 维持原章节。两条路径里都能通过原始记录回答 `resume`，均不改动照片或 Git 记录。
 
 ## 校验

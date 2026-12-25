@@ -46,6 +46,7 @@ async def test_separate_public_surfaces_and_rejected_inputs(tmp_path: Path) -> N
                 ("ask", {"id": "train", "revision": revision, "message": "private-canary"}, 422),
                 ("ask", {"id": "unknown", "revision": revision}, 404),
                 ("ask", {"id": "borrow", "revision": revision}, 409),
+                ("ask", {"id": "camp-again", "revision": revision}, 409),
                 ("decide", {"revision": revision, "id": "camp", "action": "accepted"}, 404),
                 ("search", {"source": "private-canary"}, 404),
                 ("search", {"limit": 101}, 422),
@@ -118,7 +119,7 @@ async def test_all_dialogues_and_mutually_exclusive_branches(tmp_path: Path) -> 
         assert (
             len((await client.post("evidence", json={"ids": camp["refs"]})).json()["records"]) == 8
         )
-        for key in ["help", "borrow", "album-after", "gear"]:
+        for key in ["help", "camp-again", "borrow", "album-after", "gear"]:
             assert (
                 await client.post("ask", json={"id": key, "revision": revision})
             ).status_code == 409
@@ -136,6 +137,13 @@ async def test_all_dialogues_and_mutually_exclusive_branches(tmp_path: Path) -> 
 
         result = await change("decide", id="camp", action="clarified")
         assert result["turn"]["id"] == "help"
+        follow_up = await change("ask", id="camp-again")
+        assert follow_up["turn"]["user"] == edition.dialogues["reject"]["user"]
+        assert follow_up["evidence"] == []
+        assert (await client.get("memories")).json() == {**memory, "revision": revision}
+        assert (
+            len((await client.post("evidence", json={"ids": camp["refs"]})).json()["records"]) == 8
+        )
         await change("ask", id="borrow")
         await change("decide", id="pin", action="accepted")
         await change("ask", id="album-after")

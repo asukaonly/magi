@@ -110,7 +110,11 @@ function Workspace({ client, actions, onExit, restart }: Omit<WorkspaceProps, 's
       {problem !== 'unavailable' && <nav aria-label={t('sample')} className="flex shrink-0 gap-1 overflow-auto px-1 md:w-48 md:flex-col lg:w-52">
         {sideLinks.map(({ view, icon: Icon, go }) =>
           <Button key={view} variant="ghost" className={navClass(page.view === view)} aria-current={page.view === view ? 'page' : undefined}
-            onClick={() => { if (page.view !== view) go(); }}><Icon className="size-4" />{t(`nav.${view}`)}</Button>)}
+            onClick={() => { if (page.view !== view) go(); }}>
+            <Icon className="size-4" />{t(`nav.${view}`)}
+            {view === 'memory' && page.view !== view && !!state.actions.camp?.length &&
+              <span className="ml-auto text-xs font-normal text-muted-foreground">{t('memory.pending')}</span>}
+          </Button>)}
         <h2 className="mx-3 mb-1 mt-4 hidden border-t border-border/70 pt-4 text-xs text-muted-foreground md:block">{t('stories')}</h2>
         {state.stories.map(story => {
           const selected = page.view === 'chat' && page.story === story.id;

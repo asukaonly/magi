@@ -10,9 +10,9 @@ export function CampingReview({ visit, inChat = false }: { visit: ReviewProps; i
   const { actions, decisions } = visit.state;
   if (decisions.camp) {
     if (inChat) return null;
-    return <section className="space-y-2 py-4" role="status">
-      <h2 className="font-medium">{t('memory.camp')}</h2>
-      <p className="text-sm">{t(`feedback.camp.${decisions.camp}`)}</p>
+    return <section className="space-y-1 rounded-lg bg-muted/50 px-4 py-3">
+      <h2 className="text-sm font-medium">{t('memory.camp')}</h2>
+      <p role="status" className="text-sm leading-6">{t(`feedback.camp.${decisions.camp}`)}</p>
       <ReaderLink anchor="camp" label={t('memory.changed')} onClick={() => visit.goStory('gear')} />
     </section>;
   }

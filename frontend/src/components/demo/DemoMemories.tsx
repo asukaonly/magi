@@ -51,9 +51,14 @@ export function DemoMemories({ memoryId, section, onSectionChange, ...visit }: R
   return <div ref={viewport} className="min-h-0 flex-1 overflow-y-auto">
     <div className="mx-auto w-full max-w-3xl space-y-4 px-6 py-6">
       <h1 className="font-editorial text-2xl font-semibold">{t('memory.title')}</h1>
-      <SegmentedControl label={t('memory.title')} value={section} onChange={onSectionChange}
-        options={sections.map(value => ({ value, label: t(`memory.${value}`) }))} />
-      {section === 'pending' && state.decisions.camp && <CampingReview visit={visit} />}
+      <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+        <SegmentedControl label={t('memory.title')} value={section} onChange={onSectionChange}
+          options={sections.map(value => ({ value, label: t(`memory.${value}`) }))} />
+        {section === 'about' && pending.length > 0 && (
+          <ReaderLink label={t('memory.review')} onClick={() => onSectionChange('pending')} />
+        )}
+      </div>
+      {(section === 'pending' || section === 'about') && state.decisions.camp && <CampingReview visit={visit} />}
       {section === 'threads' ? <ul className="divide-y divide-border/60">
         {Object.entries(state.edition.threads).map(([id, title]) =>
           <li key={id} className="py-2"><ReaderLink label={title} onClick={() => openThread(id)} /></li>)}

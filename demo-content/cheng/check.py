@@ -139,8 +139,13 @@ def check_links(data: dict, records: dict) -> None:
         Counter(q for s in stories for q in s["dialogues"]) == Counter(questions.keys()),
         "Each dialogue needs exactly one story",
     )
-    for key in ("help", "borrow"):
+    for key in ("help", "camp-again", "borrow"):
         require(questions[key].get("requires") == "camp.clarified", f"Leaked correction at {key}")
+    require(
+        questions["camp-again"].get("after") == "help"
+        and questions["camp-again"]["user"] == questions["reject"]["user"],
+        "Compare the same camping question only after Cheng supplies the reason",
+    )
     require(questions["album-after"].get("requires") == "pin.accepted", "Unapproved chapter")
     train = questions["train"]["parts"]
     route = sorted({key for part in train for key in part["refs"]})

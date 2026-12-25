@@ -61,6 +61,7 @@
     "title": "关于$t(demo:cast.user)的记忆示例",
     "about": "关于$t(demo:cast.user)",
     "pending": "待确认",
+    "review": "$t(demo:cast.assistant)有件事想问问$t(demo:cast.user)",
     "recaps": "回顾",
     "threads": "过去的对话",
     "current": "现在",
@@ -76,8 +77,8 @@
   },
   "feedback": {
     "camp": {
-      "dismissed": "这条猜测撤下了，8 条浏览记录都还在。",
-      "clarified": "记下了，那几次是帮阿禾查的。你自己想不想去，先留着。"
+      "dismissed": "这条猜测撤下了，8 条浏览记录都还在。$t(demo:cast.user)喜不喜欢露营，暂时不知道。",
+      "clarified": "这几次是帮阿禾查的。8 条浏览记录都还在，没把露营算作$t(demo:cast.user)的爱好。"
     },
     "pin": {
       "accepted": "摄影地图续写到了 12 月 18 日，补上了两次提交。",

@@ -61,6 +61,7 @@
     "title": "Sample memories of $t(demo:cast.user)",
     "about": "About $t(demo:cast.user)",
     "pending": "For review",
+    "review": "$t(demo:cast.assistant) has a question for $t(demo:cast.user)",
     "recaps": "Recaps",
     "threads": "Past chats",
     "current": "Current",
@@ -76,8 +77,8 @@
   },
   "feedback": {
     "camp": {
-      "dismissed": "The guess was removed. All eight browsing records are still here.",
-      "clarified": "Those searches were for Ahe. Whether $t(demo:cast.user) wants to go is still open."
+      "dismissed": "The guess was removed. All eight browsing records remain. We don’t know if $t(demo:cast.user) likes camping.",
+      "clarified": "Those searches were for Ahe. All eight browsing records remain. Camping hasn’t been added to $t(demo:cast.user)’s interests."
     },
     "pin": {
       "accepted": "The photo map now includes both commits through December 18.",

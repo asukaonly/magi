@@ -527,6 +527,18 @@
     "requires": "camp.clarified"
   },
   {
+    "id": "camp-again",
+    "user": "现在你觉得我喜欢露营吗？",
+    "parts": [
+      {
+        "kind": "input",
+        "text": "还不知道呀。上次看帐篷是帮阿禾查的，你自己还没想过要去。"
+      }
+    ],
+    "after": "help",
+    "requires": "camp.clarified"
+  },
+  {
     "id": "borrow",
     "user": "那你知道阿禾买了哪顶吗？",
     "parts": [

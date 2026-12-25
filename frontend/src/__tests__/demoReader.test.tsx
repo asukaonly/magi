@@ -8,6 +8,7 @@ import type { DemoClient } from '@/runtime/demo/client';
 import { DemoTimeline } from '@/components/demo/DemoTimeline';
 import { DemoSearch } from '@/components/demo/DemoSearch';
 import { DemoExperiences } from '@/components/demo/DemoExperiences';
+import { DemoMemories, type MemorySection } from '@/components/demo/DemoMemories';
 import type { ReaderProps } from '@/components/demo/visit';
 import manifest from '../../../demo-content/cheng/manifest.json';
 import stories from '../../../demo-content/cheng/stories.json';
@@ -15,6 +16,7 @@ import experiences from '../../../demo-content/cheng/experiences.json';
 import recaps from '../../../demo-content/cheng/recaps.json';
 import records from '../../../demo-content/cheng/days/03.json';
 import turns from '../../../demo-content/cheng/turns.json';
+import memories from '../../../demo-content/cheng/memories.json';
 
 const revision = 'a'.repeat(32);
 const day = '2025-11-24';
@@ -79,6 +81,34 @@ function CalendarView({ day, ...props }: ReaderProps & { day: string; recordId?:
 }
 
 beforeEach(async () => { await i18n.changeLanguage('zh-CN'); });
+
+it('surfaces a genuine review, keeps the clarification outside the profile and lets the reader ask again', async () => {
+  const { props, show } = visit();
+  const updated = { ...state, revision: 'b'.repeat(32), decisions: { camp: 'clarified' } };
+  vi.mocked(props.client.memories)
+    .mockResolvedValueOnce(demoResponses.memories.parse({ revision, origin: 'curated', items: memories, entities: [], recaps: [] }))
+    .mockResolvedValueOnce(demoResponses.memories.parse({
+      revision: updated.revision, origin: 'curated', items: memories.filter(item => item.id !== 'camp'), entities: [], recaps: [],
+    }));
+  function Profile({ state }: Pick<ReaderProps, 'state'>) {
+    const [section, setSection] = useState<MemorySection>('about');
+    return <DemoMemories {...props} state={state} section={section} onSectionChange={setSection} />;
+  }
+  const view = render(show(<Profile state={{ ...state, actions: { camp: [{ to: 'clarified' }] } }} />));
+  fireEvent.click(await screen.findByRole('button', { name: '七号有件事想问问小澄' }));
+  expect(screen.getByRole('radio', { name: '待确认' })).toBeChecked();
+  expect(screen.queryByText('这条猜错了')).toBeNull();
+  fireEvent.click(screen.getByText('补一句，帮阿禾查的'));
+  expect(props.decide).toHaveBeenCalledWith('camp', 'clarified');
+  view.rerender(show(<Profile state={updated} />));
+  expect(await screen.findByText(/这几次是帮阿禾查的/)).toBeVisible();
+  fireEvent.click(screen.getByRole('radio', { name: '关于小澄' }));
+  expect(screen.queryByText('七号有件事想问问小澄')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('8 条浏览记录都还在，没把露营算作小澄的爱好。');
+  expect(screen.getByRole('status').closest('li')).toBeNull();
+  fireEvent.click(screen.getByText('再问问七号怎么看露营'));
+  expect(props.goStory).toHaveBeenCalledWith('gear');
+});
 
 it('pairs the train and river chapters with the old conversation without using replies as evidence', async () => {
   const { props, show } = visit();
