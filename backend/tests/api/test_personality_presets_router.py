@@ -37,16 +37,16 @@ def test_builtin_avatar_dir_prefers_pyinstaller_internal_layout(tmp_path, monkey
     ("locale", "expected"),
     [
         ("zh", {
-            "xiaoxia": "/static/avatars/echo.svg",
-            "taotao": "/static/avatars/seven.svg",
-            "fangqiao": "/static/avatars/sichen.svg",
-            "aning": "/static/avatars/sumen.svg",
+            "chichi": "/static/avatars/echo.svg",
+            "qihao": "/static/avatars/seven.svg",
+            "sichen_studio": "/static/avatars/sichen.svg",
+            "xiaoman": "/static/avatars/sumen.svg",
         }),
         ("en", {
-            "xiaoxia_en": "/static/avatars/nova.svg",
-            "taotao_en": "/static/avatars/jinx.svg",
-            "fangqiao_en": "/static/avatars/halberd.svg",
-            "aning_en": "/static/avatars/ember.svg",
+            "chichi_en": "/static/avatars/nova.svg",
+            "qihao_en": "/static/avatars/jinx.svg",
+            "sichen_studio_en": "/static/avatars/halberd.svg",
+            "xiaoman_en": "/static/avatars/ember.svg",
         }),
     ],
 )
@@ -90,3 +90,30 @@ def test_personality_avatar_upload_returns_localized_format_error() -> None:
 
     assert response.status_code == 400
     assert response.json()["detail"] == "不支持的图片格式"
+
+
+@pytest.mark.parametrize("locale,suffix", [("zh", ""), ("en", "_en")])
+@pytest.mark.parametrize(
+    "scenario,slug",
+    [
+        ("knowledge_partner", "sichen_studio"),
+        ("chat_assistant", "xiaoman"),
+        ("life_monitor", "xiaoman"),
+        (None, "xiaoman"),
+    ],
+)
+async def test_quick_setup_loads_the_same_localized_persona_as_preview(
+    locale: str, suffix: str, scenario: str | None, slug: str
+) -> None:
+    from magi.api.services.config_onboarding import (
+        load_quick_mode_personality,
+        quick_mode_personality_seed_slug,
+    )
+    from magi.personality.persona_seed import list_seed_previews
+
+    assert quick_mode_personality_seed_slug(locale, scenario) == slug + suffix
+    previews = await list_seed_previews(locale)
+    selected = next(p for p in previews if p["seed_slug"] == slug + suffix)
+    config = load_quick_mode_personality(locale, scenario)
+    assert config is not None
+    assert (config.name, config.description) == (selected["name"], selected["description"])

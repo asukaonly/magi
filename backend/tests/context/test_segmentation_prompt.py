@@ -119,7 +119,7 @@ def test_scope_of_reply_is_shared_across_bubble_settings_and_registers(monkeypat
     renderer = PromptContextRenderer()
     for name, cue in (
         ("Seven", "A few words, a fragment or even an emoji can be a whole chat message"),
-        ("陶陶", "闲聊时几个词、半句话、一个表情也可以是一条完整的消息"),
+        ("七号", "闲聊时几个词、半句话、一个表情也可以是一条完整的消息"),
     ):
         for enabled, register in ((True, "chat"), (False, "chat"), (True, "task"), (False, "task")):
             _set_rhythm(monkeypatch, on=enabled)

@@ -20,6 +20,6 @@ _PRESETS = Path(__file__).resolve().parents[2] / "personalities"
 
 @pytest.mark.parametrize("locale,suffix", [("zh", ""), ("en", "_en")])
 def test_shipped_voice_has_a_consistent_pace_per_persona(locale, suffix):
-    for name, expected in {"aning": 0.45, "xiaoxia": 0.6, "fangqiao": 0.35, "taotao": 0.65}.items():
+    for name, expected in {"xiaoman": 0.45, "chichi": 0.6, "sichen_studio": 0.35, "qihao": 0.55}.items():
         raw = json.loads((_PRESETS / locale / f"{name}{suffix}.json").read_text())
         assert PersonalityConfig.from_dict(raw).idiolect.chattiness == expected

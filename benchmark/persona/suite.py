@@ -7,7 +7,7 @@ import random
 import re
 from pathlib import Path
 
-SLUGS = ("aning", "xiaoxia", "fangqiao", "taotao")
+SLUGS = ("xiaoman", "qihao", "sichen_studio", "chichi")
 SCENES = json.loads(Path(__file__).with_name("scenes.json").read_text(encoding="utf-8"))
 PANEL = json.loads(Path(__file__).with_name("panel.json").read_text(encoding="utf-8"))
 # One example per category, selected before generating answers.
@@ -35,7 +35,7 @@ def jobs(
 
 def anonymize(answer: str) -> str:
     """Mask names while preserving the original rhythm for preference review."""
-    return re.sub(r"阿宁|小夏|方乔|陶陶", "…", answer, flags=re.IGNORECASE)
+    return re.sub(r"小满|迟迟|司辰|七号", "…", answer, flags=re.IGNORECASE)
 
 
 def normalize(answer: str) -> str:

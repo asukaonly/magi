@@ -10,8 +10,8 @@ from magi.personality.session_state import SessionMicroState
 from magi.personality.turn_planner import PersonaTurnPlanner, resolve_closeness_stage
 
 
-def _load_taotao_config() -> PersonalityConfig:
-    preset_path = Path(__file__).resolve().parents[2] / "personalities" / "zh" / "taotao.json"
+def _load_qihao_config() -> PersonalityConfig:
+    preset_path = Path(__file__).resolve().parents[2] / "personalities" / "zh" / "qihao.json"
     return PersonalityConfig.from_dict(json.loads(preset_path.read_text(encoding="utf-8")))
 
 
@@ -95,7 +95,7 @@ def test_planner_selects_closeness_carryover_and_shared_norms() -> None:
         task_category="chat",
         relationship={"trust_level": 0.6, "total_interactions": 35, "active_days": 3},
         session_state=SessionMicroState(
-            persona_id="taotao",
+            persona_id="qihao",
             session_id="sess-1",
             state_tag="playful",
             reason="刚一起吐槽完离谱外卖",
@@ -123,7 +123,7 @@ def test_planner_selects_closeness_carryover_and_shared_norms() -> None:
 
 def test_planner_suppresses_session_carryover_on_crisis_and_serious_clamp() -> None:
     carryover = SessionMicroState(
-        persona_id="taotao",
+        persona_id="qihao",
         session_id="sess-1",
         state_tag="playful",
         reason="刚互相开完玩笑",
@@ -192,15 +192,15 @@ def test_planner_forces_crisis_register_and_zero_intensity() -> None:
         ("今天心情好差，什么都不想干", "chat", "chat", [], "emotional", "emotional_support"),
     ],
 )
-def test_taotao_preset_turn_policy(message, scenario, category, tools, register, quiet_condition):
+def test_qihao_preset_turn_policy(message, scenario, category, tools, register, quiet_condition):
     plan = PersonaTurnPlanner().build_plan(
-        config=_load_taotao_config(),
+        config=_load_qihao_config(),
         user_message=message,
         scenario=scenario,
         task_category=category,
         tools=tools,
     )
-    assert plan.persona_name == "陶陶"
+    assert plan.persona_name == "七号"
     assert plan.register == register
     assert plan.persona_intensity == 1
     if register != "emotional":
@@ -213,9 +213,9 @@ def test_taotao_preset_turn_policy(message, scenario, category, tools, register,
     "我整了个特别离谱的活，你听完别笑",
     "别又拿宏大叙事和道德说教压我，这套太空了",
 ])
-def test_taotao_does_not_need_a_play_or_hostility_script(message: str) -> None:
+def test_qihao_does_not_need_a_play_or_hostility_script(message: str) -> None:
     plan = PersonaTurnPlanner().build_plan(
-        config=_load_taotao_config(), user_message=message, scenario="chat", task_category="chat",
+        config=_load_qihao_config(), user_message=message, scenario="chat", task_category="chat",
     )
     assert plan.register == "chat"
     assert plan.persona_intensity == 1
@@ -223,9 +223,9 @@ def test_taotao_does_not_need_a_play_or_hostility_script(message: str) -> None:
     assert not plan.selected_examples
 
 
-def test_taotao_crisis_still_suppresses_performance() -> None:
+def test_qihao_crisis_still_suppresses_performance() -> None:
     plan = PersonaTurnPlanner().build_plan(
-        config=_load_taotao_config(), user_message="紧急，我的密码泄露了，账号可能被盗",
+        config=_load_qihao_config(), user_message="紧急，我的密码泄露了，账号可能被盗",
         scenario="chat", task_category="chat",
     )
     assert plan.register == "crisis"
@@ -233,9 +233,9 @@ def test_taotao_crisis_still_suppresses_performance() -> None:
     assert any("止损步骤" in str(item.get("shift")) for item in plan.quiet_hours)
 
 
-def test_taotao_close_stage_accepts_total_interactions_and_turning_point() -> None:
+def test_qihao_close_stage_accepts_total_interactions_and_turning_point() -> None:
     plan = PersonaTurnPlanner().build_plan(
-        config=_load_taotao_config(),
+        config=_load_qihao_config(),
         user_message="随便聊聊",
         scenario="chat",
         task_category="chat",
@@ -244,7 +244,7 @@ def test_taotao_close_stage_accepts_total_interactions_and_turning_point() -> No
     )
 
     assert plan.closeness_stage == "close"
-    assert "也敢认真约好下一次" in plan.closeness_guidance
+    assert "说在乎时用不着再拐个弯" in plan.closeness_guidance
 
 
 @pytest.mark.parametrize(
@@ -310,7 +310,7 @@ def test_lexical_emotion_and_config_serious_clamps_are_conditional() -> None:
 
 def test_serious_task_is_not_redirected_by_emotional_keywords() -> None:
     plan = PersonaTurnPlanner().build_plan(
-        config=_load_taotao_config(),
+        config=_load_qihao_config(),
         user_message="别开玩笑，这个错误搞得我心情好差，帮我修掉。",
         scenario="task", task_category="code", tools=["edit_file"],
     )
@@ -331,7 +331,7 @@ def test_custom_serious_clamp_and_tool_tasks_suppress_playful_carryover() -> Non
         )
     )
     playful = SessionMicroState(
-        persona_id="taotao",
+        persona_id="qihao",
         session_id="sess-1",
         state_tag="playful",
         reason="刚才互相开玩笑",
@@ -339,7 +339,7 @@ def test_custom_serious_clamp_and_tool_tasks_suppress_playful_carryover() -> Non
         updated_at=100.0,
     )
     focused = SessionMicroState(
-        persona_id="taotao",
+        persona_id="qihao",
         session_id="sess-1",
         state_tag="focused",
         reason="正在一起核对数据",

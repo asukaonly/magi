@@ -42,11 +42,14 @@ automatically at runtime.
 
 ## Persona configuration
 
-New profiles offer Aning (default), Xiaoxia, Fangqiao and Taotao in that
+New profiles offer Xiaoman (default), Seven, Sichen and Chichi in that
 order. The Chinese and English bundles have distinct seed slugs. Installing
 the new seeds leaves earlier identities, their histories, edits and the
-active selection intact. The knowledge-partner quick setup selects Xiaoxia.
-Other quick setups select Aning. An explicit selection takes priority.
+active selection intact. The knowledge-partner quick setup selects Sichen.
+Other quick setups select Xiaoman. An explicit selection takes priority.
+The Chinese seed slugs are `xiaoman`, `qihao`, `sichen_studio` and `chichi`.
+The English seeds add `_en`. Sichen has a new identity separate from the
+earlier `sichen` preset, even when both share a display name.
 
 
 The durable architecture source of truth for persona runtime behavior is [Persona Runtime Architecture](../persona-runtime-architecture.md). Product configuration should treat persona as a structured behavior model rather than a single prompt-style filter.

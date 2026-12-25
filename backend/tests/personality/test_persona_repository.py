@@ -493,12 +493,29 @@ async def test_new_builtin_identities_leave_an_older_active_choice_intact(repo, 
     from magi.personality.persona_seed import list_seed_previews, seed_builtin_personas
 
     previews = await list_seed_previews(locale)
-    assert [p["seed_slug"] for p in previews] == [s + suffix for s in ("aning", "xiaoxia", "fangqiao", "taotao")]
+    assert [p["seed_slug"] for p in previews] == [s + suffix for s in ("xiaoman", "qihao", "sichen_studio", "chichi")]
     assert [p["is_default"] for p in previews] == [True, False, False, False]
     ids = await seed_builtin_personas(repo, locale)
     assert len(set(ids)) == 4
-    assert await _ensure_active_persona(repo, "") == (await repo.get_by_seed_slug("aning" + suffix)).persona_id
+    assert await _ensure_active_persona(repo, "") == (await repo.get_by_seed_slug("xiaoman" + suffix)).persona_id
     previous = await repo.create(config_json='{"name":"Previous"}', slug="earlier", is_builtin=True, seed_slug="earlier")
     await repo.set_active(previous)
     assert await seed_builtin_personas(repo, locale) == []
     assert await _ensure_active_persona(repo, "") == previous
+
+
+async def test_new_sichen_preserves_same_name_but_distinct_active_identity(repo):
+    from magi.personality.lifecycle import _ensure_active_persona
+    from magi.personality.persona_seed import seed_builtin_personas
+
+    previous = await repo.create(
+        config_json='{"name":"司辰","description":"My settings"}',
+        slug="sichen", is_builtin=True, seed_slug="sichen",
+    )
+    await repo.set_active(previous)
+    assert len(await seed_builtin_personas(repo, "zh")) == 4
+    current = await repo.get_by_seed_slug("sichen_studio")
+    assert current.name == "司辰"
+    assert current.persona_id != previous
+    assert (await repo.get(previous)).config.description == "My settings"
+    assert await _ensure_active_persona(repo, "司辰") == previous

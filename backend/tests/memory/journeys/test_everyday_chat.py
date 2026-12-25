@@ -103,9 +103,9 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
             calls.append({"args": parameters, "ok": result.success})
             return result
 
-    preset = Path(__file__).resolve().parents[3] / "personalities/zh/aning.json"
+    preset = Path(__file__).resolve().parents[3] / "personalities/zh/xiaoman.json"
     config = PersonalityConfig.from_dict(json.loads(preset.read_text(encoding="utf-8")))
-    persona = _PromptPersonaMemory(persona_id="aning", persona_name=config.name, config=config)
+    persona = _PromptPersonaMemory(persona_id="xiaoman", persona_name=config.name, config=config)
     registry = ToolRegistry()
     registry.register(ObservedMemoryQuery)
     with patch("magi.chat.task_agent.runtime_execution_builder.tool_registry", registry):
@@ -141,7 +141,7 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
         CapabilitySelection(tools=tools),
     )
     assert get_effective_language() == "zh-CN"
-    assert "跟随用户语言回复" in request.system_prompt
+    assert "跟随对方的语言" in request.system_prompt
     port = _HostMemoryQueryPort()
     port._service = service
     capabilities = ToolCapabilities(memory_query=port, personal_retrieval=personal_port(port))

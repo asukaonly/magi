@@ -22,7 +22,7 @@ def test_balanced_frozen_suite_and_blinding():
         {
             "scene": "15",
             "key": "secret",
-            "answer": "小夏‖阿宁，方乔！陶陶 OK？",
+            "answer": "迟迟‖小满，司辰！七号 OK？",
             "turn": 1,
         }
     ]

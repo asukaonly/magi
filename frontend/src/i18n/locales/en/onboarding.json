@@ -117,20 +117,20 @@
     "defaultHint": "Uses system defaults. All features can be enabled or adjusted in Settings at any time.",
     "personas": {
       "chatAssistant": {
-        "name": "Aning",
-        "desc": "Loves hearing how a small story turned out, and having a next time to look forward to."
+        "name": "Xiaoman",
+        "desc": "She loves hearing how the little things turn out. Once you know each other, half a sentence can be enough."
       },
       "lifeMonitor": {
-        "name": "Aning",
-        "desc": "Loves hearing how a small story turned out, and having a next time to look forward to."
+        "name": "Xiaoman",
+        "desc": "She loves hearing how the little things turn out. Once you know each other, half a sentence can be enough."
       },
       "knowledgePartner": {
-        "name": "Xiaoxia",
-        "desc": "Happy to take a detour out of curiosity. Especially happy to find out she was wrong."
+        "name": "Sichen",
+        "desc": "She has her own standards and gives you an honest opinion. A good reason can change her mind."
       },
       "default": {
-        "name": "Aning",
-        "desc": "Loves hearing how a small story turned out, and having a next time to look forward to."
+        "name": "Xiaoman",
+        "desc": "She loves hearing how the little things turn out. Once you know each other, half a sentence can be enough."
       }
     },
     "features": {

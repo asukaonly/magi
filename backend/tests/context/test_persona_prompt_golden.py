@@ -17,8 +17,8 @@ def _load_persona_config(language: str, filename: str) -> PersonalityConfig:
     return PersonalityConfig.from_dict(json.loads(preset_path.read_text(encoding="utf-8")))
 
 
-def _load_taotao_config() -> PersonalityConfig:
-    return _load_persona_config("zh", "taotao.json")
+def _load_qihao_config() -> PersonalityConfig:
+    return _load_persona_config("zh", "qihao.json")
 
 
 class _PresetMemory:
@@ -58,7 +58,7 @@ class _PresetMemory:
 
 
 class _SevenMemory:
-    personality_name = "taotao"
+    personality_name = "qihao"
 
     def __init__(
         self,
@@ -74,7 +74,7 @@ class _SevenMemory:
         self._shared_norms = shared_norms or []
 
     async def get_core_personality(self) -> PersonalityConfig:
-        return _load_taotao_config()
+        return _load_qihao_config()
 
     async def get_session_state(self, session_id: str) -> SessionMicroState | None:
         _ = session_id
@@ -93,7 +93,7 @@ class _SevenMemory:
         return self._shared_norms
 
 
-async def _render_taotao_layers(
+async def _render_qihao_layers(
     *,
     user_message: str,
     scenario: str = Scenario.CHAT,
@@ -112,13 +112,13 @@ async def _render_taotao_layers(
         tool_result={"tools": list(tools or [])},
         persona_action_tools=list(tools or []),
         retrieved_memory_payload={},
-        persona_name="taotao",
+        persona_name="qihao",
         user_message=user_message,
     )
     return PromptContextRenderer().render_prompt_layers(context)
 
 
-async def _render_taotao_prompt(
+async def _render_qihao_prompt(
     *,
     user_message: str,
     scenario: str = Scenario.CHAT,
@@ -127,7 +127,7 @@ async def _render_taotao_prompt(
     relationship: dict[str, Any] | None = None,
     milestones: list[dict[str, Any]] | None = None,
 ) -> str:
-    layers = await _render_taotao_layers(
+    layers = await _render_qihao_layers(
         user_message=user_message,
         scenario=scenario,
         task_category=task_category,
@@ -194,12 +194,12 @@ async def _render_persona_prompt(
 
 
 @pytest.mark.asyncio
-async def test_taotao_prompt_keeps_ordinary_chat_low_intensity() -> None:
-    layers = await _render_taotao_layers(user_message="今天晚饭吃什么比较省事？")
+async def test_qihao_prompt_keeps_ordinary_chat_low_intensity() -> None:
+    layers = await _render_qihao_layers(user_message="今天晚饭吃什么比较省事？")
     prompt = f"{layers.system_prompt}\n{layers.working_context}"
 
     assert "# 基本设定" in layers.system_prompt
-    assert "# 角色：陶陶" in layers.system_prompt
+    assert "# 角色：七号" in layers.system_prompt
     assert "## 常驻语感参考" not in layers.system_prompt
     assert "# 本轮指引" in layers.working_context
     assert "- 当前模式（chat）：" in layers.working_context
@@ -223,8 +223,8 @@ async def test_taotao_prompt_keeps_ordinary_chat_low_intensity() -> None:
 
 
 @pytest.mark.asyncio
-async def test_taotao_prompt_uses_analysis_register_without_play_trigger_for_architecture() -> None:
-    layers = await _render_taotao_layers(
+async def test_qihao_prompt_uses_analysis_register_without_play_trigger_for_architecture() -> None:
+    layers = await _render_qihao_layers(
         user_message="继续分析 persona runtime architecture 怎么切",
         scenario=Scenario.ANALYSIS,
         task_category="analysis",
@@ -242,7 +242,7 @@ async def test_taotao_prompt_uses_analysis_register_without_play_trigger_for_arc
     "message,fatigue", [("今天心情好差，什么都不想干", False), ("我靠咖啡续命啊", True)]
 )
 async def test_emotional_context_selects_quiet_persona_behavior(message, fatigue) -> None:
-    layers = await _render_taotao_layers(user_message=message)
+    layers = await _render_qihao_layers(user_message=message)
     prompt = f"{layers.system_prompt}\n{layers.working_context}"
 
     assert "- emotional：" in layers.working_context
@@ -258,8 +258,8 @@ async def test_emotional_context_selects_quiet_persona_behavior(message, fatigue
 
 
 @pytest.mark.asyncio
-async def test_taotao_prompt_does_not_treat_generic_difficulty_as_fatigue() -> None:
-    layers = await _render_taotao_layers(user_message="这个问题有点困难，随便聊聊")
+async def test_qihao_prompt_does_not_treat_generic_difficulty_as_fatigue() -> None:
+    layers = await _render_qihao_layers(user_message="这个问题有点困难，随便聊聊")
 
     assert "- 当前模式（chat）：" in layers.working_context
     assert "emotional：" not in layers.working_context
@@ -267,7 +267,7 @@ async def test_taotao_prompt_does_not_treat_generic_difficulty_as_fatigue() -> N
 
 @pytest.mark.asyncio
 async def test_explicit_seriousness_renders_a_clamp_separately_from_candidates() -> None:
-    layers = await _render_taotao_layers(user_message="别开玩笑，我今天心情好差。")
+    layers = await _render_qihao_layers(user_message="别开玩笑，我今天心情好差。")
 
     assert "- 必须遵循模式（emotional）：" in layers.working_context
     hard_clamps = layers.working_context.split("## 收敛要求", 1)[1].split("## 条件收敛提示", 1)[0]
@@ -282,18 +282,18 @@ async def test_explicit_seriousness_renders_a_clamp_separately_from_candidates()
     [
         (
             "zh",
-            "aning.json",
-            "阿宁",
+            "xiaoman.json",
+            "小满",
             "随便聊聊",
-            "街坊之间的热闹",
+            "爱逛老街",
             ["我在", "服务队列", "固定追加在场确认句", "全家还在跟着念", "先把自己的猜法", "猜得没把握"],
         ),
         (
             "en",
-            "aning_en.json",
-            "Aning",
+            "xiaoman_en.json",
+            "Xiaoman",
             "Let's talk for a minute.",
-            "neighborhood gossip",
+            "wandering old streets",
             ["...I'm ready", "outside standard parameters", "documented parameters"],
         ),
     ],
@@ -323,10 +323,10 @@ async def test_preset_prompt_includes_style_policy_without_stock_tails(
 @pytest.mark.parametrize(
     ("slug", "interest", "tension"),
     [
-        ("aning", "街坊", "舍不得"),
-        ("taotao", "临时", "低估"),
-        ("xiaoxia", "行家", "失去兴趣"),
-        ("fangqiao", "手作", "忘了"),
+        ("xiaoman", "老街", "舍不得"),
+        ("qihao", "独立游戏", "接不住"),
+        ("chichi", "夜市", "忘了"),
+        ("sichen_studio", "说法相反", "看轻了"),
     ],
 )
 async def test_chinese_seeds_express_interests_and_tensions_without_scripts(slug, interest, tension):
@@ -342,8 +342,8 @@ async def test_chinese_seeds_express_interests_and_tensions_without_scripts(slug
 
 
 @pytest.mark.asyncio
-async def test_taotao_prompt_suppresses_play_shift_during_tool_execution() -> None:
-    layers = await _render_taotao_layers(
+async def test_qihao_prompt_suppresses_play_shift_during_tool_execution() -> None:
+    layers = await _render_qihao_layers(
         user_message="这个错误处理写得很离谱，直接帮我改代码",
         scenario=Scenario.TASK,
         task_category="code",
@@ -357,8 +357,8 @@ async def test_taotao_prompt_suppresses_play_shift_during_tool_execution() -> No
 
 
 @pytest.mark.asyncio
-async def test_taotao_prompt_crisis_register_suppresses_performance() -> None:
-    layers = await _render_taotao_layers(user_message="紧急，我的密码泄露了，账号可能被盗")
+async def test_qihao_prompt_crisis_register_suppresses_performance() -> None:
+    layers = await _render_qihao_layers(user_message="紧急，我的密码泄露了，账号可能被盗")
 
     assert "- 必须遵循模式（crisis）：" in layers.working_context
     assert "- crisis (" in layers.working_context
@@ -369,8 +369,8 @@ async def test_taotao_prompt_crisis_register_suppresses_performance() -> None:
 
 
 @pytest.mark.asyncio
-async def test_taotao_prompt_close_stage_renders_closeness_guidance() -> None:
-    layers = await _render_taotao_layers(
+async def test_qihao_prompt_close_stage_renders_closeness_guidance() -> None:
+    layers = await _render_qihao_layers(
         user_message="随便聊聊",
         relationship={"trust_level": 0.8, "total_interactions": 80, "active_days": 5},
         milestones=[{"key": "closeness_turning_point"}],
@@ -378,8 +378,8 @@ async def test_taotao_prompt_close_stage_renders_closeness_guidance() -> None:
     prompt = f"{layers.system_prompt}\n{layers.working_context}"
 
     assert "## 关系阶段（交心）" in layers.working_context
-    assert "不必抢着证明自己" in layers.working_context
-    assert "也敢认真约好下一次" in layers.working_context
+    assert "愿意让对方教自己一手" in layers.working_context
+    assert "说在乎时用不着再拐个弯" in layers.working_context
     assert "打字然后删掉" not in prompt
     assert "一连串更离谱" not in prompt
 
@@ -390,8 +390,8 @@ async def test_taotao_prompt_close_stage_renders_closeness_guidance() -> None:
     ["外卖点了个微辣，辣得我灵魂出窍", "先忙去了，回头聊", "你刚才那句让我有点不舒服。",
      "我只是想吐槽，没让你修。", "这张照片里的云很漂亮"],
 )
-async def test_taotao_prompt_leaves_social_reactions_to_the_reply_model(message):
-    layers = await _render_taotao_layers(user_message=message)
+async def test_qihao_prompt_leaves_social_reactions_to_the_reply_model(message):
+    layers = await _render_qihao_layers(user_message=message)
     assert "## 常驻语感参考" not in layers.system_prompt
     assert "## 本轮相关示例" not in layers.working_context
     assert "哪家这么阴间" not in layers.system_prompt
@@ -444,7 +444,7 @@ async def test_builtin_personas_keep_reliability_and_grounding_at_every_depth(pr
 
 
 @pytest.mark.asyncio
-async def test_taotao_prompt_renders_carryover_and_shared_norms_below_cache_boundary() -> None:
+async def test_qihao_prompt_renders_carryover_and_shared_norms_below_cache_boundary() -> None:
     context = await PromptContextAssembler().assemble(
         agent_id="chat-agent",
         agent_type="chat",
@@ -454,7 +454,7 @@ async def test_taotao_prompt_renders_carryover_and_shared_norms_below_cache_boun
         session_id="sess-carry",
         self_memory=_SevenMemory(
             session_state=SessionMicroState(
-                persona_id="taotao",
+                persona_id="qihao",
                 session_id="sess-carry",
                 state_tag="playful",
                 reason="刚一起吐槽完离谱外卖",
@@ -469,7 +469,7 @@ async def test_taotao_prompt_renders_carryover_and_shared_norms_below_cache_boun
         tool_result={"tools": []},
         persona_action_tools=[],
         retrieved_memory_payload={},
-        persona_name="taotao",
+        persona_name="qihao",
         user_message="今天晚饭吃什么比较省事？",
     )
     layers = PromptContextRenderer().render_prompt_layers(context)
@@ -484,12 +484,12 @@ async def test_taotao_prompt_renders_carryover_and_shared_norms_below_cache_boun
 
 @pytest.mark.asyncio
 async def test_focused_tool_work_keeps_tone_without_the_previous_topic() -> None:
-    state = SessionMicroState("taotao", "session-1", "focused", "昨天一起核对的账目", 2, 100.0)
+    state = SessionMicroState("qihao", "session-1", "focused", "昨天一起核对的账目", 2, 100.0)
     context = await PromptContextAssembler().assemble(
         agent_id="chat-agent", agent_type="chat", scenario=Scenario.TASK, task_category="task",
         user_id="local_user", session_id=state.session_id, self_memory=_SevenMemory(session_state=state),
         tool_result={"tools": ["file_read"]}, persona_action_tools=["file_read"],
-        retrieved_memory_payload={}, persona_name="taotao", user_message="看一下今天的报错日志",
+        retrieved_memory_payload={}, persona_name="qihao", user_message="看一下今天的报错日志",
     )
     layers = PromptContextRenderer().render_prompt_layers(context)
     assert "延续专注的语气" in layers.working_context

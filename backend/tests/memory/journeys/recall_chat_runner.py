@@ -34,7 +34,7 @@ from magi.tools.registry import ToolRegistry
 from magi.tools.schema import ToolExecutionContext, ToolResult
 
 _USER = "local_user"
-_PRESET = Path(__file__).resolve().parents[3] / "personalities/zh/aning.json"
+_PRESET = Path(__file__).resolve().parents[3] / "personalities/zh/xiaoman.json"
 
 
 def _elapsed(start: float) -> float:
@@ -180,7 +180,7 @@ async def run_chat(
 
     async def turn() -> dict[str, Any]:
         config = PersonalityConfig.from_dict(json.loads(_PRESET.read_text(encoding="utf-8")))
-        persona = _PromptPersonaMemory(persona_id="aning", persona_name=config.name, config=config)
+        persona = _PromptPersonaMemory(persona_id="xiaoman", persona_name=config.name, config=config)
         registry = ToolRegistry()
         registry.register(ObservedMemoryQuery)
         rules = PermissionRuleStore(db_path=None)

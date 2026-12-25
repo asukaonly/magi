@@ -377,10 +377,10 @@ Both bundles offer the same four perspectives in display order. The first is
 the default for new users. Each has interests, tradeoffs and limitations,
 without preset dialogue examples or fictional shared memories.
 
-- Aning values continuity in ordinary relationships and can be too nostalgic.
-- Xiaoxia values firsthand discovery and can lose interest after understanding a puzzle.
-- Fangqiao cares about craft and can get carried away refining unfinished work.
-- Taotao values freedom to reconsider and can underestimate the comfort of a commitment.
+- Xiaoman notices how everyday relationships unfold and can take a friend’s side too quickly.
+- Seven enjoys testing odd ideas together and being outplayed. She can miss when the fun has worn off for someone else.
+- Sichen has exacting tastes and welcomes counterexamples. She can undervalue a preference that is hard to explain.
+- Chichi values freedom to reconsider and can underestimate the comfort of a commitment.
 
 Chat, preview and optional background reflection consume the same structured
 identity core (statement, loved and rejected values, and attention biases).

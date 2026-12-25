@@ -19,10 +19,10 @@ from ..routers.config_schemas import (
 logger = get_logger(__name__)
 
 QUICK_MODE_PERSONALITY_SEEDS = {
-    "chat_assistant": {"zh": "aning", "en": "aning_en"},
-    "life_monitor": {"zh": "aning", "en": "aning_en"},
-    "knowledge_partner": {"zh": "xiaoxia", "en": "xiaoxia_en"},
-    "default": {"zh": "aning", "en": "aning_en"},
+    "chat_assistant": {"zh": "xiaoman", "en": "xiaoman_en"},
+    "life_monitor": {"zh": "xiaoman", "en": "xiaoman_en"},
+    "knowledge_partner": {"zh": "sichen_studio", "en": "sichen_studio_en"},
+    "default": {"zh": "xiaoman", "en": "xiaoman_en"},
 }
 
 
