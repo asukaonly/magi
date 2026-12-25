@@ -14,8 +14,8 @@ export interface FirstContextSourcePreviewProps {
 }
 
 export function FirstContextSourcePreview(props: FirstContextSourcePreviewProps) {
-  const { sources, historyPreparedCount } = props.handoff;
-  const scope = firstTraceScope(sources, historyPreparedCount);
+  const { sources, historyPreparedCount, historyJobId } = props.handoff;
+  const scope = firstTraceScope(sources, historyPreparedCount, historyJobId);
   return <Preview key={JSON.stringify(scope)} scope={scope} {...props} />;
 }
 
@@ -28,10 +28,11 @@ function Preview({ scope, handoff, onAsk, onDismiss }: FirstContextSourcePreview
   if (status === 'blocked') return null;
   const ready = status === 'ready' || status === 'partial';
   const first = ready ? items[0] : undefined;
+  if (ready && !first && handoff.kind === 'history') return null;
 
   return (
     <section data-testid="first-context-source-preview"
-      className="mb-2 max-h-[min(36dvh,22rem)] space-y-2 overflow-y-auto overscroll-contain border-b border-border/70 pb-2">
+      className="mb-2 flex max-h-[min(38dvh,22rem)] flex-col gap-1.5 border-b border-border/70 pb-2">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-medium text-foreground">
@@ -57,9 +58,9 @@ function Preview({ scope, handoff, onAsk, onDismiss }: FirstContextSourcePreview
       {status === 'partial' && <p role="status" className="text-xs text-muted-foreground">{t('chat.firstContextSource.partial')}</p>}
       {ready && !first && <p className="text-xs text-muted-foreground">{t('chat.firstContextSource.empty')}</p>}
       {first && (
-        <ul className="divide-y divide-border/50">
+        <ul className="min-h-0 divide-y divide-border/50 overflow-y-auto overscroll-contain">
           {items.map(item => (
-            <li key={item.event_id} className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0">
+            <li key={item.event_id} className="flex flex-wrap items-center gap-2 py-1.5 first:pt-0 last:pb-0">
               <div className="min-w-[min(100%,13rem)] flex-1"><FirstTraceText item={item} /></div>
               <div className="flex shrink-0 items-center gap-1">
                 <MemoryEvidenceButton target={{
@@ -75,7 +76,7 @@ function Preview({ scope, handoff, onAsk, onDismiss }: FirstContextSourcePreview
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
         {first && <Button type="button" size="sm" variant="ghost" className="mr-auto h-auto whitespace-normal px-1 py-1 text-left text-xs"
           onClick={() => onAsk(t('chat.firstContextSource.starterWithTrace', { excerpt: formatExcerpt(first.content, 28) }))}>
           {t('chat.firstContextSource.draft')}

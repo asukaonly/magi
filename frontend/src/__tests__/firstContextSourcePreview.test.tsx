@@ -1,10 +1,13 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryApi } from '@/api/modules/memory';
+import { historyImportsApi } from '@/api/modules/historyImports';
 import { FirstContextSourcePreview } from '@/components/chat/FirstContextSourcePreview';
 import { APP_EVENTS } from '@/constants/events';
 
 const navigateMock = vi.fn();
+
+vi.mock('@/api/modules/historyImports', () => ({ historyImportsApi: { getEvents: vi.fn() } }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -35,6 +38,7 @@ vi.mock('@/components/memory/evidence/MemoryEvidenceButton', () => ({
 describe('FirstContextSourcePreview', () => {
   beforeEach(() => {
     vi.mocked(memoryApi.getL1Events).mockReset();
+    vi.mocked(historyImportsApi.getEvents).mockReset();
     navigateMock.mockReset();
   });
 
@@ -133,26 +137,43 @@ describe('FirstContextSourcePreview', () => {
         { ...row, event_id: '2', metadata_json: { source_connection_id: 'other' }, content: 'unrelated' },
       ],
       total: 2, limit: 3, offset: 0,
-    }).mockRejectedValueOnce(new Error('offline'));
+    });
+    vi.mocked(historyImportsApi.getEvents).mockRejectedValueOnce(new Error('offline'));
     render(
       <FirstContextSourcePreview
         handoff={{
           kind: 'mixed', sources: [{ pluginId: 'git', sourceName: 'git_activity', connectionId: 'selected', syncedCount: 1 }],
-          historyPreparedCount: 4, createdAt: Date.now(),
+          historyPreparedCount: 4, historyJobId: 'job-4', createdAt: Date.now(),
         }}
         onAsk={vi.fn()} onDismiss={vi.fn()}
       />,
     );
     expect(await screen.findByText('picked')).toBeInTheDocument();
-    expect(memoryApi.getL1Events).toHaveBeenCalledWith({ source: 'history_import', limit: 3 });
+    expect(historyImportsApi.getEvents).toHaveBeenCalledWith('job-4');
+    expect(memoryApi.getL1Events).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('unrelated')).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('chat.firstContextSource.partial');
     act(() => { window.dispatchEvent(new Event(APP_EVENTS.MEMORY_CLEAR_STARTED)); });
     expect(screen.queryByText('picked')).not.toBeInTheDocument();
   });
 
+  it('collapses the history preview on withdrawal and never substitutes other imports', async () => {
+    vi.mocked(historyImportsApi.getEvents).mockResolvedValueOnce([{
+      event_id: 'visible', event_type: 'history_import.document', source: 'history_import', metadata_json: {},
+      timestamp: 1_760_000_000, author_type: 'user', content: 'A private journal',
+    }]).mockResolvedValueOnce([]);
+    render(<FirstContextSourcePreview handoff={{
+      kind: 'history', sources: [], historyPreparedCount: 1, historyJobId: 'job-5', createdAt: Date.now(),
+    }} onAsk={vi.fn()} onDismiss={vi.fn()} />);
+    expect(await screen.findByText('A private journal')).toBeVisible();
+    act(() => { window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'memory' } })); });
+    await waitFor(() => expect(screen.queryByTestId('first-context-source-preview')).toBeNull());
+    expect(historyImportsApi.getEvents).toHaveBeenLastCalledWith('job-5');
+    expect(memoryApi.getL1Events).not.toHaveBeenCalled();
+  });
+
   it('shows an honest error with retry when loading traces fails', async () => {
-    vi.mocked(memoryApi.getL1Events).mockRejectedValueOnce(new Error('offline'));
+    vi.mocked(historyImportsApi.getEvents).mockRejectedValueOnce(new Error('offline'));
 
     render(
       <FirstContextSourcePreview
@@ -160,6 +181,7 @@ describe('FirstContextSourcePreview', () => {
           kind: 'history',
           sources: [],
           historyPreparedCount: 12,
+          historyJobId: 'job-12',
           createdAt: 1_760_000_000_000,
         }}
         onAsk={vi.fn()}

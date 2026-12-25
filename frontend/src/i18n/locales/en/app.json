@@ -1217,7 +1217,8 @@
     },
     "firstContextSource": {
       "titleSources": "Recent records from your sources",
-      "titleHistory": "Recent imported records",
+      "titleHistory": "Just imported",
+      "returnAfterImport": "Back to chat to find a record",
       "transparencyHint": "Check the original, then try finding it with a few words you remember.",
       "loading": "Loading recent records…",
       "empty": "No records to preview yet. You can chat or check progress in Sources.",

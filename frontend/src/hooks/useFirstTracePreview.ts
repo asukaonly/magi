@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { memoryApi, type L1Event } from '@/api/modules/memory';
+import { historyImportsApi } from '@/api/modules/historyImports';
 import { APP_EVENTS } from '@/constants/events';
 import type { FirstChatHandoffSource } from '@/domain/chat/first-context';
 
@@ -7,25 +8,30 @@ const MAX_PREVIEW_ITEMS = 3;
 const SOURCE_BATCH_SIZE = 3;
 const MAX_CONNECTION_PAGES = 3;
 
-interface PreviewQuery {
+type Trace = Pick<L1Event, 'event_id' | 'event_type' | 'timestamp' | 'source' | 'content' | 'author_type' | 'metadata_json'>;
+
+type PreviewQuery = { historyJobId: string } | {
   source: string;
   connections: string[];
-}
+};
 
-export function firstTraceScope(sources: FirstChatHandoffSource[], historyPreparedCount: number): PreviewQuery[] {
+export function firstTraceScope(sources: FirstChatHandoffSource[], historyPreparedCount: number, historyJobId?: string): PreviewQuery[] {
   const bySource = new Map<string, Set<string>>();
   for (const { sourceName, connectionId } of sources) {
     const name = sourceName?.trim();
-    if (!name || name === 'chat') continue;
+    if (!name || name === 'chat' || name === 'history_import') continue;
     const connections = bySource.get(name) ?? new Set<string>();
     if (connectionId) connections.add(connectionId);
     bySource.set(name, connections);
   }
-  if (historyPreparedCount > 0) bySource.set('history_import', new Set());
-  return [...bySource].map(([source, ids]) => ({ source, connections: [...ids] }));
+  const scope: PreviewQuery[] = [...bySource].map(([source, ids]) => ({ source, connections: [...ids] }));
+  if (historyPreparedCount > 0 && historyJobId?.trim()) scope.push({ historyJobId: historyJobId.trim() });
+  return scope;
 }
 
-async function fetchPreview({ source, connections }: PreviewQuery, current: () => boolean): Promise<L1Event[]> {
+async function fetchPreview(query: PreviewQuery, current: () => boolean): Promise<Trace[]> {
+  if ('historyJobId' in query) return historyImportsApi.getEvents(query.historyJobId);
+  const { source, connections } = query;
   const matches: L1Event[] = [];
   // The L1 list is paginated by source. Look past other connections without scanning the whole source.
   for (let page = 0; page < MAX_CONNECTION_PAGES && current(); page++) {
@@ -48,7 +54,7 @@ async function fetchPreview({ source, connections }: PreviewQuery, current: () =
 export function useFirstTracePreview(queries: PreviewQuery[]) {
   const [scope] = useState(queries);
   const [status, setStatus] = useState<'loading' | 'ready' | 'partial' | 'error' | 'blocked'>('loading');
-  const [items, setItems] = useState<L1Event[]>([]);
+  const [items, setItems] = useState<Trace[]>([]);
   const [attempt, setAttempt] = useState(0);
   const [blocked, setBlocked] = useState(false);
   const removed = useRef(new Set<string>());
@@ -81,7 +87,7 @@ export function useFirstTracePreview(queries: PreviewQuery[]) {
     };
     const load = async () => {
       setStatus('loading');
-      const byId = new Map<string, L1Event>();
+      const byId = new Map<string, Trace>();
       let failed = false;
       for (let offset = 0; offset < scope.length; offset += SOURCE_BATCH_SIZE) {
         const batch = scope.slice(offset, offset + SOURCE_BATCH_SIZE);

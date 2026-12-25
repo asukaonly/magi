@@ -48,6 +48,7 @@ export interface FirstChatSourceHandoff {
   kind: "sources" | "history" | "mixed";
   sources: FirstChatHandoffSource[];
   historyPreparedCount: number;
+  historyJobId?: string;
   createdAt: number;
 }
 
@@ -307,8 +308,11 @@ export function loadFirstChatSourceHandoff(): FirstChatSourceHandoff | null {
     if (sources.length === 0 && historyPreparedCount === 0) {
       return null;
     }
+    const historyJobId = typeof record.historyJobId === "string" ? record.historyJobId.trim() : "";
+    if (historyPreparedCount > 0 && !historyJobId) return null;
     if (record.sessionId != null && (typeof record.sessionId !== "string" || !record.sessionId.trim())) return null;
     return {
+      ...(historyPreparedCount > 0 ? { historyJobId } : {}),
       ...(typeof record.sessionId === "string" ? { sessionId: record.sessionId.trim() } : {}),
       kind,
       sources,

@@ -1217,7 +1217,8 @@
     },
     "firstContextSource": {
       "titleSources": "所选来源的近期记录",
-      "titleHistory": "导入的近期记录",
+      "titleHistory": "刚导入的记录",
+      "returnAfterImport": "回到对话，试着找回",
       "transparencyHint": "选一条试试。可以先核对原文，再用记得的几个字找回来。",
       "loading": "正在读取近期记录…",
       "empty": "还没有可预览的记录。可以先聊天，或去来源页查看进度。",
