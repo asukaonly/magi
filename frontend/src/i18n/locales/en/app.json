@@ -1189,6 +1189,7 @@
       "tryRecall": "Ask about this",
       "question": "What do you remember about “{{value}}”?",
       "setName": "Set preferred name",
+      "unconfirmed": "No name confirmed this time",
       "name": "What should I call you?",
       "suggestName": "Should I call you “{{name}}”?",
       "confirm": "Confirm",

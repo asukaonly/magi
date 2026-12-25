@@ -122,7 +122,9 @@ describe('turn-scoped memory feedback', () => {
   it('offers manual entry without guessing a candidate or accepting empty drafts', async () => {
     read.mockResolvedValue(ready({ ...proposal, actions: ['edit', 'dismiss'], value: null }));
     await mount('en', true);
+    expect(await screen.findByText(copy.unconfirmed)).toBeVisible();
     fireEvent.click(await screen.findByRole('button', { name: copy.setName }));
+    expect(screen.queryByText(copy.unconfirmed)).toBeNull();
     const input = screen.getByLabelText(copy.name);
     expect(input).toHaveValue('');
     expect(screen.getByRole('button', { name: copy.confirm })).toBeDisabled();

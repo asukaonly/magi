@@ -72,7 +72,7 @@ function ChangeRow({ item, receipt, children }: {
   const canReview = address ? !manual : !!item.text;
   const { actions } = item;
   const label = (() => {
-    if (manual) return '';
+    if (manual) return t('chat.firstContextMemory.unconfirmed');
     if (address) return t(proposed ? 'chat.firstContextMemory.suggestName' : 'chat.firstContextMemory.savedName', { name: item.value });
     if (proposed) return canReview ? t('chat.memoryChange.propose', { value: item.text }) : t('chat.memoryChange.pending');
     if (item.kind === 'stop' || item.kind === 'remember') return t(`chat.memoryChange.${item.kind}`);
@@ -99,7 +99,7 @@ function ChangeRow({ item, receipt, children }: {
           }} />
       ) : label && (
         <span role="status" className="flex min-w-0 items-center gap-1.5 wrap-anywhere">
-          {!proposed && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+          {!proposed && !manual && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
           {label}
         </span>
       )}

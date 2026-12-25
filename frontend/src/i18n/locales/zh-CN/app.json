@@ -1189,6 +1189,7 @@
       "tryRecall": "围绕这条聊聊",
       "question": "关于“{{value}}”，你记得哪些内容？",
       "setName": "设置称呼",
+      "unconfirmed": "这次还没确认称呼",
       "name": "希望我怎么称呼你？",
       "suggestName": "以后叫你「{{name}}」？",
       "confirm": "确认",
