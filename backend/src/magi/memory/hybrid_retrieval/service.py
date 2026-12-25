@@ -19,6 +19,7 @@ from .grounding import mentions_fact_subject, named_fact_subject
 from .evidence.session_bundles import EvidenceBundleMixin
 from .indexical_resolver import resolve as resolve_indexical
 from .intent_decider import IntentDecider, LLMIntentDecider, RuleBasedIntentDecider
+from .intent_time import parse_raw_time_range
 from .mode_registry import MODE_REGISTRY, VALID_MODES
 from .recall_shape import RecallShape
 from .router import normalize_query_mode
@@ -193,12 +194,49 @@ class HybridRetrievalService(
 
     async def query(self, request: RetrievalQuery) -> RetrievalPayload:
         """Execute a layer-aware retrieval query."""
+        return await self._timed_query(request, preview=False)
+
+    async def preview(self, request: RetrievalQuery) -> RetrievalPayload:
+        """Return provisional literal originals for interactive browsing only."""
+        return await self._timed_query(request, preview=True)
+
+    async def _timed_query(self, request: RetrievalQuery, *, preview: bool) -> RetrievalPayload:
         with timing_scope() as durations, capture_lexical_gaps() as gaps:
-            result = await measure("total", self._query(request))
+            result = await measure("total", self._preview(request) if preview else self._query(request))
             result.trace["timing_ms"] = dict(durations)
             if gaps:
                 result.trace["l1_lexical_coverage"] = {"status": "partial", "reasons": sorted(gaps)}
             return result
+
+    async def _preview(self, request: RetrievalQuery) -> RetrievalPayload:
+        """Use fact-level governance even if semantic routing later chooses a historical mode."""
+        empty = RetrievalPayload(trace={"provisional": True})
+        if request.archive_cursor or request.read_event_id or request.query_mode or not request.query.strip():
+            return empty
+        time_range = parse_raw_time_range(request.time_range)
+        if request.time_range and time_range is None:
+            return empty
+        self._refresh_handlers()
+        request = await self._resolve_context_scope(request)
+        ctx = self._resolve_query_mode_context(request)
+        if ctx.indexical.is_indexical:
+            return empty
+        payload = self._build_initial_payload(request, ctx)
+        payload.trace["provisional"] = True
+        plan = MODE_REGISTRY["exact_fact"]
+        handler = self._effective_l1_for_mode(mode_context=ctx, mode_plan=plan, payload=payload)
+        if handler is None:
+            return payload
+        scope = current_retained_scope()
+        if scope:
+            handler = handler.with_retained_scope(scope)
+        payload.l1_events = await measure("literal", handler.literal_originals(request, time_range))
+        if scope:
+            payload = scope.restrict(payload)
+        await self._govern_l1_candidates(payload, request=request, mode_plan=plan)
+        payload = self._apply_llm_egress_privacy(request=request, payload=payload)
+        payload.l1_events = payload.l1_events[:min(5, request.limit)]
+        return payload
 
     async def _query(self, request: RetrievalQuery) -> RetrievalPayload:
         if request.read_event_id:

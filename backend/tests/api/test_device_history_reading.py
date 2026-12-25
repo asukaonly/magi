@@ -75,6 +75,56 @@ def test_any_device_restriction_blocks_cloud_and_paired_reads(meta):
 
 
 @pytest.mark.asyncio
+async def test_literal_preview_uses_public_scope_and_never_calls_models(device, monkeypatch):
+    client, memory, retrieval = device
+    intent = AsyncMock(side_effect=AssertionError("Preview used intent inference"))
+    vector = AsyncMock(side_effect=AssertionError("Preview used semantic search"))
+    monkeypatch.setattr(retrieval._intent_decider, "decide", intent)
+    monkeypatch.setattr(type(retrieval._l1), "_vector_path_with_details", vector)
+    from magi.api.routers.memory import search_routes
+
+    build = search_routes.build_query
+    monkeypatch.setattr(search_routes, "build_query", lambda **kw: replace(build(**kw), is_local_llm=True))
+    url = "memory/search/preview"
+    params = {"query": "kYotO", "source_filters": ["browser"], "session_id": "session-1",
+              "time_range": {"start": _START, "end": _END}}
+    response = await client.post(url, json=params)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["trace"]["provisional"]
+    assert {event["event_id"] for event in body["l1_events"]} == {"a", "c"}
+    assert "private hotel" not in response.text and "Private booking" not in response.text
+    for change in (
+        {"query": "Kyoto unknown"}, {"query": " "}, {"session_id": "other"}, {"source_filters": ["git"]},
+        {"domain_filters": ["external"]}, {"domain_filters": ["external_activity"]},
+        {"time_range": {"end": _START}}, {"archive_cursor": "f" * 32},
+    ):
+        assert (await client.post(url, json={**params, **change})).json()["l1_events"] == [], change
+    assert (await client.post(url, json={**params, "user_id": "other"})).status_code == 403
+    client.headers["x-magi-client-id"] = "local-owner"
+    assert "private hotel" in (await client.post(url, json=params)).text
+    client.headers["x-magi-collector-source"] = "browser"
+    assert (await client.post(url, json=params)).status_code == 403
+    intent.assert_not_awaited()
+    vector.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_preview_rechecks_corrections_forgetting_and_cloud_privacy(device, monkeypatch):
+    _, memory, retrieval = device
+    request = RetrievalQuery(query="Kyoto", user_id=CANONICAL_LOCAL_USER, is_local_llm=False)
+    assert [row["event_id"] for row in (await retrieval.preview(request)).l1_events] == ["a"]
+    with monkeypatch.context() as patch:
+        lookup = AsyncMock(return_value={"a"})
+        patch.setattr(memory.l2, "active_correction_evidence_event_ids", lookup)
+        assert not (await retrieval.preview(request)).l1_events
+        lookup.side_effect = RuntimeError("governance unavailable")
+        assert not (await retrieval.preview(request)).l1_events
+    assert await memory.forget_source_event("a")
+    assert not (await retrieval.preview(request)).l1_events
+
+
+@pytest.mark.asyncio
 async def test_search_authorizes_before_ranking_and_after_derived_selection(device, monkeypatch):
     client, _, retrieval = device
     params = {"query": "Kyoto", "query_mode": "experience_recall"}

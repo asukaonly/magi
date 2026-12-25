@@ -6,6 +6,7 @@ from dataclasses import asdict
 
 from fastapi import HTTPException, Request, status
 
+from magi.llm.request_budget import interactive_model_budget
 from magi.memory.evidence.recall import is_conversation_only
 from magi.memory.hybrid_retrieval import build_query
 from magi.memory.hybrid_retrieval.retained_scope import bind_retained_scope
@@ -22,6 +23,18 @@ from .schemas import RetrievalRequest
 
 @memory_router.post("/search")
 async def search_memory(request: RetrievalRequest, http: Request):
+    with interactive_model_budget() as budget:
+        response = await _search(request, http, preview=False)
+    response["trace"]["model_budget"] = budget.trace()
+    return response
+
+
+@memory_router.post("/search/preview")
+async def preview_search(request: RetrievalRequest, http: Request):
+    return await _search(request, http, preview=True)
+
+
+async def _search(request: RetrievalRequest, http: Request, *, preview: bool):
     retrieval_service = dependencies._resolve_hybrid_retrieval_service()
     if retrieval_service is None:
         raise HTTPException(
@@ -48,18 +61,21 @@ async def search_memory(request: RetrievalRequest, http: Request):
         include_conversation=request.include_conversation,
         archive_cursor=request.archive_cursor,
     )
+    run = retrieval_service.preview if preview else retrieval_service.query
     if client_id == "local-owner":
-        payload = await retrieval_service.query(query)
+        payload = await run(query)
     else:
         history = PersonalHistory(memory, user_id=DEFAULT_USER_ID, client_id=client_id)
         scope = history.device_scope()
         with bind_retained_scope(scope):
-            payload = await retrieval_service.query(query)
+            payload = await run(query)
             payload = await scope.restrict_verified(payload, memory=memory, request=query)
     response = asdict(payload)
     for event in response.get("l1_events", []):
         if is_conversation_only(event):
             event["conversation_only"] = True
+    if preview:
+        return response
     l2 = getattr(memory, "l2", None)
     locations = [
         (group, index)

@@ -8,9 +8,9 @@ from .candidate_pool import review_candidates
 from .handler_base import rrf_fuse
 from .l1_execution import L1ExecutionMixin
 from .l1_graph_spreading import L1GraphSpreadingMixin
-from .l1_paths import L1SearchPathMixin
+from .l1_paths import L1SearchPathMixin, search_scope
 from .vector_window import L1VectorWindow
-from .models import IntentDecision, RetrievalConfig, RetrievalQuery
+from .models import IntentDecision, L1Conditions, RetrievalConfig, RetrievalQuery, TimeRange
 from .planned_mentions import prior_dated_statements
 from .retained_scope import RetainedSourceScope
 from .protocols import L1StoreProtocol
@@ -46,6 +46,43 @@ class L1Handler(L1ExecutionMixin):
             l1_retrieval_scopes=self._l1_retrieval_scopes,
             retained_scope=self._retained_scope,
         )
+
+    async def literal_originals(
+        self, request: RetrievalQuery, time_range: TimeRange | None,
+    ) -> list[dict[str, Any]]:
+        """Find a bounded window of originals without vectors or learned reranking."""
+        conditions = L1Conditions(
+            content_query=request.query, source_filters=request.source_filters,
+            domain_filters=request.domain_filters, context_scope=request.context_scope,
+        )
+        scope = search_scope(conditions, time_range, request.session_id, request.user_id, self._l1_retrieval_scopes)
+        # Use the stateless lexical path. The full search may be using this handler concurrently.
+        keys, _ = await self._bm25_path_with_details(request.query, 32, scope, strict=False)
+        needle = request.query.strip().casefold()
+
+        def matches(row: dict[str, Any]) -> bool:
+            return (
+                self._allows_original(row)
+                and (not scope["domain_filters"] or row.get("memory_domain") in scope["domain_filters"])
+                and needle in str(row.get("content") or "").casefold()
+            )
+
+        rows = await self._store.fetch_events(keys, **scope) if keys else []
+        by_id = {row["event_id"]: row for row in rows if matches(row)}
+        hits = [by_id[key] for key in dict.fromkeys(keys) if key in by_id]
+        if hits:
+            return hits
+
+        # Very short literals and newly written text may have no FTS posting.
+        # Inspect one recent page only. A second unbounded LIKE scan would contend
+        # with the exhaustive search on large stores.
+        recent = await self._store.query_events(
+            session_id=scope["session_id"], user_id=scope["user_id"], source_filters=scope["source_filters"],
+            start_time=scope["time_start"], end_time=scope["time_end"],
+            exclude_memory_domain=scope["exclude_domain"], l1_retrieval_scopes=scope["l1_retrieval_scopes"],
+            limit=32, include_embedding_fields=False,
+        )
+        return [row for row in recent if matches(row)]
 
     async def prior_plan_candidates(
         self, request: RetrievalQuery, decision: IntentDecision,

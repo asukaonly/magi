@@ -728,6 +728,25 @@ unselected raw metadata to a statement.
 
 ### Search timing
 
+The Find Memories page may issue two authenticated, cancellable reads in
+parallel for a new automatic search. POST `/api/memory/search/preview` returns
+up to five provisional, literal L1 originals from the active store. It uses an
+authorized BM25 window or a single bounded recent page for unindexed text.
+It performs no model calls, no archive scan and no expansion. It applies the
+same caller, source, device, time, dialogue and privacy constraints as search
+and uses the stricter fact correction policy until the final mode is known.
+Neither the selected event ID nor the preview is an input to final ranking.
+An empty preview says nothing about coverage. Explicit modes, continuations,
+tools and chat consume the regular retrieval path only.
+
+POST `/api/memory/search` owns final ranking and coverage. The model wait
+budget is scoped to this request, including queue time. Its `trace.model_budget`
+distinguishes admitted attempts, skipped work, failures and timeouts from the
+local search. The page labels partial results and revalidates previously seen
+originals before retaining them on an interrupted search. Changing the query,
+identity or filters invalidates both reads. Measure first visible text and
+final completion separately.
+
 The debug retrieval trace carries request-scoped `timing_ms` measurements.
 Total is wall time inside the hybrid service. Intent, L1 paths, plan execution,
 archive, fusion and grounding can overlap. Path times accumulate across plans

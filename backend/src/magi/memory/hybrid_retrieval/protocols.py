@@ -56,6 +56,7 @@ class L1StoreProtocol(Protocol):
         start_time: float | None = ...,
         end_time: float | None = ...,
         exclude_memory_domain: str | None = ...,
+        include_embedding_fields: bool = ...,
         offset: int = ...,
         l1_retrieval_scopes: Optional[List[str]] = ...,
         limit: int = ...,

@@ -1007,6 +1007,11 @@
       "surface": "management"
     },
     {
+      "method": "POST",
+      "path": "/api/memory/search/preview",
+      "surface": "management"
+    },
+    {
       "method": "GET",
       "path": "/api/memory/statistics",
       "surface": "management"
