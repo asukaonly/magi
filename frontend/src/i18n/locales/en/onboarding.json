@@ -691,12 +691,12 @@
     }
   },
   "completionPreview": {
-    "title": "Recent records from your sources, including any earlier imports",
-    "summarySourcesWithCount": "Connected {{sources}} source(s) and synced {{count}} record(s).",
+    "title": "Records from this setup",
+    "summarySourcesWithCount": "{{sources}} source(s) connected, {{count}} record(s) synced in total.",
     "summarySourcesSyncing": "Connected {{sources}} source(s). Record count not available yet.",
     "summarySourcesZero": "Connected {{sources}} source(s). No new records this time.",
-    "summaryHistory": "Prepared {{count}} history record(s).",
-    "summaryMixed": "Connected {{sources}} source(s) and prepared history ({{count}} records total).",
+    "summaryHistory": "{{count}} record(s) imported during setup.",
+    "summaryMixed": "{{sources}} source(s) connected, {{count}} record(s) synced or imported in total.",
     "loading": "Loading the preview…",
     "partial": "Some sources could not be previewed. Refresh to try again.",
     "loadFailed": "Could not preview records right now. You can still enter Magi.",
@@ -704,7 +704,10 @@
     "trySearch": "In chat, choose “Try finding it” beside a record above the composer. Search with a few words you remember.",
     "refresh": "Refresh",
     "removeItem": "Forget",
-    "removeFailed": "Could not remove this record. Please try again later."
+    "removeFailed": "Could not remove this record. Please try again later.",
+    "visible": " Showing {{count}} now.",
+    "confirmTitle": "Forget this record?",
+    "confirmBody": "This will remove the record from Magi and update related memories. The original file will stay in place. This cannot be undone."
   },
   "emptyState": {
     "heading": "Let me see your activity",

@@ -144,11 +144,13 @@ Completion and the first chat use the same recent-record preview. Save the
 selected connection IDs with the center's setup progress and clear them with
 onboarding content. Read up to three sources concurrently in pages of three.
 For a selected connection, check at most three pages for matching records.
-Without an ID, never show records belonging to another connection. Read
-history only from `history_import`. Unknown sources never trigger a global
-read. Deduplicate by event ID and show at most three recent originals.
-These may include older imports. The preview does not identify a specific
-sync job. Keep partial results available and always allow entry to chat.
+Without an ID, never show records belonging to another connection. Bind history
+to the confirmed import job ID and read its visible originals only. A missing
+job or unknown source never triggers a global read. Deduplicate by event ID
+and show at most three recent originals. Connection results may span sync jobs.
+Distinguish cumulative import counts from the current sample. Confirm before
+forgetting a record, refresh the scoped preview and hide empty chat prompts.
+Keep partial results available and always allow entry to chat.
 
 For a registered first-context question, request a brief written reply in
 the same chat turn. Use the user's own wording for a nickname and keep

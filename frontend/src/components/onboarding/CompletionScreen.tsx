@@ -12,6 +12,7 @@ export const CompletionScreen: React.FC<CompletionScreenProps> = ({
   connectedSourceCount = 0,
   connectedSources = [],
   historyPreparedCount = 0,
+  historyJobId,
 }) => {
   const { t } = useTranslation('onboarding');
   const hasConnectedSources =
@@ -33,6 +34,7 @@ export const CompletionScreen: React.FC<CompletionScreenProps> = ({
         <OnboardingTracePreview
           connectedSources={connectedSources}
           historyPreparedCount={historyPreparedCount}
+          historyJobId={historyJobId}
         />
       </div>
     </div>

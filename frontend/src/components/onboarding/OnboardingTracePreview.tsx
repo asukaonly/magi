@@ -1,7 +1,7 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { RefreshCw, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { toast } from 'sonner';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { memoryApi } from '@/api/modules/memory';
 import { firstTraceScope, useFirstTracePreview } from '@/hooks/useFirstTracePreview';
 import { FirstTraceText } from '@/components/memory/FirstTraceText';
@@ -12,14 +12,16 @@ import { asEventHandler } from '@/utils/as-event-handler';
 export interface OnboardingTracePreviewProps {
   connectedSources: FirstChatHandoffSource[];
   historyPreparedCount: number;
+  historyJobId?: string;
 }
 
 export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
   connectedSources,
   historyPreparedCount,
+  historyJobId,
 }) => {
   const { t } = useTranslation('onboarding');
-  const queries = firstTraceScope(connectedSources, historyPreparedCount);
+  const queries = firstTraceScope(connectedSources, historyPreparedCount, historyJobId);
   const summaryText = useMemo(() => {
     const knownSourceTotal = connectedSources.reduce(
       (sum, source) => sum + (typeof source.syncedCount === 'number' ? source.syncedCount : 0),
@@ -59,26 +61,26 @@ export const OnboardingTracePreview: React.FC<OnboardingTracePreviewProps> = ({
 function PreviewRecords({ queries, summaryText }: { queries: ReturnType<typeof firstTraceScope>; summaryText: string }) {
   const { t } = useTranslation('onboarding');
   const { items, status, refresh, remove } = useFirstTracePreview(queries);
-  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const selected = items.find(item => item.event_id === selectedId);
 
-  const handleRemove = useCallback(
-    async (eventId: string) => {
-      setDeletingIds((prev) => new Set(prev).add(eventId));
-      try {
-        await memoryApi.deleteL1Event(eventId);
-        remove(eventId);
-      } catch {
-        toast.error(t('completionPreview.removeFailed'));
-      } finally {
-        setDeletingIds((prev) => {
-          const next = new Set(prev);
-          next.delete(eventId);
-          return next;
-        });
-      }
-    },
-    [remove, t],
-  );
+  const handleRemove = async () => {
+    if (!selected || deleting) return;
+    setDeleting(true);
+    setFailed(false);
+    try {
+      await memoryApi.deleteL1Event(selected.event_id);
+      remove(selected.event_id);
+      setSelectedId(null);
+      refresh();
+    } catch {
+      setFailed(true);
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   if (status === 'blocked') return null;
   return (
@@ -91,9 +93,12 @@ function PreviewRecords({ queries, summaryText }: { queries: ReturnType<typeof f
           <h2 className="text-sm font-medium text-foreground">
             {t('completionPreview.title')}
           </h2>
-          <p className="text-xs leading-5 text-muted-foreground">
-            {summaryText}
-          </p>
+          {status !== 'loading' && status !== 'error' && (
+            <p className="text-xs leading-5 text-muted-foreground">
+              {summaryText}
+              {items.length > 0 && t('completionPreview.visible', { count: items.length })}
+            </p>
+          )}
         </div>
         <Button
           type="button"
@@ -101,7 +106,7 @@ function PreviewRecords({ queries, summaryText }: { queries: ReturnType<typeof f
           variant="ghost"
           className="h-8 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground"
           onClick={refresh}
-          disabled={status === 'loading' || deletingIds.size > 0}
+          disabled={status === 'loading' || deleting}
         >
           <RefreshCw
             className={`h-3.5 w-3.5 ${status === 'loading' ? 'animate-spin' : ''}`}
@@ -137,7 +142,6 @@ function PreviewRecords({ queries, summaryText }: { queries: ReturnType<typeof f
       ) : (
         <ul className="mt-3 divide-y divide-border/50">
           {items.map((item) => {
-            const removing = deletingIds.has(item.event_id);
             return (
               <li
                 key={item.event_id}
@@ -149,8 +153,8 @@ function PreviewRecords({ queries, summaryText }: { queries: ReturnType<typeof f
                   size="sm"
                   variant="ghost"
                   className="h-7 shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
-                  disabled={removing}
-                  onClick={asEventHandler(() => handleRemove(item.event_id))}
+                  disabled={deleting}
+                  onClick={() => { setFailed(false); setSelectedId(item.event_id); }}
                   aria-label={t('completionPreview.removeItem')}
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -166,6 +170,19 @@ function PreviewRecords({ queries, summaryText }: { queries: ReturnType<typeof f
           {t('completionPreview.trySearch')}
         </p>
       )}
+      <ConfirmDialog
+        open={!!selected && (deleting || status === 'ready' || status === 'partial')}
+        title={t('completionPreview.confirmTitle')}
+        description={<>
+          {t('completionPreview.confirmBody')}
+          {failed && <span role="alert" className="mt-2 block text-destructive">{t('completionPreview.removeFailed')}</span>}
+        </>}
+        confirmLabel={t('completionPreview.removeItem')}
+        destructive
+        busy={deleting}
+        onCancel={() => setSelectedId(null)}
+        onConfirm={asEventHandler(handleRemove)}
+      />
     </section>
   );
 }

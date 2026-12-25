@@ -599,6 +599,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         sessionId: normalizedSessionId || undefined,
         sources: handoffSources,
         historyPreparedCount,
+        historyJobId: historyPreparedCount > 0 ? savedProgress.firstContextProgress.historyImportJobId ?? undefined : undefined,
         createdAt: Date.now(),
       });
     }
@@ -1012,6 +1013,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           connectedSourceCount={firstContextPluginIds.length}
           connectedSources={connectedSources}
           historyPreparedCount={firstContextProgress.historyPreparedCount}
+          historyJobId={firstContextProgress.historyImportJobId ?? undefined}
         />
       );
     }

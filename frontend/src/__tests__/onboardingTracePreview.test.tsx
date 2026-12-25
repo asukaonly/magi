@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { historyImportsApi } from '@/api/modules/historyImports';
 import { memoryApi, type L1Event } from '@/api/modules/memory';
 import { CompletionScreen } from '@/components/onboarding/CompletionScreen';
 import { EmptyStateAvailableSources } from '@/components/empty-state/EmptyStateAvailableSources';
@@ -23,6 +24,8 @@ vi.mock('sonner', () => ({
     error: vi.fn(),
   },
 }));
+
+vi.mock('@/api/modules/historyImports', () => ({ historyImportsApi: { getEvents: vi.fn() } }));
 
 vi.mock('@/api/modules/memory', () => ({
   memoryApi: {
@@ -59,6 +62,7 @@ const previewEvent = (source: string, timestamp: number, connection?: string): L
 describe('OnboardingTracePreview via CompletionScreen', () => {
   beforeEach(() => {
     vi.mocked(memoryApi.getL1Events).mockReset();
+    vi.mocked(historyImportsApi.getEvents).mockReset();
     vi.mocked(memoryApi.deleteL1Event).mockReset();
   });
 
@@ -118,6 +122,11 @@ describe('OnboardingTracePreview via CompletionScreen', () => {
     expect(screen.getByText(/summarySourcesWithCount/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'completionPreview.removeItem' }));
+    expect(memoryApi.deleteL1Event).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('common.cancel'));
+    expect(memoryApi.deleteL1Event).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'completionPreview.removeItem' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'completionPreview.removeItem' }));
     await waitFor(() => {
       expect(memoryApi.deleteL1Event).toHaveBeenCalledWith('evt-1');
     });
@@ -125,7 +134,8 @@ describe('OnboardingTracePreview via CompletionScreen', () => {
       expect(screen.queryByText('Visited TypeScript Handbook')).toBeNull();
     });
     expect(screen.queryByText('completionPreview.trySearch')).toBeNull();
-    expect(screen.getByText('completionPreview.empty')).toBeInTheDocument();
+    expect(await screen.findByText('completionPreview.empty')).toBeInTheDocument();
+    expect(screen.queryByText(/completionPreview.visible/)).toBeNull();
   });
 
   it('previews imported records without querying or presenting unrelated sources', async () => {
@@ -140,14 +150,21 @@ describe('OnboardingTracePreview via CompletionScreen', () => {
       importance_score: 0.5,
       cognition_eligible: true,
     };
-    vi.mocked(memoryApi.getL1Events).mockResolvedValue({
-      items: [record, { ...record, event_id: 'other', source: 'photo_library', content: 'Unrelated photo' }],
-      total: 2, limit: 3, offset: 0,
-    });
-    render(<CompletionScreen historyPreparedCount={1} />);
+    vi.mocked(historyImportsApi.getEvents).mockResolvedValue([record]);
+    render(<CompletionScreen historyPreparedCount={1} historyJobId="chosen" />);
     expect(await screen.findByText(record.content)).toBeVisible();
-    expect(memoryApi.getL1Events).toHaveBeenCalledExactlyOnceWith({ source: 'history_import', limit: 3 });
-    expect(screen.queryByText('Unrelated photo')).toBeNull();
+    expect(historyImportsApi.getEvents).toHaveBeenCalledExactlyOnceWith('chosen');
+    expect(memoryApi.getL1Events).not.toHaveBeenCalled();
+  });
+
+  it('never falls back to other imports when the chosen job is empty or unknown', async () => {
+    vi.mocked(historyImportsApi.getEvents).mockResolvedValue([]);
+    const view = render(<CompletionScreen historyPreparedCount={1} historyJobId="removed" />);
+    expect(await screen.findByText('completionPreview.empty')).toBeVisible();
+    expect(screen.queryByText('completionPreview.trySearch')).toBeNull();
+    view.rerender(<CompletionScreen historyPreparedCount={1} />);
+    expect(screen.queryByTestId('onboarding-trace-preview')).toBeNull();
+    expect(memoryApi.getL1Events).not.toHaveBeenCalled();
   });
 
   it('does not look up recent records when a source cannot identify its own records', () => {

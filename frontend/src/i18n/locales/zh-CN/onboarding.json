@@ -691,12 +691,12 @@
     }
   },
   "completionPreview": {
-    "title": "所选来源的近期记录，可能包含之前导入的内容",
-    "summarySourcesWithCount": "已接入 {{sources}} 个来源，同步到 {{count}} 条记录。",
+    "title": "这次接入的记录",
+    "summarySourcesWithCount": "已接入 {{sources}} 个来源，累计同步 {{count}} 条。",
     "summarySourcesSyncing": "已接入 {{sources}} 个来源，记录数暂未更新。",
     "summarySourcesZero": "已接入 {{sources}} 个来源，本次没有读到新记录。",
-    "summaryHistory": "已准备好 {{count}} 条历史记录。",
-    "summaryMixed": "已接入 {{sources}} 个来源并准备历史记录，共 {{count}} 条。",
+    "summaryHistory": "本次累计导入 {{count}} 条。",
+    "summaryMixed": "已接入 {{sources}} 个来源，累计同步和导入 {{count}} 条。",
     "loading": "正在读取预览…",
     "partial": "部分来源暂时无法预览，可以刷新重试。",
     "loadFailed": "暂时无法预览记录，不影响继续进入 Magi。",
@@ -704,7 +704,10 @@
     "trySearch": "进入 Magi 后，在聊天框上方选一条记录，点「试着找回」，用记得的几个字搜一搜。",
     "refresh": "刷新",
     "removeItem": "忘掉这条",
-    "removeFailed": "移除这条记录失败，请稍后重试。"
+    "removeFailed": "移除这条记录失败，请稍后重试。",
+    "visible": "当前展示 {{count}} 条。",
+    "confirmTitle": "忘掉这条记录？",
+    "confirmBody": "这会从 Magi 中删除这条记录，并更新相关记忆。来源中的原文件会保留。此操作无法撤销。"
   },
   "emptyState": {
     "heading": "让 magi 看看你的活动",

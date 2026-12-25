@@ -987,6 +987,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
 
   it("confirms a selected history import from the onboarding footer before continuing", async () => {
     const user = userEvent.setup();
+    const recent = vi.spyOn(historyImportsApi, "getEvents").mockResolvedValue([]);
     localStorageMock.getItem.mockReturnValue(null);
     vi.spyOn(fileTransfers, "uploadMarkdownFiles").mockResolvedValue([
       "/tmp/journal.md",
@@ -1046,6 +1047,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
     expect(
       await screen.findByRole("button", { name: "actions.enterApp" }),
     ).toBeInTheDocument();
+    await waitFor(() => expect(recent).toHaveBeenCalledWith("him-onboarding"));
   });
 
   it.each(["keep", "discard", "failure"])(
