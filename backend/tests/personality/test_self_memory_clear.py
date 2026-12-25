@@ -42,6 +42,13 @@ CREATE TABLE persona_outcome_receipts (outcome_id TEXT PRIMARY KEY);
 CREATE TABLE milestones (id TEXT PRIMARY KEY);
 CREATE TABLE relationships (user_id TEXT PRIMARY KEY);
 CREATE TABLE relationship_norms (norm_id TEXT PRIMARY KEY);
+CREATE TABLE relationship_norm_blocks (
+    persona_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    block_key TEXT NOT NULL,
+    through REAL NOT NULL,
+    PRIMARY KEY (persona_id, user_id, block_key)
+);
 CREATE TABLE growth_statistics (key TEXT PRIMARY KEY);
 """
 
@@ -100,6 +107,7 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
         INSERT INTO persona_reflection_runs VALUES ('reflection-run');
         INSERT INTO relationships VALUES ('user-a');
         INSERT INTO relationship_norms VALUES ('{private_markers["growth"]}-norm');
+        INSERT INTO relationship_norm_blocks VALUES ('a', 'user-a', '{private_markers["growth"]}-block', 1.0);
         INSERT INTO growth_statistics VALUES ('total_interactions');
         """,
     )
@@ -125,7 +133,7 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
 
     deleted = await self_memory.clear_learned_state()
 
-    assert deleted == 11
+    assert deleted == 12
     assert self_memory._personality_config is config
     assert growth._relationship_cache == {}
     for path, tables in (
@@ -142,6 +150,7 @@ async def test_clear_learned_state_removes_all_persona_rows_and_caches(
                 "milestones",
                 "relationships",
                 "relationship_norms",
+                "relationship_norm_blocks",
                 "growth_statistics",
             ),
         ),
