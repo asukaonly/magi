@@ -807,6 +807,37 @@ async def test_preview_discard_cannot_delete_a_confirmed_import(
 
 
 @pytest.mark.asyncio
+async def test_public_routes_hide_discarded_previews_and_allow_repeated_delete(
+    tmp_path: Path, history_store: HistoryImportStore, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from magi.api.routers.memory import history_import_routes
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+
+    service = HistoryImportService(store=history_store, memory=_MemoryStub())
+    monkeypatch.setattr(history_import_routes, "_require_service", lambda: service)
+    app = FastAPI()
+    app.include_router(_build_public_router(history_import_routes.memory_router, _PUBLIC_ROUTE_METHODS["memory"]))
+    source = tmp_path / "journal.md"
+    source.write_text("Pottery class.", encoding="utf-8")
+    try:
+        preview = await service.preview_markdown_paths([str(source)])
+        path = f"/history-imports/{preview.job_id}"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            assert (await client.get(path)).status_code == 200
+            for suffix in ("?preview_only=true", "?preview_only=true", ""):
+                assert (await client.delete(path + suffix)).status_code == 204
+            for suffix in ("", "/source-preview?source_id=journal.md", "/events"):
+                response = await client.get(path + suffix)
+                assert response.status_code == 404
+                assert response.json()["detail"] == "history_import_not_found"
+            assert (await client.post(path + "/resume")).status_code == 404
+    finally:
+        await service.stop()
+
+
+@pytest.mark.asyncio
 async def test_delete_forgets_every_imported_raw_event(
     tmp_path: Path,
     history_store: HistoryImportStore,
@@ -823,7 +854,11 @@ async def test_delete_forgets_every_imported_raw_event(
     )
     await service.delete(preview.job_id)
 
-    deleted = await service.get_job(preview.job_id)
+    await service.delete(preview.job_id)
+    with pytest.raises(HistoryImportNotFoundError):
+        await service.get_job(preview.job_id)
+    deleted = await history_store.get_job_progress(preview.job_id)
+    assert deleted is not None
     assert deleted.status == "deleted"
     assert deleted.source_type == "deleted"
     assert deleted.source_fingerprint == f"deleted:{preview.job_id}"

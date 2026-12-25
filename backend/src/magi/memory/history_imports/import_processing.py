@@ -49,7 +49,7 @@ class HistoryImportProcessing:
         try:
             async with self.jobs._operation():
                 async with self.jobs._lock_for(job_id):
-                    job = await self.jobs._get_job_progress(job_id)
+                    job = await self.jobs._get_job_progress(job_id, include_deleted=True)
                     if job.status == "deleted":
                         return
                     if job.quick_ready:

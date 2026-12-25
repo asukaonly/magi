@@ -163,11 +163,11 @@ class HistoryImportService:
             raise HistoryImportNotFoundError()
         return job
 
-    async def _get_job_progress(self, job_id: str) -> HistoryImportJob:
-        """Load lifecycle state without hydrating record-derived preview details."""
+    async def _get_job_progress(self, job_id: str, *, include_deleted: bool = False) -> HistoryImportJob:
+        """Only cleanup and internal workers may inspect a deletion marker."""
 
         job = await self._store.get_job_progress(job_id)
-        if job is None:
+        if job is None or (not include_deleted and (job.deleted_at is not None or job.status == "deleted")):
             raise HistoryImportNotFoundError()
         return job
 
@@ -181,8 +181,6 @@ class HistoryImportService:
         """Preview only currently visible L1 records stored for this confirmed job."""
         async with self._operation(), self._deletion_lock:
             job = await self._get_job_progress(job_id)
-            if job.deleted_at is not None or job.status == "deleted":
-                raise HistoryImportNotFoundError()
             if not job.quick_ready or not self._scope_confirmed(job):
                 return []
             # Allow for withdrawn records, without scanning an entire chat archive.
@@ -289,8 +287,6 @@ class HistoryImportService:
         lock = self._lock_for(job_id)
         async with lock:
             job = await self._get_job(job_id)
-            if job.deleted_at is not None or job.status == "deleted":
-                raise HistoryImportNotFoundError()
             selected_files = _validate_included_sources(
                 job,
                 included_source_ids if included_source_ids is not None else job.included_source_ids,
@@ -380,8 +376,6 @@ class HistoryImportService:
     async def _resume(self, job_id: str) -> HistoryImportJob:
         async with self._lock_for(job_id):
             job = await self._get_job_progress(job_id)
-            if job.status == "deleted":
-                return job
             if not job.quick_ready:
                 if not self._scope_confirmed(job):
                     raise HistoryImportValidationError("history_import_not_confirmed")
@@ -398,7 +392,7 @@ class HistoryImportService:
     async def discard_preview(self, job_id: str) -> None:
         """Discard only an unconfirmed draft, even when another device just confirmed it."""
         async with self._operation(), self._deletion_lock, self._lock_for(job_id):
-            job = await self._get_job_progress(job_id)
+            job = await self._get_job_progress(job_id, include_deleted=True)
             if job.status == "deleted":
                 return
             if job.status != "preview_ready" or self._scope_confirmed(job) or job.imported_count:
@@ -424,7 +418,7 @@ class HistoryImportService:
             await asyncio.gather(*tasks, return_exceptions=True)
         async with self._deletion_lock:
             async with self._lock_for(job_id):
-                job = await self._get_job_progress(job_id)
+                job = await self._get_job_progress(job_id, include_deleted=True)
                 if job.status == "deleted":
                     return
                 event_ids = await self._store.list_unreferenced_event_ids_for_delete(job_id=job_id)

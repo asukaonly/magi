@@ -126,7 +126,9 @@ without modifying the original files. Clearing all memory removes the import job
 records as well.
 After deletion, that job retains only a content-free deletion marker; its file
 selection, participant choice, warnings, fingerprints, memberships, and orphaned
-preview text are removed. An unconfirmed overlapping preview may keep the source
+preview text are removed. Readers cannot see deletion markers. Job, source preview,
+event and resume requests return 404, while repeat deletion remains idempotent.
+An unconfirmed overlapping preview may keep the source
 text needed for its own preview, but it has no authority to keep another job's
 L1 or derived memory alive. Once confirmation commits a selection and participant
 scope, that scope is immutable: repeated confirmation of the same normalized
