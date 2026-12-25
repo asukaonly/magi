@@ -6,8 +6,32 @@ from typing import Any
 
 from ....utils.model_context_messages import build_working_context_message
 from ...asset_refs import normalize_asset_ref_payload
+from ..action_claims import unconfirmed_message
+from ..action_receipts import receipt_gap
+from ..contracts import CompletionDecision
+from ..evidence import ToolExecutionEvidence
 from .postprocessor import FunctionCallingPostprocessor, has_reviewed_recall
 from .types import ToolCallResult
+
+
+def blocked_outcome_message(
+    decision: CompletionDecision, content: str, *, user_input: str, evidence: list[ToolExecutionEvidence],
+) -> str:
+    """Never append an unsupported claim as a partial result, even on other failures."""
+    gap = receipt_gap(user_input, content, evidence)
+    if gap:
+        return unconfirmed_message(user_input, key=gap)
+    detail = " ".join(item.strip() for item in decision.observations if item.strip())
+    return partial_outcome_message(
+        detail or f"The runtime blocked completion: {decision.reason_code}.", content
+    )
+
+
+def partial_outcome_message(reason: str, content: str) -> str:
+    if not content.strip():
+        return reason
+    return f"{reason}\n\nPartial result (completion not verified):\n{content}"
+
 
 class FunctionCallingResponseMixin:
     """Build final-answer prompts and aggregate tool result presentation data."""

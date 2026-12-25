@@ -6,7 +6,6 @@ from typing import Any, cast
 
 from ....config.models import ThinkingDepth
 from ....core.logger import get_logger
-from ..action_claims import unconfirmed_message
 from ..action_receipts import receipt_gap
 from ....core.memory_lookup_policy import declines_record_lookup
 from ....llm.streaming_events import (
@@ -30,6 +29,7 @@ from ..model_context_port import ModelContextRunClosedError
 from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
 from .required_recall import execute_required_recall, failed_lookup_step
+from .responses import blocked_outcome_message, partial_outcome_message
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -597,13 +597,10 @@ class FunctionCallingLoopRunner:
                 observations=decision.observations,
                 max_repair_iterations=run_input.completion_policy.max_repair_iterations,
             )
-        gap = receipt_gap(run_input.turn.text, step_outcome.content, state.tool_evidence)
         return ExecutionOutcome(
             status="blocked",
-            content=(
-                unconfirmed_message(run_input.turn.text, key=gap)
-                if gap
-                else _blocked_outcome_message(decision, step_outcome.content)
+            content=blocked_outcome_message(
+                decision, step_outcome.content, user_input=run_input.turn.text, evidence=state.tool_evidence,
             ),
             failure_reason=decision.reason_code,
             error_text=" ".join(decision.observations),
@@ -650,7 +647,7 @@ class FunctionCallingLoopRunner:
                 state,
                 ExecutionOutcome(
                     status="failed",
-                    content=_partial_outcome_message(
+                    content=partial_outcome_message(
                         "The task budget ended before required completion repair.",
                         outcome.content,
                     ),
@@ -769,19 +766,6 @@ def _build_completed_outcome(
         ),
         iterations=step_outcome.iteration,
     )
-
-
-def _blocked_outcome_message(decision: CompletionDecision, content: str = "") -> str:
-    detail = " ".join(item.strip() for item in decision.observations if item.strip())
-    return _partial_outcome_message(
-        detail or f"The runtime blocked completion: {decision.reason_code}.", content
-    )
-
-
-def _partial_outcome_message(reason: str, content: str) -> str:
-    if not content.strip():
-        return reason
-    return f"{reason}\n\nPartial result (completion not verified):\n{content}"
 
 
 def _build_cancelled_outcome(
