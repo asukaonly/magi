@@ -7,6 +7,7 @@ import type { FirstChatHandoffSource } from '@/domain/chat/first-context';
 import { APP_EVENTS } from '@/constants/events';
 import { useAppNavigate } from '@/hooks/useAppNavigate';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
+import { firstChatImportOrigin } from '@/hooks/useFirstChatImportReturn';
 
 /** The optional shortcut checks existing connections only. Opening the catalog is user initiated. */
 export function FirstContextSourceOffer({ onConnected }: {
@@ -41,7 +42,9 @@ export function FirstContextSourceOffer({ onConnected }: {
       {t('chat.firstContextContinuation.connect')}
     </Button>
     <AddSourceSheet open={open} onOpenChange={setOpen} context="first_context"
-      footer={<Button type="button" variant="ghost" size="sm" onClick={() => navigate('/memory/sources')}>
+      footer={<Button type="button" variant="ghost" size="sm" onClick={() => navigate('/memory/sources', {
+        state: { firstChatImport: firstChatImportOrigin() },
+      })}>
         {t('chat.firstContextContinuation.import')}
       </Button>}
       onConnected={info => {

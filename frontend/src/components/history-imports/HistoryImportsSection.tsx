@@ -45,6 +45,9 @@ export type HistoryImportsAvailability =
 
 interface HistoryImportsSectionProps {
   onAvailabilityChange?: (availability: HistoryImportsAvailability) => void;
+  onEditorChange?: (job: HistoryImportJob | null) => void;
+  onRemoved?: (jobId: string) => void;
+  action?: React.ReactNode;
 }
 
 function jobLabel(job: HistoryImportJob, fallback: string): string {
@@ -71,6 +74,9 @@ function jobFallbackLabel(
 
 export default function HistoryImportsSection({
   onAvailabilityChange,
+  onEditorChange,
+  onRemoved,
+  action,
 }: HistoryImportsSectionProps = {}): JSX.Element {
   const { t, i18n } = useTranslation("app");
   const [jobs, setJobs] = useState<HistoryImportJob[]>([]);
@@ -209,6 +215,7 @@ export default function HistoryImportsSection({
     try {
       await historyImportsApi.delete(deleteTarget.job_id);
       if (!beginRequest('jobs')()) return;
+      onRemoved?.(deleteTarget.job_id);
       setJobs((current) =>
         current.filter((job) => job.job_id !== deleteTarget.job_id),
       );
@@ -242,6 +249,7 @@ export default function HistoryImportsSection({
             className="h-8 rounded-lg px-3 text-xs"
             onClick={() => {
               if (creating) {
+                onEditorChange?.(null);
                 setCreating(false);
                 return;
               }
@@ -261,11 +269,16 @@ export default function HistoryImportsSection({
           </Button>
         </div>
 
+        {action ? <div className="mt-3 flex justify-end">{action}</div> : null}
+
         {creating ? (
           <div className="mt-4 border-t border-[hsl(var(--memory-border)/0.58)] pt-5">
             <HistoryImportFlow
               initialJobId={draftJobId}
-              onJobUpdate={updateJob}
+              onJobUpdate={(job) => {
+                updateJob(job);
+                onEditorChange?.(job);
+              }}
               onActionStateChange={(state: HistoryImportFlowActionState) => {
                 setFlowBusy(state.busy);
               }}

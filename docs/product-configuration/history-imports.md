@@ -97,6 +97,13 @@ up to three records still visible in L1. It never reads withdrawn content from
 staging or fills gaps with another job's records. An unconfirmed job returns
 no records. Deleted or unknown jobs are unavailable.
 
+When a user starts in the first guided chat and opens Sources from its source
+catalog, that visit can return to the same conversation. Only a preview
+confirmed in the open editor can trigger the return. General source browsing,
+background progress updates and another conversation cannot create this
+handoff. The handoff carries job and session identity, never the file text.
+It exposes a verified preview in chat without submitting a question.
+
 ## Job recovery and progress
 
 Import jobs are durable and idempotent for the same selected content, resume after

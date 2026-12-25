@@ -28,6 +28,7 @@ import {
 } from '@/api/modules/sources';
 import { useChatShellStore } from '@/stores';
 import { useAppNavigate } from '@/hooks/useAppNavigate';
+import { useFirstChatImportReturn } from '@/hooks/useFirstChatImportReturn';
 import { isHistoryImportMemorySource } from '@/utils/memory-source-copy';
 import { cn } from '@/lib/utils';
 import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS, MEMORY_SECTION_SURFACE_CLASS } from './MemoryPageFrame';
@@ -482,6 +483,7 @@ const todaySummaryCache = createPageSnapshots<SourceTodaySummaryResponse | null>
 
 export const MemorySourcesPage = () => {
   const { t, i18n } = useTranslation('app');
+  const firstChat = useFirstChatImportReturn();
   const scope = JSON.stringify([i18n.language, new Date().toDateString()]);
   const navigate = useAppNavigate();
   const setActivePanel = useChatShellStore((state) => state.setActivePanel);
@@ -684,7 +686,16 @@ export const MemorySourcesPage = () => {
             />
           </>
         )}
-        <HistoryImportsSection onAvailabilityChange={setHistoryImportsAvailability} />
+        <HistoryImportsSection
+          onAvailabilityChange={setHistoryImportsAvailability}
+          onEditorChange={firstChat.onEditorChange}
+          onRemoved={firstChat.onRemoved}
+          action={firstChat.returnToChat && (
+            <Button size="sm" type="button" onClick={firstChat.returnToChat}>
+              {t('chat.firstContextSource.returnAfterImport')}
+            </Button>
+          )}
+        />
         <AddSourceSheet
           open={addSourceOpen}
           onOpenChange={setAddSourceOpen}
