@@ -26,6 +26,9 @@ async def search_memory(request: RetrievalRequest, http: Request):
     with interactive_model_budget() as budget:
         response = await _search(request, http, preview=False)
     response["trace"]["model_budget"] = budget.trace()
+    if response["trace"].get("query_expansion_skipped") == "timeout":
+        # The outer evidence-plan deadline can cancel the provider before its own timeout.
+        response["trace"]["model_budget"]["degraded"] = True
     return response
 
 
@@ -60,6 +63,7 @@ async def _search(request: RetrievalRequest, http: Request, *, preview: bool):
         limit=request.limit,
         include_conversation=request.include_conversation,
         archive_cursor=request.archive_cursor,
+        interactive_search=not preview,
     )
     run = retrieval_service.preview if preview else retrieval_service.query
     if client_id == "local-owner":

@@ -25,6 +25,23 @@ logger = logging.getLogger(__name__)
 _execute_plan = execute_layer_plan
 
 
+def _can_omit_redundant_expansion(
+    request: RetrievalQuery, decision: IntentDecision, payload: RetrievalPayload,
+) -> bool:
+    """Limit coverage checks to automatic, ordinary original-record browsing."""
+    if not request.interactive_search or request.query_mode or request.archive_cursor or request.include_conversation:
+        return False
+    shape = decision.recall_shape
+    return (
+        payload.trace.get("resolved_query_mode") in {"event_stream", "exact_fact"}
+        and not payload.trace.get("indexical_resolved")
+        and not decision.planned_day
+        and shape.operation == "search" and shape.desired_coverage != "exhaustive"
+        and shape.time_basis == "recorded" and shape.freshness == "retained"
+        and shape.required_fields == ("content",)
+    )
+
+
 class _HybridRetrievalExecutionHost(Protocol):
     _config: RetrievalConfig
     _llm_provider_bridge: Any
@@ -215,6 +232,13 @@ class HybridRetrievalExecutionMixin(
             return
 
         if host._llm_provider_bridge:
+            if (
+                l1 is not None
+                and _can_omit_redundant_expansion(request, decision, payload)
+                and await l1.covers_literal_scope(request, decision.time_range, payload.l1_events)
+            ):
+                payload.trace["query_expansion_skipped"] = "literal_scope_covered"
+                return
             await self._run_query_expansion(
                 original_query=request.query,
                 request=request,

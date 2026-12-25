@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Optional
 
 from .candidate_pool import review_candidates
@@ -14,6 +15,8 @@ from .models import IntentDecision, L1Conditions, RetrievalConfig, RetrievalQuer
 from .planned_mentions import prior_dated_statements
 from .retained_scope import RetainedSourceScope
 from .protocols import L1StoreProtocol
+
+logger = logging.getLogger(__name__)
 
 
 class L1Handler(L1ExecutionMixin):
@@ -83,6 +86,33 @@ class L1Handler(L1ExecutionMixin):
             limit=32, include_embedding_fields=False,
         )
         return [row for row in recent if matches(row)]
+
+    async def covers_literal_scope(
+        self, request: RetrievalQuery, window: TimeRange | None, candidates: list[dict[str, Any]],
+    ) -> bool:
+        """Prove that another active L1 plan cannot contribute a different original."""
+        needle = request.query.strip().casefold()
+        if not needle or not candidates or self._retained_scope is not None:
+            return False
+        ids = {
+            row["event_id"] for row in candidates
+            if row.get("event_id") and needle in str(row.get("content") or "").casefold()
+        }
+        if not ids or len(ids) > min(request.limit, 5):
+            return False
+        # Read at most one extra row, without a keyword or an inferred intent
+        # filter. This is a superset of the scope available to the expander.
+        try:
+            page = await self._store.query_events(
+                session_id=request.session_id, user_id=request.user_id, source_filters=request.source_filters or None,
+                start_time=window.start if window else None, end_time=window.event_end if window else None,
+                l1_retrieval_scopes=self._l1_retrieval_scopes, limit=len(ids) + 1,
+                include_embedding_fields=False,
+            )
+        except Exception as exc:
+            logger.debug("Cannot establish active coverage: %s", type(exc).__name__)
+            return False
+        return len(page) == len(ids) and {row.get("event_id") for row in page} == ids
 
     async def prior_plan_candidates(
         self, request: RetrievalQuery, decision: IntentDecision,

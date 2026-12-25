@@ -10,10 +10,14 @@ from typing import Optional, cast, Any
 
 from ..answer_support import FactSupport
 from .handlers import L1Handler
-from .models import L1Conditions, LayerQueryPlan, RetrievalPayload, RetrievalQuery, TimeRange
+from .models import L1Conditions, LayerQueryPlan, RetrievalConfig, RetrievalPayload, RetrievalQuery, TimeRange
 from .service_plan_execution import execute_layer_plan
 
 logger = logging.getLogger(__name__)
+
+
+def _expansion_timeout(config: RetrievalConfig, request: RetrievalQuery) -> float:
+    return config.interactive_expansion_timeout_seconds if request.interactive_search else config.query_expansion_timeout_seconds
 
 
 class HybridRetrievalQueryExpansionMixin:
@@ -64,7 +68,7 @@ class HybridRetrievalQueryExpansionMixin:
                 await host._govern_l1_candidates(extra, request=request, mode_plan=mode_plan)
 
         try:
-            await asyncio.wait_for(retrieve(), timeout=host._config.query_expansion_timeout_seconds)
+            await asyncio.wait_for(retrieve(), timeout=_expansion_timeout(host._config, request))
         except asyncio.TimeoutError:
             payload.trace["query_expansion_skipped"] = "timeout"
             return
@@ -102,7 +106,7 @@ class HybridRetrievalQueryExpansionMixin:
 
             expander = QueryExpander(
                 host._llm_provider_bridge,
-                timeout_seconds=host._config.query_expansion_timeout_seconds,
+                timeout_seconds=_expansion_timeout(host._config, request),
                 max_expansions=host._config.query_expansion_max_expansions,
             )
             expanded_queries = await expander.expand(original_query, missing_field=missing_field)

@@ -61,6 +61,8 @@ class RetrievalQuery:
     archive_cursor: str | None = None
     # Host-only. Personal retrieval projects, verifies and packs its own result page.
     for_finding_projection: bool = False
+    # Host-only. Browsing may bypass provably redundant active-store expansions.
+    interactive_search: bool = field(default=False, repr=False, compare=False)
     # Host monotonic time. Never part of the query identity or a continuation.
     fallback_deadline: float | None = field(default=None, repr=False, compare=False)
 
@@ -335,6 +337,8 @@ class RetrievalConfig:
     # Query expansion (LLM-based alternative query generation)
     query_expansion_enabled: bool = True
     query_expansion_timeout_seconds: float = 3.0
+    # Interactive expansion gets one attempt under the shared model deadline.
+    interactive_expansion_timeout_seconds: float = 6.0
     query_expansion_max_expansions: int = 2
 
     # Graph spreading activation (L2 knowledge graph BFS)

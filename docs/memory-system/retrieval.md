@@ -747,6 +747,17 @@ originals before retaining them on an interrupted search. Changing the query,
 identity or filters invalidates both reads. Measure first visible text and
 final completion separately.
 
+For an ordinary interactive search, a separate query-expansion call can
+be omitted when a bounded probe proves that the literal matches already
+cover every original accessible to an additional active L1 expansion plan.
+Check identities with one extra row in a superset of that plan's scope.
+An additional ID or failed check keeps expansion eligible. This proof says
+nothing about archive coverage, corrections or answer sufficiency. Those
+steps still run. Retain supplied semantic variants and the dedicated missing
+fact path. The single interactive expansion attempt has a six-second limit
+within the shared request budget. Chat and tools keep their own timeouts.
+Paired reads never use the active-store coverage shortcut.
+
 The debug retrieval trace carries request-scoped `timing_ms` measurements.
 Total is wall time inside the hybrid service. Intent, L1 paths, plan execution,
 archive, fusion and grounding can overlap. Path times accumulate across plans

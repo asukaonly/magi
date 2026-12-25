@@ -277,6 +277,69 @@ async def test_comparison_backstop_preserves_request_scope_and_decision_time():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("interactive, expected_timeout", [(True, 6.0), (False, 3.0)])
+async def test_single_expansion_allowance_is_scoped_to_interactive_search(interactive, expected_timeout):
+    service = HybridRetrievalService(_make_memory())
+    bridge = SimpleNamespace(chat=AsyncMock(return_value="[]"))
+    service._llm_provider_bridge = bridge
+    request = RetrievalQuery(query="Kyoto", interactive_search=interactive)
+    await service._run_query_expansion(
+        original_query=request.query, request=request, payload=RetrievalPayload(),
+    )
+    bridge.chat.assert_awaited_once()
+    assert bridge.chat.await_args.kwargs["timeout_seconds"] == expected_timeout
+
+
+@pytest.mark.asyncio
+async def test_standalone_expansion_requires_room_for_another_original():
+    from dataclasses import replace
+
+    from magi.memory.hybrid_retrieval.recall_shape import RecallShape
+
+    event = {"event_id": "one", "content": "My Kyoto notebook"}
+    store = _make_l1_store([event])
+    store.query_events = AsyncMock(return_value=[event])
+    service = HybridRetrievalService(_make_memory(l1=store))
+    service._llm_provider_bridge = MagicMock()
+    expansion = AsyncMock()
+    request = RetrievalQuery(query="Kyoto", user_id="me", interactive_search=True)
+    decision = IntentDecision(time_range=TimeRange(start=12, end=27))
+
+    async def run(query=request, intent=decision, mode="event_stream", events=None):
+        expansion.reset_mock()
+        payload = RetrievalPayload(
+            l1_events=events if events is not None else [event], trace={"resolved_query_mode": mode},
+        )
+        await service._maybe_run_query_expansion(service, intent, query, payload, l1=service._l1)
+        return payload.trace
+
+    with patch.object(service, "_run_query_expansion", expansion):
+        trace = await run()
+        expansion.assert_not_awaited()
+        assert trace["query_expansion_skipped"] == "literal_scope_covered"
+        scope = store.query_events.await_args.kwargs
+        assert (scope["user_id"], scope["limit"], scope["start_time"], scope["end_time"]) == ("me", 2, 12, 27)
+        assert not scope.get("query")
+        for args in (
+            {"query": replace(request, interactive_search=False)},
+            {"query": replace(request, query="京都")},
+            {"query": replace(request, include_conversation=True)},
+            {"query": replace(request, archive_cursor="x" * 32)},
+            {"intent": replace(decision, recall_shape=RecallShape(operation="count"))},
+            {"intent": replace(decision, expanded_queries=["京都"])},
+            {"mode": "current_state"}, {"events": []},
+        ):
+            await run(**args)
+            expansion.assert_awaited_once()
+        store.query_events.return_value = [event, {"event_id": "two", "content": "宇治"}]
+        await run()
+        expansion.assert_awaited_once()
+        store.query_events.side_effect = RuntimeError("no coverage proof")
+        await run()
+        expansion.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_query_expansion_preserves_request_scope_and_time():
     svc = HybridRetrievalService(
         _make_memory(),
