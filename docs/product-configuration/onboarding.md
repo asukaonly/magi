@@ -98,7 +98,7 @@ It focuses on:
 - device language selection through the welcome screen and guided setup
 - first-run model setup shows the selected provider's core model, fast model and chat endpoint by default. The user can collapse these settings without changing the draft. A restored chat-specific endpoint takes precedence over the common address, matching connection verification
 - first-run setup edits a single provider. Selecting another provider asks before discarding edits or replacing a recovered form. Reverting all editable fields to the selected template removes the prompt, including after navigating between steps. Reselecting the same provider keeps the draft. Switching only replaces the form. The center retains its last saved configuration until the new one is verified and saved. Never carry one provider's credentials over to another.
-- the provider chooser cannot submit a hidden configuration. Next becomes available only when a valid provider editor is visible and the catalog has loaded. During a connection test, switching providers is unavailable.
+- the provider chooser cannot submit a hidden configuration. Next becomes available only when a valid provider editor is visible and the catalog has loaded. During a connection test, keep the active editor visible, lock provider changes, step navigation and sample visits, and ignore responses that no longer belong to this editor.
 - custom providers keep the required endpoint, core model and API format visible. The fast model and provider name start expanded and can be collapsed. An empty fast model follows the entire core model ID until the user supplies a separate ID. Local or private OpenAI-compatible endpoints may be configured without authentication
 - model setup must verify the selected chat model before advancing; a successful manual verification is reused while the provider, API key, endpoint, billing plan, API format, and primary model remain unchanged, and any change to those connection settings requires verification again
 - AI persona selection or lightweight persona creation. Each preset keeps its
@@ -166,12 +166,18 @@ when the center reports no enabled sources. Open the shared source catalog
 only on request and use the first-context sync scope. The full Sources page
 remains available for manual configuration and history imports. Bind the
 preview to the first chat session and retire it on dismissal, memory clearing
-or the second user turn. Do not carry record text in the handoff.
+or the second user turn. A manual import started through this path can return
+to that session using only its session and job identifiers. Recheck the job's
+visible records on return. Do not carry record text in the handoff.
 
 Offer evidence, an editable question draft and a recall action only for
 visible records. Recall passes an event ID in navigation state, checks that
-the original is still visible and pre-fills an editable excerpt. The user
-decides when to search or send. In ordinary results a single original, its
+the original is still visible and selects an editable excerpt, preferring body
+text over a Markdown heading. The user decides when to search or send. For a
+conversation-only original, including questions and replies requires explicit
+opt-in for that search. Keep the original accessible during search and label
+only a direct event ID match in the returned order. An unsuccessful, interrupted
+or partial search cannot establish that the record is missing. In ordinary results a single original, its
 singleton evidence bundle and its timeline excerpt count once. Preserve
 multi-record summaries and the developer's raw layer view.
 
@@ -280,7 +286,9 @@ station photos on either side of the track update, and the update itself).
 The source sheet explains these records, distinguishes photo metadata from
 image access and shows the seven source counts from the edition. The reader
 can distinguish the four citations, the selected chapters and the full day.
-The November 24 timeline reveals the contemporary exchange before the visit
+The November 24 timeline links to the evening note without requiring the
+reader to scroll through the day. Its chapter records and the song's citations
+have distinct headings. The timeline reveals the contemporary exchange before the visit
 moves to a Friday evening 25 days later. Choosing quiet ends suggestions
 until the reader explicitly revisits Friday and asks to continue. Six topics
 are accessible independently. The bookshop thread can be opened at Seven's
@@ -292,7 +300,9 @@ inspect older conversations, search original records by keyword and source, and
 accept or dismiss proposals. Only options returned by the service can change
 the sample. The review tab shows actionable questions and the outcome of
 the camping decision. Clarifying that the research was for someone else
-unlocks a scripted follow-up using the same original evidence. Dismissing
+unlocks a scripted follow-up using the same eight accessible originals.
+The clarification leaves Cheng's own travel intentions unknown. Focus moves
+to the full follow-up question, which a single activation submits. Dismissing
 the suggestion never implies that clarification. The weekend question remains open for discussion
 without creating a preference. Display localized feedback for a confirmed
 decision, separately from the characters' own words.
