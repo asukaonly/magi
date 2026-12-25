@@ -17,7 +17,7 @@ from ....memory.history_imports.service import (
     HistoryImportValidationError,
 )
 from ....memory.provider import get_history_import_service
-from ...services.file_transfers import TransferError, resolve_uploaded_files, uploaded_source_names
+from ...services.file_transfers import TransferError, consume_history_uploads
 from .router import memory_router
 
 
@@ -280,10 +280,6 @@ def _require_service() -> Any:
     return service
 
 
-async def _uploaded_paths(resource_ids: list[str]) -> list[str]:
-    return [str(path) for path in await resolve_uploaded_files(resource_ids, "history")]
-
-
 def _raise_service_error(exc: Exception) -> None:
     if isinstance(exc, TransferError):
         raise HTTPException(exc.status, detail={"error_code": exc.code}) from exc
@@ -321,7 +317,8 @@ async def preview_markdown_history(
     body: MarkdownHistoryPreviewBody,
 ) -> HistoryImportJobResponse:
     try:
-        job = await _require_service().preview_markdown_paths(await _uploaded_paths(body.resource_ids), source_names=await uploaded_source_names(body.resource_ids))
+        async with consume_history_uploads(body.resource_ids) as files:
+            job = await _require_service().preview_markdown_paths(list(files), source_names=files)
     except Exception as exc:
         _raise_service_error(exc)
         raise
@@ -337,11 +334,10 @@ async def append_markdown_history(
     body: MarkdownHistoryPreviewBody,
 ) -> HistoryImportAppendResponse:
     try:
-        result = await _require_service().append_markdown_paths(
-            job_id=job_id,
-            paths=await _uploaded_paths(body.resource_ids),
-            source_names=await uploaded_source_names(body.resource_ids),
-        )
+        async with consume_history_uploads(body.resource_ids) as files:
+            result = await _require_service().append_markdown_paths(
+                job_id=job_id, paths=list(files), source_names=files,
+            )
     except Exception as exc:
         _raise_service_error(exc)
         raise
@@ -385,12 +381,13 @@ async def preview_importer_history(
     body: HistoryImporterPreviewBody,
 ) -> HistoryImportJobResponse:
     try:
-        job = await _require_service().preview_importer_paths(
-            plugin_id=plugin_id,
-            importer_id=importer_id,
-            connection_id=body.connection_id,
-            paths=await _uploaded_paths(body.resource_ids),
-        )
+        async with consume_history_uploads(body.resource_ids) as files:
+            job = await _require_service().preview_importer_paths(
+                plugin_id=plugin_id,
+                importer_id=importer_id,
+                connection_id=body.connection_id,
+                paths=list(files),
+            )
     except Exception as exc:
         _raise_service_error(exc)
         raise

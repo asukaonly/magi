@@ -156,7 +156,14 @@ def test_public_preview_route_requires_and_forwards_connection_id(monkeypatch) -
     from fastapi.testclient import TestClient
     from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 
-    monkeypatch.setattr(history_import_routes, "_uploaded_paths", AsyncMock(return_value=["/tmp/export.zip"]))
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def uploaded(resource_ids):
+        assert resource_ids == ["uploaded-export"]
+        yield {"/tmp/export.zip": "export.zip"}
+
+    monkeypatch.setattr(history_import_routes, "consume_history_uploads", uploaded)
     preview = AsyncMock(side_effect=HistoryImportValidationError("selected-connection"))
     monkeypatch.setattr(history_import_routes, "_require_service", lambda: SimpleNamespace(preview_importer_paths=preview))
     app = FastAPI()

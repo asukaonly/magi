@@ -95,7 +95,10 @@ API requests contain center resource IDs, never native client paths. Uploads use
 and reserve a bounded private staging area (8 GiB / 1,000 resources, 24-hour TTL).
 History files are limited to 256 MiB each and backups to 2 GiB; domain-specific
 parser limits still apply. Original relative names and modification times survive
-staging. Full user-content clear removes staged uploads. Import progress remains
+staging. A history preview or append consumes its completed uploads once and
+removes those transfer copies when parsing ends, including on parser failure.
+The parsed preview belongs to the import job until discarded. Unclaimed uploads
+remain subject to expiry. Full user-content clear removes staged uploads. Import progress remains
 owned by the center after preview/confirmation; closing a client does not stop it.
 
 Completed memory backups and exports offer **Save to this device**. The desktop

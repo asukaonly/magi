@@ -57,7 +57,8 @@ async def test_resolves_only_complete_resources_of_the_expected_purpose(client):
         await transfers.resolve_uploaded_files([payload["resource_id"]], "restore")
     paths = await transfers.resolve_uploaded_files([payload["resource_id"]], "history")
     assert paths[0].read_bytes() == b"abcdef"
-    assert await transfers.uploaded_source_names([payload["resource_id"]]) == {str(paths[0]): "diary/notes.md"}
+    async with transfers.consume_history_uploads([payload["resource_id"]]) as names:
+        assert list(names.values()) == ["diary/notes.md"]
 
 
 def test_rejects_client_paths_oversized_chunks_and_reservation_overflow(client, monkeypatch):
@@ -81,9 +82,9 @@ async def test_uploaded_markdown_retains_relative_names_and_stable_fingerprints(
         client.post("/api/files/uploads", json=payload)
         chunk(client, payload["resource_id"], 0, raw)
         ids.append(payload["resource_id"])
-    paths = [str(path) for path in await transfers.resolve_uploaded_files(ids, "history")]
-    names = await transfers.uploaded_source_names(ids)
-    parsed, fingerprints, _, _ = _parse_markdown_selection(paths, names)
+    async with transfers.consume_history_uploads(ids) as names:
+        parsed, fingerprints, _, _ = _parse_markdown_selection(list(names), names)
+    assert not any(os.path.exists(path) for path in names)
     assert set(fingerprints) == {"diary/notes.md", "work/notes.md"}
     assert len({source.source_id for source in parsed}) == 2
 
@@ -127,3 +128,33 @@ def test_cancel_releases_reservation_but_preserves_completed_resources(client, m
     assert client.post("/api/files/uploads", json=payload).status_code == 200
     chunk(client, payload["resource_id"], 0, b"abcdef")
     assert client.delete(endpoint).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_parser_failure_cleans_only_its_own_transfer_copies(client, tmp_path):
+    payload = spec()
+    key = payload["resource_id"]
+    client.post("/api/files/uploads", json=payload)
+    chunk(client, key, 0, b"abcdef")
+    with pytest.raises(ValueError, match="parser failed"):
+        async with transfers.consume_history_uploads([key]) as names:
+            assert client.post("/api/files/uploads", json=payload).json()["received"] == 0
+            chunk(client, key, 0, b"abcdef")
+            raise ValueError("parser failed")
+    assert not any(os.path.exists(path) for path in names)
+    assert len(list((tmp_path / "file-transfers").iterdir())) == 1
+    async with transfers.consume_history_uploads([key]) as second:
+        assert second.keys() != names.keys()
+    assert not list((tmp_path / "file-transfers").iterdir())
+
+
+@pytest.mark.asyncio
+async def test_history_parser_cannot_consume_a_restore_upload(client):
+    payload = spec(purpose="restore")
+    key = payload["resource_id"]
+    client.post("/api/files/uploads", json=payload)
+    chunk(client, key, 0, b"abcdef")
+    with pytest.raises(transfers.TransferError, match="resource_not_ready"):
+        async with transfers.consume_history_uploads([key]):
+            pytest.fail("Unexpected restore access")
+    assert (await transfers.resolve_uploaded_files([key], "restore"))[0].read_bytes() == b"abcdef"

@@ -7,9 +7,11 @@ import os
 import shutil
 import threading
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -196,31 +198,58 @@ async def discard_upload(resource_id: str) -> dict[str, bool]:
     return await asyncio.to_thread(_run, discard)
 
 
+def _complete_upload(resource_id: str, purpose: str) -> tuple[Path, UploadState]:
+    state = _read(resource_id)
+    if state.purpose != purpose or state.received != state.size:
+        raise TransferError("resource_not_ready", 409)
+    path = _root() / resource_id / "content" / state.name
+    if path.stat().st_size != state.size:
+        raise TransferError("resource_integrity_error", 409)
+    return path, state
+
+
 async def resolve_uploaded_files(resource_ids: list[str], purpose: Literal["history", "restore"]) -> list[Path]:
     """Resolve complete resources of the expected purpose without accepting client paths."""
     def resolve() -> list[Path]:
-        result = []
-        for resource_id in resource_ids:
-            state = _read(resource_id)
-            if state.purpose != purpose or state.received != state.size:
-                raise TransferError("resource_not_ready", 409)
-            path = _root() / resource_id / "content" / state.name
-            if path.stat().st_size != state.size:
-                raise TransferError("resource_integrity_error", 409)
-            result.append(path.resolve(strict=True))
-        return result
+        return [_complete_upload(key, purpose)[0].resolve(strict=True) for key in resource_ids]
     return await asyncio.to_thread(_run, resolve)
 
 
-async def uploaded_source_names(resource_ids: list[str]) -> dict[str, str]:
-    """Preserve selected relative names independently of staging paths."""
-    def names() -> dict[str, str]:
-        result = {}
-        for resource_id in resource_ids:
-            state = _read(resource_id)
-            result[str((_root() / resource_id / "content" / state.name).resolve(strict=True))] = state.source_name
-        return result
-    return await asyncio.to_thread(_run, names)
+@asynccontextmanager
+async def consume_history_uploads(resource_ids: list[str]) -> AsyncIterator[dict[str, str]]:
+    """Give the parser private paths, then release the transfer copies on success or failure."""
+    claimed: list[Path] = []
+
+    def claim() -> dict[str, str]:
+        files = [_complete_upload(key, "history") for key in dict.fromkeys(resource_ids)]
+        names = {}
+        for path, state in files:
+            # A second selection can reuse the same resource ID while parsing.
+            # Only the directory claimed by this request belongs to its cleanup.
+            directory = path.parent.parent
+            owned = directory.rename(directory.with_name(f"preview-{uuid4()}"))
+            claimed.append(owned)
+            names[str((owned / "content" / state.name).resolve(strict=True))] = state.source_name
+        return names
+
+    def release() -> None:
+        with _LOCK:
+            for directory in claimed:
+                if directory.exists():
+                    shutil.rmtree(directory)
+
+    pending = asyncio.create_task(asyncio.to_thread(_run, claim))
+    try:
+        try:
+            names = await asyncio.shield(pending)
+        except asyncio.CancelledError:
+            # A worker thread cannot be cancelled halfway through a directory move.
+            await pending
+            raise
+        yield names
+    finally:
+        if claimed:
+            await asyncio.to_thread(release)
 
 
 async def clear_uploaded_files() -> dict[str, int]:
