@@ -553,7 +553,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const testAndPersistLlmConnection = async (
     force = false,
   ): Promise<boolean> => {
-    if (!(await testLlmConnection(force))) {
+    if (!(await testLlmConnection(force)) || !mountedRef.current) {
       return false;
     }
     return persistOnboardingDraft();
@@ -713,7 +713,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   };
 
   const handleNext = async () => {
-    if (writeIssue || saving) return;
+    if (writeIssue || nextDisabled) return;
     if (current === LLM_SETUP_STEP) {
       if (!llmValid) {
         toast.warning(t("llm.completeSelections"));
@@ -762,6 +762,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   };
 
   const handlePrev = () => {
+    if (previousDisabled) return;
     if (current === LLM_SETUP_STEP) {
       setChoosingLocation(true);
       return;
@@ -832,34 +833,31 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             ? t("actions.finishContext")
             : t("actions.skipContext")
       : t("actions.next");
-  const previousDisabled =
+  const navigationPending =
     saving ||
+    finishingRuntime ||
+    llmConnectionTestState.loading ||
+    llmConnectionConfigPending ||
     firstContextStorySubmitting ||
+    (current === PERSONA_STEP && (personaGenerating || personaConfirming)) ||
+    (isFirstContextHistoryRoute && historyImportActionState.busy);
+  const previousDisabled =
+    navigationPending ||
     (current === FIRST_CONTEXT_STEP &&
       (firstContextProgress.submitted ||
-        firstContextProgress.sendUncertain)) ||
-    llmConnectionConfigPending ||
-    (isFirstContextHistoryRoute && historyImportActionState.busy) ||
-    (current === PERSONA_STEP &&
-      (personaGenerating || personaConfirming));
+        firstContextProgress.sendUncertain));
   const nextDisabled =
-    finishingRuntime ||
-    saving ||
-    firstContextStorySubmitting ||
-    llmConnectionConfigPending ||
-    llmConnectionTestState.loading ||
+    navigationPending ||
     (current === LLM_SETUP_STEP && !llmValid) ||
     historyImportRestoring ||
     historyImportPreparingSelection ||
-    (historyImportAwaitingConfirmation &&
-      (!historyImportActionState.canConfirm || historyImportActionState.busy)) ||
-    (current === PERSONA_STEP && (personaGenerating || personaConfirming));
+    (historyImportAwaitingConfirmation && !historyImportActionState.canConfirm);
 
   const renderStepContent = () => {
     if (current === LLM_SETUP_STEP) {
       return (
         <LLMSetupStep
-          disabled={saving}
+          disabled={saving || llmConnectionTestState.loading}
           value={llmValue}
           hasProviderDraft={llmSetup.hasProviderDraft}
           memoryModelStatus={memoryModelStatus}
@@ -1019,11 +1017,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   return (
     <OnboardingFrame
       steps={steps}
-      sampleAccess={previousDisabled || llmConnectionTestState.loading || finishingRuntime || historyImportRestoring ? 'disabled' : 'enabled'}
+      sampleAccess={previousDisabled || historyImportRestoring ? 'disabled' : 'enabled'}
       current={current}
       language={onboardingLanguage}
       onLanguageChange={handleLanguageChange}
-      languageDisabled={saving || llmConnectionTestState.loading || personaConfirming || finishingRuntime || firstContextStorySubmitting}
+      languageDisabled={navigationPending}
       column={current === LLM_SETUP_STEP ? "models" :
         current === FIRST_CONTEXT_STEP && firstContextProgress.route === "activity" ? "sources" : "workspace"}
       scrollable={current === LLM_SETUP_STEP}

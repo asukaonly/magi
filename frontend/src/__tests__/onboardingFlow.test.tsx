@@ -1982,6 +1982,29 @@ describe("OnboardingFlow (linear 5-step)", () => {
     );
   });
 
+  it.each(["actions.next", "llmSetup.verifyConnection"])(
+    "keeps the provider and navigation locked during %s and ignores a detached result",
+    async (action) => {
+      const user = userEvent.setup();
+      const test = deferred<Awaited<ReturnType<typeof configApi.testLLMProviderConnection>>>();
+      vi.mocked(configApi.testLLMProviderConnection).mockReturnValueOnce(test.promise);
+      const view = render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) }} />);
+      await user.click(await screen.findByTestId("llm-setup-provider-openai"));
+      await user.type(screen.getByTestId("llm-setup-api-key"), "test-key");
+      await user.click(screen.getByRole("button", { name: action }));
+      const previous = screen.getByRole("button", { name: "actions.previous" });
+      expect(previous).toBeDisabled();
+      expect(screen.getByRole("button", { name: "sampleVisit.open" })).toBeDisabled();
+      expect(screen.getByTestId("llm-setup-api-key")).toBeDisabled();
+      await user.click(previous);
+      expect(screen.queryByRole("heading", { name: "location.title" })).toBeNull();
+      view.unmount();
+      test.resolve({ model: "gpt-4o", latency_ms: 2000, preview: "hello" });
+      await test.promise;
+      expect(configApi.updateOnboardingDraft).not.toHaveBeenCalled();
+    },
+  );
+
   it("stays on model setup when automatic validation fails", async () => {
     const user = userEvent.setup();
     localStorageMock.getItem.mockReturnValue(null);
@@ -1999,6 +2022,8 @@ describe("OnboardingFlow (linear 5-step)", () => {
       await screen.findByText("llm.providerConfiguration.testFailed"),
     ).toBeInTheDocument();
     expect(screen.getByTestId("llm-setup-api-key")).toHaveValue("bad-key");
+    expect(screen.getByRole("button", { name: "actions.previous" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "sampleVisit.open" })).toBeEnabled();
     expect(
       screen.queryByRole("button", { name: /Ember/i }),
     ).not.toBeInTheDocument();
