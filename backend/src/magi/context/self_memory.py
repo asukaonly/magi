@@ -5,14 +5,17 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from ..memory.chat_association import ChatAssociation
+from ..memory.l0.contracts import AttentionExchange
 from ..personality.feature_flags import get_personality_feature_flags
 from ..personality.loader import PersonalityConfig
 from ..personality.reflection_policy import PersonaChatState
+from ..personality.reflection_situation import ReflectionHints
 from ..personality.turn_planner import (
     PersonaTurnPlan,
     PersonaTurnPlanner,
 )
 from .recent_life_brief import RecentLifeBriefService
+from .scenarios import Scenario
 from .schema import (
     ProfileMemoryContext,
     RetrievalMemoryContext,
@@ -42,6 +45,7 @@ class PromptSelfMemoryMixin:
         persona_turn_plan: "Optional[PersonaTurnPlan]" = None,
         persona_name: str,
         allow_implicit_memory: bool = True,
+        recent_exchanges: tuple[AttentionExchange, ...] = (),
     ) -> SelfMemoryContext:
         payload = (retrieved_memory_payload or {}) if allow_implicit_memory else {}
         preference_memory = payload.get("preference_memory", {})
@@ -91,8 +95,18 @@ class PromptSelfMemoryMixin:
             service = self.persona_journal_service_factory()
             if service is not None:
                 try:
+                    hints = ReflectionHints()
+                    if scenario == Scenario.CHAT and session_id:
+                        associated = association.quotes if association else ()
+                        if association and association.exchange:
+                            associated = (*associated, association.exchange.user)
+                        hints = ReflectionHints.from_turn(
+                            user_id=user_id, session_id=session_id, exchanges=recent_exchanges,
+                            workbench=retrieval_memory.l0_workbench, associated=associated,
+                        )
                     state = await service.chat_state(
                         user_id=user_id, persona_id=persona_id, session_id=session_id or "", query=user_message,
+                        hints=hints,
                     )
                 except Exception:
                     # A failed authorization must not fall back to raw relationship rows.

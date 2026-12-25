@@ -170,6 +170,7 @@ class ContextAssemblyService:
             workspace_path=resolved_workspace_path,
             attachments=list(attachments or []),
             allow_implicit_memory=allow_implicit_memory,
+            recent_exchanges=recent_exchanges if allow_implicit_memory and scenario == Scenario.CHAT else (),
         )
         if resolved_persona_id:
             prompt_context.metadata["persona_id"] = resolved_persona_id

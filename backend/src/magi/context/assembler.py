@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, List, Optional
 
+from ..memory.l0.contracts import AttentionExchange
 from .schema import (
     IdentityConstraintContext,
     ProfileMemoryContext,
@@ -89,6 +90,7 @@ class PromptContextAssembler(PromptSelfMemoryMixin):
         workspace_path: str | None = None,
         attachments: Optional[List[Dict[str, Any]]] = None,
         allow_implicit_memory: bool = True,
+        recent_exchanges: tuple[AttentionExchange, ...] = (),
     ) -> PromptAssemblyContext:
         self_mem = await self._build_self_memory_context(
             self_memory=self_memory,
@@ -101,6 +103,7 @@ class PromptContextAssembler(PromptSelfMemoryMixin):
             retrieved_memory_payload=retrieved_memory_payload,
             persona_name=persona_name,
             allow_implicit_memory=allow_implicit_memory,
+            recent_exchanges=recent_exchanges,
         )
         identity = self._build_identity_constraints(
             persona_turn_plan=self_mem.persona_turn_plan,

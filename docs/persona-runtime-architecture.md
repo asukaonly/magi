@@ -598,3 +598,14 @@ Discussion never auto-sends a user message. Opt-in proactive sharing offers at m
 one recent thought per rolling day, after a visible chat page has been quiet for
 30 seconds. It is an application card, not a transcript message or OS/channel push.
 The service cannot reflect while stopped or while the host sleeps.
+
+### Turn-local journal cues
+
+Only ordinary chat with implicit memory enabled can pass the already visible
+[attention exchanges](memory-system/attention.md#turn-local-prompt-selection)
+to journal selection. The latest user turn can disambiguate a continuation.
+Assistant terms can damp repeats only. Active direct attention in the same
+user session and a pinned association's user side can corroborate an existing
+cue. These hints are ephemeral. Never append them to search or embedding
+queries, prompts, trace payloads, or the raw message used by relationship
+policy. They confer no new authority to recall or disclose anything.

@@ -13,6 +13,7 @@ import pytest
 from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
 from magi.personality.loader import PersonalityConfig
 from magi.personality.reflection_policy import PersonaChatState
+from magi.personality.reflection_situation import ReflectionHints
 from magi.utils.runtime import RuntimePaths
 
 
@@ -105,7 +106,7 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
         request["user_message"] = "How have I been doing?"
         ordinary = await assembler.assemble(**request)
         self.assertEqual(ordinary.profile_memory.prompt_summary, ["test-profile-summary"])
-        journal.chat_state.assert_awaited_once_with(user_id="owner", persona_id="test-active-id", session_id="session", query=request["user_message"])
+        journal.chat_state.assert_awaited_once_with(user_id="owner", persona_id="test-active-id", session_id="session", query=request["user_message"], hints=ReflectionHints())
         self.assertEqual(ordinary.self_memory.persona_journal_entries, [{"text": "test-journal-entry"}])
         self.assertEqual(ordinary.self_memory.recent_life_brief, ["test-life-brief"])
         self.assertEqual(ordinary.self_memory.retrieval_memory.l0_workbench, [{"text": "test-workbench"}])
@@ -360,7 +361,35 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(memory.persona_id, "second")
         self.assertEqual(package.prompt_context.self_memory.persona_turn_plan.persona_name, "First")
-        journal.chat_state.assert_awaited_once_with(user_id="owner", persona_id="first", session_id="new", query="Hello")
+        journal.chat_state.assert_awaited_once_with(
+            user_id="owner", persona_id="first", session_id="new", query="Hello", hints=ReflectionHints(),
+        )
+
+    async def test_journal_continuity_does_not_extend_search_or_prompt(self):
+        from magi.memory.l0.contracts import AttentionExchange
+
+        recent = (AttentionExchange("t1", "private-reference", "previous-reply"),)
+        journal = SimpleNamespace(chat_state=AsyncMock(return_value=PersonaChatState()))
+        retrieve = AsyncMock(return_value={})
+        service = ContextAssemblyService(
+            agent_id="chat", agent_type="chat",
+            prompt_context_assembler=PromptContextAssembler(persona_journal_service_factory=lambda: journal),
+            prompt_context_renderer=PromptContextRenderer(), memory=_FakeMemory(), retrieval_memory_provider=retrieve,
+        )
+        params = dict(user_id="u1", session_id="s1", task_category="general", user_message="It broke.",
+                      recent_exchanges=recent)
+        package = await service.build_prompt_package(**params)
+        self.assertEqual(journal.chat_state.await_args.kwargs["hints"].exchanges, recent)
+        self.assertEqual(journal.chat_state.await_args.kwargs["query"], "It broke.")
+        self.assertEqual(retrieve.await_args.kwargs["query"], "It broke.")
+        self.assertEqual(package.memory_retrieval_status, "empty")
+        self.assertNotIn("private-reference", str(package.prompt_context))
+        self.assertNotIn("previous-reply", package.working_context)
+        await service.build_prompt_package(**params, scenario="code")
+        self.assertEqual(journal.chat_state.await_args.kwargs["hints"], ReflectionHints())
+        journal.chat_state.reset_mock()
+        await service.build_prompt_package(**params, allow_implicit_memory=False)
+        journal.chat_state.assert_not_awaited()
 
     async def test_missing_pinned_persona_never_uses_active_journal(self):
         assembler = PromptContextAssembler()

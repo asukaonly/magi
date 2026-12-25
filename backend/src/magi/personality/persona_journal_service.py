@@ -29,6 +29,7 @@ from .reflection_grounding import has_grounded_authorship, review_payload, valid
 from .reflection_lineage import ReflectionLineage, build_lineage
 from .reflection_models import ReflectionBatch, ReflectionDetail, ReflectionEvidenceDetail, ReflectionPage, ReflectionReview, ReflectionShare
 from .reflection_policy import PersonaChatState, ReflectionPolicy, Use, read_policy
+from .reflection_situation import ReflectionHints
 from .reflection_store import ReflectionStore
 
 _VOICE_DRIFT_HIT_THRESHOLD = 2
@@ -315,6 +316,7 @@ class PersonaJournalService:
 
     async def chat_state(
         self, *, user_id: str, persona_id: str, query: str, session_id: str = "",
+        hints: ReflectionHints = ReflectionHints(),
     ) -> PersonaChatState:
         """Bind dynamic context to one recipient and recheck it at provider dispatch."""
         if not get_config().agent.personality.enable_state_memory:
