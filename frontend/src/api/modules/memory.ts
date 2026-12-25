@@ -684,7 +684,8 @@ export const memoryApi = {
   }): Promise<MemorySearchResultPayload> => {
     const { signal, ...filters } = options ?? {};
     const result = unwrapMemoryResponse(await api.post<MemorySearchResultPayload>(
-      '/memory/search', { ...filters, query, limit: options?.limit ?? 20 }, { signal },
+      // A local model can be busy indexing the same import. Keep explicit cancellation available.
+      '/memory/search', { ...filters, query, limit: options?.limit ?? 20 }, { signal, timeout: 90_000 },
     ));
     z.object({ trace: z.object({ archive_coverage: archiveCoverage.optional() }) }).parse(result);
     validateMemorySearchDisplay(result);

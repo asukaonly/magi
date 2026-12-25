@@ -372,7 +372,7 @@ function RecallView({ eventId }: { eventId: string | null }) {
       <section data-testid="memory-recall-search" className="space-y-4">
         {selected ? (
           <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
-            <div className="min-w-0 space-y-1">
+            <div className="min-w-0 flex-1 space-y-1">
               {speaker && <span className="text-xs font-medium text-foreground">{speaker}</span>}
               <p className="wrap-break-word" role="status">
                 {hasSearched || searchQuery !== selected.excerpt
@@ -380,6 +380,9 @@ function RecallView({ eventId }: { eventId: string | null }) {
                   : t('memory.recall.fromRecord')}
               </p>
             </div>
+            <MemoryEvidenceButton label={t('memory.recall.viewOriginal')} target={{
+              recordRef: { kind: 'event', id: selected.event_id }, title: selected.excerpt,
+            }} onChanged={recordDraft.reset} />
             <Button size="sm" variant="ghost" className="shrink-0 px-2" aria-label={t('memory.recall.endSelection')}
               onClick={() => { recordDraft.reset(); recordDraft.input.current?.focus(); }}>
               <X className="size-4" aria-hidden />
@@ -411,7 +414,7 @@ function RecallView({ eventId }: { eventId: string | null }) {
             }}
           />
           <Button onClick={runSearch} disabled={searching || !searchQuery.trim()} aria-label={t('common.search')}>
-            {searching ? <LoadingSpinner className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+            {searching ? <LoadingSpinner className="h-4 w-4 text-primary-foreground" /> : <Search className="h-4 w-4" />}
           </Button>
         </div>
 
@@ -470,9 +473,6 @@ function RecallView({ eventId }: { eventId: string | null }) {
               recordDraft.input.current?.focus();
               recordDraft.input.current?.select();
             }}>{t('memory.recall.tryOtherWords')}</Button>
-            <MemoryEvidenceButton label={t('memory.recall.viewOriginal')} target={{
-              recordRef: { kind: 'event', id: selected.event_id }, title: selected.excerpt,
-            }} onChanged={recordDraft.reset} />
           </div>
         ) : complete && noResults ? (
           <div className={MEMORY_EMPTY_PANEL_CLASS}>{t('memory.recall.noResults')}</div>

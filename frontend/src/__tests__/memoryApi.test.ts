@@ -310,8 +310,9 @@ describe('memory fact display response boundaries', () => {
       next_cursor: '../bad',
     } } }));
     const options = { include_conversation: true, archive_cursor: 'A'.repeat(32) };
-    await expect(memoryApi.search('ferry', options)).rejects.toThrow();
-    expect(post).toHaveBeenCalledWith('/memory/search', { ...options, query: 'ferry', limit: 20 }, { signal: undefined });
+    const { signal } = new AbortController();
+    await expect(memoryApi.search('ferry', { ...options, signal })).rejects.toThrow();
+    expect(post).toHaveBeenCalledWith('/memory/search', { ...options, query: 'ferry', limit: 20 }, { signal, timeout: 90_000 });
   });
 
   it.each(invalidFields)('rejects incomplete fact contracts in search results: %j', async (invalid) => {

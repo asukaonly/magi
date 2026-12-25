@@ -58,6 +58,7 @@ describe('recall from a selected original', () => {
     await user.keyboard('周末手记{Enter}');
     expect(memoryApi.search).toHaveBeenCalledWith('周末手记', expect.objectContaining({ include_conversation: false }));
     expect(screen.getByText('memory.recall.searching')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'memory.recall.viewOriginal' })).toBeEnabled();
     expect(screen.getByText('下班在桥西旧书摊买到一本书。')).toBeVisible();
     expect(screen.queryByText('memory.recall.selectionMiss')).toBeNull();
     await act(async () => finish({
