@@ -289,6 +289,7 @@ class IntentDecision:
     source: str = "llm"  # "llm" | "rule_fallback" | "rule_fast_path"
     query_mode: str | None = None
     recall_shape: RecallShape = field(default_factory=RecallShape)
+    planned_day: str | None = None  # ISO civil day derived by the host
     expanded_queries: List[str] = field(default_factory=list)
 
 

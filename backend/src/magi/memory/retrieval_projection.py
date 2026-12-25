@@ -114,6 +114,11 @@ def project_historical_recall(
         coverage.update(kind="partial", can_claim_total=False, total_count=None, reason="local_retrieval_timeout")
         summary = "Local memory search timed out. Retry the search before inferring absence."
     hints = _answering_hints(coverage)
+    if any(item.get("evidence_semantics") == "stated_plan" for item in parts.findings):
+        hints["stated_plan_scope"] = (
+            "Report only the plans the user mentioned. Do not infer that they are still current, "
+            "booked, scheduled as reminders or completed."
+        )
     if named_subject_unconfirmed(normalized_payload, parts.findings, parts.structured_results):
         rejection = "unconfirmed_fact_subject"
     if rejection and not incomplete:

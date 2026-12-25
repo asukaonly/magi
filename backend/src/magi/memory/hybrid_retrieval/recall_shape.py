@@ -18,6 +18,7 @@ class RecallShape:
     provider_hint: str = ""
     account_hint: str = ""
     required_fields: tuple[str, ...] = ("content",)
+    time_basis: Literal["recorded", "planned_for"] = "recorded"
 
     def to_dict(self) -> dict[str, object]:
         return {**asdict(self), "required_fields": list(self.required_fields)}
@@ -38,6 +39,7 @@ def parse_recall_shape(raw: object) -> RecallShape:
     return RecallShape(
         domain_hint=cast(RecallDomain, domain),
         operation=cast(RecallOperation, operation),
+        time_basis="planned_for" if raw.get("time_basis") == "planned_for" else "recorded",
         freshness="current" if raw.get("freshness") == "current" else "retained",
         search_query=str(raw.get("search_query") or "")[:4096],
         provider_hint=str(raw.get("provider_hint") or "")[:128],

@@ -116,6 +116,7 @@ class _GroundingCandidateWindow:
     sliced_rels: list[dict[str, Any]]
     total: int
     latest_observation: bool
+    planned_for_day: str | None
     verify_only: bool
 
 
@@ -243,7 +244,8 @@ class GroundingFilter:
         query = str(request.query or "").strip()
         events = payload.l1_events or []
         rels = payload.l2_relationships or []
-        question = review_question(request, payload.trace)
+        planned_for_day = payload.trace.get("planned_for_day")
+        question = None if planned_for_day else review_question(request, payload.trace)
         verify_only = bool(question and events and not rels)
         if verify_only and question:
             query = question
@@ -256,13 +258,15 @@ class GroundingFilter:
             sliced_events=sliced_events,
             sliced_rels=sliced_rels,
             total=len(sliced_events) + len(sliced_rels),
+            planned_for_day=planned_for_day,
             latest_observation=payload.trace.get("recall_shape", {}).get("operation") == "latest_observation",
             verify_only=verify_only,
         )
 
     def _skip_reason(self, window: _GroundingCandidateWindow) -> str | None:
         single_question = window.total == 1 and is_fact_question(window.query)
-        minimum = 1 if window.verify_only or window.latest_observation or single_question else self._min_candidates
+        needs_review = window.verify_only or window.latest_observation or window.planned_for_day or single_question
+        minimum = 1 if needs_review else self._min_candidates
         available = len(window.events) if window.verify_only else window.total
         if available < minimum:
             return "trivial_count" if window.total < MIN_CANDIDATES_TO_FILTER else "below_candidate_threshold"
@@ -276,6 +280,7 @@ class GroundingFilter:
             window.sliced_events,
             window.sliced_rels,
             latest_observation=window.latest_observation,
+            planned_for_day=window.planned_for_day,
             mask_truncated_values=should_mask_model_previews(self._bridge),
         )
         self._log_input_detail(

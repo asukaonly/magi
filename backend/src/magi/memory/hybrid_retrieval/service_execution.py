@@ -10,8 +10,11 @@ from ...utils.diagnostic_logging import full_content_logging_enabled
 from ..answer_support import requested_fact
 from .evidence_selection import is_single_fact
 from .handlers import L1Handler, L2Handler, L3Handler, L4Handler
+from .grounding_filter import GroundingFilter
 from .retained_scope import current_retained_scope
-from .models import IntentDeciderInput, RetrievalConfig, RetrievalPayload, RetrievalQuery, TimeRange
+from .models import (
+    IntentDeciderInput, IntentDecision, RetrievalConfig, RetrievalPayload, RetrievalQuery, TimeRange,
+)
 from .service_backstops import HybridRetrievalBackstopMixin
 from .service_plan_augmentation import HybridRetrievalPlanAugmentationMixin
 from .service_plan_execution import execute_layer_plan
@@ -26,6 +29,7 @@ class _HybridRetrievalExecutionHost(Protocol):
     _config: RetrievalConfig
     _llm_provider_bridge: Any
     _intent_decider: Any
+    _grounding_filter: GroundingFilter
     _l1: L1Handler | None
     _l2: L2Handler | None
     _l3: L3Handler | None
@@ -62,7 +66,7 @@ class HybridRetrievalExecutionMixin(
     async def _execute_query(
         self,
         request: RetrievalQuery,
-        decision: Any,
+        decision: IntentDecision,
         intent_input: IntentDeciderInput,
         payload: RetrievalPayload,
         *,
@@ -104,12 +108,28 @@ class HybridRetrievalExecutionMixin(
             payload = scope.restrict(payload)
         else:
             await self._maybe_supplement_activity_summary(host, decision, mode_plan, request, payload)
+        prior_ids: set[str] = set()
+        if (decision.planned_day and l1 is not None and mode_plan
+                and mode_plan.mode in {"exact_fact", "current_state", "cross_session"}):
+            candidates = await measure("plan_mentions", l1.prior_plan_candidates(request, decision))
+            prior_ids = {row["event_id"] for row in candidates}
+            payload.l1_events[:0] = candidates
         await host._govern_l1_candidates(payload, request=request, mode_plan=mode_plan)
         if requirement is not None and l1 is not None:
             await measure("expansion", self._expand_missing_evidence(
                 request=request, payload=payload, requirement=requirement, decision=decision,
                 primary_plans=primary_plans, l1=l1, mode_plan=mode_plan,
             ))
+        if prior_ids and any(row.get("event_id") in prior_ids for row in payload.l1_events):
+            # Review before any evidence bundle or reducer can publish a prior date match.
+            payload.trace["planned_for_day"] = decision.planned_day
+            payload = await measure("grounding", host._grounding_filter.apply(payload, request))
+            verified = payload.trace.get("grounding_filter", {}).get("applied") is True
+            payload.l1_events = [
+                {**row, "evidence_semantics": "stated_plan"} if row.get("event_id") in prior_ids else row
+                for row in payload.l1_events
+                if verified or row.get("event_id") not in prior_ids
+            ]
         return await measure("fusion", host._apply_post_processing(payload, request=request, mode_plan=mode_plan))
 
     def _prepare_primary_plans(

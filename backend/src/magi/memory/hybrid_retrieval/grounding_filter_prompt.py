@@ -58,6 +58,12 @@ Rules:
   - Reply in the same language as the query (Chinese in / Chinese out).
   - `why` is a one-sentence rationale; the user may see it as a UI hint.
   - Output ONLY the JSON object. No prose before or after.
+  - If "planned_for_day" is supplied, keep only plans for that civil date.
+    "when" is when the record was made. An earlier user statement must
+    affirm the user's own plan for the requested day in its content.
+    Reject other people's plans, questions, suggestions, conditions, mere
+    date mentions, negated, cancelled, superseded and uncertain plans.
+    Respect the user's exclusions. A stated plan proves no booking or completion.
   - For operation "latest_observation", keep only event records that directly
     report an observation of the requested subject AND the requested property
     at the time of the event. Aliases may describe the same subject or property.
@@ -123,6 +129,7 @@ def build_unified_prompt_payload(
     rels: list[dict[str, Any]],
     *,
     latest_observation: bool = False,
+    planned_for_day: str | None = None,
     mask_truncated_values: bool = False,
 ) -> str:
     """Build the user-message JSON for the unified grounding filter."""
@@ -171,6 +178,8 @@ def build_unified_prompt_payload(
         candidates.append(candidate)
 
     body: dict[str, Any] = {"query": query}
+    if planned_for_day:
+        body["planned_for_day"] = planned_for_day
     if latest_observation:
         body["operation"] = "latest_observation"
     body["candidates"] = candidates

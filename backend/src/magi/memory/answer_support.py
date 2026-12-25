@@ -335,6 +335,24 @@ def unsupported_fact(
     ):
         return None
     by_id = {event["event_id"]: event for event in events if event.get("event_id")}
+    # A reviewed enumeration answers which plans were mentioned. Its query may
+    # contain no literal subject other than the date, expressed relative to now.
+    if (
+        trace.get("planned_for_day")
+        and (trace.get("recall_shape") or {}).get("operation") == "enumerate"
+        and (trace.get("grounding_filter") or {}).get("applied") is True
+        and requirement.named_ids is None
+        and not (requirement.attribute or requirement.field or requirement.exact)
+        and all(
+            item.get("evidence_semantics") == "stated_plan"
+            and item.get("status") not in {"conflicted", "contradicted"}
+            and item.get("correction_status") != "later_corrected"
+            and by_id.get(item.get("memory_ref"), {}).get("evidence_semantics") == "stated_plan"
+            and by_id[item["memory_ref"]].get("content") == item.get("statement")
+            for item in findings
+        )
+    ):
+        return None
     levels = [
         requirement.assess(item, event=by_id.get(item.get("memory_ref")))
         for item in findings

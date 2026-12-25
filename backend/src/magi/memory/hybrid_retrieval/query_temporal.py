@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -117,3 +118,19 @@ def resolve_query_temporal(
             start=math.nextafter(endpoint, math.inf) if judgment.boundary == "start" else endpoint
         )
     return TimeRange(start=endpoint)
+
+
+def planned_day(
+    judgment: QueryTemporalJudgment | None, resolved: TimeRange | None, *, timezone_id: str | None,
+) -> str | None:
+    """Only a grounded, single civil day can identify an earlier dated statement."""
+    if not (
+        judgment and judgment.kind == "calendar" and judgment.mode == "during"
+        and resolved and resolved.start is not None and resolved.end is not None and timezone_id
+    ):
+        return None
+    zone = ZoneInfo(timezone_id)
+    start = datetime.fromtimestamp(resolved.start, zone).date()
+    # Converting the inclusive endpoint to microseconds may round up to midnight.
+    end = datetime.fromtimestamp(math.nextafter(resolved.end, math.inf), zone).date()
+    return start.isoformat() if (end - start).days == 1 else None

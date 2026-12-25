@@ -40,6 +40,27 @@ take precedence; malformed caller constraints cannot trigger a prose fallback.
 Unknown meaning remains unresolved rather than inventing a date. Calendar
 exclusive endpoints are translated explicitly to the inclusive retrieval API.
 
+A date can qualify when a user intended to do something. The query-only
+judgment can mark that role as `recall_shape.time_basis=planned_for`.
+The host requires a single resolved civil day, a retained personal fact lookup
+and no caller-supplied time restriction. Normal event searches, vector scopes
+and source reads retain their original date bounds. In addition, the host
+checks at most 100 active user chat statements containing the target year
+in the preceding 90 days. Only explicit full dates (numeric year-first,
+Chinese year/month/day or English full month/day/year) are candidates.
+This bounded read does not resolve relative references in older statements.
+It honors owner, session, source, domain, fact eligibility, correction and
+privacy rules. A connected-source restriction disables it.
+
+Up to 16 matching statements of at most 1,000 characters enter the existing
+semantic grounding pass before fusion. The reviewer sees the target day and
+the separate recording times and must exclude cancellations, negations,
+tentative suggestions and unrelated mentions. Invalid or unavailable review
+withholds these extra candidates. Findings retain their original timestamp
+and carry `evidence_semantics=stated_plan`. The statement establishes what
+the user mentioned. It does not prove a booking, reminder, completion,
+current validity or exhaustive coverage. No task or calendar item is created.
+
 A request for the last recorded observation of a specific subject and property
 uses the `latest_observation` recall shape. The existing grounding pass selects
 comparable observations, and the memory tool orders visible originals by their

@@ -10,7 +10,8 @@ from .l1_execution import L1ExecutionMixin
 from .l1_graph_spreading import L1GraphSpreadingMixin
 from .l1_paths import L1SearchPathMixin
 from .vector_window import L1VectorWindow
-from .models import RetrievalConfig
+from .models import IntentDecision, RetrievalConfig, RetrievalQuery
+from .planned_mentions import prior_dated_statements
 from .retained_scope import RetainedSourceScope
 from .protocols import L1StoreProtocol
 
@@ -45,6 +46,14 @@ class L1Handler(L1ExecutionMixin):
             l1_retrieval_scopes=self._l1_retrieval_scopes,
             retained_scope=self._retained_scope,
         )
+
+    async def prior_plan_candidates(
+        self, request: RetrievalQuery, decision: IntentDecision,
+    ) -> list[dict[str, Any]]:
+        """Limit an alternate time axis to visible, fact-authoritative user messages."""
+        if self._retained_scope or "fact_authoritative" not in (self._l1_retrieval_scopes or ()):
+            return []
+        return await prior_dated_statements(self._store, request, decision)
 
     async def rank_archived_originals(
         self, events: list[dict[str, Any]], *, query: str, vectors: L1VectorWindow | None,

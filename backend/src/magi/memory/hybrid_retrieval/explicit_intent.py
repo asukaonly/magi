@@ -15,7 +15,7 @@ _QUOTES = re.compile(
 _NEGATED = re.compile(
     r"\b(?:not|never|don['’]t|do not|without|excluding|except|ignore)\b[^,;.!?，；。！？]*?"
     r"(?=\b(?:but|instead)\b|[,;.!?，；。！？]|$)"
-    r"|(?:不要|不用|不需要|无需|不必|并非|别看|不包括|排除|不是|而非)[^,;.!?，；。！？]*?(?=而是|改为|[,;.!?，；。！？]|$)",
+    r"|(?:不要|不用|不需要|无需|不必|并非|没(?:有)?(?:在)?问|别看|不包括|排除|不是|而非)[^,;.!?，；。！？]*?(?=而是|改为|[,;.!?，；。！？]|$)",
     re.I,
 )
 _NUMBER_WORDS = {
@@ -71,13 +71,18 @@ _LITERAL_LOOKUP = re.compile(
 )
 
 
+def _spaces(match: re.Match[str]) -> str:
+    return " " * len(match.group())
+
+
+def unquoted_text(text: str) -> str:
+    """Keep corrections and cancellations visible when reading candidate evidence."""
+    return _QUOTES.sub(_spaces, text)
+
+
 def visible_request(query: str) -> str:
     """Mask literal spans and rejected clauses without moving the other characters."""
-
-    def spaces(match: re.Match[str]) -> str:
-        return " " * len(match.group())
-
-    return _NEGATED.sub(spaces, _QUOTES.sub(spaces, query))
+    return _NEGATED.sub(_spaces, unquoted_text(query))
 
 
 @dataclass(frozen=True)

@@ -335,6 +335,7 @@ async def test_valid_typed_only_output_is_not_discarded(fields):
         assert result.recall_shape.to_dict() == {
             "domain_hint": "photo",
             "operation": "count",
+            "time_basis": "recorded",
             "desired_coverage": "exhaustive",
             "freshness": "retained", "search_query": "", "provider_hint": "",
             "account_hint": "", "required_fields": ["content"],

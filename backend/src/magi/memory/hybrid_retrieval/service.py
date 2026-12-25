@@ -465,7 +465,8 @@ class HybridRetrievalService(
         payload: RetrievalPayload,
         fact_subject: str | None = None,
     ) -> RetrievalPayload:
-        payload = await measure("grounding", self._grounding_filter.apply(payload, request))
+        if not payload.trace.get("planned_for_day"):
+            payload = await measure("grounding", self._grounding_filter.apply(payload, request))
         from ..experience_evidence import authorize_experiences
         payload.l2_experiences = await authorize_experiences(self._memory, payload, request, expand=False)
         payload = await self._apply_structured_recall(

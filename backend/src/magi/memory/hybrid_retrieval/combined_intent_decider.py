@@ -11,7 +11,7 @@ from typing import Any, Optional
 from magi.utils.calendar_timezone import local_calendar_timezone_id
 
 from .explicit_intent import asks_for_last_record, explicit_record_intent, rejected_operation, visible_request
-from .query_temporal import resolve_query_temporal
+from .query_temporal import planned_day, resolve_query_temporal
 from .answerability import extract_query_tokens
 from .intent_evaluation import EvaluationRecord, compute_diff
 from .llm_intent import LLMIntentDecider, LLMRefinement
@@ -211,6 +211,10 @@ class IntentDecider:
                     anchor_timestamp=query_anchor,
                     timezone_id=query_timezone,
                 )
+                if final_decision.recall_shape.time_basis == "planned_for":
+                    final_decision.planned_day = planned_day(
+                        llm_refinement.query_temporal, time_range, timezone_id=query_timezone,
+                    )
             if rejected_operation(inp.query, final_decision.recall_shape.operation):
                 final_decision.recall_shape = replace(
                     final_decision.recall_shape, operation="search", desired_coverage="sample",
