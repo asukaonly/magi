@@ -307,6 +307,22 @@ class ProviderBridgeOptionsMixin:
                 "_extra_body": {"thinking": {"type": "enabled", "clear_thinking": False}},
             })
 
+        if (
+            dialect is ReasoningDialect.DEEPSEEK_THINKING
+            and thinking_depth is not ThinkingDepth.NONE
+            and kwargs.get("messages")
+        ):
+            # A host-initiated read has no model reasoning. DeepSeek requires
+            # the field on tool turns even then. Keep this on the wire only.
+            kwargs["messages"] = [
+                {**message, "reasoning_content": ""}
+                if message.get("role") == "assistant"
+                and message.get("tool_calls")
+                and message.get("reasoning_content") is None
+                else message
+                for message in kwargs["messages"]
+            ]
+
         payload = build_reasoning_payload(dialect, thinking_depth)
         return cast(Dict[str, Any], merge_payload(kwargs, payload))
 
