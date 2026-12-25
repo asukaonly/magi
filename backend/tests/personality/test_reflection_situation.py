@@ -43,3 +43,19 @@ def test_only_direct_active_session_attention_and_connected_user_quotes_support_
     assert ReflectionSituation.prepare("garden", hints).supported == {"garden", "plant", "seed"}
     assert not ReflectionSituation.prepare("university", hints).supported
     assert not ReflectionSituation.prepare("nothing", hints).supported
+
+
+def test_short_identifiers_and_non_latin_scripts_can_still_supply_local_cues():
+    for text, cue in [("DB timeout", "db"), ("VR", "vr"), ("моя гитара", "гитара"),
+                      ("한국어 대화", "한국어"), ("موسيقى", "موسيقى")]:
+        assert cue in ReflectionSituation.prepare(text, ReflectionHints()).current
+    assert not ReflectionSituation.prepare("I am", ReflectionHints()).current
+    assert not ReflectionSituation.prepare("我也是", ReflectionHints()).current
+
+
+def test_a_compound_split_into_two_unigrams_survives_other_terms():
+    from magi.personality.reflection_situation import _local_terms
+
+    terms = _local_terms("琴友今天迟到", {"琴", "友", "迟到"})
+    assert terms == {"琴友", "迟到"}
+    assert _local_terms("琴，友", {"琴", "友"}) == set()

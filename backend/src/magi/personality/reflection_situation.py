@@ -12,8 +12,8 @@ from ..memory.l0.working.projection import AttentionQuery
 # Discourse markers, generic quantifiers and speech verbs do not identify an episode.
 _GENERIC = frozenset((
     "个人 一点 今天 那天 这个 那个 一会儿 已经 觉得 一下 不是 如果 就是 可以 还是 以后 "
-    "自己 这样 那样 是不是 今天 这次 其实 大家 一直 后来 之前 说话 时候 要是 怎么 只是 感觉 "
-    "那块 这块 那儿 这儿 出来 我俩 只要 怎么办 一会 会儿 那边 居然 我们 刚才 一起 真的 没有 问他 事情 最近 起来 当时 现在 终于 有点 比较 还有 知道 一点儿 "
+    "自己 这样 那样 是不是 这次 其实 大家 一直 后来 之前 说话 时候 要是 怎么 只是 感觉 "
+    "那块 这块 聊到 那儿 这儿 出来 我俩 只要 怎么办 一会 会儿 那边 居然 我们 刚才 一起 真的 没有 问他 事情 最近 起来 当时 现在 终于 有点 比较 还有 知道 一点儿 "
     "the about could would should with from just like some want feel know think something "
     "when where have there then that into again they said because before after"
 ).split())
@@ -37,8 +37,24 @@ def content_terms(terms: set[str]) -> frozenset[str]:
     return frozenset(t for t in usable if not any(t != s and t in s for s in usable))
 
 
+def _local_terms(text: str, segmented: set[str]) -> frozenset[str]:
+    """Retain names split into individual characters and words outside L0's scripts."""
+    bounded = text[:1024]
+    supplemental = set(_POINTED.findall(bounded))
+    supplemental.update(
+        a + b for a, b in zip(bounded, bounded[1:], strict=False)
+        if a in segmented and b in segmented
+    )
+    # Attention uses long Latin words and CJK. Keep short identifiers and
+    # other scripts eligible for local lexical and semantic comparisons.
+    for word in re.findall(r"[^\W\d_\u3400-\u9fff\u3040-\u30ff]{2,}", bounded):
+        if not word.isascii() or (len(word) == 2 and word.isupper()):
+            supplemental.add(word.casefold())
+    return content_terms(segmented | supplemental)
+
+
 def terms_for(text: str) -> frozenset[str]:
-    return content_terms(AttentionQuery.prepare(text, ()).terms)
+    return _local_terms(text, AttentionQuery.prepare(text, ()).terms)
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -79,19 +95,15 @@ class ReflectionSituation:
         """Resolve only a local continuation. Replies may discourage repeats, never create anchors."""
         cues = AttentionQuery.prepare(query, hints.exchanges)
         text = query.strip()
-        current = content_terms(cues.terms | set(_POINTED.findall(text[:1024])))
-        if not current:
-            # Two adjacent content characters can form an unfamiliar name or
-            # action. Do not reintroduce particles stripped by attention.
-            current = frozenset(
-                a + b for a, b in zip(text[:1023], text[1:1024], strict=False)
-                if a in cues.terms and b in cues.terms and a + b not in _GENERIC
-            )
+        current = _local_terms(text, cues.terms)
         follows = bool(
             current and len(text) <= 80 and not _SHIFT.search(text)
             and _FOLLOW_UP.search(text)
         )
-        previous = content_terms(cues.previous_terms) if follows else frozenset()
+        previous = (
+            _local_terms(hints.exchanges[0].user_text, cues.previous_terms)
+            if follows and hints.exchanges else frozenset()
+        )
         # A selected L0 item or a verified prior user quote can substantiate a
         # subject already in view. Neither is allowed to choose a topic alone.
         support: set[str] = set()

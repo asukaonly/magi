@@ -145,3 +145,25 @@ def test_decisions_distinguish_analogy_and_omitted_context():
     empty = select_reflections([item], situation("…"), {})
     assert empty.diagnostic_counts()["skipped_no_content"] == 1
     assert select_reflections([], situation("concert"), {}).diagnostic_counts() == {"eligible": 0, "selected": 0}
+
+
+def test_explicit_current_topic_precedes_a_better_scoring_older_subject():
+    hints = ReflectionHints(exchanges=(AttentionExchange("t1", "Music festival", "Interesting"),))
+    cues = ReflectionSituation.prepare("But where are my tickets?", hints)
+    old = candidate("music", quote="music")
+    current = candidate("tickets", quote="tickets", identity="2")
+    result = select_reflections([old, current], cues, {
+        "1": Similarity(.58, .42, .47), "2": Similarity(.41, .56, .20),
+    })
+    assert result.selected == (current.thought,)
+
+
+def test_shared_referent_prefers_what_the_thought_is_about_over_a_passing_mention():
+    hints = ReflectionHints(exchanges=(AttentionExchange("t1", "Morgan waited for me", "Morgan saw"),))
+    cues = ReflectionSituation.prepare("That moment meant so much", hints)
+    aside = candidate("games", quote="Morgan played well")
+    focus = candidate("trusting Morgan", quote="I felt relief", identity="2")
+    result = select_reflections([aside, focus], cues, {
+        "1": Similarity(.38, .32, .47), "2": Similarity(.34, .31, .32),
+    })
+    assert result.selected == (focus.thought,)

@@ -59,6 +59,7 @@ class ReflectionMatch:
     scope: frozenset[str]
     perspective: frozenset[str]
     previous: frozenset[str]
+    previous_topic: frozenset[str]
     supported: frozenset[str]
     repeated: frozenset[str]
 
@@ -70,7 +71,8 @@ class ReflectionMatch:
         return cls(
             _matches(cues.current, thought.topic), _matches(cues.current, quotes),
             _matches(cues.current, item.scope), _matches(cues.current, thought.content),
-            _matches(cues.previous, subject), _matches(cues.supported, subject),
+            _matches(cues.previous, subject), _matches(cues.previous, thought.topic),
+            _matches(cues.supported, subject),
             _matches(cues.mentioned, thought.topic),
         )
 
@@ -112,6 +114,7 @@ def _admit(
     body = similarity.semantic or 0.0
     topic = similarity.topic or 0.0
     scope = similarity.scope or 0.0
+    applicable_view = min(scope, body) >= 0.45 and (scope + body) / 2 >= 0.51
     subject = match.topic | match.evidence
     corroborated = bool(subject & (match.scope | match.perspective | match.supported))
     if subject and (corroborated or len(subject) > 1 or similarity.semantic is None
@@ -126,17 +129,18 @@ def _admit(
         return "continuation", "previous_subject"
     if match.scope and (match.perspective or len(match.scope) > 1 or body >= 0.44):
         return "application", "applicable_cue"
-    if match.perspective and (body >= 0.50 or len(match.perspective) > 1):
+    if match.perspective and (body >= 0.50 or len(match.perspective) > 1 or applicable_view):
         return "application", "perspective_cue"
 
     # A similar situation can recur in a different story. A scope and the
     # viewpoint should independently agree, especially on a short follow-up.
     if len(cues.current) >= 2 or cues.previous:
-        if scope >= 0.54 and body >= 0.45:
+        if applicable_view:
             return "analogy", "applicability_and_view"
         if cues.previous and topic >= 0.42 and body >= 0.45:
-            return "continuation", "topic_and_view"
-        if body >= 0.61 and (similarity.topic is None or max(topic, scope) >= 0.40):
+            return "analogy", "topic_and_view"
+        if (body >= 0.61 and (similarity.topic is None or max(topic, scope) >= 0.40)
+                or body >= 0.55 and topic >= 0.40 and scope >= 0.40):
             return "analogy", "strong_paraphrase"
     return "none", "insufficient_support"
 
@@ -150,9 +154,9 @@ def _priority(match: ReflectionMatch, similarity: Similarity) -> float:
         + 0.15 * bool(match.evidence)
         + 0.14 * bool(match.scope)
         + 0.08 * bool(match.perspective)
-        + 0.12 * bool(match.previous)
+        + 0.12 * bool(match.previous_topic)
         + 0.06 * bool(match.supported)
-        - 0.06 * bool(match.repeated - match.topic)
+        - 0.06 * bool(match.repeated - match.topic - match.previous_topic)
     )
 
 
@@ -168,7 +172,7 @@ def select_reflections(
         route, reason = _admit(item, cues, match, values)
         score = _priority(match, values)
         support = tuple(name for name in (
-            "topic", "evidence", "scope", "perspective", "previous", "supported", "repeated",
+            "topic", "evidence", "scope", "perspective", "previous", "previous_topic", "supported", "repeated",
         ) if getattr(match, name))
         decisions.append(ReflectionDecision(
             thought_id=item.thought.id, route=route, reason=reason, score=score,
@@ -178,8 +182,12 @@ def select_reflections(
 
     selected: list[PersonaReflection] = []
     used: set[str] = set()
+    # Rank current evidence before an interpretation of an elliptical reply.
+    # An independent, applicable point of view can still beat a passing mention.
+    has_episode = any(d.route == "episode" for d in decisions)
     order = sorted(range(len(items)), key=lambda i: (
-        decisions[i].route != "analogy", decisions[i].score, items[i].thought.created_at,
+        not (has_episode and decisions[i].route == "continuation"),
+        decisions[i].score, items[i].thought.created_at,
     ), reverse=True)
     for i in order:
         thought = items[i].thought
