@@ -181,10 +181,12 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
         prompt_context=package.prompt_context, system_prompt=package.system_prompt, working_context=package.working_context,
     )
     run = handler._build_agent_run_request(request, execution_workspace=None, turn_id="t", control=None)
-    assert run.before_dispatch is (validate if delivery in {"native", "override"} else None)
     validate.assert_not_awaited()
     assert quote not in package.system_prompt and quote not in package.runtime_world_state
     if delivery in {"native", "override"}:
+        assert run.before_dispatch is not None
+        await run.before_dispatch()
+        validate.assert_awaited_once_with()
         assert package.working_context.count(quote) == 1
         assert "Any connection is tentative" in package.working_context
         prefs.return_value = external
@@ -198,6 +200,7 @@ async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch
         assert prepared.delivery_plan == build_delivery_plan(session_id="s", user_id="owner")
         prefs.assert_awaited_once_with("owner")
     else:
+        assert run.before_dispatch is None
         assert context.owner_recall_delivery_plan is None
         assert quote not in package.working_context
         if delivery in {"timeout", "empty"}:
