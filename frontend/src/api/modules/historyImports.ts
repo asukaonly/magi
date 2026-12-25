@@ -124,9 +124,10 @@ export const historyImportsApi = {
     return parseHistoryImportJob(response, jobId);
   },
 
-  async delete(jobId: string): Promise<void> {
+  async delete(jobId: string, options?: { previewOnly: boolean }): Promise<void> {
     const response = await apiClient.delete<unknown>(
       `/memory/history-imports/${encodeURIComponent(jobId)}`,
+      options?.previewOnly ? { params: { preview_only: true } } : undefined,
     );
     if (response.status !== 204) throw new ApiContractError('Import deletion was not confirmed');
   },

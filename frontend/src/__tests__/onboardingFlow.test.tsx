@@ -1048,6 +1048,51 @@ describe("OnboardingFlow (linear 5-step)", () => {
     ).toBeInTheDocument();
   });
 
+  it.each(["keep", "discard", "failure"])(
+    "resolves preview ownership before returning to the route chooser (%s)",
+    async (choice) => {
+      const user = userEvent.setup();
+      localStorageMock.getItem.mockReturnValue(null);
+      vi.spyOn(fileTransfers, "uploadMarkdownFiles").mockResolvedValue(["journal.md"]);
+      vi.spyOn(historyImportsApi, "previewMarkdown").mockResolvedValue(stubHistoryImportJob());
+      const discard = vi.spyOn(historyImportsApi, "delete").mockResolvedValue(undefined);
+      const restore = vi.spyOn(historyImportsApi, "get").mockResolvedValue(stubHistoryImportJob());
+      if (choice === "failure") discard.mockRejectedValueOnce(new Error("unavailable"));
+      render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) }} />);
+      await enterFirstContextStep(user);
+      await openFirstContextHistory(user);
+      await waitFor(() => expect(screen.getByText("firstContext.history.localPreview")).toBeVisible());
+      await user.click(screen.getByRole("button", { name: "firstContext.history.picker.files" }));
+      await screen.findByTestId("history-import-preview");
+      const back = screen.getByRole("button", { name: "firstContext.routes.back" });
+      await user.click(back);
+      await user.keyboard("{Escape}");
+      expect(screen.getByTestId("history-import-preview")).toBeVisible();
+      expect(discard).not.toHaveBeenCalled();
+      await user.click(back);
+      const dialog = screen.getByRole("dialog", { name: "firstContext.history.leave.title" });
+      await user.click(within(dialog).getByText(choice === "keep"
+        ? "firstContext.history.leave.keep" : "firstContext.history.leave.discard"));
+      if (choice === "failure") {
+        expect(screen.getByTestId("history-import-preview")).toBeVisible();
+        await waitFor(() => expect(screen.queryByTestId("first-context-route-chooser")).toBeNull());
+        return;
+      }
+      await screen.findByTestId("first-context-route-chooser");
+      await waitFor(() => expect(screen.queryByTestId("first-context-history-route")).toBeNull());
+      await openFirstContextHistory(user);
+      if (choice === "keep") {
+        expect(discard).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.getByTestId("history-import-preview")).toBeVisible());
+        expect(restore).toHaveBeenCalledOnce();
+      } else {
+        expect(discard).toHaveBeenCalledOnce();
+        expect(restore).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.getByTestId("history-import-empty")).toBeVisible());
+      }
+    },
+  );
+
   it("requires an explicit discard before leaving an unconfirmed history import", async () => {
     const user = userEvent.setup();
     localStorageMock.getItem.mockReturnValue(null);
@@ -1077,7 +1122,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
     );
 
     await waitFor(() =>
-      expect(discardImport).toHaveBeenCalledWith("him-onboarding"),
+      expect(discardImport).toHaveBeenCalledWith("him-onboarding", { previewOnly: true }),
     );
     expect(confirmImport).not.toHaveBeenCalled();
     expect(

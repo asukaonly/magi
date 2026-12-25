@@ -476,9 +476,17 @@
     "history": {
       "kicker": "Past records",
       "title": "Bring in your past records",
-      "body": "Choose personal writing or import conversation history from a supported platform. Magi shows a preview and starts importing only after you confirm.",
+      "body": "Start with a note you wrote or import a conversation.",
       "badge": "Preview first · Entirely optional",
       "loading": "Restoring your previous import…",
+      "localPreview": "Magi saves a preview copy on this device when you select files. Nothing is added to memory until you confirm.",
+      "remotePreview": "Selecting files uploads a preview copy to {{host}}. Nothing is added to memory until you confirm.",
+      "leave": {
+        "title": "Keep this preview?",
+        "body": "Nothing has been added to memory. Keep the copy to resume in Memory → Sources. Deleting it leaves your original files untouched.",
+        "keep": "Keep for later",
+        "discard": "Delete preview copy"
+      },
       "restoreRetry": "Try restoring again",
       "picker": {
         "title": "Choose past writing",

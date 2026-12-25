@@ -696,6 +696,30 @@ async def test_preview_disambiguates_same_named_files_without_full_paths(
 
 
 @pytest.mark.asyncio
+async def test_preview_discard_cannot_delete_a_confirmed_import(
+    tmp_path: Path,
+    history_store: HistoryImportStore,
+) -> None:
+    source = tmp_path / "note.md"
+    source.write_text("A pottery lesson.", encoding="utf-8")
+    memory = _MemoryStub()
+    service = HistoryImportService(store=history_store, memory=memory)
+    first = await service.preview_markdown_paths([str(source)])
+    await service.discard_preview(first.job_id)
+    await service.discard_preview(first.job_id)
+    with pytest.raises(HistoryImportNotFoundError):
+        await service.get_source_preview(job_id=first.job_id, source_id="note.md")
+    assert source.read_text() == "A pottery lesson."
+    second = await service.preview_markdown_paths([str(source)])
+    await service.confirm(job_id=second.job_id, confirm_personal_writing=True)
+    with pytest.raises(HistoryImportValidationError, match="history_import_selection_locked"):
+        await service.discard_preview(second.job_id)
+    assert (await service.get_job(second.job_id)).quick_ready
+    assert not memory.forgotten_event_ids
+    await service.stop()
+
+
+@pytest.mark.asyncio
 async def test_delete_forgets_every_imported_raw_event(
     tmp_path: Path,
     history_store: HistoryImportStore,

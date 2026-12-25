@@ -1025,7 +1025,7 @@ describe("FirstContextHistoryImport", () => {
       }),
     );
 
-    await waitFor(() => expect(deleteMock).toHaveBeenCalledWith("him-1"));
+    await waitFor(() => expect(deleteMock).toHaveBeenCalledWith("him-1", { previewOnly: true }));
     expect(screen.getByTestId("history-import-empty")).toBeInTheDocument();
     expect(onJobUpdate).toHaveBeenLastCalledWith(null);
   });
@@ -1247,7 +1247,7 @@ describe("FirstContextHistoryImport", () => {
     });
     await waitFor(() => expect(chooseAgainButton).toBeEnabled());
     await user.click(chooseAgainButton);
-    expect(deleteMock).toHaveBeenCalledWith("him-1");
+    expect(deleteMock).toHaveBeenCalledWith("him-1", { previewOnly: true });
   });
 
   it("does not publish a preview job after the flow unmounts", async () => {

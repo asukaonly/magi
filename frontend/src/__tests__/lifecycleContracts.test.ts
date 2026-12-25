@@ -85,6 +85,7 @@ describe('production data lifecycle serialization', () => {
     const deletion = vi.spyOn(apiClient, 'delete').mockResolvedValue({ status: 200, data: { success: false } });
     await expect(historyImportsApi.delete('fixture-import')).rejects.toThrow();
     deletion.mockResolvedValue({ status: 204 });
-    await expect(historyImportsApi.delete('fixture-import')).resolves.toBeUndefined();
+    await expect(historyImportsApi.delete('fixture-import', { previewOnly: true })).resolves.toBeUndefined();
+    expect(deletion).toHaveBeenLastCalledWith('/memory/history-imports/fixture-import', { params: { preview_only: true } });
   });
 });

@@ -170,3 +170,22 @@ def test_public_preview_route_requires_and_forwards_connection_id(monkeypatch) -
         assert response.status_code == 400
         assert response.json()["detail"] == "selected-connection"
         preview.assert_awaited_once_with(plugin_id="platform-history", importer_id="account-export", connection_id="second-account", paths=["/tmp/export.zip"])
+
+
+def test_public_preview_discard_never_falls_back_to_deleting_an_import(monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+
+    service = SimpleNamespace(discard_preview=AsyncMock(), delete=AsyncMock())
+    monkeypatch.setattr(history_import_routes, "_require_service", lambda: service)
+    app = FastAPI()
+    app.include_router(_build_public_router(history_import_routes.memory_router, _PUBLIC_ROUTE_METHODS["memory"]))
+    with TestClient(app) as client:
+        path = "/history-imports/test-job?preview_only=true"
+        assert client.delete(path).status_code == 204
+        service.discard_preview.assert_awaited_once_with("test-job")
+        service.discard_preview.side_effect = HistoryImportValidationError("history_import_selection_locked")
+        assert client.delete(path).status_code == 409
+        service.delete.assert_not_called()

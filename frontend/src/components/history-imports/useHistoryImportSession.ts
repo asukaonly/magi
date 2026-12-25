@@ -208,10 +208,10 @@ export function useHistoryImportSession(
   useEffect(() => {
     onActionStateChange?.({
       canConfirm,
-      busy: action !== null || selectionBusy !== null,
+      busy: loading || action !== null || selectionBusy !== null,
       primaryAction,
     });
-  }, [action, canConfirm, onActionStateChange, primaryAction, selectionBusy]);
+  }, [action, canConfirm, loading, onActionStateChange, primaryAction, selectionBusy]);
 
   const confirmImport = useCallback(async (): Promise<boolean> => {
     if (
@@ -306,7 +306,7 @@ export function useHistoryImportSession(
     setCurrentAction("delete");
     setError(null);
     try {
-      await historyImportsApi.delete(job.job_id);
+      await historyImportsApi.delete(job.job_id, { previewOnly: job.status === "preview_ready" });
       if (
         !mountedRef.current ||
         jobMutationVersionRef.current !== mutationVersion

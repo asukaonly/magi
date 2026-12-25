@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 
 import { PluginIcon } from "@/components/plugins/PluginIcon";
 import { Button } from "@/components/ui/button";
+import { getRuntimeConfig } from "@/runtime/config";
 import { localizedPluginText } from "@/utils/plugin-display-groups";
 import type { HistoryImportSessionModel } from "./useHistoryImportSession";
 
@@ -25,8 +26,14 @@ export function ImportSourcePicker({
   openExportHelp, translatedError, action, restoreFailed, retryRestore,
 }: SourcePickerProps): JSX.Element {
   const { t, i18n } = useTranslation("onboarding");
+  const { mode, apiBaseUrl } = getRuntimeConfig();
   return (
     <div className="space-y-5" data-testid="history-import-empty">
+      <p className="text-sm leading-6 text-muted-foreground wrap-anywhere">
+        {mode === "remote"
+          ? t("firstContext.history.remotePreview", { host: new URL(apiBaseUrl).origin })
+          : t("firstContext.history.localPreview")}
+      </p>
       <section className="overflow-hidden rounded-2xl border border-border/60 bg-card">
         <div className="flex flex-col gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-start gap-3.5">

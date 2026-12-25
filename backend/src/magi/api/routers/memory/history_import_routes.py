@@ -531,9 +531,12 @@ async def resume_history_import(job_id: str) -> HistoryImportJobResponse:
     "/history-imports/{job_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-async def delete_history_import(job_id: str) -> Response:
+async def delete_history_import(job_id: str, preview_only: bool = False) -> Response:
     try:
-        await _require_service().delete(job_id)
+        if preview_only:
+            await _require_service().discard_preview(job_id)
+        else:
+            await _require_service().delete(job_id)
     except Exception as exc:
         _raise_service_error(exc)
         raise

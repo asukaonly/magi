@@ -54,6 +54,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Server } from "lucide-react";
 import type { PluginInstallDoneInfo } from "../../stores/pluginInstallPanel";
 import type { HistoryImportJob } from "@/api/modules/historyImports";
+import { ImportPreviewExitDialog } from "@/components/history-imports/ImportPreviewExitDialog";
 import type {
   HistoryImportFlowActionState,
   HistoryImportFlowHandle,
@@ -167,6 +168,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       primaryAction: null,
     });
   const historyImportFlowRef = useRef<HistoryImportFlowHandle | null>(null);
+  const [leavingPreview, setLeavingPreview] = useState(false);
   const finishInFlightRef = useRef(false);
   const [renderLanguage, setRenderLanguage] = useState(() =>
     toI18nLanguage(
@@ -454,6 +456,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     (state: HistoryImportFlowActionState) => {
       setHistoryImportActionState((currentState) =>
         currentState.canConfirm === state.canConfirm &&
+        currentState.primaryAction === state.primaryAction &&
         currentState.busy === state.busy
           ? currentState
           : state,
@@ -763,6 +766,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   const handlePrev = () => {
     if (previousDisabled) return;
+    if (isFirstContextHistoryRoute && firstContextHistoryJob?.status === "preview_ready") {
+      setLeavingPreview(true);
+      return;
+    }
     if (current === LLM_SETUP_STEP) {
       setChoosingLocation(true);
       return;
@@ -776,6 +783,15 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
     const prev = Math.max(LLM_SETUP_STEP, current - 1);
     saveProgress(readConfig(), seedSlug, customPersonas, prev);
+  };
+
+  const returnFromPreview = async (discard: boolean) => {
+    if (historyImportActionState.busy) return;
+    const canLeave = !discard || await historyImportFlowRef.current?.discard();
+    if (!mountedRef.current) return;
+    setLeavingPreview(false);
+    // The import editor owns the failure message and the retryable selection.
+    if (canLeave) firstContextSubmission.changeRoute("choose");
   };
 
   const isFirstContextQuestionRoute =
@@ -1081,6 +1097,13 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       }
     >
       <>
+        <ImportPreviewExitDialog
+          open={leavingPreview}
+          busy={historyImportActionState.busy}
+          onCancel={() => setLeavingPreview(false)}
+          onKeep={asEventHandler(() => returnFromPreview(false))}
+          onDiscard={asEventHandler(() => returnFromPreview(true))}
+        />
         {runtimeConfig.mode === 'remote' ? (
           <aside aria-label={t('remoteSetup.title')} className="mb-5 flex shrink-0 items-start gap-3 border-b border-border/60 pb-4">
             <Server className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

@@ -399,6 +399,16 @@ class HistoryImportService:
             self._start_background(job_id)
             return await self._get_job_progress(job_id)
 
+    async def discard_preview(self, job_id: str) -> None:
+        """Discard only an unconfirmed draft, even when another device just confirmed it."""
+        async with self._operation(), self._deletion_lock, self._lock_for(job_id):
+            job = await self._get_job_progress(job_id)
+            if job.status == "deleted":
+                return
+            if job.status != "preview_ready" or self._scope_confirmed(job) or job.imported_count:
+                raise HistoryImportValidationError("history_import_selection_locked")
+            await self._store.mark_deleted(job_id=job_id)
+
     async def delete(self, job_id: str) -> None:
         async with self._operation():
             await self._delete(job_id)
