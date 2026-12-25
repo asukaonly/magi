@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 from ..memory.chat_association import ChatAssociation
 from ..personality.feature_flags import get_personality_feature_flags
 from ..personality.loader import PersonalityConfig
+from ..personality.reflection_policy import PersonaChatState
 from ..personality.turn_planner import (
     PersonaTurnPlan,
     PersonaTurnPlanner,
@@ -83,20 +84,26 @@ class PromptSelfMemoryMixin:
                 recent_life_brief_excluded_count = 0
                 recent_life_brief_redacted = False
 
-        journal_entries: List[Dict[str, Any]] = []
-        service = (
-            self.persona_journal_service_factory()
-            if allow_implicit_memory and self.persona_journal_service_factory else None
-        )
-        journal_persona_id = getattr(self_memory, "persona_id", None)
-        if service is not None and journal_persona_id:
-            try:
-                journal_entries = await service.relevant(
-                    user_id=user_id, persona_id=journal_persona_id, query=user_message,
-                )
-            except Exception:
-                # Reflection is optional; unavailable evidence must never reach the prompt.
-                journal_entries = []
+        state = PersonaChatState()
+        persona_id = getattr(self_memory, "persona_id", None)
+        if (allow_implicit_memory and self.persona_journal_service_factory and persona_id
+                and get_personality_feature_flags().state_memory_enabled):
+            service = self.persona_journal_service_factory()
+            if service is not None:
+                try:
+                    state = await service.chat_state(
+                        user_id=user_id, persona_id=persona_id, session_id=session_id or "", query=user_message,
+                    )
+                except Exception:
+                    # A failed authorization must not fall back to raw relationship rows.
+                    state = PersonaChatState()
+
+        checks = [check for check in (association.before_dispatch if association else None,
+                                      state.before_dispatch) if check is not None]
+
+        async def before_dispatch() -> None:
+            for check in checks:
+                await check()
 
         if persona_turn_plan is None:
             persona_turn_plan = await self._build_persona_turn_plan(
@@ -108,14 +115,15 @@ class PromptSelfMemoryMixin:
                 scenario=scenario,
                 selected_tools=selected_tools,
                 recent_user_context_cue=recent_user_context_cue,
+                shared_norms=state.norms,
                 allow_implicit_memory=allow_implicit_memory,
             )
 
         return SelfMemoryContext(
             retrieval_memory=retrieval_memory,
-            before_dispatch=association.before_dispatch if association else None,
+            before_dispatch=before_dispatch if checks else None,
             persona_turn_plan=persona_turn_plan,
-            persona_journal_entries=journal_entries,
+            persona_journal_entries=state.entries,
             recent_life_brief=recent_life_brief_entries,
             recent_life_brief_excluded_count=recent_life_brief_excluded_count,
             recent_life_brief_redacted=recent_life_brief_redacted,
@@ -132,13 +140,13 @@ class PromptSelfMemoryMixin:
         scenario: str,
         selected_tools: List[str],
         recent_user_context_cue: str | None = None,
+        shared_norms: list[dict[str, Any]] | None = None,
         allow_implicit_memory: bool = True,
     ) -> PersonaTurnPlan:
         config = PersonalityConfig()
         session_state = None
         relationship: Dict[str, Any] = {}
         milestones: List[Dict[str, Any]] = []
-        shared_norms: List[Dict[str, Any]] = []
         features = get_personality_feature_flags()
 
         if self_memory is not None and hasattr(self_memory, "get_core_personality"):
@@ -154,12 +162,6 @@ class PromptSelfMemoryMixin:
                 relationship = await self_memory.get_relationship(user_id) or {}
             if features.state_memory_enabled and hasattr(self_memory, "get_milestones"):
                 milestones = await self_memory.get_milestones(limit=200, user_id=user_id) or []
-            if (
-                features.state_memory_enabled
-                and user_id
-                and hasattr(self_memory, "list_relationship_norms")
-            ):
-                shared_norms = await self_memory.list_relationship_norms(user_id, limit=5) or []
 
         plan = PersonaTurnPlanner().build_plan(
             config=config,

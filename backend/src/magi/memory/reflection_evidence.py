@@ -140,3 +140,54 @@ class JournalEvidenceReader(ReflectionEvidenceReader):
         policy = MemoryModelEgress.for_adapter(None)
         return [row for row in await governed_history(self.memory, eligible)
                 if row["correction_status"] == "uncorrected" and policy.allows(row)]
+
+    async def user_confirmations(
+        self, user_id: str, groups: set[tuple[str, ...]],
+    ) -> dict[tuple[str, ...], dict]:
+        """Resolve acceptance references to first-hand governed words in the same turn.
+
+        The post-turn receipt identifies the accepted reply, not the user event.
+        Projection can lag acceptance. A missing original withholds the derived
+        text without destroying the stored confirmation.
+        """
+        from .retained_governance import blocked_source_references
+        from .source_event_governance import chat_session_source_reference
+
+        if not groups or self.memory.l1 is None:
+            return {}
+        refs = tuple({ref for group in groups for ref in group})
+        async with sqlite_connection_async(self.memory.memory_db_path, profile="readonly") as db:
+            blocked = await blocked_source_references(db, refs)
+        if "*" in blocked:
+            return {}
+        pending = {g for g in groups if len(g) >= 2 and blocked.isdisjoint(g)}
+        if not pending:
+            return {}
+        turn_ids = list({g[0] for g in pending})
+        keys: list[str] = []
+        while True:
+            batch = await self.memory.l1.list_active_event_ids_by_chat_sources(
+                user_id=user_id, turn_ids=turn_ids, after_event_id=keys[-1] if keys else "", limit=500,
+            )
+            if not batch:
+                break
+            keys.extend(batch)
+            if len(batch) < 500:
+                break
+        by_turn: dict[tuple[str, str], list[dict]] = {}
+        for row in await self.current(user_id, keys):
+            if row["source"] != "chat" or not row.get("turn_id") or not row.get("session_id"):
+                continue
+            session = chat_session_source_reference(user_id=user_id, session_id=row["session_id"])
+            by_turn.setdefault((row["turn_id"], session), []).append(row)
+        result = {}
+        for group in pending:
+            events = by_turn.get((group[0], group[1]), [])
+            users = [event for event in events if event["author_type"] == "user"]
+            if len(users) != 1:
+                continue
+            if len(group) > 2 and not any(event["author_type"] == "assistant"
+                                          and event.get("source_item_id") in group[2:] for event in events):
+                continue
+            result[group] = users[0]
+        return result

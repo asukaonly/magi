@@ -48,7 +48,7 @@ The Agent Runtime owns execution coordination. It provides typed admission,
 resolved capabilities, execution preset, conversation history, `session_id`, and the current
 user message; it does not know persona-specific shift semantics.
 
-Post-processing owns future-state updates after a response is emitted. Piggybacking on the existing post-turn batch LLM understanding call (zero extra ordinary-turn LLM calls), it updates relationship counters/milestones, upserts high-confidence shared norms (capped at 5 per `(persona_id, user_id)`), and optionally records a 1–3 turn session micro-state (`engaged` | `playful` | `gentle` | `guarded` | `focused`, 30-minute idle expiry); it does not decide what persona state the already emitted response should have used. Satisfaction remains a shared analysis signal, but it is not collected into a separate behavior-profile store. Prompt behavior uses the persona turn plan and governed L4 task preferences; it does not consume inferred task-interaction statistics.
+Post-processing owns future-state updates after a response is emitted. Piggybacking on the existing post-turn batch LLM understanding call (zero extra ordinary-turn LLM calls), it updates relationship counters/milestones, upserts grounded relationship norms (with an independent slot for each accepted user statement), and optionally records a 1–3 turn session micro-state (`engaged` | `playful` | `gentle` | `guarded` | `focused`, 30-minute idle expiry); it does not decide what persona state the already emitted response should have used. Satisfaction remains a shared analysis signal, but it is not collected into a separate behavior-profile store. Prompt behavior uses the persona turn plan and governed L4 task preferences; it does not consume inferred task-interaction statistics.
 The post-turn observer should stay on this post-processing path: it may submit
 profile, task-preference, and persona-relationship candidates through narrow
 tool calls, but those candidates must be validated by host code and routed to
@@ -157,9 +157,10 @@ Long-term relationship depth uses two complementary layers controlled by `state_
      memory recovery starts. A failed cleanup stays retryable under the same durable
      forget operation.
 
-2. **Dynamic `relationship_norms`** (`growth_memory.db`, capped at 5 active items per `(persona_id, user_id)`):
-   - Categories: `style` (communication preferences), `boundary` (topics/jokes to avoid), and `shared_moment` (recurring references or running context).
-   - Durable norm content and evidence use the same complete user utterance, up to 160 characters. It must express a lasting request, preference, or shared convention. Ambiguous, truncated, incidental or rewritten candidates are skipped. Extracted opportunistically during post-turn batch understanding with explicit confidence thresholds and deduplication; each independent confirmation retains its source identities and wording. Forgetting a source reprojects the norm from surviving confirmations. Users can inspect and delete any learned norm via `GET /api/personas/{persona_id}/relationship` and `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}` or directly from the Persona page.
+2. **Dynamic `relationship_norms`** in `growth_memory.db`
+   - The batch observer can nominate one relationship norm per accepted user turn independently of the three ordinary observations. The host requires the complete user utterance within 1,600 characters, rejects uncertain evidence, and prioritizes explicit boundaries. A private convention cannot also enter the general preference path through this observer.
+   - A user and persona retain all boundaries plus up to five `style` or `shared_moment` items. The prompt can display five, selected from currently governed candidates. A compact protective clause may cross personas for the same user. Invitations, anecdotes and quotes remain private to the pair. See [scope, expiry and editing](./product-configuration/personas.md#scope-and-changes-to-relationship-boundaries).
+   - Acceptance time orders scoped replacements. Independent confirmations retain their source identities and wording. Source withdrawal reprojects surviving confirmations. Removing a rule leaves replay barriers without its text. Users can inspect or delete rules on the originating Persona page via `GET /api/personas/{persona_id}/relationship` and `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}`.
 
 ### Modulator B: Session Micro-State Carryover
 
@@ -493,7 +494,7 @@ Active persona edits serialize with activation. An edit commits its registry rev
 
 - `persona_registry` (`v1`): stores unified persona configs (`situational_shifts`, `closeness_growth`, `registers`), `persona_active`, `uq_personas_active_builtin_seed`, and `persona_reference_dossiers`. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "5"`.
 - `emotional` (`v1`): stores `session_micro_states` keyed by `(persona_id, session_id)` with `ttl_turns` and `updated_at`, plus `persona_outcome_receipts`.
-- `growth_memory` (`v1`): stores persona-scoped `relationships` (including `active_dates`), `milestones`, `relationship_norms` (including source turn/session provenance for forgetting), `persona_reflections`, `persona_reflection_runs`, `persona_outcome_receipts`, and `growth_statistics`.
+- `growth_memory` (`v2`): stores persona-scoped `relationships` (including `active_dates`), `milestones`, `relationship_norms` (including source turn/session provenance for forgetting), `relationship_norm_blocks`, `persona_reflections`, `persona_reflection_runs`, `persona_outcome_receipts`, and `growth_statistics`.
 
 ## Golden Behavior Checks
 
@@ -565,6 +566,27 @@ corrections and edited personas retain conservative version fences. Attention
 watches keep their independent revision contract. Review and publication
 revalidate the memory epoch, entire lineage, persona revision, suppression and
 current settings under the memory guard.
+
+Only a fresh user reference in the latest session can reopen an earlier
+thought for background generation. A topic fragment or repeated excerpt
+is a cue to reconsider it. Neither that cue nor the previous interpretation
+can independently substantiate a claim. Unrelated older thoughts stay available
+for ordinary journal reads without becoming ancestors of every new entry.
+
+`PersonaJournalService` checks stored confirmations against the original user
+turn, acceptance references, owner, current L1 governance and model egress.
+Missing projections withhold the text without deleting the confirmation.
+The same use policy applies to journal detail and list, chat, reflection inputs
+and publication, and optional sharing. Conflicting interpretations can be
+hidden while a boundary applies. A request against proactive contact can still
+allow explicit discussion and never cancels a scheduled user task. Host checks
+of topics, attributed speech and inferred motives are conservative lexical
+checks and cannot prove semantic compliance.
+
+Chat pins the recipient and session and takes an authorized snapshot of the
+norms and selected thoughts. Before provider dispatch it rechecks the selected
+lineage and current limits alongside any earlier exchange authorization.
+A missing or failed check cannot fall back to ungoverned growth rows.
 
 Chat context retrieves at most two currently valid thoughts using lexical
 matches and semantic similarity when available. Interpretations remain subordinate to current instructions and factual

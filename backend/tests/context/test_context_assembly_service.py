@@ -8,8 +8,11 @@ import unittest
 from unittest.mock import AsyncMock
 from unittest.mock import patch
 
+import pytest
+
 from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
 from magi.personality.loader import PersonalityConfig
+from magi.personality.reflection_policy import PersonaChatState
 from magi.utils.runtime import RuntimePaths
 
 
@@ -75,7 +78,7 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
         brief = SimpleNamespace(build_brief=AsyncMock(return_value=SimpleNamespace(
             entries=["test-life-brief"], recent_user_context_cue=None,
         )))
-        journal = SimpleNamespace(relevant=AsyncMock(return_value=[{"text": "test-journal-entry"}]))
+        journal = SimpleNamespace(chat_state=AsyncMock(return_value=PersonaChatState(entries=[{"text": "test-journal-entry"}])))
         memory = _FakeMemory()
         memory.get_session_state = AsyncMock(return_value=None)
         memory.get_relationship = AsyncMock(return_value={})
@@ -92,7 +95,7 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
         restricted = await assembler.assemble(**request, allow_implicit_memory=False)
         for reader in (
             profile.get_display_name, profile.get_preference_summary, profile.get_portrait_prompt_summary,
-            journal.relevant, brief.build_brief, memory.get_session_state, memory.get_relationship,
+            journal.chat_state, brief.build_brief, memory.get_session_state, memory.get_relationship,
             memory.get_milestones, memory.list_relationship_norms,
         ):
             reader.assert_not_awaited()
@@ -102,7 +105,7 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
         request["user_message"] = "How have I been doing?"
         ordinary = await assembler.assemble(**request)
         self.assertEqual(ordinary.profile_memory.prompt_summary, ["test-profile-summary"])
-        journal.relevant.assert_awaited_once_with(user_id="owner", persona_id="test-active-id", query=request["user_message"])
+        journal.chat_state.assert_awaited_once_with(user_id="owner", persona_id="test-active-id", session_id="session", query=request["user_message"])
         self.assertEqual(ordinary.self_memory.persona_journal_entries, [{"text": "test-journal-entry"}])
         self.assertEqual(ordinary.self_memory.recent_life_brief, ["test-life-brief"])
         self.assertEqual(ordinary.self_memory.retrieval_memory.l0_workbench, [{"text": "test-workbench"}])
@@ -336,7 +339,7 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
         from magi.personality.self_memory import SelfMemory
 
         memory = SelfMemory("first", persona_id="first", personality_config=PersonalityConfig(name="First"))
-        journal = SimpleNamespace(relevant=AsyncMock(return_value=[]))
+        journal = SimpleNamespace(chat_state=AsyncMock(return_value=PersonaChatState()))
 
         async def retrieve(**kwargs):
             self.assertEqual(kwargs["chat_association"].persona_id, "first")
@@ -357,11 +360,11 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(memory.persona_id, "second")
         self.assertEqual(package.prompt_context.self_memory.persona_turn_plan.persona_name, "First")
-        journal.relevant.assert_awaited_once_with(user_id="owner", persona_id="first", query="Hello")
+        journal.chat_state.assert_awaited_once_with(user_id="owner", persona_id="first", session_id="new", query="Hello")
 
     async def test_missing_pinned_persona_never_uses_active_journal(self):
         assembler = PromptContextAssembler()
-        journal = SimpleNamespace(relevant=AsyncMock())
+        journal = SimpleNamespace(chat_state=AsyncMock())
         assembler.persona_journal_service_factory = lambda: journal
         service = ContextAssemblyService(
             agent_id="chat", agent_type="chat", prompt_context_assembler=assembler,
@@ -371,7 +374,7 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
         package = await service.build_prompt_package(
             user_id="owner", task_category="general", scenario="chat", persona_id="deleted",
         )
-        journal.relevant.assert_not_awaited()
+        journal.chat_state.assert_not_awaited()
         self.assertNotIn("persona_id", package.prompt_context.metadata)
 
     async def test_build_prompt_package_uses_stored_persona_id_for_prompt_identity(self):
@@ -655,3 +658,24 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
             "l4_procedural_memory": [],
             "preference_memory": {},
         }
+
+
+async def test_dispatch_rechecks_both_exchange_and_relationship_state():
+    from magi.memory.chat_association import ChatAssociation
+
+    exchange_check = AsyncMock()
+    state_check = AsyncMock(side_effect=RuntimeError("expired"))
+    journal = SimpleNamespace(chat_state=AsyncMock(return_value=PersonaChatState(
+        norms=[{"category": "boundary", "content": "Please do not tease me."}], before_dispatch=state_check,
+    )))
+    assembler = PromptContextAssembler(persona_journal_service_factory=lambda: journal)
+    context = await assembler.assemble(
+        agent_id="chat-agent", agent_type="chat", scenario="chat", task_category="general",
+        user_id="owner", session_id="session", self_memory=_FakeMemory(), persona_name="default",
+        user_message="I had a difficult day.",
+        retrieved_memory_payload={"chat_association": ChatAssociation(("a quote",), exchange_check)},
+    )
+    with pytest.raises(RuntimeError, match="expired"):
+        await context.self_memory.before_dispatch()
+    exchange_check.assert_awaited_once()
+    state_check.assert_awaited_once()

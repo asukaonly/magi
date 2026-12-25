@@ -46,10 +46,6 @@ class _PromptPersonaMemory:
         _ = limit
         return []
 
-    async def list_relationship_norms(self, user_id: str, limit: int = 5) -> list[dict[str, Any]]:
-        _ = (user_id, limit)
-        return []
-
 
 class ContextAssemblyService:
     """Own prompt-context retrieval, assembly, and final system prompt rendering."""

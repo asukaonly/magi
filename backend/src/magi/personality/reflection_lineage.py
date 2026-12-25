@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -32,6 +33,29 @@ class ReflectionLineage(BaseModel):
             return None
 
 
+def _revisited(row: dict, dependencies: ReflectionLineage, material: list[dict]) -> bool:
+    """Only re-open an interpretation on a fresh user cue, never on assistant repetition."""
+    # Recent inputs arrive in descending capture order. A remark still inside
+    # yesterday's rolling window must not count as today's new user cue.
+    users = [event for event in material if event["author_type"] == "user"]
+    if not users:
+        return False
+    latest = users[0].get("session_id")
+    fresh = [event["content"].casefold() for event in users
+             if event.get("session_id") == latest and event["event_id"] not in dependencies.events]
+    if not fresh:
+        return False
+    topic = row["topic"].casefold()
+    phrases = re.findall(r"(?=([\u4e00-\u9fff]{3}))", topic)
+    if len(topic) == 2 and topic.isalpha() and not topic.isascii():
+        phrases.append(topic)
+    phrases.extend(re.findall(r"[a-z]{4,}", topic))
+    # The quote itself can reappear even when the title is an abstraction.
+    phrases.extend(c["quote"].casefold() for c in json.loads(row["content_json"])["citations"]
+                   if len(c["quote"].strip()) >= 5)
+    return any(phrase in message for phrase in phrases for message in fresh)
+
+
 def build_lineage(snapshot: dict[str, str], material: list[dict], previous: list[dict]) -> tuple[ReflectionLineage, list[dict]]:
     """Include every supplied event and every input behind each previous thought."""
     events = snapshot.copy()
@@ -44,7 +68,7 @@ def build_lineage(snapshot: dict[str, str], material: list[dict], previous: list
         if row["status"] != "active":
             continue
         dependencies = ReflectionLineage.read(row)
-        if dependencies is None:
+        if dependencies is None or not _revisited(row, dependencies, material):
             continue
         combined = parents.union(dependencies.parents, [row["id"]])
         if len(combined) > _MAX_PARENTS or len(events.keys() | dependencies.events.keys()) > _MAX_EVENTS:

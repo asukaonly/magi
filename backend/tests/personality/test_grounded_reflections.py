@@ -234,7 +234,8 @@ async def test_uncited_material_must_stay_visible_but_not_appear_as_a_citation(h
 async def test_review_cannot_publish_after_prior_thought_lost_support(harness, change):
     h = harness
     first, _ = await _make_descendant(h)
-    h.events.append(dict(h.events[-1], event_id="third"))
+    h.events.append(dict(h.events[0], event_id="third", session_id="second",
+                         content="Reopen the maintenance schedule."))
     h.evidence.recent.return_value = h.events[2:]
     h.settings.reflection_daily_limit = 5
 
@@ -263,3 +264,89 @@ async def test_incomplete_manifests_fail_closed_and_are_scrubbed_on_forget(harne
     assert not (await h.service.page("u1", "p1")).items
     await h.store.forget_events(["uncited"])
     assert not await h.store.rows("u1", "p1")
+
+
+async def _apply_limit(h, text):
+    from magi.personality.growth_memory import GrowthMemoryEngine
+
+    growth = GrowthMemoryEngine(h.store.db_path, persona_id="p1")
+    saved = await growth.upsert_norm(
+        user_id="u1", category="boundary", content=text, evidence_text=text,
+        source_turn_id="limit-turn", source_session_id="chat", source_event_ids=["reply"],
+    )
+    h.evidence.user_confirmations = AsyncMock(
+        side_effect=lambda uid, groups: {group: {"content": text} for group in groups},
+    )
+    return growth, saved
+
+
+async def test_limit_hides_prior_interpretation_without_deleting_it(harness):
+    h = harness
+    h.events[0]["content"] = "爸爸在门口坐了一会儿。"
+    h.draft.update(kind="perspective", topic="门口", content="他其实是在等人吧。",
+                   citations=[{"event_id": "e1", "quote": "门口坐了一会儿"}])
+    h.generate.return_value = json.dumps({"thoughts": [h.draft]})
+    await h.service.reflect("u1", "p1")
+    item = (await h.service.page("u1", "p1")).items[0]
+    state = await h.service.chat_state(user_id="u1", persona_id="p1", query="门口")
+    assert state.entries
+    growth, saved = await _apply_limit(h, "以后聊我爸的事，别替他猜心思。")
+    with pytest.raises(RuntimeError, match="limits changed"):
+        await state.before_dispatch()
+    assert not (await h.service.page("u1", "p1")).items
+    assert (await h.store.rows("u1", "p1"))[0]["status"] == "active"
+    with pytest.raises(KeyError):
+        await h.service.detail("u1", "p1", item.id)
+    assert not await h.service.relevant(user_id="u1", persona_id="p1", query="门口")
+    h.settings.enable_proactive_sharing = True
+    assert not (await h.service.share("u1")).thought
+    h.events.append(dict(h.events[0], event_id="new", content="门口坐了一会儿"))
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert not json.loads(h.generate.await_args.args[0])["previous_thoughts"]
+    assert h.service._verify.await_count == 1
+    assert await growth.delete_norm("u1", saved.norm_id)
+    assert (await h.service.page("u1", "p1")).items[0].id == item.id
+    assert (await h.service.share("u1")).thought.id == item.id
+
+
+async def test_proactive_opt_out_still_allows_an_explicit_question(harness):
+    h = harness
+    assert await h.service.reflect("u1", "p1") == "completed"
+    await _apply_limit(h, "Don't bring up maintenance unless I ask.")
+    h.settings.enable_proactive_sharing = True
+    assert not (await h.service.share("u1")).thought
+    assert not await h.service.relevant(user_id="u1", persona_id="p1", query="speed")
+    state = await h.service.chat_state(user_id="u1", persona_id="p1", query="How about maintenance?")
+    assert state.entries and state.norms
+    await state.before_dispatch()
+    h.events.pop()
+    with pytest.raises(RuntimeError, match="authorization expired"):
+        await state.before_dispatch()
+
+
+async def test_limit_arriving_during_generation_aborts_review(harness):
+    h = harness
+
+    async def generate(_prompt):
+        await _apply_limit(h, "今天别主动找我。")
+        return json.dumps({"thoughts": [h.draft]})
+
+    h.service._generate = generate
+    assert await h.service.reflect("u1", "p1") == "stale"
+    h.service._verify.assert_not_awaited()
+    assert not await h.store.rows("u1", "p1")
+
+
+async def test_unrelated_material_does_not_inherit_withdrawal_dependencies(harness):
+    h = harness
+    assert await h.service.reflect("u1", "p1") == "completed"
+    h.events.extend([dict(h.events[0], event_id="later", content="I finished a puzzle."),
+                     dict(h.events[1], event_id="later2", content="How about maintenance costs?")])
+    h.evidence.recent.return_value = h.events[2:]
+    h.draft.update(kind="perspective", topic="Puzzle", content="I like this puzzle.",
+                   citations=[{"event_id": "later", "quote": "finished a puzzle"}])
+    h.generate.return_value = json.dumps({"thoughts": [h.draft]})
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert json.loads(h.generate.await_args.args[0])["previous_thoughts"] == []
+    await h.store.forget_events(["e1"])
+    assert [t.topic for t in (await h.service.page("u1", "p1")).items] == ["Puzzle"]

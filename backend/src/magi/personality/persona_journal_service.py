@@ -28,6 +28,7 @@ from .persona_repository import PersonaRepository
 from .reflection_grounding import has_grounded_authorship, review_payload, validate_citations
 from .reflection_lineage import ReflectionLineage, build_lineage
 from .reflection_models import ReflectionBatch, ReflectionDetail, ReflectionEvidenceDetail, ReflectionPage, ReflectionReview, ReflectionShare
+from .reflection_policy import PersonaChatState, ReflectionPolicy, Use, read_policy
 from .reflection_store import ReflectionStore
 
 _VOICE_DRIFT_HIT_THRESHOLD = 2
@@ -147,12 +148,22 @@ class PersonaJournalService:
         return {event["event_id"]: event for event in await self.evidence.current(user_id, ids)
                 if await self._allow_event(event, persona_id)}
 
-    async def _valid_rows(self, user_id: str, persona_id: str) -> list[dict]:
+    async def _policy(self, user_id: str, persona_id: str, session_id: str = "") -> ReflectionPolicy:
+        return await read_policy(self.store.db_path, self.evidence, self._allow_event,
+                                 user_id=user_id, persona_id=persona_id, session_id=session_id)
+
+    async def _valid_rows(
+        self, user_id: str, persona_id: str, *, use: Use = "display",
+        policy: ReflectionPolicy | None = None, query: str = "", selected_ids: set[str] | None = None,
+    ) -> list[dict]:
         """Validate complete generation inputs under the caller's memory guard."""
         persona = await self.personas.get(persona_id)
         rows = await self.store.rows(user_id, persona_id, active_only=True)
+        if selected_ids is not None:
+            rows = [row for row in rows if row["id"] in selected_ids]
         if not rows:
             return []
+        policy = policy or await self._policy(user_id, persona_id)
         revision = await self.evidence.governance_revision()
         manifests = {row["id"]: ReflectionLineage.read(row) for row in rows}
         ids = list(dict.fromkeys(key for manifest in manifests.values() if manifest for key in manifest.events))
@@ -171,7 +182,9 @@ class PersonaJournalService:
                 else:
                     material = {key: current[key] for key in manifest.events}
                     if has_grounded_authorship(draft, material):
-                        valid_rows.append(row)
+                        # A temporary restriction hides a thought without retiring its evidence.
+                        if policy.allows(draft, use, query=query, material=material):
+                            valid_rows.append(row)
                         continue
             await self.store.set_status(user_id, persona_id, row["id"], "stale")
         return valid_rows
@@ -191,7 +204,7 @@ class PersonaJournalService:
 
     async def detail(self, user_id: str, persona_id: str, identity: str) -> ReflectionDetail:
         async with self.evidence.memory.memory_operation_guard():
-            rows = await self._valid_rows(user_id, persona_id)
+            rows = await self._valid_rows(user_id, persona_id, selected_ids={identity})
             row = next((row for row in rows if row["id"] == identity and row["status"] == "active"), None)
             if row is None:
                 raise KeyError("Thought is no longer available")
@@ -296,17 +309,59 @@ class PersonaJournalService:
                 scores[str(item.id)] = _cosine_similarity(query_vec, vec)
         return scores
 
-    async def relevant(self, *, user_id: str, persona_id: str, query: str) -> list[dict]:
-        if not get_config().agent.personality.enable_state_memory:
-            return []
-        page = await self.page(user_id, persona_id)
-        if not page.items:
-            return []
+    async def relevant(self, *, user_id: str, persona_id: str, query: str, session_id: str = "") -> list[dict]:
+        state = await self.chat_state(user_id=user_id, persona_id=persona_id, query=query, session_id=session_id)
+        return state.entries
 
+    async def chat_state(
+        self, *, user_id: str, persona_id: str, query: str, session_id: str = "",
+    ) -> PersonaChatState:
+        """Bind dynamic context to one recipient and recheck it at provider dispatch."""
+        if not get_config().agent.personality.enable_state_memory:
+            return PersonaChatState()
+        memory = self.evidence.memory
+        async with memory.memory_operation_guard():
+            epoch = memory.memory_operation_epoch()
+            policy = await self._policy(user_id, persona_id, session_id)
+            norms = policy.chat_norms(query)
+            rows = await self._valid_rows(user_id, persona_id, use="chat", query=query, policy=policy)
+        selected = await self._rank(query, [self.store.thought(row) for row in rows]) if rows else []
+        if not norms and not selected:
+            return PersonaChatState()
+
+        async def recheck() -> None:
+            async with memory.memory_operation_guard():
+                if epoch != memory.memory_operation_epoch() or not get_config().agent.personality.enable_state_memory:
+                    raise RuntimeError("Persona memory authorization expired")
+                current = await self._policy(user_id, persona_id, session_id)
+                if policy != current:
+                    raise RuntimeError("Relationship limits changed")
+                if selected:
+                    allowed = await self._valid_rows(
+                        user_id, persona_id, use="chat", query=query, policy=current,
+                        selected_ids={item.id for item in selected},
+                    )
+                    active = {row["id"]: self.store.thought(row) for row in allowed}
+                    if any(active.get(item.id) != item for item in selected):
+                        raise RuntimeError("Reflection authorization expired")
+
+        if selected:
+            # Ranking can await an embedding provider outside the memory guard.
+            try:
+                await recheck()
+            except RuntimeError:
+                return PersonaChatState()
+        return PersonaChatState(
+            entries=[{"content": item.content + "\nApplicable when: " + item.applicability,
+                      "timestamp": item.created_at} for item in selected],
+            norms=norms, before_dispatch=recheck,
+        )
+
+    async def _rank(self, query: str, items: list[Any]) -> list[Any]:
         query_tokens = _tokenize_reflection_text(query)
-        semantic_scores = await self._compute_semantic_scores(query, page.items)
+        semantic_scores = await self._compute_semantic_scores(query, items)
         scored: list[tuple[float, Any]] = []
-        for item in page.items:
+        for item in items:
             haystack = f"{item.topic} {item.applicability} {item.content}"
             item_tokens = _tokenize_reflection_text(haystack)
             if query_tokens and item_tokens:
@@ -327,13 +382,7 @@ class PersonaJournalService:
             scored.append((combined, item))
 
         scored.sort(key=lambda pair: (pair[0], pair[1].created_at), reverse=True)
-        return [
-            {
-                "content": item.content + "\nApplicable when: " + item.applicability,
-                "timestamp": item.created_at,
-            }
-            for _score, item in scored[:2]
-        ]
+        return [item for _score, item in scored[:2]]
 
     async def reflect(self, user_id: str, persona_id: str) -> str:
         settings = get_config().agent.personality
@@ -361,7 +410,8 @@ class PersonaJournalService:
                 run_key = hashlib.sha256(json.dumps([user_id, persona_id, persona_revision, revision, snapshot], sort_keys=True).encode()).hexdigest()
                 if not await self.store.reserve(user_id, persona_id, run_key, daily_limit=settings.reflection_daily_limit):
                     return "unchanged_or_budget"
-                previous = await self._valid_rows(user_id, persona_id)
+                policy = await self._policy(user_id, persona_id)
+                previous = await self._valid_rows(user_id, persona_id, use="reflect", policy=policy)
                 lineage, previous_thoughts = build_lineage(snapshot, events, previous)
                 prior_ids = {row["id"] for row in previous if row["id"] in lineage.parents}
 
@@ -378,6 +428,7 @@ class PersonaJournalService:
                     epoch == memory.memory_operation_epoch()
                     and {key: journal_digest(event) for key, event in current.items()} == lineage.events
                     and revision == await self.evidence.governance_revision()
+                    and policy == await self._policy(user_id, persona_id)
                     and current_persona.updated_at == persona_revision
                     and current_settings.enable_background_reflection
                     and current_settings.enable_state_memory
@@ -397,7 +448,8 @@ class PersonaJournalService:
                     if _detect_voice_drift(draft.content, persona.config):
                         raise ValueError("Reflection does not match persona voice")
                     validate_citations(draft, by_id)
-                batch.thoughts = [draft for draft in batch.thoughts if has_grounded_authorship(draft, by_id)]
+                batch.thoughts = [draft for draft in batch.thoughts
+                                  if has_grounded_authorship(draft, by_id) and policy.allows(draft, "reflect", material=by_id)]
                 if batch.thoughts:
                     async with memory.memory_operation_guard():
                         if not await still_current():
@@ -430,7 +482,11 @@ class PersonaJournalService:
         if not persona_id:
             return ReflectionShare()
         async with self.evidence.memory.memory_operation_guard():
-            rows = await self._valid_rows(user_id, persona_id)
+            rows = await self._valid_rows(user_id, persona_id, use="share")
+            settings = get_config().agent.personality
+            if (not settings.enable_proactive_sharing or not settings.enable_state_memory
+                    or await self.personas.get_active_id() != persona_id):
+                return ReflectionShare()
             for row in rows:
                 if row["status"] == "active" and row["created_at"] > time.time() - 7 * 86400 and row["shared_at"] is None:
                     if await self.store.claim_share(user_id, persona_id, row["id"]):

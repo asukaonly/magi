@@ -3,12 +3,15 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
 from magi.context.assembler import PromptContextAssembler, PromptContextRenderer
 from magi.context.scenarios import Scenario
 from magi.personality.loader import PersonalityConfig
+from magi.personality.reflection_policy import PersonaChatState
 from magi.personality.session_state import SessionMicroState
 
 
@@ -58,6 +61,7 @@ class _PresetMemory:
 
 
 class _SevenMemory:
+    persona_id = "qihao"
     personality_name = "qihao"
 
     def __init__(
@@ -445,7 +449,12 @@ async def test_builtin_personas_keep_reliability_and_grounding_at_every_depth(pr
 
 @pytest.mark.asyncio
 async def test_qihao_prompt_renders_carryover_and_shared_norms_below_cache_boundary() -> None:
-    context = await PromptContextAssembler().assemble(
+    state = PersonaChatState(norms=[
+        {"category": "style", "content": "晚上吐槽时先顺着听，别急着给方案"},
+        {"category": "boundary", "content": "不要喊老板"},
+    ])
+    journal = SimpleNamespace(chat_state=AsyncMock(return_value=state))
+    context = await PromptContextAssembler(persona_journal_service_factory=lambda: journal).assemble(
         agent_id="chat-agent",
         agent_type="chat",
         scenario=Scenario.CHAT,
@@ -461,10 +470,6 @@ async def test_qihao_prompt_renders_carryover_and_shared_norms_below_cache_bound
                 ttl_turns=2,
                 updated_at=100.0,
             ),
-            shared_norms=[
-                {"category": "style", "content": "晚上吐槽时先顺着听，别急着给方案"},
-                {"category": "boundary", "content": "不要喊老板"},
-            ],
         ),
         tool_result={"tools": []},
         persona_action_tools=[],

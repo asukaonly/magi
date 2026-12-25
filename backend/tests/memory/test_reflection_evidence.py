@@ -131,3 +131,27 @@ async def test_journal_identity_and_clear_fences_are_durable(tmp_path, ensure_db
         await db.execute("UPDATE memory_clear_state SET generation = generation + 1")
         await db.commit()
     assert await journal.governance_revision() != merged
+
+
+async def test_relationship_confirmations_require_owned_user_source_not_just_reply(tmp_path, ensure_db_schema):
+    from magi.memory.reflection_evidence import JournalEvidenceReader
+    from magi.memory.source_event_governance import chat_session_source_reference
+
+    path = tmp_path / "memory.db"
+    ensure_db_schema("memory_shared", path)
+    base = dict(user_id="u", source="chat", event_type="USER_MESSAGE", cognition_eligible=True,
+                content="Only when I ask.", timestamp=10, memory_domain="user_authored",
+                l1_retrieval_scope="fact_authoritative", session_id="s", turn_id="t")
+    rows = [dict(base, event_id="user-event", source_item_id="u-msg", author_type="user"),
+            dict(base, event_id="reply-event", source_item_id="reply", author_type="assistant")]
+    l1 = SimpleNamespace(list_active_event_ids_by_chat_sources=AsyncMock(return_value=["user-event", "reply-event"]),
+                         fetch_events=AsyncMock(return_value=rows))
+    journal = JournalEvidenceReader(SimpleNamespace(l1=l1, memory_db_path=str(path)))
+    ref = chat_session_source_reference(user_id="u", session_id="s")
+    group = ("t", ref, "reply")
+    candidates = {group, ("t", ref, "another"), ("t", "wrong-session", "reply")}
+    assert (await journal.user_confirmations("u", candidates)).keys() == {group}
+    async with sqlite_connection_async(path) as db:
+        await db.execute("INSERT INTO memory_source_event_tombstones VALUES ('user-event','removed',15)")
+        await db.commit()
+    assert not await journal.user_confirmations("u", candidates)
