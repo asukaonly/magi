@@ -119,3 +119,29 @@ async def test_only_local_documents_split_fields_and_caches_stay_profile_scoped(
     engine.embed_local_documents.return_value = []
     assert not await journal._compute_semantic_scores("broken", [item])
     assert engine.embed_texts.await_count == 1
+
+
+def test_decision_preserves_admission_after_dedup_and_debug_counts_have_no_content():
+    result = select_reflections(
+        [candidate(identity="secret-a"), candidate(identity="secret-b"), candidate("garden", identity="secret-c")],
+        situation("concert"), {},
+    )
+    assert result.decisions[0].support == ("topic",)
+    assert result.decisions[1].admitted_by == "current_subject"
+    assert result.decisions[1].reason == "no_added_focus"
+    assert result.decisions[2].reason == "insufficient_support"
+    assert result.diagnostic_counts() == {
+        "eligible": 3, "selected": 1, "selected_episode": 1, "without_vector": 3,
+        "skipped_no_added_focus": 1, "skipped_insufficient_support": 1,
+    }
+
+
+def test_decisions_distinguish_analogy_and_omitted_context():
+    item = candidate()
+    result = select_reflections([item], situation("new melody"), {"1": Similarity(.53, .31, .61)})
+    assert result.decisions[0].route == "analogy"
+    assert result.decisions[0].reason == "applicability_and_view"
+    assert result.diagnostic_counts()["selected_analogy"] == 1
+    empty = select_reflections([item], situation("…"), {})
+    assert empty.diagnostic_counts()["skipped_no_content"] == 1
+    assert select_reflections([], situation("concert"), {}).diagnostic_counts() == {"eligible": 0, "selected": 0}

@@ -13,6 +13,7 @@ from typing import Any
 
 from ..config import get_config
 from ..config.models import LLMScenario
+from ..core.logger import get_logger
 from ..llm.background_budget import get_background_llm_budget_guard
 from ..llm.provider import get_scenario_llm_pool
 from ..llm.provider_bridge import LLMProviderBridge
@@ -26,6 +27,8 @@ from .reflection_policy import PersonaChatState, ReflectionPolicy, Use, read_pol
 from .reflection_selection import ReflectionCandidate, ReflectionSelection, Similarity, select_reflections
 from .reflection_situation import ReflectionHints, ReflectionSituation
 from .reflection_store import ReflectionStore
+
+logger = get_logger(__name__)
 
 _VOICE_DRIFT_HIT_THRESHOLD = 2
 _REFLECTION_EMBEDDING_CACHE_LIMIT = 128
@@ -317,9 +320,11 @@ class PersonaJournalService:
             )
         if candidates:
             situation = await asyncio.to_thread(ReflectionSituation.prepare, query, hints or ReflectionHints())
-            selected = (await self._rank(query, candidates, situation)).selected
+            selection = await self._rank(query, candidates, situation)
         else:
-            selected = ()
+            selection = ReflectionSelection((), ())
+        logger.debug("Journal selection before dispatch", **selection.diagnostic_counts())
+        selected = selection.selected
         if not norms and not selected:
             return PersonaChatState()
 

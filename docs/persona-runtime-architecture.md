@@ -624,3 +624,9 @@ the current message with content, topic and useful applicability separately,
 in one cached document batch. Remote encoding retains one document per thought.
 Neither mode embeds the citation excerpts or previous exchanges. Ranking never
 changes the source checks after selection and immediately before dispatch.
+
+Selector decisions remain request-local. They distinguish candidate admission
+from the final slot decision and record supporting field names. Debug logs
+contain only aggregate counts by route, exclusion reason and missing score.
+A selection is not a delivery receipt. No thought text, IDs, query terms or
+match excerpts are added to production diagnostics or model messages.

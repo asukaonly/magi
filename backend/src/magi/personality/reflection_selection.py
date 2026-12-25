@@ -82,6 +82,8 @@ class ReflectionDecision:
     reason: str
     score: float
     semantic: float | None
+    support: tuple[str, ...]
+    admitted_by: str
     selected: bool = False
 
 
@@ -89,6 +91,16 @@ class ReflectionDecision:
 class ReflectionSelection:
     selected: tuple[PersonaReflection, ...]
     decisions: tuple[ReflectionDecision, ...]
+
+    def diagnostic_counts(self) -> dict[str, int]:
+        """Return only bounded, content-free counters for a chat selection."""
+        counts = {"eligible": len(self.decisions), "selected": len(self.selected)}
+        for item in self.decisions:
+            key = f"selected_{item.route}" if item.selected else f"skipped_{item.reason}"
+            counts[key] = counts.get(key, 0) + 1
+            if item.semantic is None:
+                counts["without_vector"] = counts.get("without_vector", 0) + 1
+        return counts
 
 
 def _admit(
@@ -155,7 +167,13 @@ def select_reflections(
         match = ReflectionMatch.compare(item, cues)
         route, reason = _admit(item, cues, match, values)
         score = _priority(match, values)
-        decisions.append(ReflectionDecision(item.thought.id, route, reason, score, values.semantic))
+        support = tuple(name for name in (
+            "topic", "evidence", "scope", "perspective", "previous", "supported", "repeated",
+        ) if getattr(match, name))
+        decisions.append(ReflectionDecision(
+            thought_id=item.thought.id, route=route, reason=reason, score=score,
+            semantic=values.semantic, support=support, admitted_by=reason if route != "none" else "",
+        ))
         anchors.append(match.topic | match.evidence | match.scope | match.previous)
 
     selected: list[PersonaReflection] = []
