@@ -8,8 +8,10 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from magi.bootstrap.personal_tasks import PersonalTaskRemindersModule
+from magi.core.tool_context import ToolExecutionContext
 from magi.notifications.store import NotificationStore
 from magi.personal_tasks.models import ItemPatch, TaskMutation
+from magi.personal_tasks.tools import PersonalTaskQueryTool, PersonalTaskUpdateTool
 
 
 @pytest.fixture
@@ -58,6 +60,43 @@ async def create_reminder(service, clock):
             actor="user",
         )
     ).item
+
+
+@pytest.mark.asyncio
+async def test_agent_corrects_invalid_reminder_before_any_write_and_schedules_exactly_once(reminders):
+    _, clock, scheduled = reminders
+    context = ToolExecutionContext(
+        agent_id="chat",
+        env_vars={"user_id": "local_user", "session_id": "session", "turn_id": "turn"},
+    )
+    tool = PersonalTaskUpdateTool()
+    query = PersonalTaskQueryTool()
+    instant = int(clock["now"]) + 600
+    fields = {"title": "Call customer", "timezone": "UTC"}
+    command = {"request_id": "reminder-1", "action": "create", "fields": fields}
+    for invalid in (instant, str(instant), "2032-03-01T09:00:00", "2032-03-01"):
+        fields["remind_at"] = invalid
+        failure = await tool.execute(command, context)
+        assert not failure.success and failure.error_code == "PERSONAL_TASK_UPDATE_FAILED"
+        assert "fields.remind_at" in failure.error and "ISO 8601" in failure.error
+        assert str(invalid) not in failure.error
+    before = await query.execute({"view": "next"}, context)
+    assert before.data["total"] == 0 and not scheduled
+    assert before.data["coverage"] == {
+        "scope": "matching_personal_tasks",
+        "view": "next",
+        "excludes": ["calendar_events", "conversation_history"],
+    }
+    fields["remind_at"] = datetime.fromtimestamp(instant, timezone.utc).isoformat()
+    result = await tool.execute(command, context)
+    assert result.success and not result.data["reminders_pending"]
+    item = result.data["item"]
+    assert item["reminder_revision"] == item["reminder_synced_revision"] == 1
+    replay = await tool.execute(command, context)
+    assert replay.success and replay.data["replayed"]
+    assert len(scheduled) == 1
+    assert next(iter(scheduled.values())).run_at == instant
+    assert (await query.execute({}, context)).data["total"] == 1
 
 
 @pytest.mark.asyncio

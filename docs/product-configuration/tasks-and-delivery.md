@@ -53,6 +53,11 @@ successful deletion or if the row is gone, focus returns to Create.
 
 The next-action view includes active actions whose defer date has arrived and
 whose parent project is active. Due dates do not implicitly create reminders.
+The task query tool identifies its view and limits counts to matching tasks.
+Calendar events and plans mentioned only in conversation fall outside that scope.
+Agent reminder writes require an ISO 8601 string with an explicit UTC offset.
+An invalid timestamp is rejected before persistence. A corrected command can
+use the same request identifier without creating a duplicate reminder.
 Reminder input uses the device timezone; the stored timezone and offset remain
 explicit. Only active or waiting items can retain reminders. Completing,
 cancelling, deferring to someday, or deleting an item invalidates its reminders.

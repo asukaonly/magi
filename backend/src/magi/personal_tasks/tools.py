@@ -135,6 +135,12 @@ class PersonalTaskQueryTool(Tool):
                 )
             data = result.model_dump(mode="json")
             if not query.item_id:
+                # Exact counts apply to this task view, never to the user's entire day.
+                data["coverage"] = {
+                    "scope": "matching_personal_tasks",
+                    "view": query.view,
+                    "excludes": ["calendar_events", "conversation_history"],
+                }
                 # Discovery stays bounded; full context is read explicitly by item ID.
                 for item in data["items"]:
                     body = item.pop("body_md")
@@ -212,6 +218,7 @@ class PersonalTaskUpdateTool(Tool):
                     description=(
                         "Partial fields: title, body_md, kind(action|project), parent_id, status(inbox|active|waiting|someday|completed|cancelled), "
                         "due, defer_until, remind_at, timezone, references([{kind:chat|memory|resource|run|source,id,label,session_id}]). "
+                        "remind_at is an ISO 8601 string with UTC offset (YYYY-MM-DDTHH:mm:ss±HH:mm), never a Unix number. "
                         "Use null to clear optional time or parent fields; never send null for title/body/status/kind/timezone."
                     ),
                 ),
@@ -281,7 +288,21 @@ class PersonalTaskUpdateTool(Tool):
             return ToolResult(success=False, error=str(exc), error_code="PERSONAL_TASK_CONFLICT")
         except TaskNotFoundError as exc:
             return ToolResult(success=False, error=str(exc), error_code="PERSONAL_TASK_NOT_FOUND")
-        except (ValidationError, ValueError, RuntimeError) as exc:
+        except ValidationError as exc:
+            if any(
+                issue["loc"] in {("fields", "remind_at"), ("remind_at",)}
+                for issue in exc.errors(include_input=False)
+            ):
+                return ToolResult(
+                    success=False,
+                    error=(
+                        "fields.remind_at requires an ISO 8601 string with a UTC offset "
+                        "(YYYY-MM-DDTHH:mm:ss±HH:mm). Correct the format without changing the requested instant."
+                    ),
+                    error_code="PERSONAL_TASK_UPDATE_FAILED",
+                )
+            return ToolResult(success=False, error=str(exc), error_code="PERSONAL_TASK_UPDATE_FAILED")
+        except (ValueError, RuntimeError) as exc:
             return ToolResult(
                 success=False, error=str(exc), error_code="PERSONAL_TASK_UPDATE_FAILED"
             )
