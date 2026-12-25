@@ -689,8 +689,9 @@ notifications have bounded, non-waiting admission. A stalled pipe therefore
 cannot grow an unbounded collection of waiting request payloads. Read cancellation
 stays ordered behind its request on the business queue.
 
-Read-only forwarded GET/HEAD/OPTIONS calls have a 25-second execution budget;
-control calls have five seconds, and writes have 300 seconds. The Rust caller
+Read-only forwarded GET/HEAD/OPTIONS calls have a 25-second execution budget.
+Explicitly registered long POST reads have 300 seconds and report a read
+timeout. Control calls have five seconds and writes have 300 seconds. The Rust caller
 also sends best-effort cancellation for abandoned reads, and Python cancels reads
 when its gateway connection closes. Accepted writes continue until completion or
 their execution deadline. A write deadline returns `IPC_OUTCOME_UNKNOWN`, never a

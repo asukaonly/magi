@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 
 use super::{proxy, security, state::ApiState};
 
-const MANIFEST: &str = include_str!("../../../../contracts/api/gateway_routes.json");
 const NATIVE_SCHEMA: &str = include_str!("../../../../contracts/api/gateway_openapi.json");
 const PRODUCT_EVENTS: &str = include_str!("../../../../contracts/api/frontend-product-events.json");
 const RELEASE_VERSION: &str = include_str!("../../../../VERSION");
@@ -75,7 +74,7 @@ fn below(policy: &Value, list: &str, path: &str) -> bool {
 }
 
 fn combine(mut python: Value) -> Result<Value, &'static str> {
-    let manifest: Value = serde_json::from_str(MANIFEST).expect("gateway route manifest");
+    let manifest = &*crate::GATEWAY_ROUTES;
     let native: Value = serde_json::from_str(NATIVE_SCHEMA).expect("native OpenAPI contract");
     if !python["openapi"]
         .as_str()
@@ -195,7 +194,7 @@ mod tests {
     use super::*;
 
     fn python_fixture() -> Value {
-        let manifest: Value = serde_json::from_str(MANIFEST).unwrap();
+        let manifest = &*crate::GATEWAY_ROUTES;
         let mut paths =
             json!({"/api/config/":{"get":{"responses":{"200":{"description":"Python config"}}}}});
         for route in manifest["native_routes"].as_array().unwrap() {
@@ -215,7 +214,7 @@ mod tests {
         let mut python = python_fixture();
         python["paths"]["/api/config/"]["get"]["security"] = json!([]);
         let combined = combine(python).unwrap();
-        let manifest: Value = serde_json::from_str(MANIFEST).unwrap();
+        let manifest = &*crate::GATEWAY_ROUTES;
         let native: Value = serde_json::from_str(NATIVE_SCHEMA).unwrap();
         for (path, item) in native["paths"].as_object().unwrap() {
             let route = manifest["native_routes"]

@@ -109,6 +109,8 @@ async fn cancelled_request_releases_its_pending_slot() {
 async fn abandoned_read_sends_cancellation_to_worker() {
     check_read_cancellation("GET", "/api/config").await;
     check_read_cancellation("POST", "/api/timeline/discover").await;
+    check_read_cancellation("POST", "/api/memory/search").await;
+    check_read_cancellation("POST", "/api/memory/search/preview").await;
 }
 
 async fn check_read_cancellation(method: &'static str, path: &'static str) {
@@ -152,11 +154,24 @@ fn only_read_operations_are_cancellable() {
         "api.forward",
         Some(&serde_json::json!({"method":"POST"}))
     ));
-    let long = serde_json::json!({"method":"POST","path":"/api/timeline/discover"});
-    assert!(is_read_request("api.forward", Some(&long)));
-    assert!(!is_short_read("api.forward", Some(&long)));
-    let write = serde_json::json!({"method":"POST","path":"/api/timeline/revisit-feedback"});
-    assert!(!is_read_request("api.forward", Some(&write)));
+    for path in [
+        "/api/timeline/discover",
+        "/api/memory/search",
+        "/api/memory/search/preview",
+    ] {
+        let long = serde_json::json!({"method":"POST","path":path});
+        assert!(is_read_request("api.forward", Some(&long)));
+        assert!(!is_short_read("api.forward", Some(&long)));
+    }
+    for (method, path) in [
+        ("POST", "/api/timeline/revisit-feedback"),
+        ("POST", "/api/memory/search/preview/delete"),
+        ("POST", "/api/memory/forget/source/preview"),
+        ("PUT", "/api/memory/search"),
+    ] {
+        let other = serde_json::json!({"method":method,"path":path});
+        assert!(!is_read_request("api.forward", Some(&other)));
+    }
     assert!(!is_read_request("commit", None));
 }
 

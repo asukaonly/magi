@@ -7,13 +7,11 @@ const READ_ONLY_POSTS: &[&str] = &[
     "/api/llm/providers/catalog",
     "/api/llm/providers/discover-models",
     "/api/llm/providers/test",
-    "/api/memory/search",
     "/api/memory/l2/entities/changes/preview",
     "/api/memory/forget/source/preview",
     "/api/memory/history-imports/markdown/preview",
     "/api/timeline/context",
     "/api/timeline/find",
-    crate::ipc::DISCOVERY_PATH,
     "/api/mcp/resources/read",
     "/api/chat/preview",
     "/api/system-suggestions/check",
@@ -21,7 +19,7 @@ const READ_ONLY_POSTS: &[&str] = &[
 ];
 
 pub(super) fn is_read_only_post_path(path: &str) -> bool {
-    if READ_ONLY_POSTS.contains(&path) {
+    if crate::ipc::is_long_read_post_path(path) || READ_ONLY_POSTS.contains(&path) {
         return true;
     }
     if let Some(rest) = path.strip_prefix("/api/memory/history-imports/importers/") {
@@ -47,6 +45,9 @@ mod tests {
             assert!(is_read_only_post_path(path));
         }
         for path in [
+            "/api/memory/search",
+            "/api/memory/search/preview",
+            "/api/timeline/discover",
             "/api/memory/history-imports/importers/plugin/importer/preview",
             "/api/memory/l2/episodes/id/split-preview",
         ] {
@@ -56,6 +57,7 @@ mod tests {
             "/api/config/",
             "/api/messages/send",
             "/api/memory/manual-entries",
+            "/api/memory/search/preview/delete",
             "/api/timeline/cover",
             "/api/memory/history-imports/importers/a/b/import",
             "/api/memory/history-imports/importers/a/b/c/preview",

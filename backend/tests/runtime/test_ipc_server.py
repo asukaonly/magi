@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import tempfile
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -494,41 +495,60 @@ async def test_business_capacity_is_bounded_and_health_remains_responsive(monkey
     await server.stop()
 
 
+def test_cancellable_read_posts_match_gateway_policy() -> None:
+    manifest = Path(__file__).resolve().parents[3] / "contracts/api/gateway_routes.json"
+    paths = json.loads(manifest.read_text(encoding="utf-8"))["cancellable_read_posts"]
+    assert sorted(paths) == sorted(server_module.CANCELLABLE_READ_POSTS)
+
+
 @pytest.mark.asyncio
-async def test_disconnect_cancels_reads_but_keeps_accepted_writes(monkeypatch):
+async def test_disconnect_cancels_reads_but_keeps_accepted_writes():
     server = IpcServer(auth_token=TEST_IPC_AUTH_TOKEN)
     entered = asyncio.Queue()
     finished = asyncio.Queue()
     release = asyncio.Event()
 
     async def forward(params):
-        entered.put_nowait(params["method"])
+        entered.put_nowait(params["path"])
         try:
             await release.wait()
             return {"status": 200}
         finally:
-            finished.put_nowait(params["method"])
+            finished.put_nowait(params["path"])
 
     server.register("api.forward", forward)
     reader, writer, connection = await memory_connection(server)
-    for method in ["GET", "POST"]:
-        feed(reader, {"id": method, "method": "api.forward", "params": {"method": method}})
-        await asyncio.wait_for(entered.get(), 1)
+    reads = [("GET", "/api/config"), ("POST", "/api/memory/search"), ("POST", "/api/memory/search/preview")]
+    write = "/api/memory/manual-entries"
+    for method, path in [*reads, ("POST", write)]:
+        feed(reader, {"id": path, "method": "api.forward", "params": {"method": method, "path": path}})
+        assert await asyncio.wait_for(entered.get(), 1) == path
     # A forged cancellation for a write is deliberately ignored.
-    feed(reader, {"method": "ipc.cancel", "params": {"id": "POST"}})
+    feed(reader, {"method": "ipc.cancel", "params": {"id": write}})
     reader.feed_eof()
     await connection
-    assert await asyncio.wait_for(finished.get(), 1) == "GET"
+    assert {await asyncio.wait_for(finished.get(), 1) for _ in reads} == {path for _, path in reads}
     assert finished.empty()
     release.set()
-    assert await asyncio.wait_for(finished.get(), 1) == "POST"
+    assert await asyncio.wait_for(finished.get(), 1) == write
     await server.stop()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method,code", [("GET", -32002), ("POST", -32003)])
-async def test_execution_deadline_cleans_up_handler_and_reports_write_uncertainty(monkeypatch, method, code):
+@pytest.mark.parametrize(
+    "method,path,code",
+    [
+        ("GET", "/api/config", -32002),
+        ("POST", "/api/memory/search", -32002),
+        ("POST", "/api/memory/search/preview", -32002),
+        ("POST", "/api/memory/manual-entries", -32003),
+        ("PUT", "/api/memory/search", -32003),
+        ("POST", "/api/memory/search/preview/delete", -32003),
+    ],
+)
+async def test_execution_deadline_cleans_up_handler_and_reports_write_uncertainty(monkeypatch, method, path, code):
     monkeypatch.setattr(server_module, "IPC_READ_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(server_module, "IPC_LONG_READ_TIMEOUT_SECONDS", 0.01)
     monkeypatch.setattr(server_module, "IPC_WRITE_TIMEOUT_SECONDS", 0.01)
     server = IpcServer(auth_token=TEST_IPC_AUTH_TOKEN)
     cancelled = asyncio.Event()
@@ -541,7 +561,7 @@ async def test_execution_deadline_cleans_up_handler_and_reports_write_uncertaint
 
     server.register("api.forward", blocked)
     reader, writer, connection = await memory_connection(server)
-    feed(reader, {"id": "deadline", "method": "api.forward", "params": {"method": method}})
+    feed(reader, {"id": "deadline", "method": "api.forward", "params": {"method": method, "path": path}})
     response = await asyncio.wait_for(writer.responses.get(), 1)
     assert response["error"]["code"] == code
     assert cancelled.is_set()
@@ -551,29 +571,37 @@ async def test_execution_deadline_cleans_up_handler_and_reports_write_uncertaint
 
 
 @pytest.mark.asyncio
-async def test_discovery_is_cancellable_without_the_short_deadline(monkeypatch):
+@pytest.mark.parametrize("path", server_module.CANCELLABLE_READ_POSTS)
+async def test_long_read_cancellation_reaches_the_asgi_handler_without_the_short_deadline(monkeypatch, path):
     monkeypatch.setattr(server_module, "IPC_READ_TIMEOUT_SECONDS", 0.01)
-    server = IpcServer(auth_token=TEST_IPC_AUTH_TOKEN)
+    app = FastAPI()
     entered, stopped = asyncio.Event(), asyncio.Event()
 
-    async def discover(params):
+    @app.post(path)
+    async def search():
+        if stopped.is_set():
+            return {"ok": True}
         entered.set()
         try:
             await asyncio.Event().wait()
         finally:
             stopped.set()
 
-    server.register("api.forward", discover)
+    server = IpcServer(auth_token=TEST_IPC_AUTH_TOKEN, asgi_app=app)
     reader, writer, connection = await memory_connection(server)
+    params = {"method": "POST", "path": path}
     try:
-        feed(reader, {"id": "scan", "method": "api.forward",
-                      "params": {"method": "POST", "path": "/api/timeline/discover"}})
+        feed(reader, {"id": "scan", "method": "api.forward", "params": params})
         await asyncio.wait_for(entered.wait(), 1)
         await asyncio.sleep(0.04)
         assert not stopped.is_set()
         feed(reader, {"method": "ipc.cancel", "params": {"id": "scan"}})
         await asyncio.wait_for(stopped.wait(), 1)
         assert writer.responses.empty()
+        feed(reader, {"id": "next", "method": "api.forward", "params": params})
+        reply = await asyncio.wait_for(writer.responses.get(), 1)
+        assert reply["id"] == "next"
+        assert reply["result"]["status"] == 200
     finally:
         reader.feed_eof()
         await connection

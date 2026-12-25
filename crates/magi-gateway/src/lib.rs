@@ -1,3 +1,8 @@
+static GATEWAY_ROUTES: std::sync::LazyLock<serde_json::Value> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../contracts/api/gateway_routes.json"))
+        .expect("gateway route manifest")
+});
+
 pub mod api;
 pub mod auth;
 pub mod client_events;

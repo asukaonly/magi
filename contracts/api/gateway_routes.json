@@ -4,6 +4,11 @@
   "openapi_source": "contracts/api/gateway_openapi.json",
   "router_source": "crates/magi-gateway/src/api/mod.rs",
   "python_app_source": "backend/src/magi/transport/http_app.py",
+  "cancellable_read_posts": [
+    "/api/memory/search",
+    "/api/memory/search/preview",
+    "/api/timeline/discover"
+  ],
   "access_policy": {
     "default": "client-session",
     "public_native_routes": [

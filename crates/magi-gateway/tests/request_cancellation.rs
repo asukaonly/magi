@@ -124,6 +124,42 @@ async fn dropping_public_proxy_read_cancels_its_ipc_work_and_releases_admission(
 }
 
 #[tokio::test]
+async fn disconnecting_a_search_client_cancels_only_its_forwarded_read() {
+    let _serial = GATE_TEST_LOCK.lock().unwrap();
+    let mut worker = Worker::start().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = worker.router();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+    for path in [
+        "/api/memory/search",
+        "/api/memory/search/preview",
+        "/api/timeline/discover",
+    ] {
+        let mut caller = tokio::net::TcpStream::connect(address).await.unwrap();
+        let post = format!(
+            "POST {path} HTTP/1.1\r\nHost: {address}\r\nx-magi-session-token: {TOKEN}\r\n\
+             Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}"
+        );
+        caller.write_all(post.as_bytes()).await.unwrap();
+        let request = worker.next_request().await;
+        assert_eq!(request["method"], "api.forward");
+        assert_eq!(request["params"]["path"], path);
+        drop(caller);
+        let cancel = worker.next_request().await;
+        assert_eq!(cancel["method"], "ipc.cancel");
+        assert_eq!(cancel["params"]["id"], request["id"]);
+    }
+    server.abort();
+    let permit = tokio::time::timeout(Duration::from_secs(1), database_gate::global().drain())
+        .await
+        .unwrap()
+        .unwrap();
+    drop(permit);
+}
+
+#[tokio::test]
 async fn dropping_public_proxy_write_keeps_work_and_admission_until_response() {
     let _serial = GATE_TEST_LOCK.lock().unwrap();
     let mut worker = Worker::start().await;

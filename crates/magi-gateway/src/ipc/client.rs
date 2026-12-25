@@ -402,7 +402,9 @@ fn is_read_request(method: &str, params: Option<&Value>) -> bool {
         || (method == "api.forward"
             && params.is_some_and(|p| {
                 p.get("method").and_then(Value::as_str) == Some("POST")
-                    && p.get("path").and_then(Value::as_str) == Some(super::DISCOVERY_PATH)
+                    && p.get("path")
+                        .and_then(Value::as_str)
+                        .is_some_and(super::is_long_read_post_path)
             }))
 }
 
