@@ -63,6 +63,7 @@ class GrowthMemoryEngine(GrowthNormsMixin, GrowthOutcomePersistenceMixin, Growth
                 "milestones",
                 "relationships",
                 "relationship_norms",
+                "relationship_norm_blocks",
                 "growth_statistics",
                 "persona_outcome_receipts",
                 "persona_reflections",

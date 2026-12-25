@@ -49,6 +49,12 @@ class InteractionObservation:
     kind: str
     arguments: Dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def is_shared_norm(self) -> bool:
+        return self.kind == "persona_relationship_signal" and str(
+            self.arguments.get("signal_type") or ""
+        ).strip().casefold() == "shared_norm"
+
 
 @dataclass(frozen=True, slots=True)
 class InteractionAnalysis:
@@ -80,12 +86,13 @@ DEFAULT_ANALYSIS = InteractionAnalysis(
 
 def _compact_observation_args(args: dict[str, Any]) -> dict[str, Any]:
     compacted: dict[str, Any] = {}
+    norm = str(args.get("signal_type") or "").strip().casefold() == "shared_norm"
     for key, value in args.items():
         key_text = str(key or "").strip()
         if not key_text:
             continue
         if isinstance(value, str):
-            if args.get("signal_type") == "shared_norm" and key_text in {"norm_text", "evidence_text"}:
+            if norm and key_text in {"norm_text", "evidence_text"}:
                 # Preserve the exact source, including whitespace. Never turn a
                 # longer fabricated candidate into an apparent match by clipping.
                 if len(value.strip()) > MAX_NORM_CONTENT_CHARS:

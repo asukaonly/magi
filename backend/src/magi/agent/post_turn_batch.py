@@ -512,6 +512,9 @@ class PostTurnBatchProcessor:
         *,
         lease: PostTurnBatchLease,
     ) -> bool:
+        if request.incoming_fact_kind != "user_message":
+            # Worker updates cannot authorize a relationship change.
+            observations = [item for item in observations if not item.is_shared_norm]
         return bool(
             await apply_interaction_observations(
                 outcome_id=request.outcome_id,
@@ -523,7 +526,7 @@ class PostTurnBatchProcessor:
                 persona_id=request.persona_id,
                 session_id=request.session_id,
                 turn_id=request.source_turn_id,
-                source_event_ids=request.source_message_ids,
+                source_event_ids=request.source_message_ids, accepted_at=request.accepted_at,
                 before_effect=lambda: self._outbox.ensure_post_turn_lease(lease),
             )
         )

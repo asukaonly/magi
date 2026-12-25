@@ -76,10 +76,11 @@ Memory observations are optional explicit durable evidence from the user's own w
 - persona_relationship_signal arguments: signal_type ("trust_delta"|"milestone"|"turning_point"|"shared_norm"),
   optional milestone_key, trust_delta, category ("style"|"boundary"|"shared_moment"), norm_text,
   evidence_text, confidence
-  Emit shared_norm only for durable interpersonal norms, boundaries, or memorable shared moments
-  explicitly expressed by the user. Copy the complete user message verbatim into both
-  norm_text and evidence_text. Skip mixed topics, quotes, hypotheticals, corrections,
-  ambiguous or one-off requests, and truncated messages. Preserve all conditions.
+  Emit shared_norm only for interpersonal norms, explicit limits or shared conventions
+  expressed by the user. Use boundary also for explicit exceptions, changes, revocations
+  and limits scoped to today or the current chat. Do not infer permission from humor or silence.
+  Copy the complete user message verbatim into both norm_text and evidence_text. Skip mixed
+  topics, quotes, hypotheticals, ambiguous, single-reply or truncated messages. Keep all conditions.
   Reserve one shared_norm per qualifying turn independently of the batch budget. A boundary
   takes priority. Never also submit a relationship norm as a global profile or task preference.
 Do not infer durable preferences from one-off wording. Emit at most three other observations across the batch.
@@ -298,10 +299,7 @@ def parse_interaction_batch(
         observations = select_turn_observations(
             observations, user_message=user_messages[turn_id], ordinary_budget=ordinary_budget,
         )
-        ordinary_budget -= sum(
-            not (item.kind == "persona_relationship_signal" and item.arguments.get("signal_type") == "shared_norm")
-            for item in observations
-        )
+        ordinary_budget -= sum(not item.is_shared_norm for item in observations)
         total_observations += len(observations)
         if (
             row.get("engagement") == analysis.engagement.value

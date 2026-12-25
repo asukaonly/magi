@@ -11,6 +11,7 @@ from typing import Any, Iterable
 from ..memory.l2.profile_protection import requires_profile_confirmation
 from .growth_norms import ALLOWED_NORM_CATEGORIES, MAX_NORM_CONTENT_CHARS
 from .interaction_analyzer import InteractionObservation
+from .relationship_boundaries import is_boundary_request, is_single_turn_request
 
 _PROFILE_FAMILIES = {
     "preference_profile",
@@ -29,7 +30,7 @@ _DURABLE_NORM_CUE = re.compile(
 )
 _AMBIGUOUS_NORM = re.compile(
     r"[?？“”「」『』\"]|(?<!\w)['‘]|['’](?!\w)|"
-    r"(?:假如|假设|比如|举例|不是让你|(?:他|她|别人|朋友|同事)说|就这一次|仅限这次)|"
+    r"(?:假如|假设|比如|举例|不是让你|(?:他|她|别人|朋友|同事|我爸|我妈|老板)说|就这一次|仅限这次)|"
     r"\b(?:what if|suppose|for example|just this once|(?:he|she|they) (?:said|says)|didn['’]t mean)\b",
     re.IGNORECASE,
 )
@@ -43,7 +44,7 @@ def select_turn_observations(
     norm = None
     for item in observations:
         args = item.arguments
-        if item.kind != "persona_relationship_signal" or args.get("signal_type") != "shared_norm":
+        if not item.is_shared_norm:
             if len(ordinary) < ordinary_budget:
                 ordinary.append(item)
             continue
@@ -80,6 +81,7 @@ async def apply_interaction_observations(
     session_id: str | None = None,
     turn_id: str | None = None,
     source_event_ids: Iterable[str] = (),
+    accepted_at: float | None = None,
     before_effect: Callable[[], Awaitable[None]] | None = None,
 ) -> bool:
     """Apply validated observer candidates to the stores that own them."""
@@ -113,7 +115,7 @@ async def apply_interaction_observations(
                 observation=observation, self_memory=self_memory,
                 user_message=user_message, user_id=normalized_user_id,
                 persona_id=persona_id, session_id=session_id, turn_id=turn_id,
-                source_event_ids=normalized_source_event_ids,
+                source_event_ids=normalized_source_event_ids, accepted_at=accepted_at,
                 outcome_id=outcome_id, effect_id=str(index),
             ) or updated
     return updated
@@ -229,6 +231,7 @@ async def _apply_persona_relationship_signal(
     session_id: str | None,
     turn_id: str | None,
     source_event_ids: tuple[str, ...],
+    accepted_at: float | None,
     outcome_id: str,
     effect_id: str,
 ) -> bool:
@@ -265,6 +268,8 @@ async def _apply_persona_relationship_signal(
         "outcome_id": outcome_id,
         "effect_id": effect_id,
     }
+    if signal_type.casefold() == "shared_norm" and accepted_at is not None:
+        kwargs["accepted_at"] = accepted_at
     if source_event_ids:
         kwargs["source_event_ids"] = source_event_ids
     return bool(await self_memory.record_observer_relationship_signal(**kwargs))
@@ -298,7 +303,8 @@ def _is_norm_grounded(*, norm_text: str, evidence_text: str, user_message: str) 
         and _has_meaningful_evidence(_compact_for_match(message))
         and evidence_text.strip() == message
         and (not norm_text or norm_text.strip() == message)
-        and bool(_DURABLE_NORM_CUE.search(message))
+        and (bool(_DURABLE_NORM_CUE.search(message)) or is_boundary_request(message))
+        and not is_single_turn_request(message)
         and not _AMBIGUOUS_NORM.search(message)
     )
 

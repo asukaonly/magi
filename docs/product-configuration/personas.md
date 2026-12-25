@@ -93,6 +93,14 @@ The custom personality editor exposes a streamlined, plain-language form:
 
 On the persona page, saved personas also expose **Relationship & Shared Norms** (`GET /api/personas/{persona_id}/relationship`, `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}`), displaying the system-managed closeness stage (`Initial` / `Familiar` / `Close`), interaction counts and active days, and learned shared norms that the user can remove individually. Each complete, unambiguous user statement nominated by the observer has a separate relationship slot, independent of the three ordinary observations per batch. Boundaries are retained independently of the five most recent `style` and `shared_moment` entries. The management view lists all retained boundaries. The chat display budget never deletes one.
 
+### Scope and changes to relationship boundaries
+
+- The observer works on accepted user messages. Only a complete, directly grounded statement within the observer's 1,600-character window can establish a norm. Laughter, a worker update, a quoted demand or the assistant's own words cannot grant permission.
+- Playful invitations, habits and shared stories belong to one user and one persona. A short, explicit prohibition for all personas or a standalone protection against mockery or disclosure can also constrain the same user's other personas. Those recipients receive only the protective clause. Inspect and remove it on the originating persona.
+- “Today” and “tonight” run through the current local calendar day, including unsolicited contact in a new session. “This chat” and vague recent limits apply only within the source session for at most seven calendar days. A single-reply request never becomes a continuing rule. Temporary changes leave the longer rule intact.
+- A new explicit permission or prohibition changes the same action under the same conditions. A more specific exception keeps its own wording and leaves the broader rule in place. A user can also withdraw an exact statement with `撤销约定：<原话>` or `Revoke: <original statement>`. Where wording cannot identify the intended rule unambiguously, use the delete control.
+- Removing a norm prevents previously accepted turns from recreating it. A later independent statement can establish a fresh rule. Removing the original conversation or forgetting a source also withdraws its confirmations, and only surviving independent evidence can preserve a norm. Deleting a norm alone leaves the original chat intact.
+
 ## Persona runtime settings & thinking
 
 Personality settings organize runtime switches into two clear groups:

@@ -205,11 +205,16 @@ class SelfMemory:
             return
         await self._session_state_engine.clear_session_state(session_id)
 
-    async def list_relationship_norms(self, user_id: str, limit: int | None = None) -> List[Dict]:
-        """Return dynamic shared norms for this persona and user."""
+    async def list_relationship_norms(
+        self, user_id: str, limit: int | None = None, *, persona_id: str | None = None,
+        session_id: str | None = None, now: float | None = None,
+    ) -> List[Dict]:
+        """Resolve norms for the pinned recipient, including temporary restrictions in this session."""
         if not self.enable_evolution or self._growth_engine is None:
             return []
-        norms = await self._growth_engine.list_norms(user_id, limit=limit)
+        growth, _ = self._outcome_engines(persona_id)
+        assert growth is not None
+        norms = await growth.list_norms(user_id, limit=limit, session_id=session_id, now=now)
         return [asdict(item) for item in norms]
 
     async def delete_relationship_norm(self, user_id: str, norm_id: str) -> bool:
@@ -287,6 +292,7 @@ class SelfMemory:
         source_event_ids: tuple[str, ...] | list[str] = (),
         outcome_id: str,
         effect_id: str,
+        accepted_at: float | None = None,
     ) -> bool:
         """Apply a validated persona-scoped relationship signal."""
         if not self.enable_evolution or self._growth_engine is None:
@@ -323,7 +329,7 @@ class SelfMemory:
                 effect_kind=f"observer:{effect_id}",
                 source_turn_id=turn_id,
                 source_session_id=session_id,
-                source_event_ids=source_event_ids,
+                source_event_ids=source_event_ids, now=accepted_at,
             )
             applied = saved is not None
         elif signal == "turning_point":
