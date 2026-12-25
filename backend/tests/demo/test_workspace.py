@@ -137,9 +137,12 @@ async def test_all_dialogues_and_mutually_exclusive_branches(tmp_path: Path) -> 
 
         result = await change("decide", id="camp", action="clarified")
         assert result["turn"]["id"] == "help"
+        assert result["turn"]["user"] == "那是帮阿禾查的。"
         follow_up = await change("ask", id="camp-again")
         assert follow_up["turn"]["user"] == edition.dialogues["reject"]["user"]
         assert follow_up["evidence"] == []
+        assert "还不知道" in follow_up["turn"]["parts"][0]["text"]
+        assert "还没想过" not in follow_up["turn"]["parts"][0]["text"]
         assert (await client.get("memories")).json() == {**memory, "revision": revision}
         assert (
             len((await client.post("evidence", json={"ids": camp["refs"]})).json()["records"]) == 8

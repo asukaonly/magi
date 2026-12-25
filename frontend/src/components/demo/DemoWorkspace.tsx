@@ -66,7 +66,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
     setSheetOpen(true);
   }
   const reader: ReaderProps = {
-    state, client, busy, decide, position,
+    state, client, busy, ask: actions.ask, decide, position,
     continueFriday: state.transcript.some(turn => turn.id === 'train')
       && !state.transcript.some(turn => turn.id === 'weekend'),
     openEvidence: ids => open({ type: 'evidence', ids }),
@@ -86,7 +86,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
 
   function content() {
     switch (page.view) {
-      case 'chat': return <DemoChat {...reader} storyId={page.story} ask={actions.ask}
+      case 'chat': return <DemoChat {...reader} storyId={page.story}
         goMemory={memoryId => navigate({ view: 'memory', memoryId })}
         find={(query, source) => navigate({ view: 'search', query, source })} />;
       case 'timeline': return <DemoTimeline {...reader} {...page} onPeriodChange={period => navigate({ ...page, ...period }, true)} />;

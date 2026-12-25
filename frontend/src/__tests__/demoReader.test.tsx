@@ -74,7 +74,7 @@ function visit() {
   };
   const props: ReaderProps = {
     client, state, busy: false, goFriday: vi.fn(), goStory: vi.fn(), goDay: vi.fn(), goExperience: vi.fn(),
-    openEvidence: vi.fn(), openThread: vi.fn(), decide: vi.fn(),
+    openEvidence: vi.fn(), openThread: vi.fn(), ask: vi.fn(), decide: vi.fn(),
   };
   const show = (content: React.ReactNode) => <QueryClientProvider client={query}>{content}</QueryClientProvider>;
   return { props, show };
@@ -129,7 +129,9 @@ it('keeps the song answer evidence distinct from nearby highlights and their cha
 
 it('surfaces a genuine review, keeps the clarification outside the profile and lets the reader ask again', async () => {
   const { props, show } = visit();
-  const updated = { ...state, revision: 'b'.repeat(32), decisions: { camp: 'clarified' } };
+  const followUp = dialogues.find(row => row.id === 'camp-again')!;
+  const updated = { ...state, revision: 'b'.repeat(32), decisions: { camp: 'clarified' },
+    prompts: [{ id: followUp.id, user: followUp.user, after: 'help' }] };
   vi.mocked(props.client.memories)
     .mockResolvedValueOnce(demoResponses.memories.parse({ revision, origin: 'curated', items: memories, entities: [], recaps: [] }))
     .mockResolvedValueOnce(demoResponses.memories.parse({
@@ -151,15 +153,19 @@ it('surfaces a genuine review, keeps the clarification outside the profile and l
   expect(screen.queryByText('七号有件事想问问小澄')).toBeNull();
   expect(screen.getByRole('status')).toHaveTextContent('8 条浏览记录都还在，没把露营算作小澄的爱好。');
   expect(screen.getByRole('status').closest('li')).toBeNull();
-  fireEvent.click(screen.getByText('再问问七号怎么看露营'));
+  fireEvent.click(screen.getByText('看 8 条原始记录'));
+  expect(props.openEvidence).toHaveBeenCalledWith(memories.find(row => row.id === 'camp')!.refs);
+  fireEvent.click(screen.getByText('问七号「现在你觉得我喜欢露营吗？」'));
+  expect(props.ask).toHaveBeenCalledWith('camp-again');
   expect(props.goStory).toHaveBeenCalledWith('gear');
   const revisited = demoResponses.state.parse({
     ...updated, transcript: dialogues.filter(row => ['help', 'camp-again'].includes(row.id)).map(row => ({ ...row, origin: 'scripted' })),
   });
   view.rerender(show(<Profile state={revisited} />));
-  expect(screen.queryByText('再问问七号怎么看露营')).toBeNull();
+  expect(screen.queryByText('问七号「现在你觉得我喜欢露营吗？」')).toBeNull();
   fireEvent.click(screen.getByText('看看七号后来怎么回答的'));
   expect(props.goStory).toHaveBeenCalledTimes(2);
+  expect(props.ask).toHaveBeenCalledOnce();
 });
 
 it('pairs the train and river chapters with the old conversation without using replies as evidence', async () => {

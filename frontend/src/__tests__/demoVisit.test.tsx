@@ -352,13 +352,17 @@ it.each([
 it('keeps weekend as an open question and ties the correction and its next step to camping', async () => {
   const actions = { camp: [{ to: 'dismissed', title: 'internal action' }, { to: 'clarified' }] };
   const list = { revision: first, origin: 'curated', items: memories, recaps: [], entities: [] };
+  const after = { ...initial, revision: second, decisions: { camp: 'dismissed' }, prompts: [{ ...turn('reject'), after: 'gear' }] };
+  const third = 'c'.repeat(32);
+  const resolved = { ...list, items: memories.filter(item => item.id !== 'camp') };
   fetchSample.mockResolvedValueOnce(Response.json({ ...initial, actions }))
     .mockResolvedValueOnce(Response.json(list))
     .mockResolvedValueOnce(Response.json({ revision: second, id: 'camp', decision: 'dismissed', effect: 'internal effect' }))
-    .mockResolvedValueOnce(Response.json({
-      ...initial, revision: second, decisions: { camp: 'dismissed' }, prompts: [{ ...turn('reject'), after: 'gear' }],
-    }))
-    .mockResolvedValueOnce(Response.json({ ...list, revision: second, items: memories.filter(item => item.id !== 'camp') }));
+    .mockResolvedValueOnce(Response.json(after))
+    .mockResolvedValueOnce(Response.json({ ...resolved, revision: second }))
+    .mockResolvedValueOnce(Response.json({ turn: turn('reject'), revision: third, evidence: [] }))
+    .mockResolvedValueOnce(Response.json({ ...after, revision: third, transcript: [turn('reject')] }))
+    .mockResolvedValueOnce(Response.json({ ...resolved, revision: third }));
   render(<DemoVisit onExit={vi.fn()} />);
   fireEvent.click(await screen.findByText('记忆'));
   expect(await screen.findByText('周末空出半天')).toBeVisible();
@@ -371,11 +375,15 @@ it('keeps weekend as an open question and ties the correction and its next step 
   expect(outcome).toBeVisible();
   expect(screen.queryByText('internal effect')).toBeNull();
   expect(screen.queryByText('这条猜错了')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '再问问七号怎么看露营' }));
-  expect(screen.getByText(turn('reject').user)).toHaveFocus();
+  const ask = screen.getByRole('button', { name: '问七号「现在你觉得我喜欢露营吗？」' });
+  expect(ask).toHaveFocus();
+  expect(screen.getByRole('button', { name: '看 8 条原始记录' })).toBeVisible();
+  fireEvent.click(ask);
+  expect(await screen.findByText(turn('reject').parts[0].text)).toBeVisible();
+  expect(fetchSample.mock.calls.filter(([url]) => String(url).endsWith('/ask'))).toHaveLength(1);
   fireEvent.click(screen.getByText('返回上一页'));
-  expect(screen.getByRole('radio', { name: '待确认' })).toBeChecked();
-  expect(screen.getByRole('button', { name: '再问问七号怎么看露营' })).toHaveFocus();
+  expect(await screen.findByRole('radio', { name: '待确认' })).toBeChecked();
+  expect(screen.getByRole('button', { name: '看看七号后来怎么回答的' })).toHaveFocus();
   expect(screen.getByText(/8 条浏览记录都还在/)).toBeVisible();
 });
 

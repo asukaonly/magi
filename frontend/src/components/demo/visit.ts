@@ -9,6 +9,7 @@ export interface ReaderProps {
   state: DemoState;
   busy: boolean;
   continueFriday?: boolean;
+  ask: (id: string) => void;
   decide: (id: string, action: string) => void;
   openEvidence: (ids: string[]) => void;
   openThread: (id: string, recordId?: string) => void;

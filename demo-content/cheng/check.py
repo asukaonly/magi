@@ -146,6 +146,12 @@ def check_links(data: dict, records: dict) -> None:
         and questions["camp-again"]["user"] == questions["reject"]["user"],
         "Compare the same camping question only after Cheng supplies the reason",
     )
+    camp_refs = [key for beat in by_id(stories)["gear"]["beats"] for key in beat["refs"]]
+    require(
+        camp_refs == memories["camp"]["refs"] and len(set(camp_refs)) == 8
+        and all(records[key]["source"] == "browser" for key in camp_refs),
+        "After a camping decision, the story must retain exactly the eight reviewed originals",
+    )
     require(questions["album-after"].get("requires") == "pin.accepted", "Unapproved chapter")
     train = questions["train"]["parts"]
     route = sorted({key for part in train for key in part["refs"]})

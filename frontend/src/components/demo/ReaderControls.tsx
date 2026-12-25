@@ -24,9 +24,9 @@ export function ReaderStatus({ query }: { query: UseQueryResult }) {
     : <PanelStatus message={t('loading')} loading />;
 }
 
-export function ReaderLink({ label, onClick, anchor }: { label: string; onClick: () => void; anchor?: string }) {
+export function ReaderLink({ label, onClick, anchor, disabled }: { label: string; onClick: () => void; anchor?: string; disabled?: boolean }) {
   return (
-    <Button data-reader-anchor={anchor} variant="ghost" size="sm" className="-ml-2 h-auto max-w-full gap-1 whitespace-normal px-2 py-1.5 text-left text-accent-foreground" onClick={onClick}>
+    <Button data-reader-anchor={anchor} disabled={disabled} variant="ghost" size="sm" className="-ml-2 h-auto max-w-full gap-1 whitespace-normal px-2 py-1.5 text-left text-accent-foreground" onClick={onClick}>
       {label}
       <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
     </Button>
