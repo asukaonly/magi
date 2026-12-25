@@ -8,11 +8,38 @@ from typing import Any
 
 from ..memory.chat_association import ChatAssociation, ExchangeVerifier, related_user_quotes
 from ..memory.hybrid_retrieval import build_query
+from ..memory.l0.contracts import AttentionExchange
 from ..memory.person_references import resolve_person_references
+from ..utils.model_context_messages import is_runtime_owned_context_message, runtime_message_provenance
 from .contracts import ChatAssociationRequest
 
 logger = logging.getLogger(__name__)
 _ASSOCIATION_SECONDS = 0.12
+
+
+def recent_attention_exchanges(
+    history: list[dict[str, Any]], *, current_turn_id: str, persona_id: str | None,
+) -> tuple[AttentionExchange, ...]:
+    """Bound local attention hints to two complete, already-visible exchanges."""
+    replies: dict[str, str] = {}
+    result: list[AttentionExchange] = []
+    for message in reversed(history[-48:]):
+        origin = runtime_message_provenance(message)
+        turn_id = origin.get("origin_turn_id")
+        if not turn_id or turn_id == current_turn_id or is_runtime_owned_context_message(message):
+            continue
+        if persona_id and origin.get("persona_id") not in (None, persona_id):
+            break
+        role, content = message.get("role"), message.get("content")
+        if not isinstance(content, str) or not content.strip() or message.get("tool_calls"):
+            continue
+        if role == "assistant":
+            replies.setdefault(turn_id, content[:512])
+        elif role == "user" and turn_id in replies:
+            result.append(AttentionExchange(turn_id, content[:512], replies.pop(turn_id)))
+            if len(result) == 2:
+                break
+    return tuple(result)
 
 
 class ContextRetrievalService:
@@ -44,6 +71,7 @@ class ContextRetrievalService:
         allowed_layers: tuple[str, ...] = ("L0",),
         include_person_references: bool = False,
         chat_association: ChatAssociationRequest | None = None,
+        recent_exchanges: tuple[AttentionExchange, ...] = (),
     ) -> dict[str, Any]:
         if self._unified_memory is None:
             return self._empty_payload()
@@ -68,8 +96,7 @@ class ContextRetrievalService:
                     logger.debug("Optional chat association skipped (error_type=%s)", type(exc).__name__)
             return {
                 "l0_workbench": await self._load_l0_workbench(
-                    session_id,
-                    query=query,
+                    session_id, user_id=user_id, query=query, recent_exchanges=recent_exchanges,
                 ),
                 "l2_entity_cards": [],
                 "person_references": person_references,
@@ -147,7 +174,9 @@ class ContextRetrievalService:
         self,
         session_id: str | None,
         *,
+        user_id: str,
         query: str,
+        recent_exchanges: tuple[AttentionExchange, ...],
     ) -> list[dict[str, Any]]:
         if not session_id or getattr(self._unified_memory, "l0", None) is None:
             return []
@@ -155,11 +184,16 @@ class ContextRetrievalService:
             projection = await self._unified_memory.l0.get_prompt_workbench_projection(
                 session_id,
                 query=query,
+                recent_exchanges=recent_exchanges,
             )
         except Exception:
             return []
         workbench = projection.to_retrieval_entry()
-        if workbench.get("session") is None:
+        session = workbench.get("session")
+        if (
+            not isinstance(session, dict) or session.get("session_id") != session_id
+            or session.get("user_id") not in (None, user_id)
+        ):
             return []
         attention_items = [
             dict(item)

@@ -7,6 +7,7 @@ import inspect
 from typing import Any, Callable
 
 from ..core.logger import get_logger
+from ..memory.l0.contracts import AttentionExchange
 from .assembler import PromptContextAssembler, PromptContextRenderer
 from .contracts import ChatAssociationRequest, PromptPackage
 from .policy import ContextPolicy
@@ -97,6 +98,7 @@ class ContextAssemblyService:
         persona_id: str | None = None,
         allow_implicit_memory: bool = True,
         chat_association: ChatAssociationRequest | None = None,
+        recent_exchanges: tuple[AttentionExchange, ...] = (),
     ) -> PromptPackage:
         policy = self._policy.decide(
             user_message=user_message,
@@ -137,6 +139,7 @@ class ContextAssemblyService:
                     workspace_path=resolved_workspace_path,
                     allowed_layers=policy.allowed_layers,
                     include_person_references=scenario == Scenario.CHAT,
+                    **({"recent_exchanges": recent_exchanges} if scenario == Scenario.CHAT and recent_exchanges else {}),
                     **({"chat_association": chat_association}
                        if scenario == Scenario.CHAT and chat_association and not attachments else {}),
                 )

@@ -131,16 +131,37 @@ and recovers the outbox references; it does not scan historical transcripts to
 create new work retroactively. Ordinary prompt assembly continues to use the
 canonical Model Context ownership described in the runtime architecture.
 
-Active items that pass the confidence and salience thresholds are injected
-directly as a small, explicitly labelled short-term-context block. Background or
-low-salience items are not injected on every turn. Prompt assembly includes a
-trustworthy background item only when its compact summary, linked entity, or
-linked task shares normalized terms with the current message. It remains
-labelled as reference-only background and is explicitly not a new instruction;
-selection does not change its stored status back to `active`. Otherwise it
-stays out of the prompt. L0 may help resolve references and shape an
-explicit long-term-memory query, but L0 itself does not enter the L1-L4
-retrieval index.
+### Turn-local prompt selection
+
+The L0 workbench retains the governed attention frame. Its prompt projection is
+read-only and capped at twelve items. Selection never reinforces, reactivates,
+resolves, or deletes an item. Direct evidence must reach confidence 0.5 and
+inferred evidence 0.7. Active items require salience 0.35, background items
+0.15. A caller with no query receives eligible active items only.
+
+For a current message, eligible active constraints stay in force. Other items
+compete on normalized content terms and exact linked identifiers. A match to
+stored background stays labelled as reference-only. A single segmented CJK
+character can suggest at most one active referent, rendered as background,
+only in the absence of stronger matches. An elliptical follow-up can similarly
+carry a recent active item grounded in the preceding user exchange or its turn
+ID. Without a visible exchange, the last processed turn is the continuity cue.
+A new topic normally leaves unrelated items out even if their stored status
+is still active.
+
+During ordinary chat, context assembly may pass at most two complete exchanges
+from the session's current model-visible history, each side limited to 512
+characters. Runtime envelopes, tool calls, unbound messages and the current
+turn are excluded. Only the latest user side can support continuity. Terms
+already mentioned in either reply suppress implicit repeats. A more specific
+new match can displace an already mentioned item sharing only the broader
+topic. Explicitly returning to the earlier subject can select it again.
+Assistant text supplies no evidence for a new match. These transient hints
+are never stored, appended to a prompt, or used as a long-term search query.
+Ordinary memory opt-outs still bypass the entire projection. L0 itself does
+not enter the L1-L4 retrieval index.
+
+### Checkpoints and lifetime
 
 All L0 state is optional and disposable. Expiry or eviction changes only what
 short-term guidance may be supplied to a later prompt; it never cancels,

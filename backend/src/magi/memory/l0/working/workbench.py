@@ -6,7 +6,6 @@ import asyncio
 from copy import deepcopy
 import math
 import json
-import re
 import time
 import uuid
 from typing import Any, Iterable, Mapping, Protocol, cast
@@ -20,7 +19,8 @@ from ..attention import (
     AttentionStatus,
     AttentionUpdateAction,
 )
-from ..contracts import L0PromptWorkbenchProjection
+from ..contracts import AttentionExchange, L0PromptWorkbenchProjection
+from .projection import AttentionQuery, select_attention
 from ....core.sqlite import sqlite_connection_async
 from .source_forgetting import (
     attention_item_predates_entity_forget,
@@ -43,28 +43,6 @@ _DEFAULT_TTL_BY_KIND = {
     AttentionKind.ACTIVE_OBJECT: 24 * 3600,
     AttentionKind.CONSTRAINT: 24 * 3600,
     AttentionKind.CONSENSUS: 24 * 3600,
-}
-_RELEVANCE_STOP_WORDS = {
-    "and",
-    "are",
-    "but",
-    "for",
-    "from",
-    "have",
-    "that",
-    "the",
-    "their",
-    "them",
-    "then",
-    "this",
-    "user",
-    "was",
-    "were",
-    "what",
-    "when",
-    "with",
-    "you",
-    "your",
 }
 
 
@@ -695,34 +673,28 @@ class L0WorkbenchMixin:
         session_id: str,
         *,
         query: str = "",
+        recent_exchanges: tuple[AttentionExchange, ...] = (),
     ) -> L0PromptWorkbenchProjection:
-        """Return active attention plus query-relevant background context."""
-
+        """Project governed items without mutating the stored attention frame."""
+        host = cast(_L0WorkbenchHostProtocol, self)
+        await host.initialize()
+        cues = None
+        if query.strip() and host._attention_items.get(session_id):
+            # Segment before reading governed items. Cold tokenizer startup must
+            # not block the event loop or prolong a source's visibility window.
+            cues = await asyncio.to_thread(AttentionQuery.prepare, query, recent_exchanges)
         workbench = await self.get_workbench(session_id)
-        prompt_items: list[dict[str, Any]] = []
-        for item in workbench.get("attention_items", []):
-            status = str(item.get("status") or "")
-            confidence_floor = (
-                0.7
-                if str(item.get("evidence_mode") or "")
-                == AttentionEvidenceMode.INFERRED.value
-                else 0.5
-            )
-            if float(item.get("confidence") or 0.0) < confidence_floor:
-                continue
-            if status == AttentionStatus.ACTIVE.value:
-                if float(item.get("salience") or 0.0) >= 0.35:
-                    prompt_items.append(item)
-                continue
-            if (
-                status == AttentionStatus.BACKGROUND.value
-                and float(item.get("salience") or 0.0) >= 0.15
-                and _attention_matches_query(item, query)
-            ):
-                prompt_items.append(item)
+        session = workbench["session"]
+        if query.strip() and cues is None:
+            # Items arriving after an empty preflight must not bypass selection.
+            return L0PromptWorkbenchProjection(session=session)
+        metadata = (session or {}).get("metadata") or {}
         return L0PromptWorkbenchProjection(
-            session=workbench.get("session"),
-            attention_items=prompt_items[:12],
+            session=session,
+            attention_items=select_attention(
+                workbench["attention_items"], query=cues,
+                last_processed_turn_id=metadata.get("last_processed_turn_id"),
+            ),
         )
 
     async def _expire_attention_items(self, session_id: str) -> None:
@@ -846,35 +818,6 @@ def _source_turn_timestamp_subset(
         for turn_id in source_turn_ids
         if turn_id in accepted_at_by_turn
     }
-
-
-def _attention_matches_query(item: dict[str, Any], query: str) -> bool:
-    query_terms = _relevance_terms(query)
-    if not query_terms:
-        return False
-    candidate = " ".join(
-        [
-            str(item.get("summary") or ""),
-            str(item.get("entity_id") or ""),
-            str(item.get("task_id") or ""),
-        ]
-    )
-    return bool(query_terms & _relevance_terms(candidate))
-
-
-def _relevance_terms(value: Any) -> set[str]:
-    normalized = _normalize_text(value)
-    terms = {
-        token
-        for token in re.findall(r"[a-z0-9][a-z0-9._:/+-]{2,}", normalized)
-        if len(token) >= 3 and token not in _RELEVANCE_STOP_WORDS
-    }
-    for segment in re.findall(r"[\u3400-\u9fff]{2,}", normalized):
-        terms.update(
-            segment[index : index + 2]
-            for index in range(len(segment) - 1)
-        )
-    return terms
 
 
 def _merge_attention_sources(

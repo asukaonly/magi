@@ -80,6 +80,7 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
             workspace_path=None,
             persona_id=None,
             allow_implicit_memory=True,
+            recent_exchanges=(),
             chat_association=None,
         )
         self.assertTrue(request.system_prompt.startswith("owned-by-context-layer"))
@@ -186,3 +187,65 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(memory_source["availability"], "unavailable")
         self.assertEqual(memory_source["implicit_retrieval"], "failed")
         self.assertEqual(memory_source["query_capability"], "unavailable")
+
+
+async def test_chat_uses_prior_visible_exchanges_only_for_l0_cooldown(tmp_path):
+    from types import SimpleNamespace
+
+    from magi.agent.task_agents.handlers import UserMessagePayload
+    from magi.agent.task_agents.handlers.handlers import AgentRunHandler
+    from magi.context import (
+        ContextAssemblyService, ContextRetrievalService, PromptContextAssembler, PromptContextRenderer,
+    )
+    from magi.memory.l0.attention import AttentionActionType, AttentionKind, AttentionUpdateAction
+    from magi.memory.l0.working_memory import L0WorkingMemoryStore
+    from magi.utils.model_context_messages import set_runtime_message_provenance
+
+    l0 = L0WorkingMemoryStore(checkpoint_db_path=str(tmp_path / "memory.db"))
+    reader = ContextRetrievalService(unified_memory=SimpleNamespace(l0=l0))
+    service = ContextAssemblyService(
+        agent_id="owner", agent_type="chat", prompt_context_assembler=PromptContextAssembler(),
+        prompt_context_renderer=PromptContextRenderer(),
+        retrieval_memory_provider=reader.build_retrieved_memory_payload,
+    )
+    handler = AgentRunHandler(SimpleNamespace(context_service=service, coordinator=None))
+    payload = UserMessagePayload(
+        user_id="owner", session_id="s", turn_id="current", content="然后呢？", source="api",
+    )
+    context = ChatRuntimeContext(
+        agent_id="owner", agent_type="chat", runtime_key="chat:owner", user_id="owner", session_id="s",
+        history_key="owner::s", history=[], conversation_history=[], recent_facts=[], batch_facts=[],
+        latest_fact=None, latest_payload=payload, latest_user_message=payload.content,
+        incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
+    )
+    request = SimpleNamespace(
+        context=context, admission=TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None),
+    )
+    try:
+        summary = "正在讨论海报的署名"
+        await l0.apply_attention_actions(
+            session_id="s", user_id="owner", last_processed_turn_id="past", expected_revision=0,
+            actions=[AttentionUpdateAction(
+                action=AttentionActionType.ADD, kind=AttentionKind.FOCUS, summary=summary,
+                source_turn_ids=("past",),
+            )],
+        )
+        for role, text in (("user", "改完了。"), ("assistant", "这么快。")):
+            message = {"role": role, "content": text}
+            set_runtime_message_provenance(message, origin_turn_id="past")
+            context.history.append(message)
+        package = await handler._build_prompt_package(request, [])
+        assert summary in package.working_context
+        assert "改完了" not in package.working_context
+        context.history[-1]["content"] = "署名还留着吗？"
+        cooled = await handler._build_prompt_package(request, [])
+        assert summary not in cooled.working_context
+        assert "署名" not in cooled.system_prompt + cooled.working_context
+        context.latest_user_message = payload.content = "海报的署名还留着。"
+        reopened = await handler._build_prompt_package(request, [])
+        assert summary in reopened.working_context
+        request.admission.allow_memory_lookup = False
+        bypassed = await handler._build_prompt_package(request, [])
+        assert summary not in bypassed.working_context
+    finally:
+        await l0.shutdown()

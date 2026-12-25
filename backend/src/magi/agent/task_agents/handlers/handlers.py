@@ -23,8 +23,10 @@ from ....agent.execution.reasoning import ReasoningPolicy
 from ....agent.execution.run_plan_port import BoundRunPlanReader
 from ....agent.execution.model_context_port import ModelContextPort
 from ....context.contracts import ChatAssociationRequest
+from ....context.retrieval import recent_attention_exchanges
 from ....context.service import ContextAssemblyService
 from ....context.scenarios import Scenario
+from ....memory.l0.contracts import AttentionExchange
 from ....memory.privacy_filter import is_active_chat_llm_local
 from ....runtime_trace.context_sent import (
     build_context_sent_snapshot,
@@ -401,6 +403,19 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             and getattr(request.admission, "required_memory_query", None) is None
             and not getattr(request.admission, "verify_personal_fact", False)
         )
+        context = request.context
+        payload = context.latest_payload
+        exchanges: tuple[AttentionExchange, ...] = ()
+        if (
+            allow_implicit and isinstance(payload, UserMessagePayload)
+            and context.incoming_fact_kind == IncomingFactKind.USER_MESSAGE
+            and payload.user_id == context.user_id and payload.session_id == context.session_id
+            and payload.turn_id and not getattr(context, "current_turn_in_model_context", False)
+        ):
+            exchanges = recent_attention_exchanges(
+                context.history, current_turn_id=payload.turn_id,
+                persona_id=getattr(context, "active_persona_id", None),
+            )
         return await self._deps.context_service.build_prompt_package(
             user_id=request.context.user_id,
             session_id=request.context.session_id,
@@ -416,6 +431,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             workspace_path=_resolve_turn_workspace_path(request.context),
             persona_id=getattr(request.context, "active_persona_id", None),
             allow_implicit_memory=allow_implicit,
+            recent_exchanges=exchanges,
             chat_association=_chat_association(request, getattr(self._deps, "coordinator", None)) if allow_implicit else None,
         )
 

@@ -6,6 +6,15 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class AttentionExchange:
+    """Transient excerpts from one already-visible exchange in the same session."""
+
+    turn_id: str
+    user_text: str
+    reply_text: str
+
+
 @dataclass(slots=True)
 class L0PromptWorkbenchProjection:
     """Prompt-facing session attention payload."""

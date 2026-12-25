@@ -10,14 +10,14 @@ class _FakeL0Store:
     def __init__(self):
         self.calls: list[dict[str, str]] = []
 
-    async def get_prompt_workbench_projection(self, session_id: str, *, query: str):
+    async def get_prompt_workbench_projection(self, session_id: str, *, query: str, recent_exchanges):
         self.calls.append({"session_id": session_id, "query": query})
 
         class _Projection:
             @staticmethod
             def to_retrieval_entry():
                 return {
-                    "session": session_id,
+                    "session": {"session_id": session_id, "user_id": "u1"},
                     "attention_items": [
                         {
                             "item_id": "attention-1",
@@ -73,7 +73,7 @@ class TestContextRetrievalService(unittest.IsolatedAsyncioTestCase):
             allowed_layers=("L0",),
         )
 
-        self.assertEqual(payload["l0_workbench"][0]["session"], "s1")
+        self.assertEqual(payload["l0_workbench"][0]["session"]["session_id"], "s1")
         self.assertEqual(
             service._unified_memory.l0.calls,
             [{"session_id": "s1", "query": "today"}],
@@ -179,3 +179,38 @@ class TestContextRetrievalService(unittest.IsolatedAsyncioTestCase):
                 task_category="chat",
                 allowed_layers=("L0", "L3"),
             )
+
+
+def test_attention_excerpts_obey_turn_provenance_and_persona_boundaries():
+    from magi.context.retrieval import recent_attention_exchanges
+    from magi.utils.model_context_messages import build_working_context_message, set_runtime_message_provenance
+
+    history = []
+    for turn in ("old", "prior", "recent", "current"):
+        for message in (
+            {"role": "user", "content": f"user-{turn}"},
+            build_working_context_message("runtime"),
+            {"role": "assistant", "content": f"answer-{turn}"},
+            {"role": "assistant", "content": "ignored", "tool_calls": [{"id": "1"}]},
+            {"role": "tool", "content": "ignored"},
+        ):
+            set_runtime_message_provenance(message, origin_turn_id=turn, persona_id="p")
+            history.append(message)
+    history.append({"role": "assistant", "content": "unbound"})
+
+    def visible():
+        return recent_attention_exchanges(history, current_turn_id="current", persona_id="p")
+
+    assert [(turn.turn_id, turn.user_text, turn.reply_text) for turn in visible()] == [
+        ("recent", "user-recent", "answer-recent"), ("prior", "user-prior", "answer-prior"),
+    ]
+    set_runtime_message_provenance(history[7], persona_id="other")
+    assert [turn.turn_id for turn in visible()] == ["recent"]
+
+
+async def test_l0_prompt_omits_another_owners_session():
+    service = ContextRetrievalService(unified_memory=_FakeUnifiedMemory())
+    payload = await service.build_retrieved_memory_payload(
+        user_id="other", session_id="s1", query="fix", task_category="general",
+    )
+    assert payload["l0_workbench"] == []

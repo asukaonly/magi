@@ -420,8 +420,8 @@ claim or affect the original ranking.
 
 ### Implicit chat context
 
-- The bounded active subset of `L0` that passes confidence and salience
-  thresholds is default implicit context
+- The [turn-local L0 projection](attention.md#turn-local-prompt-selection)
+  selects relevant attention after confidence and salience checks
 - Background attention may be included as labelled reference-only context when
   its summary or linked identity matches the current message; prompt selection
   does not reactivate its stored lifecycle state
