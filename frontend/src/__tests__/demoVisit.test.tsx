@@ -413,3 +413,41 @@ it('keeps one bookshop link with the latest nickname answer and starts keyboard 
   const link = screen.getByRole('button', { name: '翻到第一次见它的对话' });
   expect(link.closest('article')).toHaveTextContent(tenant.user);
 });
+
+it('restores the original link, offset and disclosure when returning to an earlier reply', async () => {
+  fetchSample.mockResolvedValueOnce(Response.json({ ...sample, transcript: [train, turn('count')] }))
+    .mockResolvedValueOnce(Response.json({ revision: second, records: evidence }))
+    .mockImplementationOnce(() => delayed<Response>().pending);
+  render(<DemoVisit onExit={vi.fn()} />);
+  await screen.findByText('11/24 10:35');
+  const button = () => screen.getByRole('button', { name: i18n.t('chat.trainDay', { ns: 'demo' }) });
+  const viewport = () => button().closest<HTMLElement>('.overflow-y-auto')!;
+  fireEvent.click(screen.getByRole('button', { name: '看这 4 条记录' }));
+  viewport().scrollTop = 42;
+  fireEvent.click(button());
+  fireEvent.click(screen.getByText('返回上一页'));
+  expect(button()).toHaveFocus();
+  expect(viewport().scrollTop).toBe(42);
+  expect(screen.getByRole('button', { name: '看这 4 条记录' })).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByText('11/24 10:35')).toBeNull();
+});
+
+it('keeps a reader who scrolled up in place when another reply arrives', async () => {
+  const count = turn('count');
+  const after = { ...sample, prompts: [{ ...count, after: 'train' }] };
+  const revision = 'c'.repeat(32);
+  fetchSample.mockResolvedValueOnce(Response.json(after))
+    .mockResolvedValueOnce(Response.json({ revision: second, records: evidence }))
+    .mockResolvedValueOnce(Response.json({ revision, turn: count, evidence: [] }))
+    .mockResolvedValueOnce(Response.json({ ...after, revision, transcript: [train, count] }));
+  render(<DemoVisit onExit={vi.fn()} />);
+  const record = await screen.findByText('11/24 10:35');
+  const viewport = record.closest<HTMLElement>('.overflow-y-auto')!;
+  Object.defineProperties(viewport, { scrollHeight: { value: 850 }, clientHeight: { value: 250 } });
+  viewport.scrollTop = 120;
+  fireEvent.scroll(viewport);
+  fireEvent.click(screen.getByText('更多问题'));
+  fireEvent.click(screen.getByText(count.user));
+  await screen.findByText(count.parts[0].text);
+  expect(viewport.scrollTop).toBe(120);
+});

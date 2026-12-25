@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronDown, CornerDownLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,7 @@ export function TurnLinks({ visit, id, ids }: { visit: ChatProps; id: string; id
   switch (id) {
     case 'train':
       return <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Button size="sm" onClick={() => visit.goDay(TRAIN_DAY, TRAIN_TRACK)}>
+        <Button data-reader-anchor="train-day" size="sm" onClick={() => visit.goDay(TRAIN_DAY, TRAIN_TRACK)}>
           {t('chat.trainDay')}<ArrowRight className="size-4" />
         </Button>
         <ReaderLink label={t('chat.song')} onClick={() => visit.find('花の塔', 'music')} />
@@ -53,6 +53,14 @@ export function FollowUps({ visit, latest, story, prompts, revisitingQuiet }: {
 }) {
   const { t } = useTranslation('demo');
   const [expanded, setExpanded] = useState(false);
+  const waiting = !!visit.state.actions[story.branch ?? '']?.length;
+  const wasWaiting = useRef(waiting);
+  const firstChoice = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (visit.busy) return;
+    if (wasWaiting.current && !waiting) firstChoice.current?.focus();
+    wasWaiting.current = waiting;
+  }, [visit.busy, waiting]);
   const quiet = latest === 'quiet';
   if (quiet && (!revisitingQuiet || !prompts.length)) return null;
   const disclosure = (latest === 'train' || quiet) && prompts.length > 0;
@@ -65,8 +73,8 @@ export function FollowUps({ visit, latest, story, prompts, revisitingQuiet }: {
         aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {t(quiet ? 'chat.revisit' : 'chat.more')}<ChevronDown className={expanded ? 'size-4 rotate-180' : 'size-4'} />
       </Button>}
-      {(!disclosure || expanded) && prompts.map(prompt =>
-        <Button variant="outline" size="sm" className="h-auto whitespace-normal rounded-lg py-2 text-left text-[13px]" key={prompt.id}
+      {(!disclosure || expanded) && prompts.map((prompt, index) =>
+        <Button ref={index === 0 ? firstChoice : undefined} variant="outline" size="sm" className="h-auto whitespace-normal rounded-lg py-2 text-left text-[13px]" key={prompt.id}
           disabled={visit.busy} onClick={() => visit.ask(prompt.id)}>
           <CornerDownLeft className="size-3.5 shrink-0 text-muted-foreground" />{prompt.user}
         </Button>)}

@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'react';
 export interface ReadingPosition {
   top?: number;
   anchor?: string;
+  expandedTurns?: Record<string, boolean>;
 }
 
 /** Each history entry owns its place. Wait for its content before restoring the scroll offset. */
@@ -14,7 +15,9 @@ export function useReadingPosition(position?: ReadingPosition, ready = true) {
     frame.scrollTop = position.top ?? 0;
     if (position.anchor) {
       const links = frame.querySelectorAll<HTMLElement>('[data-reader-anchor]');
-      Array.from(links).find(link => link.dataset.readerAnchor === position.anchor)?.focus({ preventScroll: true });
+      const target = Array.from(links).find(link => link.dataset.readerAnchor === position.anchor);
+      target?.focus({ preventScroll: true });
+      if (position.top === undefined) target?.scrollIntoView?.({ block: 'nearest' });
     }
     const remember = (event: MouseEvent) => {
       if (event.target instanceof Element) {

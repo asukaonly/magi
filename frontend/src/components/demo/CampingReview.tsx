@@ -24,8 +24,12 @@ export function CampingReview({ visit, inChat = false }: { visit: ReviewProps; i
         {(answered || prompt) && <ReaderLink anchor="camp" disabled={visit.busy}
           label={answered ? t('memory.revisit') : t('memory.changed', { question: prompt?.user })}
           onClick={() => {
-            visit.goStory(story.id);
-            if (!answered && prompt) visit.ask(prompt.id);
+            if (answered) {
+              visit.goStory(story.id, next);
+            } else if (prompt) {
+              visit.goStory(story.id);
+              visit.ask(prompt.id);
+            }
           }} />}
         {originals}
       </div>

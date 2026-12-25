@@ -6,7 +6,7 @@ import { demoAvatar } from '@/runtime/demo/companion';
 import { Button } from '@/components/ui/button';
 import type { DemoOriginal, DemoTurn } from '@/runtime/demo/contracts';
 import { evidenceKey, originalIds } from './readerQueries';
-import { useConversationScroll } from './useConversationScroll';
+import { answerAnchor, useConversationScroll } from './useConversationScroll';
 import { RecordRow } from './RecordRow';
 import { SongSources } from './SongSources';
 import { ReaderStatus } from './ReaderControls';
@@ -37,7 +37,14 @@ function Turn({ visit, turn, answerRef }: {
   visit: ChatProps; turn: DemoTurn; answerRef?: Ref<HTMLDivElement>;
 }) {
   const { t, i18n } = useTranslation('demo');
-  const [expanded, setExpanded] = useState(turn.id === 'train');
+  const [expanded, setExpanded] = useState(() => visit.position?.expandedTurns?.[turn.id] ?? turn.id === 'train');
+  function toggleRecords() {
+    if (visit.position) {
+      const choices = visit.position.expandedTurns ??= {};
+      choices[turn.id] = !expanded;
+    }
+    setExpanded(!expanded);
+  }
   const ids = originalIds(turn);
 
   return <article className="space-y-5">
@@ -46,11 +53,11 @@ function Turn({ visit, turn, answerRef }: {
       <img src={demoAvatar(i18n.resolvedLanguage ?? i18n.language)} alt="" className="size-7 shrink-0" />
       <div className="min-w-0 flex-1">
         <p className="mb-1 text-xs font-medium leading-6 text-muted-foreground">{t('cast.assistant')}</p>
-        <div ref={answerRef} tabIndex={-1} className="space-y-1.5 text-[15px] leading-7 outline-none">
+        <div ref={answerRef} data-reader-anchor={answerAnchor(turn.id)} tabIndex={-1} className="space-y-1.5 text-[15px] leading-7 outline-none">
           {turn.parts.map((part, index) => <p key={index}>{part.text}</p>)}
         </div>
         {ids.length > 0 && <div className="mt-1">
-          <Button size="xs" variant="ghost" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="-ml-2 text-muted-foreground">
+          <Button size="xs" variant="ghost" aria-expanded={expanded} onClick={toggleRecords} className="-ml-2 text-muted-foreground">
             {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
             {t('chat.basis', { count: ids.length })}
           </Button>
@@ -79,7 +86,7 @@ export function DemoChat(visit: ChatProps) {
   const opening = updated || available[0];
   const [revisitingQuiet] = useState(() => latest?.id === 'quiet');
   const firstPrompt = useRef<HTMLButtonElement>(null);
-  const { viewport, content, reply } = useConversationScroll(latest?.id, firstPrompt);
+  const { viewport, content, reply } = useConversationScroll(latest?.id, firstPrompt, visit.position);
   const friday = story.id === 'rest';
 
   return <>

@@ -16,7 +16,7 @@ export interface ReaderProps {
   goDay: (day: string, recordId?: string) => void;
   goExperience: (id?: string) => void;
   goFriday: () => void;
-  goStory: (id: string) => void;
+  goStory: (id: string, answerId?: string) => void;
 }
 
 export type Destination = 'welcome' | 'location';

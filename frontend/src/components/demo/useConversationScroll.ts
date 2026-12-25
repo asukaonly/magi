@@ -1,38 +1,50 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useReadingPosition, type ReadingPosition } from './useReadingPosition';
 
-/** Follow a new answer through layout changes until the reader scrolls away. */
-export function useConversationScroll(latest: string | undefined, firstPrompt: RefObject<HTMLButtonElement | null>) {
-  const viewport = useRef<HTMLDivElement>(null);
+export const answerAnchor = (id: string) => `reply-${id}`;
+
+/** Follow replies only while reading at the end. History entries restore their own place. */
+export function useConversationScroll(
+  latest: string | undefined, firstPrompt: RefObject<HTMLButtonElement | null>, position?: ReadingPosition,
+) {
+  const viewport = useReadingPosition(position);
   const content = useRef<HTMLDivElement>(null);
   const reply = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const restoredReply = useRef(position?.top !== undefined || position?.anchor ? latest : undefined);
 
   useLayoutEffect(() => {
     const frame = viewport.current;
     const body = content.current;
     if (!frame || !body) return;
-    if (!latest) {
-      firstPrompt.current?.focus({ preventScroll: true });
-      return;
-    }
 
-    let following = true;
-    function follow() {
-      if (frame && following) frame.scrollTop = frame.scrollHeight;
-    }
-    function onScroll() {
-      if (frame) following = frame.scrollHeight - frame.clientHeight - frame.scrollTop < 2;
-    }
-    reply.current?.focus({ preventScroll: true });
-    follow();
+    const onScroll = () => {
+      following.current = frame.scrollHeight - frame.clientHeight - frame.scrollTop < 2;
+    };
+    if (position?.top !== undefined || position?.anchor) onScroll();
     frame.addEventListener('scroll', onScroll);
-    const observer = new ResizeObserver(follow);
+    const observer = new ResizeObserver(() => {
+      if (reply.current && following.current) frame.scrollTop = frame.scrollHeight;
+    });
     observer.observe(body);
     observer.observe(frame);
     return () => {
       observer.disconnect();
       frame.removeEventListener('scroll', onScroll);
     };
-  }, [latest, firstPrompt]);
+  }, [viewport, position]);
+
+  useLayoutEffect(() => {
+    const frame = viewport.current;
+    if (!frame) return;
+    if (!latest) {
+      firstPrompt.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (!following.current || latest === restoredReply.current) return;
+    reply.current?.focus({ preventScroll: true });
+    frame.scrollTop = frame.scrollHeight;
+  }, [latest, firstPrompt, viewport]);
 
   return { viewport, content, reply };
 }

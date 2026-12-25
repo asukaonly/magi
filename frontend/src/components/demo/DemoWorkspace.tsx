@@ -13,6 +13,7 @@ import { DemoMemories, type MemorySection } from './DemoMemories';
 import { DemoSearch } from './DemoSearch';
 import { OriginalsSheet, type Selection } from './OriginalsSheet';
 import type { DemoVisitProps, ReaderProps } from './visit';
+import { answerAnchor } from './useConversationScroll';
 import { useVisitActions } from './useVisitActions';
 
 type Page =
@@ -56,10 +57,10 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
     onExit(returnToSetup ? 'location' : 'welcome');
   }
 
-  function navigate(next: Page, replace = false) {
+  function navigate(next: Page, replace = false, restore: Entry['position'] = {}) {
     dismissEffect();
     setSheetOpen(false);
-    setPages(stack => [...(replace ? stack.slice(0, -1) : stack.slice(-24)), { page: next, position: {} }]);
+    setPages(stack => [...(replace ? stack.slice(0, -1) : stack.slice(-24)), { page: next, position: restore }]);
   }
   function open(selected: Selection) {
     setSelection(selected);
@@ -72,7 +73,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
     openEvidence: ids => open({ type: 'evidence', ids }),
     openThread: (id, recordId) => open({ type: 'thread', id, recordId }),
     goDay: (day, recordId) => navigate({ view: 'timeline', day, recordId }),
-    goStory: story => navigate({ view: 'chat', story }),
+    goStory: (story, answerId) => navigate({ view: 'chat', story }, false, answerId ? { anchor: answerAnchor(answerId) } : {}),
     goFriday: () => navigate({ view: 'chat', story: 'rest' }),
     goExperience: experienceId => navigate({ view: 'experiences', experienceId }),
   };
