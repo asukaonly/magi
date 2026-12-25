@@ -67,6 +67,8 @@ def test_runtime_guidance_only_renders_registered_question_context(question_id):
         "Do not claim that a memory",
     ]:
         assert instruction in guidance
+    assert "exact name given by the user in this message" in guidance
+    assert "明日香" not in guidance
     assert build_first_context_runtime_guidance({**metadata, "interaction_kind": "chat"}) == ""
     assert (
         build_first_context_runtime_guidance(

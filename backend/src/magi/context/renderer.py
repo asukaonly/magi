@@ -87,7 +87,7 @@ class PromptContextRenderer:
     """Render stable, world-state, and run-working prompt layers."""
 
     def render_prompt_layers(
-        self, context: PromptAssemblyContext, *, include_tool_catalog: bool = True
+        self, context: PromptAssemblyContext, *, include_tool_catalog: bool = True, require_text_reply: bool = False
     ) -> RenderedPromptLayers:
         """Render prompt sources according to their actual lifecycle."""
 
@@ -119,7 +119,7 @@ class PromptContextRenderer:
             )
 
         system_lines.extend(self._render_persona_identity(plan, cjk=cjk))
-        system_lines.extend(self._render_response_protocols(cjk=cjk))
+        system_lines.extend(self._render_response_protocols(cjk=cjk, require_text_reply=require_text_reply))
         if include_tool_catalog:
             system_lines.extend(self._render_tool_catalog(context.tool_catalog))
         system_lines.append(SYSTEM_PROMPT_CACHE_BOUNDARY)
@@ -234,7 +234,14 @@ class PromptContextRenderer:
 
         return lines
 
-    def _render_response_protocols(self, *, cjk: bool = False) -> List[str]:
+    def _render_response_protocols(self, *, cjk: bool = False, require_text_reply: bool = False) -> List[str]:
+        if require_text_reply:
+            return [
+                "## 文字回应" if cjk else "## Written Reply",
+                "请用对方使用的语言，简短、自然地用文字回应。"
+                if cjk else "Reply briefly and naturally in writing, in the user's language.",
+                "",
+            ]
         rhythm_on = _conversation_rhythm_enabled()
         if cjk:
             lines = ["## 回应与气泡" if rhythm_on else "## 静默与表情回应"]

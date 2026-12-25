@@ -91,6 +91,7 @@ class ContextAssemblyService:
         recent_tool_errors: list[dict[str, Any]] | None = None,
         workspace_path: str | None = None,
         include_tool_catalog: bool = True,
+        require_text_reply: bool = False,
         persona_id: str | None = None,
         allow_implicit_memory: bool = True,
         chat_association: ChatAssociationRequest | None = None,
@@ -175,6 +176,7 @@ class ContextAssemblyService:
         rendered = self._prompt_context_renderer.render_prompt_layers(
             prompt_context,
             include_tool_catalog=include_tool_catalog,
+            require_text_reply=require_text_reply,
         )
         recent_tool_errors_block = self.build_recent_tool_errors_block(recent_tool_errors or [])
         working_context = rendered.working_context

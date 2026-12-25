@@ -165,6 +165,12 @@ silently dropping the turn. No keyword classifier or extra model call selects
 these behaviors; questions, requests, deliverables and emotional disclosures
 that need a response must still receive one.
 
+Validated first-context answers select a written-reply protocol for that
+turn. Its static prompt omits silence, reaction and sticker controls, and
+its working context omits the sticker catalog. The question itself stays
+in working context. This is a prompt preference with no extra model call.
+Tools and output parsing are unchanged.
+
 Postprocessing consumes the control before transcript or assistant-memory writes,
 commits `none` or `reaction_only`, and completes the delivery and session run.
 Reactions persist on the user's message and are published through the normal

@@ -82,6 +82,20 @@ def test_segmentation_protocol_is_above_cache_boundary_and_stable(monkeypatch) -
     assert protocol_section(chat_prompt) == protocol_section(task_prompt)
 
 
+def test_written_reply_mode_does_not_teach_silent_controls_or_change_the_next_turn(monkeypatch) -> None:
+    renderer = PromptContextRenderer()
+    for name, cue in (("Seven", "Written Reply"), ("七号", "文字回应")):
+        for enabled in (True, False):
+            _set_rhythm(monkeypatch, on=enabled)
+            context = _context(persona_name=name)
+            normal = renderer.render_prompt_layers(context).system_prompt
+            guided = renderer.render_prompt_layers(context, require_text_reply=True).system_prompt
+            assert cue in guided and "[[SILENT]]" not in guided and "[[REACT:" not in guided
+            assert guided.count(SYSTEM_PROMPT_CACHE_BOUNDARY) == 1
+            assert "[[SILENT]]" in normal
+            assert renderer.render_prompt_layers(context).system_prompt == normal
+
+
 def test_reply_pacing_is_in_working_context_and_persona_aware(monkeypatch) -> None:
     _set_rhythm(monkeypatch)
     renderer = PromptContextRenderer()

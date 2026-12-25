@@ -80,6 +80,7 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
             workspace_path=None,
             persona_id=None,
             allow_implicit_memory=True,
+            require_text_reply=False,
             recent_exchanges=(),
             chat_association=None,
         )

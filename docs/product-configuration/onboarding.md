@@ -144,6 +144,11 @@ read. Deduplicate by event ID and show at most three recent originals.
 These may include older imports. The preview does not identify a specific
 sync job. Keep partial results available and always allow entry to chat.
 
+For a registered first-context question, request a brief written reply in
+the same chat turn. Use the user's own wording for a nickname and keep
+example names out of the guidance. This does not confirm a profile write.
+Ordinary chat retains its usual response options.
+
 After the first completed guided reply, offer a secondary connection action
 when the center reports no enabled sources. Open the shared source catalog
 only on request and use the first-context sync scope. The full Sources page

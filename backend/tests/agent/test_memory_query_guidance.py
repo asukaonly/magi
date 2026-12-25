@@ -178,6 +178,30 @@ async def test_opt_out_and_answer_feedback_disable_both_implicit_and_tool_reads(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("registered", [True, False])
+async def test_only_registered_guided_turns_request_a_written_reply(registered: bool) -> None:
+    from magi.agent.task_agents.common import CapabilitySelection
+    from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
+    from magi.events.first_context import FIRST_CONTEXT_QUESTIONS
+
+    handler = _build_handler()
+    context = _build_context("Call me Ali.")
+    context.latest_payload.interaction_kind = "first_context_story"
+    context.latest_payload.first_context = {
+        "question_id": "preferred_name",
+        "question_text": next(iter(FIRST_CONTEXT_QUESTIONS["preferred_name"])) if registered else "Unregistered",
+    }
+    request = await handler.build_request(SimpleNamespace(
+        mode=None, context=context, admission=ChatTurnAdmissionService().resolve(context),
+        capabilities=CapabilitySelection(tools=["current_time"], reasoning="test"),
+    ))
+    assert handler._deps.context_service.calls[0]["require_text_reply"] is registered
+    assert ("# First Conversation Context" in request.working_context) is registered
+    assert ("[[STICKER:" not in request.system_prompt) is registered
+    assert request.selected_tools == ["current_time"]
+
+
+@pytest.mark.asyncio
 async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit_memory():
     from magi.agent.task_agents.common import CapabilitySelection
     from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
