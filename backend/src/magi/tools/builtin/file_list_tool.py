@@ -182,7 +182,6 @@ class FileListTool(Tool):
             parameters=_file_list_parameters(),
             examples=_file_list_examples(),
             timeout=15,
-            retry_on_failure=False,
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["file", "directory", "list", "structured"],

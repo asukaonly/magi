@@ -162,7 +162,6 @@ class GlobTool(Tool):
             parameters=_glob_parameters(),
             examples=_glob_examples(),
             timeout=30,
-            retry_on_failure=False,
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["file", "find", "pattern", "glob"],

@@ -90,7 +90,6 @@ class FindRelevantToolsTool(Tool):
                 }
             ],
             timeout=10,
-            retry_on_failure=False,
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["system", "discovery", "tooling"],

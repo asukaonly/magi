@@ -248,7 +248,6 @@ class DelegateToExternalCoderTool(Tool):
             author="Magi Team",
             parameters=_delegate_parameters(),
             timeout=3600,
-            retry_on_failure=False,
             dangerous=True,
             effect_class="external_write",
             effect_replay_policy="reconcilable",

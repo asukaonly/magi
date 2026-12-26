@@ -124,10 +124,6 @@ class ToolSchema(BaseModel):
         default_factory=list, description="Usage examples"
     )
     timeout: float = Field(default=30.0, gt=0, allow_inf_nan=False, description="Execution ceiling in seconds")
-    retry_on_failure: bool = Field(
-        default=False, description="Whether to retry on failure"
-    )
-    max_retries: int = Field(default=3, description="Maximum retry count")
     requires_auth: bool = Field(
         default=False, description="Whether authentication required"
     )

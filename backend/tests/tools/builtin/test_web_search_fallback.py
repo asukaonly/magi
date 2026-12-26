@@ -199,8 +199,6 @@ async def test_registry_search_failure_attempts_each_provider_once(monkeypatch):
     assert result.data["terminal"] is True
     assert result.data["attempted_providers"] == ["brave", "duckduckgo"]
     assert requests == [("brave", "hello"), ("duckduckgo", "hello")]
-    assert tool.schema.retry_on_failure is False
-    assert tool.schema.max_retries == 0
 
 
 @pytest.mark.asyncio

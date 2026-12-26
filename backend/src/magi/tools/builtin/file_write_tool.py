@@ -89,7 +89,6 @@ def _build_file_write_schema() -> ToolSchema:
         parameters=_file_write_parameters(),
         examples=_file_write_examples(),
         timeout=10,
-        retry_on_failure=False,
         dangerous=True,
         effect_class="local_write",
         effect_replay_policy="reconcilable",

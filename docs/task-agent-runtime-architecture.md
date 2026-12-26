@@ -1014,6 +1014,9 @@ authorization, effect admission, and completion evidence use the final executed
 arguments after hooks: reading settings, listing stickers, or inspecting
 schedules does not create a write-validation obligation, while mutations retain
 their declared effect and replay restrictions.
+A registry invocation dispatches once. Tool schemas have no implicit retry
+settings. Providers can fall back within the tool's deadline. A subsequent
+agent request requires a new effect and budget decision.
 Exact failed-call suppression exempts transient failures only when the executed
 operation is explicitly read-only and safely replayable. Terminal/non-retryable
 results, writes, unknown effects, and invalid arguments retain suppression until

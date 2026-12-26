@@ -180,7 +180,6 @@ class FileReadTool(Tool):
             parameters=_file_read_parameters(),
             examples=_file_read_examples(),
             timeout=10,
-            retry_on_failure=False,
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["file", "read", "io"],

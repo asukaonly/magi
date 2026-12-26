@@ -313,7 +313,6 @@ class BashTool(Tool):
             parameters=_bash_parameters(),
             examples=_bash_examples(),
             timeout=BASH_TOOL_TIMEOUT_SECONDS,
-            retry_on_failure=False,
             dangerous=True,  # Executing commands is a dangerous operation
             effect_replay_policy="reconcilable",
             tags=["system", "shell", "command"],

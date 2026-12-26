@@ -169,7 +169,6 @@ class WebFetchTool(MultiProviderTool):
             parameters=self._parameters(),
             examples=self._examples(),
             timeout=120,
-            retry_on_failure=False,
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["web", "fetch", "scrape", "content"],

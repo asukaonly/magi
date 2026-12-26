@@ -54,7 +54,6 @@ class VerifyTool(Tool):
             author="Magi Team",
             parameters=self._schema_parameters(),
             timeout=180,
-            retry_on_failure=False,
             dangerous=False,
             effect_class="read_only",
             effect_replay_policy="read_only",

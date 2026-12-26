@@ -198,7 +198,6 @@ class FileEditTool(Tool):
             parameters=_file_edit_parameters(),
             examples=_file_edit_examples(),
             timeout=10,
-            retry_on_failure=False,
             dangerous=True,  # Editing files is a dangerous operation
             effect_class="local_write",
             effect_replay_policy="reconcilable",
