@@ -63,6 +63,7 @@ from .projection.jobs import ProjectionJobs
 from .read_ports import MemoryContextRepository, MemoryPresentationRepository
 from .retrieval.assertions import AssertionQueries
 from .retrieval.relationships import RelationshipQueries
+from .retrieval.reported_subjects import ReportedSubjectQueries
 from .retrieval.shadow_conflicts import ConflictQueries
 from .retrieval.snapshots import SnapshotQueries
 from .reviews import PendingReviewProposal, PendingReviewRepository, PendingReviewWriteResult
@@ -98,6 +99,7 @@ class L2CognitionStore:
         database = CognitionDatabase(self.db_path, self.initialize)
         self.chat_changes = ChatChangeRepository(database)
         self.claims = GroundedClaimRepository(database)
+        self.reports = ReportedSubjectQueries(database)
         self.entity_links = EventEntityLinkOutbox(database)
         self.facets = EntityFacetRepository(database)
         self.episodes = EpisodeRepository(database)
@@ -187,7 +189,7 @@ class L2CognitionStore:
         self.list_claim_entity_refs = self.claims.list_claim_entity_refs
         self.get_claim_quality_counts = self.claims.get_claim_quality_counts
         self.list_grounded_claims = self.claims.list_grounded_claims
-        self.reported_subjects = self.claims.reported_subjects
+        self.reported_subjects = self.reports.reported_subjects
         self.append_claim_projection_outcome = self.claims.append_claim_projection_outcome
         self.list_claim_projection_outcomes = self.claims.list_claim_projection_outcomes
 
