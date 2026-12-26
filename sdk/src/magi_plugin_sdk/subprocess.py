@@ -49,7 +49,8 @@ from functools import cache
 from pathlib import Path
 from typing import IO, Any, BinaryIO
 
-from magi_plugin_sdk.runtime_paths import get_magi_home
+from . import process_launch
+from .runtime_paths import get_magi_home
 
 logger = logging.getLogger(__name__)
 
@@ -676,35 +677,6 @@ async def _shield_cleanup(cleanup: asyncio.Task[None]) -> None:
         logger.warning("bounded_subprocess.cleanup_failed err=%r", outcomes[0])
 
 
-def _validate_bounded_subprocess_arguments(
-    *,
-    command: str | Sequence[str],
-    shell: bool,
-    timeout: float | None,
-    max_output_bytes: int,
-    max_spill_bytes: int,
-    terminate_grace_seconds: float,
-) -> None:
-    if shell:
-        if not isinstance(command, str) or not command:
-            raise ValueError("shell commands must be non-empty strings")
-    else:
-        if (
-            isinstance(command, str)
-            or not command
-            or not all(isinstance(part, str) and part for part in command)
-        ):
-            raise ValueError("exec commands must be non-empty sequences of strings")
-    if timeout is not None and timeout <= 0:
-        raise ValueError("timeout must be greater than zero")
-    if max_output_bytes < 0:
-        raise ValueError("max_output_bytes must be non-negative")
-    if max_spill_bytes < 0:
-        raise ValueError("max_spill_bytes must be non-negative")
-    if terminate_grace_seconds < 0:
-        raise ValueError("terminate_grace_seconds must be non-negative")
-
-
 class _BoundedProcessProtocol(asyncio.subprocess.SubprocessStreamProtocol):
     """Signal root exit even while descendants still hold the stream pipes."""
 
@@ -822,25 +794,6 @@ async def _collect_bounded_subprocess(
             spill_directory.remove_if_empty()
 
 
-def minimal_process_env() -> dict[str, str]:
-    """Build a fresh baseline for child processes, without parent credentials or hooks."""
-    keys = {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP"}
-    if os.name == "nt":
-        keys.update({
-            "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE",
-            "PROGRAMDATA", "PROGRAMFILES", "LOCALAPPDATA", "APPDATA",
-        })
-    env = {key: os.environ[key] for key in keys if os.environ.get(key)}
-    env["PATH"] = os.pathsep.join(
-        entry for entry in os.get_exec_path() if os.path.isabs(entry)
-    ) or os.defpath
-    env["PYTHONIOENCODING"] = "utf-8"
-    env["PYTHONUTF8"] = "1"
-    if os.name != "nt" and not (env.get("LC_ALL") or env.get("LANG")):
-        env.update(LC_ALL="C.UTF-8", LANG="C.UTF-8")
-    return env
-
-
 async def run_bounded_subprocess(
     command: str | Sequence[str],
     *,
@@ -868,7 +821,7 @@ async def run_bounded_subprocess(
     callback failures are logged without interrupting capture. A label registers
     the process for crash recovery until tree cleanup completes.
     """
-    _validate_bounded_subprocess_arguments(
+    process_launch.validate_bounded_launch(
         command=command,
         shell=shell,
         timeout=timeout,
@@ -881,7 +834,7 @@ async def run_bounded_subprocess(
         "stdout": asyncio.subprocess.PIPE,
         "stderr": asyncio.subprocess.PIPE,
         "cwd": cwd,
-        "env": dict(env) if env is not None else minimal_process_env(),
+        "env": dict(env) if env is not None else process_launch.minimal_process_env(),
         **hidden_process_kwargs(),
     }
     if os.name == "nt":
@@ -1154,14 +1107,13 @@ class ManagedSubprocess:
         `"mcp.<server-id>"`). Use the same label across restarts of the
         same logical child so that operators can correlate.
         """
-        if not argv:
-            raise ValueError("argv must be non-empty")
+        process_launch.validate_argv(argv)
         proc = await asyncio.create_subprocess_exec(
             *argv,
             stdin=stdin,
             stdout=stdout,
             stderr=stderr,
-            env=env if env is not None else minimal_process_env(),
+            env=env if env is not None else process_launch.minimal_process_env(),
             cwd=cwd,
             **hidden_process_kwargs(),
         )
@@ -1423,6 +1375,5 @@ __all__ = [
     "ManagedSubprocess",
     "RegistryEntry",
     "hidden_process_kwargs",
-    "minimal_process_env",
     "run_bounded_subprocess",
 ]

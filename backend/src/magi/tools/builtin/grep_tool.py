@@ -19,7 +19,8 @@ from typing import Any, Dict
 from magi.core.deadline import Deadline
 from magi.utils.packaged_paths import get_repo_root
 from magi.utils.workspace_access import is_outside_workspace, is_sensitive_user_path, scan_exclusions
-from magi_plugin_sdk.subprocess import hidden_process_kwargs, minimal_process_env
+from magi_plugin_sdk.process_launch import minimal_process_env
+from magi_plugin_sdk.subprocess import hidden_process_kwargs
 
 from ..schema import (
     Tool,

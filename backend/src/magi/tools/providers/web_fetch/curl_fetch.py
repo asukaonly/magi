@@ -6,7 +6,8 @@ Fallback fetch provider using curl command.
 from typing import Any, Dict
 
 from magi.core.deadline import remaining_seconds
-from magi_plugin_sdk.subprocess import minimal_process_env, run_bounded_subprocess
+from magi_plugin_sdk.process_launch import minimal_process_env
+from magi_plugin_sdk.subprocess import run_bounded_subprocess
 
 from ...utils.network_safety import WebFetchTargetPolicy, resolve_web_fetch_target
 from ..base import Provider, ProviderConfig

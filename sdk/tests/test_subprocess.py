@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from magi_plugin_sdk import subprocess as managed_subprocess
+from magi_plugin_sdk.process_launch import minimal_process_env
 
 
 def test_hidden_process_kwargs_is_empty_off_windows(monkeypatch) -> None:
@@ -668,10 +669,42 @@ def test_posix_orphan_termination_only_signals_owned_group(monkeypatch, group_le
 async def test_default_environment_for_bounded_children_is_minimal(monkeypatch, tmp_path):
     monkeypatch.setenv("MAGI_PRIVATE_CANARY", "private")
     monkeypatch.setenv("PATH", os.pathsep.join([".", "", str(tmp_path), "relative"]))
-    assert managed_subprocess.minimal_process_env()["PATH"] == str(tmp_path)
+    assert minimal_process_env()["PATH"] == str(tmp_path)
     result = await managed_subprocess.run_bounded_subprocess(
         [sys.executable, "-c", "import os; print(os.getenv('MAGI_PRIVATE_CANARY', 'absent'))"],
         shell=False, timeout=5,
     )
     assert result.returncode == 0
     assert result.stdout.tail.strip() == b"absent"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("managed", [False, True])
+async def test_process_launch_preserves_empty_and_spaced_arguments(managed, tmp_path, monkeypatch):
+    monkeypatch.setenv("MAGI_PRIVATE_CANARY", "private")
+    command = [
+        sys.executable, "-c",
+        "import os, sys; print(sys.argv[1:], os.getenv('MAGI_PRIVATE_CANARY', 'absent'))",
+        "", "two words",
+    ]
+    if managed:
+        child = await managed_subprocess.ManagedSubprocess.spawn(
+            command, label="test.argv", registry_path=tmp_path / "children.json",
+        )
+        try:
+            output, _ = await asyncio.wait_for(child.proc.communicate(), 5)
+        finally:
+            await child.shutdown()
+    else:
+        result = await managed_subprocess.run_bounded_subprocess(command, shell=False, timeout=5)
+        output = result.stdout.tail
+    assert output.strip() == b"['', 'two words'] absent"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("argv", [[], [""], ["ok", "a\0b"]])
+async def test_missing_executable_or_null_argument_fails_before_spawn(argv):
+    with pytest.raises(ValueError):
+        await managed_subprocess.ManagedSubprocess.spawn(argv, label="test.invalid")
+    with pytest.raises(ValueError):
+        await managed_subprocess.run_bounded_subprocess(argv, shell=False, timeout=5)

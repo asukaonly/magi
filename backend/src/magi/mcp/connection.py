@@ -8,7 +8,8 @@ import json
 import logging
 from typing import Any, Callable
 
-from magi_plugin_sdk.subprocess import ManagedSubprocess, minimal_process_env
+from magi_plugin_sdk.process_launch import minimal_process_env
+from magi_plugin_sdk.subprocess import ManagedSubprocess
 
 from .config import StdioTransport
 from .log_security import (

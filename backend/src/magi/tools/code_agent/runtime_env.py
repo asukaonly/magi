@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 
-from magi_plugin_sdk.subprocess import minimal_process_env
+from magi_plugin_sdk.process_launch import minimal_process_env
 
 
 _ENV_NODE_SHEBANG_RE = re.compile(r"^#!\s*/usr/bin/env(?:\s+-S)?\s+node(?:\s|$)")

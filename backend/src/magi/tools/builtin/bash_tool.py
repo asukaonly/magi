@@ -9,10 +9,10 @@ import shutil
 from dataclasses import dataclass
 from functools import partial
 from typing import Dict, Any
+from magi_plugin_sdk.process_launch import minimal_process_env
 from magi_plugin_sdk.subprocess import (
     BoundedStreamOutput,
     BoundedSubprocessResult,
-    minimal_process_env,
     run_bounded_subprocess,
 )
 from ..schema import (

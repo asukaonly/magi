@@ -4,7 +4,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from magi_plugin_sdk.subprocess import hidden_process_kwargs, minimal_process_env
+from magi_plugin_sdk.process_launch import minimal_process_env
+from magi_plugin_sdk.subprocess import hidden_process_kwargs
 from .contracts import DiffSnapshot, DiffStats
 
 
