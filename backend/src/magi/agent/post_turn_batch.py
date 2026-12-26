@@ -16,6 +16,7 @@ from magi.memory.l0.attention_update_scheduler import (
     AcceptedL0AttentionTurn,
     AttentionBatch,
 )
+from magi.memory.l0.contracts import belongs_to_persona
 from magi.memory.l0.working.source_forgetting import (
     forgotten_attention_source_references,
     forgotten_attention_turn_cutoffs,
@@ -189,7 +190,8 @@ class PostTurnBatchProcessor:
         active_batch = tuple(pair[0] for pair in active_pairs)
         active_outcomes = tuple(pair[1] for pair in active_pairs)
         milestone_conditions = await self._load_milestone_conditions(features, persona_id=active_outcomes[0].persona_id)
-        current_attention = list(snapshot.get("items") or [])
+        current_attention = [item for item in snapshot.get("items") or []
+                             if belongs_to_persona(item, active_outcomes[0].persona_id)]
         analysis: BatchInteractionAnalysis | None
         if lease.analysis is not None:
             analysis = decode_interaction_analysis(lease.analysis, batch=active_batch)
@@ -310,6 +312,7 @@ class PostTurnBatchProcessor:
             updated_snapshot = await l0_store.apply_attention_actions(
                 session_id=outcomes[0].session_id,
                 user_id=outcomes[0].user_id,
+                persona_id=outcomes[0].persona_id,
                 actions=actions,
                 expected_revision=expected_revision,
                 last_processed_turn_id=last_source_turn_id,

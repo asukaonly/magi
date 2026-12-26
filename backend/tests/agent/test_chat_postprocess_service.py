@@ -386,10 +386,13 @@ class _RecordingAttentionL0:
             "items": [
                 {
                     "item_id": "attention-existing",
+                    "metadata": {"persona_id": "seven"},
                     "kind": "situation",
                     "summary": "Existing situation",
                     "status": "active",
-                }
+                },
+                {"item_id": "foreign", "metadata": {"persona_id": "other"}, "summary": "Other view"},
+                {"item_id": "unknown", "summary": "Unknown author"},
             ],
         }
 
@@ -875,6 +878,7 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
             [
                 {
                     "item_id": "attention-existing",
+                    "metadata": {"persona_id": "seven"},
                     "kind": "situation",
                     "summary": "Existing situation",
                     "status": "active",
@@ -882,6 +886,7 @@ async def test_committed_chat_turns_share_one_batched_attention_analysis(
             ]
         ]
         assert len(l0_store.apply_calls) == 1
+        assert l0_store.apply_calls[0]["persona_id"] == "seven"
         assert l0_store.apply_calls[0]["expected_revision"] == 4
         assert l0_store.apply_calls[0]["last_processed_turn_id"] == "turn-batch-3"
         assert l0_store.apply_calls[0]["source_texts"] == (

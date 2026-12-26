@@ -5,6 +5,12 @@
 `L0` is the bounded, disposable attention state for the current conversation.
 It answers one question: what must Magi still keep in mind to receive the next
 turn naturally? Its current production source is accepted complete chat turns.
+The accepted batch pins its persona ID in each item's existing metadata.
+Both analysis and prompt selection filter by that identity before ranking.
+Changing persona within the same session cannot transfer a constraint or
+reinforce another persona's topic. An unassigned item cannot supply a named
+persona's attention. A matching host task can still update its own attempt
+or completion status without rewriting the summary or changing its actor.
 It is not a new source of truth and not a smaller long-term memory store.
 
 It may hold:

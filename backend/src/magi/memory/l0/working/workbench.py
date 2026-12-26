@@ -19,7 +19,8 @@ from ..attention import (
     AttentionStatus,
     AttentionUpdateAction,
 )
-from ..contracts import AttentionExchange, L0PromptWorkbenchProjection
+from ...use_context import current_use
+from ..contracts import AttentionExchange, L0PromptWorkbenchProjection, belongs_to_persona
 from .projection import AttentionQuery, select_attention
 from ....core.sqlite import sqlite_connection_async
 from .source_forgetting import (
@@ -63,6 +64,12 @@ class _L0WorkbenchHostProtocol(Protocol):
     ) -> dict[str, Any]: ...
 
     async def initialize(self) -> None: ...
+
+    async def _upsert_checkpoint_session(
+        self, db: aiosqlite.Connection, *, session: dict[str, Any], now: float,
+    ) -> None: ...
+
+    async def _replace_checkpoint_attention(self, db: aiosqlite.Connection, *, session_id: str) -> None: ...
 
     async def expire_idle_sessions(self) -> list[str]: ...
 
@@ -110,6 +117,7 @@ class L0WorkbenchMixin:
         source_texts: Iterable[str] = (),
         source_turn_accepted_at: Mapping[str, float] | None = None,
         outcome_ids: tuple[str, ...] = (),
+        persona_id: str | None = None,
     ) -> dict[str, Any] | None:
         """Apply one post-turn attention patch if its base revision is current."""
 
@@ -174,6 +182,7 @@ class L0WorkbenchMixin:
                 ):
                     continue
                 applied += self._apply_attention_action(
+                    persona_id=persona_id,
                     items=items,
                     action=action,
                     now=now,
@@ -196,10 +205,10 @@ class L0WorkbenchMixin:
                             "SELECT outcome_id FROM l0_outcome_receipts WHERE outcome_id IN (SELECT value FROM json_each(?))",
                             (json.dumps(outcome_ids),),
                         )
-                        if len(receipts) == len(outcome_ids):
+                        if len(tuple(receipts)) == len(outcome_ids):
                             return await self._restore_settled_attention(db, session_id)
-                        await self._upsert_checkpoint_session(db, session=session, now=now)
-                        await self._replace_checkpoint_attention(db, session_id=session_id)
+                        await host._upsert_checkpoint_session(db, session=session, now=now)
+                        await host._replace_checkpoint_attention(db, session_id=session_id)
                         await db.executemany(
                             "INSERT INTO l0_outcome_receipts VALUES (?, ?, ?) ON CONFLICT(outcome_id) DO NOTHING",
                             [(outcome_id, session_id, now) for outcome_id in outcome_ids],
@@ -240,7 +249,7 @@ class L0WorkbenchMixin:
         """Refresh this cache when another owner already committed the checkpoint."""
         host = cast(_L0WorkbenchHostProtocol, self)
         db.row_factory = aiosqlite.Row
-        sessions = await db.execute_fetchall("SELECT * FROM l0_sessions WHERE session_id=?", (session_id,))
+        sessions = list(await db.execute_fetchall("SELECT * FROM l0_sessions WHERE session_id=?", (session_id,)))
         items = await db.execute_fetchall("SELECT * FROM l0_attention_items WHERE session_id=?", (session_id,))
         if not sessions:
             raise RuntimeError("An attention receipt is missing its checkpoint session")
@@ -253,6 +262,7 @@ class L0WorkbenchMixin:
     def _apply_attention_action(
         self,
         *,
+        persona_id: str | None,
         items: dict[str, dict[str, Any]],
         action: AttentionUpdateAction,
         now: float,
@@ -260,9 +270,18 @@ class L0WorkbenchMixin:
         accepted_at_by_turn: dict[str, float],
     ) -> int:
         target = items.get(str(action.target_item_id or ""))
+        if target and not belongs_to_persona(target, persona_id):
+            # The scheduler owns task status independent of persona. It can never rewrite the topic.
+            if not (
+                persona_id is None and action.task_id and target.get("task_id") == action.task_id
+                and action.action in {AttentionActionType.RESOLVE, AttentionActionType.REINFORCE}
+                and not action.summary and not action.source_turn_ids and not action.source_event_ids
+            ):
+                return 0
         if action.action is AttentionActionType.ADD:
             return int(
                 self._create_attention_item(
+                    persona_id=persona_id,
                     items=items,
                     action=action,
                     now=now,
@@ -326,6 +345,7 @@ class L0WorkbenchMixin:
                 accepted_at_by_turn=accepted_at_by_turn,
             )
             created = self._create_attention_item(
+                persona_id=persona_id,
                 items=items,
                 action=action,
                 now=now,
@@ -339,6 +359,7 @@ class L0WorkbenchMixin:
     def _create_attention_item(
         self,
         *,
+        persona_id: str | None,
         items: dict[str, dict[str, Any]],
         action: AttentionUpdateAction,
         now: float,
@@ -373,6 +394,7 @@ class L0WorkbenchMixin:
             "expires_at": self._attention_expiry(action.kind, now),
             "supersedes_item_id": supersedes_item_id,
             "metadata": {
+                **({"persona_id": persona_id} if persona_id else {}),
                 "source_turn_accepted_at": _source_turn_timestamp_subset(
                     action.source_turn_ids,
                     accepted_at_by_turn=accepted_at_by_turn,
@@ -522,7 +544,7 @@ class L0WorkbenchMixin:
 
         host = cast(_L0WorkbenchHostProtocol, self)
         await host.initialize()
-        await self.expire_idle_sessions()
+        await host.expire_idle_sessions()
         async with host._checkpoint_lock:
             governed_items = await self._governed_attention_items(
                 [
@@ -689,10 +711,16 @@ class L0WorkbenchMixin:
             # Items arriving after an empty preflight must not bypass selection.
             return L0PromptWorkbenchProjection(session=session)
         metadata = (session or {}).get("metadata") or {}
+        items = workbench["attention_items"]
+        use = current_use()
+        if use:
+            if not session or not use.permits_private(session.get("user_id")):
+                return L0PromptWorkbenchProjection(session=None)
+            items = [item for item in items if belongs_to_persona(item, use.persona_id)]
         return L0PromptWorkbenchProjection(
             session=session,
             attention_items=select_attention(
-                workbench["attention_items"], query=cues,
+                items, query=cues,
                 last_processed_turn_id=metadata.get("last_processed_turn_id"),
             ),
         )

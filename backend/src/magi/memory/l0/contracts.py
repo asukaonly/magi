@@ -6,6 +6,12 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
+def belongs_to_persona(item: dict[str, Any], persona_id: str | None) -> bool:
+    """Only a turn accepted for this actor can carry subjective attention across messages."""
+    metadata = item.get("metadata", {})
+    return isinstance(metadata, dict) and metadata.get("persona_id") == persona_id
+
+
 @dataclass(frozen=True, slots=True, repr=False)
 class AttentionExchange:
     """Transient excerpts from one already-visible exchange in the same session."""

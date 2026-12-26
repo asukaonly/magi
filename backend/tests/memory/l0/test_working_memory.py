@@ -1097,3 +1097,48 @@ async def test_concurrent_forget_and_apply_cannot_leave_blocked_attention(tmp_pa
                 assert (await cursor.fetchone())[0] == 0
     finally:
         await store.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_persona_attention_is_partitioned_on_restore_and_mutation(tmp_path) -> None:
+    from magi.memory.use_context import UseContext, OWNER_PRIVATE, bind_use
+
+    store = _store(tmp_path)
+    ids = {}
+    for index, persona in enumerate(["a", "b", None]):
+        created = await store.apply_attention_actions(
+            session_id="s", user_id="u", persona_id=persona,
+            actions=[_action(summary=f"owner-{persona} attention", kind=AttentionKind.CONSTRAINT,
+                             source_turn_ids=(f"t{index}",), task_id="work" if index == 0 else None)],
+            expected_revision=index, last_processed_turn_id=f"t{index}",
+        )
+        ids[persona] = next(i["item_id"] for i in created["items"] if i["summary"].startswith(f"owner-{persona}"))
+    await store.checkpoint_session("s")
+    await store.shutdown()
+    store = _store(tmp_path)
+
+    async def visible(persona, user="u"):
+        use = UseContext.capture(owner_id=user, sender_ref=user, persona_id=persona,
+                                 purpose="chat", visibility_scope=OWNER_PRIVATE)
+        with bind_use(use):
+            report = await store.get_prompt_workbench_projection("s", query="What next?")
+            return [item["summary"] for item in report.attention_items]
+
+    try:
+        for persona in ids:
+            assert await visible(persona) == [f"owner-{persona} attention"]
+        assert await visible("same-name-new-id") == []
+        assert await visible("a", "other") == []
+        await store.apply_attention_actions(
+            session_id="s", user_id="u", persona_id="b", expected_revision=3, last_processed_turn_id="t3",
+            actions=[_action(action=AttentionActionType.REINFORCE, target_item_id=ids["a"], summary="overwritten")],
+        )
+        assert await visible("a") == ["owner-a attention"]
+        await store.apply_attention_actions(
+            session_id="s", user_id="u", expected_revision=4, last_processed_turn_id="t4",
+            actions=[AttentionUpdateAction(action=AttentionActionType.RESOLVE, target_item_id=ids["a"], task_id="work")],
+        )
+        assert await visible("a") == []
+        assert await visible("b") == ["owner-b attention"]
+    finally:
+        await store.shutdown()
