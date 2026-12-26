@@ -479,8 +479,12 @@ async def test_preview_does_not_retire_or_persist_invalid_evidence(harness):
             await state.before_dispatch()
         assert not (await h.service.chat_state(**params)).entries
         assert await h.service.preview_revision("u1", "p1") != revision
+        # The settings page also mounts the inspection panel on the way to a trial.
+        assert not (await h.service.page("u1", "p1")).items
+        with pytest.raises(KeyError):
+            await h.service.detail("u1", "p1", before[0]["id"])
     assert await h.store.rows("u1", "p1") == before
-    assert not (await h.service.page("u1", "p1")).items
+    assert not await h.service.relevant(user_id="u1", persona_id="p1", query=params["query"])
     assert (await h.store.rows("u1", "p1"))[0]["status"] == "stale"
 
 

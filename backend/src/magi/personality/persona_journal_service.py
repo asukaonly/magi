@@ -197,7 +197,7 @@ class PersonaJournalService:
 
     async def page(self, user_id: str, persona_id: str) -> ReflectionPage:
         async with self.evidence.memory.memory_operation_guard():
-            rows = await self._valid_rows(user_id, persona_id)
+            rows = await self._valid_rows(user_id, persona_id, retire_invalid=False)
             last = await self.store.last_run(user_id, persona_id)
         settings = get_config().agent.personality
         return ReflectionPage(
@@ -210,7 +210,7 @@ class PersonaJournalService:
 
     async def detail(self, user_id: str, persona_id: str, identity: str) -> ReflectionDetail:
         async with self.evidence.memory.memory_operation_guard():
-            rows = await self._valid_rows(user_id, persona_id, selected_ids={identity})
+            rows = await self._valid_rows(user_id, persona_id, selected_ids={identity}, retire_invalid=False)
             row = next((row for row in rows if row["id"] == identity and row["status"] == "active"), None)
             if row is None:
                 raise KeyError("Thought is no longer available")

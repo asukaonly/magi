@@ -680,7 +680,9 @@ even stale and dismissed derivatives. Incomplete manifests are ineligible and
 are conservatively scrubbed on source withdrawal.
 
 The journal reader checks authoritative source, session, time-range, correction,
-egress and identity barriers on reuse. Ordinary subject revisions no longer
+egress and identity barriers on reuse. The settings list, detail view and editor
+trials hide invalid evidence without changing journal rows. Live chat and
+background work can still retire invalid rows. Ordinary subject revisions no longer
 expire a journal. A mapped correction excludes its evidence, including uncited
 inputs. A merge or type change fingerprints the affected original IDs on both sides,
 including evidence from uncited inputs. A journal with disjoint inputs stays
