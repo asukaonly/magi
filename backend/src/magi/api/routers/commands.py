@@ -31,6 +31,7 @@ from ...agent.background.contracts import (
     BackgroundTaskSpec,
     BackgroundTaskTriggerSource,
 )
+from ...agent.background.manager import BackgroundTaskAdmissionBlockedError
 from ...agent.background.provider import resolve_background_task_manager
 from ...control.permission.provider import get_permission_gateway
 from ...commands import CommandRegistry, CommandRunner
@@ -129,7 +130,7 @@ class RunSkillAsBackgroundRequest(BaseModel):
     workspace_path: str | None = None
     origin_turn_id: str | None = None
     timeout_seconds: int | None = Field(default=None, ge=1, strict=True)
-    max_iterations: int = 50
+    max_iterations: int = Field(default=50, ge=1, strict=True)
 
 
 class RunSkillAsBackgroundResponse(BaseModel):
@@ -210,23 +211,6 @@ def _background_skill_title(expansion: SkillExpansion, skill_name: str) -> str:
     return expansion.invocation_text or f"/{skill_name}"
 
 
-async def _create_background_skill_pending_message(
-    *,
-    writer: Any,
-    request: RunSkillAsBackgroundRequest,
-    expansion: SkillExpansion,
-    title: str,
-) -> str:
-    return await writer.create_background_task_pending_message(
-        user_id=request.user_id,
-        session_id=request.session_id,
-        title=title,
-        trigger_source=BackgroundTaskTriggerSource.MANUAL.value,
-        skill_name=expansion.name,
-        invocation_text=expansion.invocation_text,
-    )
-
-
 def _background_skill_spec(
     *,
     request: RunSkillAsBackgroundRequest,
@@ -265,21 +249,6 @@ def _background_skill_spec(
             str(request.origin_turn_id).strip() if request.origin_turn_id else None
         ),
         pending_message_id=pending_message_id,
-    )
-
-
-async def _attach_background_task_id(
-    *,
-    writer: Any,
-    request: RunSkillAsBackgroundRequest,
-    pending_message_id: str,
-    task_id: str,
-) -> None:
-    await writer.attach_background_task_id(
-        user_id=request.user_id,
-        session_id=request.session_id,
-        message_id=pending_message_id,
-        task_id=task_id,
     )
 
 
@@ -322,12 +291,19 @@ async def run_skill_as_background(
     serialized_preapproval_rules = tuple(rules_to_strings(preapproval_rules))
 
     writer = require_chat_surface_write_service()
-    pending_message_id = await _create_background_skill_pending_message(
-        writer=writer,
-        request=request,
-        expansion=expansion,
-        title=title,
-    )
+    pending_message_id = writer.allocate_message_id()
+
+    async def publish(task_id: str) -> None:
+        await writer.create_background_task_pending_message(
+            task_id=task_id,
+            message_id=pending_message_id,
+            user_id=request.user_id,
+            session_id=request.session_id,
+            title=title,
+            trigger_source=BackgroundTaskTriggerSource.MANUAL.value,
+            skill_name=expansion.name,
+            invocation_text=expansion.invocation_text,
+        )
 
     spec = _background_skill_spec(
         request=request,
@@ -337,14 +313,10 @@ async def run_skill_as_background(
         pending_message_id=pending_message_id,
         skill_preapproval_rules=serialized_preapproval_rules,
     )
-    task = await manager.enqueue(spec)
-
-    await _attach_background_task_id(
-        writer=writer,
-        request=request,
-        pending_message_id=pending_message_id,
-        task_id=task.task_id,
-    )
+    try:
+        task = await manager.enqueue(spec, on_admitted=publish)
+    except BackgroundTaskAdmissionBlockedError as exc:
+        raise HTTPException(status_code=409, detail=core_i18n.t("background_tasks.errors.admission_blocked")) from exc
     return _background_skill_response(
         task_id=task.task_id,
         title=title,

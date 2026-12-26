@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Protocol, cast
 
 from ...core.logger import get_logger
 from ...tools.schema import ToolErrorCode, ToolExecutionContext, ToolResult
+from ..background.manager import BackgroundTaskAdmissionBlockedError
 from ..background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource
 from ..cancel import EventCancelToken
 from ...core.async_cleanup import finish_cleanup
@@ -232,7 +233,13 @@ class WorkerLaunchMixin:
                     await budget.release_worker_launches(len(prepared))
                 raise
 
-        tasks = await finish_cleanup(admit())
+        try:
+            tasks = await finish_cleanup(admit())
+        except BackgroundTaskAdmissionBlockedError as exc:
+            return ToolResult(
+                success=False, error=str(exc), error_code=ToolErrorCode.POLICY_BLOCKED.value,
+                metadata={"effect_state": "none"},
+            )
         children = [
             {
                 "worker_id": task.task_id,

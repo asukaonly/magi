@@ -530,6 +530,7 @@
   },
   "background_tasks": {
     "errors": {
+      "admission_blocked": "Cannot start background work. Check background task settings and conversation status.",
       "manager_unavailable": "Background task manager unavailable",
       "invalid_status_filter": "Invalid status filter: {error}",
       "not_found": "Background task not found: {task_id}",

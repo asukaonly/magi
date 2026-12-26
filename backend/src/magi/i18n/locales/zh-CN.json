@@ -530,6 +530,7 @@
   },
   "background_tasks": {
     "errors": {
+      "admission_blocked": "当前无法启动后台任务，请检查后台任务开关和会话状态。",
       "manager_unavailable": "后台任务管理器不可用",
       "invalid_status_filter": "状态筛选无效：{error}",
       "not_found": "未找到后台任务：{task_id}",

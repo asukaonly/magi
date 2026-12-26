@@ -202,3 +202,22 @@ async def test_background_group_cannot_delegate_a_wider_write_authority():
         ),
     )
     assert not result.success and "workspace edits" in result.error
+
+
+@pytest.mark.asyncio
+async def test_disabled_manager_rejects_child_group_and_returns_reserved_launches(runtime_paths_with_schema):
+    from unittest.mock import AsyncMock
+
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    run = AsyncMock()
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(enabled=False))
+    await manager.start()
+    try:
+        async with task_execution_budget_scope(max_worker_launches=2) as budget:
+            result = await _pair(manager)
+            assert not result.success and result.error_code == "POLICY_BLOCKED"
+            assert budget.worker_launches == 0
+        assert not await store.list_tasks()
+        run.assert_not_awaited()
+    finally:
+        await manager.stop()

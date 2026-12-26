@@ -1935,6 +1935,10 @@ transaction as recovery of lost attempts. It reconciles and pauses batch
 manifests without starting a dispatcher. History and cleanup remain available.
 Admission, grouped launches and retry all require an accepting manager.
 A protected run cannot be retried with only a persisted grant marker.
+A forked skill publishes one pending chat record with the durable task ID
+between admission and queue dispatch. A blocked admission cannot produce a
+placeholder. Publication failure cancels the admitted task before execution.
+Shutdown drains in-flight publication before disposing of the manager.
 
 Background tasks, scheduled agent tasks, fork-context skills, and child runs all
 call the unified loop with explicit presets and durable budgets. A fork-context

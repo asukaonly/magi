@@ -250,9 +250,12 @@ class BackgroundTaskManager:
         if not self._started or self._stopping:
             return
         self._stopping = True
+        # Drain a durable admission and its handle publication before teardown.
+        async with self._admission_lock:
+            if self._dispatcher_task is not None:
+                self._dispatcher_task.cancel()
 
         if self._dispatcher_task is not None:
-            self._dispatcher_task.cancel()
             try:
                 await self._dispatcher_task
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
@@ -292,10 +295,16 @@ class BackgroundTaskManager:
     # Public API
     # ------------------------------------------------------------------
 
-    async def enqueue(self, spec: BackgroundTaskSpec, *, task_id: str | None = None) -> BackgroundTask:
-        """Persist one task through the same transaction used for child groups."""
+    async def enqueue(
+        self,
+        spec: BackgroundTaskSpec,
+        *,
+        task_id: str | None = None,
+        on_admitted: Callable[[str], Awaitable[None]] | None = None,
+    ) -> BackgroundTask:
+        """Publish a durable handle before allowing the dispatcher to run."""
         task = BackgroundTask.new(spec, task_id=task_id)
-        await self._admit_tasks([task], cancel_token=None)
+        await self._admit_tasks([task], cancel_token=None, on_admitted=on_admitted)
         return task
 
     async def enqueue_group(
@@ -314,6 +323,7 @@ class BackgroundTaskManager:
 
     async def _admit_tasks(
         self, tasks: list[BackgroundTask], *, cancel_token: CancelToken | None,
+        on_admitted: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         async with self._admission_lock:
             self._require_accepting_work()
@@ -331,6 +341,12 @@ class BackgroundTaskManager:
 
             async def commit() -> None:
                 await self._store.create_pending_group(tasks, cancel_token=cancel_token)
+                if on_admitted is not None:
+                    try:
+                        await on_admitted(tasks[0].task_id)
+                    except BaseException:
+                        await self.cancel(tasks[0].task_id, reason="admission_publication_failed")
+                        raise
                 self._dispatch_checks.update(grants)
                 for task in tasks:
                     if not task.spec.serial_task_ids or task.spec.serial_task_ids[0] == task.task_id:

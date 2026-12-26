@@ -26,6 +26,11 @@ logger = get_logger(__name__)
 class ChatSurfaceWriteService:
     """Owns chat transcript writes initiated by external API surfaces."""
 
+    @staticmethod
+    def allocate_message_id() -> str:
+        """Reserve a stable identifier before linking a durable task."""
+        return f"msg_{uuid.uuid4().hex[:16]}"
+
     async def append_command_invocation(
         self,
         *,
@@ -43,7 +48,7 @@ class ChatSurfaceWriteService:
             }
         }
         record = ChatMessageRecord(
-            message_id=f"msg_{uuid.uuid4().hex[:16]}",
+            message_id=self.allocate_message_id(),
             session_id=session_id,
             turn_id=turn_id,
             user_id=user_id,
@@ -94,7 +99,7 @@ class ChatSurfaceWriteService:
             result_payload["invocation_text"] = invocation_text
         payload = {"command_result": result_payload}
         record = ChatMessageRecord(
-            message_id=f"msg_{uuid.uuid4().hex[:16]}",
+            message_id=self.allocate_message_id(),
             session_id=session_id,
             turn_id=turn_id,
             user_id=user_id,
@@ -118,17 +123,18 @@ class ChatSurfaceWriteService:
     async def create_background_task_pending_message(
         self,
         *,
+        message_id: str,
+        task_id: str,
         user_id: str,
         session_id: str,
         title: str,
         trigger_source: str,
         skill_name: str,
         invocation_text: str,
-    ) -> str:
+    ) -> None:
         chat_store = get_chat_store()
-        message_id = f"msg_{uuid.uuid4().hex[:16]}"
         payload = {
-            "background_task_id": "",
+            "background_task_id": task_id,
             "background_task_status": "pending",
             "background_task_title": title,
             "trigger_source": trigger_source,
@@ -153,25 +159,6 @@ class ChatSurfaceWriteService:
         )
         await chat_store.append_message(record)
         await chat_store.bump_history_version(session_id)
-        await self._broadcast_upsert(user_id=user_id, session_id=session_id, message_id=message_id)
-        return message_id
-
-    async def attach_background_task_id(
-        self,
-        *,
-        user_id: str,
-        session_id: str,
-        message_id: str,
-        task_id: str,
-    ) -> None:
-        chat_store = get_chat_store()
-        record = await chat_store.get_message(message_id)
-        if record is None:
-            return
-        payload = _decode_payload(record.payload_json)
-        payload["background_task_id"] = task_id
-        record.payload_json = json.dumps(payload, ensure_ascii=False)
-        await chat_store.append_message(record)
         await self._broadcast_upsert(user_id=user_id, session_id=session_id, message_id=message_id)
 
     async def persist_bootstrap_assistant_message(
@@ -205,7 +192,7 @@ class ChatSurfaceWriteService:
         content: str,
     ) -> str:
         now_ms = int(time.time() * 1000)
-        message_id = f"msg_{uuid.uuid4().hex[:16]}"
+        message_id = self.allocate_message_id()
 
         await chat_store.upsert_turn(
             ChatTurnRecord(
@@ -360,14 +347,6 @@ class ChatSurfaceWriteService:
             )
         except Exception as exc:
             logger.warning("Failed to emit bootstrap notification: %s", exc)
-
-
-def _decode_payload(payload_json: str) -> dict[str, Any]:
-    try:
-        payload = json.loads(payload_json or "{}")
-    except json.JSONDecodeError:
-        return {}
-    return payload if isinstance(payload, dict) else {}
 
 
 __all__ = ["ChatSurfaceWriteService"]

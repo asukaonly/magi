@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from ... import i18n as core_i18n
-from ...agent.background import BackgroundTask, BackgroundTaskStatus
+from ...agent.background import BackgroundTask, BackgroundTaskAdmissionBlockedError, BackgroundTaskStatus
 from ...agent.background.provider import resolve_background_task_manager
 
 background_tasks_router = APIRouter()
@@ -148,7 +148,10 @@ async def cancel_background_task(
 async def retry_background_task(task_id: str) -> dict[str, Any]:
     """Re-queue a failed or cancelled task as a new attempt."""
     manager = _get_manager()
-    task = await manager.retry(task_id)
+    try:
+        task = await manager.retry(task_id)
+    except BackgroundTaskAdmissionBlockedError as exc:
+        raise HTTPException(status_code=409, detail=core_i18n.t("background_tasks.errors.admission_blocked")) from exc
     if task is None:
         existing = await manager.store.get_task(task_id)
         if existing is None:

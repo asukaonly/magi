@@ -286,3 +286,14 @@ def test_dismiss_rejects_non_terminal(client):
     task = asyncio.run(seed())
     response = tc.post(f"/api/background-tasks/{task.task_id}/dismiss")
     assert response.status_code == 409
+
+
+def test_retry_rejected_by_admission_returns_conflict(client):
+    from magi.agent.background import BackgroundTaskAdmissionBlockedError
+    from unittest.mock import AsyncMock
+
+    tc, manager, _ = client
+    manager.retry = AsyncMock(side_effect=BackgroundTaskAdmissionBlockedError("disabled"))
+    response = tc.post("/api/background-tasks/blocked/retry")
+    assert response.status_code == 409
+    assert "admission_blocked" not in response.text

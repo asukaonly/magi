@@ -14,6 +14,7 @@ from magi.agent.background.contracts import (
     BackgroundTaskSpec,
     BackgroundTaskTriggerSource,
 )
+from magi.api.routes import _build_public_router, _PUBLIC_ROUTE_METHODS
 from magi.api.routers import commands as commands_module
 from magi.api.routers.commands import commands_router
 from magi.skills.schema import SkillContent, SkillFrontmatter, SkillMetadata
@@ -121,7 +122,7 @@ def client(monkeypatch):
     fake_loader.load_skill.side_effect = load_skill
 
     app = FastAPI()
-    app.include_router(commands_router, prefix="/api/commands")
+    app.include_router(_build_public_router(commands_router, _PUBLIC_ROUTE_METHODS["commands"]), prefix="/api/commands")
     yield TestClient(app), monkeypatch
 
 
@@ -148,9 +149,11 @@ def _stub_manager(monkeypatch):
     enqueued: list[BackgroundTaskSpec] = []
     manager = MagicMock()
 
-    async def _enqueue(spec: BackgroundTaskSpec) -> BackgroundTask:
+    async def _enqueue(spec: BackgroundTaskSpec, *, on_admitted) -> BackgroundTask:
         enqueued.append(spec)
-        return BackgroundTask.new(spec)
+        task = BackgroundTask.new(spec)
+        await on_admitted(task.task_id)
+        return task
 
     manager.enqueue = _enqueue
     monkeypatch.setattr(
@@ -164,19 +167,23 @@ def _stub_chat_writer(monkeypatch):
     appended: list = []
 
     class _Writer:
+        def allocate_message_id(self):
+            return f"msg-{len(appended) + 1}"
+
         async def create_background_task_pending_message(
             self,
             *,
+            message_id: str,
+            task_id: str,
             user_id: str,
             session_id: str,
             title: str,
             trigger_source: str,
             skill_name: str,
             invocation_text: str,
-        ) -> str:
-            message_id = f"msg-{len(appended) + 1}"
+        ) -> None:
             payload = {
-                "background_task_id": "",
+                "background_task_id": task_id,
                 "background_task_status": "pending",
                 "background_task_title": title,
                 "trigger_source": trigger_source,
@@ -191,22 +198,6 @@ def _stub_chat_writer(monkeypatch):
                 payload_json=json.dumps(payload, ensure_ascii=False),
             )
             appended.append(record)
-            return message_id
-
-        async def attach_background_task_id(
-            self,
-            *,
-            user_id: str,
-            session_id: str,
-            message_id: str,
-            task_id: str,
-        ) -> None:
-            for record in appended:
-                if record.message_id == message_id:
-                    payload = json.loads(record.payload_json)
-                    payload["background_task_id"] = task_id
-                    record.payload_json = json.dumps(payload, ensure_ascii=False)
-                    return
 
     monkeypatch.setattr(commands_module, "require_chat_surface_write_service", lambda: _Writer())
     return appended
@@ -247,7 +238,7 @@ def test_run_skill_as_background_enqueues_task(client):
         "file_list",
     )
 
-    # Pending row was written with the patched task_id payload.
+    # The first and only pending message has a durable task ID.
     assert len(appended) == 1
     pending = appended[0]
     assert pending.message_kind == "background_task_pending"
@@ -301,3 +292,16 @@ def test_run_skill_as_background_503_when_manager_unavailable(client):
         json={"session_id": "s1", "skill_name": "deep-scan"},
     )
     assert r.status_code == 503
+
+
+def test_disabled_admission_never_emits_a_placeholder(client):
+    from magi.agent.background import BackgroundTaskAdmissionBlockedError
+    from unittest.mock import AsyncMock
+
+    c, monkeypatch = client
+    manager = SimpleNamespace(enqueue=AsyncMock(side_effect=BackgroundTaskAdmissionBlockedError("disabled")))
+    monkeypatch.setattr(commands_module, "resolve_background_task_manager", lambda: manager)
+    appended = _stub_chat_writer(monkeypatch)
+    response = c.post("/api/commands/run-skill-as-background", json={"session_id": "s1", "skill_name": "deep-scan"})
+    assert response.status_code == 409
+    assert "admission_blocked" not in response.text and appended == []

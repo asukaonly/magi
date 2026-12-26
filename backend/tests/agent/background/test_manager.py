@@ -1448,3 +1448,38 @@ async def test_protected_retry_cannot_restore_an_expired_invocation_grant(runtim
         run.assert_not_awaited()
     finally:
         await manager.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("publication_fails", [True, False])
+async def test_handle_published_after_admission_before_dispatch(runtime_paths_with_schema, publication_fails):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    observed = []
+
+    async def run(task, token):
+        observed.append(("started", task.task_id))
+        return BackgroundTaskRunResult(summary="ok")
+
+    async def notify(task_id):
+        assert (await store.get_task(task_id)).status is BackgroundTaskStatus.PENDING
+        observed.append(("published", task_id))
+        if publication_fails:
+            raise RuntimeError("Publication failed")
+
+    manager = BackgroundTaskManager(store=store, run_fn=run)
+    await manager.start()
+    try:
+        if publication_fails:
+            with pytest.raises(RuntimeError, match="Publication failed"):
+                await manager.enqueue(_make_spec(), on_admitted=notify)
+            task, = await store.list_tasks()
+            assert task.status is BackgroundTaskStatus.CANCELLED
+            assert task.cancel_reason == "admission_publication_failed"
+            assert not await store.list_pending_ids()
+            assert observed == [("published", task.task_id)]
+        else:
+            task = await manager.enqueue(_make_spec(), on_admitted=notify)
+            await _wait_until(_status_reaches(store, task.task_id, BackgroundTaskStatus.SUCCEEDED))
+            assert observed == [("published", task.task_id), ("started", task.task_id)]
+    finally:
+        await manager.stop()
