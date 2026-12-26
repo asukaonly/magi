@@ -249,7 +249,7 @@ class DelegateToExternalCoderTool(Tool):
             parameters=_delegate_parameters(),
             timeout=3600,
             retry_on_failure=False,
-            dangerous=False,  # Runs in isolated worktree, safer than direct file edits
+            dangerous=True,
             effect_class="external_write",
             effect_replay_policy="reconcilable",
             tags=["agent", "delegate", "code"],
@@ -280,7 +280,10 @@ class DelegateToExternalCoderTool(Tool):
                 "Code delegation artifact registry is unavailable"
             )
 
-        settings = load_settings(workspace_root=delegate_input.workspace)
+        try:
+            settings = load_settings(workspace_root=delegate_input.workspace)
+        except (OSError, ValueError):
+            return _invalid_parameters_result("Invalid code tool settings")
         if not settings.enabled:
             return _invalid_parameters_result(
                 "External code tools are disabled in settings"

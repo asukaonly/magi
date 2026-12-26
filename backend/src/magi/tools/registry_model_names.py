@@ -19,7 +19,7 @@ class ToolRegistryModelNamesMixin:
             owner = (
                 self._skills.get(name) if skill else self._tool_registration_tokens.get(canonical)
             )
-            if owner is None:
+            if owner is None or (not skill and not self._is_tool_enabled(canonical)):
                 raise KeyError(name)
             if _SAFE_NAME.fullmatch(canonical) and (not skill or canonical not in self._tools):
                 return canonical

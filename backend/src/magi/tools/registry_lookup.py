@@ -24,6 +24,13 @@ class ToolRegistryLookupMixin:
 
     def _is_tool_enabled(self, tool_name: str) -> bool:
         """Return False when a built-in tool is disabled in product config."""
+        if tool_name == "delegate_to_external_coder":
+            from .code_agent.settings import load_settings
+
+            try:
+                return load_settings().enabled
+            except (OSError, ValueError):
+                return False
         try:
             from ..config import get_config
 
@@ -117,7 +124,7 @@ class ToolRegistryLookupMixin:
         """
         canonical_name = self.resolve_tool_name(tool_name)
         tool = self.get_tool(canonical_name)
-        if not tool:
+        if not tool or not self._is_tool_enabled(canonical_name):
             return None
 
         info = tool.get_info()

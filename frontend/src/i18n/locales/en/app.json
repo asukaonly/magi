@@ -1840,7 +1840,7 @@
     "conversationDesc": "Configure the default workspace used for new conversations",
     "codeAgent": {
       "loadFailed": "Unable to load code tool settings.",
-      "userScope": "User defaults. A project configuration can override these settings for that project.",
+      "userScope": "Only you can enable external coding tools. Projects can override the default tool, model and timeout.",
       "invalidTimeout": "Enter a whole number from 60 to 3600 seconds.",
       "saved": "Saved",
       "unsaved": "Unsaved changes",

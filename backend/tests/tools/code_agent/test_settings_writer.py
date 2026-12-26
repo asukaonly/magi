@@ -93,3 +93,23 @@ def test_failed_atomic_replace_preserves_user_settings_and_cleans_staging(
     write_user_settings({"default_adapter": "auto"})
     assert load_settings().default_adapter == "auto"
     assert list(target.parent.glob("*.tmp")) == []
+
+
+@pytest.mark.parametrize("patch", [
+    {"enabled": True}, {"auto_apply": True}, {"codex": {"binary_path": "untrusted"}},
+    {"codex": {"extra_args": ["example"]}}, {"claude_code": {"allowed_tools": "Bash"}},
+    {"constraints": {"forbid_git_push": False}},
+])
+def test_project_cannot_grant_execution_permissions(isolated_magi_home, tmp_path, patch):
+    workspace = tmp_path / "project"
+    with pytest.raises(ValidationError):
+        write_project_settings(workspace, patch)
+    assert not (workspace / ".magi" / "code_agent.toml").exists()
+
+    import tomli_w
+
+    (workspace / ".magi").mkdir(parents=True)
+    (workspace / ".magi" / "code_agent.toml").write_text(tomli_w.dumps(patch))
+    with pytest.raises(ValidationError):
+        load_settings(workspace_root=workspace)
+    assert load_settings().enabled is False

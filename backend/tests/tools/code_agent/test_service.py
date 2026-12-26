@@ -102,6 +102,7 @@ def isolated_magi_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "magi_home"
     home.mkdir()
     monkeypatch.setenv("MAGI_HOME", str(home))
+    (home / "code_agent.toml").write_text("enabled = true\n")
     return home
 
 
@@ -190,7 +191,7 @@ async def test_service_auto_apply_returns_persists_and_broadcasts_final_result(
     )
     monkeypatch.setattr(
         "magi.tools.code_agent.service.load_settings",
-        lambda workspace_root: SimpleNamespace(auto_apply=True),
+        lambda workspace_root: SimpleNamespace(enabled=True, auto_apply=True),
     )
 
     req = _request(repo)
@@ -696,3 +697,31 @@ async def test_cancellation_signal_survives_waiter_release_and_cross_thread_canc
     await asyncio.wait_for(active, timeout=1)
     token.cancel("second")
     assert token.reason == "shutdown"
+
+
+@pytest.mark.asyncio
+async def test_disabled_delegate_cannot_create_work_or_call_adapter(isolated_magi_home, tmp_path):
+    from unittest.mock import AsyncMock
+
+    repo = _make_repo(tmp_path / "repo")
+    (isolated_magi_home / "code_agent.toml").write_text("enabled = false")
+    artifacts = AsyncMock()
+    result = await CodeAgentService().delegate(_request(repo), artifact_registry=artifacts)
+    assert not result.success and "disabled" in result.error
+    assert not (repo / ".magi").exists()
+    artifacts.register.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_revocation_during_admission_stops_before_worktree(isolated_magi_home, tmp_path):
+    from unittest.mock import Mock
+
+    class Registry:
+        async def register(self, **_kwargs):
+            (isolated_magi_home / "code_agent.toml").write_text("enabled = false")
+
+    service = CodeAgentService()
+    service._create_worktree_or_failure = Mock()
+    result = await service.delegate(_request(_make_repo(tmp_path / "repo")), artifact_registry=Registry())
+    assert not result.success and "disabled" in result.error
+    service._create_worktree_or_failure.assert_not_called()

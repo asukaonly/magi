@@ -59,7 +59,7 @@ class CodeAgentSettingsResponse(BaseModel):
 
 @code_agent_router.get("/probe", response_model=CodeAgentProbeResponse)
 def get_probe(force: bool = False) -> dict[str, Any]:
-    results = probe_all(force=force)
+    results = probe_all(force=force, run_version=force or load_settings().enabled)
     return {"results": {name: r.model_dump() for name, r in results.items()}}
 
 
@@ -73,7 +73,10 @@ def post_rescan() -> dict[str, Any]:
 def get_settings(workspace: Optional[str] = None) -> dict[str, Any]:
     workspace_path: Optional[Path] = Path(workspace) if workspace else None
     with settings_guard():
-        s = load_settings(workspace_root=workspace_path)
+        try:
+            s = load_settings(workspace_root=workspace_path)
+        except (PermissionError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="Invalid code tool settings") from exc
         return {
             "settings": s.model_dump(),
             "workspace_used": str(workspace_path) if workspace_path else None,
@@ -84,7 +87,11 @@ def get_settings(workspace: Optional[str] = None) -> dict[str, Any]:
 def _require_settings_revision(workspace: str | None, expected: str | None) -> None:
     if not expected:
         raise HTTPException(status_code=428, detail="Code tool settings revision is required")
-    if expected != settings_revision(workspace):
+    try:
+        current = settings_revision(workspace)
+    except (PermissionError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid code tool settings") from exc
+    if expected != current:
         raise HTTPException(status_code=409, detail="Code tool settings changed; reload before saving")
 
 

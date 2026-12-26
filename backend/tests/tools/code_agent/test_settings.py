@@ -23,7 +23,7 @@ def test_defaults_when_no_files(isolated_magi_home: Path, tmp_path: Path) -> Non
     workspace.mkdir()
     s = load_settings(workspace_root=workspace)
     assert isinstance(s, CodeAgentSettings)
-    assert s.enabled is True
+    assert s.enabled is False
     assert s.default_adapter == "auto"
     assert s.constraints.forbid_git_commit is True
     assert s.constraints.default_timeout_s >= 60

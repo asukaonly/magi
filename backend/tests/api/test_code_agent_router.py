@@ -146,7 +146,7 @@ def test_patch_user_settings(client: TestClient, tmp_path: Path) -> None:
     baseline = client.get("/api/code_agent/settings", params={"workspace": str(workspace)})
     assert baseline.status_code == 200
     assert baseline.json()["settings"]["default_adapter"] == "auto"
-    assert baseline.json()["settings"]["enabled"] is True
+    assert baseline.json()["settings"]["enabled"] is False
     res = client.patch(
         "/api/code_agent/settings",
         json={
@@ -428,3 +428,31 @@ def test_invalid_patch_does_not_persist(client: TestClient, tmp_path: Path, leve
     assert client.patch("/api/code_agent/settings", json=request).status_code == 422
     response = client.get("/api/code_agent/settings", params={"workspace": request["workspace"]})
     assert response.json()["settings"]["constraints"]["default_timeout_s"] == 120
+
+
+def test_disabled_settings_discovery_does_not_execute_cli(client, monkeypatch):
+    from magi.tools.code_agent import probe
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Passive discovery executed a process")
+
+    monkeypatch.setattr(probe.subprocess, "run", unexpected)
+    monkeypatch.setattr(probe, "_which_with_fallback", lambda _: Path("/local/fixture"))
+    response = client.get("/api/code_agent/probe")
+    assert response.status_code == 200
+    assert response.json()["results"]["codex"]["installed"]
+    assert probe.load_probe_cache() is None
+
+
+def test_project_cannot_write_through_a_settings_symlink(client, tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / ".magi").symlink_to(tmp_path, target_is_directory=True)
+    assert client.get("/api/code_agent/settings", params={"workspace": str(workspace)}).status_code == 422
+    baseline = client.get("/api/code_agent/settings").json()
+    response = client.patch("/api/code_agent/settings", json={
+        "level": "project", "workspace": str(workspace),
+        "patch": {"default_adapter": "auto"}, "expected_revision": baseline["revision"],
+    })
+    assert response.status_code == 422
+    assert client.get("/api/code_agent/settings").json() == baseline

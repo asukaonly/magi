@@ -128,7 +128,15 @@ The code agent settings area controls whether Magi may hand larger code changes 
 Expected behavior:
 
 - this screen edits user defaults independently of the selected chat workspace;
-  project TOML overrides still take precedence when a task uses that project
+  project TOML may override the default adapter, model and task timeout.
+  Execution is off until enabled by the user. Only user settings can enable
+  delegation, change executable paths, add arguments, set approval policy or
+  grant automatic application. Invalid project options are rejected before use.
+  Passive detection while disabled does not execute a CLI. An explicit rescan
+  can run the version probe. Project settings cannot point to a different owner.
+  The registry checks user enablement for discovery and again at execution.
+  The service checks before registering work and after asynchronous admission,
+  and rechecks the current user preference before automatically applying a diff.
 - changes stay in an editable draft until Save; failure retains the draft and
   successful saves display the validated canonical response
 - code tool settings return a revision covering user defaults, project overrides,

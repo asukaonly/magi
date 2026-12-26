@@ -53,7 +53,7 @@
         ]
       },
       "default_adapter": "auto",
-      "enabled": true
+      "enabled": false
     },
     "workspace_used": null
   },

@@ -1839,7 +1839,7 @@
     "conversationDesc": "配置新对话默认使用的工作目录",
     "codeAgent": {
       "loadFailed": "无法加载代码工具设置。",
-      "userScope": "这里编辑用户默认设置；项目内的配置可以覆盖这些默认值。",
+      "userScope": "只有你可以启用外部编程工具。项目配置可以覆盖默认工具、模型和超时时间。",
       "invalidTimeout": "请输入 60 到 3600 之间的整数秒数。",
       "saved": "已保存",
       "unsaved": "有未保存的修改",

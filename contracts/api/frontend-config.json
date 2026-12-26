@@ -238,7 +238,7 @@
             "type": "string"
           },
           "enabled": {
-            "default": true,
+            "default": false,
             "title": "Enabled",
             "type": "boolean"
           }
@@ -384,10 +384,10 @@
           }
         },
         "required": [
+          "default_timeout_s",
           "forbid_paths",
           "forbid_git_commit",
-          "forbid_git_push",
-          "default_timeout_s"
+          "forbid_git_push"
         ],
         "title": "ConstraintsSettings",
         "type": "object"

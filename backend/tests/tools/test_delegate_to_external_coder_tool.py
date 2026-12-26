@@ -40,7 +40,7 @@ class _ExternalAgent:
 
 
 @pytest.fixture
-def live_tool():
+def live_tool(isolated_magi_home):
     connections = {
         "account": PluginConnection(
             connection_id="account", plugin_id="test", display_name="Account", enabled=True
@@ -120,6 +120,7 @@ def _ctx(
     return ToolExecutionContext(
         agent_id="a",
         workspace=str(workspace),
+        permissions=["authenticated", "dangerous_tools"],
         env_vars=env_vars,
         capabilities=capabilities,
     )
@@ -130,6 +131,7 @@ def isolated_magi_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "magi_home"
     home.mkdir()
     monkeypatch.setenv("MAGI_HOME", str(home))
+    (home / "code_agent.toml").write_text("enabled = true\n")
     return home
 
 
@@ -387,3 +389,22 @@ def test_configured_binary_path_overrides_detected_path(
 
     assert paths["claude_code"] == "/custom/claude"
     assert paths["codex"] == "/detected/codex"
+
+
+@pytest.mark.asyncio
+async def test_delegate_requires_live_user_enablement(live_tool, isolated_magi_home, tmp_path):
+    from unittest.mock import AsyncMock
+
+    tool, registry, *_ = live_tool
+    name = tool.get_schema().name
+    assert name in registry.list_tools()
+    assert registry.get_tool_info(name)["dangerous"]
+    (isolated_magi_home / "code_agent.toml").write_text("enabled = false")
+    assert name not in registry.list_tools()
+    assert registry.get_tool_info(name) is None
+    with pytest.raises(KeyError):
+        registry.exported_tool_name(name)
+    tool.execute = AsyncMock()
+    result = await registry.execute(name, {"prompt": "Review README"}, _ctx(tmp_path))
+    assert not result.success
+    tool.execute.assert_not_awaited()

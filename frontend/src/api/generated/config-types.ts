@@ -141,7 +141,7 @@ export interface components {
             default_adapter: "auto" | "claude_code" | "codex";
             /**
              * Enabled
-             * @default true
+             * @default false
              */
             enabled: boolean;
         };
