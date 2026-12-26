@@ -998,6 +998,15 @@ It enforces these current invariants:
 - file writes and edits require current verification of their final content
   version. A later mutation may replace an earlier version, but a check must
   follow that mutation and confirm the same target's stable contents;
+- file changes resolve paths against the tool workspace. An overwrite or edit
+  in a session requires a read of the current bytes. Replacement counts and
+  output use the same contiguous source spans, including CRLF and repeated
+  matches on one line. Preserve surrounding bytes and the target file mode.
+  Stage changes in the same directory, reject unchanged bytes and stale
+  versions, then read back the published digest. A mismatch is an uncertain
+  effect and has no passing receipt. The process lock serializes Magi's final
+  check and rename. External writers do not share the lock, so the tool still
+  checks the path identity and contents before and after publication;
 - explicit deletion verification checks absence after a successful mutation;
   a missing file in an ordinary check never implicitly passes. A rollback's
   own byte readback proves restoration to its snapshot, even if the restored

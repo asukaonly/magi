@@ -360,7 +360,7 @@ async def test_mixed_check_keeps_written_target_pass_without_owning_existing_fai
         policy=CompletionPolicy(), evidence=[own_write, unknown, mixed_check], repair_iterations=0
     ).reason_code == "validation_failed"
     await FileReadTool().execute({"path": str(existing)}, context)
-    bad_write = await writer.execute({"path": str(existing), "content": "def broken(:\n"}, context)
+    bad_write = await writer.execute({"path": str(existing), "content": "def still_broken(:\n"}, context)
     assert bad_write.success, bad_write.error
     rechecked = await verify.execute({"mode": "paths", "paths": [str(path), str(existing)]}, context)
     assert gate.evaluate(

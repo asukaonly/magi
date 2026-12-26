@@ -23,7 +23,7 @@ def test_snapshot_outside_workspace_returns_none(tmp_path: Path) -> None:
     outside = tmp_path / "elsewhere.txt"
     outside.write_bytes(b"old")
     ctx = _ctx(inside)
-    assert snapshot_before_edit(ctx, str(outside)) is None
+    assert snapshot_before_edit(ctx, str(outside), b"old") is None
 
 
 def test_record_without_snapshot_leaves_file_and_workspace_cache_untouched(tmp_path, monkeypatch):
@@ -33,7 +33,7 @@ def test_record_without_snapshot_leaves_file_and_workspace_cache_untouched(tmp_p
     target.write_bytes(b"v1")
     cache = Mock(side_effect=AssertionError("Unexpected cache access"))
     monkeypatch.setattr("magi.tools.builtin._edit_journal.resolve_session_cache", cache)
-    record_edit_after(_ctx(tmp_path), str(target), None, op="replace")
+    record_edit_after(str(target), None, op="replace", sha_after="unrecorded")
     cache.assert_not_called()
     assert target.read_bytes() == b"v1"
     assert list(tmp_path.iterdir()) == [target]

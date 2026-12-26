@@ -60,8 +60,8 @@ def _within_workspace(workspace: str, file_path: str) -> bool:
         return False
 
 
-def snapshot_before_edit(context: Any, file_path: str) -> SnapshotContext | None:
-    """Capture the file's bytes into the session cache.
+def snapshot_before_edit(context: Any, file_path: str, data: bytes) -> SnapshotContext | None:
+    """Store the exact version used to compute the mutation.
 
     Returns ``None`` when there is no active session, the file does not
     exist, the path is outside the workspace, or any underlying I/O / cache
@@ -72,14 +72,6 @@ def snapshot_before_edit(context: Any, file_path: str) -> SnapshotContext | None
         return None
     workspace = getattr(context, "workspace", None) or ""
     if not _within_workspace(workspace, file_path):
-        return None
-    path = Path(file_path)
-    if not path.is_file():
-        return None
-    try:
-        data = path.read_bytes()
-    except Exception:
-        logger.warning("edit_journal.read_failed", exc_info=True)
         return None
     try:
         ref = sc.write_snapshot(data)
@@ -94,23 +86,15 @@ def snapshot_before_edit(context: Any, file_path: str) -> SnapshotContext | None
 
 
 def record_edit_after(
-    context: Any,
     file_path: str,
     snapshot: SnapshotContext | None,
     *,
     op: EditOp,
+    sha_after: str,
 ) -> None:
     """Record an ``EditRecord`` after a successful mutation. No-op on failure."""
-    _ = context
     if snapshot is None:
         return
-    path = Path(file_path)
-    try:
-        after_bytes = path.read_bytes() if path.is_file() else b""
-    except Exception:
-        logger.warning("edit_journal.read_after_failed", exc_info=True)
-        return
-    sha_after = hashlib.sha256(after_bytes).hexdigest()
     try:
         snapshot.session_cache.record_edit(
             path=file_path,
