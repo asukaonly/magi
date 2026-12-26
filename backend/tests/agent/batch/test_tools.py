@@ -6,6 +6,7 @@ from magi.agent.batch.contracts import BatchItemStatus, BatchJobStatus, ItemOutc
 from magi.agent.batch.store import BatchStore
 from magi.agent.batch.tool_selection import default_batch_tool_names
 from magi.agent.batch.tools import (
+    batch_control_tool,
     batch_create_tool,
     batch_item_update_tool,
     batch_review_tool,
@@ -40,7 +41,7 @@ def store(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
     s = BatchStore(db_path=str(db))
-    for mod in (batch_create_tool, batch_item_update_tool, batch_review_tool):
+    for mod in (batch_control_tool, batch_create_tool, batch_item_update_tool, batch_review_tool):
         monkeypatch.setattr(mod, "default_batch_store", lambda: s)
     return s
 
@@ -159,16 +160,29 @@ async def test_batch_item_update_bad_status(store):
 
 
 @pytest.mark.asyncio
-async def test_batch_review_approve_and_skip(store):
+async def test_batch_review_approve_and_skip(store, monkeypatch):
     job = await _seed_job(store, 2)
     leased = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", lease_ttl_ms=1, now_ms=1)
     await store.update_items(job.job_id, [
         ItemOutcome(item_id=leased[0].item_id, status=BatchItemStatus.NEEDS_REVIEW, review_reason="?"),
         ItemOutcome(item_id=leased[1].item_id, status=BatchItemStatus.NEEDS_REVIEW, review_reason="?"),
     ], lease_owner="A")
+    await store.settle_lease(job.job_id, "A")
+    await store.set_job_status(job.job_id, BatchJobStatus.RECONCILING)
+    monkeypatch.setattr(batch_control_tool, "get_optional_background_task_manager", lambda: None)
     tool = batch_review_tool.BatchReviewTool()
-    r1 = await tool.execute({"job_id": job.job_id, "item_id": leased[0].item_id, "decision": "approve"}, _ctx())
-    r2 = await tool.execute({"job_id": job.job_id, "item_id": leased[1].item_id, "decision": "skip"}, _ctx())
+    versioned = await store.review_page(job.job_id, after="", limit=2)
+    first = {"job_id": job.job_id, "item_id": leased[0].item_id, "decision": "approve",
+             "review_version": versioned[0].updated_at_ms}
+    assert not (await tool.execute(first, _ctx(task_id="foreign"))).success
+    assert not (await tool.execute(first, _ctx(user_id="other"))).success
+    assert not (await tool.execute(first, _ctx(session_id="other"))).success
+    r1 = await tool.execute(first, _ctx())
+    assert r1.data["dispatch"] == "pending"
+    assert (await store.get_job(job.job_id)).status is BatchJobStatus.RUNNING
+    assert (await tool.execute(first, _ctx())).error_code == "STALE_BATCH_REVIEW"
+    r2 = await tool.execute({"job_id": job.job_id, "item_id": leased[1].item_id, "decision": "skip",
+                             "review_version": versioned[1].updated_at_ms}, _ctx())
     assert r1.data["applied"] is True and r2.data["applied"] is True
     assert (await store.get_item(job.job_id, leased[0].item_id)).status == BatchItemStatus.PENDING
     assert (await store.get_item(job.job_id, leased[1].item_id)).status == BatchItemStatus.SKIPPED
@@ -287,3 +301,86 @@ async def test_update_does_not_trust_supplied_lease_or_job(context, store):
     )
     assert not result.success
     assert await store.get_item(job.job_id, item.item_id) == item
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision", ["approve", "override", "skip"])
+@pytest.mark.parametrize("restart", [True, False])
+async def test_versioned_review_wakes_or_closes_job(store, monkeypatch, decision, restart):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from magi.agent.batch.driver import BatchDriver
+
+    job = await _seed_job(store, 1)
+    item, = await store.lease_next_batch(job.job_id, limit=1, lease_owner="first", lease_ttl_ms=1000)
+    await store.settle_lease(job.job_id, "first", cancelled=True)
+    await store.set_job_status(job.job_id, BatchJobStatus.RECONCILING)
+    manager = SimpleNamespace(max_concurrent=2, accepting_work=True, enqueue=AsyncMock())
+    monkeypatch.setattr(batch_control_tool, "get_optional_background_task_manager", lambda: None if restart else manager)
+    registry = _FakeToolRegistry()
+    control = batch_control_tool.BatchControlTool()
+    control._tool_registry_ref = registry
+    status = await control.execute({"job_id": job.job_id, "action": "status"}, _ctx())
+    review, = status.data["review_items"]
+    tool = batch_review_tool.BatchReviewTool()
+    tool._tool_registry_ref = registry
+    parameters = {
+        "job_id": job.job_id, "item_id": item.item_id, "decision": decision,
+        "review_version": review["review_version"], "data": {"name": "corrected"},
+    }
+    applied = await tool.execute(parameters, _ctx())
+    assert applied.success
+    if restart:
+        manager.enqueue.assert_not_called()
+        reopened = BatchStore(db_path=store._db_path)
+        await BatchDriver(manager, tool_registry=registry, store_factory=lambda: reopened).resume_running_jobs()
+    if decision == "skip":
+        assert (await store.get_job(job.job_id)).status == BatchJobStatus.DONE
+        manager.enqueue.assert_not_called()
+    else:
+        manager.enqueue.assert_awaited_once()
+        spec = manager.enqueue.await_args.args[0]
+        assert "corrected" in spec.goal
+        await store.settle_lease(job.job_id, manager.enqueue.await_args.kwargs["task_id"], cancelled=True)
+        assert (await store.get_item(job.job_id, item.item_id)).status == BatchItemStatus.NEEDS_REVIEW
+    assert (await tool.execute(parameters, _ctx())).error_code == "STALE_BATCH_REVIEW"
+
+
+@pytest.mark.asyncio
+async def test_pause_fences_all_claims_until_resume_and_drain(store, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from magi.agent.background import BackgroundTaskStatus
+    from magi.agent.batch.driver import BatchDriver
+
+    job = await _seed_job(store, 18)
+    registry = _FakeToolRegistry()
+    manager = SimpleNamespace(
+        max_concurrent=3, accepting_work=True, enqueue=AsyncMock(), get_task=AsyncMock(), cancel=AsyncMock(),
+    )
+    driver = BatchDriver(manager, tool_registry=registry, store_factory=lambda: store)
+    monkeypatch.setattr(batch_control_tool, "get_optional_background_task_manager", lambda: manager)
+    await driver.kickoff(job.job_id)
+    call = manager.enqueue.await_args
+    task = SimpleNamespace(
+        task_id=call.kwargs["task_id"], spec=call.args[0], status=BackgroundTaskStatus.RUNNING,
+    )
+    manager.get_task.return_value = task
+    control = batch_control_tool.BatchControlTool()
+    control._tool_registry_ref = registry
+    pause = {"job_id": job.job_id, "action": "pause"}
+    resume = {"job_id": job.job_id, "action": "resume"}
+    assert not (await control.execute(pause, _ctx(session_id="other"))).success
+    await driver.verify_lease(task)
+    assert (await control.execute(pause, _ctx())).data["status"] == "paused"
+    manager.cancel.assert_awaited_once_with(task.task_id, reason="batch_paused")
+    with pytest.raises(PermissionError):
+        await driver.verify_lease(task)
+    assert (await control.execute(resume, _ctx())).error_code == "BATCH_DRAINING"
+    task.status = BackgroundTaskStatus.CANCELLED
+    await driver.on_terminal(task)
+    await driver.resume_running_jobs()
+    assert manager.enqueue.await_count == 1
+    assert (await control.execute(resume, _ctx())).success
+    assert manager.enqueue.await_count == 2
+    assert await store.status_counts(job.job_id) == {"needs_review": 15, "running": 3}

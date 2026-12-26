@@ -81,7 +81,8 @@ async def _drive_job(store, job, *, run_batch):
             ))
 
     driver = BatchDriver(Manager(), tool_registry=Registry(), store_factory=lambda: store)
-    await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
+    if (await store.get_job(job.job_id)).status == BatchJobStatus.PLANNING:
+        await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
     await driver.kickoff(job.job_id)
     return await store.reconcile_scan(job.job_id)
 
@@ -176,7 +177,10 @@ async def test_e2e_review_then_resume(store, tmp_path):
     assert len(review_items) == 1
 
     # human approves -> back to pending
-    assert await store.apply_review(job.job_id, review_items[0].item_id, "approve") is True
+    assert await store.apply_review(
+        job.job_id, review_items[0].item_id, "approve", review_version=review_items[0].updated_at_ms,
+    )
+    assert (await store.get_job(job.job_id)).status is BatchJobStatus.RUNNING
 
     async def resolve(items):
         await store.update_items(job.job_id, [

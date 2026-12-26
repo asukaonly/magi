@@ -11,6 +11,7 @@ sub-agent spawning).
 from __future__ import annotations
 
 from magi.agent.batch.tools import (
+    BatchControlTool,
     BatchCreateTool,
     BatchItemUpdateTool,
     BatchReviewTool,
@@ -43,12 +44,13 @@ def test_registrar_registers_batch_tools_into_fresh_registry() -> None:
     """
     registry = ToolRegistry()
 
-    for name in ("batch_create", "batch_item_update", "batch_review"):
+    for name in ("batch_control", "batch_create", "batch_item_update", "batch_review"):
         assert registry.get_tool(name) is None
 
     registered = register_runtime_tools(registry)
 
     for name, cls in (
+        ("batch_control", BatchControlTool),
         ("batch_create", BatchCreateTool),
         ("batch_item_update", BatchItemUpdateTool),
         ("batch_review", BatchReviewTool),

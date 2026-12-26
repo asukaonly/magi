@@ -1768,6 +1768,16 @@ cancellation records unconfirmed items for review and prevents direct background
 retry. Interrupted cancellation stays cancelled after restart. Failed attempts
 still use the item retry budget. Handler prompts never determine ownership.
 
+Only the originating foreground conversation can inspect review payloads or
+change job state. The host registers `batch_control` for paged status, whole-job
+pause and explicit resume. A pause fences claims before cancelling current
+owners. Resume waits for them to drain and leaves unconfirmed items for review.
+`batch_review` applies approve, override or skip to the exact version shown by
+status. The transaction both records the decision and marks the job runnable,
+unless explicitly paused. The driver immediately replenishes or closes the job
+and recovers a missed wake from durable status on startup. The next handler
+receives the reviewed decision in the item payload.
+
 `BatchDriver` and its event-driven runner are the only batch execution path.
 Each lease starts a bounded background run; the terminal listener replenishes
 pending work or reconciles the manifest. Retry bounds come from item attempts,

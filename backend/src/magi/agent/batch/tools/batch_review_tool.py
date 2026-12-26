@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from ..store import default_batch_store
+from .batch_control_tool import owned_job, wake_job
 
 # agent.batch.tools is host runtime-control code (L12). Import the Tool base +
 # schema helpers straight from the SDK (downward, legal), mirroring how
@@ -30,9 +31,9 @@ class BatchReviewTool(Tool):
             description=(
                 "Apply a review decision to a needs_review batch item. "
                 "approve/override -> item returns to pending (re-processed, decision "
-                "recorded); skip -> skipped. Use after surfacing the review list."
+                "recorded). Skip marks an item skipped. Get review_version from batch_control status first."
             ),
-            category="automation",
+            category="automation", dangerous=True, effect_class="local_write", effect_replay_policy="reconcilable",
             parameters=[
                 ToolParameter(
                     name="job_id", type=ParameterType.STRING, required=True,
@@ -41,6 +42,10 @@ class BatchReviewTool(Tool):
                 ToolParameter(
                     name="item_id", type=ParameterType.STRING, required=True,
                     description="The item to resolve.",
+                ),
+                ToolParameter(
+                    name="review_version", type=ParameterType.INTEGER, required=True,
+                    description="The version of the item that the user reviewed.",
                 ),
                 ToolParameter(
                     name="decision", type=ParameterType.STRING, required=True,
@@ -63,10 +68,21 @@ class BatchReviewTool(Tool):
                 error_code=ToolErrorCode.INVALID_PARAMETERS.value,
             )
         store = default_batch_store()
+        job = await owned_job(store, parameters.get("job_id", ""), context)
+        if job is None:
+            return ToolResult(success=False, error="Batch unavailable", error_code="PERMISSION_DENIED")
+        version = parameters.get("review_version")
+        if type(version) is not int or not parameters.get("item_id") or (
+            decision == "override" and not isinstance(parameters.get("data"), dict)
+        ):
+            return ToolResult(success=False, error="Invalid review inputs", error_code="INVALID_PARAMETERS")
         applied = await store.apply_review(
-            parameters["job_id"],
-            parameters["item_id"],
-            decision,
-            data=parameters.get("data"),
+            job.job_id, parameters["item_id"], decision, review_version=version, data=parameters.get("data"),
         )
-        return ToolResult(success=True, data={"applied": applied})
+        if not applied:
+            return ToolResult(
+                success=False, error="Review already resolved or superseded. Refresh batch_control status.",
+                error_code="STALE_BATCH_REVIEW", metadata={"effect_state": "none"},
+            )
+        wake = await wake_job(self, store, job.job_id)
+        return ToolResult(success=True, data={"job_id": job.job_id, "applied": True, **wake})

@@ -295,7 +295,7 @@ class BatchStore:
                 """
                 UPDATE batch_item
                 SET status = 'running', lease_owner = ?, lease_expires_at_ms = ?,
-                    updated_at_ms = ?
+                    updated_at_ms = MAX(updated_at_ms + 1, ?)
                 WHERE (job_id, item_id) IN (
                     SELECT job_id, item_id FROM batch_item
                     WHERE job_id = ? AND status = 'pending' AND lease_owner IS NULL
@@ -340,7 +340,7 @@ class BatchStore:
                     """
                     UPDATE batch_item
                     SET status = ?, result = ?, review_reason = ?, error = ?,
-                        attempts = attempts + 1, updated_at_ms = ?
+                        attempts = attempts + 1, updated_at_ms = MAX(updated_at_ms + 1, ?)
                     WHERE job_id = ? AND item_id = ? AND status = 'running' AND lease_owner = ?
                       AND EXISTS (SELECT 1 FROM batch_job WHERE job_id = ? AND status = 'running')
                     """,
@@ -423,34 +423,72 @@ class BatchStore:
                     by_key[key] = row["item_id"]
             return conflicts
 
-    async def apply_review(
-        self,
-        job_id: str,
-        item_id: str,
-        decision: str,
-        *,
-        data: Any = None,
-        now_ms: int | None = None,
-    ) -> bool:
-        """Resolve a needs_review item: approve/override -> pending (re-process
-        with the decision recorded); skip -> skipped. Idempotent: only acts on
-        rows still ``needs_review``. Returns True if a row was updated.
-        """
-        now = now_ms if now_ms is not None else _now_ms()
-        new_status = (
-            BatchItemStatus.SKIPPED.value
-            if decision == "skip"
-            else BatchItemStatus.PENDING.value
-        )
-        payload = json.dumps({"decision": decision, "data": data})
+    async def review_page(self, job_id: str, *, after: str, limit: int) -> list[BatchItem]:
+        """List actionable review versions, excluding a still-running reporter."""
         async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
             cur = await db.execute(
-                "UPDATE batch_item SET status = ?, review_decision = ?, updated_at_ms = ? "
-                "WHERE job_id = ? AND item_id = ? AND status = 'needs_review'",
-                (new_status, payload, now, job_id, item_id),
+                """
+                SELECT * FROM batch_item WHERE job_id = ? AND item_id > ?
+                  AND status = 'needs_review' AND lease_owner IS NULL
+                ORDER BY item_id LIMIT ?
+                """, (job_id, after, limit),
+            )
+            return [_row_to_item(row) for row in await cur.fetchall()]
+
+    async def apply_review(
+        self, job_id: str, item_id: str, decision: str, *, review_version: int, data: Any = None,
+    ) -> bool:
+        """Commit a reviewed version and its durable wake in one transaction."""
+        if decision not in {"approve", "override", "skip"}:
+            raise ValueError("Invalid batch review decision")
+        now = _now_ms()
+        new_status = "skipped" if decision == "skip" else "pending"
+        payload = json.dumps({"decision": decision, "data": data, "review_version": review_version})
+        async with self._connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            cur = await db.execute(
+                """
+                UPDATE batch_item SET status = ?, review_decision = ?,
+                    updated_at_ms = MAX(updated_at_ms + 1, ?), error = NULL, review_reason = NULL
+                WHERE job_id = ? AND item_id = ? AND status = 'needs_review'
+                  AND lease_owner IS NULL AND updated_at_ms = ?
+                  AND EXISTS (SELECT 1 FROM batch_job WHERE job_id = ?
+                      AND status IN ('running', 'reconciling', 'paused'))
+                """, (new_status, payload, now, job_id, item_id, review_version, job_id),
+            )
+            if cur.rowcount != 1:
+                await db.rollback()
+                return False
+            await db.execute(
+                """
+                UPDATE batch_job SET status = CASE WHEN status = 'paused' THEN 'paused' ELSE 'running' END,
+                    updated_at_ms = ? WHERE job_id = ?
+                """, (now, job_id),
             )
             await db.commit()
-            return cur.rowcount > 0
+            return True
+
+    async def set_paused(self, job_id: str, *, paused: bool) -> bool:
+        """Fence the whole job before signalling its owners. Resume only after draining."""
+        async with self._connect() as db:
+            if paused:
+                cur = await db.execute(
+                    "UPDATE batch_job SET status = 'paused', updated_at_ms = ? "
+                    "WHERE job_id = ? AND status IN ('running', 'reconciling')",
+                    (_now_ms(), job_id),
+                )
+            else:
+                cur = await db.execute(
+                    """
+                    UPDATE batch_job SET status = 'running', updated_at_ms = ?
+                    WHERE job_id = ? AND status = 'paused' AND NOT EXISTS (
+                        SELECT 1 FROM batch_item WHERE job_id = ? AND lease_owner IS NOT NULL
+                    )
+                    """, (_now_ms(), job_id, job_id),
+                )
+            await db.commit()
+            return cur.rowcount == 1
 
     async def settle_lease(
         self, job_id: str, lease_owner: str, *, cancelled: bool = False,
@@ -488,7 +526,8 @@ class BatchStore:
                 )
             cur = await db.execute(
                 """
-                UPDATE batch_item SET lease_owner = NULL, lease_expires_at_ms = NULL, updated_at_ms = ?
+                UPDATE batch_item SET lease_owner = NULL, lease_expires_at_ms = NULL,
+                    updated_at_ms = MAX(updated_at_ms + 1, ?)
                 WHERE job_id = ? AND lease_owner = ?
                 """, (now, job_id, lease_owner),
             )

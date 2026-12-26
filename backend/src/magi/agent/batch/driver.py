@@ -148,7 +148,9 @@ class BatchDriver:
         """Reattach live claims and settle missed terminal events before replenishment."""
         store = self._store_factory()
         resumed = 0
-        for job in await store.list_jobs_by_status(BatchJobStatus.RUNNING):
+        jobs = await store.list_jobs_by_status(BatchJobStatus.PAUSED)
+        jobs.extend(await store.list_jobs_by_status(BatchJobStatus.RUNNING))
+        for job in jobs:
             for owner in await store.lease_owners(job.job_id):
                 task = await self._manager.get_task(owner)
                 if task is None:
@@ -161,12 +163,34 @@ class BatchDriver:
                     await store.settle_lease(
                         job.job_id, owner, cancelled=task.status is BackgroundTaskStatus.CANCELLED,
                     )
+            if job.status is BatchJobStatus.PAUSED:
+                await self.pause(job.job_id)
+                continue
             try:
                 await self.kickoff(job.job_id)
             except BatchToolSelectionError:
                 continue
             resumed += 1
         return resumed
+
+    async def pause(self, job_id: str) -> bool:
+        """Stop admission before sending cooperative cancellation to this job's owners."""
+        store = self._store_factory()
+        changed = await store.set_paused(job_id, paused=True)
+        job = await store.get_job(job_id)
+        if job is None or job.status is not BatchJobStatus.PAUSED:
+            return False
+        for owner in await store.lease_owners(job_id):
+            task = await self._manager.get_task(owner)
+            if task is None:
+                await store.settle_lease(job_id, owner, orphaned=True)
+                continue
+            identity = BatchRunIdentity.from_trigger(task.spec.trigger)
+            if not identity or not self._owns(task, job, identity) or task.status.is_terminal:
+                await store.settle_lease(job_id, owner, cancelled=True)
+            else:
+                await self._manager.cancel(owner, reason="batch_paused")
+        return changed
 
     async def on_terminal(self, task: BackgroundTask) -> None:
         """One terminal callback releases one lease. User stops require review."""

@@ -65,6 +65,8 @@ def resolve_batch_tool_names(
             )
         requested_name = raw_name.strip()
         canonical_name = registry.resolve_tool_name(requested_name)
+        if canonical_name in {"batch_control", "batch_review", "batch_create"}:
+            raise BatchToolSelectionError("A batch worker cannot control batch jobs")
         shell_name = canonical_name.casefold()
         if shell_name in _SHELL_TOOL_NAMES and shell_name != native_shell:
             raise BatchToolSelectionError(
