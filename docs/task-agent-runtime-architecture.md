@@ -1707,6 +1707,11 @@ original SDK response. For provider-format diagnosis, full-content diagnostic
 logging records `LLM_RAW_RESPONSE` / `LLM_RAW_CHUNK` before normalization in
 `llm_calls.log`, with credentials redacted and binary payloads omitted.
 
+Persona trials and scoped draft adjustments bind usage-only diagnostics
+for their request. They detach any ambient stream sink, omit message and
+response previews, suppress raw provider capture even during full-content
+diagnostics, and account for usage independently of a real chat turn.
+
 The desktop gateway proxies chat history and trace-detail reads to this
 canonical Python projection. It must not maintain a second SQL-to-trace
 projection in Rust, because that duplicate would have to reproduce run-event,

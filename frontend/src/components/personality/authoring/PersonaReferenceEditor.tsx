@@ -130,16 +130,18 @@ export function PersonaReferenceEditor({
     () => value.sourceKind === 'original' ? [] : MODE_OPTIONS[value.sourceKind],
     [value.sourceKind],
   );
-  const hasSelectedCandidate = resolution.candidates.some(
+  // Filling a missing version refines the chosen work. Never infer a different choice from typed text.
+  const selectedCandidate = confirmed && resolution.candidates.find(
     (candidate) =>
+      value.candidateId === candidate.candidate_id &&
       value.sourceKind === candidate.source_kind &&
       value.name === candidate.name &&
       value.workTitle === (candidate.work_title || '') &&
-      value.version === (candidate.version || ''),
+      (!candidate.version || value.version === candidate.version),
   );
   const showCandidates = resolution.candidates.length > 1 ||
     (resolution.candidates.length === 1 && !confirmed);
-  const otherSelected = confirmed && !hasSelectedCandidate;
+  const otherSelected = confirmed && !selectedCandidate;
 
   useEffect(() => {
     if (!advancedOpen) return;
@@ -178,11 +180,7 @@ export function PersonaReferenceEditor({
           aria-label={t('personaPreview.reference.candidatesLabel')}
         >
           {resolution.candidates.map((candidate) => {
-            const selected = confirmed &&
-              value.sourceKind === candidate.source_kind &&
-              value.name === candidate.name &&
-              value.workTitle === (candidate.work_title || '') &&
-              value.version === (candidate.version || '');
+            const selected = selectedCandidate === candidate;
             return (
               <button
                 key={candidate.candidate_id}

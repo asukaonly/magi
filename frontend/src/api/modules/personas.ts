@@ -5,8 +5,9 @@
  * are routed through UUID-keyed persona registry.
  */
 import { z } from 'zod';
-import { api, unwrapGatewayPayload } from '../client';
+import { api, unwrapGatewayPayload, type ApiResponse } from '../client';
 import type { LLMConfig } from './config';
+import type { PreviewTurn, TrialReceipt } from './chatPreview';
 import { getRuntimeConfig } from '@/runtime/config';
 
 // ---------------------------------------------------------------------------
@@ -124,7 +125,7 @@ const referenceIdentity = referenceFields.extend({
   source_kind: z.enum(['fictional_reference', 'public_person_reference']),
 });
 const confirmedReference = referenceFields.extend({ user_confirmed: z.literal(true) });
-const referenceCandidate = referenceFields.extend({ candidate_id: z.string(), confidence });
+const referenceCandidate = referenceFields.extend({ candidate_id: z.string().min(1), confidence });
 
 export const personaIntentResolutionSchema = z.object({
   status: z.enum(['original', 'resolved', 'ambiguous', 'unknown']),
@@ -181,6 +182,22 @@ export const personaIdentityVerificationSchema = z.object({
   reference_fingerprint: z.string().nullish(),
   sources: z.array(personaReferenceSourceSchema),
   warning: z.string().nullish(),
+});
+
+const resolutionResponse = z.object({
+  success: z.literal(true),
+  message: z.string(),
+  data: personaIntentResolutionSchema.refine(({ status, requires_confirmation, candidates }) => {
+    if (status === 'original') return !requires_confirmation && !candidates.length;
+    if (!requires_confirmation || (status === 'resolved' && candidates.length !== 1)) return false;
+    return new Set(candidates.map((entry) => entry.candidate_id)).size === candidates.length;
+  }),
+});
+
+const verificationResponse = z.object({
+  success: z.literal(true),
+  message: z.string(),
+  data: personaIdentityVerificationSchema,
 });
 
 export const personaGenerationIntentSchema = z.object({
@@ -244,6 +261,10 @@ export interface AIGenerateRequest {
 export interface PersonaAdjustmentRequest {
   current_config: PersonalityConfig;
   instruction: string;
+  target?: {
+    active_register?: TrialReceipt['active_register'];
+    sample?: { history: PreviewTurn[]; question: string; reply: string };
+  };
   scope?: 'auto' | 'voice' | 'expression' | 'behavior';
   target_language?: string;
   intent?: PersonaGenerationIntent;
@@ -261,11 +282,12 @@ export const PERSONA_GENERATION_STAGE_IDS = [
 
 export type PersonaGenerationStageId = (typeof PERSONA_GENERATION_STAGE_IDS)[number];
 
-export interface PersonaGenerationStage {
-  stage_id: PersonaGenerationStageId | string;
-  label?: string;
-  status: 'pending' | 'running' | 'completed' | 'failed' | string;
-}
+const generationStageSchema = z.object({
+  stage_id: z.string().min(1),
+  label: z.string().optional(),
+  status: z.string().min(1),
+});
+export type PersonaGenerationStage = z.infer<typeof generationStageSchema>;
 
 export interface PersonalityGenerateResponse {
   success: boolean;
@@ -275,26 +297,30 @@ export interface PersonalityGenerateResponse {
   reference_dossier?: PersonaReferenceDossier;
 }
 
-export interface PersonalityGenerationJobSnapshot {
-  job_id: string;
-  draft_id?: string;
-  request_id?: string;
-  status: 'pending' | 'running' | 'completed' | 'failed' | string;
-  stages: PersonaGenerationStage[];
-  created_at?: number;
-  updated_at?: number;
-  data?: PersonalityConfig;
-  error?: string;
-  error_code?: string;
-  reference_dossier?: PersonaReferenceDossier;
-}
+const generationJobSchema = z.object({
+  job_id: z.string().min(1),
+  draft_id: z.string().min(1).optional(),
+  request_id: z.string().min(1).optional(),
+  status: z.enum(['pending', 'running', 'completed', 'failed']),
+  stages: z.array(generationStageSchema),
+  created_at: z.number().optional(),
+  updated_at: z.number().optional(),
+  data: personalityConfigSchema.optional(),
+  error: z.string().optional(),
+  error_code: z.string().optional(),
+  reference_dossier: personaReferenceDossierSchema.optional(),
+});
 
-export interface PersonalityGenerationJobResponse {
-  success: boolean;
-  message: string;
-  data?: PersonalityGenerationJobSnapshot;
-  stages?: PersonaGenerationStage[];
-}
+export type PersonalityGenerationJobSnapshot = z.infer<typeof generationJobSchema>;
+
+const generationJobResponseSchema = z.object({
+  success: z.literal(true),
+  message: z.string(),
+  data: generationJobSchema,
+  stages: z.array(generationStageSchema).nullish(),
+});
+
+export type PersonalityGenerationJobResponse = z.infer<typeof generationJobResponseSchema>;
 
 export type PersonalityGenerationProgressCallback = (snapshot: PersonalityGenerationJobSnapshot) => void;
 
@@ -302,6 +328,42 @@ export interface PersonalityGenerationJobError extends Error {
   code?: string;
   generationJobId?: string;
   terminal: boolean;
+}
+
+function expiredGenerationJob(): PersonalityGenerationJobError {
+  const failure = generationJobError(new Error('The submitted persona generation job is no longer available'), true);
+  failure.code = 'PERSONA_JOB_UNAVAILABLE';
+  return failure;
+}
+
+function parseGenerationJob(response: unknown): PersonalityGenerationJobResponse {
+  const parsed = generationJobResponseSchema.safeParse(response);
+  if (!parsed.success) throw expiredGenerationJob();
+  return parsed.data;
+}
+
+async function readGenerationJob(
+  request: AIGenerateRequest,
+  jobId?: string,
+): Promise<PersonalityGenerationJobSnapshot> {
+  let result: PersonalityGenerationJobResponse;
+  try {
+    result = jobId
+      ? await personasApi.getGenerationJob(jobId)
+      : await personasApi.startGenerationJob(request);
+  } catch (error) {
+    const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+    if ((jobId && status === 404) || status === 409) throw expiredGenerationJob();
+    if (error instanceof Error && 'terminal' in error && error.terminal === true) throw error;
+    throw generationJobError(error, false, jobId);
+  }
+  const job = result.data;
+  if ((jobId && jobId !== job.job_id) ||
+      (request.request_id && request.request_id !== job.request_id) ||
+      (request.draft_id && request.draft_id !== job.draft_id)) {
+    throw expiredGenerationJob();
+  }
+  return job;
 }
 
 const GENERATION_JOB_POLL_MS = 1000;
@@ -395,6 +457,8 @@ export interface PersonaSummary {
 }
 
 export interface PersonaDetail {
+  default_name: string;
+  has_translations: boolean;
   persona_id: string;
   name: string;
   slug: string;
@@ -494,10 +558,11 @@ export const personasApi = {
     api.post<PersonaDetail>('/personas/', payload),
 
   /** Update mutable fields of an existing persona. */
-  update: (
+  update: async (
     personaId: string,
     payload: {
       expected_updated_at: number;
+      presentation_locale?: 'zh' | 'en';
       name?: string;
       config_json?: string;
       slug?: string;
@@ -505,7 +570,12 @@ export const personasApi = {
       sort_order?: number;
       reference_dossier?: PersonaReferenceDossier | null;
     },
-  ) => api.put<PersonaDetail>('/personas/' + personaId, payload),
+  ) => {
+    if (payload.sort_order !== undefined && !Number.isSafeInteger(payload.sort_order)) {
+      throw new RangeError('Persona order must be a safe integer');
+    }
+    return api.put<PersonaDetail>('/personas/' + personaId, payload);
+  },
 
   /** Delete a persona (cannot delete the active one). */
   delete: (personaId: string, expectedUpdatedAt: number) => api.delete('/personas/' + personaId, {
@@ -589,42 +659,34 @@ export const personasApi = {
     }) as Promise<PersonalityGenerateResponse>,
 
   /** Resolve whether a free-text description refers to an existing prototype. */
-  resolveGenerationIntent: (request: PersonaIntentResolveRequest) =>
-    api.post<PersonaIntentResolution>('/personality/generation-intents/resolve', request, {
+  resolveGenerationIntent: async (request: PersonaIntentResolveRequest): Promise<ApiResponse<PersonaIntentResolution>> =>
+    resolutionResponse.parse(await api.post<unknown>('/personality/generation-intents/resolve', request, {
       timeout: 30000,
-    }) as Promise<{
-      success: boolean;
-      message: string;
-      data?: PersonaIntentResolution;
-    }>,
+    })),
 
   /** Verify a selected public or fictional reference using public sources. */
-  verifyReferenceIdentity: (request: PersonaIdentityVerifyRequest) =>
-    api.post<PersonaIdentityVerification>('/personality/generation-intents/verify', request, {
+  verifyReferenceIdentity: async (request: PersonaIdentityVerifyRequest): Promise<ApiResponse<PersonaIdentityVerification>> =>
+    verificationResponse.parse(await api.post<unknown>('/personality/generation-intents/verify', request, {
       timeout: 90000,
-    }) as Promise<{
-      success: boolean;
-      message: string;
-      data?: PersonaIdentityVerification;
-    }>,
+    })),
 
   /** Apply a scoped change to an unsaved persona draft. */
-  adjust: (request: PersonaAdjustmentRequest) =>
-    api.post<PersonalityConfig>('/personality/adjust', request, {
-      timeout: 120000,
-    }) as Promise<PersonalityGenerateResponse>,
+  adjust: async (request: PersonaAdjustmentRequest, signal?: AbortSignal): Promise<PersonalityGenerateResponse> =>
+    z.object({ success: z.literal(true), message: z.string(), data: personalityConfigSchema }).parse(
+      await api.post<unknown>('/personality/adjust', request, { timeout: 120000, signal }),
+    ),
 
   /** Start AI personality generation as a background job. */
   startGenerationJob: (request: AIGenerateRequest) =>
-    api.post<PersonalityGenerationJobSnapshot>('/personality/generation-jobs', request, {
+    api.post<unknown>('/personality/generation-jobs', request, {
       timeout: 20000,
-    }) as Promise<PersonalityGenerationJobResponse>,
+    }).then(parseGenerationJob),
 
   /** Poll AI personality generation status. */
   getGenerationJob: (jobId: string) =>
-    api.get<PersonalityGenerationJobSnapshot>(`/personality/generation-jobs/${jobId}`, {
+    api.get<unknown>(`/personality/generation-jobs/${encodeURIComponent(jobId)}`, {
       timeout: 20000,
-    }) as Promise<PersonalityGenerationJobResponse>,
+    }).then(parseGenerationJob),
 
   /** AI-generate a personality config with real backend stage progress. */
   generateWithProgress: async (
@@ -632,25 +694,7 @@ export const personasApi = {
     onProgress?: PersonalityGenerationProgressCallback,
     existingJobId?: string,
   ): Promise<PersonalityGenerateResponse> => {
-    let snapshot: PersonalityGenerationJobSnapshot | undefined;
-    try {
-      if (existingJobId) {
-        const existing = await personasApi.getGenerationJob(existingJobId);
-        snapshot = existing.data;
-      } else {
-        const started = await personasApi.startGenerationJob(request);
-        snapshot = started.data;
-      }
-    } catch (error) {
-      throw generationJobError(error, false, existingJobId);
-    }
-    if (!snapshot?.job_id) {
-      throw generationJobError(
-        new Error('Personality generation job did not start'),
-        false,
-        existingJobId,
-      );
-    }
+    let snapshot = await readGenerationJob(request, existingJobId);
     onProgress?.(snapshot);
 
     const startedAt = Date.now();
@@ -663,20 +707,7 @@ export const personasApi = {
         );
       }
       await wait(GENERATION_JOB_POLL_MS);
-      let polled: PersonalityGenerationJobResponse;
-      try {
-        polled = await personasApi.getGenerationJob(snapshot.job_id);
-      } catch (error) {
-        throw generationJobError(error, false, snapshot.job_id);
-      }
-      if (!polled.data) {
-        throw generationJobError(
-          new Error('Personality generation job status is unavailable'),
-          false,
-          snapshot.job_id,
-        );
-      }
-      snapshot = polled.data;
+      snapshot = await readGenerationJob(request, snapshot.job_id);
       onProgress?.(snapshot);
     }
 

@@ -1,3 +1,4 @@
+import { personaAuthoringLocale } from '@/components/personality/authoring/personaCreationModel';
 import { SettingsModelSelectionSection, isModelSelectionSection } from './SettingsModelSelectionSection';
 import { SettingsVoiceSection } from './SettingsVoiceSection';
 import { SettingsAsrSection } from './SettingsAsrSection';
@@ -302,7 +303,14 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
         );
 
       case 'personalitySelection':
-        return <PersonalityModern embedded />;
+        return (
+          <PersonalityModern
+            embedded
+            authoringLocale={personaAuthoringLocale(
+              draftConfig.preferences.communication_language, savedConfig.preferences.language,
+            )}
+          />
+        );
 
       case 'personalitySettings':
         return (

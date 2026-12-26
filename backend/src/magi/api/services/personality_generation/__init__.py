@@ -10,6 +10,7 @@ from .constants import (
     REQUIRED_REGISTERS,
 )
 from .contracts import (
+    PersonaGenerationConflict,
     PersonalityGenerationJob,
     PersonalityGenerationResult,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "PERSONALITY_GENERATION_MAX_CONCURRENT_LLM_CALLS",
     "PERSONALITY_GENERATION_JOB_TTL_SECONDS",
     "PERSONA_GENERATION_SHARED_DIRECTIVES",
+    "PersonaGenerationConflict",
     "PersonalityGenerationJob",
     "PersonalityGenerationResult",
     "REQUIRED_REGISTERS",

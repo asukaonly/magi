@@ -1,8 +1,37 @@
 """Compose the API's explicit lifecycle collaborators."""
 from __future__ import annotations
 
+from functools import partial
+from typing import TYPE_CHECKING
+
 from ..api.runtime_dependencies import ApiRuntimeDependencies
 from .context import RuntimeBootstrapContext
+
+
+if TYPE_CHECKING:
+    from ..chat_preview.relationship import TrialRuntime
+
+
+def build_relationship_trial(context: RuntimeBootstrapContext) -> TrialRuntime | None:
+    """Expose only original-author checks to the ephemeral relationship reader."""
+    from ..chat.task_agent.previous_exchange import original_participation, owns_exchange, verified_original
+    from ..chat_preview.relationship import TrialRuntime
+    from ..personality.persona_journal_service import get_persona_journal_service
+
+    journal = get_persona_journal_service()
+    store = context.chat.store
+    if journal is None or store is None or context.runtime_commands.full_clear_recovery_pending:
+        return None
+
+    def available() -> bool:
+        return (not context.runtime_commands.full_clear_recovery_pending
+                and journal is get_persona_journal_service() and store is context.chat.store)
+
+    return TrialRuntime(
+        journal=journal, chat_receipt=partial(original_participation, store),
+        verify_exchange=partial(owns_exchange, store), verify_original=partial(verified_original, store),
+        available=available,
+    )
 
 
 def build_api_runtime_dependencies(context: RuntimeBootstrapContext) -> ApiRuntimeDependencies:
@@ -10,6 +39,7 @@ def build_api_runtime_dependencies(context: RuntimeBootstrapContext) -> ApiRunti
     control = context.control_plane.module
     wiring = getattr(control, "wiring", None)
     return ApiRuntimeDependencies(
+        relationship_trial=partial(build_relationship_trial, context),
         user_projection_repositories=context.memory.user_projection_repositories,
         timeline_service=context.timeline.timeline_service,
         outreach_service=context.outreach.service,

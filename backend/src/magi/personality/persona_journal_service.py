@@ -148,10 +148,13 @@ class PersonaJournalService:
         self, user_id: str, persona_id: str, *, use: Use = "display",
         policy: ReflectionPolicy | None = None, query: str = "", selected_ids: set[str] | None = None,
         chat_candidates: list[ReflectionCandidate] | None = None,
+        retire_invalid: bool = True,
     ) -> list[dict]:
         """Validate complete generation inputs under the caller's memory guard."""
         persona = await self.personas.get(persona_id)
-        rows = await self.store.rows(user_id, persona_id, active_only=True)
+        rows = await self.store.rows(
+            user_id, persona_id, active_only=True, persona_revision=persona.identity_revision,
+        )
         if selected_ids is not None:
             rows = [row for row in rows if row["id"] in selected_ids]
         if not rows:
@@ -181,12 +184,20 @@ class PersonaJournalService:
                             if use == "chat" and chat_candidates is not None:
                                 chat_candidates.append(ReflectionCandidate.from_validated(draft, material))
                         continue
-            await self.store.set_status(user_id, persona_id, row["id"], "stale")
+            if retire_invalid:
+                await self.store.set_status(user_id, persona_id, row["id"], "stale")
         return valid_rows
+
+    async def preview_revision(self, user_id: str, persona_id: str) -> str:
+        """Bind a trial prefix to the current evidence and rules under the caller's memory guard."""
+        policy = await self._policy(user_id, persona_id)
+        rows = await self._valid_rows(user_id, persona_id, policy=policy, retire_invalid=False)
+        payload = {"policy": asdict(policy), "thoughts": rows}
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
     async def page(self, user_id: str, persona_id: str) -> ReflectionPage:
         async with self.evidence.memory.memory_operation_guard():
-            rows = await self._valid_rows(user_id, persona_id)
+            rows = await self._valid_rows(user_id, persona_id, retire_invalid=False)
             last = await self.store.last_run(user_id, persona_id)
         settings = get_config().agent.personality
         return ReflectionPage(
@@ -199,7 +210,7 @@ class PersonaJournalService:
 
     async def detail(self, user_id: str, persona_id: str, identity: str) -> ReflectionDetail:
         async with self.evidence.memory.memory_operation_guard():
-            rows = await self._valid_rows(user_id, persona_id, selected_ids={identity})
+            rows = await self._valid_rows(user_id, persona_id, selected_ids={identity}, retire_invalid=False)
             row = next((row for row in rows if row["id"] == identity and row["status"] == "active"), None)
             if row is None:
                 raise KeyError("Thought is no longer available")
@@ -241,10 +252,14 @@ class PersonaJournalService:
         self,
         query: str,
         items: list[ReflectionCandidate],
+        *, local_only: bool = False,
     ) -> dict[str, Similarity]:
         embedding_service = self._resolve_embedding_service()
         if embedding_service is None or not query.strip() or not items:
             return {}
+        if local_only and not getattr(embedding_service, "local_query_ready", lambda: False)():
+            return {}
+        cache: dict[tuple[str, str, str], list[list[float]]] = {} if local_only else self._reflection_embedding_cache
         profile_key = "default"
         local_facets = False
         profile_getter = getattr(embedding_service, "get_active_profile", None)
@@ -259,7 +274,10 @@ class PersonaJournalService:
             profile_key = str(getattr(profile, "profile_id", None) or getattr(profile, "model_name", "active"))
 
         try:
-            query_result = await embedding_service.embed_text(query)
+            if local_only and not local_facets:
+                return {}
+            query_result = (await embedding_service.embed_local_query(query) if local_only
+                            else await embedding_service.embed_text(query))
         except Exception:
             return {}
         query_vec = getattr(query_result, "vector", None) if query_result is not None else None
@@ -280,7 +298,7 @@ class PersonaJournalService:
                 parts = [f"{item.topic}\n{candidate.scope}\n{item.content}".strip()]
             digest = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:16]
             cache_key = (profile_key, item.id, digest)
-            cached = self._reflection_embedding_cache.get(cache_key)
+            cached = cache.get(cache_key)
             if cached is not None:
                 vectors[item.id] = cached
             else:
@@ -305,9 +323,9 @@ class PersonaJournalService:
                 offset += length
                 if not all(isinstance(vec, list) and len(vec) == len(query_vec) for vec in batch):
                     continue
-                if len(self._reflection_embedding_cache) >= _REFLECTION_EMBEDDING_CACHE_LIMIT:
-                    self._reflection_embedding_cache.pop(next(iter(self._reflection_embedding_cache)))
-                self._reflection_embedding_cache[cache_key] = batch
+                if len(cache) >= _REFLECTION_EMBEDDING_CACHE_LIMIT:
+                    cache.pop(next(iter(cache)))
+                cache[cache_key] = batch
                 vectors[identity] = batch
         return {
             identity: Similarity(*(_cosine_similarity(query_vec, v) for v in parts))
@@ -321,6 +339,7 @@ class PersonaJournalService:
     async def chat_state(
         self, *, user_id: str, persona_id: str, query: str, session_id: str = "",
         hints: ReflectionHints | None = None,
+        preview: bool = False, include_perspectives: bool = True,
     ) -> PersonaChatState:
         """Bind dynamic context to one recipient and recheck it at provider dispatch."""
         if not get_config().agent.personality.enable_state_memory:
@@ -331,17 +350,19 @@ class PersonaJournalService:
             policy = await self._policy(user_id, persona_id, session_id)
             norms = policy.chat_norms(query)
             candidates: list[ReflectionCandidate] = []
-            await self._valid_rows(
-                user_id, persona_id, use="chat", query=query, policy=policy, chat_candidates=candidates,
-            )
+            if include_perspectives:
+                await self._valid_rows(
+                    user_id, persona_id, use="chat", query=query, policy=policy, chat_candidates=candidates,
+                    retire_invalid=not preview,
+                )
         if candidates:
             situation = await asyncio.to_thread(ReflectionSituation.prepare, query, hints or ReflectionHints())
-            selection = await self._rank(query, candidates, situation)
+            selection = await self._rank(query, candidates, situation, local_only=preview)
         else:
             selection = ReflectionSelection((), ())
         logger.debug("Journal selection before dispatch", **selection.diagnostic_counts())
         selected = selection.selected
-        if not norms and not selected:
+        if not preview and not norms and not selected:
             return PersonaChatState()
 
         async def recheck() -> None:
@@ -354,7 +375,7 @@ class PersonaJournalService:
                 if selected:
                     allowed = await self._valid_rows(
                         user_id, persona_id, use="chat", query=query, policy=current,
-                        selected_ids={item.id for item in selected},
+                        selected_ids={item.id for item in selected}, retire_invalid=not preview,
                     )
                     active = {row["id"]: self.store.thought(row) for row in allowed}
                     if any(active.get(item.id) != item for item in selected):
@@ -365,6 +386,8 @@ class PersonaJournalService:
             try:
                 await recheck()
             except RuntimeError:
+                if preview:
+                    raise
                 return PersonaChatState()
         return PersonaChatState(
             entries=[{"content": item.content + "\nApplicable when: " + item.applicability,
@@ -374,8 +397,9 @@ class PersonaJournalService:
 
     async def _rank(
         self, query: str, items: list[ReflectionCandidate], situation: ReflectionSituation,
+        *, local_only: bool = False,
     ) -> ReflectionSelection:
-        scores = await self._compute_semantic_scores(query, items) if situation.current else {}
+        scores = await self._compute_semantic_scores(query, items, local_only=local_only) if situation.current else {}
         return await asyncio.to_thread(select_reflections, items, situation, scores)
 
     async def reflect(self, user_id: str, persona_id: str) -> str:
@@ -424,7 +448,9 @@ class PersonaJournalService:
                 current_persona = await self.personas.get(persona_id)
                 current = await self._current(user_id, persona_id, list(lineage.events))
                 if prior_ids:
-                    active = await self.store.rows(user_id, persona_id, active_only=True)
+                    active = await self.store.rows(
+                        user_id, persona_id, active_only=True, persona_revision=persona_revision,
+                    )
                     if not prior_ids.issubset(row["id"] for row in active):
                         return False
                 return bool(

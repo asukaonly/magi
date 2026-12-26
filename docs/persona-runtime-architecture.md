@@ -376,8 +376,10 @@ The chat agent captures the center conversation preference on entry to the
 execution scope. It passes the snapshot into prompt assembly and binds the
 language for fixed catalog replies only for this run. On exit the surrounding
 interface locale is restored. Standalone chat assembly captures its own
-preference before its first lookup. Preview supplies the unsaved choice
-directly for both model replies and action receipts. The Personality Layer
+preference before its first lookup. Onboarding preview supplies the unsaved
+choice for both model replies and action receipts. Editor trials use the
+center's current preference for replies and the draft's language for
+adjustments. The Personality Layer
 selects an authored resource and retains both names for a bilingual preset.
 Automatic mode uses the center fallback for a stable presentation (the preview
 locale during setup). The model follows the user's conversational language in
@@ -407,7 +409,7 @@ persona's subjective history.
 
 Every preset can do serious work, acknowledge mistakes and respect an explicit need. Ordinary replies may be unremarkable. No fictional real-world experience, forced opinion, mandatory punchline or stock closing question is required. See the [persona trials](../benchmark/persona/README.md) for held-out evaluation.
 
-The editor, generation pipeline, scoped adjustment, registry writes and activation use one minimum content contract. Check generated drafts before adding optional runtime defaults. Incomplete results fail with `PERSONA_INCOMPLETE_DRAFT` and can be retried without publishing a placeholder. Invalid public writes and activation return 422 without changing the registry or live persona. Minimum readiness requires name, identity statement, loved/rejected values, baseline sentence style, and chat behavior. Expert readiness additionally checks at least one complete situational shift, at least one `serious_clamp: true` shift, all five core registers, valid `[User: ...]`/reply format for supplied examples, and first-meeting bootstrap content. `closeness_growth` and example arrays may be empty at both readiness levels. The normalizer preserves supplied examples without padding them; runtime still selects at most two relevant examples. Minimum validation copy reads as save guidance, not as a startup error.
+The editor, generation pipeline, scoped adjustment, registry writes and activation use one minimum content contract. Check generated drafts before adding optional runtime defaults. Incomplete results fail with `PERSONA_INCOMPLETE_DRAFT` and can be retried without publishing a placeholder. Invalid public writes and activation return 422 without changing the registry or live persona. Minimum readiness requires name, identity statement, loved/rejected values, baseline sentence style, and chat behavior. Expert readiness additionally checks at least one complete situational shift, at least one `serious_clamp: true` shift, all five core registers, valid `[User: ...]`/reply format for supplied examples, and first-meeting bootstrap content. `closeness_growth` and example arrays may be empty at both readiness levels. The normalizer preserves supplied examples without padding them. Runtime selects at most two relevant examples. The editor identifies the fields needed to save.
 
 The Personality Layer owns one catalog. Matching filename stems in the
 two bundled language directories refer to one managed preset. Startup
@@ -417,16 +419,26 @@ primary config. The Chinese source owns a bilingual preset's core revision.
 Background reflection and relationship turning-point evaluation use that same
 source regardless of installation order. A custom persona supplies its own source.
 A translation-only refresh advances the editor version and preserves journal
-eligibility. Projecting a locale is read-only. User edits stop automatic
-preset updates. A shared avatar edit, including an otherwise identical
-full editor submission, changes both avatars without removing either
-presentation. Other content edits take ownership of the selected configuration. Custom
-configurations cannot supply a translation map through the editor.
+eligibility. Projecting a locale is read-only. A display-only save records localized name
+and card overrides plus one shared avatar in the registry. Projecting the
+leading preset subject or the static introduction onto the new name preserves
+the source core revision. Other authored content edits take ownership of one
+presentation and stop bundle refreshes. The editor sends the loaded
+`presentation_locale` with its snapshot version, independently of subsequent
+preference changes. Custom configurations cannot supply a translation map.
 Active selection, evidence, memories and relationship state are always keyed
 by `persona_id`. Names, registry slugs and locales are never interchangeable
 with that ID.
 
 Journal validity and reflection deduplication use a separate monotonic `identity_revision`. Only a change to the authored `identity_core` advances that version. Names, avatars, voice, and other presentation changes preserve previously grounded thoughts. A run already in flight still verifies the full editor snapshot before publication, in addition to the independent memory and policy fences.
+
+Select the current identity revision before the journal result limit or
+evidence lookup, including reads for display, sharing, and future reflections.
+Earlier perspectives stay attached to their original revision. Changing
+personality does not mark the underlying events invalid. Restoring old wording
+creates another revision. Source erasure and user dismissals continue to cover
+all revisions. Relationships and first-contact milestones follow the stable
+persona ID, including when two people have the same name.
 
 Persona configuration and its reference dossier share the registry row's monotonic `updated_at` version. Public update and delete require the displayed `expected_updated_at` (428 when absent, 409 when stale). SQLite transactions check that version and return configuration plus provenance from the same committed snapshot. The editor retains its original version while dirty, advances it only after its own confirmed write, and provides explicit reload after a conflict. Read-only center refreshes retain the selected persona and unsaved content; delayed reads cannot replace a confirmed save. Create retries reuse the same persona ID and do not rewrite an existing record or dossier, including after a later edit. Soft-deleted IDs remain unavailable for reuse.
 
@@ -460,7 +472,7 @@ Generation produces:
 
 Generation prompts explicitly state that ordinary, low-performance replies are valid and desirable for most turns.
 
-Before onboarding starts the full staged pipeline, it uses a short structured LLM call to resolve generation intent. This resolver classifies the input as original, one resolved reference, multiple ambiguous reference candidates, or unknown. It does not generate persona content or verify canon. Any detected fictional, public-person, or private-person reference is editable. Ambiguous references must be confirmed by the user, and the confirmed name, work, version, fidelity level, expression level, research preference, supplied reference URLs, and explicit constraints become authoritative input to every generation stage. Semantic routing belongs to this structured resolver; code only validates schema and impossible combinations rather than maintaining name dictionaries or phrase rules.
+Onboarding and the settings editor use the same short structured LLM call to resolve intent before starting the full staged pipeline. This resolver classifies the input as original, one resolved reference, multiple ambiguous reference candidates, or unknown. It does not generate persona content or verify canon. Any detected fictional, public-person, or private-person reference is editable. Both the identity verification and referenced generation requests require an explicit boolean `user_confirmed: true`. Missing confirmation cannot authorize a lookup. Ambiguous references must be confirmed by the user, and the confirmed name, work, version, fidelity level, expression level, research preference, supplied reference URLs, and explicit constraints become authoritative input to every generation stage. The resolver interprets the description. The client validates the response and asks for confirmation if verification changes the selected identity. The server rejects conflicting permissions before calling a model or web tool.
 
 Reference fidelity and expression intensity are independent and use one contract for fictional and public references. `traits` creates a new identity from broad behavioral tendencies, `natural` keeps a recognizable public or fictional presence with ordinary low-performance chat, and `faithful` permits more verified texture only under relevant triggers. `low`, `balanced`, and `high_contextual` expression control how often that texture becomes visible. A public-person reference must never claim to be the real person or infer private history. Private-person references are restricted to `traits`, use only details supplied by the user, and always disable web research.
 
@@ -474,17 +486,68 @@ The resulting dossier is part of the generation result and is persisted by stabl
 
 Generation may receive an existing draft config. In that case, it preserves explicit user-authored fields unless the user asks to replace them, then fills missing target-schema fields. Post-generation normalization completes required runtime surfaces such as core registers, at least one serious-clamp situational shift, and bootstrap defaults so generated personas are immediately editable and runnable. It does not invent artificial closeness growth for sparse input.
 
-The [persona authoring controller](../frontend/src/components/personality/authoring/usePersonaGenerationController.ts) owns intent resolution, verification, request identity and generation state. Its host owns the generated result. Onboarding alone adds picker entries, switches selection and manages preview transcripts.
+The [persona authoring controller](../frontend/src/components/personality/authoring/usePersonaGenerationController.ts) owns intent resolution, verification, request identity and generation state. Its host owns the generated result. Onboarding manages picker entries, selection and the associated preview transcripts. Settings holds a single resumable new-persona form per center and window, alongside independent saved-persona edits. The form retains the last accepted config and its provenance while the user prepares a new description. Each accepted result replaces the corresponding source dossier and generated fields together. Only user-edited values override it. Draft identity, revision and lifecycle checks keep late callbacks from replacing a different form.
 
-The UI shows staged generation feedback while the request is running through a lightweight generation job protocol. Onboarding first calls `POST /api/personality/generation-intents/resolve`, then starts confirmed generation with `POST /api/personality/generation-jobs` and polls `GET /api/personality/generation-jobs/{job_id}` until the job reaches `completed` or `failed`. This is intentionally long polling rather than WebSocket because persona generation is a short-lived settings/onboarding workflow and does not need a persistent realtime channel. Generation requests carry stable draft and request IDs; replaying the same request ID returns the existing job. Preserve that request’s original input configuration (including an empty form) across uncertain outcomes. A changed description or reference starts a fresh request. A retry of a submitted job does not repeat identity verification. Only an explicit server-side `failed` state is terminal: a timeout, lost start response, or polling error retains the request ID and any known job ID so reload or retry resumes the same generation.
+The [settings trial controller](../frontend/src/components/personality/trial/usePersonaTrial.ts)
+keeps replies, comparisons and receipts in the mounted editor. The form can
+adopt a configuration from a selected reply. Neither that selection nor a
+copy carries trial messages into resumable form data or normal chat.
 
-Onboarding persona adjustment uses a separate `POST /api/personality/adjust` request rather than treating chat text as an implicit config mutation. The adjustment service returns a scoped patch (`idiolect`, `registers`, `situational_shifts`, `closeness_growth`, etc.) and host code filters allowed top-level fields before merging it into the current valid draft. Voice and expression requests cannot rename the persona or replace its identity. Only the patch is cleaned and validated. Generation defaults never fill unrelated fields during adjustment. An invalid or ineffective patch returns 422 and leaves the draft, instruction, and transcript intact. After an effective change the client increments the draft revision, keeps the previous preview answer as a superseded comparison, and re-runs the latest user turn with the new config. Only the accepted answer variant is included in later preview history.
+Both creation surfaces use `POST /api/personality/generation-intents/resolve` to interpret a new description. Original personas proceed directly. References require confirmation. The client submits `POST /api/personality/generation-jobs` and polls `GET /api/personality/generation-jobs/{job_id}` to show progress until the job reaches `completed` or `failed`.
+
+Generation requests carry stable draft and request IDs. Replaying a request ID with the same draft, description, language, form and confirmed intent returns the existing job. A different input or research permission under that ID returns a conflict before any work is scheduled. The job stores an in-memory digest of those inputs for this check, excluding provider configuration and credentials. Preserve that request’s original input configuration (including an empty form) across uncertain outcomes. A changed description or reference starts a fresh request. A retry of a submitted job does not repeat identity verification. A timeout, lost start response or transient polling error retains the request ID and any known job ID so reload or retry resumes the same generation. Before exposing any progress or result, check the job, draft and request IDs against the submission. A failed job, expired job, conflicting request or invalid response requires an explicit new submission. Keep the form and confirmed source, clear unusable job identifiers, and never automatically start a replacement job.
+
+An explicit edit in onboarding uses `POST /api/personality/adjust`. The model proposes a scoped patch. The service filters its top-level fields, merges allowed changes into the current valid draft and returns the updated configuration. Voice and expression requests cannot rename the persona or replace its identity. The service cleans the patch and validates the merged configuration. Generation defaults never fill unrelated fields during adjustment. An invalid or ineffective patch returns 422 and leaves the draft, instruction, and transcript intact. After an effective change the client increments the draft revision, keeps the previous preview answer as a superseded comparison, and re-runs the latest user turn with the new config. Only the accepted answer variant is included in later preview history.
+
+Reply-level edits on the adjustment endpoint may quote a bounded question,
+the selected reply and up to four preceding messages from an isolated trial.
+The sample is untrusted context for the adjustment call only. It is excluded
+from the re-answer prefix and memory. A register can be specified without
+any quoted content. Targeted patches can edit only expressive voice fields
+and existing register behavior within the selected scope. They cannot replace
+identity, examples, relationship progression, reference data, or the opening.
+A target known to the planner confines a behavior change to that register.
 
 Post-generation cleanup corrects deterministic quality issues before validation: remove accidental spaces between CJK characters, localize bootstrap fallbacks to the target language, ensure at least one serious-clamp situational shift exists, and strip any legacy keys. These cleanups are backstops, not a substitute for stage prompts; prompts ask for persona-specific shifts, target-language bootstrap copy, natural low-intensity ordinary baselines, and authentic closeness progression.
 
 Assistant-role framing and configuration-language leakage are final acceptance failures unless the user explicitly requested an assistant role. The integration stage receives any pre-integration findings, then the same deterministic checks run again after integration. A remaining finding receives one focused correction pass and one final recheck; if it still remains, generation fails rather than returning a known-bad persona as successful.
 
 Bootstrap first-meeting prompts are separate from normal registers. They guide a short first-contact opening without requiring the persona to conceal being AI or to claim physical-human experiences outside the persona config. When the user starts the first real chat from onboarding by answering an ordinary-life question, that submitted turn consumes the same one-shot first-contact state; the chat page must not inject a second opening afterward. Opening initialization reports completion only after the chat write succeeds and its message identity is recorded in the first-contact milestone. An unavailable persistence binding returns HTTP 503; other write failures remain errors, leaving initialization retryable.
+
+Settings sends a complete draft to `POST /api/chat/preview` with a typed
+`trial` request. The service owns model and language selection. A simulated
+familiar or close stage selects only authored guidance in the turn planner.
+It creates no milestones, days, shared history or tool capabilities. A chat,
+analysis or task scenario exercises the ordinary register selection. The
+response reports the actual register and stage.
+
+Re-answering sends the same user turn and preceding transcript plus two
+opaque, process-local equality keys. A changed model, language, runtime,
+scenario, stage or prefix invalidates the comparison. When the effective
+model input is identical, the API reports this and skips inference unless
+the user explicitly requests a new sample. Keys store no transcript and
+authorize no memory access.
+
+A separate, explicit `current` setting is available for a saved persona.
+`TrialRelationship` binds the canonical local owner, the selected persona
+ID, saved revision and presentation language. Each request reads fresh
+relationship and milestone snapshots and uses normal authorized profile,
+norm, journal and original-exchange readers. The external brief requires
+the existing natural-association grant. Bootstrap supplies only the chat
+receipt and original-author verifiers to the trial. The API and preview
+layers cannot access the chat repository directly. The optional SQLite reads are
+read-only even when nested. No active persona switch, formal session,
+attention workbench, session tone, tool, post-turn hook or growth writer
+participates. A different active persona cannot lend its relationship.
+
+The service signs the visible trial prefix (ten complete rounds maximum)
+and its evidence with process-local keys. Each continuation rechecks the
+originals even during projection lag. Authorization is checked during
+assembly, after provider queue admission and before releasing the buffered
+answer. A change in the saved revision, governing consent, corrections,
+forgetting, selected evidence, provider or relationship requires a fresh
+trial. An unavailable reader cannot silently switch to first contact.
+A trial receipt conveys no permission and stores no transcript on the host.
 
 Onboarding persona preview uses the same first-turn prompt assembly,
 `PersonaTurnPlanner`, universal chat voice rules, and conversation-rhythm
@@ -529,7 +592,7 @@ Active persona edits serialize with activation. An edit commits its registry rev
 
 ## Database Schemas
 
-- `persona_registry` (`v3_shared_presets`): stores unified persona configs (`situational_shifts`, `closeness_growth`, `registers`), `persona_active`, `uq_personas_active_builtin_seed`, and `persona_reference_dossiers`. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "6"`.
+- `persona_registry` (`v4_presentation_overrides`): stores unified persona configs (`situational_shifts`, `closeness_growth`, `registers`), `persona_active`, `uq_personas_active_builtin_seed`, and `persona_reference_dossiers`. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "6"`.
 - `emotional` (`v1`): stores `session_micro_states` keyed by `(persona_id, session_id)` with `ttl_turns` and `updated_at`, plus `persona_outcome_receipts`.
 - `growth_memory` (`v2`): stores persona-scoped `relationships` (including `active_dates`), `milestones`, `relationship_norms` (including source turn/session provenance for forgetting), `relationship_norm_blocks`, `persona_reflections`, `persona_reflection_runs`, `persona_outcome_receipts`, and `growth_statistics`.
 
@@ -624,7 +687,9 @@ even stale and dismissed derivatives. Incomplete manifests are ineligible and
 are conservatively scrubbed on source withdrawal.
 
 The journal reader checks authoritative source, session, time-range, correction,
-egress and identity barriers on reuse. Ordinary subject revisions no longer
+egress and identity barriers on reuse. The settings list, detail view and editor
+trials hide invalid evidence without changing journal rows. Live chat and
+background work can still retire invalid rows. Ordinary subject revisions no longer
 expire a journal. A mapped correction excludes its evidence, including uncited
 inputs. A merge or type change fingerprints the affected original IDs on both sides,
 including evidence from uncited inputs. A journal with disjoint inputs stays
@@ -661,6 +726,12 @@ Chat context retrieves at most two currently valid thoughts using lexical
 matches and semantic similarity when available. Interpretations remain subordinate to current instructions and factual
 memory. Disabling new background reflection preserves existing thoughts; disabling
 persona state memory also prevents their prompt use and proactive sharing.
+
+Journal reads for a relationship trial check evidence and effective limits
+without retiring rows or filling the live embedding cache. Only ready local
+embeddings can participate. Core changes exclude old judgments, including
+for an unsaved draft. Confirmed boundaries still apply. The journal revision
+covers eligible evidence and limits even when the current turn matches none.
 
 The persona page exposes recent thoughts, evidence, discussion drafts and suppression.
 Discussion never auto-sends a user message. Opt-in proactive sharing offers at most

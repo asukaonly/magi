@@ -119,6 +119,17 @@ class TestBootstrapNeedsCheck:
 
 
     @pytest.mark.asyncio
+    async def test_renaming_keeps_first_contact_but_an_identically_named_copy_starts_fresh(self):
+        growth = AsyncMock(spec=GrowthMemoryEngine)
+        growth.get_milestones.return_value = [Milestone(
+            id="m1", type=MilestoneType.BOOTSTRAP_STARTED, title="Original", description="started",
+            timestamp=1000, metadata={"persona_id": "p1", "persona_name": "Seven"},
+        )]
+        service = BootstrapDialogueService(growth_engine=growth)
+        assert not await service.needs_bootstrap("Renamed", persona_id="p1")
+        assert await service.needs_bootstrap("Seven", persona_id="p2")
+
+    @pytest.mark.asyncio
     async def test_mark_bootstrap_started_records_started_milestone_once(self):
         growth = AsyncMock(spec=GrowthMemoryEngine)
         growth.get_milestones.return_value = []

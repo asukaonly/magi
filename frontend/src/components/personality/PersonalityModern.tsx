@@ -5,8 +5,6 @@ import {
   Check,
   Loader2,
   Plus,
-  RefreshCw,
-  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -14,7 +12,11 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { InlineLoadError } from '@/components/ui/inline-load-error';
 import { ProtectedImage } from '@/components/media/ProtectedImage';
-import { Input } from '@/components/ui/input';
+import type { LanguageCode } from '@/api/modules/config';
+import { IdentityImpact, PersonaSaveActions } from './authoring/PersonaSaveActions';
+import { editImpact, mentionsPreviousName } from './authoring/personaPresentation';
+import { PersonaWorkbench } from './trial/PersonaWorkbench';
+import { SettingsPersonaCreator } from './authoring/SettingsPersonaCreator';
 import {
   Dialog,
   DialogContent,
@@ -36,9 +38,10 @@ import {
 
 interface PersonalityModernProps {
   embedded?: boolean;
+  authoringLocale: LanguageCode;
 }
 
-const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false }) => {
+const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false, authoringLocale }) => {
   const { t } = useTranslation('app');
   const avatarInputRef = React.useRef<HTMLInputElement | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = React.useState(false);
@@ -48,6 +51,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
   const {
     // State
     config,
+    baseline,
     list,
     currentId,
     selectedId,
@@ -57,26 +61,22 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
     retrying,
     detailReady,
     canSavePersona,
+    missingFields,
     saving,
     conflict,
     generating,
-    generationProgress,
-    generationStageKey,
+    creation,
+    hasNewDraft,
     switching,
     selectedInfo,
     switchPrompt,
 
-    // Form state
-    prompt,
-    setPrompt,
-
     // Actions
-    patch,
+    patch, restoreDraft, canUndo, undo,
     selectPersonality,
-    startNewPersonality,
+    startNewPersonality, copyPersonality,
     cancelNewPersonality,
     save,
-    generate,
     switchPersonality,
     confirmSwitchPersonality,
     cancelSwitchPersonality,
@@ -86,7 +86,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
     cancelDeletePersonality,
     reload,
     retryLoad,
-  } = usePersonality();
+  } = usePersonality({ authoringLocale });
 
   // Reset broken state whenever the selected persona or its avatar changes.
   // Watching the config avatar handles the race condition where the old
@@ -97,12 +97,25 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
     setAvatarBroken(false);
   }, [selectedId, avatarValue]);
 
+  const busy = generating || uploadingAvatar || saving || loading;
+  const impact = baseline && canSavePersona ? editImpact(baseline, config) : undefined;
+  const detailHeader = React.useRef<HTMLDivElement>(null);
+  const acceptedRevision = creation?.draft.origin ? creation.draft.creation.revision : null;
+  React.useEffect(() => {
+    // A long reference form can leave the save action outside the scroll viewport.
+    if (acceptedRevision !== null) detailHeader.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [acceptedRevision]);
+
   const detailTitle = isNewMode
     ? (config.name || t('personality.newPersonality'))
     : (config.name || selectedInfo?.displayName || t('personality.title'));
-  const detailDescription = isNewMode
-    ? t('personality.newPersonalityDesc')
-    : (config.description || selectedInfo?.subtitle || t('settings.personalityDesc'));
+  let detailDescription = config.description || selectedInfo?.subtitle || t('settings.personalityDesc');
+  if (creation) {
+    if (creation.draft.creation.description.trim()) detailDescription = t('personality.pendingDescription');
+    else if (missingFields.length && creation.draft.authoredFields.length) {
+      detailDescription = t('personality.validation.missing', { fields: missingFields.join(', ') });
+    } else detailDescription = canSavePersona ? config.description || t('personality.draftReady') : t('personality.newPersonalityDesc');
+  }
   const avatarUrl = avatarValue && !avatarBroken ? personasApi.getAvatarUrl(avatarValue) : '';
 
   const handleAvatarUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -151,7 +164,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
 
       <div className={cn('flex-1 overflow-y-auto', embedded ? 'px-5 py-4' : 'p-6')}>
         <div className={cn('w-full space-y-3', embedded ? 'max-w-none' : 'mx-auto max-w-[1080px]')}>
-          {conflict ? <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">{t('personality.conflict')}</p> : null}
+          {conflict ? <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">{t(isNewMode ? 'personality.createConflict' : 'personality.conflict')}</p> : null}
           {loadError ? <InlineLoadError message={t('personality.loadFailed')} onRetry={asEventHandler(retryLoad)} retrying={retrying} /> : null}
           <section className="space-y-3">
             <div className="flex gap-2 overflow-x-auto pb-1">
@@ -177,7 +190,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                 >
                   <Plus className="h-5 w-5" />
                 </div>
-                <span className="w-full truncate px-1 text-center">{t('personality.create')}</span>
+                <span className="w-full truncate px-1 text-center">{t(hasNewDraft && !isNewMode ? 'personality.resumeDraft' : 'personality.create')}</span>
               </button>
 
               {list.map((item) => {
@@ -232,8 +245,8 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
               })}
             </div>
 
-            {detailReady ? <div className="flex flex-col gap-4 rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.58)] px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex min-w-0 flex-1 items-start gap-3">
+            {detailReady ? <div ref={detailHeader} className="flex flex-wrap items-center gap-3 rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.58)] px-4 py-3">
+              <div className="flex min-w-0 flex-[1_1_14rem] items-start gap-3">
                 <input
                   ref={avatarInputRef}
                   data-testid="personality-avatar-input"
@@ -301,13 +314,13 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                       </span>
                     ) : null}
                   </div>
-                  <p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">
+                  <p className={cn('mt-1 text-sm leading-6 text-muted-foreground', (!isNewMode || !missingFields.length) && 'line-clamp-2')}>
                     {detailDescription}
                   </p>
                 </div>
               </div>
 
-              <div className="flex flex-wrap justify-end gap-2">
+              <div className="ml-auto flex flex-wrap justify-end gap-2">
                 {!isNewMode && selectedId !== currentId && (
                   <Button
                     onClick={asEventHandler(switchPersonality)}
@@ -327,32 +340,14 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                     size="sm"
                     className="rounded-md"
                   >
-                    {t('personality.cancel')}
+                    {t('personality.discardDraft')}
                   </Button>
-                ) : (
-                  <Button
-                    variant="ghost"
-                    aria-label={t('personality.reload')}
-                    title={t('personality.reload')}
-                    onClick={asEventHandler(reload)}
-                    disabled={saving || uploadingAvatar || loading}
-                    size="sm"
-                    className="h-8 w-8 px-0 text-muted-foreground"
-                  >
-                    <RefreshCw size={15} />
-                  </Button>
-                )}
-                <Button
-                  onClick={asEventHandler(save)}
-                  disabled={!canSavePersona || saving || uploadingAvatar || generating || loading || conflict}
-                  size="sm"
-                  className="rounded-md"
-                >
-                  <Check className="mr-2 h-4 w-4" />
-                  {isNewMode
-                    ? (saving ? t('personality.creating') : t('personality.create'))
-                    : (saving ? t('personality.saving') : t('personality.save'))}
-                </Button>
+                ) : null}
+                <PersonaSaveActions key={selectedId + '/' + baseline?.revision}
+                  baseline={baseline} busy={busy} saving={saving} impact={impact}
+                  disabled={!canSavePersona || busy || conflict} save={save} reload={reload}
+                  canCopy={!missingFields.length} occupied={hasNewDraft} onCopy={copyPersonality}
+                />
                 {!isNewMode && (
                   <Button
                     variant="ghost"
@@ -368,72 +363,68 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                 )}
               </div>
             </div> : null}
-
-            {isNewMode ? (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  {t('personality.generate')}
-                </div>
-                <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_auto]">
-                  <Input
-                    value={prompt}
-                    onChange={(event) => setPrompt(event.target.value)}
-                    placeholder={t('personality.generatePlaceholder')}
-                    className="h-10 rounded-md border-0 bg-background/80 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.35)] focus-visible:ring-2 focus-visible:ring-primary/20 focus-visible:ring-offset-0"
-                  />
-                  <div className="flex flex-wrap justify-end gap-2">
-                    <Button onClick={asEventHandler(generate)} disabled={generating} className="h-10 rounded-md px-4">
-                      {generating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                      {t('personality.generate')}
-                    </Button>
-                  </div>
-                </div>
-                {generating ? (
-                  <div className="rounded-md bg-primary/5 px-3 py-2.5 shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.12)]">
-                    <div className="mb-2 flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                      <span className="truncate font-medium text-foreground">
-                        {t(`personality.generationStages.${generationStageKey}`)}
-                      </span>
-                      <span className="shrink-0 tabular-nums">{generationProgress}%</span>
-                    </div>
-                    <div
-                      className="h-2 overflow-hidden rounded-full bg-background"
-                      role="progressbar"
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={generationProgress}
-                    >
-                      <div
-                        className="h-full rounded-full bg-primary transition-all duration-500"
-                        style={{ width: `${Math.min(100, Math.max(4, generationProgress))}%` }}
-                      />
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+            {baseline && impact && <p role="status" className="text-xs leading-5 text-muted-foreground">
+              <IdentityImpact baseline={baseline} impact={impact} />
+            </p>}
+            {creation?.draft.copy && <p role="status" className="text-xs leading-5 text-muted-foreground">
+              {t('personality.identity.fresh')}
+              {mentionsPreviousName(config, creation.draft.copy.originalName) && (
+                <> {t('personality.checkName', { name: creation.draft.copy.originalName })}</>
+              )}
+            </p>}
+            {baseline && hasNewDraft && <p className="text-xs text-muted-foreground">{t('personality.identity.occupied')}</p>}
           </section>
-
-          {!isNewMode && selectedId && detailReady ? (
-            <>
-              <PersonaRelationshipCard key={`rel-${selectedId}`} personaId={selectedId} />
-              <PersonaThoughts key={selectedId} personaId={selectedId} canDiscuss={selectedId === currentId} />
-            </>
-          ) : null}
           {loading ? (
             <div className="flex min-h-[360px] items-center justify-center rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.42)]">
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
             </div>
           ) : detailReady ? (
-            <section className="pt-1">
-              <PersonalityDetailEditor
-                key={selectedId}
-                config={config}
-                patch={patch}
-                t={t}
-              />
-            </section>
+            <PersonaWorkbench key={creation?.draft.creation.draftId ?? selectedId + '/' + baseline?.revision}
+              creation={creation?.draft}
+              locale={baseline?.presentation.locale ?? creation?.draft.creation.authoringLocale ?? authoringLocale}
+              draft={{ config, authoredFields: creation?.draft.authoredFields }} baseline={baseline}
+              blocked={busy || conflict || Boolean(missingFields.length || creation?.draft.creation.description.trim())}
+              missingFields={missingFields} busy={busy} undo={undo} canUndo={canUndo} restoreDraft={restoreDraft}>
+              {creation && !creation.draft.copy && (
+                <SettingsPersonaCreator
+                  key={creation.draft.creation.draftId}
+                  session={creation}
+                  locale={authoringLocale}
+                  disabled={saving || uploadingAvatar}
+                />
+              )}
+
+              {!isNewMode && selectedId && detailReady ? (
+                <>
+                  <PersonaRelationshipCard key={`rel-${selectedId}`} personaId={selectedId} />
+                  <PersonaThoughts key={selectedId} personaId={selectedId} canDiscuss={selectedId === currentId} />
+                </>
+              ) : null}
+              <fieldset disabled={isNewMode && (generating || saving)} className="min-w-0 pt-1">
+                <PersonalityDetailEditor
+                  key={creation?.draft.creation.revision ?? selectedId}
+                  config={config}
+                  nameActions={baseline && (
+                    <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                      {config.name !== baseline.presentation.default_name && (
+                        <button type="button" className="text-primary hover:underline"
+                          onClick={() => patch(draft => { draft.name = baseline.presentation.default_name; })}>
+                          {t('personality.resetName', { name: baseline.presentation.default_name })}
+                        </button>
+                      )}
+                      {config.name !== baseline.config.name && baseline.presentation.has_translations && (
+                        <span>{t(baseline.presentation.locale === 'zh' ? 'personality.chineseName' : 'personality.englishName')}</span>
+                      )}
+                      {mentionsPreviousName(config, baseline.config.name) && (
+                        <span role="status">{t('personality.checkName', { name: baseline.config.name })}</span>
+                      )}
+                    </div>
+                  )}
+                  patch={patch}
+                  t={t}
+                />
+              </fieldset>
+            </PersonaWorkbench>
           ) : null}
         </div>
       </div>

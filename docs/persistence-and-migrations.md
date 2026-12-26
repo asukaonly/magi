@@ -105,6 +105,13 @@ inside each borrow. New commits are visible to subsequent authorization reads.
 Nested borrows, writers and child tasks use independent handles. An interrupted
 read retires its handle and cancellation waits for all session readers to close.
 
+The persona editor reads existing relationship data under
+`sqlite_read_only_scope()`. This task-local constraint opens existing SQLite
+files in URI read-only mode with query-only enforcement even for default
+profiles and child tasks. It bypasses ambient pooled handles, cannot create
+a missing database and leaves concurrent chat writers outside the scope.
+Provider-owned non-SQLite reads still require their normal read-only ports.
+
 History-import progress, preview details, scheduler status and job-history queries
 use the shared `readonly` profile. Reads retain the database's existing journal mode and use
 the workload's busy timeout during a final WAL checkpoint. Write profiles own
@@ -637,6 +644,12 @@ persona. Tombstones retain the common preset key. Registry slugs, IDs, edits
 and all other stores stay in place. The first sync attaches translations
 without invalidating journals. This ownership migration is forward-only.
 Restoring the pre-upgrade registry requires its backup.
+
+Registry revision `v4_presentation_overrides` adds `personas.presentation_json`.
+The localized name and card description maps and shared avatar hold only
+display overrides. Empty defaults leave existing seed ownership, prior content
+edits, timestamps and stable IDs unchanged. The registry projects a view on
+read and applies overrides in the same transaction as the editor revision.
 
 The persona registry stores reference research separately from the runtime persona
 configuration. `persona_reference_dossiers` is keyed by stable `persona_id` and

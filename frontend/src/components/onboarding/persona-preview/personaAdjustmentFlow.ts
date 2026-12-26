@@ -1,4 +1,5 @@
 import { createStableId, type CustomPersonaDraft } from "@/components/personality/authoring/personaCreationModel";
+import { adjustmentSample } from "@/components/personality/authoring/adjustmentSample";
 import { isReadyPersonaConfig } from "@/utils/personaValidation";
 import type { ChatPreviewRequest } from "../../../api/modules/chatPreview";
 import type { CommunicationLanguage, LanguageCode, LLMConfig } from "../../../api/modules/config";
@@ -44,9 +45,17 @@ export async function runPersonaAdjustment({
   onInstructionConsumed,
   isActive,
 }: RunPersonaAdjustmentOptions): Promise<void> {
+  const currentTurns = getTranscripts()[seedSlug] ?? [];
+  let lastUserIndex = currentTurns.length - 1;
+  while (lastUserIndex >= 0 && currentTurns[lastUserIndex].role !== "user") lastUserIndex -= 1;
+  const lastUser = currentTurns[lastUserIndex];
+  const history = buildPreviewHistory(currentTurns.slice(0, lastUserIndex));
+  const reply = lastUser?.reactionEmoji ?? buildPreviewHistory(currentTurns.slice(lastUserIndex + 1))
+    .map(turn => turn.content).join("\n");
   const response = await personasApi.adjust({
     current_config: customDraft.config,
     instruction,
+    target: lastUser ? { sample: adjustmentSample(history, lastUser.content, reply) } : undefined,
     scope: "auto",
     target_language: (customDraft.authoringLocale ?? locale) === "zh" ? "Chinese" : "English",
     intent: customDraft.intent,
@@ -65,20 +74,7 @@ export async function runPersonaAdjustment({
   });
   onInstructionConsumed();
 
-  const currentTurns = getTranscripts()[seedSlug] ?? [];
-  let lastUserIndex = currentTurns.length - 1;
-  while (
-    lastUserIndex >= 0 &&
-    currentTurns[lastUserIndex].role !== "user"
-  ) {
-    lastUserIndex -= 1;
-  }
   if (lastUserIndex < 0) return;
-
-  const lastUser = currentTurns[lastUserIndex];
-  const history = buildPreviewHistory(
-    currentTurns.slice(0, lastUserIndex),
-  );
   const streamGroupId = createStableId();
   updateTranscripts((current) => {
     const list = current[seedSlug] ?? [];

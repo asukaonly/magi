@@ -9,7 +9,7 @@ import {
   createEmptyCreationDraft,
   createReferenceEditDraft,
   updateCreationDescription,
-  type CustomPersonaDraft,
+  type EditablePersonaDraft,
   type PersonaCreationDraft,
 } from "./personaCreationModel";
 
@@ -18,7 +18,7 @@ interface UsePersonaCreationDraftEditorOptions {
   supersedeOperation: () => number;
   publishDraft: (draft: PersonaCreationDraft | null) => void;
   resetFeedback: (descriptionExpanded?: boolean) => void;
-  onEditRequested: () => void;
+  onEditRequested?: () => void;
 }
 
 export function usePersonaCreationDraftEditor({
@@ -44,13 +44,13 @@ export function usePersonaCreationDraftEditor({
   );
 
   const editCustomReference = useCallback(
-    (customDraft: CustomPersonaDraft, forceResearchRefresh = false) => {
+    (customDraft: EditablePersonaDraft, forceResearchRefresh = false) => {
       supersedeOperation();
       publishDraft(
         createReferenceEditDraft(customDraft, forceResearchRefresh),
       );
       resetFeedback(false);
-      onEditRequested();
+      onEditRequested?.();
     },
     [
       onEditRequested,
@@ -66,7 +66,7 @@ export function usePersonaCreationDraftEditor({
       publishDraft(createEmptyCreationDraft());
     }
     resetFeedback(true);
-    onEditRequested();
+    onEditRequested?.();
   }, [
     creationDraftRef,
     onEditRequested,

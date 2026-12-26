@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from ..core.incident_policy import reports_incident
 from .communication import ConversationLanguage
@@ -261,6 +261,10 @@ def _built_in_quiet_hours(*, register: str, tools: list[str]) -> list[dict[str, 
 
 class PersonaTurnPlanner:
     """Build a compact persona plan from config and runtime signals."""
+
+    def __init__(self, *, preview_stage: Literal["familiar", "close"] | None = None) -> None:
+        # The editor can exercise authored guidance without inventing a relationship.
+        self._preview_stage = preview_stage
 
     def build_plan(
         self,
@@ -557,8 +561,8 @@ class PersonaTurnPlanner:
                 intensity = min(intensity, max_intensity)
         return max(0, min(3, intensity))
 
-    @staticmethod
     def _select_closeness(
+        self,
         *,
         config: PersonalityConfig,
         relationship: dict[str, Any],
@@ -571,6 +575,7 @@ class PersonaTurnPlanner:
             milestones,
             has_turning_point=has_turning_point,
         )
+        stage = self._preview_stage or stage
         if stage == "close":
             guidance = (growth.close or growth.familiar or "").strip()
             return stage, guidance

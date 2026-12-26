@@ -14,6 +14,7 @@ from ..services.personality_reference_tools import (
     ToolReferenceSearchAdapter,
 )
 from .personality_config_schemas import (
+    AdjustmentTarget,
     PersonaGenerationIntentModel,
     PersonaIntentResolutionModel,
     PersonalityConfigModel,
@@ -276,6 +277,7 @@ async def ai_adjust_personality(
     instruction: str,
     *,
     scope: str = "auto",
+    target: AdjustmentTarget | None = None,
     target_language: str = "English",
     intent: Optional[PersonaGenerationIntentModel] = None,
     llm_override: Optional[LLMSettings] = None,
@@ -286,6 +288,7 @@ async def ai_adjust_personality(
         current_config,
         instruction,
         scope=scope,
+        target=target,
         target_language=target_language,
         intent=intent,
         llm_override=llm_override,

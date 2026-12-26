@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import asdict
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -51,6 +51,8 @@ class PersonaSummaryModel(BaseModel):
 
 
 class PersonaDetailModel(BaseModel):
+    default_name: str
+    has_translations: bool
     persona_id: str
     name: str
     slug: str
@@ -77,6 +79,42 @@ class PersonaDetailResponse(BaseModel):
     data: Optional[PersonaDetailModel] = None
 
 
+def _detail(record: PersonaRecord, reference_dossier: ReferenceDossier | None) -> PersonaDetailResponse:
+    return PersonaDetailResponse(
+        data=PersonaDetailModel(
+            persona_id=record.persona_id,
+            name=record.name,
+            default_name=record.default_name,
+            has_translations=len(record.source_names) > 1,
+            slug=record.slug,
+            locale=record.locale,
+            config=record.config.to_dict(),
+            avatar_path=record.avatar_path,
+            group_name=record.group_name,
+            sort_order=record.sort_order,
+            is_builtin=record.is_builtin,
+            seed_slug=record.seed_slug,
+            created_at=record.created_at,
+            updated_at=record.updated_at,
+            deleted_at=record.deleted_at,
+            reference_dossier=reference_dossier,
+        ),
+    )
+
+
+_RegistryOrder = Annotated[int, Field(strict=True, ge=-(2**63), le=2**63 - 1)]
+
+
+class _RegistryMetadata(BaseModel):
+    group: str = "general"
+    order: _RegistryOrder = 0
+
+
+class _AuthoredPersonaConfig(PersonalityConfigModel):
+    # These values become typed registry columns alongside the editable content.
+    meta: _RegistryMetadata = Field(default_factory=_RegistryMetadata)
+
+
 class PersonaCreateRequest(BaseModel):
     persona_id: Optional[UUID] = None
     config_json: str
@@ -86,12 +124,13 @@ class PersonaCreateRequest(BaseModel):
 
 
 class PersonaUpdateRequest(BaseModel):
+    presentation_locale: Literal["zh", "en"] | None = None
     expected_updated_at: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     name: Optional[str] = None
     config_json: Optional[str] = None
     slug: Optional[str] = None
     avatar_path: Optional[str] = None
-    sort_order: Optional[int] = None
+    sort_order: _RegistryOrder | None = None
     reference_dossier: Optional[ReferenceDossier] = None
 
 
@@ -225,7 +264,7 @@ async def _restore_previous_persona_safely(
 
 def _validate_authoring_payload(request: Request, data: object) -> None:
     try:
-        config = PersonalityConfigModel.model_validate(data, strict=True)
+        config = _AuthoredPersonaConfig.model_validate(data, strict=True)
         require_persona_minimum(config.model_dump(exclude_unset=True))
     except (ValidationError, IncompletePersonaError) as exc:
         raise HTTPException(
@@ -372,24 +411,7 @@ async def create_persona(request: Request, payload: PersonaCreateRequest):
     except PersonaConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     record, reference_dossier = await repo.get_snapshot(persona_id)
-    return PersonaDetailResponse(
-        data=PersonaDetailModel(
-            persona_id=record.persona_id,
-            name=record.name,
-            slug=record.slug,
-            locale=record.locale,
-            config=record.config.to_dict(),
-            avatar_path=record.avatar_path,
-            group_name=record.group_name,
-            sort_order=record.sort_order,
-            is_builtin=record.is_builtin,
-            seed_slug=record.seed_slug,
-            created_at=record.created_at,
-            updated_at=record.updated_at,
-            deleted_at=record.deleted_at,
-            reference_dossier=reference_dossier,
-        ),
-    )
+    return _detail(record, reference_dossier)
 
 
 @personas_router.get("/{persona_id}", response_model=PersonaDetailResponse)
@@ -409,24 +431,7 @@ async def get_persona(request: Request, persona_id: str, include_deleted: bool =
                 fallback="Persona not found",
             ),
         ) from None
-    return PersonaDetailResponse(
-        data=PersonaDetailModel(
-            persona_id=record.persona_id,
-            name=record.name,
-            slug=record.slug,
-            locale=record.locale,
-            config=record.config.to_dict(),
-            avatar_path=record.avatar_path,
-            group_name=record.group_name,
-            sort_order=record.sort_order,
-            is_builtin=record.is_builtin,
-            seed_slug=record.seed_slug,
-            created_at=record.created_at,
-            updated_at=record.updated_at,
-            deleted_at=record.deleted_at,
-            reference_dossier=reference_dossier,
-        ),
-    )
+    return _detail(record, reference_dossier)
 
 
 async def _update_persona_snapshot(
@@ -436,7 +441,7 @@ async def _update_persona_snapshot(
     from ...core.runtime_bindings import get_optional_agent_runtime
     from ...personality.active_persona import set_current_personality
 
-    presentation_locale = ConversationLanguage.configured().locale
+    presentation_locale = payload.presentation_locale or ConversationLanguage.configured().locale
     async with _ACTIVE_PERSONA_SWITCH_LOCK:
         active = await repo.get_active_id() == persona_id
         memory = None
@@ -523,24 +528,7 @@ async def update_persona(request: Request, persona_id: str, payload: PersonaUpda
             "personality.personas.errors.save_failed", language=_request_language(request),
             fallback="Failed to save persona. Your draft can be retried.",
         )) from exc
-    return PersonaDetailResponse(
-        data=PersonaDetailModel(
-            persona_id=record.persona_id,
-            name=record.name,
-            slug=record.slug,
-            locale=record.locale,
-            config=record.config.to_dict(),
-            avatar_path=record.avatar_path,
-            group_name=record.group_name,
-            sort_order=record.sort_order,
-            is_builtin=record.is_builtin,
-            seed_slug=record.seed_slug,
-            created_at=record.created_at,
-            updated_at=record.updated_at,
-            deleted_at=record.deleted_at,
-            reference_dossier=reference_dossier,
-        ),
-    )
+    return _detail(record, reference_dossier)
 
 
 @personas_router.delete("/{persona_id}")

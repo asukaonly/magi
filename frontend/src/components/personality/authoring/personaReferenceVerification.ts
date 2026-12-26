@@ -1,3 +1,4 @@
+import { ZodError } from "zod";
 import type { LLMConfig } from "@/api/modules/config";
 import { personasApi } from "@/api/modules/personas";
 import {
@@ -14,6 +15,7 @@ interface PersonaVerificationMessages {
   compatibilityRequired: string;
   needsReview: string;
   unavailable: string;
+  invalidResponse: string;
   faithfulRequired: string;
 }
 
@@ -85,7 +87,12 @@ export async function verifyPersonaReference({
           context: canonical.context || "",
         }
       : sourceDraft.reference;
+    const original = sourceDraft.reference;
+    const differentIdentity = (["sourceKind", "name", "workTitle", "version"] as const).some(
+      (key) => original[key].trim().toLowerCase() !== reference[key].trim().toLowerCase(),
+    );
     if (
+      differentIdentity ||
       verification.requires_confirmation ||
       verification.status === "ambiguous"
     ) {
@@ -112,7 +119,7 @@ export async function verifyPersonaReference({
         resolution: {
           status: candidates.length > 1 ? "ambiguous" : "resolved",
           candidates,
-          selected_candidate_id: candidates[0]?.candidate_id || null,
+          selected_candidate_id: null,
           confidence: verification.confidence,
           requires_confirmation: true,
           explicit_constraints: splitConstraints(
@@ -131,7 +138,6 @@ export async function verifyPersonaReference({
     const verifiedDraft: PersonaCreationDraft = {
       ...sourceDraft,
       phase: "reviewing",
-      reference,
       identityVerified: verification.status === "verified",
       verificationFingerprint:
         verification.reference_fingerprint || undefined,
@@ -157,7 +163,12 @@ export async function verifyPersonaReference({
       });
       return null;
     }
-    const warning = (error as Error).message || messages.unavailable;
+    if (error instanceof ZodError) {
+      publishDraft({ ...sourceDraft, phase: "reviewing", generationRequestId: undefined });
+      setError(messages.invalidResponse);
+      return null;
+    }
+    const warning = messages.unavailable;
     const fallbackDraft: PersonaCreationDraft = {
       ...sourceDraft,
       phase:

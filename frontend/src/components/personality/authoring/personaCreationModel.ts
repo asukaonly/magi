@@ -55,6 +55,7 @@ export const creationDraftSchema = z.object({
   description: z.string(),
   resolution: personaIntentResolutionSchema.optional(),
   reference: z.object({
+    candidateId: z.string().optional(),
     sourceKind: z.union([z.literal("original"), personaReferenceKindSchema]),
     name: z.string(),
     workTitle: z.string(),
@@ -298,8 +299,10 @@ export function applyIntentResolution(
   };
 }
 
+export type EditablePersonaDraft = Omit<CustomPersonaDraft, "slug"> & { slug?: string };
+
 export function createReferenceEditDraft(
-  customDraft: CustomPersonaDraft,
+  customDraft: EditablePersonaDraft,
   forceResearchRefresh = false,
 ): PersonaCreationDraft {
   const intent = customDraft.intent;
@@ -413,6 +416,7 @@ export function candidateToEditableReference(
   candidate: PersonaReferenceCandidate,
 ): EditablePersonaReference {
   return {
+    candidateId: candidate.candidate_id,
     sourceKind: candidate.source_kind,
     name: candidate.name,
     workTitle: candidate.work_title || '',

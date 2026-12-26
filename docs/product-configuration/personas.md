@@ -28,7 +28,7 @@ asset description and `ATTRIBUTION.txt` alongside the artwork.
 
 Bundled avatar files are served by the existing public `/static/avatars` mount.
 The two authored languages are synchronized together by preset key. Changing
-a language does not install another identity. An explicit edit makes the
+a language does not install another identity. An edit to personality content makes the
 selected configuration user-owned and future updates preserve it. Deleting
 a builtin applies to both languages, including after a restart.
 
@@ -53,11 +53,34 @@ interface copy. A chat run captures its preference once for model guidance and
 fixed replies such as a memory confirmation or a missing action receipt.
 Automatic mode uses the message script for these fixed replies, falling back
 to the center language for ambiguous input. It never changes the saved preference.
-Locale views are read-only. Changing only the shared avatar updates both
-presentations atomically, keeping the original names, authored text and
-identity revision. Saving a name or content edit takes ownership of the
-displayed version. Reordering keeps both presentations. An edit retains the same
-persona ID, journal and first-contact progress.
+The editor pins the language it loaded. A name or card description applies to
+that presentation. An avatar applies to both. These overrides survive a bundle
+refresh while the original voice and translations keep receiving updates. The
+name field offers a reset to the authored name. The editor flags other
+mentions of the previous name so the user can review them. A pending draft
+retains its original presentation and optimistic version across selection
+changes. The opening introduction and the preset's leading self-reference
+use the current name. A custom
+persona can have the same paired opening and leading subject. Other mentions,
+historical message text and evidence keep their original wording. Editing
+personality content takes ownership of the selected version. Reordering keeps
+both presentations. Display changes preserve ID, journal eligibility and first
+contact progress.
+
+The editor explains changes before saving. Changes to expression, scenario
+behavior and relationship guidance keep the same identity and grounded
+perspectives. A core edit keeps the relationship and shared events but starts
+a new revision of the person's perspectives. Require explicit confirmation
+for this change or for taking ownership of a translated preset. Reverting
+the text later cannot resurrect earlier perspectives.
+
+**Copy as new** starts an independent draft from the displayed version,
+including unsaved fields and the avatar. It creates a new ID without
+activating it or copying reference verification, trial messages, relationship
+state, personal agreements, experiences, or thoughts. The original draft
+remains available. Resolve a pending new draft before making another copy.
+Owner knowledge stays subject to its own permissions. Boundaries that protect
+the user across all personas also apply to the new person.
 
 May is first and recommended by default. The knowledge-partner quick setup
 selects Iris. Explicit choices take precedence. The older `sichen` preset
@@ -96,6 +119,17 @@ Design expectations:
 - analysis, worker, and tool-result rendering use task or analysis registers instead of inheriting casual-chat performance
 - first-run persona setup should stay simpler than the full editor
 
+Both first-run and settings creation use one description, source confirmation, language and generation workflow. A new persona in settings can also be authored entirely by hand. Generating or clearing a pending description re-enables saving the form once its content is valid. A confirmed reference and the available source details remain inspectable on the generated draft. A disabled research preference hides the refresh action.
+
+For registry writes, the optional `meta` object must use a text group and a signed
+64-bit integer order. Invalid metadata is rejected before it can change the
+persona list. The desktop client only sends sort positions it can represent
+exactly.
+
+An inconsistent intent result pauses for manual review. A malformed verification
+result keeps the selected reference for retry. A change of name, work, period or
+reference kind requires confirmation even if the server marked it verified.
+
 A blank creation form has no placeholder name and sends no existing configuration.
 A new draft tracks fields edited by the user, treating each list as one field.
 Only these choices inform subsequent generation, and they take priority over
@@ -110,6 +144,45 @@ The custom personality editor exposes a streamlined, plain-language form:
 - `situational_shifts` (`when`, `shift`, `serious_clamp` toggle) combining scenario shifts and serious-moment style restraint
 - spoiler-gated `closeness_growth` (`familiar`, `close`, optional `turning_point`) without numeric thresholds or modifier tables
 - appearance prompt (image-generation only)
+
+### Trying an edit
+
+Switch between **Edit** and **Try chatting** without publishing or activating
+the draft. Enter a message or use a suggested starting point. Changing the
+relationship stage or situation starts a separate trial. Simulated stages
+exercise the authored behavior without fabricating shared experiences.
+
+**First contact** is the default. An existing persona also offers **Current
+relationship**. The read-only notice names the saved identity whose relevant
+memories can reach the configured chat model. This mode shows the actual
+stage after the first answer. Changing the core keeps agreements and shared
+history while excluding earlier reflections. A new persona or an unsaved
+copy has no access to the source relationship. No trial counts toward growth,
+writes to memory, creates a chat session or runs tools.
+
+Only the selected private branch can continue. A memory clear, permission
+change, stale authorization or runtime switch invalidates it. A failed
+authorization never silently retries with another mode. The form stays
+separate. A current-relationship adjustment receives the draft, the active
+register and the user's editing instruction. The trial transcript is
+excluded from the adjustment call. The re-answer independently checks
+access to the relationship again.
+
+After editing, retry the last message. A saved version can also answer that
+same message. Only the selected reply enters the next turn. Selecting a
+different reply restores its draft too. Another sample with no edits shows
+ordinary variation. An unchanged model input is reported explicitly. Undo
+restores successive edits and the set of manually authored fields in a new
+draft. The trial transcript, comparisons and undo history are in memory only,
+separate from resumable form data. Closing the editor drops the transcript.
+The selected provider receives the request and may charge for model usage.
+
+**Fine-tune this reply** takes an editing instruction separately from the
+conversation. It proposes a change in voice, behavior for the active
+register, or both. The editor previews the same turn and shows the exact
+field changes before adoption. A failed re-answer leaves both the draft and
+the selected answer intact. Applying the proposal is one undoable local
+edit. Saving remains explicit.
 
 On the persona page, saved personas also expose **Relationship & Shared Norms** (`GET /api/personas/{persona_id}/relationship`, `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}`), displaying the system-managed closeness stage (`Initial` / `Familiar` / `Close`), interaction counts and active days, and learned shared norms that the user can remove individually. Each complete, unambiguous user statement nominated by the observer has a separate relationship slot, independent of the three ordinary observations per batch. Boundaries are retained independently of the five most recent `style` and `shared_moment` entries. The management view lists all retained boundaries. The chat display budget never deletes one.
 

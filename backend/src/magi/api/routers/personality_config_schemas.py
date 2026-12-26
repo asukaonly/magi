@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ...config.models import LLMSettings
 from ...personality.reference_research import (
@@ -99,7 +99,7 @@ class PersonaReferenceModel(BaseModel):
     work_title: Optional[str] = Field(default=None, max_length=240)
     version: Optional[str] = Field(default=None, max_length=240)
     context: Optional[str] = Field(default=None, max_length=1000)
-    user_confirmed: bool = True
+    user_confirmed: bool = Field(strict=True)
 
 
 class PersonaResearchOptionsModel(BaseModel):
@@ -196,6 +196,8 @@ class PersonaIdentityVerifyRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_public_reference(self) -> "PersonaIdentityVerifyRequest":
+        if not self.reference.user_confirmed:
+            raise ValueError("Identity verification requires a confirmed reference")
         if self.reference.source_kind == "private_person_reference":
             raise ValueError("private-person references cannot use identity verification")
         validated = PersonaResearchOptionsModel(reference_urls=self.reference_urls)
@@ -222,9 +224,31 @@ class AIGenerateRequest(BaseModel):
     )
 
 
+class AdjustmentHistoryItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=1000)
+
+
+class AdjustmentSample(BaseModel):
+    """A short-lived example from an isolated preview, never a memory source."""
+
+    model_config = ConfigDict(extra="forbid")
+    history: list[AdjustmentHistoryItem] = Field(default_factory=list, max_length=4)
+    question: str = Field(min_length=1, max_length=2000)
+    reply: str = Field(max_length=3200)
+
+
+class AdjustmentTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    active_register: Literal["chat", "casual", "analysis", "task", "emotional", "crisis"] | None = None
+    sample: AdjustmentSample | None = None
+
+
 class PersonaAdjustmentRequest(BaseModel):
     current_config: PersonalityConfigModel
-    instruction: str = Field(min_length=1, max_length=2000)
+    instruction: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+    target: AdjustmentTarget | None = None
     scope: Literal["auto", "voice", "expression", "behavior"] = "auto"
     target_language: str = Field(default="English")
     intent: Optional[PersonaGenerationIntentModel] = None

@@ -13,13 +13,14 @@ import sqlite3
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Optional
 
 from ..core.logger import get_logger
 from ..core.sqlite import sqlite_connection_async
 from ..utils.runtime import get_runtime_paths
 from .loader import PersonalityConfig
+from .presentation import PresentationOverrides, resolve_edit, with_name
 from .reference_research.models import ReferenceDossier
 
 logger = get_logger(__name__)
@@ -36,6 +37,7 @@ CREATE TABLE IF NOT EXISTS personas (
     locale        TEXT NOT NULL DEFAULT 'en',
     config_json   TEXT NOT NULL,
     translations_json TEXT NOT NULL DEFAULT '{}',
+    presentation_json TEXT NOT NULL DEFAULT '{}',
     avatar_path   TEXT,
     group_name    TEXT NOT NULL DEFAULT 'general',
     sort_order    INTEGER NOT NULL DEFAULT 0,
@@ -97,6 +99,12 @@ class PersonaRecord:
     updated_at: float
     identity_revision: float
     deleted_at: float | None = None
+    source_names: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def default_name(self) -> str:
+        """The authored name of this particular presentation."""
+        return self.source_names.get(self.locale, self.name)
 
     def for_locale(self, locale: str) -> PersonaRecord:
         """Project one localized view while keeping the ID and both revisions."""
@@ -123,18 +131,41 @@ class PersonaSummary:
     deleted_at: float | None = None
 
 
-def _shared_avatar_update(row: sqlite3.Row, avatar: str) -> dict[str, object]:
-    """Change the single shared avatar without rebuilding either authored language."""
-    source = json.loads(row["config_json"])
-    translations = json.loads(row["translations_json"])
-    source["avatar"] = avatar
-    for translation in translations.values():
-        translation["avatar"] = avatar
-    return {
-        "avatar_path": avatar,
-        "config_json": json.dumps(source, ensure_ascii=False),
-        "translations_json": json.dumps(translations, ensure_ascii=False),
-    }
+def _resources(row: sqlite3.Row) -> dict[str, dict]:
+    return {row["locale"]: json.loads(row["config_json"]), **json.loads(row["translations_json"])}
+
+
+def _edit_resource(
+    row: sqlite3.Row, current: PersonaRecord, data: dict, locale: str | None, now: float,
+) -> tuple[dict[str, object], bool]:
+    draft = PersonalityConfig.from_dict(data)
+    view = current.for_locale(locale or current.locale)
+    edit = resolve_edit(view.config, draft, builtin=current.is_builtin)
+    # A direct repository caller can supply an entire translated resource.
+    if not locale and not edit.presentation_only:
+        for language in current.config.translations:
+            other = current.for_locale(language)
+            candidate = resolve_edit(other.config, draft, builtin=current.is_builtin)
+            if candidate.presentation_only or (edit.core_changed and not candidate.core_changed):
+                view, edit = other, candidate
+                break
+    source = PersonalityConfig.from_dict(_resources(row)[view.locale])
+    presentation = PresentationOverrides.model_validate_json(row["presentation_json"])
+    changes: dict[str, object] = {}
+    if not edit.presentation_only:
+        # Take ownership of one language. Keep its authored name available for reset.
+        presentation = PresentationOverrides()
+        owned = with_name(edit.config, source.name, builtin=current.is_builtin)
+        owned.avatar, owned.description = source.avatar, source.description
+        changes.update(
+            config_json=json.dumps({**data, **owned.to_dict()}, ensure_ascii=False),
+            name=source.name, avatar_path=source.avatar, description=source.description,
+            locale=view.locale, translations_json="{}",
+        )
+        if edit.core_changed:
+            changes["identity_revision"] = now
+    changes["presentation_json"] = presentation.update(view.locale, source, edit.config)
+    return changes, edit.presentation_only
 
 
 class PersonaRepository:
@@ -182,7 +213,7 @@ class PersonaRepository:
             if persona_id is not None:
                 await db.execute("BEGIN IMMEDIATE")
                 existing = await db.execute_fetchall(
-                    """SELECT p.deleted_at, p.is_builtin, p.locale, p.config_json, d.dossier_json
+                    """SELECT p.deleted_at, p.is_builtin, p.locale, p.config_json, p.presentation_json, d.dossier_json
                        FROM personas p LEFT JOIN persona_reference_dossiers d USING (persona_id)
                        WHERE p.persona_id = ?""",
                     (persona_id,),
@@ -195,6 +226,7 @@ class PersonaRepository:
                         bool(prior["is_builtin"]) != is_builtin
                         or prior["locale"] != locale
                         or json.loads(prior["config_json"]) != data
+                        or json.loads(prior["presentation_json"])
                         or json.loads(prior["dossier_json"] or "null") != json.loads(reference_dossier_json or "null")
                     ):
                         raise PersonaConflictError("Persona ID already belongs to a different draft")
@@ -288,12 +320,13 @@ class PersonaRepository:
                 if all(rows[0][key] == value for key, value in desired.items()):
                     await db.commit()
                     return persona_id, False
-                current = self._row_to_record(rows[0])
+                prior = _resources(rows[0])
                 # The authored Chinese core owns the revision for bilingual seeds.
                 # First attachment of a translation preserves the previous journal.
                 core = PersonalityConfig.from_dict(other.get("zh", data)).identity_core
-                has_baseline = locale == "zh" or "zh" in current.config.translations or "zh" not in other
-                changed = has_baseline and current.config.growth_source.identity_core != core
+                has_baseline = "zh" in prior or "zh" not in other
+                original_core = PersonalityConfig.from_dict(prior.get("zh", prior[locale])).identity_core
+                changed = has_baseline and original_core != core
                 now = max(now, math.nextafter(rows[0]["updated_at"], math.inf))
                 await db.execute(
                     """UPDATE personas
@@ -310,7 +343,7 @@ class PersonaRepository:
                         order,
                         description,
                         now,
-                        now if changed else current.identity_revision,
+                        now if changed else rows[0]["identity_revision"],
                         translations_json,
                         persona_id,
                     ),
@@ -477,48 +510,22 @@ class PersonaRepository:
 
             changes: dict[str, object] = {}
             now = max(time.time(), math.nextafter(current.updated_at, math.inf))
+            presentation_only = False
             if config_json is not None or name is not None or avatar_path is not None:
-                # A partial edit belongs to the displayed resource. Read it inside
-                # the same write transaction and preserve unedited source fields.
                 view = current.for_locale(presentation_locale or current.locale)
-                if config_json is not None:
-                    data = json.loads(config_json)
-                elif view.locale == current.locale:
-                    data = json.loads(row["config_json"])
-                else:
-                    data = json.loads(row["translations_json"])[view.locale]
+                data = json.loads(config_json) if config_json is not None else view.config.to_dict()
                 if not isinstance(data, dict):
                     raise ValueError("Persona configuration must be an object")
                 if name is not None:
                     data["name"] = name
                 if avatar_path is not None:
                     data["avatar"] = avatar_path
-                updated = PersonalityConfig.from_dict(data)
-                prior = {current.locale: current.config, **current.config.translations}
-                same_content = current.config.translations and any(
-                    updated.to_dict() == {**old.to_dict(), "avatar": updated.avatar}
-                    for old in prior.values()
-                )
-                if same_content:
-                    changes.update(_shared_avatar_update(row, updated.avatar))
-                else:
-                    matching = [lang for lang, old in prior.items() if old.identity_core == updated.identity_core]
-                    if not matching:
-                        changes["identity_revision"] = now
-                    changes.update(
-                        config_json=json.dumps(data, ensure_ascii=False),
-                        name=data.get("name") or view.name,
-                        avatar_path=updated.avatar,
-                        description=updated.description,
-                        locale=matching[0] if matching and view.locale not in matching else view.locale,
-                        translations_json="{}",
-                    )
-                    if config_json is not None:
-                        meta = data.get("meta") or {}
-                        if group_name is None:
-                            group_name = meta.get("group")
-                        if sort_order is None:
-                            sort_order = meta.get("order")
+                changes, presentation_only = _edit_resource(row, current, data, presentation_locale, now)
+                meta = data.get("meta") or {}
+                if group_name is None and "group" in meta and meta["group"] != row["group_name"]:
+                    group_name = meta["group"]
+                if sort_order is None and "order" in meta and meta["order"] != row["sort_order"]:
+                    sort_order = meta["order"]
             if slug is not None:
                 changes["slug"] = slug
             if group_name is not None:
@@ -526,7 +533,10 @@ class PersonaRepository:
             if sort_order is not None:
                 changes["sort_order"] = sort_order
             if changes or reference_dossier is not None or clear_reference_dossier:
-                if current.is_builtin:
+                if current.is_builtin and not (
+                    presentation_only and changes.keys() == {"presentation_json"}
+                    and reference_dossier is None and not clear_reference_dossier
+                ):
                     changes["seed_user_modified"] = 1
                 changes["updated_at"] = now
                 assignments = ", ".join(f"{column} = ?" for column in changes)
@@ -648,21 +658,20 @@ class PersonaRepository:
 
     @staticmethod
     def _row_to_record(row) -> PersonaRecord:
-        config = PersonalityConfig.from_dict(json.loads(row["config_json"]))
-        # The indexed display fields also own metadata-only edits.
-        config.name = row["name"]
-        config.avatar = row["avatar_path"] or ""
-        config.translations = {
-            locale: PersonalityConfig.from_dict(data)
-            for locale, data in json.loads(row["translations_json"]).items()
-        }
+        overrides = PresentationOverrides.model_validate_json(row["presentation_json"])
+        sources = {lang: PersonalityConfig.from_dict(data) for lang, data in _resources(row).items()}
+        views = {lang: overrides.project(source, lang, builtin=bool(row["is_builtin"]))
+                 for lang, source in sources.items()}
+        config = views.pop(row["locale"])
+        config.translations = views
         return PersonaRecord(
             persona_id=row["persona_id"],
-            name=row["name"],
+            name=config.name,
+            source_names={lang: source.name for lang, source in sources.items()},
             slug=row["slug"],
             locale=row["locale"],
             config=config,
-            avatar_path=row["avatar_path"] or "",
+            avatar_path=config.avatar,
             group_name=row["group_name"],
             sort_order=row["sort_order"],
             is_builtin=bool(row["is_builtin"]),
@@ -675,17 +684,18 @@ class PersonaRepository:
 
     @staticmethod
     def _row_to_summary(row, locale: str | None) -> PersonaSummary:
-        translated = json.loads(row["translations_json"]).get(locale) if locale else None
+        record = PersonaRepository._row_to_record(row)
+        view = record.for_locale(locale or record.locale)
         return PersonaSummary(
-            persona_id=row["persona_id"],
-            name=translated["name"] if translated else row["name"],
-            slug=row["slug"],
-            locale=locale if translated and locale else row["locale"],
-            avatar_path=translated.get("avatar", "") if translated else row["avatar_path"] or "",
-            group_name=row["group_name"],
-            sort_order=row["sort_order"],
-            is_builtin=bool(row["is_builtin"]),
-            seed_slug=row["seed_slug"] if "seed_slug" in row.keys() else None,
-            description=translated.get("description", "") if translated else row["description"],
-            deleted_at=row["deleted_at"] if "deleted_at" in row.keys() else None,
+            persona_id=view.persona_id,
+            name=view.name,
+            slug=view.slug,
+            locale=view.locale,
+            avatar_path=view.avatar_path,
+            group_name=view.group_name,
+            sort_order=view.sort_order,
+            is_builtin=view.is_builtin,
+            seed_slug=view.seed_slug,
+            description=view.config.description,
+            deleted_at=view.deleted_at,
         )

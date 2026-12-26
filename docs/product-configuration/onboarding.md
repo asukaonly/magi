@@ -123,7 +123,8 @@ It focuses on:
 - record the acknowledged edit version and local draft revision before activation. A later adjustment uses a conditional update on that same persona, including after restoring onboarding. Retrying activation checks the stored content. Never activate an older draft in place of a newer one or silently overwrite an edit from another device.
 - onboarding-generated personas must keep one stable identity across timeouts and retries so repeated or late create requests resolve to the same persona instead of adding duplicates
 - unfinished custom descriptions, confirmed references, generation job IDs, generated drafts, and the visible persona subview must survive onboarding navigation and refresh; retaining a custom draft must not replace the selected persona preview when the user navigates backward and forward, and generation start requests use a stable request ID so a network retry cannot launch duplicate jobs
-- a generation failure may clear its job and request IDs only when the server explicitly reports a terminal failed job; timeouts, lost start responses, and polling failures keep the known IDs so retry resumes the same work
+- timeouts, lost start responses and transient polling failures keep the original submission and its known IDs. Retry resumes the same work without repeating verification.
+- failed or expired jobs, request conflicts and invalid job responses clear the unusable identifiers. Keep the form and the confirmed source. A fresh submission requires an explicit user action.
 - a dedicated first-context step that gives equal weight to answering one lightweight personal or ordinary-life question, importing past personal writing, or connecting optional user-approved activity sources
 - a final completion handoff whose only job is to enter the main app; when the user answers a question, the answer starts the first real chat directly instead of showing a static success screen
 

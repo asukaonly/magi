@@ -393,6 +393,7 @@
       "generation": {
         "generated": "AI 人格配置已生成",
         "started": "AI 人格生成已开始",
+        "request_conflict": "这次生成请求与当前草稿不符，请重新生成。",
         "job_not_found": "未找到人格生成任务",
         "status_retrieved": "人格生成状态已获取"
       },

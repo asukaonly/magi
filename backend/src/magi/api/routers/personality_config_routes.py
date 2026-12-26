@@ -9,10 +9,13 @@ from fastapi import APIRouter, HTTPException
 from ...agent.runtime import TaskAgentType
 from ... import i18n as core_i18n
 from ...config import get_config
+from ...llm.streaming_events import stream_scope
+from ...utils.diagnostic_logging import usage_only_diagnostics
 from ...config.models import LLMSettings
 from ...personality.authoring import IncompletePersonaError
 from ...personality.communication import ConversationLanguage
 from ..services.personality_adjustment import InvalidPersonaAdjustment
+from ..services.personality_generation import PersonaGenerationConflict
 from ..services.config_secrets import (
     llm_settings_have_masked_secrets,
     normalize_masked_llm_settings_secrets,
@@ -410,6 +413,14 @@ async def start_personality_generation(request: AIGenerateRequest):
             data=snapshot,
             stages=snapshot.get("stages"),
         )
+    except PersonaGenerationConflict as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=core_i18n.t(
+                "personality.config.generation.request_conflict",
+                fallback="This generation request belongs to a different draft. Please generate again.",
+            ),
+        ) from exc
     except HTTPException:
         raise
     except Exception as exc:
@@ -492,14 +503,17 @@ async def verify_personality_reference_identity(
 async def adjust_personality(request: PersonaAdjustmentRequest) -> PersonalityResponse:
     legacy = legacy_personality_config_module()
     try:
-        config = await legacy.ai_adjust_personality(
-            request.current_config,
-            request.instruction,
-            scope=request.scope,
-            target_language=request.target_language,
-            intent=request.intent,
-            llm_override=_normalize_llm_override(request.llm_override),
-        )
+        with usage_only_diagnostics("personality:adjust"):
+            async with stream_scope(None):
+                config = await legacy.ai_adjust_personality(
+                    request.current_config,
+                    request.instruction,
+                    scope=request.scope,
+                    target=request.target,
+                    target_language=request.target_language,
+                    intent=request.intent,
+                    llm_override=_normalize_llm_override(request.llm_override),
+                )
         return PersonalityResponse(
             success=True,
             message="Personality draft adjusted",
@@ -510,8 +524,8 @@ async def adjust_personality(request: PersonaAdjustmentRequest) -> PersonalityRe
     except InvalidPersonaAdjustment as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
-        legacy.logger.error("Persona adjustment failed: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        legacy.logger.error("Persona adjustment failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Persona adjustment failed") from exc
 
 
 @personality_config_core_router.get(

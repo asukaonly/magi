@@ -1382,6 +1382,7 @@ describe('PersonaPreviewChat', () => {
       expect.objectContaining({
         current_config: originalConfig,
         instruction: '回复短一点',
+        target: { sample: { history: [], question: 'first question', reply: 'old reply' } },
         scope: 'auto',
         target_language: 'English',
       }),

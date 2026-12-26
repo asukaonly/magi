@@ -29,6 +29,7 @@ from .user_profile_service import UserProfileService
 class PromptSelfMemoryMixin:
     """Build self-memory and user profile prompt context blocks."""
 
+    persona_turn_planner: PersonaTurnPlanner | None = None
     persona_journal_service_factory: Any
     user_profile_service: UserProfileService | None
     recent_life_brief_service: RecentLifeBriefService | None = None
@@ -187,7 +188,7 @@ class PromptSelfMemoryMixin:
             if features.state_memory_enabled and hasattr(self_memory, "get_milestones"):
                 milestones = await self_memory.get_milestones(limit=200, user_id=user_id) or []
 
-        plan = PersonaTurnPlanner().build_plan(
+        plan = (self.persona_turn_planner or PersonaTurnPlanner()).build_plan(
             config=config,
             user_message=user_message,
             scenario=scenario,

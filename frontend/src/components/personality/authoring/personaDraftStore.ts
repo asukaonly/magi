@@ -1,10 +1,12 @@
 import { z } from 'zod';
+import { presentationSchema } from './personaPresentation';
 import { personalityConfigSchema } from '@/api/modules/personas';
 import { centerSessionStorage, centerStorageKey } from '@/runtime/center-storage';
 
 export const editDraftSchema = z.object({
   revision: z.number().nonnegative(),
   original: personalityConfigSchema,
+  presentation: presentationSchema,
   config: personalityConfigSchema,
 });
 

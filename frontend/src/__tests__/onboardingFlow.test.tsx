@@ -290,6 +290,7 @@ const generatedPersonaDetail = (config: ReturnType<typeof generatedPersonaConfig
   success: true,
   message: "ok",
   data: {
+    default_name: config.name, has_translations: false,
     persona_id: CUSTOM_PERSONA_ID,
     slug: `onboarding-custom-${CUSTOM_PERSONA_ID}`,
     locale: "zh",

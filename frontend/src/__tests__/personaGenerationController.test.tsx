@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { api } from "../api/client";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -156,6 +157,50 @@ describe("persona generation operation ownership", () => {
     expect(personaAuthoringLocale(preference, center)).toBe(expected);
   });
 
+  it("keeps an inconsistent original decision in review", async () => {
+    const reply = ambiguousResolution("Sage");
+    vi.spyOn(api, "post").mockResolvedValueOnce({
+      ...reply, data: { ...reply.data, status: "original" },
+    });
+    const generate = vi.spyOn(personasApi, "generateWithProgress");
+    const options = controllerOptions({ ...createEmptyCreationDraft(), description: "A mentor" });
+    const { result } = renderHook(() => usePersonaGenerationController(options));
+    await act(() => result.current.handleResolveOrGenerate());
+    expect(result.current.creationDraft?.phase).toBe("reviewing");
+    expect(result.current.error).toBe("personaPreview.reference.resolveFailed");
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it.each(["missing fields", "new identity"])("does not generate on a verification with %s", async (scenario) => {
+    const reply = ambiguousResolution("Sage");
+    const post = vi.spyOn(api, "post");
+    post.mockResolvedValueOnce({ ...reply, data: { ...reply.data, status: "resolved" } });
+    post.mockResolvedValueOnce({
+      success: true, message: "ok",
+      data: scenario === "missing fields" ? { status: "verified" } : {
+        status: "verified", confidence: 1, requires_confirmation: false, sources: [], alternatives: [],
+        canonical_identity: { name: "Other", source_kind: "fictional_reference", work_title: "Example" },
+      },
+    });
+    const generate = vi.spyOn(personasApi, "generateWithProgress");
+    const options = controllerOptions({ ...createEmptyCreationDraft(), description: "A mentor" });
+    const { result } = renderHook(() => usePersonaGenerationController(options));
+    await act(() => result.current.handleResolveOrGenerate());
+    expect(result.current.creationDraft?.reference.name).toBe("Sage");
+    await act(() => result.current.handleResolveOrGenerate());
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(result.current.creationDraft?.phase).toBe("reviewing");
+    if (scenario === "missing fields") {
+      expect(result.current.creationDraft?.reference.name).toBe("Sage");
+      expect(result.current.error).toBe("personaPreview.reference.invalidVerification");
+    } else {
+      expect(result.current.creationDraft?.referenceConfirmed).toBe(false);
+      expect(result.current.creationDraft?.resolution?.selected_candidate_id).toBeNull();
+      expect(result.current.error).toBe("personaPreview.reference.verificationNeedsReview");
+    }
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("pins intent, verification and generation to the language used when the draft was submitted", async () => {
     const identity = ambiguousResolution("Sage").data;
     const resolve = vi.spyOn(personasApi, "resolveGenerationIntent").mockResolvedValue({
@@ -268,6 +313,7 @@ describe("persona generation failure identity", () => {
     messages: {
       compatibilityRequired: "compatibility",
       timedOut: "timed out",
+      unavailable: "unavailable",
       unknownFailure: "unknown",
       incomplete: "incomplete",
     },

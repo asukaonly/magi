@@ -37,7 +37,7 @@ interface UsePersonaGenerationControllerOptions {
   initialCreationDraft?: PersonaCreationDraft | null;
   onCreationDraftChange?: (draft: PersonaCreationDraft | null) => void;
   onGenerated: (draft: GeneratedPersonaDraft, editingSlug?: string) => void;
-  onEditRequested: () => void;
+  onEditRequested?: () => void;
 }
 
 export function usePersonaGenerationController({
@@ -194,6 +194,7 @@ export function usePersonaGenerationController({
             { ns: "app" },
           ),
           timedOut: t("personaPreview.generationTimedOut"),
+          unavailable: t("personaPreview.generationUnavailable"),
           incomplete: t("personaPreview.incompleteDraft"),
           unknownFailure: t(
             "personaPreview.generationFailedUnknown",
@@ -234,6 +235,7 @@ export function usePersonaGenerationController({
             "settings.fakeIpCompatibilityPromptDesc",
             { ns: "app" },
           ),
+          invalidResponse: t("personaPreview.reference.invalidVerification"),
           needsReview: t(
             "personaPreview.reference.verificationNeedsReview",
           ),
