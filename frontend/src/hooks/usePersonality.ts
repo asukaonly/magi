@@ -58,6 +58,7 @@ export interface UsePersonalityReturn {
   retrying: boolean;
   detailReady: boolean;
   canSavePersona: boolean;
+  missingFields: string[];
   saving: boolean;
   conflict: boolean;
   generating: boolean;
@@ -223,6 +224,9 @@ export function usePersonality(
   const phase = creation?.draft.creation.phase;
   const generating = phase === 'resolving' || phase === 'verifying' || phase === 'generating';
   const pendingDescription = Boolean(creation?.draft.creation.description.trim());
+  const missingFields = isNewMode
+    ? formatPersonaValidationIssues(validatePersonalityConfig(config).minimumIssues, t)
+    : [];
 
   const retainEdit = useCallback((next: PersonalityConfig) => {
     const saved = baseline.current;
@@ -380,7 +384,7 @@ export function usePersonality(
     const submitted = configRef.current;
     const saved = baseline.current;
     if (!isNewMode && (!saved || saved.id !== selected.id || !personaChanged(submitted, saved.config))) return;
-    const validation = validatePersonalityConfig(config);
+    const validation = validatePersonalityConfig(submitted);
     if (!validation.isMinimumReady) {
       toast.warning(t('personality.validation.missing', {
         fields: formatPersonaValidationIssues(validation.minimumIssues, t).join(', '),
@@ -440,7 +444,7 @@ export function usePersonality(
       savePending.current = false;
       if (isCurrent()) setSaving(false);
     }
-  }, [authoringLocale, beginRequest, config, conflict, creation, discardDraft, generating, isNewMode,
+  }, [authoringLocale, beginRequest, conflict, creation, discardDraft, generating, isNewMode,
     loadList, loading, pendingDescription, retainEdit, setConfig, setSelectedId, t]);
 
   const switchPersonality = useCallback(async () => {
@@ -546,8 +550,9 @@ export function usePersonality(
     loadError: listError || activeError || detailError,
     retrying: loading || listLoading || activeLoading,
     detailReady: isNewMode || baseline.current?.id === selectedId,
+    missingFields,
     canSavePersona: isNewMode
-      ? !pendingDescription && !generating && Boolean(authoringLocale)
+      ? !missingFields.length && !pendingDescription && !generating && Boolean(authoringLocale)
       : baseline.current?.id === selectedId && personaChanged(config, baseline.current.config),
     saving,
     conflict,

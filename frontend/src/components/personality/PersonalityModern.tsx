@@ -58,6 +58,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
     retrying,
     detailReady,
     canSavePersona,
+    missingFields,
     saving,
     conflict,
     generating,
@@ -93,12 +94,23 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
     setAvatarBroken(false);
   }, [selectedId, avatarValue]);
 
+  const detailHeader = React.useRef<HTMLDivElement>(null);
+  const acceptedRevision = creation?.draft.origin ? creation.draft.creation.revision : null;
+  React.useEffect(() => {
+    // A long reference form can leave the save action outside the scroll viewport.
+    if (acceptedRevision !== null) detailHeader.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [acceptedRevision]);
+
   const detailTitle = isNewMode
     ? (config.name || t('personality.newPersonality'))
     : (config.name || selectedInfo?.displayName || t('personality.title'));
-  const detailDescription = isNewMode
-    ? t('personality.newPersonalityDesc')
-    : (config.description || selectedInfo?.subtitle || t('settings.personalityDesc'));
+  let detailDescription = config.description || selectedInfo?.subtitle || t('settings.personalityDesc');
+  if (creation) {
+    if (creation.draft.creation.description.trim()) detailDescription = t('personality.pendingDescription');
+    else if (missingFields.length && creation.draft.authoredFields.length) {
+      detailDescription = t('personality.validation.missing', { fields: missingFields.join(', ') });
+    } else detailDescription = canSavePersona ? config.description || t('personality.draftReady') : t('personality.newPersonalityDesc');
+  }
   const avatarUrl = avatarValue && !avatarBroken ? personasApi.getAvatarUrl(avatarValue) : '';
 
   const handleAvatarUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -228,7 +240,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
               })}
             </div>
 
-            {detailReady ? <div className="flex flex-col gap-4 rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.58)] px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+            {detailReady ? <div ref={detailHeader} className="flex flex-col gap-4 rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.58)] px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="flex min-w-0 flex-1 items-start gap-3">
                 <input
                   ref={avatarInputRef}
@@ -297,7 +309,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
                       </span>
                     ) : null}
                   </div>
-                  <p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">
+                  <p className={cn('mt-1 text-sm leading-6 text-muted-foreground', (!isNewMode || !missingFields.length) && 'line-clamp-2')}>
                     {detailDescription}
                   </p>
                 </div>
@@ -346,9 +358,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
                   className="rounded-md"
                 >
                   <Check className="mr-2 h-4 w-4" />
-                  {isNewMode
-                    ? (saving ? t('personality.creating') : t('personality.create'))
-                    : (saving ? t('personality.saving') : t('personality.save'))}
+                  {saving ? t('personality.saving') : t('personality.save')}
                 </Button>
                 {!isNewMode && (
                   <Button

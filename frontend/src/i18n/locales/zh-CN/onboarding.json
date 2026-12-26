@@ -310,6 +310,7 @@
       "appearance": "生成外观提示词",
       "integrate": "合并并校验"
     },
+    "cancelDescriptionEdit": "取消修改",
     "clearDescription": "清除描述",
     "cancelCreate": "取消",
     "generationFailed": "生成失败",

@@ -92,6 +92,7 @@ const buildHookState = (overrides: Partial<Record<string, unknown>> = {}) => ({
   retrying: false,
   detailReady: true,
   canSavePersona: false,
+  missingFields: [],
   conflict: false,
   saving: false,
   generating: false,

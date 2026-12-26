@@ -310,6 +310,7 @@
       "appearance": "Drafting portrait prompt",
       "integrate": "Merging and validating"
     },
+    "cancelDescriptionEdit": "Cancel changes",
     "clearDescription": "Clear description",
     "cancelCreate": "Cancel",
     "generationFailed": "Generation failed",

@@ -14,12 +14,14 @@ interface PersonaCreationPanelProps {
   shouldReduceMotion: boolean;
   embedded?: boolean;
   onCancel?: () => void;
+  cancelLabel?: string;
 }
 
 export function PersonaCreationPanel({
   controller,
   shouldReduceMotion,
   onCancel,
+  cancelLabel,
   embedded = false,
 }: PersonaCreationPanelProps): JSX.Element {
   const { t } = useTranslation("onboarding");
@@ -348,7 +350,7 @@ export function PersonaCreationPanel({
             disabled={generating}
             className="rounded-md px-4 py-2 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted/70 hover:text-foreground disabled:opacity-50 motion-reduce:transition-none"
           >
-            {t(embedded ? "personaPreview.clearDescription" : "personaPreview.cancelCreate")}
+            {cancelLabel ?? t("personaPreview.cancelCreate")}
           </button>
         )}
         <button
