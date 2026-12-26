@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpx
 import pytest
 
 from _shared.memory_schema import apply_memory_shared_schema
@@ -29,12 +30,13 @@ from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.plugins.projections import PluginProjectionService
 from magi.plugins.sources import SourceRegistry
 from magi.utils.runtime import get_runtime_paths
+from recall_chat_attempt import incomplete_attempt
 from recall_chat_runner import admission_flags, chat_outcome, observe_delivery, owner_context, run_chat
 from test_passive_recall import configure_local_models, sync_sources
 from test_recall_challenge import _DIGEST, _load
 
 _REPORT = "MAGI_EVAL_CHAT_REPORT"
-_ADMISSION = "owner_chat_v1"
+_ADMISSION = "scoped_owner_chat_v2"
 
 
 def _select(questions: list[list[Any]], ids: str, shard: str) -> list[tuple[str, str]]:
@@ -46,14 +48,6 @@ def _select(questions: list[list[Any]], ids: str, shard: str) -> list[tuple[str,
     return selected[index::count]
 
 
-def _retry(row: dict[str, Any]) -> bool:
-    return (
-        row["status"] != "completed" or not (row["answer"] or "").strip()
-        or bool(row.get("error"))
-        or any(not call["ok"] or call.get("reason") == "local_retrieval_timeout" for call in row["calls"])
-    )
-
-
 def _pending(report: Path, config: dict[str, Any], selected: list[tuple[str, str]]) -> list[tuple[str, str]]:
     done = set()
     if report.exists():
@@ -61,7 +55,7 @@ def _pending(report: Path, config: dict[str, Any], selected: list[tuple[str, str
             for line in stream:
                 row = json.loads(line)
                 assert row["config"] == config, "Report configuration changed. Choose a new output path."
-                if not _retry(row):
+                if not incomplete_attempt(row):
                     done.add(row["qid"])
     return [pair for pair in selected if pair[0] not in done]
 
@@ -133,7 +127,7 @@ async def test_replay_owner_admission_honors_lookup_and_refusal(tmp_path: Path) 
 def test_empty_failed_answer_preserves_the_agent_failure_reason() -> None:
     failed = chat_outcome("", {"status": "failed", "failure_reason": "missing response"})
     assert failed == {"status": "failed", "answer": "", "error": "missing response"}
-    assert _retry(failed)
+    assert incomplete_attempt(failed)
     assert chat_outcome("", {"status": "failed", "error_text": "transport timeout"})["error"] == "transport timeout"
 
 
@@ -160,6 +154,13 @@ async def test_recall_chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     selected = _select(
         questions, os.getenv("MAGI_EVAL_CHAT_IDS", ""), os.getenv("MAGI_EVAL_CHAT_SHARD", "0/1"),
     )
+    await _run_replay(tmp_path, monkeypatch, records, selected, fixture=_DIGEST)
+
+
+async def _run_replay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, records: list[tuple[str, str, int, str]],
+    selected: list[tuple[str, str]], *, fixture: str,
+) -> None:
     url = _local_url(os.environ["MAGI_EVAL_BASE_URL"])
     model = os.environ["MAGI_EVAL_MODEL"]
     timeout = float(os.getenv("MAGI_EVAL_CHAT_TIMEOUT", "180"))
@@ -173,7 +174,7 @@ async def test_recall_chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     )
     config = json.loads(json.dumps({
         "admission": _ADMISSION,
-        "verifier_effort": effort, "fixture": _DIGEST, "model": model, "url": url, "timeout": timeout,
+        "verifier_effort": effort, "fixture": fixture, "model": model, "url": url, "timeout": timeout,
         "embedding": os.getenv("MAGI_EVAL_LOCAL_EMBEDDING_DIR"),
         "embedding_variant": os.getenv("MAGI_EVAL_EMBEDDING_VARIANT"),
         "reranker": os.getenv("MAGI_EVAL_LOCAL_RERANKER_DIR"), "retrieval": asdict(retrieval),
@@ -214,7 +215,7 @@ async def test_recall_chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         await memory.initialize(start_projection_workers=False)
         ids = await sync_sources(tmp_path, memory, store, records)
         by_id = {event_id: key for key, event_id in ids.items()}
-        assert len(by_id) == len(records) == 180
+        assert len(by_id) == len(records)
         if config["embedding"]:
             assert set(await memory.l1.get_event_vectors(list(by_id))) == set(by_id)
         service = HybridRetrievalService(memory, config=retrieval, llm_provider_bridge=LLMProviderBridge(adapter))
@@ -231,7 +232,7 @@ async def test_recall_chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
                 )
                 row = {"qid": qid, "config": config, **result}
                 await asyncio.to_thread(_append, report, row)
-                if _retry(row):
+                if incomplete_attempt(row):
                     errors.append(qid)
                 print(
                     f"CHAT {qid} {row['status']} calls={row['registered_tool_invocations']} "
@@ -243,3 +244,55 @@ async def test_recall_chat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         await adapter._client.close()
         await memory.shutdown()
     assert not errors, f"Retry these incomplete turns using the same report: {errors}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("bound_chat_reader")
+async def test_scoped_replay_with_independent_development_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exercise real owner authorization, SQLite and delivery without the graded fixture."""
+    async def reply(_transport: httpx.AsyncHTTPTransport, request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "127.0.0.1"
+        payload = json.loads(request.content)
+        stream = payload.get("stream")
+        content = "离线答复" if payload.get("tools") else "{}"
+        choice = {"index": 0, "finish_reason": "stop", "delta" if stream else "message": {
+            "role": "assistant", "content": content,
+        }}
+        data = {
+            "id": "local", "object": "chat.completion.chunk" if stream else "chat.completion",
+            "created": 0, "model": "offline", "choices": [choice],
+        }
+        if stream:
+            return httpx.Response(
+                200, text=f"data: {json.dumps(data)}\n\ndata: [DONE]\n\n",
+                headers={"content-type": "text/event-stream"},
+            )
+        return httpx.Response(200, json=data)
+
+    for key in list(os.environ):
+        if key.startswith("MAGI_EVAL_"):
+            monkeypatch.delenv(key)
+    report = tmp_path / "development.jsonl"
+    monkeypatch.setenv(_REPORT, str(report))
+    monkeypatch.setenv("MAGI_EVAL_BASE_URL", "http://127.0.0.1:1/v1")
+    monkeypatch.setenv("MAGI_EVAL_MODEL", "offline")
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", reply)
+    await _run_replay(
+        tmp_path, monkeypatch,
+        [("browser", "dev-map", 2, "野外测绘指南建议在青梅峡谷入口领取蓝色路线图。")],
+        [
+            ("allowed", "请查我的记录，野外测绘指南建议在哪里领取蓝色路线图？"),
+            ("denied", "请不要查我的记录。"),
+            ("empty", "请查我的记录，阿尔法陶瓷烘焙温度？"),
+        ],
+        fixture="development",
+    )
+    allowed, denied, empty = [json.loads(line) for line in report.read_text(encoding="utf-8").splitlines()]
+    first = allowed["calls"][0]
+    assert first["ok"] and first["found"] == ["dev-map"]
+    assert "青梅峡谷" in first["findings"][0]["statement"] and "青梅峡谷" in allowed["answer"]
+    assert not denied["admission"]["allow_memory_lookup"] and not denied["calls"]
+    assert all("memory_query" not in row["tools"] for row in denied["requests"])
+    assert empty["calls"][0]["ok"] and not empty["calls"][0]["findings"]

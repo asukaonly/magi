@@ -93,9 +93,10 @@ def test_jsonl_preserves_failed_attempt_and_retry(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(sys, "stdin", io.StringIO(
         '{"qid":"q3","answer":"15秒","status":"error"}\n'
         '{"qid":"q3","answer":"15秒","status":"completed","calls":[{"ok":false}]}\n'
+        '{"qid":"q3","answer":"15秒","status":"completed","calls":[{"ok":true,"reason":"local_retrieval_timeout"}]}\n'
         '{"qid":"q3","answer":"15秒","status":"completed"}\n'
     ))
     main()
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [row["verdict"] for row in rows] == ["fail", "fail", "pass"]
+    assert [row["verdict"] for row in rows] == ["fail", "fail", "fail", "pass"]
     assert rows[0]["reason"] == "run_failure"

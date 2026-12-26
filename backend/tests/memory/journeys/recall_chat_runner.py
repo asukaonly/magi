@@ -196,14 +196,15 @@ async def run_chat(
                 user_projection_repositories=build_user_projection_repositories(shared_db),
             )
         context = owner_context(question)
-        admission = await agent.admit_context(context)
-        flags.update(admission_flags(admission))
-        request = await agent.build_execution_request(
-            context, admission, CapabilitySelection(tools=["memory_query"]),
-        )
-        with patch("magi.tools.capabilities._provider", return_value=build_tool_capabilities()):
-            execution = await agent.execute_request(context, request)
-        return chat_outcome(execution.response_text, execution.execution_outcome)
+        async with agent.execution_scope(context):
+            admission = await agent.admit_context(context)
+            flags.update(admission_flags(admission))
+            request = await agent.build_execution_request(
+                context, admission, CapabilitySelection(tools=["memory_query"]),
+            )
+            with patch("magi.tools.capabilities._provider", return_value=build_tool_capabilities()):
+                execution = await agent.execute_request(context, request)
+            return chat_outcome(execution.response_text, execution.execution_outcome)
 
     hooks = adapter._client._client.event_hooks["request"]
     hooks.append(observe_request)
