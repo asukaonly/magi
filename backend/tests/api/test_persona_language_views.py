@@ -58,7 +58,7 @@ async def test_all_user_facing_views_project_one_active_identity_without_writes(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("edits", [{"name": "Lucky"}])
-async def test_partial_edit_owns_the_visible_version_and_keeps_relationships(
+async def test_partial_rename_projects_only_the_displayed_language(
     runtime_paths_with_schema, monkeypatch, edits,
 ):
     repo = PersonaRepository(str(runtime_paths_with_schema.persona_registry_db_path))
@@ -79,12 +79,26 @@ async def test_partial_edit_owns_the_visible_version_and_keeps_relationships(
         assert saved["locale"] == "en"
         assert saved["name"] == saved["config"]["name"] == edits.get("name", "Seven")
         assert saved["avatar_path"] == saved["config"]["avatar"] == edits.get("avatar_path", visible["avatar_path"])
-        assert saved["config"]["identity_core"] == visible["config"]["identity_core"]
+        assert saved["has_translations"] and saved["default_name"] == "Seven"
+        assert saved["config"]["identity_core"]["identity_statement"].startswith("Lucky is ")
+        assert saved["config"]["bootstrap"]["opening_line"].startswith("I'm Lucky.")
+        assert saved["config"]["identity_core"]["values_loved"] == visible["config"]["identity_core"]["values_loved"]
         assert (await client.post("/api/personas/seed?locale=en")).json()["created_ids"] == []
         assert (await client.get(url)).json()["data"] == saved
         record = await repo.get(original.persona_id)
         assert record.identity_revision == original.identity_revision
-        assert record.for_locale("zh").config.to_dict() == saved["config"]
+        assert record.for_locale("zh").config.to_dict() == original.for_locale("zh").config.to_dict()
+        assert (await client.get("/api/personas/")).json()["data"][1]["name"] == "Lucky"
+        localized = await client.put(url, json={
+            "name": "小七", "presentation_locale": "zh", "expected_updated_at": saved["updated_at"],
+        })
+        assert localized.json()["data"]["config"]["bootstrap"]["opening_line"].startswith("我是小七。")
+        assert (await client.get(url)).json()["data"]["name"] == "Lucky"
+        reset = await client.put(url, json={
+            "name": "Seven", "expected_updated_at": localized.json()["data"]["updated_at"],
+        })
+        assert reset.json()["data"]["config"] == visible["config"]
+        assert (await repo.get(original.persona_id)).name == "小七"
 
 
 @pytest.mark.asyncio

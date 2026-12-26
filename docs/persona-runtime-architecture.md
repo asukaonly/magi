@@ -417,11 +417,13 @@ primary config. The Chinese source owns a bilingual preset's core revision.
 Background reflection and relationship turning-point evaluation use that same
 source regardless of installation order. A custom persona supplies its own source.
 A translation-only refresh advances the editor version and preserves journal
-eligibility. Projecting a locale is read-only. User edits stop automatic
-preset updates. A shared avatar edit, including an otherwise identical
-full editor submission, changes both avatars without removing either
-presentation. Other content edits take ownership of the selected configuration. Custom
-configurations cannot supply a translation map through the editor.
+eligibility. Projecting a locale is read-only. A display-only save records localized name
+and card overrides plus one shared avatar in the registry. Projecting the
+leading preset subject or the static introduction onto the new name preserves
+the source core revision. Other authored content edits take ownership of one
+presentation and stop bundle refreshes. The editor sends the loaded
+`presentation_locale` with its snapshot version, independently of subsequent
+preference changes. Custom configurations cannot supply a translation map.
 Active selection, evidence, memories and relationship state are always keyed
 by `persona_id`. Names, registry slugs and locales are never interchangeable
 with that ID.
@@ -531,7 +533,7 @@ Active persona edits serialize with activation. An edit commits its registry rev
 
 ## Database Schemas
 
-- `persona_registry` (`v3_shared_presets`): stores unified persona configs (`situational_shifts`, `closeness_growth`, `registers`), `persona_active`, `uq_personas_active_builtin_seed`, and `persona_reference_dossiers`. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "6"`.
+- `persona_registry` (`v4_presentation_overrides`): stores unified persona configs (`situational_shifts`, `closeness_growth`, `registers`), `persona_active`, `uq_personas_active_builtin_seed`, and `persona_reference_dossiers`. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "6"`.
 - `emotional` (`v1`): stores `session_micro_states` keyed by `(persona_id, session_id)` with `ttl_turns` and `updated_at`, plus `persona_outcome_receipts`.
 - `growth_memory` (`v2`): stores persona-scoped `relationships` (including `active_dates`), `milestones`, `relationship_norms` (including source turn/session provenance for forgetting), `relationship_norm_blocks`, `persona_reflections`, `persona_reflection_runs`, `persona_outcome_receipts`, and `growth_statistics`.
 

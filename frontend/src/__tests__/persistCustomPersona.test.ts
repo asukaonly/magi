@@ -6,6 +6,7 @@ const config = { ...DEFAULT_PERSONALITY_CONFIG, name: 'Aster' };
 const saved = { updatedAt: 10, revision: 1 };
 const draft = { personaId: 'p1', config, revision: 2, locale: 'en' as const, saved };
 const snapshot = {
+  default_name: 'Aster', has_translations: false,
   persona_id: 'p1', locale: 'en', is_builtin: false, name: 'Aster', avatar_path: '',
   slug: 'aster', group_name: '', sort_order: 1, seed_slug: null,
   config, updated_at: 11, created_at: 10,

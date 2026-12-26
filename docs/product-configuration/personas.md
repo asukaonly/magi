@@ -28,7 +28,7 @@ asset description and `ATTRIBUTION.txt` alongside the artwork.
 
 Bundled avatar files are served by the existing public `/static/avatars` mount.
 The two authored languages are synchronized together by preset key. Changing
-a language does not install another identity. An explicit edit makes the
+a language does not install another identity. An edit to personality content makes the
 selected configuration user-owned and future updates preserve it. Deleting
 a builtin applies to both languages, including after a restart.
 
@@ -53,11 +53,15 @@ interface copy. A chat run captures its preference once for model guidance and
 fixed replies such as a memory confirmation or a missing action receipt.
 Automatic mode uses the message script for these fixed replies, falling back
 to the center language for ambiguous input. It never changes the saved preference.
-Locale views are read-only. Changing only the shared avatar updates both
-presentations atomically, keeping the original names, authored text and
-identity revision. Saving a name or content edit takes ownership of the
-displayed version. Reordering keeps both presentations. An edit retains the same
-persona ID, journal and first-contact progress.
+The editor pins the language it loaded. A name or card description applies to
+that presentation. An avatar applies to both. These overrides survive a bundle
+refresh while the original voice and translations keep receiving updates. The
+detail response includes the authored name for reset. The opening introduction
+and the preset's leading self-reference use the current name. Other mentions,
+historical message text and evidence keep their original wording. Editing
+personality content takes ownership of the selected version. Reordering keeps
+both presentations. Display changes preserve ID, journal eligibility and first
+contact progress.
 
 May is first and recommended by default. The knowledge-partner quick setup
 selects Iris. Explicit choices take precedence. The older `sichen` preset

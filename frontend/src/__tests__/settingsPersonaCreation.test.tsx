@@ -21,6 +21,7 @@ config.identity_core = {
 config.idiolect.sentence_style = 'Short';
 config.registers.chat.behavior = 'Listen';
 const record = {
+  default_name: 'Current', has_translations: false,
   persona_id: 'active', config: { ...config, name: 'Current' }, name: 'Current', locale: 'zh',
   slug: 'current', avatar_path: '', group_name: '', sort_order: 0, is_builtin: false, seed_slug: null,
   created_at: 1, updated_at: 2, description: '',

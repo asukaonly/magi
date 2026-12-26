@@ -452,6 +452,8 @@ export interface PersonaSummary {
 }
 
 export interface PersonaDetail {
+  default_name: string;
+  has_translations: boolean;
   persona_id: string;
   name: string;
   slug: string;
@@ -555,6 +557,7 @@ export const personasApi = {
     personaId: string,
     payload: {
       expected_updated_at: number;
+      presentation_locale?: 'zh' | 'en';
       name?: string;
       config_json?: string;
       slug?: string;

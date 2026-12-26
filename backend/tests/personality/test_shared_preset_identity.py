@@ -98,6 +98,7 @@ async def test_explicit_edit_of_a_translation_is_user_owned(tmp_path: Path) -> N
     seven = await repo.get_by_seed_slug("qihao")
     english = seven.for_locale("en").config.to_dict()
     english.update(name="My Seven", avatar="mine.svg")
+    english["idiolect"]["sentence_style"] = "Deliberately calm."
     edited, _ = await repo.update(seven.persona_id, config_json=json.dumps(english))
     assert edited.identity_revision == seven.identity_revision
     assert edited.locale == "en"
@@ -160,3 +161,58 @@ async def test_migrate_dual_histories_edits_tombstones_and_active_english(tmp_pa
     await repo.delete(may.persona_id)
     assert await persona_seed.seed_builtin_personas(repo, "zh") == []
     assert await repo.get_by_seed_slug("xiaoman") is None
+
+
+@pytest.mark.parametrize("first", ["zh", "en"])
+async def test_presentation_follows_bundle_without_owning_voice(tmp_path, first):
+    path = str(tmp_path / "registry.db")
+    repo = PersonaRepository(path)
+    await repo.init()
+    await persona_seed.seed_builtin_personas(repo, first)
+    original = await repo.get_by_seed_slug("qihao")
+    view = original.for_locale("zh")
+    data = view.config.to_dict()
+    data.update(name="小七", avatar="shared.svg", description="Custom card")
+    data["identity_core"]["identity_statement"] = "小七" + data["identity_core"]["identity_statement"][2:]
+    updated, _ = await repo.update(
+        original.persona_id, config_json=json.dumps(data), presentation_locale="zh",
+        expected_updated_at=original.updated_at,
+    )
+    assert updated.identity_revision == original.identity_revision
+    assert updated.for_locale("zh").config.identity_core.identity_statement.startswith("小七对")
+    assert updated.for_locale("zh").config.bootstrap.opening_line.startswith("我是小七。")
+    assert updated.for_locale("en").config.to_dict() == {**original.for_locale("en").config.to_dict(), "avatar": "shared.svg"}
+    zh = view.config.to_dict()
+    zh["idiolect"]["sentence_style"] = "New bundle voice"
+    await repo.upsert_builtin(json.dumps(zh), locale="zh", seed_slug="qihao",
+                              translations={"en": json.dumps(original.for_locale("en").config.to_dict())})
+    record = await PersonaRepository(path).get(original.persona_id)
+    assert record.identity_revision == original.identity_revision
+    assert record.for_locale("zh").config.idiolect.sentence_style == "New bundle voice"
+    assert record.for_locale("zh").config.description == "Custom card"
+    assert record.for_locale("zh").name == "小七"
+    assert record.for_locale("en").name == "Seven"
+    localized = record.for_locale("zh").config.to_dict()
+    localized["idiolect"]["sentence_style"] = "My voice"
+    changed, _ = await repo.update(original.persona_id, config_json=json.dumps(localized), presentation_locale="zh")
+    assert not changed.config.translations and changed.name == "小七"
+    assert changed.default_name == "七号" and changed.identity_revision == original.identity_revision
+    assert changed.config.to_dict() == localized
+    await persona_seed.seed_builtin_personas(repo, "en")
+    assert await repo.get(original.persona_id) == changed
+
+
+async def test_registry_upgrade_keeps_existing_content_and_author_revision(tmp_path):
+    path = tmp_path / "registry.db"
+    target = next(item for item in MIGRATION_TARGETS if item.name == "persona_registry")
+    cfg = _build_config(target, path)
+    command.upgrade(cfg, "v3_shared_presets")
+    with sqlite3.connect(path) as con:
+        con.execute("""INSERT INTO personas(persona_id, name, slug, config_json, created_at, updated_at, identity_revision)
+                       VALUES ('test', 'Name', 'slug', '{"name":"Name"}', 11, 12, 11)""")
+    command.upgrade(cfg, "head")
+    repo = PersonaRepository(str(path))
+    record = await repo.get("test")
+    assert (record.default_name, record.updated_at, record.identity_revision) == ("Name", 12, 11)
+    edited, _ = await repo.update("test", name="New", expected_updated_at=12)
+    assert (edited.name, edited.default_name, edited.identity_revision) == ("New", "Name", 11)

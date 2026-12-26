@@ -624,6 +624,12 @@ and all other stores stay in place. The first sync attaches translations
 without invalidating journals. This ownership migration is forward-only.
 Restoring the pre-upgrade registry requires its backup.
 
+Registry revision `v4_presentation_overrides` adds `personas.presentation_json`.
+The localized name and card description maps and shared avatar hold only
+display overrides. Empty defaults leave existing seed ownership, prior content
+edits, timestamps and stable IDs unchanged. The registry projects a view on
+read and applies overrides in the same transaction as the editor revision.
+
 The persona registry stores reference research separately from the runtime persona
 configuration. `persona_reference_dossiers` is keyed by stable `persona_id` and
 keeps the canonical reference fingerprint, grounding status, structured evidence,
