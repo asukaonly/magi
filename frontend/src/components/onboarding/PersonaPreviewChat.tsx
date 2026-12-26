@@ -1,3 +1,4 @@
+import type { CustomPersonaDraft, PersonaCreationDraft, GeneratedPersonaDraft } from "@/components/personality/authoring/personaCreationModel";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft } from "lucide-react";
@@ -8,17 +9,15 @@ import { CommunicationLanguageControl } from "@/components/CommunicationLanguage
 import type { CommunicationLanguage, LanguageCode, LLMConfig } from "../../api/modules/config";
 import {
   buildRailItems,
-  type CustomPersonaDraft,
-  type PersonaCreationDraft,
   type PresetProfileState,
   type RailItem,
 } from "./persona-preview/personaPreviewModel";
 import { usePersonaDraftRegistry } from "./persona-preview/usePersonaDraftRegistry";
-import { usePersonaGenerationController } from "./persona-preview/usePersonaGenerationController";
+import { usePersonaGenerationController } from "@/components/personality/authoring/usePersonaGenerationController";
 import { usePersonaPreviewConversation } from "./persona-preview/usePersonaPreviewConversation";
 import { PreviewAvatar } from "./persona-preview/PersonaPreviewPrimitives";
 import { PersonaPicker } from "./persona-preview/PersonaPicker";
-import { PersonaCreationPanel } from "./persona-preview/PersonaCreationPanel";
+import { PersonaCreationPanel } from "@/components/personality/authoring/PersonaCreationPanel";
 import { PersonaPreviewDetail } from "./persona-preview/PersonaPreviewDetail";
 import type { PersonaPreviewRoute } from "./persona-preview/personaPreviewRoute";
 import { ONBOARDING_TITLE_CLASS } from "./onboardingStyles";
@@ -26,7 +25,7 @@ import { ONBOARDING_TITLE_CLASS } from "./onboardingStyles";
 export type {
   CustomPersonaDraft,
   PersonaCreationDraft,
-} from "./persona-preview/personaPreviewModel";
+} from "@/components/personality/authoring/personaCreationModel";
 
 export interface PersonaPreviewChatProps {
   previews: SeedPreview[];
@@ -126,9 +125,16 @@ export function PersonaPreviewChat({
     llmConfig,
     registry,
   });
-  const handleGenerated = useCallback(() => {
+  const { upsert, draftsRef } = registry;
+  const { clearTranscript } = conversation;
+  const handleGenerated = useCallback((draft: GeneratedPersonaDraft, editingSlug?: string) => {
+    const slug = editingSlug || `onboarding-custom-${draft.personaId}`;
+    if (editingSlug) clearTranscript(editingSlug);
+    const saved = draftsRef.current.find((item) => item.personaId === draft.personaId)?.saved;
+    upsert({ ...draft, slug, saved });
+    onActiveSeedChange(slug);
     changeRoute("chat");
-  }, [changeRoute]);
+  }, [changeRoute, clearTranscript, draftsRef, onActiveSeedChange, upsert]);
   const handleEditRequested = useCallback(() => {
     changeRoute("create");
   }, [changeRoute]);
@@ -138,11 +144,8 @@ export function PersonaPreviewChat({
     llmConfig,
     initialCreationDraft,
     onCreationDraftChange,
-    onActiveSeedChange,
     onGenerated: handleGenerated,
     onEditRequested: handleEditRequested,
-    clearTranscript: conversation.clearTranscript,
-    registry,
   });
 
   const {

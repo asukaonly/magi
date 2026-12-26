@@ -1,9 +1,9 @@
-import { toolsApi } from "../../../api/modules/tools";
+import { toolsApi } from "@/api/modules/tools";
 import type {
   FakeIpCompatibilityRetry,
   PersonaCreationDraft,
-} from "./personaPreviewModel";
-import { buildGenerationIntent } from "./personaPreviewModel";
+} from "./personaCreationModel";
+import { buildGenerationIntent } from "./personaCreationModel";
 
 interface RetryPersonaCompatibilityOptions {
   pendingRetry: FakeIpCompatibilityRetry;

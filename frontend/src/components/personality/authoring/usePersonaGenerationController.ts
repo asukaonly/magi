@@ -5,19 +5,20 @@ import {
   useRef,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { LanguageCode, LLMConfig } from "../../../api/modules/config";
+import type { LanguageCode, LLMConfig } from "@/api/modules/config";
 import {
   personasApi,
   type PersonaGenerationIntent,
   type PersonaIntentResolution,
-} from "../../../api/modules/personas";
+} from "@/api/modules/personas";
 import {
   applyIntentResolution,
   canConfirmReference,
   buildGenerationIntent,
   createStableId,
   type PersonaCreationDraft,
-} from "./personaPreviewModel";
+  type GeneratedPersonaDraft,
+} from "./personaCreationModel";
 import {
   createPersonaGenerationState,
   personaGenerationReducer,
@@ -26,7 +27,6 @@ import { runPersonaGenerationJob } from "./personaGenerationJob";
 import { retryPersonaAfterEnablingCompatibility } from "./personaCompatibilityRetry";
 import { verifyPersonaReference } from "./personaReferenceVerification";
 import { usePersonaCreationDraftEditor } from "./usePersonaCreationDraftEditor";
-import type { PersonaDraftRegistry } from "./usePersonaDraftRegistry";
 
 interface UsePersonaGenerationControllerOptions {
   disabled: boolean;
@@ -34,11 +34,8 @@ interface UsePersonaGenerationControllerOptions {
   llmConfig?: LLMConfig;
   initialCreationDraft?: PersonaCreationDraft | null;
   onCreationDraftChange?: (draft: PersonaCreationDraft | null) => void;
-  onActiveSeedChange: (seedSlug: string | null) => void;
-  onGenerated: () => void;
+  onGenerated: (draft: GeneratedPersonaDraft, editingSlug?: string) => void;
   onEditRequested: () => void;
-  clearTranscript: (seedSlug: string) => void;
-  registry: PersonaDraftRegistry;
 }
 
 export function usePersonaGenerationController({
@@ -47,11 +44,8 @@ export function usePersonaGenerationController({
   llmConfig,
   initialCreationDraft,
   onCreationDraftChange,
-  onActiveSeedChange,
   onGenerated,
   onEditRequested,
-  clearTranscript,
-  registry,
 }: UsePersonaGenerationControllerOptions) {
   const { t } = useTranslation("onboarding");
   const targetLanguage = locale === "zh" ? "Chinese" : "English";
@@ -176,9 +170,6 @@ export function usePersonaGenerationController({
           dispatch({ type: "setError", error }),
         setCompatibilityRetry: (retry) =>
           dispatch({ type: "setCompatibilityRetry", retry }),
-        clearTranscript,
-        registry,
-        onActiveSeedChange,
         onGenerated,
         messages: {
           compatibilityRequired: t(
@@ -194,15 +185,12 @@ export function usePersonaGenerationController({
       });
     },
     [
-      clearTranscript,
       disabled,
       targetLanguage,
       isActiveOperation,
       llmConfig,
-      onActiveSeedChange,
       onGenerated,
       publishCreationDraft,
-      registry,
       t,
     ],
   );

@@ -2,18 +2,16 @@ import { useCallback, type MutableRefObject } from "react";
 import type {
   PersonaFidelityLevel,
   PersonaResearchPreference,
-} from "../../../api/modules/personas";
+} from "@/api/modules/personas";
 import {
   defaultFidelityLevel,
   type EditablePersonaReference,
-} from "../PersonaReferenceEditor";
-import {
   createEmptyCreationDraft,
   createReferenceEditDraft,
   updateCreationDescription,
   type CustomPersonaDraft,
   type PersonaCreationDraft,
-} from "./personaPreviewModel";
+} from "./personaCreationModel";
 
 interface UsePersonaCreationDraftEditorOptions {
   creationDraftRef: MutableRefObject<PersonaCreationDraft | null>;

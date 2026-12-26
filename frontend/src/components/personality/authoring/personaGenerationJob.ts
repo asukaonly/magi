@@ -1,19 +1,18 @@
 import { isReadyPersonaConfig } from "@/utils/personaValidation";
-import type { LLMConfig } from "../../../api/modules/config";
+import type { LLMConfig } from "@/api/modules/config";
 import {
   personasApi,
   type PersonaGenerationIntent,
   type PersonaGenerationStage,
-} from "../../../api/modules/personas";
+} from "@/api/modules/personas";
 import {
   createStableId,
   errorCode,
   FAKE_IP_COMPATIBILITY_REQUIRED,
-  type CustomPersonaDraft,
+  type GeneratedPersonaDraft,
   type FakeIpCompatibilityRetry,
   type PersonaCreationDraft,
-} from "./personaPreviewModel";
-import type { PersonaDraftRegistry } from "./usePersonaDraftRegistry";
+} from "./personaCreationModel";
 
 interface PersonaGenerationMessages {
   compatibilityRequired: string;
@@ -55,10 +54,7 @@ export interface RunPersonaGenerationJobOptions {
   setCompatibilityRetry: (
     retry: FakeIpCompatibilityRetry | null,
   ) => void;
-  clearTranscript: (seedSlug: string) => void;
-  registry: PersonaDraftRegistry;
-  onActiveSeedChange: (seedSlug: string) => void;
-  onGenerated: () => void;
+  onGenerated: (draft: GeneratedPersonaDraft, editingSlug?: string) => void;
   messages: PersonaGenerationMessages;
 }
 
@@ -74,9 +70,6 @@ export async function runPersonaGenerationJob({
   setStages,
   setError,
   setCompatibilityRetry,
-  clearTranscript,
-  registry,
-  onActiveSeedChange,
   onGenerated,
   messages,
 }: RunPersonaGenerationJobOptions): Promise<void> {
@@ -127,12 +120,8 @@ export async function runPersonaGenerationJob({
     if (!response.success || !isReadyPersonaConfig(config)) {
       throw Object.assign(new Error(messages.incomplete), { terminal: true, code: "PERSONA_INCOMPLETE_DRAFT" });
     }
-    const slug =
-      workingDraft.editingPersonaSlug ||
-      `onboarding-custom-${workingDraft.personaId}`;
-    const generatedDraft: CustomPersonaDraft = {
+    const generatedDraft: GeneratedPersonaDraft = {
       personaId: workingDraft.personaId,
-      slug,
       name: config.name || description,
       description: config.description || description,
       config,
@@ -142,13 +131,8 @@ export async function runPersonaGenerationJob({
       revision: workingDraft.revision,
       authoringLocale: targetLanguage === "Chinese" ? "zh" : "en",
     };
-    if (workingDraft.editingPersonaSlug) {
-      clearTranscript(slug);
-    }
-    registry.upsert(generatedDraft);
-    onActiveSeedChange(slug);
+    onGenerated(generatedDraft, workingDraft.editingPersonaSlug);
     publishDraft(null);
-    onGenerated();
   } catch (error) {
     if (!isActive()) return;
     const message = (error as Error).message;

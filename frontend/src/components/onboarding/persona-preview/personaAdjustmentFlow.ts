@@ -1,11 +1,10 @@
+import { createStableId, type CustomPersonaDraft } from "@/components/personality/authoring/personaCreationModel";
 import { isReadyPersonaConfig } from "@/utils/personaValidation";
 import type { ChatPreviewRequest } from "../../../api/modules/chatPreview";
 import type { CommunicationLanguage, LanguageCode, LLMConfig } from "../../../api/modules/config";
 import { personasApi } from "../../../api/modules/personas";
 import {
   buildPreviewHistory,
-  createStableId,
-  type CustomPersonaDraft,
   type TranscriptMap,
 } from "./personaPreviewModel";
 import type { PersonaDraftRegistry } from "./usePersonaDraftRegistry";

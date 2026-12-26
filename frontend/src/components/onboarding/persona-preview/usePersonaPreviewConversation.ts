@@ -1,3 +1,4 @@
+import { createStableId } from "@/components/personality/authoring/personaCreationModel";
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -8,7 +9,6 @@ import {
 import type { CommunicationLanguage, LanguageCode, LLMConfig } from "../../../api/modules/config";
 import {
   buildPreviewHistory,
-  createStableId,
   PREVIEW_GUIDANCE_USER_TURN_COUNT,
   splitPreviewReply,
   type PreviewDisplayTurn,

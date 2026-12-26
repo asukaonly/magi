@@ -6,12 +6,12 @@ import {
   type PersonaIntentResolution,
   type PersonalityConfig,
 } from "../api/modules/personas";
-import { runPersonaGenerationJob } from "../components/onboarding/persona-preview/personaGenerationJob";
+import { runPersonaGenerationJob } from "@/components/personality/authoring/personaGenerationJob";
 import {
   createEmptyCreationDraft,
   type PersonaCreationDraft,
-} from "../components/onboarding/persona-preview/personaPreviewModel";
-import { usePersonaGenerationController } from "../components/onboarding/persona-preview/usePersonaGenerationController";
+} from "@/components/personality/authoring/personaCreationModel";
+import { usePersonaGenerationController } from "@/components/personality/authoring/usePersonaGenerationController";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -86,16 +86,8 @@ function controllerOptions(initialCreationDraft: PersonaCreationDraft) {
     disabled: false,
     locale: "zh" as const,
     initialCreationDraft,
-    onActiveSeedChange: vi.fn(),
     onGenerated: vi.fn(),
     onEditRequested: vi.fn(),
-    clearTranscript: vi.fn(),
-    registry: {
-      drafts: [],
-      draftsRef: { current: [] },
-      replace: vi.fn(),
-      upsert: vi.fn(),
-    } as any,
   };
 }
 
@@ -221,9 +213,6 @@ describe("persona generation failure identity", () => {
     setStages: vi.fn(),
     setError: vi.fn(),
     setCompatibilityRetry: vi.fn(),
-    clearTranscript: vi.fn(),
-    registry: { upsert: vi.fn() } as any,
-    onActiveSeedChange: vi.fn(),
     onGenerated: vi.fn(),
     messages: {
       compatibilityRequired: "compatibility",

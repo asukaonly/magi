@@ -1,14 +1,14 @@
-import type { LLMConfig } from "../../../api/modules/config";
-import { personasApi } from "../../../api/modules/personas";
-import type { EditablePersonaReference } from "../PersonaReferenceEditor";
+import type { LLMConfig } from "@/api/modules/config";
+import { personasApi } from "@/api/modules/personas";
 import {
+  type EditablePersonaReference,
   errorCode,
   FAKE_IP_COMPATIBILITY_REQUIRED,
   splitConstraints,
   splitReferenceUrls,
   type FakeIpCompatibilityRetry,
   type PersonaCreationDraft,
-} from "./personaPreviewModel";
+} from "./personaCreationModel";
 
 interface PersonaVerificationMessages {
   compatibilityRequired: string;

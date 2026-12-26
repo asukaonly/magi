@@ -1,8 +1,8 @@
-import type { PersonaGenerationStage } from "../../../api/modules/personas";
+import type { PersonaGenerationStage } from "@/api/modules/personas";
 import type {
   FakeIpCompatibilityRetry,
   PersonaCreationDraft,
-} from "./personaPreviewModel";
+} from "./personaCreationModel";
 
 export interface PersonaGenerationState {
   creationDraft: PersonaCreationDraft | null;

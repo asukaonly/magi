@@ -7,9 +7,9 @@ import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import {
-  ONBOARDING_FIELD_MUTED_CLASS,
-  ONBOARDING_SELECTED_SURFACE_CLASS,
-} from './onboardingStyles';
+  MUTED_FIELD_CLASS,
+  SELECTED_SURFACE_CLASS,
+} from '@/components/ui/formStyles';
 import {
   Select,
   SelectContent,
@@ -23,15 +23,9 @@ import type {
   PersonaResearchPreference,
   PersonaReferenceCandidate,
   PersonaReferenceKind,
-} from '../../api/modules/personas';
+} from '@/api/modules/personas';
 
-export interface EditablePersonaReference {
-  sourceKind: 'original' | PersonaReferenceKind;
-  name: string;
-  workTitle: string;
-  version: string;
-  context: string;
-}
+import { candidateToEditableReference, type EditablePersonaReference } from './personaCreationModel';
 
 interface PersonaReferenceEditorProps {
   resolution: PersonaIntentResolution;
@@ -110,25 +104,6 @@ function candidateLabel(candidate: PersonaReferenceCandidate): string {
     candidate.work_title ? `《${candidate.work_title}》` : '',
     candidate.version || '',
   ].filter(Boolean).join(' · ');
-}
-
-export function defaultFidelityLevel(
-  sourceKind: EditablePersonaReference['sourceKind'],
-): PersonaFidelityLevel {
-  if (sourceKind === 'private_person_reference') return 'traits';
-  return 'natural';
-}
-
-export function candidateToEditableReference(
-  candidate: PersonaReferenceCandidate,
-): EditablePersonaReference {
-  return {
-    sourceKind: candidate.source_kind,
-    name: candidate.name,
-    workTitle: candidate.work_title || '',
-    version: candidate.version || '',
-    context: candidate.context || '',
-  };
 }
 
 export function PersonaReferenceEditor({
@@ -231,7 +206,7 @@ export function PersonaReferenceEditor({
                   <motion.span
                     aria-hidden="true"
                     layoutId={shouldReduceMotion ? undefined : 'persona-reference-candidate-selection'}
-                    className={cn('absolute inset-0 rounded-lg', ONBOARDING_SELECTED_SURFACE_CLASS)}
+                    className={cn('absolute inset-0 rounded-lg', SELECTED_SURFACE_CLASS)}
                     transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
                   />
                 ) : null}
@@ -283,7 +258,7 @@ export function PersonaReferenceEditor({
               <motion.span
                 aria-hidden="true"
                 layoutId={shouldReduceMotion ? undefined : 'persona-reference-candidate-selection'}
-                className={cn('absolute inset-0 rounded-lg', ONBOARDING_SELECTED_SURFACE_CLASS)}
+                className={cn('absolute inset-0 rounded-lg', SELECTED_SURFACE_CLASS)}
                 transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
               />
             ) : null}
@@ -333,7 +308,7 @@ export function PersonaReferenceEditor({
               <SelectTrigger
                 data-testid="persona-reference-source-kind"
                 aria-label={t('personaPreview.reference.sourceKind')}
-                className={cn('mt-1.5', ONBOARDING_FIELD_MUTED_CLASS)}
+                className={cn('mt-1.5', MUTED_FIELD_CLASS)}
               >
                 <SelectValue />
               </SelectTrigger>
@@ -362,7 +337,7 @@ export function PersonaReferenceEditor({
                 value={value.name}
                 disabled={disabled}
                 onChange={(event) => onChange({ ...value, name: event.target.value })}
-                className={cn('mt-1.5', ONBOARDING_FIELD_MUTED_CLASS)}
+                className={cn('mt-1.5', MUTED_FIELD_CLASS)}
               />
             </label>
           )}
@@ -375,7 +350,7 @@ export function PersonaReferenceEditor({
                 value={value.workTitle}
                 disabled={disabled}
                 onChange={(event) => onChange({ ...value, workTitle: event.target.value })}
-                className={cn('mt-1.5', ONBOARDING_FIELD_MUTED_CLASS)}
+                className={cn('mt-1.5', MUTED_FIELD_CLASS)}
               />
             </label>
           )}
@@ -390,7 +365,7 @@ export function PersonaReferenceEditor({
                 rows={2}
                 onChange={(event) => onChange({ ...value, context: event.target.value })}
                 placeholder={t('personaPreview.reference.privateDetailsPlaceholder')}
-                className={cn('mt-1.5 min-h-0 resize-none leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
+                className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
               />
             </label>
           )}
@@ -423,7 +398,7 @@ export function PersonaReferenceEditor({
                     <motion.span
                       aria-hidden="true"
                       layoutId={shouldReduceMotion ? undefined : 'persona-reference-mode-selection'}
-                      className={cn('absolute inset-0 rounded-lg', ONBOARDING_SELECTED_SURFACE_CLASS)}
+                      className={cn('absolute inset-0 rounded-lg', SELECTED_SURFACE_CLASS)}
                       transition={{ duration: shouldReduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
                     />
                   ) : null}
@@ -527,7 +502,7 @@ export function PersonaReferenceEditor({
                     disabled={disabled || !advancedOpen}
                     onChange={(event) => onChange({ ...value, version: event.target.value })}
                     placeholder={t('personaPreview.reference.versionPlaceholder')}
-                    className={cn('mt-1.5', ONBOARDING_FIELD_MUTED_CLASS)}
+                    className={cn('mt-1.5', MUTED_FIELD_CLASS)}
                   />
                 </label>
               )}
@@ -548,7 +523,7 @@ export function PersonaReferenceEditor({
                       rows={2}
                       onChange={(event) => onChange({ ...value, context: event.target.value })}
                       placeholder={t('personaPreview.reference.contextPlaceholder')}
-                      className={cn('mt-1.5 min-h-0 resize-none leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
+                      className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
                     />
                   </label>
                 )}
@@ -566,7 +541,7 @@ export function PersonaReferenceEditor({
                           rows={2}
                           onChange={(event) => onReferenceUrlsTextChange(event.target.value)}
                           placeholder={t('personaPreview.reference.referenceUrlsPlaceholder')}
-                          className={cn('mt-1.5 min-h-0 resize-none leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
+                          className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
                         />
                         {!referenceUrlsValid && (
                           <span
@@ -591,7 +566,7 @@ export function PersonaReferenceEditor({
                   rows={2}
                   onChange={(event) => onConstraintsTextChange(event.target.value)}
                   placeholder={t('personaPreview.reference.constraintsPlaceholder')}
-                  className={cn('mt-1.5 min-h-0 resize-none leading-6', ONBOARDING_FIELD_MUTED_CLASS)}
+                  className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
                 />
               </label>
             </div>

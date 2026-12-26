@@ -1,5 +1,5 @@
 import { useCallback, useReducer, useRef } from "react";
-import type { CustomPersonaDraft } from "./personaPreviewModel";
+import type { CustomPersonaDraft } from "@/components/personality/authoring/personaCreationModel";
 
 type DraftRegistryAction =
   | { type: "replace"; drafts: CustomPersonaDraft[] }

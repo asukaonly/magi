@@ -23,7 +23,8 @@ import { FieldRow } from '@/components/ui/field-row';
 import { SecretField } from '@/components/ui/secret-field';
 import { cn } from '@/lib/utils';
 import type { MemoryModelStatus } from './memoryModelStatus';
-import { ONBOARDING_FIELD_CLASS, ONBOARDING_SELECTED_SURFACE_CLASS } from './onboardingStyles';
+import { ONBOARDING_FIELD_CLASS } from './onboardingStyles';
+import { SELECTED_SURFACE_CLASS } from '@/components/ui/formStyles';
 
 import { OnboardingModelFields } from './OnboardingModelFields';
 import { isMaskedApiKey, providerRequiresApiKey } from './onboardingProviderConfig';
@@ -201,7 +202,7 @@ export function LLMSetupStep({
                     transition={{ duration: shouldReduceMotion ? 0 : 0.14 }}
                     className={cn(
                       'flex min-h-[64px] items-center gap-3 rounded-lg bg-transparent px-4 py-3 text-left shadow-[inset_0_0_0_1px_hsl(var(--border)/0.58)] transition-[background-color,box-shadow,color] duration-200 hover:bg-card hover:shadow-[inset_0_0_0_1px_hsl(var(--border)/0.9),0_8px_24px_-22px_hsl(var(--shadow-color)/0.28)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
-                      selected && ONBOARDING_SELECTED_SURFACE_CLASS,
+                      selected && SELECTED_SURFACE_CLASS,
                     )}
                   >
                     <ProviderIcon

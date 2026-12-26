@@ -3,11 +3,11 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ExternalLink, PencilLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
-import { ONBOARDING_FIELD_MUTED_CLASS } from "../onboardingStyles";
-import { PersonaReferenceEditor } from "../PersonaReferenceEditor";
-import { canConfirmReference, referenceUrlsAreValid } from "./personaPreviewModel";
+import { MUTED_FIELD_CLASS } from "@/components/ui/formStyles";
+import { PersonaReferenceEditor } from "./PersonaReferenceEditor";
+import { canConfirmReference, referenceUrlsAreValid } from "./personaCreationModel";
 import type { PersonaGenerationController } from "./usePersonaGenerationController";
-import { GenerationStageStatusIcon } from "./PersonaPreviewPrimitives";
+import { GenerationStageStatusIcon } from "./GenerationStageStatusIcon";
 
 interface PersonaCreationPanelProps {
   controller: PersonaGenerationController;
@@ -136,7 +136,7 @@ export function PersonaCreationPanel({
                 rows={2}
                 className={cn(
                   "resize-none rounded-lg px-4 py-3 text-base leading-7 disabled:opacity-70",
-                  ONBOARDING_FIELD_MUTED_CLASS,
+                  MUTED_FIELD_CLASS,
                   !showDescriptionSummary && "mt-4",
                 )}
               />

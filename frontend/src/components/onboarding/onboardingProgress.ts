@@ -11,7 +11,7 @@ import {
 import type {
   CustomPersonaDraft,
   PersonaCreationDraft,
-} from "./persona-preview/personaPreviewModel";
+} from "@/components/personality/authoring/personaCreationModel";
 import {
   isPersonaPreviewRoute,
   type PersonaPreviewRoute,

@@ -1,3 +1,4 @@
+import { referenceSummary, type CustomPersonaDraft } from "@/components/personality/authoring/personaCreationModel";
 import { Input } from '@/components/ui/input';
 import { useRef, type RefObject } from "react";
 import { shouldSubmitOnEnter } from '@/utils/keyboard';
@@ -9,8 +10,6 @@ import type { PersonalityConfig } from "../../../api/modules/personas";
 import { PersonaPreviewStarterChips } from "../PersonaPreviewStarterChips";
 import { PersonaProfilePanel } from "../PersonaProfilePanel";
 import {
-  referenceSummary,
-  type CustomPersonaDraft,
   type PresetProfileState,
   type RailItem,
 } from "./personaPreviewModel";
