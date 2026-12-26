@@ -296,9 +296,9 @@ describe('PersonalityModern', () => {
       fireEvent.click(screen.getByRole('button', { name: 'personality.sections.identityCore' }));
     }
 
-    const lovedField = screen.getByText('personality.fields.valuesLoved').closest('label');
-    const rejectedField = screen.getByText('personality.fields.valuesRejected').closest('label');
-    const attentionField = screen.getByText('personality.fields.attentionBiases').closest('label');
+    const lovedField = screen.getByRole('textbox', { name: 'personality.fields.valuesLoved' }).parentElement;
+    const rejectedField = screen.getByRole('textbox', { name: 'personality.fields.valuesRejected' }).parentElement;
+    const attentionField = screen.getByRole('textbox', { name: 'personality.fields.attentionBiases' }).parentElement;
 
     expect(lovedField).toHaveClass('flex', 'flex-col', 'gap-2');
     expect(lovedField).toHaveClass('bg-muted/20');
@@ -338,9 +338,9 @@ describe('PersonalityModern', () => {
       fireEvent.click(screen.getByRole('button', { name: 'personality.sections.idiolect' }));
     }
 
-    const availableField = screen.getByText('personality.fields.vocabAvailable').closest('label');
-    const avoidedField = screen.getByText('personality.fields.vocabAvoided').closest('label');
-    const quirksField = screen.getByText('personality.fields.structuralQuirks').closest('label');
+    const availableField = screen.getByRole('textbox', { name: 'personality.fields.vocabAvailable' }).parentElement;
+    const avoidedField = screen.getByRole('textbox', { name: 'personality.fields.vocabAvoided' }).parentElement;
+    const quirksField = screen.getByRole('textbox', { name: 'personality.fields.structuralQuirks' }).parentElement;
 
     expect(availableField).toHaveClass('flex', 'flex-col', 'gap-2');
     expect(availableField).toHaveClass('bg-muted/20');

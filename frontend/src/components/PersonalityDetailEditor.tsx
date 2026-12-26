@@ -140,32 +140,68 @@ const HelpTooltip: React.FC<{ label: string; help: string }> = ({ label, help })
   );
 };
 
-const FieldLabel: React.FC<{ label: string; help?: string }> = ({ label, help }) => (
+const FieldLabel: React.FC<{ label: string; help?: string; htmlFor?: string }> = ({ label, help, htmlFor }) => (
   <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 text-xs font-medium text-muted-foreground">
-    <span className="min-w-0">{label}</span>
+    {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}
     {help ? <HelpTooltip label={label} help={help} /> : null}
   </span>
 );
 
-const StackedTextareaField: React.FC<{
+interface StackedFieldProps {
   label: string;
-  help?: string;
-  value: string;
-  minHeight?: number;
+  help: string;
   placeholder?: string;
-  onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
-}> = ({ label, help, value, minHeight = 76, placeholder, onChange }) => (
-  <label className="flex flex-col gap-2 rounded-md bg-muted/20 px-3 py-3 transition-colors duration-200 focus-within:bg-muted/30">
-    <FieldLabel label={label} help={help} />
-    <AutoResizeTextarea
-      value={value}
-      minHeight={minHeight}
+  minHeight?: number;
+  blocks?: boolean;
+}
+
+const StackedTextareaField = ({
+  label, help, minHeight = 76, placeholder, blocks, ...textarea
+}: StackedFieldProps & Pick<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange' | 'onBlur'>) => {
+  const id = React.useId();
+  return (
+    <div className={blocks ? 'flex flex-col gap-1.5' : 'flex flex-col gap-2 rounded-md bg-muted/20 px-3 py-3 transition-colors duration-200 focus-within:bg-muted/30'}>
+      <FieldLabel htmlFor={id} label={label} help={help} />
+      <span className="sr-only" id={id + '-help'}>{help}</span>
+      <AutoResizeTextarea
+        id={id}
+        aria-describedby={id + '-help'}
+        minHeight={minHeight}
+        placeholder={placeholder}
+        className={blocks ? undefined : 'w-full bg-background/80 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.22)]'}
+        {...textarea}
+      />
+    </div>
+  );
+};
+
+const ListField: React.FC<StackedFieldProps & {
+  items: string[];
+  onChange: (items: string[]) => void;
+}> = ({ label, help, items, blocks = false, placeholder, onChange }) => {
+  const [editing, setEditing] = React.useState<string | null>(null);
+  const parse = blocks ? parseBlocks : parseLines;
+  const format = blocks ? toBlocks : toLines;
+  const value = format(items);
+  // Preserve separators, composition and trailing spaces while publishing clean arrays.
+  const text = editing !== null && format(parse(editing)) === value ? editing : value;
+  return (
+    <StackedTextareaField
+      label={label}
+      help={help}
+      blocks={blocks}
+      value={text}
+      minHeight={blocks ? 116 : 76}
       placeholder={placeholder}
-      className="w-full bg-background/80 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.22)]"
-      onChange={onChange}
+      onBlur={() => setEditing(null)}
+      onChange={(event) => {
+        const raw = event.target.value;
+        setEditing(raw);
+        onChange(parse(raw));
+      }}
     />
-  </label>
-);
+  );
+};
 
 const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
   config,
@@ -175,6 +211,7 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
   uploadingAvatar = false,
   avatarFilename,
 }) => {
+  const fieldId = React.useId();
   const [closenessOpen, setClosenessOpen] = React.useState(false);
   const [closenessUnlocked, setClosenessUnlocked] = React.useState(false);
   const [closenessConfirmOpen, setClosenessConfirmOpen] = React.useState(false);
@@ -195,17 +232,17 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
       defaultOpen={defaultOpen}
     >
       <div className="grid gap-3 md:grid-cols-2">
-        <label className="flex flex-col gap-1.5">
-          <FieldLabel label={t('personality.fields.name')} help={t('personality.fieldHelp.name')} />
-          <Input value={config.name} onChange={(event) => patch((draft) => { draft.name = event.target.value; })} />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <FieldLabel label={t('personality.fields.description')} help={t('personality.fieldHelp.description')} />
-          <Input value={config.description} onChange={(event) => patch((draft) => { draft.description = event.target.value; })} />
-        </label>
+        <div className="flex flex-col gap-1.5">
+          <FieldLabel htmlFor={fieldId + '-name'} label={t('personality.fields.name')} help={t('personality.fieldHelp.name')} />
+          <Input id={fieldId + '-name'} value={config.name} onChange={(event) => patch((draft) => { draft.name = event.target.value; })} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <FieldLabel htmlFor={fieldId + '-description'} label={t('personality.fields.description')} help={t('personality.fieldHelp.description')} />
+          <Input id={fieldId + '-description'} value={config.description} onChange={(event) => patch((draft) => { draft.description = event.target.value; })} />
+        </div>
         {onAvatarUpload && (
-          <label className="flex flex-col gap-1.5 md:col-span-2">
-            <FieldLabel label={t('personality.fields.avatar')} help={t('personality.fieldHelp.avatar')} />
+          <div className="flex flex-col gap-1.5 md:col-span-2">
+            <FieldLabel htmlFor="personality-detail-avatar-upload" label={t('personality.fields.avatar')} help={t('personality.fieldHelp.avatar')} />
             <div className="flex flex-wrap items-center gap-2">
               <input
                 id="personality-detail-avatar-upload"
@@ -226,7 +263,7 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
               </Button>
               <span className="text-xs text-muted-foreground">{avatarFilename || t('personality.noAvatar')}</span>
             </div>
-          </label>
+          </div>
         )}
       </div>
     </Section>
@@ -239,36 +276,36 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
       defaultOpen={defaultOpen}
     >
       <div className="grid gap-3">
-        <label className="flex flex-col gap-1.5">
-          <FieldLabel label={t('personality.fields.identityStatement')} help={t('personality.fieldHelp.identityStatement')} />
-          <AutoResizeTextarea
+        <div className="flex flex-col gap-1.5">
+          <FieldLabel htmlFor={fieldId + '-identityStatement'} label={t('personality.fields.identityStatement')} help={t('personality.fieldHelp.identityStatement')} />
+          <AutoResizeTextarea id={fieldId + '-identityStatement'}
             value={config.identity_core.identity_statement}
             minHeight={120}
             className="w-full"
             onChange={(event) => patch((draft) => { draft.identity_core.identity_statement = event.target.value; })}
           />
-        </label>
+        </div>
         <div className="grid gap-3">
-          <StackedTextareaField
+          <ListField
             label={t('personality.fields.valuesLoved')}
             placeholder={t('personality.placeholders.onePerLine')}
             help={t('personality.fieldHelp.valuesLoved')}
-            value={toLines(config.identity_core.values_loved)}
-            onChange={(event) => patch((draft) => { draft.identity_core.values_loved = parseLines(event.target.value); })}
+            items={config.identity_core.values_loved}
+            onChange={(items) => patch((draft) => { draft.identity_core.values_loved = items; })}
           />
-          <StackedTextareaField
+          <ListField
             label={t('personality.fields.valuesRejected')}
             placeholder={t('personality.placeholders.onePerLine')}
             help={t('personality.fieldHelp.valuesRejected')}
-            value={toLines(config.identity_core.values_rejected)}
-            onChange={(event) => patch((draft) => { draft.identity_core.values_rejected = parseLines(event.target.value); })}
+            items={config.identity_core.values_rejected}
+            onChange={(items) => patch((draft) => { draft.identity_core.values_rejected = items; })}
           />
-          <StackedTextareaField
+          <ListField
             label={t('personality.fields.attentionBiases')}
             placeholder={t('personality.placeholders.onePerLine')}
             help={t('personality.fieldHelp.attentionBiases')}
-            value={toLines(config.identity_core.attention_biases)}
-            onChange={(event) => patch((draft) => { draft.identity_core.attention_biases = parseLines(event.target.value); })}
+            items={config.identity_core.attention_biases}
+            onChange={(items) => patch((draft) => { draft.identity_core.attention_biases = items; })}
           />
         </div>
       </div>
@@ -282,35 +319,35 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
       defaultOpen={defaultOpen}
     >
       <div className="grid gap-3">
-        <label className="flex flex-col gap-1.5">
-          <FieldLabel label={t('personality.fields.sentenceStyle')} help={t('personality.fieldHelp.sentenceStyle')} />
-          <AutoResizeTextarea
+        <div className="flex flex-col gap-1.5">
+          <FieldLabel htmlFor={fieldId + '-sentenceStyle'} label={t('personality.fields.sentenceStyle')} help={t('personality.fieldHelp.sentenceStyle')} />
+          <AutoResizeTextarea id={fieldId + '-sentenceStyle'}
             value={config.idiolect.sentence_style}
             className="w-full"
             onChange={(event) => patch((draft) => { draft.idiolect.sentence_style = event.target.value; })}
           />
-        </label>
+        </div>
         <div className="grid gap-3">
-          <StackedTextareaField
+          <ListField
             label={t('personality.fields.vocabAvailable')}
             placeholder={t('personality.placeholders.onePerLine')}
             help={t('personality.fieldHelp.vocabAvailable')}
-            value={toLines(config.idiolect.vocab_available)}
-            onChange={(event) => patch((draft) => { draft.idiolect.vocab_available = parseLines(event.target.value); })}
+            items={config.idiolect.vocab_available}
+            onChange={(items) => patch((draft) => { draft.idiolect.vocab_available = items; })}
           />
-          <StackedTextareaField
+          <ListField
             label={t('personality.fields.vocabAvoided')}
             placeholder={t('personality.placeholders.onePerLine')}
             help={t('personality.fieldHelp.vocabAvoided')}
-            value={toLines(config.idiolect.vocab_avoided)}
-            onChange={(event) => patch((draft) => { draft.idiolect.vocab_avoided = parseLines(event.target.value); })}
+            items={config.idiolect.vocab_avoided}
+            onChange={(items) => patch((draft) => { draft.idiolect.vocab_avoided = items; })}
           />
-          <StackedTextareaField
+          <ListField
             label={t('personality.fields.structuralQuirks')}
             placeholder={t('personality.placeholders.onePerLine')}
             help={t('personality.fieldHelp.structuralQuirks')}
-            value={toLines(config.idiolect.structural_quirks)}
-            onChange={(event) => patch((draft) => { draft.idiolect.structural_quirks = parseLines(event.target.value); })}
+            items={config.idiolect.structural_quirks}
+            onChange={(items) => patch((draft) => { draft.idiolect.structural_quirks = items; })}
           />
         </div>
       </div>
@@ -323,32 +360,31 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
       <div key={key} className="rounded-md border border-border/70 p-2">
         <div className="mb-2 text-sm font-medium text-foreground">{t(`personality.registers.${key}`)}</div>
         <div className="grid gap-2">
-          <label className="flex flex-col gap-1.5">
-            <FieldLabel label={t('personality.fields.registerDescription')} help={t('personality.fieldHelp.registerDescription')} />
-            <Input
+          <div className="flex flex-col gap-1.5">
+            <FieldLabel htmlFor={fieldId + '-registerDescription' + key} label={t('personality.fields.registerDescription')} help={t('personality.fieldHelp.registerDescription')} />
+            <Input id={fieldId + '-registerDescription' + key}
               value={register.description}
               placeholder={t('personality.fields.registerDescription')}
               onChange={(event) => updateRegister(key, { ...register, description: event.target.value })}
             />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <FieldLabel label={t('personality.fields.registerBehavior')} help={t('personality.fieldHelp.registerBehavior')} />
-            <AutoResizeTextarea
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <FieldLabel htmlFor={fieldId + '-registerBehavior' + key} label={t('personality.fields.registerBehavior')} help={t('personality.fieldHelp.registerBehavior')} />
+            <AutoResizeTextarea id={fieldId + '-registerBehavior' + key}
               value={register.behavior}
               minHeight={76}
               placeholder={t('personality.fields.registerBehavior')}
               onChange={(event) => updateRegister(key, { ...register, behavior: event.target.value })}
             />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <FieldLabel label={t('personality.fields.registerExamples')} help={t('personality.fieldHelp.registerExamples')} />
-            <AutoResizeTextarea
-              value={toBlocks(register.examples)}
-              minHeight={116}
-              placeholder={t('personality.placeholders.registerExamples')}
-              onChange={(event) => updateRegister(key, { ...register, examples: parseBlocks(event.target.value) })}
-            />
-          </label>
+          </div>
+          <ListField
+            blocks
+            label={t('personality.fields.registerExamples')}
+            help={t('personality.fieldHelp.registerExamples')}
+            items={register.examples}
+            placeholder={t('personality.placeholders.registerExamples')}
+            onChange={(examples) => updateRegister(key, { ...register, examples })}
+          />
         </div>
       </div>
     );
@@ -392,9 +428,9 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
               </Button>
             </div>
             <div className="grid gap-3">
-              <label className="flex flex-col gap-1.5">
-                <FieldLabel label={t('personality.fields.shiftWhen')} help={t('personality.fieldHelp.shiftWhen')} />
-                <Input
+              <div className="flex flex-col gap-1.5">
+                <FieldLabel htmlFor={fieldId + '-shiftWhen' + index} label={t('personality.fields.shiftWhen')} help={t('personality.fieldHelp.shiftWhen')} />
+                <Input id={fieldId + '-shiftWhen' + index}
                   value={item.when}
                   placeholder={t('personality.fields.shiftWhen')}
                   onChange={(event) =>
@@ -406,10 +442,10 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
                     })
                   }
                 />
-              </label>
-              <label className="flex flex-col gap-1.5">
-                <FieldLabel label={t('personality.fields.shiftBehavior')} help={t('personality.fieldHelp.shiftBehavior')} />
-                <AutoResizeTextarea
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <FieldLabel htmlFor={fieldId + '-shiftBehavior' + index} label={t('personality.fields.shiftBehavior')} help={t('personality.fieldHelp.shiftBehavior')} />
+                <AutoResizeTextarea id={fieldId + '-shiftBehavior' + index}
                   value={item.shift}
                   minHeight={72}
                   placeholder={t('personality.fields.shiftBehavior')}
@@ -422,7 +458,7 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
                     })
                   }
                 />
-              </label>
+              </div>
               <div className="flex items-center justify-between gap-3 rounded-md bg-muted/20 px-3 py-2">
                 <FieldLabel label={t('personality.fields.seriousClamp')} help={t('personality.fieldHelp.seriousClamp')} />
                 <Switch
@@ -529,14 +565,14 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
       description={t('personality.sectionDescriptions.appearance')}
       defaultOpen={false}
     >
-      <label className="flex flex-col gap-1.5">
-        <FieldLabel label={t('personality.fields.appearancePrompt')} help={t('personality.fieldHelp.appearancePrompt')} />
-        <AutoResizeTextarea
+      <div className="flex flex-col gap-1.5">
+        <FieldLabel htmlFor={fieldId + '-appearancePrompt'} label={t('personality.fields.appearancePrompt')} help={t('personality.fieldHelp.appearancePrompt')} />
+        <AutoResizeTextarea id={fieldId + '-appearancePrompt'}
           value={config.appearance_prompt}
           className="w-full"
           onChange={(event) => patch((draft) => { draft.appearance_prompt = event.target.value; })}
         />
-      </label>
+      </div>
     </Section>
   );
 

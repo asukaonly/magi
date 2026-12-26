@@ -419,6 +419,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
           ) : detailReady ? (
             <section className="pt-1">
               <PersonalityDetailEditor
+                key={selectedId}
                 config={config}
                 patch={patch}
                 t={t}
