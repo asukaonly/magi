@@ -71,6 +71,8 @@ async def test_missing_detail_retries_even_with_many_hits_and_rechecks_authority
               new=AsyncMock(return_value=governance)) as checks,
     ):
         result = await run()
+    assert result.trace["query_expansion_status"] == "success"
+    assert result.trace["query_expansion_added"] == 1
     assert checks.await_count == 2
     chat.assert_awaited_once()
     assert chat.await_args.kwargs["messages"] == [{"role": "user", "content": _QUESTION}]
@@ -105,6 +107,7 @@ async def test_reuse_intent_variants_and_bound_search():
     with patch(_MODULE + "service_query_expansion.execute_layer_plan", new=AsyncMock(return_value=[])) as execute:
         result = await run()
     assert [c.args[0].conditions.content_query for c in execute.await_args_list] == ["booking", "lesson"]
+    assert result.trace["query_expansion_status"] == "no_gain"
     assert result.trace["query_expansion_source"] == "merged_intent"
     chat.assert_not_awaited()
 
@@ -116,7 +119,7 @@ async def test_timeout_retains_first_pass_and_cancellation_propagates():
     payload.l1_events = [_row("first", "Piano appointment")]
     with patch(_MODULE + "service_query_expansion.execute_layer_plan", new=blocked):
         result = await run()
-    assert result.trace["query_expansion_skipped"] == "timeout"
+    assert result.trace["query_expansion_status"] == "timeout"
     assert result.l1_events[0]["event_id"] == "first"
     with patch(_MODULE + "service_query_expansion.execute_layer_plan", new=AsyncMock(side_effect=asyncio.CancelledError)):
         with pytest.raises(asyncio.CancelledError):

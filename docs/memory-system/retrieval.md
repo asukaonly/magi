@@ -850,7 +850,20 @@ eligible. Normal archive search, corrections and sufficiency checks still
 run. Retain supplied semantic variants and the dedicated missing
 fact path. The single interactive expansion attempt has a six-second limit
 within the shared request budget. Chat and tools keep their own timeouts.
-Paired reads never use the active-store coverage shortcut.
+Paired reads never use the active-store coverage shortcut. For automatic
+`exact_fact` browsing, also require a successful intent with sample coverage,
+no fact question, no failed primary plans and no incomplete assertion semantics.
+A unique hit among multiple eligible originals is insufficient.
+
+Standalone expansion requests and validates a single JSON object
+`{"queries":["..."]}`. An explicit empty array is valid. The trace records
+`query_expansion_source`, `query_expansion_count` (usable phrases) and
+`query_expansion_added` (distinct additional candidate originals, before
+fusion, with missing-fact candidates counted after their separate governance).
+Never include generated phrases in the expansion trace. `query_expansion_status`
+distinguishes success, empty, no_gain, skipped, timeout, output_limit,
+invalid_output and error. A failed supplement preserves the primary results.
+A duplicate original can still contribute to ranking when no new ID is added.
 
 The debug retrieval trace carries request-scoped `timing_ms` measurements.
 Total is wall time inside the hybrid service. Intent, L1 paths, plan execution,

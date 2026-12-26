@@ -7,7 +7,7 @@ from typing import Any, Optional, Protocol, cast
 
 from ...core.operation_timing import measure
 from ...utils.diagnostic_logging import full_content_logging_enabled
-from ..answer_support import requested_fact
+from ..answer_support import is_fact_question, requested_fact
 from .evidence_selection import is_single_fact
 from .handlers import L1Handler, L2Handler, L3Handler, L4Handler
 from .grounding_filter import GroundingFilter
@@ -32,10 +32,18 @@ def _can_omit_redundant_expansion(
     """Limit coverage checks to automatic, ordinary original-record browsing."""
     if not request.interactive_search or request.query_mode or request.archive_cursor or request.include_conversation:
         return False
+    mode = payload.trace.get("resolved_query_mode")
     shape = decision.recall_shape
+    if mode == "exact_fact":
+        # A mode alone cannot distinguish a search term from a request for proof.
+        if (decision.source != "llm" or shape.desired_coverage != "sample"
+                or is_fact_question(request.query) or payload.trace.get("assertion_semantic_incomplete")
+                or any(plan.get("status") != "ok" for plan in payload.trace.get("plan_executions", []))):
+            return False
+    elif mode != "event_stream":
+        return False
     return (
-        payload.trace.get("resolved_query_mode") == "event_stream"
-        and len(payload.l1_events) == 1 and count_payload_results(payload) == 1
+        len(payload.l1_events) == 1 and count_payload_results(payload) == 1
         and not payload.l0_workbench and not payload.structured_results
         and config.fallback_trigger_threshold <= 1 and not config.confidence_fallback_enabled
         and not payload.trace.get("indexical_resolved")
@@ -118,6 +126,7 @@ class HybridRetrievalExecutionMixin(
             payload=payload,
         )
         await measure("plans", self._execute_primary_plans(primary_plans, payload, l1=l1, request=request))
+        payload.trace["query_expansion_status"] = "skipped"
         requirement = None
         if (host._config.query_expansion_enabled and getattr(decision, "source", None) != "rule_fast_path"
                 and l1 is not None and not request.include_conversation
@@ -225,6 +234,7 @@ class HybridRetrievalExecutionMixin(
         l1: L1Handler | None,
     ) -> None:
         if not host._config.query_expansion_enabled:
+            payload.trace["query_expansion_skipped"] = "disabled"
             return
         if getattr(decision, "source", None) == "rule_fast_path":
             payload.trace["query_expansion_skipped"] = "rule_fast_path"
@@ -249,22 +259,24 @@ class HybridRetrievalExecutionMixin(
             payload.trace["query_expansion_skipped"] = "merged_intent_sufficient"
             return
 
-        if host._llm_provider_bridge:
-            if (
-                l1 is not None
-                and _can_omit_redundant_expansion(request, decision, payload, host._config)
-                and await l1.covers_literal_scope(request, decision.time_range, payload.l1_events)
-                and await _archives_empty(host)
-            ):
-                payload.trace["query_expansion_skipped"] = "literal_scope_covered"
-                return
-            await self._run_query_expansion(
-                original_query=request.query,
-                request=request,
-                payload=payload,
-                time_range=decision.time_range,
-                l1=l1,
-            )
+        if not host._llm_provider_bridge:
+            payload.trace["query_expansion_skipped"] = "unavailable"
+            return
+        if (
+            l1 is not None
+            and _can_omit_redundant_expansion(request, decision, payload, host._config)
+            and await l1.covers_literal_scope(request, decision.time_range, payload.l1_events)
+            and await _archives_empty(host)
+        ):
+            payload.trace["query_expansion_skipped"] = "literal_scope_covered"
+            return
+        await self._run_query_expansion(
+            original_query=request.query,
+            request=request,
+            payload=payload,
+            time_range=decision.time_range,
+            l1=l1,
+        )
 
     async def _run_retrieval_backstops(
         self,

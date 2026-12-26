@@ -26,7 +26,7 @@ async def search_memory(request: RetrievalRequest, http: Request):
     with interactive_model_budget() as budget:
         response = await _search(request, http, preview=False)
     response["trace"]["model_budget"] = budget.trace()
-    if response["trace"].get("query_expansion_skipped") == "timeout":
+    if response["trace"].get("query_expansion_status") == "timeout":
         # The outer evidence-plan deadline can cancel the provider before its own timeout.
         response["trace"]["model_budget"]["degraded"] = True
     return response

@@ -242,7 +242,8 @@ async def test_memory_query_fast_path_and_merged_intent_with_thresholded_groundi
     )
     assert complex_payload.trace["intent_source"] == "llm"
     assert complex_payload.trace["query_expansion_source"] == "merged_intent"
-    assert complex_payload.trace["query_expansion_queries"] == ["tokio runtime", "async await rust"]
+    assert complex_payload.trace["query_expansion_count"] == 2
+    assert "query_expansion_queries" not in complex_payload.trace
     assert complex_payload.trace["grounding_filter"]["applied"] is False
     assert bridge.chat.await_count == 1
 

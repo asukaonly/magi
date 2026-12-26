@@ -320,6 +320,9 @@ async def test_standalone_expansion_requires_room_for_another_original():
         trace = await run()
         expansion.assert_not_awaited()
         assert trace["query_expansion_skipped"] == "literal_scope_covered"
+        browse = replace(decision, recall_shape=RecallShape(desired_coverage="sample"))
+        assert (await run(mode="exact_fact", intent=browse))["query_expansion_skipped"] == "literal_scope_covered"
+        expansion.assert_not_awaited()
         scope = store.query_events.await_args.kwargs
         assert (scope["user_id"], scope["limit"], scope["start_time"], scope["end_time"]) == ("me", 2, 12, 27)
         assert not scope.get("query")
@@ -341,6 +344,10 @@ async def test_standalone_expansion_requires_room_for_another_original():
             {"intent": replace(decision, recall_shape=RecallShape(operation="count"))},
             {"intent": replace(decision, expanded_queries=["京都"])},
             {"mode": "current_state"}, {"mode": "exact_fact"}, {"events": []},
+            {"mode": "exact_fact", "intent": replace(browse, source="rule_fallback")},
+            {"mode": "exact_fact", "intent": replace(browse, planned_day="2024-04-02")},
+            {"mode": "exact_fact", "intent": browse, "query": replace(request, query_mode="exact_fact")},
+            {"mode": "exact_fact", "intent": browse, "events": [event, event]},
             {"l2_assertions": [{"text": "Kyoto"}]}, {"l3_reflections": [{"content": "Kyoto"}]},
         ):
             await run(**args)

@@ -20,6 +20,14 @@ def _expansion_timeout(config: RetrievalConfig, request: RetrievalQuery) -> floa
     return config.interactive_expansion_timeout_seconds if request.interactive_search else config.query_expansion_timeout_seconds
 
 
+def _record_gain(payload: RetrievalPayload, prior_ids: set[str], results: list[dict[str, Any]]) -> None:
+    """Count distinct additional originals, never duplicate ranking contributions."""
+    added = {row["event_id"] for row in results if row.get("event_id")} - prior_ids
+    payload.trace["query_expansion_added"] = len(added)
+    if payload.trace.get("query_expansion_status") == "success" and not added:
+        payload.trace["query_expansion_status"] = "no_gain"
+
+
 class HybridRetrievalQueryExpansionMixin:
     """Generate expanded query variants and run additional L1 evidence plans."""
 
@@ -70,9 +78,10 @@ class HybridRetrievalQueryExpansionMixin:
         try:
             await asyncio.wait_for(retrieve(), timeout=_expansion_timeout(host._config, request))
         except asyncio.TimeoutError:
-            payload.trace["query_expansion_skipped"] = "timeout"
+            payload.trace["query_expansion_status"] = "timeout"
             return
         payload.trace.update(extra.trace)
+        _record_gain(payload, {row["event_id"] for row in payload.l1_events if row.get("event_id")}, extra.l1_events)
         if not extra.l1_events:
             return
         payload.trace["query_expansion_eligible"] = len(extra.l1_events)
@@ -101,6 +110,7 @@ class HybridRetrievalQueryExpansionMixin:
         if precomputed_queries is not None:
             expanded_queries = [q.strip() for q in precomputed_queries if isinstance(q, str) and q.strip()]
             payload.trace["query_expansion_source"] = "merged_intent"
+            payload.trace["query_expansion_status"] = "success"
         else:
             from .query_expander import QueryExpander
 
@@ -125,13 +135,10 @@ class HybridRetrievalQueryExpansionMixin:
             seen.add(normalized.casefold())
             unique.append(normalized)
         expanded_queries = unique[:max(0, min(5, host._config.query_expansion_max_expansions))]
+        payload.trace["query_expansion_count"] = len(expanded_queries)
         if not expanded_queries:
+            _record_gain(payload, set(), [])
             return
-
-        if missing_field:
-            payload.trace["query_expansion_count"] = len(expanded_queries)
-        else:
-            payload.trace["query_expansion_queries"] = expanded_queries
 
         expansion_plans = [
             LayerQueryPlan(
@@ -163,17 +170,17 @@ class HybridRetrievalQueryExpansionMixin:
             ],
             return_exceptions=True,
         )
-        added = 0
+        prior = len(payload.l1_events)
+        prior_ids = {row["event_id"] for row in payload.l1_events if row.get("event_id")}
         for plan, result in zip(expansion_plans, expansion_results, strict=True):
             if isinstance(result, asyncio.CancelledError):
                 raise result
             if isinstance(result, Exception):
+                payload.trace["query_expansion_status"] = "error"
                 logger.warning("Query expansion plan failed: %s", type(result).__name__)
                 continue
-            if isinstance(result, list):
-                added += len(result)
             host._merge_result(payload, plan.layer, result)
-        payload.trace["query_expansion_added"] = added
+        _record_gain(payload, prior_ids, payload.l1_events[prior:])
 
 
 __all__ = ["HybridRetrievalQueryExpansionMixin"]
