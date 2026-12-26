@@ -256,7 +256,7 @@ async def test_ambiguous_durable_refund_is_not_retried() -> None:
             self.llm_calls += int(kwargs["count"])
             return (True, 2, self.llm_calls, 8, 0)
 
-        async def release_task_execution_llm_calls(self, **kwargs):  # type: ignore[no-untyped-def]
+        async def release_task_execution_budget(self, **kwargs):  # type: ignore[no-untyped-def]
             self.release_calls += 1
             self.llm_calls -= int(kwargs["count"])
             raise RuntimeError("connection closed after commit")

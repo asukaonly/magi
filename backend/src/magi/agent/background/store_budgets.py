@@ -98,15 +98,20 @@ class BackgroundTaskBudgetStoreMixin:
                 raise
         return (accepted, *self._budget_state(row))
 
-    async def release_task_execution_llm_calls(
+    async def release_task_execution_budget(
         self,
         *,
         root_turn_id: str,
+        resource: str,
         count: int,
     ) -> tuple[int, int, int, int] | None:
         task_id = str(root_turn_id or "").strip()
         if not task_id:
             raise ValueError("Background task budget identity is required")
+        columns = _RESOURCE_COLUMNS.get(resource)
+        if columns is None:
+            raise ValueError(f"Unknown task budget resource: {resource}")
+        used_column = columns[0]
         if count < 1:
             raise ValueError("Task budget releases must be positive")
         await self.initialize()
@@ -118,12 +123,12 @@ class BackgroundTaskBudgetStoreMixin:
                 if row is None:
                     await db.commit()
                     return None
-                if count > int(row["task_llm_calls_used"]):
-                    raise ValueError("Cannot release more LLM calls than are reserved")
+                if count > int(row[used_column]):
+                    raise ValueError("Cannot release more capacity than was reserved")
                 await db.execute(
-                    """
+                    f"""
                     UPDATE background_tasks
-                    SET task_llm_calls_used = task_llm_calls_used - ?
+                    SET {used_column} = {used_column} - ?
                     WHERE task_id = ?
                     """,
                     (count, task_id),

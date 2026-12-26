@@ -1304,6 +1304,12 @@ truth outside `run_plans`.
 
 ## Child Runs
 
+The root budget has two independent counters. The storage port uses
+`reserve_task_execution_budget` and `release_task_execution_budget` with an
+explicit resource (`llm_calls` or `worker_launches`). Releasing a rejected
+reservation must leave the other counter unchanged. Started children consume
+their launch even if they later fail or are cancelled.
+
 For batched launches, [worker launch options](../backend/src/magi/agent/workers/worker_launch_options.py) resolve per-worker overrides and validate iteration and retry limits before dispatch.
 
 The parent model decides whether decomposition is useful by calling the `agent`

@@ -55,10 +55,11 @@ class TaskExecutionBudgetStore(Protocol):
         max_worker_launches: int,
     ) -> tuple[bool, int, int, int, int]: ...
 
-    async def release_task_execution_llm_calls(
+    async def release_task_execution_budget(
         self,
         *,
         root_turn_id: str,
+        resource: str,
         count: int,
     ) -> tuple[int, int, int, int] | None: ...
 
@@ -106,20 +107,27 @@ class TaskExecutionBudget:
 
     async def release_llm_calls(self, count: int = 1) -> None:
         """Release capacity reserved for calls that will no longer run."""
+        await self._release("llm_calls", count)
+
+    async def release_worker_launches(self, count: int) -> None:
+        """Release a rejected group before any of its child runs became visible."""
+        await self._release("worker_launches", count)
+
+    async def _release(self, resource: str, count: int) -> None:
         if count < 1:
             raise ValueError("Task budget releases must be positive")
         async with self._lock:
             if self.store is not None and self.root_turn_id is not None:
-                state = await self.store.release_task_execution_llm_calls(
-                    root_turn_id=self.root_turn_id,
-                    count=count,
+                state = await self.store.release_task_execution_budget(
+                    root_turn_id=self.root_turn_id, resource=resource, count=count,
                 )
                 if state is not None:
                     self._apply_state(state)
                 return
-            if count > self.llm_calls:
-                raise ValueError("Cannot release more LLM calls than are reserved")
-            self.llm_calls -= count
+            used = int(getattr(self, resource))
+            if count > used:
+                raise ValueError("Cannot release more capacity than was reserved")
+            setattr(self, resource, used - count)
 
     async def _reserve(
         self,

@@ -158,6 +158,14 @@ async def test_task_budget_persists_across_store_instances(
     assert first == (True, 2, 1, 1, 0)
     assert second == (True, 2, 2, 1, 0)
     assert rejected == (False, 2, 2, 1, 0)
+    assert await restarted.reserve_task_execution_budget(
+        root_turn_id=task.task_id, resource="worker_launches", count=1, max_llm_calls=2, max_worker_launches=1,
+    ) == (True, 2, 2, 1, 1)
+    assert await store.release_task_execution_budget(
+        root_turn_id=task.task_id, resource="worker_launches", count=1,
+    ) == (2, 2, 1, 0)
+    with pytest.raises(ValueError):
+        await store.release_task_execution_budget(root_turn_id=task.task_id, resource="worker_launches", count=1)
 
 
 def _effect_intent(

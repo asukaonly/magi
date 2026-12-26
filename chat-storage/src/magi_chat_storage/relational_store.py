@@ -342,11 +342,11 @@ class RelationalChatRepository:
             max_worker_launches=max_worker_launches,
         )
 
-    async def release_task_execution_llm_calls(
-        self, *, root_turn_id: str, count: int,
+    async def release_task_execution_budget(
+        self, *, root_turn_id: str, resource: str, count: int,
     ) -> tuple[int, int, int, int] | None:
-        return await self._execution_budgets.release_task_execution_llm_calls(
-            root_turn_id=root_turn_id, count=count,
+        return await self._execution_budgets.release_task_execution_budget(
+            root_turn_id=root_turn_id, resource=resource, count=count,
         )
 
     async def record_consumed(

@@ -103,15 +103,20 @@ class TaskExecutionBudgets:
                 raise
         return (accepted, *self._budget_state(row))
 
-    async def release_task_execution_llm_calls(
+    async def release_task_execution_budget(
         self,
         *,
         root_turn_id: str,
+        resource: str,
         count: int,
     ) -> tuple[int, int, int, int] | None:
-        """Release unused prepaid LLM capacity from the durable counter."""
+        """Release a bounded reservation for work that did not run."""
         if not str(root_turn_id or "").strip():
             raise ValueError("Task budget root_turn_id is required")
+        columns = _RESOURCE_COLUMNS.get(resource)
+        if columns is None:
+            raise ValueError(f"Unknown task budget resource: {resource}")
+        used_column = columns[0]
         if count < 1:
             raise ValueError("Task budget releases must be positive")
         await self._connections.initialize()
@@ -126,14 +131,14 @@ class TaskExecutionBudgets:
                     # so release is idempotently complete.
                     await db.commit()
                     return None
-                if count > int(row["llm_calls_used"]):
-                    raise ValueError("Cannot release more LLM calls than are reserved")
+                if count > int(row[used_column]):
+                    raise ValueError("Cannot release more capacity than was reserved")
                 await db.execute(
-                    """
+                    statement("""
                     UPDATE chat_task_execution_budgets
-                    SET llm_calls_used = llm_calls_used - ?
+                    SET {part0} = {part1} - ?
                     WHERE root_turn_id = ?
-                    """,
+                    """, part0=used_column, part1=used_column),
                     (count, root_turn_id),
                 )
                 updated_row = await self._fetch_budget_row(db, root_turn_id)

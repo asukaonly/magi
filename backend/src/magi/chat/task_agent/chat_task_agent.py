@@ -742,7 +742,7 @@ class ChatTaskAgent(
         required_methods = (
             "ensure_task_execution_budget",
             "reserve_task_execution_budget",
-            "release_task_execution_llm_calls",
+            "release_task_execution_budget",
         )
         if store is None or not all(
             callable(getattr(store, method, None)) for method in required_methods

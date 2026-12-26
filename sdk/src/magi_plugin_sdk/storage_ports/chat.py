@@ -393,8 +393,8 @@ class ChatBudgetRepository(Protocol):
         max_worker_launches: int,
     ) -> tuple[bool, int, int, int, int]: ...
 
-    async def release_task_execution_llm_calls(
-        self, *, root_turn_id: str, count: int
+    async def release_task_execution_budget(
+        self, *, root_turn_id: str, resource: str, count: int
     ) -> tuple[int, int, int, int] | None: ...
 
 
