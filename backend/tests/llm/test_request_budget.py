@@ -183,3 +183,45 @@ async def test_caller_cancellation_and_context_isolation() -> None:
         assert not budget.trace()["degraded"]
     released.set()
     await detached
+
+
+@pytest.mark.parametrize("factory", [OpenAIAdapter, AnthropicAdapter])
+@pytest.mark.parametrize("kind", ["chat", "tools", "text_stream", "tool_stream"])
+async def test_active_deadline_bounds_transport_after_admission_without_extending_defaults(
+    monkeypatch, factory, kind,
+):
+    from magi.core.deadline import Deadline
+
+    timeouts = []
+
+    async def reject(self, request):
+        timeouts.append(request.extensions["timeout"]["read"])
+        return httpx.Response(400, json={"error": {"message": "test"}})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", reject)
+    adapter = factory(api_key="test", model="test-model", base_url="https://test.invalid", timeout=13)
+
+    async def before_dispatch():
+        await asyncio.sleep(0.01)
+
+    bridge = LLMProviderBridge(adapter, before_dispatch=before_dispatch)
+    messages = [{"role": "user", "content": "test"}]
+
+    async def invoke(timeout):
+        with pytest.raises(Exception) as caught:
+            if kind == "chat":
+                await bridge.chat_response("system", messages, timeout_seconds=timeout)
+            elif kind == "tools":
+                await bridge.chat_with_tools("system", messages, [], timeout_seconds=timeout)
+            elif kind == "text_stream":
+                async for _ in bridge.chat_response_stream("system", messages, timeout_seconds=timeout):
+                    pass
+            else:
+                await bridge.chat_with_tools_stream("system", messages, [], timeout_seconds=timeout)
+        assert getattr(caught.value, "status_code", None) == 400
+
+    async with adapter._client:
+        for outer, requested in [(1, 300), (300, None), (300, 4)]:
+            await Deadline.after(outer, source="test").run(lambda: invoke(requested))
+    assert 0 < timeouts[0] < 0.995
+    assert timeouts[1:] == [13, 4]

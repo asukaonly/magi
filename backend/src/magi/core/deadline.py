@@ -51,6 +51,11 @@ class Deadline:
 _deadline: ContextVar[Deadline | None] = ContextVar("execution_deadline", default=None)
 
 
+def current_deadline() -> Deadline | None:
+    """Return the outer bound for diagnostics and transport admission."""
+    return _deadline.get()
+
+
 def remaining_seconds(timeout: float | None = None) -> float | None:
     """Bound a relative timeout by the enclosing operation at the actual dispatch point."""
     deadline = _deadline.get()

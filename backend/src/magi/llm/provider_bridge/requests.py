@@ -35,7 +35,7 @@ class _PluginResponseProviderProtocol(Protocol):
 class _ProviderBridgeRequestHostProtocol(Protocol):
     llm: Any
 
-    async def check_dispatch(self) -> None: ...
+    async def dispatch_timeout(self, requested: float | None) -> float | None: ...
 
     def is_anthropic(self) -> bool: ...
 
@@ -198,7 +198,7 @@ class ProviderBridgeRequestMixin:
             raise BackgroundBudgetExceededError(budget_decision)
         if before_dispatch is not None:
             await before_dispatch()
-        await host.check_dispatch()
+        timeout_seconds = await host.dispatch_timeout(timeout_seconds)
         if getattr(host.llm, "is_plugin_provider", False) is True:
             return await cast(_PluginResponseProviderProtocol, host.llm).invoke_response(
                 system_prompt=system_prompt,
@@ -388,7 +388,7 @@ class ProviderBridgeRequestMixin:
         )
         if not budget_decision.allowed:
             raise BackgroundBudgetExceededError(budget_decision)
-        await host.check_dispatch()
+        timeout_seconds = await host.dispatch_timeout(timeout_seconds)
         if getattr(host.llm, "is_plugin_provider", False) is True:
             return await cast(_PluginResponseProviderProtocol, host.llm).invoke_response(
                 system_prompt=system_prompt,

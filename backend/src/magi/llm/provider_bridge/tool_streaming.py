@@ -89,7 +89,7 @@ class ProviderBridgeToolStreamingMixin:
     ) -> ToolStreamResult:
         """Stream an LLM call with tools."""
         host = cast(_ToolStreamingHostProtocol, self)
-        await host.check_dispatch()
+        timeout_seconds = await host.dispatch_timeout(timeout_seconds)
         if getattr(host.llm, "is_plugin_provider", False) is True:
             return await cast(_PluginResponseProviderProtocol, host.llm).stream_tool_response(
                 system_prompt=system_prompt,

@@ -82,7 +82,7 @@ class ProviderBridgeChatStreamingMixin:
             request_family="chat",
             priority=priority,
         ):
-            await host.check_dispatch()
+            timeout_seconds = await host.dispatch_timeout(timeout_seconds)
             if getattr(host.llm, "is_plugin_provider", False) is True:
                 async for event_payload in host.llm.stream_response(
                     system_prompt=system_prompt,
