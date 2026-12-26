@@ -62,7 +62,7 @@ async def test_run_reauthorizes_after_queue_and_never_shares_the_check(
     monkeypatch.setattr(host._loop_runner, "run", call)
     with pytest.raises(RuntimeError, match="Source withdrawn"):
         await run_agent(
-            host, system_prompt="system", user_id="owner", selected_tools=[], before_dispatch=authorize,
+            host, system_prompt="system", user_id="owner", session_id="s", selected_tools=[], before_dispatch=authorize,
             turn=UserTurnInput(text="hi", attachments=[], user_id="owner", session_id="s"),
         )
     assert calls == ["withdrawn", "blocked"]
@@ -71,3 +71,14 @@ async def test_run_reauthorizes_after_queue_and_never_shares_the_check(
         client.invoke_response.assert_not_called()
         client.stream_response.assert_not_called()
         client.stream_tool_response.assert_not_called()
+
+
+@pytest.mark.parametrize("user,session", [("other", "s"), ("owner", "another"), ("owner", None)])
+def test_mismatched_input_identity_is_rejected_before_dispatch(user, session):
+    from magi.agent.execution.function_calling.run_input import AgentRunRequest
+
+    with pytest.raises(PermissionError, match="identity"):
+        AgentRunRequest.headless(
+            turn=UserTurnInput(text="private", user_id="owner", session_id="s"),
+            selected_tools=[], user_id=user, session_id=session,
+        )

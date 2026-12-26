@@ -202,7 +202,6 @@ async def test_execute_with_tools_runs_legacy_tool_call_blocks() -> None:
         "agent",
         {
             "timeout_seconds": 5,
-            "preset": "default",
         },
     )
 
