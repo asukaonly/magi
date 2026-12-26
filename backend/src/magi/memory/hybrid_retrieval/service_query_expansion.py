@@ -109,8 +109,10 @@ class HybridRetrievalQueryExpansionMixin:
                 timeout_seconds=_expansion_timeout(host._config, request),
                 max_expansions=host._config.query_expansion_max_expansions,
             )
-            expanded_queries = await expander.expand(original_query, missing_field=missing_field)
+            expansion = await expander.expand(original_query, missing_field=missing_field)
+            expanded_queries = list(expansion.queries)
             payload.trace["query_expansion_source"] = "standalone_expander"
+            payload.trace["query_expansion_status"] = expansion.status
         seen = {" ".join(original_query.casefold().split())}
         numbers = set(re.findall(r"\d+", original_query))
         unique: list[str] = []

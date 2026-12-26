@@ -1,77 +1,81 @@
-"""LLM-based query expansion for improved retrieval recall."""
+"""Bounded, query-only expansion for broader memory recall."""
 
 from __future__ import annotations
 
-import json
 import logging
 import time
-from typing import Any
+from dataclasses import dataclass
+from typing import Annotated, Any, Literal
 
-from magi.utils.diagnostic_logging import full_content_logging_enabled
+from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+
+from magi.llm.error_classifier import LLMErrorKind, classify_exception
+from magi.llm.output_limit import OutputLimitReached
 
 from .model_egress import prepare_model_prompt
 
 logger = logging.getLogger(__name__)
 
-_EXPANSION_SYSTEM_PROMPT = """\
-You are a query expansion assistant for a personal memory retrieval system.
+ExpansionStatus = Literal[
+    "success", "empty", "invalid_output", "output_limit", "timeout", "error", "skipped"
+]
 
-⚠️ CRITICAL LANGUAGE RULE (this overrides everything else):
-   ALL expansions MUST be in the SAME language and script as the user's
-   original query. Never translate. The user's memories are indexed in the
-   language they were recorded in — a Chinese OCR or Chinese chat will not
-   match an English keyword, and vice versa. If the original is Chinese,
-   every expansion is Chinese. If English, every expansion is English. If
-   Japanese, every expansion is Japanese. No mixing, no "let's also try
-   English just in case".
 
-The user's memories live in heterogeneous stores — past conversations,
-screen-capture OCR text, browser history titles, calendar events, etc.
-A single record may cover multiple unrelated topics, so the relevant
-detail is often mentioned incidentally inside a record about something
-else.
+@dataclass(frozen=True, slots=True)
+class ExpansionResult:
+    """Only a validated, explicit empty list means the model had no variants."""
 
-Given the user's query, generate {max_expansions} alternative search queries that target
-DIFFERENT sub-concepts or concrete entities the user likely mentioned,
-so each query can independently retrieve a different relevant record.
+    status: ExpansionStatus
+    queries: tuple[str, ...] = ()
 
-Strategy:
-1. Decompose — break the question into distinct sub-concepts, concrete
-   nouns, or specific entities the user would have written / typed / had
-   on screen.
-2. Diversify — each query uses substantially different keywords so they
-   hit different records (NOT just synonym rewordings of the same phrase).
-3. Be concrete — prefer specific object names, activity verbs, or proper
-   nouns over abstract category words.
 
-Examples (notice every pair stays in its source language — that is the
-single most important pattern below):
+class _ExpansionResponse(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
 
-  English query: "How many musical instruments do I own?"
-  → ["guitar playing practice", "piano keyboard lessons"]
+    queries: list[
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
+    ]
 
-  English query: "Can you recommend a show or movie for me tonight?"
-  → ["favorite TV series binge watching", "comedy Netflix recommendation"]
 
-  中文 query: "我最近在 chrome 里看什么书评网站"
-  → ["豆瓣 短评 书", "书评 推荐 网页"]
+_DISCOVERY = """\
+Find alternative search phrases for personal memories in conversations, photos,
+browser titles, notes or calendars. The relevant detail may be incidental.
+Use different concrete keywords or sub-concepts in each phrase. Prefer the
+words someone might have recorded, including activity verbs and object names.
+Keep names and constraints. Never guess the answer.
 
-  中文 query: "刚刚在群里看到的那只猫是什么梗"
-  → ["猫 睡觉 摇醒 表情包", "群聊 猫 出处"]
+Examples:
+"Where did I fix my bicycle?" -> {"queries":["bike repairs","bicycle workshop"]}
+"刚刚在群里看到的那只猫是什么梗" -> {"queries":["群聊 猫 出处","猫 表情包"]}
+"今日のミーティングで何を話した" -> {"queries":["会議 議事録","会議 決定事項"]}"""
 
-  中文 query: "上周和小明聊到的那个项目"
-  → ["小明 项目 进展", "讨论 计划 上周"]
 
-  日本語 query: "今日のミーティングで何を話した"
-  → ["会議 議事録 決定", "同僚 議論 今日"]
+def _system_prompt(limit: int, missing_field: str | None) -> str:
+    task = _DISCOVERY
+    if missing_field:
+        task = (
+            f"Seek evidence of the original {missing_field}. Generate equivalent search "
+            "phrases for the same subject and activity. Keep existing constraints. "
+            "Never guess the answer or add names, dates, numbers or locations."
+        )
+    return (
+        f'{task}\nReturn only a JSON object with one key, "queries", containing up to '
+        f"{limit} short, distinct search phrases in the original language and script. "
+        'Never translate or repeat the question. If none are useful return {"queries":[]}.'
+    )
 
-Return a JSON array of exactly {max_expansions} strings. Output ONLY the JSON array.
-Rules:
-- Each query is concise (3-8 tokens; Chinese 2-6 字 is fine)
-- Do NOT repeat or paraphrase the original query verbatim
-- ALL queries MUST be in the same language/script as the original — see
-  the language rule at the top; this is non-negotiable
-"""
+
+def _parse_response(raw: str, query: str, limit: int) -> ExpansionResult:
+    try:
+        phrases = _ExpansionResponse.model_validate_json(raw).queries
+    except ValidationError:
+        return ExpansionResult("invalid_output")
+    if not phrases:
+        return ExpansionResult("empty")
+    kept = _drop_cross_script_expansions(query, phrases)
+    if not kept:
+        return ExpansionResult("invalid_output")
+    return ExpansionResult("success", tuple(kept[:limit]))
 
 
 class QueryExpander:
@@ -88,33 +92,21 @@ class QueryExpander:
         self._timeout = timeout_seconds
         self._max_expansions = max(1, min(5, int(max_expansions)))
 
-    async def expand(self, query: str, *, missing_field: str | None = None) -> list[str]:
-        """Generate expanded queries. Returns empty list on failure.
-
-        The original query is NOT included in the returned list.
-        """
+    async def expand(self, query: str, *, missing_field: str | None = None) -> ExpansionResult:
+        """Make one optional expansion request without exposing candidate records."""
         if not self._bridge:
-            return []
+            return ExpansionResult("skipped")
 
         safe_query = prepare_model_prompt(self._bridge, query)
         if safe_query is None:
-            return []
-        t0 = time.monotonic()
+            return ExpansionResult("skipped")
+        started = time.monotonic()
         try:
-            system = _EXPANSION_SYSTEM_PROMPT.format(max_expansions=self._max_expansions)
-            if missing_field:
-                system = (
-                    f"Generate up to {self._max_expansions} short equivalent search phrases in the same "
-                    f"language as the user. Seek evidence of the original {missing_field}. "
-                    "Use alternative expressions for the same subject and activity. Keep existing "
-                    "constraints. Never guess the answer, add names, dates, numbers, or locations. "
-                    "Output only a JSON array of strings."
-                )
             raw = await self._bridge.chat(
-                system_prompt=system,
+                system_prompt=_system_prompt(self._max_expansions, missing_field),
                 messages=[{"role": "user", "content": safe_query}],
                 max_tokens=256,
-                temperature=0.7,
+                temperature=0.2,
                 disable_thinking=True,
                 json_mode=True,
                 timeout_seconds=self._timeout,
@@ -123,83 +115,23 @@ class QueryExpander:
                     "agent_id": "memory:hybrid_retrieval",
                 },
             )
-            elapsed_ms = (time.monotonic() - t0) * 1000
-            logger.info(
-                "Query expansion completed elapsed_ms=%.1f query_len=%d",
-                elapsed_ms, len(query),
-            )
-            expansions = self._parse(raw, max_expansions=self._max_expansions)
-            # Belt-and-braces: even with the prompt's same-language rule
-            # the LLM occasionally translates anyway. The user's memories
-            # are indexed in the language they were recorded in, so
-            # translated expansions match nothing (or worse — they match
-            # incidental Latin tokens like URLs / brand names in
-            # otherwise-Chinese content and skew ranking). Drop any
-            # expansion whose script class differs from the original.
-            return _drop_cross_script_expansions(query, expansions)
-        except Exception:
-            elapsed_ms = (time.monotonic() - t0) * 1000
-            logger.warning(
-                "Query expansion failed elapsed_ms=%.1f query=%r",
-                elapsed_ms,
-                query[:100] if full_content_logging_enabled() else "[content omitted]",
-                exc_info=True,
-            )
-            return []
+        except OutputLimitReached:
+            result = ExpansionResult("output_limit")
+        except Exception as exc:
+            # Provider exceptions can contain the request or response body.
+            timed_out = classify_exception(exc).kind == LLMErrorKind.TIMEOUT
+            result = ExpansionResult("timeout" if timed_out else "error")
+        else:
+            result = _parse_response(raw, query, self._max_expansions)
 
-    @staticmethod
-    def _parse(raw: str, *, max_expansions: int = 2) -> list[str]:
-        """Parse the LLM response into a list of query strings."""
-        text = raw.strip()
-        # Try to extract JSON array from the response.
-        # LLM output may contain multiple bracket pairs (e.g. explanation
-        # text around the array).  We try progressively narrower substrings
-        # to find the first valid JSON array.
-        start = text.find("[")
-        if start == -1:
-            logger.warning(
-                "Query expansion response has no JSON array: %r",
-                (
-                    text[:200]
-                    if full_content_logging_enabled()
-                    else f"[content omitted; chars={len(text)}]"
-                ),
-            )
-            return []
-
-        parsed = None
-        search_from = len(text)
-        while search_from > start:
-            end = text.rfind("]", start, search_from)
-            if end == -1:
-                break
-            try:
-                candidate = json.loads(text[start:end + 1])
-                if isinstance(candidate, list):
-                    parsed = candidate
-                    break
-            except json.JSONDecodeError:
-                pass
-            search_from = end
-
-        if parsed is None:
-            logger.warning(
-                "Query expansion response is not valid JSON: %r",
-                (
-                    text[:200]
-                    if full_content_logging_enabled()
-                    else f"[content omitted; chars={len(text)}]"
-                ),
-            )
-            return []
-        result = []
-        for item in parsed:
-            if isinstance(item, str) and item.strip():
-                result.append(item.strip())
-        return result[:max(1, min(5, int(max_expansions)))]
-
-
-# --------- script-class detection for cross-language drop ---------
+        logger.log(
+            logging.INFO if result.status in {"success", "empty"} else logging.WARNING,
+            "Query expansion status=%s variants=%d elapsed_ms=%.1f",
+            result.status,
+            len(result.queries),
+            (time.monotonic() - started) * 1000,
+        )
+        return result
 
 
 def _has_cjk(text: str) -> bool:
@@ -260,6 +192,7 @@ def _drop_cross_script_expansions(query: str, expansions: list[str]) -> list[str
     if dropped:
         logger.info(
             "Query expansion dropped cross-script entries kept=%d dropped=%d",
-            len(kept), len(dropped),
+            len(kept),
+            len(dropped),
         )
     return kept

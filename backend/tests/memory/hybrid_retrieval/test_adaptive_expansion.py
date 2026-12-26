@@ -25,7 +25,8 @@ def _row(key, content, **fields):
 
 
 def _scenario(*, variants=(), timeout=2):
-    bridge = SimpleNamespace(chat=AsyncMock(return_value='["piano booking venue", "piano appointment in 2022"]'))
+    variants_response = '{"queries":["piano booking venue", "piano appointment in 2022"]}'
+    bridge = SimpleNamespace(chat=AsyncMock(return_value=variants_response))
     l2 = MagicMock(db_path="test", active_correction_evidence_event_ids=AsyncMock(return_value=set()))
     memory = SimpleNamespace(l0=None, l1=MagicMock(), l2=l2, l3=None, l4=None)
     svc = HybridRetrievalService(

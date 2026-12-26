@@ -280,12 +280,14 @@ async def test_comparison_backstop_preserves_request_scope_and_decision_time():
 @pytest.mark.parametrize("interactive, expected_timeout", [(True, 6.0), (False, 3.0)])
 async def test_single_expansion_allowance_is_scoped_to_interactive_search(interactive, expected_timeout):
     service = HybridRetrievalService(_make_memory())
-    bridge = SimpleNamespace(chat=AsyncMock(return_value="[]"))
+    bridge = SimpleNamespace(chat=AsyncMock(return_value='{"queries":[]}'))
     service._llm_provider_bridge = bridge
     request = RetrievalQuery(query="Kyoto", interactive_search=interactive)
+    payload = RetrievalPayload()
     await service._run_query_expansion(
-        original_query=request.query, request=request, payload=RetrievalPayload(),
+        original_query=request.query, request=request, payload=payload,
     )
+    assert payload.trace["query_expansion_status"] == "empty"
     bridge.chat.assert_awaited_once()
     assert bridge.chat.await_args.kwargs["timeout_seconds"] == expected_timeout
 
@@ -388,6 +390,8 @@ async def test_literal_coverage_cannot_skip_reranking_competing_long_records():
 
 @pytest.mark.asyncio
 async def test_query_expansion_preserves_request_scope_and_time():
+    from magi.memory.hybrid_retrieval.query_expander import ExpansionResult
+
     svc = HybridRetrievalService(
         _make_memory(),
         config=RetrievalConfig(intent_decider_llm_enabled=False),
@@ -397,7 +401,7 @@ async def test_query_expansion_preserves_request_scope_and_time():
     with (
         patch(
             "magi.memory.hybrid_retrieval.query_expander.QueryExpander.expand",
-            new=AsyncMock(return_value=["expanded query"]),
+            new=AsyncMock(return_value=ExpansionResult("success", ("expanded query",))),
         ),
         patch(
             "magi.memory.hybrid_retrieval.service_query_expansion.execute_layer_plan",

@@ -426,7 +426,7 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
         content = kwargs["messages"][0]["content"]
         if kind == "memory:hybrid_query_expansion":
             assert content == question
-            return json.dumps(["luthier appointment"])
+            return json.dumps({"queries": ["luthier appointment"]})
         assert kind == "memory:grounding_filter"
         candidate = next(row for row in json.loads(content)["candidates"] if evidence in row["content"])
         index = candidate["idx"]

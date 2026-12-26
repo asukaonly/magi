@@ -202,7 +202,7 @@ async def test_intent_and_expansion_use_their_adapter(endpoint):
     query = f"Which rehearsal used {TOKEN}?"
     received.return_value = "{}"
     await LLMIntentDecider(bridge).evaluate(IntentDeciderInput(query=query))
-    received.return_value = "[]"
+    received.return_value = '{"queries":[]}'
     await QueryExpander(bridge).expand(query)
     assert received.await_count == 2
     for call in received.await_args_list:

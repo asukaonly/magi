@@ -1,57 +1,73 @@
-"""Query expansion parsing, limits, and script filtering through the public path."""
+"""Validate expansion outcomes through the public path, including optional failures."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+
 import pytest
-from magi.memory.hybrid_retrieval import query_expander as query_expander_module
-from magi.memory.hybrid_retrieval.query_expander import QueryExpander
+
+from magi.llm.output_limit import OutputLimitReached
+from magi.memory.hybrid_retrieval import query_expander
+from magi.memory.hybrid_retrieval.query_expander import ExpansionResult, QueryExpander
+
+pytestmark = pytest.mark.asyncio
 
 
-@pytest.mark.asyncio
+@pytest.mark.parametrize("missing_field", [None, "place"])
 @pytest.mark.parametrize(
-    "response,options,expected",
+    "phrases,limit,expected",
     [
-        (
-            '["what food do I enjoy","which dishes do I prefer"]',
-            {},
-            ["what food do I enjoy", "which dishes do I prefer"],
-        ),
-        ('[" padded query ","  another  "]', {}, ["padded query", "another"]),
-        ('["good query","","  ","another good"]', {}, ["good query", "another good"]),
-        ('["a","b","c","d"]', {}, ["a", "b"]),
-        ('["a","b","c","d"]', {"max_expansions": 3}, ["a", "b", "c"]),
-        (
-            'Here are the queries: ["query one","query two"] hope this helps!',
-            {},
-            ["query one", "query two"],
-        ),
-        ("This is not JSON at all", {}, []),
-        ("[]", {}, []),
-    ],
-    ids=[
-        "phrases",
-        "whitespace",
-        "empty-members",
-        "default-cap",
-        "configured-cap",
-        "prose",
-        "invalid",
-        "empty",
+        ([" padded query ", "  another  "], 2, ("padded query", "another")),
+        (["a", "b", "c", "d"], 2, ("a", "b")),
+        (["a", "b", "c", "d"], 3, ("a", "b", "c")),
+        (["a", "b", "c", "d", "e", "f"], 10, ("a", "b", "c", "d", "e")),
     ],
 )
-async def test_query_expansion_parses_exact_queries_and_caps_the_result(
-    response, options, expected
+async def test_same_object_contract_for_both_expansion_paths(
+    missing_field, phrases, limit, expected
 ):
-    bridge = SimpleNamespace(chat=AsyncMock(return_value=response))
-    assert await QueryExpander(bridge, **options).expand("what food do I like") == expected
+    bridge = SimpleNamespace(chat=AsyncMock(return_value=json.dumps({"queries": phrases})))
+    result = await QueryExpander(bridge, max_expansions=limit).expand(
+        "what food do I like", missing_field=missing_field
+    )
+    assert result == ExpansionResult("success", expected)
     bridge.chat.assert_awaited_once()
-    assert bridge.chat.await_args.kwargs["messages"] == [
-        {"role": "user", "content": "what food do I like"}
-    ]
+    request = bridge.chat.await_args.kwargs
+    assert request["messages"] == [{"role": "user", "content": "what food do I like"}]
+    assert request["json_mode"] is True
+    assert request["max_tokens"] == 256
+    assert '{"queries":[]}' in request["system_prompt"]
+    assert "JSON array" not in request["system_prompt"]
 
 
-@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response",
+    [
+        None,
+        "invalid",
+        '["bare array"]',
+        '{"terms":["incorrect key"]}',
+        'preface {"queries":["phrase"]}',
+        '{"queries":["truncated"]',
+        '{"queries":"string"}',
+        '{"queries":["phrase",1]}',
+        '{"queries":["phrase","  "]}',
+        '{"queries":["phrase"],"answer":"guess"}',
+        json.dumps({"queries": ["x" * 513]}),
+    ],
+)
+async def test_invalid_output_does_not_authorize_a_partial_search(response):
+    bridge = SimpleNamespace(chat=AsyncMock(return_value=response))
+    assert await QueryExpander(bridge).expand("query") == ExpansionResult("invalid_output")
+    bridge.chat.assert_awaited_once()
+
+
+async def test_only_explicit_empty_is_a_valid_empty():
+    bridge = SimpleNamespace(chat=AsyncMock(return_value='{"queries":[]}'))
+    assert await QueryExpander(bridge).expand("query") == ExpansionResult("empty")
+
+
 @pytest.mark.parametrize(
     "query,expansions,expected",
     [
@@ -74,33 +90,42 @@ async def test_public_expansion_filters_script_changes_and_preserves_mixed_queri
     query, expansions, expected
 ):
     bridge = SimpleNamespace(
-        chat=AsyncMock(return_value=json.dumps(expansions, ensure_ascii=False))
+        chat=AsyncMock(return_value=json.dumps({"queries": expansions}, ensure_ascii=False))
     )
-    assert await QueryExpander(bridge).expand(query) == expected
+    result = await QueryExpander(bridge).expand(query)
+    assert result == ExpansionResult("success" if expected else "invalid_output", tuple(expected))
     bridge.chat.assert_awaited_once()
 
 
-@pytest.mark.asyncio
-async def test_unavailable_expansion_falls_back_after_observing_attempted_call():
-    assert await QueryExpander(None).expand("query") == []
-    bridge = SimpleNamespace(chat=AsyncMock(side_effect=RuntimeError("Model unavailable")))
-    assert await QueryExpander(bridge).expand("query") == []
+async def test_unavailable_or_blocked_call_is_skipped(monkeypatch):
+    assert await QueryExpander(None).expand("query") == ExpansionResult("skipped")
+    bridge = SimpleNamespace(chat=AsyncMock())
+    monkeypatch.setattr(query_expander, "prepare_model_prompt", lambda *_: None)
+    assert await QueryExpander(bridge).expand("query") == ExpansionResult("skipped")
+    bridge.chat.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "failure,expected",
+    [
+        (OutputLimitReached(), "output_limit"),
+        (TimeoutError(), "timeout"),
+        (RuntimeError("private-response"), "error"),
+        (None, "invalid_output"),
+    ],
+)
+async def test_provider_failures_are_distinct_and_content_free(failure, expected, caplog):
+    bridge = SimpleNamespace(chat=AsyncMock(return_value="private-response", side_effect=failure))
+    with caplog.at_level("WARNING", logger=query_expander.logger.name):
+        result = await QueryExpander(bridge).expand("private-query")
+    assert result == ExpansionResult(expected)
     bridge.chat.assert_awaited_once()
+    assert f"status={expected}" in caplog.text
+    assert "private-response" not in caplog.text
+    assert "private-query" not in caplog.text
 
 
-def test_invalid_response_log_omits_content_when_full_logging_is_disabled(
-    monkeypatch,
-    caplog,
-):
-    monkeypatch.setattr(
-        query_expander_module,
-        "full_content_logging_enabled",
-        lambda: False,
-    )
-
-    with caplog.at_level("WARNING", logger=query_expander_module.logger.name):
-        result = QueryExpander._parse("QUERY-EXPANSION-CONTENT-CANARY")
-
-    assert result == []
-    assert "QUERY-EXPANSION-CONTENT-CANARY" not in caplog.text
-    assert "content omitted" in caplog.text
+async def test_cancellation_propagates():
+    bridge = SimpleNamespace(chat=AsyncMock(side_effect=asyncio.CancelledError))
+    with pytest.raises(asyncio.CancelledError):
+        await QueryExpander(bridge).expand("query")
