@@ -33,6 +33,20 @@ function makeGeneratedConfig(): PersonalityConfig {
   };
 }
 
+it('rejects lossy persona order changes before sending a write', async () => {
+  const put = vi.spyOn(api, 'put').mockResolvedValue({ success: true, message: 'ok' });
+  try {
+    for (const sort_order of [1.5, Number.MAX_SAFE_INTEGER + 1, Number.NaN]) {
+      await expect(personasApi.update('p', { expected_updated_at: 1, sort_order })).rejects.toThrow(RangeError);
+    }
+    expect(put).not.toHaveBeenCalled();
+    await personasApi.update('p', { expected_updated_at: 1, sort_order: 0 });
+    expect(put).toHaveBeenCalledWith('/personas/p', { expected_updated_at: 1, sort_order: 0 });
+  } finally {
+    put.mockRestore();
+  }
+});
+
 describe('personasApi generation jobs', () => {
   afterEach(() => {
     vi.useRealTimers();

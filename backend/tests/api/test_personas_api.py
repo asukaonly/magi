@@ -470,6 +470,33 @@ def test_incomplete_persona_cannot_be_created_or_replace_a_saved_draft(tmp_path,
     assert client.get(url).json()["data"] == original
 
 
+@pytest.mark.parametrize(
+    "meta", [None, [], {"group": None}, {"order": "invalid"}, {"order": True}, {"order": 2**63}],
+)
+def test_invalid_registry_metadata_cannot_break_the_persona_list(tmp_path, monkeypatch, meta):
+    repo = PersonaRepository(str(tmp_path / "personas.db"))
+    client = _build_client(repo, monkeypatch)
+    original = client.post("/api/personas/", json={"config_json": _SAMPLE_CONFIG}).json()["data"]
+    payload = {"config_json": json.dumps({**json.loads(_SAMPLE_CONFIG), "meta": meta})}
+    assert client.post("/api/personas/", json=payload).status_code == 422
+    url = f"/api/personas/{original['persona_id']}"
+    assert client.put(url, json={**payload, "expected_updated_at": original["updated_at"]}).status_code == 422
+    assert client.get(url).json()["data"] == original
+    assert [item["persona_id"] for item in client.get("/api/personas/").json()["data"]] == [original["persona_id"]]
+
+
+def test_direct_order_changes_are_limited_to_registry_integers(tmp_path, monkeypatch):
+    repo = PersonaRepository(str(tmp_path / "personas.db"))
+    client = _build_client(repo, monkeypatch)
+    original = client.post("/api/personas/", json={"config_json": _SAMPLE_CONFIG}).json()["data"]
+    url = f"/api/personas/{original['persona_id']}"
+    for order in (False, 2**63, -(2**63) - 1):
+        assert client.put(url, json={"sort_order": order, "expected_updated_at": original["updated_at"]}).status_code == 422
+    response = client.put(url, json={"sort_order": 0, "expected_updated_at": original["updated_at"]})
+    assert response.status_code == 200
+    assert response.json()["data"]["sort_order"] == 0
+
+
 def test_activation_checks_readiness_before_changing_active_persona(tmp_path, monkeypatch):
     repo = PersonaRepository(str(tmp_path / "personas.db"))
     asyncio.run(repo.init())

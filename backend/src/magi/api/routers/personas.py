@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import asdict
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -77,6 +77,19 @@ class PersonaDetailResponse(BaseModel):
     data: Optional[PersonaDetailModel] = None
 
 
+_RegistryOrder = Annotated[int, Field(strict=True, ge=-(2**63), le=2**63 - 1)]
+
+
+class _RegistryMetadata(BaseModel):
+    group: str = "general"
+    order: _RegistryOrder = 0
+
+
+class _AuthoredPersonaConfig(PersonalityConfigModel):
+    # These values become typed registry columns alongside the editable content.
+    meta: _RegistryMetadata = Field(default_factory=_RegistryMetadata)
+
+
 class PersonaCreateRequest(BaseModel):
     persona_id: Optional[UUID] = None
     config_json: str
@@ -91,7 +104,7 @@ class PersonaUpdateRequest(BaseModel):
     config_json: Optional[str] = None
     slug: Optional[str] = None
     avatar_path: Optional[str] = None
-    sort_order: Optional[int] = None
+    sort_order: _RegistryOrder | None = None
     reference_dossier: Optional[ReferenceDossier] = None
 
 
@@ -225,7 +238,7 @@ async def _restore_previous_persona_safely(
 
 def _validate_authoring_payload(request: Request, data: object) -> None:
     try:
-        config = PersonalityConfigModel.model_validate(data, strict=True)
+        config = _AuthoredPersonaConfig.model_validate(data, strict=True)
         require_persona_minimum(config.model_dump(exclude_unset=True))
     except (ValidationError, IncompletePersonaError) as exc:
         raise HTTPException(

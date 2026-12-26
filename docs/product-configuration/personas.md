@@ -98,6 +98,11 @@ Design expectations:
 
 Both first-run and settings creation use one description, source confirmation, language and generation workflow. A new persona in settings can also be authored entirely by hand. Generating or clearing a pending description re-enables saving the form once its content is valid. A confirmed reference and the available source details remain inspectable on the generated draft. A disabled research preference hides the refresh action.
 
+For registry writes, the optional `meta` object must use a text group and a signed
+64-bit integer order. Invalid metadata is rejected before it can change the
+persona list. The desktop client only sends sort positions it can represent
+exactly.
+
 An inconsistent intent result pauses for manual review. A malformed verification
 result keeps the selected reference for retry. A change of name, work, period or
 reference kind requires confirmation even if the server marked it verified.

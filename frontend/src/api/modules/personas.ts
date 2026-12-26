@@ -551,7 +551,7 @@ export const personasApi = {
     api.post<PersonaDetail>('/personas/', payload),
 
   /** Update mutable fields of an existing persona. */
-  update: (
+  update: async (
     personaId: string,
     payload: {
       expected_updated_at: number;
@@ -562,7 +562,12 @@ export const personasApi = {
       sort_order?: number;
       reference_dossier?: PersonaReferenceDossier | null;
     },
-  ) => api.put<PersonaDetail>('/personas/' + personaId, payload),
+  ) => {
+    if (payload.sort_order !== undefined && !Number.isSafeInteger(payload.sort_order)) {
+      throw new RangeError('Persona order must be a safe integer');
+    }
+    return api.put<PersonaDetail>('/personas/' + personaId, payload);
+  },
 
   /** Delete a persona (cannot delete the active one). */
   delete: (personaId: string, expectedUpdatedAt: number) => api.delete('/personas/' + personaId, {
