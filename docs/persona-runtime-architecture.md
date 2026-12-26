@@ -697,6 +697,12 @@ matches and semantic similarity when available. Interpretations remain subordina
 memory. Disabling new background reflection preserves existing thoughts; disabling
 persona state memory also prevents their prompt use and proactive sharing.
 
+Journal reads for a relationship trial check evidence and effective limits
+without retiring rows or filling the live embedding cache. Only ready local
+embeddings can participate. Core changes exclude old judgments, including
+for an unsaved draft. Confirmed boundaries still apply. The journal revision
+covers eligible evidence and limits even when the current turn matches none.
+
 The persona page exposes recent thoughts, evidence, discussion drafts and suppression.
 Discussion never auto-sends a user message. Opt-in proactive sharing offers at most
 one recent thought per rolling day, after a visible chat page has been quiet for

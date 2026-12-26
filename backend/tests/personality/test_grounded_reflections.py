@@ -462,6 +462,53 @@ async def test_limit_hides_prior_interpretation_without_deleting_it(harness):
     assert (await h.service.share("u1")).thought.id == item.id
 
 
+async def test_preview_does_not_retire_or_persist_invalid_evidence(harness):
+    from magi.core.sqlite import sqlite_read_only_scope
+
+    h = harness
+    assert await h.service.reflect("u1", "p1") == "completed"
+    before = await h.store.rows("u1", "p1")
+    params = dict(user_id="u1", persona_id="p1", query="How about maintenance?", preview=True)
+    with sqlite_read_only_scope():
+        revision = await h.service.preview_revision("u1", "p1")
+        state = await h.service.chat_state(**params)
+        assert state.entries
+        await state.before_dispatch()
+        h.events.pop()
+        with pytest.raises(RuntimeError, match="authorization expired"):
+            await state.before_dispatch()
+        assert not (await h.service.chat_state(**params)).entries
+        assert await h.service.preview_revision("u1", "p1") != revision
+    assert await h.store.rows("u1", "p1") == before
+    assert not (await h.service.page("u1", "p1")).items
+    assert (await h.store.rows("u1", "p1"))[0]["status"] == "stale"
+
+
+async def test_preview_skips_external_ranking_and_keeps_boundaries_for_changed_identity(harness, monkeypatch):
+    from magi.core.sqlite import sqlite_read_only_scope
+
+    h = harness
+    assert await h.service.reflect("u1", "p1") == "completed"
+    external = SimpleNamespace(embed_text=AsyncMock())
+    monkeypatch.setattr(h.service, "_resolve_embedding_service", lambda: external)
+    params = dict(user_id="u1", persona_id="p1", query="How about maintenance?", preview=True)
+    revision = await h.service.preview_revision("u1", "p1")
+    empty = await h.service.chat_state(**{**params, "query": "Weather"})
+    assert not empty.entries and not empty.norms
+    await _apply_limit(h, "Don't bring up maintenance unless I ask.")
+    with sqlite_read_only_scope():
+        with pytest.raises(RuntimeError, match="limits changed"):
+            await empty.before_dispatch()
+        assert await h.service.preview_revision("u1", "p1") != revision
+        original = await h.service.chat_state(**params)
+        assert original.entries and original.norms
+        changed = await h.service.chat_state(**params, include_perspectives=False)
+        assert not changed.entries and changed.norms == original.norms
+        await changed.before_dispatch()
+    assert not h.service._reflection_embedding_cache
+    external.embed_text.assert_not_awaited()
+
+
 async def test_proactive_opt_out_still_allows_an_explicit_question(harness):
     h = harness
     assert await h.service.reflect("u1", "p1") == "completed"
