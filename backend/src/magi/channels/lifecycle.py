@@ -13,7 +13,6 @@ backward-compat with any external diagnostics that probe them.
 from __future__ import annotations
 
 import asyncio
-import json
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -22,7 +21,7 @@ from typing import Any, Awaitable, Callable
 from ..bootstrap.context import RuntimeBootstrapContext, require_initialized
 from ..bootstrap.lifecycle import LifecycleModule
 from ..core.logger import get_logger
-from .private_access import OwnerMessageSender, is_owner_binding
+from .private_access import OwnerMessageSender, is_owner_binding, sender_id
 from magi.channels.provider import require_chat_read_service
 from magi_plugin_sdk.audio import AudioClip
 
@@ -67,14 +66,7 @@ def _binding_origin_resolver(
         mapping = await session_mapper.lookup_by_session(session_id)
         if not is_owner_binding(mapping):
             return None
-        try:
-            meta = json.loads(mapping.metadata_json) if mapping.metadata_json else {}
-        except (json.JSONDecodeError, TypeError):
-            return None
-        ext_user_id = meta.get("external_user_id")
-        if not ext_user_id:
-            return None
-        return (mapping.channel_type, str(ext_user_id))
+        return (mapping.channel_type, sender_id(mapping))
 
     return resolve
 
