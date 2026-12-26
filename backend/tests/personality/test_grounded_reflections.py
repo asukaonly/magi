@@ -103,6 +103,117 @@ async def test_renaming_preserves_grounded_thoughts_and_does_not_respend_budget(
     h.generate.assert_awaited_once()
 
 
+async def test_active_english_upgrade_preserves_relationship_across_language_and_restart(
+    harness, tmp_path, ensure_db_schema, monkeypatch,
+):
+    """Start with an original English ID, established relationship and grounded journal."""
+    import sqlite3
+
+    from alembic import command
+
+    from magi.context.assembler import PromptContextAssembler
+    from magi.context.renderer import PromptContextRenderer
+    from magi.context.service import ContextAssemblyService
+    from magi.db.runner import MIGRATION_TARGETS, _build_config
+    from magi.personality.bootstrap_service import BootstrapDialogueService
+    from magi.personality.growth_memory import GrowthMemoryEngine, InteractionType
+    from magi.personality.persona_repository import PersonaRepository
+    from magi.personality.persona_seed import load_preset, seed_builtin_personas
+    from magi.personality.self_memory import SelfMemory
+    from magi.personality.session_state import SessionStateEngine, SessionStateShift
+
+    h = harness
+    paths = SimpleNamespace(
+        growth_db_path=h.store.db_path, emotional_db_path=tmp_path / "emotional.db",
+        behavior_db_path=tmp_path / "behavior.db", self_memory_db_path=tmp_path / "self.db",
+    )
+    ensure_db_schema("emotional", paths.emotional_db_path)
+    monkeypatch.setattr("magi.personality.self_memory.get_runtime_paths", lambda: paths)
+    path = tmp_path / "registry.db"
+    target = next(item for item in MIGRATION_TARGETS if item.name == "persona_registry")
+    migration = _build_config(target, path)
+    command.upgrade(migration, "v1")
+    original = load_preset("qihao", "en")
+    original.avatar = "old.svg"
+    h.persona.name, h.persona.config = original.name, original
+    h.persona.updated_at = h.persona.identity_revision = 17.625
+    with sqlite3.connect(path) as db:
+        db.execute("""
+            INSERT INTO personas(persona_id, name, slug, locale, config_json, is_builtin,
+                                 seed_slug, created_at, updated_at)
+            VALUES ('p1', 'Seven', 'qihao_en', 'en', ?, 1, 'qihao_en', 15, 17.625)
+        """, (json.dumps(original.to_dict()),))
+        db.execute("INSERT INTO persona_active VALUES (1, 'p1')")
+    assert await h.service.reflect("u1", "p1") == "completed"
+    thought = (await h.service.page("u1", "p1")).items[0]
+    initial = SelfMemory("qihao_en", persona_id="p1", personality_config=original)
+    await initial.init()
+    await initial.record_interaction("u1", InteractionType.CHAT)
+    growth = GrowthMemoryEngine(h.store.db_path, persona_id="p1")
+    await growth.init()
+    await BootstrapDialogueService(growth_engine=growth).mark_bootstrap_started(
+        persona_name="qihao_en", persona_id="p1", user_id="u1", session_id="first",
+    )
+    norm = "Call me Rain."
+    assert await growth.upsert_norm(
+        user_id="u1", category="style", content=norm, evidence_text=norm,
+        source_session_id="first", source_turn_id="name", source_event_ids=["name-user"],
+    )
+    h.evidence.user_confirmations = AsyncMock(
+        side_effect=lambda uid, groups: {key: {"event_id": "name-user", "content": norm} for key in groups},
+    )
+    state = SessionStateEngine(str(paths.emotional_db_path), persona_id="p1")
+    await state.apply_turn_outcome(
+        outcome_id="s1", user_id="u1", session_id="first",
+        shift=SessionStateShift(state_tag="engaged", reason="An ongoing conversation"),
+    )
+    relationship = await initial.get_relationship("u1")
+    milestones = await initial.get_milestones()
+    assert relationship and len(milestones) >= 2
+    command.upgrade(migration, "head")
+    saved = {"language": "en"}
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: saved["language"])
+    for locale, header in (("zh", "# 角色：七号"), ("en", "# Persona: Seven"), ("zh", "# 角色：七号")):
+        saved["language"] = locale
+        repo = PersonaRepository(str(path))
+        await repo.init()
+        await seed_builtin_personas(repo, locale)
+        assert await repo.get_active_id() == "p1" and await repo.count() == 4
+        person = await repo.get_by_seed_slug("qihao")
+        assert (person.persona_id, person.slug, person.identity_revision) == ("p1", "qihao_en", 17.625)
+        memory = SelfMemory(person.slug, persona_id=person.persona_id, personality_config=person.config)
+        await memory.init()
+        assert await memory.get_relationship("u1") == relationship
+        assert await memory.get_milestones() == milestones
+        assert (await memory.get_session_state("first")).state_tag == "engaged"
+        assert [row["content"] for row in await memory.list_relationship_norms("u1")] == [norm]
+        bootstrap = BootstrapDialogueService(growth_engine=GrowthMemoryEngine(h.store.db_path, persona_id="p1"))
+        assert not await bootstrap.needs_bootstrap_init(person.for_locale(locale).name, persona_id="p1")
+        h.service.personas = repo
+        assert (await h.service.page("u1", "p1")).items == [thought]
+        assert await h.service.reflect("u1", "p1") == "unchanged_or_budget"
+        prompt = await ContextAssemblyService(
+            agent_id="chat", agent_type="chat",
+            prompt_context_assembler=PromptContextAssembler(persona_journal_service_factory=lambda: h.service),
+            prompt_context_renderer=PromptContextRenderer(), memory=memory, retrieval_memory_provider=None,
+        ).build_prompt_package(
+            user_id="u1", task_category="chat", include_tool_catalog=False, session_id="first",
+            user_message="What about maintenance costs?", persona_id="p1",
+        )
+        assert header in prompt.system_prompt
+        assert norm in prompt.working_context
+        assert await h.service.relevant(user_id="u1", persona_id="p1", query="maintenance costs")
+    h.generate.assert_awaited_once()
+    other = await repo.get_by_seed_slug("chichi")
+    assert not (await h.service.page("u1", other.persona_id)).items
+    assert not await memory.list_relationship_norms("u1", persona_id=other.persona_id)
+    h.evidence.user_confirmations.side_effect = None
+    h.evidence.user_confirmations.return_value = {}
+    assert not (await h.service.chat_state(user_id="u1", persona_id="p1", query="maintenance costs")).norms
+    h.events[0]["content"] = "I meant something different."
+    assert not (await h.service.page("u1", "p1")).items
+
+
 async def test_dismissed_topic_cannot_be_recreated_by_new_run(harness):
     h = harness
     await h.service.reflect("u1", "p1")
