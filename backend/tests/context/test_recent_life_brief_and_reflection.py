@@ -331,7 +331,8 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
     )
     persona = SimpleNamespace(
         persona_id="p1",
-        updated_at=1,
+        updated_at=2,
+        identity_revision=1,
         name="Magi",
         config=SimpleNamespace(
             description="Thoughtful",
