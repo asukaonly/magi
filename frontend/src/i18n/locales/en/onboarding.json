@@ -310,6 +310,7 @@
       "appearance": "Drafting portrait prompt",
       "integrate": "Merging and validating"
     },
+    "clearDescription": "Clear description",
     "cancelCreate": "Cancel",
     "generationFailed": "Generation failed",
     "incompleteDraft": "Your input is saved. Try generating again with a name, identity, likes, dislikes, sentence style and everyday chat behavior.",

@@ -1,0 +1,220 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  DEFAULT_PERSONALITY_CONFIG, personasApi, type PersonalityGenerateResponse, type PersonaReferenceDossier,
+} from '@/api/modules/personas';
+import PersonalityModern from '@/components/personality/PersonalityModern';
+
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-i18next')>(),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'zh-CN' } }),
+}));
+vi.mock('sonner', () => ({ toast: { warning: vi.fn(), success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/components/personality/PersonaThoughts', () => ({ PersonaThoughts: () => null }));
+vi.mock('@/components/personality/PersonaRelationshipCard', () => ({ PersonaRelationshipCard: () => null }));
+
+const config = structuredClone(DEFAULT_PERSONALITY_CONFIG);
+config.name = 'Aster';
+config.identity_core = {
+  identity_statement: 'An observer', values_loved: ['trains'], values_rejected: ['waste'], attention_biases: [],
+};
+config.idiolect.sentence_style = 'Short';
+config.registers.chat.behavior = 'Listen';
+const record = {
+  persona_id: 'active', config: { ...config, name: 'Current' }, name: 'Current', locale: 'zh',
+  slug: 'current', avatar_path: '', group_name: '', sort_order: 0, is_builtin: false, seed_slug: null,
+  created_at: 1, updated_at: 2, description: '',
+};
+const dossier: PersonaReferenceDossier = {
+  schema_version: 1, reference_fingerprint: 'source-1', grounding_status: 'disabled', identity_status: 'unverified',
+  research_level: 'none', profile_dimensions: {}, evidence: [], unknowns: [], contradictions: [], sources: [],
+  coverage: 0, volatility: 'unknown', sufficient: false,
+};
+
+const setupApis = () => {
+  vi.spyOn(personasApi, 'getActive').mockResolvedValue({ success: true, persona_id: record.persona_id });
+  vi.spyOn(personasApi, 'list').mockResolvedValue({ success: true, message: 'ok', data: [record] });
+  vi.spyOn(personasApi, 'get').mockResolvedValue({ success: true, message: 'ok', data: record });
+  const create = vi.spyOn(personasApi, 'create').mockImplementation(async (input) => ({
+    success: true, message: 'ok',
+    data: {
+      ...record, persona_id: input.persona_id!, config: JSON.parse(input.config_json), locale: input.locale!,
+      reference_dossier: input.reference_dossier,
+    },
+  }));
+  const resolve = vi.spyOn(personasApi, 'resolveGenerationIntent').mockResolvedValue({
+    success: true, message: 'ok',
+    data: { status: 'original', candidates: [], confidence: 1, requires_confirmation: false, explicit_constraints: [] },
+  });
+  const verify = vi.spyOn(personasApi, 'verifyReferenceIdentity').mockRejectedValue(new Error('No verification expected'));
+  const generate = vi.spyOn(personasApi, 'generateWithProgress').mockResolvedValue({ success: true, message: 'ok', data: config });
+  return { create, resolve, verify, generate };
+};
+
+async function openCreation() {
+  await screen.findByRole('heading', { name: 'Current' });
+  fireEvent.click(screen.getByTestId('personality-create-card'));
+}
+function describeDraft(text: string) {
+  fireEvent.change(screen.getByTestId('persona-custom-description'), { target: { value: text } });
+  fireEvent.click(screen.getByTestId('persona-custom-generate'));
+}
+const nameField = () => screen.getByRole('textbox', { name: 'personality.fields.name' });
+const save = () => screen.getByTestId('personality-save');
+
+describe('settings persona creation', () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('generates from a sentence without a placeholder and keeps the chosen language at save', async () => {
+    const { resolve, generate, create, verify } = setupApis();
+    const view = render(<PersonalityModern embedded authoringLocale="en" />);
+    await openCreation();
+    expect(nameField()).toHaveValue('');
+    describeDraft('A railway enthusiast');
+    await screen.findByRole('heading', { name: 'Aster' });
+    expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ target_language: 'English' }));
+    const request = generate.mock.calls[0][0];
+    expect(request).toMatchObject({
+      description: 'A railway enthusiast', target_language: 'English',
+      intent: { source_kind: 'original', research: { preference: 'disabled' } },
+      draft_id: expect.any(String), request_id: expect.any(String),
+    });
+    expect(request).not.toHaveProperty('current_config');
+    expect(verify).not.toHaveBeenCalled();
+    view.rerender(<PersonalityModern embedded authoringLocale="zh" />);
+    expect(screen.getByTestId('persona-authoring-language')).toHaveTextContent('personaPreview.authoringLanguage.en');
+    fireEvent.click(save());
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0][0]).toMatchObject({ locale: 'en', persona_id: expect.any(String) });
+    await waitFor(() => expect(screen.queryByTestId('persona-custom-description')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('personality-create-card'));
+    expect(screen.getByTestId('persona-custom-description')).toHaveValue('');
+    expect(nameField()).toHaveValue('');
+  });
+
+  it('retains a confirmed source, disabled research, author language, manual name and dossier across remounts', async () => {
+    const { resolve, generate, create, verify } = setupApis();
+    resolve.mockResolvedValue({
+      success: true, message: 'ok',
+      data: {
+        status: 'ambiguous', confidence: 0.8, requires_confirmation: true, selected_candidate_id: 'one',
+        candidates: ['one', 'two'].map((id) => ({
+          candidate_id: id, source_kind: 'fictional_reference', name: 'Scout', work_title: id, confidence: 0.8,
+        })),
+        explicit_constraints: ['No formality'],
+      },
+    });
+    generate.mockResolvedValue({ success: true, message: 'ok', data: config, reference_dossier: dossier });
+    const first = render(<PersonalityModern embedded authoringLocale="zh" />);
+    await openCreation();
+    fireEvent.change(nameField(), { target: { value: '我起的名字' } });
+    describeDraft('像 Scout 那样');
+    await screen.findByTestId('persona-reference-editor');
+    expect(save()).toBeDisabled();
+    expect(generate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('persona-reference-fidelity-traits'));
+    expect(screen.getByTestId('persona-custom-generate')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('persona-reference-candidate-two'));
+    fireEvent.click(screen.getByTestId('persona-reference-research-toggle'));
+    first.unmount();
+    const second = render(<PersonalityModern embedded authoringLocale="en" />);
+    await openCreation();
+    expect(screen.getByTestId('persona-reference-research-toggle')).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByTestId('persona-reference-candidate-two')).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(screen.getByTestId('persona-custom-generate'));
+    await screen.findByTestId('persona-reference-summary');
+    expect(screen.queryByTestId('persona-reference-refresh')).not.toBeInTheDocument();
+    expect(generate.mock.calls[0][0]).toMatchObject({
+      target_language: 'Chinese', current_config: { name: '我起的名字' },
+      intent: { reference: { work_title: 'two' }, research: { preference: 'disabled' } },
+    });
+    expect(verify).not.toHaveBeenCalled();
+    expect(nameField()).toHaveValue('我起的名字');
+    second.unmount();
+    render(<PersonalityModern embedded authoringLocale="en" />);
+    await openCreation();
+    expect(screen.getByTestId('persona-reference-summary')).toHaveTextContent('two');
+    fireEvent.click(save());
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0][0]).toMatchObject({ locale: 'zh', reference_dossier: dossier });
+    expect(JSON.parse(create.mock.calls[0][0].config_json).name).toBe('我起的名字');
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(generate).toHaveBeenCalledOnce();
+  });
+
+  it('revises the same source without losing hand edits and saves only the accepted revision', async () => {
+    const { generate, resolve, create, verify } = setupApis();
+    resolve.mockResolvedValue({
+      success: true, message: 'ok',
+      data: {
+        status: 'resolved', candidates: [{
+          candidate_id: 'one', source_kind: 'fictional_reference', name: 'Scout', work_title: 'Novel', confidence: 1,
+        }],
+        selected_candidate_id: 'one', confidence: 1, requires_confirmation: true, explicit_constraints: [],
+      },
+    });
+    const revised = { ...dossier, reference_fingerprint: 'source-2' };
+    generate.mockResolvedValueOnce({ success: true, message: 'ok', data: config, reference_dossier: dossier })
+      .mockResolvedValueOnce({
+        success: true, message: 'ok', data: { ...config, name: 'New', description: 'A new draft' },
+        reference_dossier: revised,
+      });
+    render(<PersonalityModern embedded authoringLocale="en" />);
+    await openCreation();
+    describeDraft('Inspired by Scout');
+    await screen.findByTestId('persona-reference-editor');
+    fireEvent.click(screen.getByTestId('persona-reference-research-toggle'));
+    fireEvent.click(screen.getByTestId('persona-custom-generate'));
+    await screen.findByTestId('persona-reference-summary');
+    fireEvent.change(nameField(), { target: { value: 'My name' } });
+    fireEvent.click(screen.getByTestId('persona-reference-edit'));
+    expect(save()).toBeDisabled();
+    fireEvent.change(screen.getByTestId('persona-reference-work'), { target: { value: 'Film' } });
+    fireEvent.click(screen.getByTestId('persona-custom-generate'));
+    expect(await screen.findByTestId('persona-reference-summary')).toHaveTextContent('Film');
+    expect(generate.mock.calls[1][0].request_id).not.toEqual(generate.mock.calls[0][0].request_id);
+    expect(generate.mock.calls[1][0]).toMatchObject({
+      current_config: { name: 'My name' },
+      intent: { reference: { work_title: 'Film' }, research: { preference: 'disabled' } },
+    });
+    expect(verify).not.toHaveBeenCalled();
+    expect(resolve).toHaveBeenCalledOnce();
+    fireEvent.change(screen.getByTestId('persona-custom-description'), { target: { value: 'Not submitted' } });
+    expect(save()).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'personaPreview.clearDescription' }));
+    expect(nameField()).toHaveValue('My name');
+    expect(screen.getByTestId('persona-reference-summary')).toHaveTextContent('Film');
+    fireEvent.click(save());
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0][0].reference_dossier).toEqual(revised);
+    expect(JSON.parse(create.mock.calls[0][0].config_json)).toMatchObject({ name: 'My name', description: 'A new draft' });
+  });
+
+  it('shows real progress, resumes the same job after switching and ignores late results after discard', async () => {
+    const { generate, resolve } = setupApis();
+    let finish: (response: PersonalityGenerateResponse) => void = () => {};
+    const pending = new Promise<PersonalityGenerateResponse>((settle) => { finish = settle; });
+    generate.mockImplementation(async (_, progress) => {
+      progress?.({ job_id: 'job-one', status: 'running', stages: [{ stage_id: 'dynamics', status: 'running' }] });
+      return pending;
+    });
+    render(<PersonalityModern embedded authoringLocale="en" />);
+    await openCreation();
+    describeDraft('A patient observer');
+    await screen.findByText('personaPreview.generationStages.dynamics');
+    expect(screen.getByTestId('persona-custom-generate')).toBeDisabled();
+    expect(nameField()).toBeDisabled();
+    fireEvent.click(screen.getByText('Current', { selector: 'span' }));
+    await openCreation();
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(generate.mock.calls[1][2]).toBe('job-one');
+    expect(generate.mock.calls[1][0]).toEqual(generate.mock.calls[0][0]);
+    fireEvent.click(screen.getByRole('button', { name: 'personality.discardDraft' }));
+    await openCreation();
+    await act(async () => { finish({ success: true, message: 'ok', data: config }); });
+    expect(nameField()).toHaveValue('');
+    expect(screen.getByTestId('persona-custom-description')).toHaveValue('');
+  });
+});

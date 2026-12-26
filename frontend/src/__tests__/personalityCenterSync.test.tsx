@@ -51,7 +51,7 @@ it('loads the requested persona and rejects a late previous selection', async ()
 });
 
 it('preserves a dirty editor and its original revision until explicit reload', async () => {
-  const { result } = renderHook(usePersonality);
+  const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(result.current.config.name).toBe('a'));
   act(() => result.current.patch(draft => { draft.name = 'My draft'; }));
   mocks.get.mockResolvedValue(snapshot('a', 2, 'Other device'));
@@ -68,7 +68,7 @@ it('preserves a dirty editor and its original revision until explicit reload', a
 });
 
 it('keeps separate unsaved edits and versions across selection and remount', async () => {
-  const first = renderHook(usePersonality);
+  const first = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(first.result.current.config.name).toBe('a'));
   act(() => first.result.current.patch(draft => { draft.description = '留给 A'; }));
   act(() => first.result.current.selectPersonality('b'));
@@ -80,7 +80,7 @@ it('keeps separate unsaved edits and versions across selection and remount', asy
   first.unmount();
 
   mocks.get.mockImplementation(async (id: string) => snapshot(id, 2));
-  const next = renderHook(usePersonality);
+  const next = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(next.result.current.config.description).toBe('留给 A'));
   expect(next.result.current.conflict).toBe(true);
   await act(() => next.result.current.save());
@@ -94,25 +94,27 @@ it('keeps separate unsaved edits and versions across selection and remount', asy
 });
 
 it('clears a saved edit and an explicitly abandoned new description', async () => {
-  const { result, unmount } = renderHook(usePersonality);
+  const { result, unmount } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(result.current.config.name).toBe('a'));
   act(() => result.current.patch(draft => { draft.name = 'Saved change'; }));
   mocks.update.mockResolvedValue(snapshot('a', 2, 'Saved change'));
   await act(() => result.current.save());
   act(() => result.current.startNewPersonality());
-  act(() => result.current.setPrompt('Unrelated draft'));
+  const initial = result.current.creation!.draft.creation;
+  act(() => result.current.creation!.onCreationDraftChange({ ...initial, description: 'Unrelated draft' }));
   act(() => result.current.cancelNewPersonality());
   await waitFor(() => expect(result.current.config.name).toBe('a'));
   act(() => result.current.startNewPersonality());
-  expect(result.current.prompt).toBe('');
+  expect(result.current.creation?.draft.creation.description).toBe('');
+  expect(result.current.creation?.draft.creation.personaId).not.toBe(initial.personaId);
   unmount();
-  const restored = renderHook(usePersonality);
+  const restored = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(restored.result.current.config.name).toBe('a'));
   expect(restored.result.current.canSavePersona).toBe(false);
 });
 
 it('advances only its own receipt while preserving edits made during save', async () => {
-  const { result } = renderHook(usePersonality);
+  const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(result.current.config.name).toBe('a'));
   act(() => result.current.patch(draft => { draft.name = 'Submitted'; }));
   let finish: (value: unknown) => void = () => {};
@@ -128,7 +130,7 @@ it('advances only its own receipt while preserving edits made during save', asyn
 });
 
 it('does not let an earlier read replace a confirmed receipt', async () => {
-  const { result } = renderHook(usePersonality);
+  const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(result.current.config.name).toBe('a'));
   let finish: (value: unknown) => void = () => {};
   mocks.get.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
@@ -147,13 +149,16 @@ it('does not let an earlier read replace a confirmed receipt', async () => {
 });
 
 it('keeps the create identity after a lost response', async () => {
-  const { result } = renderHook(usePersonality);
+  const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(result.current.config.name).toBe('a'));
   act(() => { result.current.startNewPersonality(); result.current.patch(draft => Object.assign(draft, snapshot('new', 1).data.config)); });
   mocks.create.mockRejectedValueOnce(new Error('Disconnected'));
   await act(() => result.current.save());
   const submitted = mocks.create.mock.calls[0][0];
-  mocks.create.mockResolvedValue(snapshot(submitted.persona_id, 1));
+  mocks.create.mockResolvedValue({
+    success: true,
+    data: { ...snapshot(submitted.persona_id, 1, 'new').data, is_builtin: false, locale: 'en' },
+  });
   await act(() => result.current.save());
   expect(mocks.create.mock.calls[1][0].persona_id).toBe(submitted.persona_id);
   expect(result.current.isNewMode).toBe(false);
@@ -162,7 +167,7 @@ it('keeps the create identity after a lost response', async () => {
 it.each(['list', 'getActive', 'get'] as const)('exposes a failed %s read and retries all required data', async (resource) => {
   const implementation = mocks[resource].getMockImplementation();
   mocks[resource].mockRejectedValue(new TypeError('Offline'));
-  const { result } = renderHook(usePersonality);
+  const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(result.current.loadError).toBe(true));
   await waitFor(() => expect(result.current.retrying).toBe(false));
   if (resource !== 'list') expect(result.current.detailReady).toBe(false);
@@ -177,7 +182,7 @@ it.each(['list', 'getActive', 'get'] as const)('exposes a failed %s read and ret
 it('recovers the registry automatically after initial connection failure', async () => {
   mocks.getActive.mockRejectedValueOnce(new TypeError('Offline'));
   mocks.list.mockRejectedValueOnce(new TypeError('Offline'));
-  const { result } = renderHook(usePersonality);
+  const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(result.current.loadError).toBe(true));
   await waitFor(() => expect(result.current.retrying).toBe(false));
   await refresh();
@@ -187,7 +192,7 @@ it('recovers the registry automatically after initial connection failure', async
 });
 
 it('keeps saved content and unsaved edits while retrying a failed registry read', async () => {
-  const { result } = renderHook(usePersonality);
+  const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(result.current.config.name).toBe('a'));
   act(() => result.current.patch(draft => { draft.name = 'Unsaved name'; }));
   mocks.list.mockRejectedValueOnce(new TypeError('Offline'));
@@ -205,7 +210,7 @@ it('keeps saved content and unsaved edits while retrying a failed registry read'
 });
 
 it('ignores a failed detail read from a previous selection', async () => {
-  const { result } = renderHook(usePersonality);
+  const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(result.current.config.name).toBe('a'));
   let rejectRead: (error: Error) => void = () => {};
   mocks.get.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectRead = reject; }));
@@ -218,7 +223,7 @@ it('ignores a failed detail read from a previous selection', async () => {
 });
 
 it('retries the same draft and revision after live refresh fails', async () => {
-  const { result } = renderHook(usePersonality);
+  const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(result.current.config.name).toBe('a'));
   act(() => result.current.patch(draft => { draft.name = 'My edit'; }));
 

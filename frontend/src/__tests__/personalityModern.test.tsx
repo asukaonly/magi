@@ -1,3 +1,4 @@
+import { newSettingsPersonaDraft } from '@/components/personality/authoring/settingsPersonaDraft';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ImgHTMLAttributes } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -94,19 +95,16 @@ const buildHookState = (overrides: Partial<Record<string, unknown>> = {}) => ({
   conflict: false,
   saving: false,
   generating: false,
-  generationProgress: 0,
-  generationStageKey: 'base',
+  creation: null,
+  hasNewDraft: false,
   switching: false,
   selectedInfo: { id: 'uuid-seven', name: '七号', displayName: '七号', subtitle: '嘴硬有梗，熟悉后会开始护短' },
   switchPrompt: null,
-  prompt: '',
-  setPrompt: vi.fn(),
   patch: vi.fn(),
   selectPersonality: vi.fn(),
   startNewPersonality: vi.fn(),
   cancelNewPersonality: vi.fn(),
   save: vi.fn(),
-  generate: vi.fn(),
   switchPersonality: vi.fn(),
   confirmSwitchPersonality: vi.fn(),
   cancelSwitchPersonality: vi.fn(),
@@ -128,7 +126,7 @@ describe('PersonalityModern', () => {
   it('shows a persistent read error with retry and hides an unloaded editor', () => {
     const state = buildHookState({ loadError: true, detailReady: false, selectedId: '' });
     vi.mocked(usePersonality).mockReturnValue(state as ReturnType<typeof usePersonality>);
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
     expect(screen.getByRole('alert')).toHaveTextContent('personality.loadFailed');
     expect(screen.queryByRole('button', { name: 'personality.save' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '七号' })).not.toBeInTheDocument();
@@ -139,7 +137,7 @@ describe('PersonalityModern', () => {
   it('shows the current badge beside the active personality name', () => {
     vi.mocked(usePersonality).mockReturnValue(buildHookState() as any);
 
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
 
     expect(screen.getByRole('heading', { name: '七号' })).toBeInTheDocument();
     expect(screen.getAllByText('personality.current')).toHaveLength(1);
@@ -149,7 +147,7 @@ describe('PersonalityModern', () => {
   it('keeps the avatar upload affordance icon-only', () => {
     vi.mocked(usePersonality).mockReturnValue(buildHookState() as any);
 
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
 
     const uploadButton = screen.getByRole('button', { name: 'personality.actions.uploadAvatar' });
     expect(uploadButton.querySelector('.lucide-upload')).toBeInTheDocument();
@@ -166,7 +164,7 @@ describe('PersonalityModern', () => {
       }) as any
     );
 
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
 
     expect(screen.getByRole('heading', { name: '明日香' })).toBeInTheDocument();
     expect(screen.queryByText('personality.current')).not.toBeInTheDocument();
@@ -176,64 +174,57 @@ describe('PersonalityModern', () => {
     vi.mocked(usePersonality).mockReturnValue(
       buildHookState({
         isNewMode: true,
+        creation: {
+          draft: newSettingsPersonaDraft(), onCreationDraftChange: vi.fn(), onGenerated: vi.fn(), clearDescription: vi.fn(),
+        },
         selectedId: '__new__',
         selectedInfo: undefined,
         config: buildConfig('', ''),
       }) as any
     );
 
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
 
     const createCard = screen.getByTestId('personality-create-card');
 
     expect(createCard).toBeInTheDocument();
     expect(createCard).toHaveClass('bg-primary/10');
-    expect(screen.getAllByText('personality.generate')).toHaveLength(2);
+    expect(screen.getByTestId('persona-custom-generate')).toBeDisabled();
     expect(within(createCard).queryByText('personality.current')).not.toBeInTheDocument();
     expect(createCard.querySelectorAll('.lucide-check')).toHaveLength(0);
   });
 
-  it('shows generation progress while generating a new personality', () => {
+  it('exposes a paused draft separately from editing a saved persona', () => {
     vi.mocked(usePersonality).mockReturnValue(
-      buildHookState({
-        isNewMode: true,
-        selectedId: '__new__',
-        selectedInfo: undefined,
-        config: buildConfig('', ''),
-        generating: true,
-        generationProgress: 50,
-        generationStageKey: 'dynamics',
-      }) as any
+      buildHookState({ hasNewDraft: true }) as ReturnType<typeof usePersonality>
     );
-
-    render(<PersonalityModern embedded />);
-
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'personality.languages.auto' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'personality.generate' })).toBeDisabled();
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
-    expect(screen.getByText('personality.generationStages.dynamics')).toBeInTheDocument();
+    render(<PersonalityModern embedded authoringLocale="en" />);
+    expect(screen.getByTestId('personality-create-card')).toHaveTextContent('personality.resumeDraft');
+    expect(screen.queryByTestId('persona-custom-description')).not.toBeInTheDocument();
   });
 
   it('hides AI generation when editing an existing personality', () => {
     vi.mocked(usePersonality).mockReturnValue(buildHookState() as any);
 
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
 
-    expect(screen.queryAllByText('personality.generate')).toHaveLength(0);
+    expect(screen.queryByTestId('persona-custom-generate')).not.toBeInTheDocument();
   });
 
   it('renders the personality detail editor as a unified lean form', () => {
     vi.mocked(usePersonality).mockReturnValue(
       buildHookState({
         isNewMode: true,
+        creation: {
+          draft: newSettingsPersonaDraft(), onCreationDraftChange: vi.fn(), onGenerated: vi.fn(), clearDescription: vi.fn(),
+        },
         selectedId: '__new__',
         selectedInfo: undefined,
         config: buildConfig('', ''),
       }) as any
     );
 
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
 
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
     expect(screen.queryByText('personality.validation.missing')).not.toBeInTheDocument();
@@ -261,7 +252,7 @@ describe('PersonalityModern', () => {
       }) as any
     );
 
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
 
     expect(screen.getByText('personality.sections.registers')).toBeInTheDocument();
     expect(screen.getByText('personality.sections.situationalShifts')).toBeInTheDocument();
@@ -291,7 +282,7 @@ describe('PersonalityModern', () => {
   it('stacks identity core list fields and keeps help tips inside the editor', async () => {
     vi.mocked(usePersonality).mockReturnValue(buildHookState() as any);
 
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
     if (!screen.queryByText('personality.fields.valuesLoved')) {
       fireEvent.click(screen.getByRole('button', { name: 'personality.sections.identityCore' }));
     }
@@ -333,7 +324,7 @@ describe('PersonalityModern', () => {
   it('stacks voice list fields instead of squeezing them into columns', () => {
     vi.mocked(usePersonality).mockReturnValue(buildHookState() as any);
 
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
     if (!screen.queryByText('personality.fields.vocabAvailable')) {
       fireEvent.click(screen.getByRole('button', { name: 'personality.sections.idiolect' }));
     }
@@ -357,7 +348,7 @@ describe('PersonalityModern', () => {
       },
     } as any);
 
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
 
     const fileInput = screen.getByTestId('personality-avatar-input');
     const file = new File(['avatar'], 'avatar.png', { type: 'image/png' });
@@ -375,7 +366,7 @@ describe('PersonalityModern', () => {
   it('shows avatars in the selector cards before falling back to initials', () => {
     vi.mocked(usePersonality).mockReturnValue(buildHookState() as any);
 
-    render(<PersonalityModern embedded />);
+    render(<PersonalityModern embedded authoringLocale="zh" />);
 
     expect(screen.getByAltText('七号')).toBeInTheDocument();
     expect(screen.getByText('明')).toBeInTheDocument();

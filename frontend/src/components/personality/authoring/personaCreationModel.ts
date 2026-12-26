@@ -298,8 +298,10 @@ export function applyIntentResolution(
   };
 }
 
+export type EditablePersonaDraft = Omit<CustomPersonaDraft, "slug"> & { slug?: string };
+
 export function createReferenceEditDraft(
-  customDraft: CustomPersonaDraft,
+  customDraft: EditablePersonaDraft,
   forceResearchRefresh = false,
 ): PersonaCreationDraft {
   const intent = customDraft.intent;

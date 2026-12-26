@@ -12,13 +12,15 @@ import { GenerationStageStatusIcon } from "./GenerationStageStatusIcon";
 interface PersonaCreationPanelProps {
   controller: PersonaGenerationController;
   shouldReduceMotion: boolean;
-  onCancel: () => void;
+  embedded?: boolean;
+  onCancel?: () => void;
 }
 
 export function PersonaCreationPanel({
   controller,
   shouldReduceMotion,
   onCancel,
+  embedded = false,
 }: PersonaCreationPanelProps): JSX.Element {
   const { t } = useTranslation("onboarding");
   const {
@@ -62,7 +64,7 @@ export function PersonaCreationPanel({
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <motion.div
         layout
-        className="min-h-0 w-full max-w-3xl flex-1 overflow-y-auto px-1 py-1"
+        className={cn("min-h-0 w-full px-1 py-1", !embedded && "max-w-3xl flex-1 overflow-y-auto")}
       >
         <AnimatePresence initial={false} mode="popLayout">
           {showDescriptionSummary && !descriptionExpanded ? (
@@ -339,14 +341,16 @@ export function PersonaCreationPanel({
         <span className="mr-auto text-xs text-muted-foreground" data-testid="persona-authoring-language">
           {t(`personaPreview.authoringLanguage.${controller.authoringLocale}`)}
         </span>
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={generating}
-          className="rounded-md px-4 py-2 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted/70 hover:text-foreground disabled:opacity-50 motion-reduce:transition-none"
-        >
-          {t("personaPreview.cancelCreate")}
-        </button>
+        {onCancel && (
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={generating}
+            className="rounded-md px-4 py-2 text-sm text-muted-foreground transition-colors duration-200 hover:bg-muted/70 hover:text-foreground disabled:opacity-50 motion-reduce:transition-none"
+          >
+            {t(embedded ? "personaPreview.clearDescription" : "personaPreview.cancelCreate")}
+          </button>
+        )}
         <button
           type="button"
           data-testid="persona-custom-generate"

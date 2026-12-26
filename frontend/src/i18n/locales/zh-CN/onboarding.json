@@ -310,6 +310,7 @@
       "appearance": "生成外观提示词",
       "integrate": "合并并校验"
     },
+    "clearDescription": "清除描述",
     "cancelCreate": "取消",
     "generationFailed": "生成失败",
     "incompleteDraft": "草稿不完整，已保留你的输入。请重新生成，确保包含名字、身份、喜欢和反感的事物、句式及日常聊天方式。",

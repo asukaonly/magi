@@ -4,7 +4,7 @@
  * This hook encapsulates all personality-related business logic including:
  * - Loading and saving personality configurations
  * - Switching between personalities
- * - AI generation
+ * - Resumable creation drafts
  * - CRUD operations
  */
 
@@ -16,16 +16,16 @@ import { useTranslation } from 'react-i18next';
 import {
   personasApi,
   DEFAULT_PERSONALITY_CONFIG,
-  PERSONA_GENERATION_STAGE_IDS,
   type ClosenessGrowth,
   type PersonalityConfig,
-  type PersonaGenerationStage,
   type PersonaSummary,
   type PersonaDetail,
   type SituationalShift,
-  type PersonaGenerationStageId,
 } from '@/api/modules/personas';
 import { createPersonaDraftStore, editDraftSchema } from '@/components/personality/authoring/personaDraftStore';
+import type { LanguageCode } from '@/api/modules/config';
+import { persistCustomPersona } from '@/components/personality/authoring/persistCustomPersona';
+import { useSettingsPersonaDraft, type SettingsPersonaCreation } from '@/components/personality/authoring/useSettingsPersonaDraft';
 import { handleError } from '@/utils/error-handler';
 import { formatPersonaValidationIssues, validatePersonalityConfig } from '@/utils/personaValidation';
 
@@ -43,6 +43,7 @@ export interface PersonalityInfo {
 
 export interface UsePersonalityOptions {
   initialPersonalityId?: string;
+  authoringLocale?: LanguageCode;
 }
 
 export interface UsePersonalityReturn {
@@ -60,8 +61,6 @@ export interface UsePersonalityReturn {
   saving: boolean;
   conflict: boolean;
   generating: boolean;
-  generationProgress: number;
-  generationStageKey: PersonaGenerationStageId;
   switching: boolean;
   selectedInfo: PersonalityInfo | undefined;
   switchPrompt: {
@@ -71,9 +70,8 @@ export interface UsePersonalityReturn {
     targetId: string;
   } | null;
 
-  // Form state
-  prompt: string;
-  setPrompt: (value: string) => void;
+  creation: SettingsPersonaCreation | null;
+  hasNewDraft: boolean;
 
   // Actions
   patch: (fn: (draft: PersonalityConfig) => void) => void;
@@ -81,7 +79,6 @@ export interface UsePersonalityReturn {
   startNewPersonality: () => void;
   cancelNewPersonality: () => void;
   save: () => Promise<void>;
-  generate: () => Promise<void>;
   switchPersonality: () => Promise<void>;
   confirmSwitchPersonality: () => Promise<void>;
   cancelSwitchPersonality: () => void;
@@ -99,34 +96,6 @@ export interface UsePersonalityReturn {
 // ============================================================================
 
 const CONFIDENCE_OPTIONS = ['Extremely High', 'High', 'Medium', 'Low'] as const;
-const buildPendingGenerationStages = (): PersonaGenerationStage[] =>
-  PERSONA_GENERATION_STAGE_IDS.map((stageId) => ({ stage_id: stageId, status: 'pending' }));
-
-const getGenerationStageKey = (stages: PersonaGenerationStage[]): PersonaGenerationStageId => {
-  const running = stages.find((stage) => stage.status === 'running');
-  const pending = stages.find((stage) => stage.status === 'pending');
-  const active = running || pending || stages[stages.length - 1];
-  return PERSONA_GENERATION_STAGE_IDS.includes(active?.stage_id as PersonaGenerationStageId)
-    ? (active.stage_id as PersonaGenerationStageId)
-    : PERSONA_GENERATION_STAGE_IDS[0];
-};
-
-const getGenerationTargetLanguage = (uiLanguage?: string): string => {
-  const language = (uiLanguage || '').toLowerCase();
-  if (language.startsWith('zh')) return 'Chinese';
-  if (language.startsWith('ja')) return 'Japanese';
-  return 'English';
-};
-
-const getGenerationProgress = (stages: PersonaGenerationStage[], generating: boolean): number => {
-  if (!generating || stages.length === 0) return 0;
-  const completedCount = stages.filter((stage) => stage.status === 'completed').length;
-  const failedCount = stages.filter((stage) => stage.status === 'failed').length;
-  if (completedCount + failedCount >= stages.length) {
-    return 100;
-  }
-  return Math.round((completedCount / stages.length) * 100);
-};
 
 // ============================================================================
 // Helper Functions
@@ -195,15 +164,13 @@ function personaChanged(draft: PersonalityConfig, saved: PersonalityConfig) {
 export function usePersonality(
   options: UsePersonalityOptions = {}
 ): UsePersonalityReturn {
-  const { initialPersonalityId } = options;
-  const { t, i18n } = useTranslation('app');
+  const { initialPersonalityId, authoringLocale } = options;
+  const { t } = useTranslation('app');
   const beginRequest = useRequestOwner();
   const view = useRef({ id: initialPersonalityId || '', generation: 0 });
   const baseline = useRef<{ id: string; revision: number; config: PersonalityConfig } | null>(null);
   const [edits] = useState(() => createPersonaDraftStore(editDraftSchema, 'edit'));
-  const createId = useRef('');
   const savePending = useRef(false);
-  const generationPending = useRef(false);
   const [conflict, setConflict] = useState(false);
 
   // Loading states
@@ -214,8 +181,6 @@ export function usePersonality(
   const [activeError, setActiveError] = useState(false);
   const [detailError, setDetailError] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [generationStages, setGenerationStages] = useState<PersonaGenerationStage[]>(buildPendingGenerationStages);
   const [switching, setSwitching] = useState(false);
 
   // Personality state – identity is now UUID-based
@@ -225,15 +190,11 @@ export function usePersonality(
     view.current = { id, generation: view.current.generation + 1 };
     baseline.current = null;
     beginRequest('detail');
-    beginRequest('generation');
     setSelectedIdState(id);
     setLoading(false);
     setDetailError(false);
-    generationPending.current = false;
-    setGenerating(false);
     setConflict(false);
   }, [beginRequest]);
-  const [isNewMode, setIsNewMode] = useState(false);
   const [config, setConfigState] = useState<PersonalityConfig>(DEFAULT_PERSONALITY_CONFIG);
   const configRef = useRef(config);
   const setConfig = useCallback((next: PersonalityConfig) => {
@@ -243,7 +204,6 @@ export function usePersonality(
   const [list, setList] = useState<PersonalityInfo[]>([]);
 
   // Form state
-  const [prompt, setPrompt] = useState('');
   const [switchPrompt, setSwitchPrompt] = useState<{
     phrase: string;
     fromName: string;
@@ -254,6 +214,15 @@ export function usePersonality(
   // ============================================================================
   // Patch Function
   // ============================================================================
+
+  const {
+    creation, resumable: hasNewDraft, begin: beginDraft, pause: pauseDraft,
+    discard: discardDraft, edit: editDraft,
+  } = useSettingsPersonaDraft(setConfig);
+  const isNewMode = creation !== null;
+  const phase = creation?.draft.creation.phase;
+  const generating = phase === 'resolving' || phase === 'verifying' || phase === 'generating';
+  const pendingDescription = Boolean(creation?.draft.creation.description.trim());
 
   const retainEdit = useCallback((next: PersonalityConfig) => {
     const saved = baseline.current;
@@ -266,9 +235,14 @@ export function usePersonality(
   const patch = useCallback((fn: (draft: PersonalityConfig) => void) => {
     const next = structuredClone(configRef.current);
     fn(next);
-    retainEdit(next);
+    if (view.current.id === '__new__') {
+      if (!authoringLocale) return;
+      editDraft(next, authoringLocale);
+    } else {
+      retainEdit(next);
+    }
     setConfig(next);
-  }, [retainEdit, setConfig]);
+  }, [authoringLocale, editDraft, retainEdit, setConfig]);
 
   // ============================================================================
   // Data Loading (registry-backed)
@@ -320,7 +294,7 @@ export function usePersonality(
       if (selected.id !== id) return;
       const saved = baseline.current;
       const draft = configRef.current;
-      if (silent && ((saved && personaChanged(draft, saved.config)) || savePending.current || generationPending.current)) return;
+      if (silent && ((saved && personaChanged(draft, saved.config)) || savePending.current)) return;
       const isCurrent = beginRequest('detail');
       if (!silent || !saved) setLoading(true);
       try {
@@ -375,30 +349,25 @@ export function usePersonality(
         void loadOne(id, true);
         return;
       }
-      if (isNewMode) {
-        setIsNewMode(false);
-      }
+      pauseDraft();
       setSelectedId(id);
       void loadOne(id);
     },
-    [isNewMode, loadOne, setSelectedId]
+    [loadOne, pauseDraft, setSelectedId]
   );
 
   const startNewPersonality = useCallback(() => {
     if (savePending.current || view.current.id === '__new__') return;
-    createId.current = crypto.randomUUID();
-    setIsNewMode(true);
     setSelectedId('__new__');
-    setConfig(structuredClone(DEFAULT_PERSONALITY_CONFIG));
-  }, [setConfig, setSelectedId]);
+    beginDraft();
+  }, [beginDraft, setSelectedId]);
 
   const cancelNewPersonality = useCallback(() => {
     if (savePending.current) return;
-    setPrompt('');
-    setIsNewMode(false);
+    discardDraft();
     setSelectedId(currentId);
     void loadOne(currentId);
-  }, [currentId, loadOne, setSelectedId]);
+  }, [currentId, discardDraft, loadOne, setSelectedId]);
 
   const selectedInfo = useMemo(
     () => list.find((item) => item.id === selectedId),
@@ -406,7 +375,7 @@ export function usePersonality(
   );
 
   const save = useCallback(async () => {
-    if (savePending.current || loading || conflict) return;
+    if (savePending.current || loading || conflict || generating || pendingDescription) return;
     const selected = view.current;
     const submitted = configRef.current;
     const saved = baseline.current;
@@ -419,22 +388,21 @@ export function usePersonality(
       return;
     }
 
-    // Validate name in create mode
-    if (isNewMode) {
-      const name = config.name?.trim();
-      if (!name) {
-        toast.warning(t('personality.nameRequired'));
-        return;
-      }
-    }
-
     savePending.current = true;
     setSaving(true);
     const isCurrent = beginRequest('save');
     try {
-      if (isNewMode) {
-        const result = await personasApi.create({ persona_id: createId.current, config_json: JSON.stringify(submitted) });
-        const detail = requirePersonaSnapshot(result.data, createId.current);
+      if (creation) {
+        const { creation: source, origin } = creation.draft;
+        const locale = source.authoringLocale ?? authoringLocale;
+        if (!locale) throw new Error('Authoring language unavailable');
+        const detail = await persistCustomPersona({
+          personaId: source.personaId,
+          config: submitted,
+          referenceDossier: origin?.referenceDossier,
+          locale,
+          revision: source.revision,
+        });
         if (!isCurrent() || view.current !== selected) return;
         const newerDraft = configRef.current !== submitted;
         const next = mergeConfig(detail.config as Partial<PersonalityConfig>);
@@ -442,9 +410,8 @@ export function usePersonality(
         baseline.current = { id: detail.persona_id, revision: detail.updated_at, config: next };
         if (!newerDraft) setConfig(next);
         else retainEdit(configRef.current);
-        setPrompt('');
+        discardDraft();
         toast.success(t('personality.createSuccess'));
-        setIsNewMode(false);
         await loadList();
       } else {
         const result = await personasApi.update(selected.id, {
@@ -473,41 +440,8 @@ export function usePersonality(
       savePending.current = false;
       if (isCurrent()) setSaving(false);
     }
-  }, [config, conflict, isNewMode, loadList, loading, t, beginRequest, retainEdit, setConfig, setSelectedId]);
-
-  const generate = useCallback(async () => {
-    if (!prompt.trim()) {
-      toast.warning(t('personality.generatePromptRequired'));
-      return;
-    }
-
-    setGenerating(true);
-    generationPending.current = true;
-    const isCurrent = beginRequest('generation');
-    const draftAtStart = configRef.current;
-    setGenerationStages(buildPendingGenerationStages());
-    try {
-      const response = await personasApi.generateWithProgress({
-        description: prompt,
-        target_language: getGenerationTargetLanguage(i18n.resolvedLanguage || i18n.language),
-        current_config: config,
-      }, (snapshot) => {
-        if (isCurrent()) setGenerationStages(snapshot.stages?.length ? snapshot.stages : buildPendingGenerationStages());
-      });
-      if (!isCurrent() || configRef.current !== draftAtStart) return;
-      const data = (response.data || {}) as Partial<PersonalityConfig>;
-      setConfig(mergeConfig(data));
-      setPrompt('');
-      toast.success(t('personality.generateSuccess'));
-    } catch (error) {
-      if (isCurrent()) handleError(error, 'Generate personality');
-    } finally {
-      if (isCurrent()) {
-        generationPending.current = false;
-        setGenerating(false);
-      }
-    }
-  }, [config, i18n.language, i18n.resolvedLanguage, prompt, t, beginRequest, setConfig]);
+  }, [authoringLocale, beginRequest, config, conflict, creation, discardDraft, generating, isNewMode,
+    loadList, loading, pendingDescription, retainEdit, setConfig, setSelectedId, t]);
 
   const switchPersonality = useCallback(async () => {
     if (selectedId === currentId) {
@@ -597,9 +531,6 @@ export function usePersonality(
     await loadOne(selectedId, false, true);
   }, [loadOne, selectedId]);
 
-  const generationStageKey = getGenerationStageKey(generationStages);
-  const generationProgress = getGenerationProgress(generationStages, generating);
-
   // ============================================================================
   // Computed Values
   // ============================================================================
@@ -615,19 +546,17 @@ export function usePersonality(
     loadError: listError || activeError || detailError,
     retrying: loading || listLoading || activeLoading,
     detailReady: isNewMode || baseline.current?.id === selectedId,
-    canSavePersona: isNewMode || (baseline.current?.id === selectedId && personaChanged(config, baseline.current.config)),
+    canSavePersona: isNewMode
+      ? !pendingDescription && !generating && Boolean(authoringLocale)
+      : baseline.current?.id === selectedId && personaChanged(config, baseline.current.config),
     saving,
     conflict,
     generating,
-    generationProgress,
-    generationStageKey,
+    creation,
+    hasNewDraft,
     switching,
     selectedInfo,
     switchPrompt,
-
-    // Form state
-    prompt,
-    setPrompt,
 
     // Actions
     patch,
@@ -635,7 +564,6 @@ export function usePersonality(
     startNewPersonality,
     cancelNewPersonality,
     save,
-    generate,
     switchPersonality,
     confirmSwitchPersonality,
     cancelSwitchPersonality,

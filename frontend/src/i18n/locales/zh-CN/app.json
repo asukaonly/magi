@@ -6275,6 +6275,8 @@
     "saveSuccess": "已保存",
     "saveFailed": "保存失败",
     "createSuccess": "创建成功",
+    "discardDraft": "放弃新建",
+    "resumeDraft": "继续新建",
     "generatePromptRequired": "请输入一句话描述",
     "generateSuccess": "已生成草稿",
     "generateFailed": "生成失败",

@@ -37,7 +37,7 @@ interface UsePersonaGenerationControllerOptions {
   initialCreationDraft?: PersonaCreationDraft | null;
   onCreationDraftChange?: (draft: PersonaCreationDraft | null) => void;
   onGenerated: (draft: GeneratedPersonaDraft, editingSlug?: string) => void;
-  onEditRequested: () => void;
+  onEditRequested?: () => void;
 }
 
 export function usePersonaGenerationController({

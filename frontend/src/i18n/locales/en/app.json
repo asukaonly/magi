@@ -6277,6 +6277,8 @@
     "saveSuccess": "Saved",
     "saveFailed": "Failed to save",
     "createSuccess": "Created successfully",
+    "discardDraft": "Discard draft",
+    "resumeDraft": "Resume",
     "generatePromptRequired": "Please describe the personality in one sentence",
     "generateSuccess": "Draft generated",
     "generateFailed": "Generation failed",

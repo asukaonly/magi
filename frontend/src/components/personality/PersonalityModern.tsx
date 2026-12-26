@@ -6,7 +6,6 @@ import {
   Loader2,
   Plus,
   RefreshCw,
-  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -14,7 +13,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { InlineLoadError } from '@/components/ui/inline-load-error';
 import { ProtectedImage } from '@/components/media/ProtectedImage';
-import { Input } from '@/components/ui/input';
+import type { LanguageCode } from '@/api/modules/config';
+import { SettingsPersonaCreator } from './authoring/SettingsPersonaCreator';
 import {
   Dialog,
   DialogContent,
@@ -36,9 +36,10 @@ import {
 
 interface PersonalityModernProps {
   embedded?: boolean;
+  authoringLocale: LanguageCode;
 }
 
-const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false }) => {
+const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false, authoringLocale }) => {
   const { t } = useTranslation('app');
   const avatarInputRef = React.useRef<HTMLInputElement | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = React.useState(false);
@@ -60,15 +61,11 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
     saving,
     conflict,
     generating,
-    generationProgress,
-    generationStageKey,
+    creation,
+    hasNewDraft,
     switching,
     selectedInfo,
     switchPrompt,
-
-    // Form state
-    prompt,
-    setPrompt,
 
     // Actions
     patch,
@@ -76,7 +73,6 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
     startNewPersonality,
     cancelNewPersonality,
     save,
-    generate,
     switchPersonality,
     confirmSwitchPersonality,
     cancelSwitchPersonality,
@@ -86,7 +82,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
     cancelDeletePersonality,
     reload,
     retryLoad,
-  } = usePersonality();
+  } = usePersonality({ authoringLocale });
 
   // Reset broken state whenever the selected persona or its avatar changes.
   // Watching the config avatar handles the race condition where the old
@@ -177,7 +173,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                 >
                   <Plus className="h-5 w-5" />
                 </div>
-                <span className="w-full truncate px-1 text-center">{t('personality.create')}</span>
+                <span className="w-full truncate px-1 text-center">{t(hasNewDraft && !isNewMode ? 'personality.resumeDraft' : 'personality.create')}</span>
               </button>
 
               {list.map((item) => {
@@ -327,7 +323,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                     size="sm"
                     className="rounded-md"
                   >
-                    {t('personality.cancel')}
+                    {t('personality.discardDraft')}
                   </Button>
                 ) : (
                   <Button
@@ -343,6 +339,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                   </Button>
                 )}
                 <Button
+                  data-testid="personality-save"
                   onClick={asEventHandler(save)}
                   disabled={!canSavePersona || saving || uploadingAvatar || generating || loading || conflict}
                   size="sm"
@@ -369,50 +366,14 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
               </div>
             </div> : null}
 
-            {isNewMode ? (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  {t('personality.generate')}
-                </div>
-                <div className="grid gap-2 lg:grid-cols-[minmax(0,1fr)_auto]">
-                  <Input
-                    value={prompt}
-                    onChange={(event) => setPrompt(event.target.value)}
-                    placeholder={t('personality.generatePlaceholder')}
-                    className="h-10 rounded-md border-0 bg-background/80 shadow-[inset_0_0_0_1px_hsl(var(--border)/0.35)] focus-visible:ring-2 focus-visible:ring-primary/20 focus-visible:ring-offset-0"
-                  />
-                  <div className="flex flex-wrap justify-end gap-2">
-                    <Button onClick={asEventHandler(generate)} disabled={generating} className="h-10 rounded-md px-4">
-                      {generating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                      {t('personality.generate')}
-                    </Button>
-                  </div>
-                </div>
-                {generating ? (
-                  <div className="rounded-md bg-primary/5 px-3 py-2.5 shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.12)]">
-                    <div className="mb-2 flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                      <span className="truncate font-medium text-foreground">
-                        {t(`personality.generationStages.${generationStageKey}`)}
-                      </span>
-                      <span className="shrink-0 tabular-nums">{generationProgress}%</span>
-                    </div>
-                    <div
-                      className="h-2 overflow-hidden rounded-full bg-background"
-                      role="progressbar"
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-valuenow={generationProgress}
-                    >
-                      <div
-                        className="h-full rounded-full bg-primary transition-all duration-500"
-                        style={{ width: `${Math.min(100, Math.max(4, generationProgress))}%` }}
-                      />
-                    </div>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
+            {creation && (
+              <SettingsPersonaCreator
+                key={creation.draft.creation.draftId}
+                session={creation}
+                locale={authoringLocale}
+                disabled={saving || uploadingAvatar}
+              />
+            )}
           </section>
 
           {!isNewMode && selectedId && detailReady ? (
@@ -426,14 +387,14 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
             </div>
           ) : detailReady ? (
-            <section className="pt-1">
+            <fieldset disabled={isNewMode && (generating || saving)} className="min-w-0 pt-1">
               <PersonalityDetailEditor
-                key={selectedId}
+                key={creation?.draft.creation.revision ?? selectedId}
                 config={config}
                 patch={patch}
                 t={t}
               />
-            </section>
+            </fieldset>
           ) : null}
         </div>
       </div>

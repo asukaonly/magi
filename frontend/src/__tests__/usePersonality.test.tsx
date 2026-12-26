@@ -46,8 +46,6 @@ const mockPersonasApi = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   delete: vi.fn(),
-  generate: vi.fn(),
-  generateWithProgress: vi.fn(),
 }));
 
 vi.mock('@/api/modules/personas', async () => {
@@ -116,22 +114,8 @@ const Harness = () => {
   );
 };
 
-const GenerateHarness = () => {
-  const { config, prompt, setPrompt, generate } = usePersonality();
-
-  return (
-    <div>
-      <div data-testid="config-name">{config.name}</div>
-      <input aria-label="generation prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} />
-      <button type="button" onClick={() => { void generate(); }}>
-        generate
-      </button>
-    </div>
-  );
-};
-
 const SaveHarness = () => {
-  const { startNewPersonality, save } = usePersonality();
+  const { startNewPersonality, save } = usePersonality({ authoringLocale: 'zh' });
 
   return (
     <div>
@@ -143,6 +127,7 @@ const SaveHarness = () => {
 
 describe('usePersonality', () => {
   beforeEach(() => {
+    sessionStorage.clear();
     vi.clearAllMocks();
     mockPersonasApi.getActive.mockResolvedValue({
       success: true,
@@ -176,12 +161,6 @@ describe('usePersonality', () => {
       success: true,
       persona_id: 'uuid-asuka',
     });
-    mockPersonasApi.generateWithProgress.mockResolvedValue({
-      data: {
-        name: 'Generated',
-        identity_core: { identity_statement: 'Generated core.' },
-      },
-    });
   });
 
   it('opens a retention prompt and switches via persona registry', async () => {
@@ -202,21 +181,22 @@ describe('usePersonality', () => {
     );
   });
 
-  it('passes the configured app language and current draft config into AI generation', async () => {
-    const user = userEvent.setup();
-
-    render(<GenerateHarness />);
-
-    await waitFor(() => expect(screen.getByTestId('config-name')).toHaveTextContent('七号'));
-    await user.type(screen.getByLabelText('generation prompt'), 'make it sharper');
-    await user.click(screen.getByRole('button', { name: 'generate' }));
-
-    await waitFor(() => expect(mockPersonasApi.generateWithProgress).toHaveBeenCalled());
-    expect(mockPersonasApi.generateWithProgress.mock.calls[0][0]).toMatchObject({
-      description: 'make it sharper',
-      target_language: 'Chinese',
-      current_config: { name: '七号' },
-    });
+  it('separates a blank new persona from the selected config and restores its handwritten fields', async () => {
+    const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
+    await waitFor(() => expect(result.current.config.name).toBe('七号'));
+    act(() => result.current.startNewPersonality());
+    expect(result.current.config.name).toBe('');
+    act(() => result.current.patch((draft) => { draft.name = 'Aster'; }));
+    const id = result.current.creation!.draft.creation.personaId;
+    expect(result.current.creation?.draft.creation.authoringLocale).toBe('en');
+    act(() => result.current.selectPersonality('uuid-seven'));
+    await waitFor(() => expect(result.current.config.name).toBe('七号'));
+    expect(result.current.hasNewDraft).toBe(true);
+    act(() => result.current.startNewPersonality());
+    expect(result.current.config.name).toBe('Aster');
+    expect(result.current.creation?.draft.creation.personaId).toBe(id);
+    act(() => result.current.cancelNewPersonality());
+    await waitFor(() => expect(result.current.config.name).toBe('七号'));
   });
 
   it('does not turn an unchanged or reverted language view into a custom profile', async () => {

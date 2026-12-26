@@ -96,6 +96,8 @@ Design expectations:
 - analysis, worker, and tool-result rendering use task or analysis registers instead of inheriting casual-chat performance
 - first-run persona setup should stay simpler than the full editor
 
+Both first-run and settings creation use one description, source confirmation, language and generation workflow. A new persona in settings can also be authored entirely by hand. Generating or clearing a pending description re-enables saving the form once its content is valid. A confirmed reference and the available source details remain inspectable on the generated draft. A disabled research preference hides the refresh action.
+
 A blank creation form has no placeholder name and sends no existing configuration.
 A new draft tracks fields edited by the user, treating each list as one field.
 Only these choices inform subsequent generation, and they take priority over
