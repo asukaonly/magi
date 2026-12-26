@@ -14,6 +14,7 @@ from magi.memory.hybrid_retrieval.models import RetrievalQuery
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.personal_history import PersonalHistory
 from magi.memory.retrieval_projection import project_historical_recall
+from magi.memory.tool_context_historical import pack_historical_recall
 from magi.memory.statements import (
     ReportedSubject, VisibleMessage, partition_statements, private_statement, thread_scope, visible_thread_input,
 )
@@ -150,6 +151,14 @@ async def test_imported_speakers_are_scoped_and_withdrawal_survives_restart(tmp_
                         findings = project_historical_recall(payload=found, request=search).findings
                         speakers = {item.get("attribution", {}).get("author_ref") for item in findings}
                         assert {labels[0]["author_ref"], labels[1]["author_ref"]} <= speakers, (found, findings)
+                        text, selected = pack_historical_recall(
+                            {"status": "found", "findings": findings}, max_items=12, max_text_chars=250,
+                            max_encoded_chars=24000,
+                        )
+                        assert "provider-user-101" not in text
+                        assert "小周" in text and "third-party statements" in text
+                        assert labels[0]["author_ref"] in text and labels[1]["author_ref"] in text
+                        assert len(selected["findings"]) >= 2
                         assert await memory.forget_source_event("a")
                         assert not (await service.query(request)).l1_events
                     assert (await service.query(replace(request, read_event_id="b"))).l1_events

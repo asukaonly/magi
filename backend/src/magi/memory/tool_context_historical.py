@@ -112,7 +112,7 @@ def _render_historical_recall(
             sections.append(manifest_text)
 
     # ---- Usage guidance ----
-    if any(f.get("author_type") in {"user", "assistant"} for f in findings):
+    if any(f.get("attribution") or f.get("author_type") in {"user", "assistant"} for f in findings):
         sections.append(
             "Conversation records retain their original speakers. Assistant suggestions are "
             "not user decisions unless a user record explicitly accepts them. Questions "
@@ -308,6 +308,9 @@ def _render_single_finding(item: dict[str, Any], *, max_text_chars: int) -> str:
         meta_parts.append("excerpt only; use memory_query with read_event_id=memory_ref to read the original"
             if item.get("memory_ref") else "excerpt only; use memory_query with source_scope.account=connection_id and object_id to read the message")
 
+    attribution = item.get("attribution")
+    if isinstance(attribution, dict) and attribution:
+        meta_parts.append("attribution=" + json.dumps(attribution, ensure_ascii=False, separators=(",", ":")))
     author = str(item.get("author_type") or "").strip()
     if author:
         meta_parts.append(f"speaker={author}")

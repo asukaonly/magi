@@ -97,7 +97,7 @@ def truncate_statement(text: str, *, max_chars: int = 200) -> tuple[str, bool]:
 def aggregate_by_statement(
     findings: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Merge findings with identical *statement* text.
+    """Merge identical statements only within their attributed source.
 
     Returns a new list where each entry has extra keys:
     ``count``, ``first_at``, ``last_at``.
@@ -122,6 +122,10 @@ def aggregate_by_statement(
                 statement, f.get("author_type"), f.get("evidence_class"),
                 f.get("feedback_ref"), f.get("occurred_at"),
             )
+        attribution = f.get("attribution")
+        if isinstance(attribution, dict):
+            key = (key, f.get("feedback_ref"), f.get("memory_ref"),
+                   tuple((name, str(value)) for name, value in sorted(attribution.items())))
         if key not in groups:
             groups[key] = {
                 **f,

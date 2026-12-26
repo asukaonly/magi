@@ -413,6 +413,11 @@ evidence or an explicit authoritative correction. Withdrawing a source or
 invalidating its entity link takes effect on the next governed read. Existing
 self keys, correction precedence and temporal bounds remain authoritative.
 
+The tool text delivered to the model keeps the same attributed speaker, basis
+and scoped subject as the governed finding, including quoted neighbors.
+Identical wording across speakers or originals stays separate. Budget limits
+can omit a finding but cannot detach it from its attribution.
+
 The isolated thread projection accepts only host-supplied, currently visible
 messages. It filters by owner and exact audience before deduplication, time
 checks, ordering or limits. Unknown applicability stays historical. A retracted
