@@ -26,6 +26,10 @@ class PersonalityGenerationResult:
     reference_dossier: Optional[ReferenceDossier] = None
 
 
+class PersonaGenerationConflict(ValueError):
+    """An active generation request ID was reused for different authoring inputs."""
+
+
 @dataclass
 class PersonalityGenerationJob:
     """In-memory state for a single persona generation request."""
@@ -37,6 +41,7 @@ class PersonalityGenerationJob:
     updated_at: float
     draft_id: Optional[str] = None
     request_id: Optional[str] = None
+    request_digest: Optional[str] = None
     result: Optional[PersonalityGenerationResult] = None
     error: Optional[str] = None
     error_code: Optional[str] = None

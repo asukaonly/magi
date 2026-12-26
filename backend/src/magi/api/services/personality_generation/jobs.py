@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from functools import partial
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+import hashlib
+import json
 import threading
 import time
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from functools import partial
 from typing import Any, Callable, Optional
 from weakref import WeakKeyDictionary
 
@@ -26,7 +28,7 @@ from ...routers.personality_config_schemas import (
     PersonalityConfigModel,
 )
 from .constants import PERSONALITY_GENERATION_JOB_TTL_SECONDS
-from .contracts import PersonalityGenerationJob
+from .contracts import PersonaGenerationConflict, PersonalityGenerationJob
 from .pipeline import (
     _initial_stage_reports,
     _set_stage_status,
@@ -153,10 +155,20 @@ async def start_personality_generation_job(
     """Start a background persona generation job and return its snapshot."""
     async with _current_personality_generation_barrier().operation():
         _cleanup_personality_generation_jobs()
+        request_digest = None
         if request_id:
+            # Retain neither the source text nor any provider credentials for replay checks.
+            content = [
+                draft_id, description, target_language,
+                current_config.model_dump(mode="json") if current_config else None,
+                intent.model_dump(mode="json") if intent else None,
+            ]
+            request_digest = hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
             existing_job_id = _PERSONALITY_GENERATION_REQUEST_INDEX.get(request_id)
             existing_job = _PERSONALITY_GENERATION_JOBS.get(existing_job_id or "")
             if existing_job is not None:
+                if existing_job.request_digest != request_digest:
+                    raise PersonaGenerationConflict("Generation request does not match its submitted draft")
                 return _personality_generation_job_snapshot(existing_job)
         now = time.time()
         job = PersonalityGenerationJob(
@@ -167,6 +179,7 @@ async def start_personality_generation_job(
             updated_at=now,
             draft_id=draft_id,
             request_id=request_id,
+            request_digest=request_digest,
         )
         _PERSONALITY_GENERATION_JOBS[job.job_id] = job
         if request_id:

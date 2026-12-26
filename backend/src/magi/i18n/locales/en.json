@@ -380,6 +380,7 @@
       "generation": {
         "generated": "AI personality configuration generated successfully",
         "started": "AI personality generation started",
+        "request_conflict": "This generation request belongs to a different draft. Please generate again.",
         "job_not_found": "Personality generation job not found",
         "status_retrieved": "AI personality generation status retrieved"
       },

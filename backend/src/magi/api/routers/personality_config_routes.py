@@ -13,6 +13,7 @@ from ...config.models import LLMSettings
 from ...personality.authoring import IncompletePersonaError
 from ...personality.communication import ConversationLanguage
 from ..services.personality_adjustment import InvalidPersonaAdjustment
+from ..services.personality_generation import PersonaGenerationConflict
 from ..services.config_secrets import (
     llm_settings_have_masked_secrets,
     normalize_masked_llm_settings_secrets,
@@ -410,6 +411,14 @@ async def start_personality_generation(request: AIGenerateRequest):
             data=snapshot,
             stages=snapshot.get("stages"),
         )
+    except PersonaGenerationConflict as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=core_i18n.t(
+                "personality.config.generation.request_conflict",
+                fallback="This generation request belongs to a different draft. Please generate again.",
+            ),
+        ) from exc
     except HTTPException:
         raise
     except Exception as exc:
