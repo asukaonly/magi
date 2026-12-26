@@ -196,11 +196,16 @@ class HybridRetrievalService(
         return await self._timed_query(request, preview=True)
 
     async def _timed_query(self, request: RetrievalQuery, *, preview: bool) -> RetrievalPayload:
+        from ..evidence.recall import missing_reply_anchor
+
         use = current_use()
         if use and not use.permits_private(request.user_id):
             return RetrievalPayload()
         if use:
             await use.recheck()
+            if (not request.read_event_id and not request.time_range and not request.conversation_context
+                    and missing_reply_anchor(request.query)):
+                return RetrievalPayload(trace={"missing_conversation_anchor": True})
         scope = current_retained_scope()
         if use and not use.allows_external:
             if request.source_filters and "chat" not in request.source_filters:

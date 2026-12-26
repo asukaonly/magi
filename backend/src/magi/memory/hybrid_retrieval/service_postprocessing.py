@@ -7,7 +7,7 @@ import logging
 from typing import Any, Dict, List, Protocol, cast
 
 from ...utils.diagnostic_logging import full_content_logging_enabled
-from ..statements import annotate_statements
+from ..statements import annotate_statements, scope_chat_originals
 from ..use_context import current_use, private_original
 from ..privacy_filter import is_active_chat_llm_local, should_exclude_event_from_llm
 from .correction_evidence_governance import decide_l1_correction_evidence
@@ -171,6 +171,7 @@ class HybridRetrievalPostProcessingMixin:
         )
         self._apply_l1_egress_privacy_filter(payload, request=request)
         await annotate_statements(host._memory, payload.l1_events, owner_id=request.user_id)
+        payload.l1_events = await scope_chat_originals(payload.l1_events, request.query)
 
     async def _apply_post_processing(
         self,
@@ -426,6 +427,8 @@ class HybridRetrievalPostProcessingMixin:
                 host._memory, bundle["events"], request,
                 time_range=payload.trace.get("resolved_time_range") or {}, historical=historical,
             )
+            if current_use():
+                bundle["events"] = bundle["answer_events"]
         payload.trace["l1_evidence_bundle_count"] = len(payload.l1_evidence_bundles)
         payload.trace["l1_evidence_bundle_sessions_total"] = len(_session_ids(pre_fusion_l1_events))
         payload.l1_timeline_summary = build_timeline_summary(

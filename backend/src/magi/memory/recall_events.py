@@ -8,10 +8,10 @@ from typing import Any
 
 from .archives.models import ArchiveEventFilter, ArchivedL1Evidence
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
-from .statements import annotate_statements
+from .statements import annotate_statements, scope_chat_originals
 from .use_context import current_use, private_original
 from .evidence.policy import is_profile_audit_source
-from .evidence.recall import select_evidence
+from .evidence.recall import requests_prior_reply, select_evidence
 from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
 from .hybrid_retrieval.intent_time import event_bounds
 from .hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
@@ -126,15 +126,21 @@ async def govern_recall_events(
         for event in selected if historical or event["event_id"] not in decision.blocked_event_ids
     ]
     await annotate_statements(memory, governed, owner_id=request.user_id)
-    return governed
+    return await scope_chat_originals(governed, request.query)
 
 
 async def attach_linked_chat_context(
     memory: Any, payload: RetrievalPayload, request: RetrievalQuery,
 ) -> None:
     """Expand only ranked originals, once. Keep inferred links scoped to their own hit."""
-    read_links = getattr(memory, "linked_chat_events", None)
-    if not callable(read_links) or not request.user_id or not payload.l1_events:
+    requested = current_use() is not None and requests_prior_reply(request.query)
+    if requested:
+        # Failure to establish authorship cannot fall back to adjacent messages.
+        payload.l1_evidence_bundles = []
+        payload.l1_timeline_summary = []
+    elif not callable(getattr(memory, "linked_chat_events", None)):
+        return
+    if not request.user_id or not payload.l1_events:
         return
     budget = 0.15
     if request.fallback_deadline is not None:
@@ -142,7 +148,8 @@ async def attach_linked_chat_context(
     if budget <= 0:
         return
     try:
-        await asyncio.wait_for(_expand_chat_hits(memory, payload, request), timeout=budget)
+        expand = _pair_requested_replies if requested else _expand_chat_hits
+        await asyncio.wait_for(expand(memory, payload, request), timeout=budget)
     except Exception as exc:
         logger.debug("Chat context expansion unavailable (error_type=%s)", type(exc).__name__)
 
@@ -189,15 +196,14 @@ async def _expand_chat_hits(
         memory, [*anchors.values(), *(row for _, pair in valid for row in pair)], request,
         time_range=payload.trace.get("resolved_time_range") or request.time_range, historical=True,
     )
-    permitted = {row["event_id"] for row in governed if row.get("correction_status") != "later_corrected"}
+    permitted = {row["event_id"]: row for row in governed if row.get("correction_status") != "later_corrected"}
     mode = request.query_mode or payload.trace.get("query_mode")
     historical = mode in {"episode_recall", "experience_recall", "event_stream"}
     for key, pair in valid:
         if key not in permitted or not all(row["event_id"] in permitted for row in pair):
             continue
         rows = [
-            {**row, "evidence_semantics": "historical_record"}
-            for row in pair if historical or (
+            permitted[row["event_id"]] for row in pair if historical or (
                 row["author_type"] == "user" and row["l1_retrieval_scope"] == "fact_authoritative"
             )
         ]
@@ -208,6 +214,56 @@ async def _expand_chat_hits(
                 "session_id": anchors[key]["session_id"], "hit_event_ids": [key],
                 "events": [], "answer_events": rows, "linked_chat": True,
             })
+
+
+async def _pair_requested_replies(memory: Any, payload: RetrievalPayload, request: RetrievalQuery) -> None:
+    """Attach a verified same-turn reply to a matching original, never a neighboring answer."""
+    from .chat_turn_links import chat_turn_pairs, is_chat_original
+
+    use = current_use()
+    if not use or not use.state_enabled or not use.chat_receipt or not request.user_id:
+        return
+    targets: dict[str, dict[str, Any]] = {}
+    for row in payload.l1_events:
+        if row.get("source") == "chat" and row.get("session_id") and row.get("turn_id") and is_chat_original(row, role="user"):
+            targets[row["turn_id"]] = row
+            if len(targets) == 4:
+                break
+    if not targets:
+        return
+    # One bounded read even when the current source scope removed all session bundles.
+    maximum = len(targets) * 2
+    ids = await memory.l1.list_active_event_ids_by_chat_sources(
+        user_id=request.user_id, turn_ids=list(targets), limit=maximum + 1,
+    )
+    if not ids or len(ids) > maximum:
+        return
+    rows = await memory.l1.fetch_events(ids, user_id=request.user_id, source_filters=["chat"])
+    matched = []
+    for turn, hit in targets.items():
+        originals = [row for row in rows if row.get("turn_id") == turn]
+        if len(originals) != 2:
+            continue
+        pair = chat_turn_pairs(originals, user_id=request.user_id, session_id=hit["session_id"]).get(turn)
+        if pair and pair[0]["event_id"] == hit["event_id"] and pair[0]["source_item_id"] == hit["source_item_id"]:
+            matched.append(pair)
+    if not matched:
+        return
+    governed = await govern_recall_events(
+        memory, [event for pair in matched for event in pair], request,
+        time_range=payload.trace.get("resolved_time_range") or request.time_range, historical=True,
+    )
+    admitted = {row["event_id"]: row for row in governed if row.get("correction_status") != "later_corrected"}
+    for user, response in matched:
+        reply = admitted.get(response["event_id"])
+        if not reply or user["event_id"] not in admitted:
+            continue
+        if reply.get("statement_attribution", {}).get("participation") != "current_persona":
+            continue
+        payload.l1_evidence_bundles.append({
+            "session_id": user["session_id"], "hit_event_ids": [user["event_id"]], "events": [],
+            "answer_events": [{**reply, "chat_relation": "same_turn_reply"}],
+        })
 
 
 async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPayload:

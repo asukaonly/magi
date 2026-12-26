@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ...personality.feature_flags import get_personality_feature_flags
+from ...memory.use_context import Participation
 from ..contracts import ChatMessageRecord
 from ..ports import ChatRepository
 
@@ -43,14 +44,25 @@ def _matches(
     )
 
 
+async def original_participation(
+    store: ChatRepository, event: dict[str, Any], persona_id: str | None,
+) -> Participation | None:
+    """Distinguish a readable record of another persona from a missing or revoked original."""
+    role = event.get("author_type")
+    if event.get("source") != "chat" or role not in {"user", "assistant"}:
+        return None
+    messages = await _transcript(store, event)
+    source = next((m for m in messages if m.message_id == event.get("source_item_id")), None)
+    if not source or not source.persona_id or not _matches(messages, event, persona_id=source.persona_id, role=role):
+        return None
+    return "current_persona" if source.persona_id == persona_id else "archive_only"
+
+
 async def verified_original(
     store: ChatRepository, event: dict[str, Any], persona_id: str,
 ) -> bool:
     """Match a user statement or a complete reply to its original visible messages."""
-    role = event.get("author_type")
-    if not persona_id or event.get("source") != "chat" or role not in {"user", "assistant"}:
-        return False
-    return _matches(await _transcript(store, event), event, persona_id=persona_id, role=role)
+    return bool(persona_id and await original_participation(store, event, persona_id) == "current_persona")
 
 
 async def verified_transcript(

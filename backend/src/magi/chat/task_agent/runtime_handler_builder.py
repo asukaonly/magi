@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 
 from magi.agent.task_agents.common import (
     FactOnlyHandler,
@@ -18,6 +19,7 @@ from magi.chat.task_agent.model_context_port import ChatModelContextPort
 from magi.tools.registry import tool_registry
 
 from .forget_handler import ForgetHandler
+from .previous_exchange import original_participation
 from .remember_handler import RememberHandler
 from .runtime_context_builder import ChatContextRuntimeParts
 from .runtime_contracts import (
@@ -123,5 +125,6 @@ def _build_coordinator(
         capability_trace_callback=execution_parts.postprocess_service.record_capability_resolution,
         delivery_dispatcher=execution_parts.delivery_dispatcher,
         conversation_log=execution_parts.conversation_log,
+        chat_receipt=partial(original_participation, config.chat_store) if config.chat_store is not None else None,
         attachment_resolver=context_parts.attachment_resolver,
     )

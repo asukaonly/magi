@@ -41,6 +41,25 @@ A change to its underlying records triggers revalidation before dispatch.
 The background persona journal accepts only proven native interactions in
 both modes. The source policy never grants participation in an interaction.
 
+### Original speech in model-facing lookups
+
+The chat host supplies a receipt reader for the active persona. It checks the
+original completed turn, session availability, sender, recipient, message
+identity, full visible text and replacements. Automatic chat searches reject
+unverified native dialogue. An owner can ask to look up an older conversation.
+A verified record of another persona carries the archive_only attribution.
+A missing or hidden original cannot fall back to that label. With relationship
+memory disabled, a lookup conveys no claim of shared history.
+
+When a question asks what the current persona said in reply, the tool may
+attach the original answer for up to four ranked user hits. One bounded
+read selects unique same-turn pairs. Authorization, source scope, corrections,
+timestamps and privacy still apply to both halves. A neighboring answer
+cannot substitute for the original. A bare reply question without a reference,
+time range or supplied conversation context yields no speculative lookup.
+Screening a reply question never grants access to new sources. The compact
+model result keeps speaker attribution and same-turn links attached to the text.
+
 ## L2 Query-Side: Unified Query Mode Pipeline
 
 L2 retrieval uses a unified `query_mode` system (replacing the legacy `recall_intent` + `query_mode` dual system).

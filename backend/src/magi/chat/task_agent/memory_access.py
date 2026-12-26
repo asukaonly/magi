@@ -12,7 +12,7 @@ from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.delivery.routing import build_delivery_plan
-from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+from magi.memory.use_context import ChatReceipt, OWNER_PRIVATE, UseContext, bind_use
 
 from .delivery_dispatch import ChatDeliveryDispatchPort
 from .record_lookup import asks_personal_fact, explicit_record_query
@@ -39,6 +39,7 @@ async def run_memory_scope(
 
 async def turn_memory_use(
     context: ChatRuntimeContext, dispatcher: ChatDeliveryDispatchPort | None,
+    *, chat_receipt: ChatReceipt | None = None,
 ) -> UseContext:
     """Resolve inherited destinations once. Unverified recipients get no private recall."""
     owner = context.user_id
@@ -107,5 +108,5 @@ async def turn_memory_use(
         explicit_lookup=bool(payload and payload.content == context.latest_user_message and (
             explicit_record_query(payload) or asks_personal_fact(payload)
         )),
-        verify_delivery=verify if plan != native else None,
+        verify_delivery=verify if plan != native else None, chat_receipt=chat_receipt,
     )

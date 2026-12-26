@@ -14,6 +14,8 @@ from ..config import get_config
 from ..config.memory_models import ExternalMemoryUse
 from ..events.events import EventTypes
 
+Participation = Literal["current_persona", "archive_only"]
+ChatReceipt = Callable[[dict[str, Any], str | None], Awaitable[Participation | None]]
 Purpose = Literal["chat", "lookup", "portrait", "reflection", "thread"]
 OWNER_PRIVATE = "owner_private"
 
@@ -44,24 +46,26 @@ class UseContext:
     external_memory_use: ExternalMemoryUse
     _agent: Any = field(repr=False, compare=False)
     _verify_delivery: Callable[[], Awaitable[bool]] | None = field(repr=False, compare=False)
+    chat_receipt: ChatReceipt | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def capture(
         cls, *, owner_id: str, sender_ref: str, persona_id: str | None, purpose: Purpose,
         visibility_scope: str, audience: str = "local", explicit_lookup: bool = False,
         verify_delivery: Callable[[], Awaitable[bool]] | None = None,
+        chat_receipt: ChatReceipt | None = None,
     ) -> UseContext:
         """Capture after the host has resolved the actual sender and the delivery plan."""
         agent = get_config().agent
         return cls(
             owner_id, sender_ref, persona_id, purpose, visibility_scope, _revision(agent), audience,
-            explicit_lookup, agent.memory.external_memory_use, agent, verify_delivery,
+            explicit_lookup, agent.memory.external_memory_use, agent, verify_delivery, chat_receipt,
         )
 
     @property
     def cache_partition(self) -> str:
         parts = (self.owner_id, self.sender_ref, self.persona_id, self.purpose, self.visibility_scope,
-                 self.audience, self.explicit_lookup, self.policy_revision)
+                 self.audience, self.explicit_lookup, self.chat_receipt is not None, self.policy_revision)
         return sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()
 
     def permits_private(self, user_id: str | None, persona_id: str | None = None) -> bool:
@@ -77,6 +81,11 @@ class UseContext:
         agent = get_config().agent
         # A reload invalidates an in-flight use even if a grant was removed and re-added.
         return agent is self._agent and _revision(agent) == self.policy_revision
+
+    @property
+    def state_enabled(self) -> bool:
+        """The archive may remain queryable with relationship memory disabled."""
+        return bool(self.current() and self._agent.personality.enable_state_memory)
 
     @property
     def allows_external(self) -> bool:
@@ -143,6 +152,7 @@ def bind_use(use: UseContext) -> Iterator[UseContext]:
                    or parent.external_memory_use != use.external_memory_use
                    or parent.purpose != use.purpose or parent.explicit_lookup != use.explicit_lookup
                    or parent._verify_delivery is not use._verify_delivery or not use.current()
+                   or parent.chat_receipt is not use.chat_receipt
                    or (parent.persona_id and parent.persona_id != use.persona_id) or not parent.current()):
         raise PermissionError("Nested memory authority cannot change the active scope")
     token = _current.set(use)

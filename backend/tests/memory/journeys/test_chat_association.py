@@ -693,3 +693,58 @@ async def test_incomplete_or_ambiguous_incident_cannot_restore_an_assistant_clai
     assert "旧判断" not in package.working_context
     if obstacle != "withdrawn":
         assert not package.prompt_context.self_memory.retrieval_memory.previous_exchange
+
+
+async def test_owner_lookup_distinguishes_an_archive_read_from_your_own_reply(memory, previous_chat, monkeypatch):
+    from magi.chat.task_agent.previous_exchange import original_participation
+    from magi.config import get_config
+    from magi.memory.hybrid_retrieval.models import RetrievalQuery
+    from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+    from magi.memory.retrieval_projection import project_historical_recall
+    from magi.memory.tool_context_historical import pack_historical_recall
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use, model_lookup
+
+    cfg = get_config().agent.personality
+    monkeypatch.setattr(cfg, "enable_state_memory", True)
+    key = await _turn(memory, 1, _FIRST)
+    service = HybridRetrievalService(memory)
+    use = UseContext.capture(
+        owner_id="u", sender_ref="u", persona_id="one", purpose="chat", visibility_scope=OWNER_PRIVATE,
+        explicit_lookup=True, chat_receipt=partial(original_participation, previous_chat),
+    )
+    request = RetrievalQuery(
+        query="我去北门修相机那次，你当时怎么回我的？", user_id="u", read_event_id=key, is_local_llm=True,
+    )
+
+    async def read(holder, query=request):
+        with bind_use(holder):
+            async with model_lookup("u"):
+                payload = await service.query(query)
+                records = project_historical_recall(payload=payload, request=query).findings
+                text, _ = pack_historical_recall(
+                    {"findings": records, "status": "found"}, max_items=8, max_text_chars=1000, max_encoded_chars=8000,
+                )
+                return records, text
+
+    items, text = await read(use)
+    assert len(items) == 1 and items[0]["statement"] == _FIRST
+    reply, = items[0]["conversation_context"]
+    assert reply["chat_relation"] == "same_turn_reply" and reply["statement"] == "不可靠的助手假设。"
+    assert "verified reply to this message" in text and '"current_persona"' in text
+    assert "不可靠的助手假设。" in text
+    other = replace(use, persona_id="two")
+    assert not (await read(other))[0]
+    assert not (await read(replace(use, chat_receipt=None)))[0]
+    history = replace(request, query="找出之前的聊天记录")
+    assert not (await read(replace(other, explicit_lookup=False), history))[0]
+    items, text = await read(other, history)
+    assert items and '"archive_only"' in text and '"current_persona"' not in text
+    assert not (await read(use, replace(request, query="你当时怎么回的？", read_event_id=None)))[0]
+    # A hidden message cannot come back as an archive-only fallback.
+    await previous_chat.hide_message(session_id="old", message_id="m-1-1")
+    for actor in (use, other):
+        for question in (request, history):
+            _, text = await read(actor, question)
+            assert "不可靠的助手假设。" not in text
+    await previous_chat.hide_message(session_id="old", message_id="m-1-0")
+    assert not (await read(other, history))[0]

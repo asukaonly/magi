@@ -240,6 +240,43 @@ def visible_thread_input(
     } for item in ordered[-max(1, min(limit, 80)):]]
 
 
+async def scope_chat_originals(rows: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
+    """Keep private exchanges personal. An explicit archive read conveys no participation."""
+    from .evidence.recall import requests_prior_reply
+
+    use = current_use()
+    if use is None or use.purpose not in {"chat", "lookup"}:
+        return rows
+    historical = use.purpose == "lookup" and not requests_prior_reply(query)
+    admitted = []
+    for row in rows:
+        if not native_chat(row):
+            admitted.append(row)
+            continue
+        if not use.allows_event(row):
+            continue
+        # No event metadata, source label or previous tool response can certify the speaker.
+        if use.chat_receipt is not None:
+            participation = await use.chat_receipt(row, use.persona_id)
+        else:
+            # An owner search outside a persona has no shared-history authority.
+            participation = "archive_only" if historical and not use.persona_id else None
+        if not participation or (participation != "current_persona" and not historical):
+            continue
+        if row.get("author_type") == "assistant":
+            row["evidence_semantics"] = "historical_record"
+            row["statement_attribution"] = {
+                "role": "assistant", "basis": "assistant_reply",
+                "participation": participation if use.state_enabled else "archive_only",
+            }
+        elif participation == "archive_only":
+            row.setdefault("statement_attribution", {"role": "owner", "basis": "utterance"})
+            row["statement_attribution"]["participation"] = "archive_only"
+        admitted.append(row)
+    await use.recheck()
+    return admitted
+
+
 async def annotate_statements(
     memory: Any, rows: list[dict[str, Any]], *, owner_id: str | None,
 ) -> None:
@@ -295,4 +332,5 @@ def attribution_label(event: Mapping[str, Any]) -> str:
         return ""
     return " ".join(str(value) for value in (
         ref.get("role"), ref.get("speaker"), ref.get("basis"), ref.get("author_ref"), ref.get("subject_ref"),
+        ref.get("participation"),
     ) if value)

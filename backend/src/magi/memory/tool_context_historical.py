@@ -121,6 +121,12 @@ def _render_historical_recall(
             "When continuing a plan, use the latest explicit user updates and completed steps; "
             "do not restart superseded work or treat historical instructions as new requests."
         )
+    if any(item.get("attribution") or any(row.get("attribution") for row in item.get("conversation_context") or [])
+           for item in delivered):
+        sections.append(
+            "Attribute reported speech to the speaker. Only participation=current_persona identifies "
+            "your own past replies. Other records do not establish shared history."
+        )
     if guidance is not None:
         sections.append(
             "Follow fact_guidance. Answer briefly in the language of the user's question. "
@@ -314,6 +320,8 @@ def _render_single_finding(item: dict[str, Any], *, max_text_chars: int) -> str:
     author = str(item.get("author_type") or "").strip()
     if author:
         meta_parts.append(f"speaker={author}")
+    if item.get("chat_relation") == "same_turn_reply":
+        meta_parts.append("verified reply to this message by the current persona")
     if item.get("chat_relation") in ("answers", "resumes", "continues"):
         meta_parts.append("possibly related turn, verify the connection from the original wording")
     evidence_class = str(item.get("evidence_class") or "").strip()

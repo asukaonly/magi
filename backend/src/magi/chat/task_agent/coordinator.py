@@ -30,7 +30,7 @@ from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import build_delivery_plan
 from .delivery_dispatch import ChatDeliveryDispatchPort
 from .memory_access import turn_memory_use
-from magi.memory.use_context import UseContext, current_use
+from magi.memory.use_context import ChatReceipt, UseContext, current_use
 from .fact_classifier import ChatFactClassifier
 from .turn_admission_service import ChatTurnAdmissionService
 from magi.agent.response_rhythm import strip_segmentation_sentinel
@@ -56,6 +56,7 @@ class ChatExecutionCoordinator:
         capability_trace_callback: CapabilityTraceCallback | None = None,
         delivery_dispatcher: ChatDeliveryDispatchPort | None = None,
         conversation_log: Any | None = None,
+        chat_receipt: ChatReceipt | None = None,
         attachment_resolver: AttachmentResolverPort | None = None,
     ) -> None:
         self._fact_classifier = fact_classifier
@@ -70,12 +71,13 @@ class ChatExecutionCoordinator:
         # When supplied, the conversation log records this run as a consumer
         # of visible messages so later retracts can propagate to dependents.
         self._conversation_log = conversation_log
+        self._chat_receipt = chat_receipt
         self._turn_admission_service = ChatTurnAdmissionService()
         self._capability_resolver = CapabilityResolver(tool_registry)
 
     async def memory_use(self, context: ChatRuntimeContext) -> UseContext:
         """Resolve the host-owned authority for the complete model-facing run."""
-        return await turn_memory_use(context, self._delivery_dispatcher)
+        return await turn_memory_use(context, self._delivery_dispatcher, chat_receipt=self._chat_receipt)
 
     async def admit_context(self, context: ChatRuntimeContext) -> TurnAdmissionDecision:
         admission = self._turn_admission_service.resolve(context)

@@ -7,6 +7,27 @@ from typing import Any
 
 from .classifier import _detect_user_intent, asserted_evidence_clauses
 
+_PAST_REPLY = re.compile(
+    r"你(?:曾经|曾|当时|那次|那会儿|上次|之前|那时|后来|刚才|以前)?(?:是)?"
+    r"(?:(?:怎么|怎样|如何)(?:回(?:复)?|答(?:复)?|回答)(?:我的?|的|了我)(?=$|[啊呢呀嘛吗？?。，,！!\s])"
+    r"|(?:回(?:复)?|回答|答复)(?:了我|我了?|了|过)(?:什么|哪句|哪句话|啥))"
+    r"|\b(?:how|what) (?:did|have) you (?:originally |previously )?(?:reply|answer|respond|replied|answered|responded)\b",
+    re.I,
+)
+
+
+def missing_reply_anchor(query: str) -> bool:
+    """A bare question about a reply cannot identify a particular recorded conversation."""
+    return bool(_PAST_REPLY.fullmatch(query.strip().rstrip(" ?？!！。啊呢呀嘛吗")))
+
+
+def requests_prior_reply(query: str) -> bool:
+    """Recognize a request for the responder's words, excluding quoted or rejected requests."""
+    from ..hybrid_retrieval.explicit_intent import visible_request
+
+    return bool(_PAST_REPLY.search(visible_request(query[:1024])))
+
+
 _HISTORY = re.compile(
     r"(?:我|你)(?:曾经|曾|当时|上次|之前|刚才|以前|过去|原来|那时)?(?:是)?(?:怎么|怎样|如何)(?:提问|问|提的问|回答|回复)"
     r"|我(?:曾经|曾|当时|上次|之前|刚才|以前|过去|原来)(?:都)?(?:提问|问|提过)(?:过|了)?(?:什么|哪些|哪)"
@@ -23,7 +44,8 @@ def requests_conversation(query: str) -> bool:
     """True only for a question about the exchange itself."""
     from ..hybrid_retrieval.explicit_intent import visible_request
 
-    return bool(_HISTORY.search(visible_request(query[:1024])))
+    visible = visible_request(query[:1024])
+    return bool(_HISTORY.search(visible) or _PAST_REPLY.search(visible))
 
 
 def _user_message(event: dict[str, Any]) -> bool:
