@@ -121,12 +121,14 @@ class WorkerActionMixin:
             )
         if action != host.ACTION_LAUNCH:
             group = parameters.get("worker_ids")
-            single = not group
+            if isinstance(group, list) and group:
+                ids = list(dict.fromkeys(group))
+                single = False
+            else:
+                ids = [str(parameters["worker_id"])]
+                single = True
             return await host._manage_workers(
-                action,
-                [str(parameters["worker_id"])] if single else list(dict.fromkeys(group)),
-                context,
-                single=single,
+                action, ids, context, single=single,
                 timeout_seconds=int(parameters.get("timeout_seconds", DEFAULT_WORKER_AWAIT_TIMEOUT_SECONDS)),
             )
         try:

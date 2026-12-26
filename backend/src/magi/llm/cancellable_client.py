@@ -206,7 +206,7 @@ class CancellableLLMClient:
                         break
                     yield await read
         finally:
-            tasks = [producer] if read is None else [producer, read]
+            tasks: list[asyncio.Task[object]] = [producer] if read is None else [producer, read]
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

@@ -36,6 +36,7 @@ from ...llm.model_context import (
     unknown_model_context,
 )
 from ...llm.provider_bridge import LLMProviderBridge
+from ...llm.provider_bridge.models import ProviderResponse
 from ...utils.model_context_messages import (
     is_launch_context_message,
     is_runtime_owned_context_message,
@@ -168,10 +169,6 @@ def _flatten_groups(groups: List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
     return [msg for group in groups for msg in group]
 
 
-def _is_runtime_owned_context(message: Dict[str, Any]) -> bool:
-    return is_runtime_owned_context_message(message)
-
-
 def _latest_runtime_owned_context(
     messages: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
@@ -209,7 +206,7 @@ def _latest_runtime_owned_context(
 def _without_runtime_owned_context(
     messages: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    return [message for message in messages if not _is_runtime_owned_context(message)]
+    return [message for message in messages if not is_runtime_owned_context_message(message)]
 
 
 def _split_active_context(
@@ -622,7 +619,7 @@ class ContextCompactor:
             logical = decision or ModelDecision(None, 0, 0, "context_compaction")
             async with logical.attempt(request_id=uuid4().hex, number=1) as fields:
                 fields["chunk_index"] = request.index
-                response = await run_interruptible(self._control, lambda: bridge.chat_response(
+                response: ProviderResponse = await run_interruptible(self._control, lambda: bridge.chat_response(
                     system_prompt=system_prompt,
                     messages=[{"role": "user", "content": request.prompt}],
                     max_tokens=summary_output_tokens,

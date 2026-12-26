@@ -126,11 +126,12 @@ class ActionCoverage:
             label = t(f"chat.action.kind_{goal.kind}", language=language)
             return f"{label} {goal.target}".strip()
 
-        return t(
+        message: str = t(
             "chat.action.partial", language=language,
             verified=", ".join(dict.fromkeys(map(describe, self.verified))),
             missing=", ".join(dict.fromkeys(map(describe, self.missing))),
         )
+        return message
 
 
 def action_coverage(

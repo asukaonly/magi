@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -46,18 +46,14 @@ class ProviderResponse:
     """Normalized response returned by a provider."""
 
     content: str = ""
-    tool_calls: list[ProviderToolCall] | None = None
+    tool_calls: list[ProviderToolCall] = field(default_factory=list)
     assistant_message: dict[str, Any] | None = None
-    metadata: dict[str, Any] | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
     usage: ProviderUsage | None = None
 
     def __post_init__(self) -> None:
-        if self.tool_calls is None:
-            self.tool_calls = []
         if len({call.id for call in self.tool_calls}) != len(self.tool_calls):
             raise ValueError("Duplicate tool call ID in provider response")
-        if self.metadata is None:
-            self.metadata = {}
 
 
 @dataclass

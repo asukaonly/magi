@@ -84,6 +84,14 @@ TYPE_GATE_FILES=(
   "${PLUGIN_INSTALL_FILES[@]}"
   magi/agent/execution/action_claims.py
   magi/agent/execution/action_receipts.py
+  magi/agent/execution/action_binding.py
+  magi/agent/execution/action_time.py
+  magi/agent/execution/child_preset.py
+  magi/agent/execution/child_result.py
+  magi/agent/execution/context_compactor.py
+  magi/context/summary_generation.py
+  magi/core/deadline.py
+  magi/llm/window_budget.py
   magi/chat/cleanup_plan.py
   magi/chat/service.py
   magi/chat/read_ports.py

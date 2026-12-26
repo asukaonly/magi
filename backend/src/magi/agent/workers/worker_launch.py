@@ -223,9 +223,10 @@ class WorkerLaunchMixin:
             if budget is not None:
                 await budget.reserve_worker_launches(len(prepared))
             try:
-                return await manager.enqueue_group(
+                admitted: list[BackgroundTask] = await manager.enqueue_group(
                     prepared, parallel=parallel, cancel_token=context.cancellation,
                 )
+                return admitted
             except BaseException:
                 if budget is not None:
                     await budget.release_worker_launches(len(prepared))

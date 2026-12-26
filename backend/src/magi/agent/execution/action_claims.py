@@ -18,7 +18,7 @@ _DRAFT = re.compile(
     r"|^(?:please |can you |could you )*(?:write|draft|translate|explain|rewrite|how |quote|pretend)\b",
     re.I,
 )
-_REQUESTS = {
+_REQUESTS: dict[Action, re.Pattern[str]] = {
     "reminder": re.compile(
         r"(?:(?:^|[\s，,。!！]|天|点|钟|请|你|时|再|我|后|半|[0-9])提醒我|(?:设(?:置)?|加|创建|安排|订|建|定).{0,80}?(?:提醒|闹钟|日程|日历))"
         r"|\b(?:remind me|(?:set|add|create|schedule)\b.{0,42}?\b(?:alarm|reminder|calendar|event)\b)", re.I,
