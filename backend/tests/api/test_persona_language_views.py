@@ -53,3 +53,34 @@ async def test_all_user_facing_views_project_one_active_identity_without_writes(
         assert await repo.get(record.persona_id) == record
         assert (await client.post("/api/personas/seed?locale=invalid")).status_code == 422
     status.needs_bootstrap_init.assert_awaited_with("xiaoman", persona_id=record.persona_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("edits", [{"name": "Lucky"}, {"avatar_path": "my-face.svg"}])
+async def test_partial_edit_owns_the_visible_version_and_keeps_relationships(
+    runtime_paths_with_schema, monkeypatch, edits,
+):
+    repo = PersonaRepository(str(runtime_paths_with_schema.persona_registry_db_path))
+    monkeypatch.setattr(personas, "_get_repo", lambda: repo)
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: "en")
+    app = FastAPI()
+    app.include_router(_build_public_router(personas.personas_router, _PUBLIC_ROUTE_METHODS["personas"]),
+                       prefix="/api/personas")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.post("/api/personas/seed?locale=zh")).status_code == 200
+        original = await repo.get_by_seed_slug("qihao")
+        url = f"/api/personas/{original.persona_id}"
+        visible = (await client.get(url)).json()["data"]
+        assert visible["name"] == "Seven" and visible["locale"] == "en"
+        response = await client.put(url, json={"expected_updated_at": visible["updated_at"], **edits})
+        assert response.status_code == 200, response.text
+        saved = response.json()["data"]
+        assert saved["locale"] == "en"
+        assert saved["name"] == saved["config"]["name"] == edits.get("name", "Seven")
+        assert saved["avatar_path"] == saved["config"]["avatar"] == edits.get("avatar_path", visible["avatar_path"])
+        assert saved["config"]["identity_core"] == visible["config"]["identity_core"]
+        assert (await client.post("/api/personas/seed?locale=en")).json()["created_ids"] == []
+        assert (await client.get(url)).json()["data"] == saved
+        record = await repo.get(original.persona_id)
+        assert record.identity_revision == original.identity_revision
+        assert record.for_locale("zh").config.to_dict() == saved["config"]

@@ -408,6 +408,7 @@ async def _update_persona_snapshot(
     from ...core.runtime_bindings import get_optional_agent_runtime
     from ...personality.active_persona import set_current_personality
 
+    presentation_locale = ConversationLanguage.configured().locale
     async with _ACTIVE_PERSONA_SWITCH_LOCK:
         active = await repo.get_active_id() == persona_id
         memory = None
@@ -442,7 +443,7 @@ async def _update_persona_snapshot(
                 persona_id, name=payload.name, config_json=payload.config_json,
                 slug=payload.slug, avatar_path=payload.avatar_path, sort_order=payload.sort_order,
                 reference_dossier=payload.reference_dossier, expected_updated_at=payload.expected_updated_at,
-                before_commit=refresh if active else None,
+                presentation_locale=presentation_locale, before_commit=refresh if active else None,
             )
         except (PersonaConflictError, KeyError):
             if not refresh_started:

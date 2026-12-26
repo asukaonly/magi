@@ -78,6 +78,19 @@ async def test_translation_and_core_refresh_are_distinct(tmp_path: Path, monkeyp
     assert (await repo.get(pid)).identity_revision > translated.identity_revision
 
 
+async def test_reordering_does_not_pick_a_language_for_the_persona(tmp_path: Path) -> None:
+    repo = PersonaRepository(str(tmp_path / "personas.db"))
+    await repo.init()
+    await persona_seed.seed_builtin_personas(repo, "en")
+    seven = await repo.get_by_seed_slug("qihao")
+    changed, _ = await repo.update(seven.persona_id, sort_order=12)
+    await persona_seed.seed_builtin_personas(repo, "zh")
+    assert changed == await repo.get(seven.persona_id)
+    assert changed.sort_order == 12 and changed.identity_revision == seven.identity_revision
+    assert changed.for_locale("en").name == "Seven"
+    assert changed.for_locale("zh").name == "七号"
+
+
 async def test_explicit_edit_of_a_translation_is_user_owned(tmp_path: Path) -> None:
     repo = PersonaRepository(str(tmp_path / "personas.db"))
     await repo.init()

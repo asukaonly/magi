@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import sqlite3
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -345,14 +346,17 @@ class PersonaRepository:
     async def get(self, persona_id: str, *, include_deleted: bool = False) -> PersonaRecord:
         """Load a persona by stable ID.  Raises KeyError if not found."""
         async with sqlite_connection_async(self._db_path) as db:
-            sql = "SELECT * FROM personas WHERE persona_id = ?"
-            params: tuple[object, ...] = (persona_id,)
-            if not include_deleted:
-                sql += " AND deleted_at IS NULL"
-            row = await db.execute_fetchall(sql, params)
-            if not row:
-                raise KeyError(f"Persona not found: {persona_id}")
-            return self._row_to_record(row[0])
+            return self._row_to_record(await self._registry_row(db, persona_id, include_deleted=include_deleted))
+
+    @staticmethod
+    async def _registry_row(db, persona_id: str, *, include_deleted: bool = False) -> sqlite3.Row:
+        sql = "SELECT * FROM personas WHERE persona_id = ?"
+        if not include_deleted:
+            sql += " AND deleted_at IS NULL"
+        rows = await db.execute_fetchall(sql, (persona_id,))
+        if not rows:
+            raise KeyError(f"Persona not found: {persona_id}")
+        return rows[0]
 
     async def get_by_slug(self, slug: str, *, include_deleted: bool = False) -> PersonaRecord:
         """Load a persona by slug.  Raises KeyError if not found."""
@@ -436,76 +440,68 @@ class PersonaRepository:
         sort_order: int | None = None,
         reference_dossier: ReferenceDossier | None = None,
         expected_updated_at: float | None = None,
+        presentation_locale: str | None = None,
         before_commit: Callable[[PersonaRecord], Awaitable[None]] | None = None,
     ) -> tuple[PersonaRecord, ReferenceDossier | None]:
         """Conditionally update a persona and return its committed snapshot."""
-        # When config_json changes, sync denormalized columns from it.
-        description: str | None = None
-        if config_json is not None:
-            try:
-                data = json.loads(config_json)
-                meta = data.get("meta", {})
-                if name is None:
-                    name = data.get("name") or None
-                if avatar_path is None:
-                    avatar_path = data.get("avatar", "")
-                description = data.get("description", "")
-                if group_name is None and "group" in meta:
-                    group_name = meta["group"]
-                if sort_order is None and "order" in meta:
-                    sort_order = meta["order"]
-            except (json.JSONDecodeError, TypeError):
-                pass
-
-        sets: list[str] = []
-        params: list[object] = []
-
-        if name is not None:
-            sets.append("name = ?")
-            params.append(name)
-        if config_json is not None:
-            sets.append("config_json = ?")
-            params.append(config_json)
-        if slug is not None:
-            sets.append("slug = ?")
-            params.append(slug)
-        if avatar_path is not None:
-            sets.append("avatar_path = ?")
-            params.append(avatar_path)
-        if group_name is not None:
-            sets.append("group_name = ?")
-            params.append(group_name)
-        if sort_order is not None:
-            sets.append("sort_order = ?")
-            params.append(sort_order)
-        if description is not None:
-            sets.append("description = ?")
-            params.append(description)
-
         async with sqlite_connection_async(self._db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
-            current, _ = await self._read_snapshot(db, persona_id)
+            row = await self._registry_row(db, persona_id)
+            current = self._row_to_record(row)
             if expected_updated_at is not None and current.updated_at != expected_updated_at:
                 raise PersonaConflictError("Persona changed; reload its current snapshot")
-            if sets or reference_dossier is not None:
-                if current.is_builtin:
-                    sets.extend(("seed_user_modified = 1", "translations_json = '{}'"))
-                now = max(time.time(), math.nextafter(current.updated_at, math.inf))
+
+            changes: dict[str, object] = {}
+            now = max(time.time(), math.nextafter(current.updated_at, math.inf))
+            if config_json is not None or name is not None or avatar_path is not None:
+                # A partial edit belongs to the displayed resource. Read it inside
+                # the same write transaction and preserve unedited source fields.
+                view = current.for_locale(presentation_locale or current.locale)
                 if config_json is not None:
-                    updated = PersonalityConfig.from_dict(json.loads(config_json))
-                    prior = {current.locale: current.config, **current.config.translations}
-                    matching = [lang for lang, old in prior.items() if old.identity_core == updated.identity_core]
-                    if matching and current.locale not in matching:
-                        sets.append("locale = ?")
-                        params.append(matching[0])
-                    if not matching:
-                        sets.append("identity_revision = ?")
-                        params.append(now)
-                sets.append("updated_at = ?")
-                params.extend((now, persona_id))
+                    data = json.loads(config_json)
+                elif view.locale == current.locale:
+                    data = json.loads(row["config_json"])
+                else:
+                    data = json.loads(row["translations_json"])[view.locale]
+                if not isinstance(data, dict):
+                    raise ValueError("Persona configuration must be an object")
+                if name is not None:
+                    data["name"] = name
+                if avatar_path is not None:
+                    data["avatar"] = avatar_path
+                updated = PersonalityConfig.from_dict(data)
+                prior = {current.locale: current.config, **current.config.translations}
+                matching = [lang for lang, old in prior.items() if old.identity_core == updated.identity_core]
+                if not matching:
+                    changes["identity_revision"] = now
+                changes.update(
+                    config_json=json.dumps(data, ensure_ascii=False),
+                    name=data.get("name") or view.name,
+                    avatar_path=updated.avatar,
+                    description=updated.description,
+                    locale=matching[0] if matching and view.locale not in matching else view.locale,
+                    translations_json="{}",
+                )
+                if config_json is not None:
+                    meta = data.get("meta") or {}
+                    if group_name is None:
+                        group_name = meta.get("group")
+                    if sort_order is None:
+                        sort_order = meta.get("order")
+            if slug is not None:
+                changes["slug"] = slug
+            if group_name is not None:
+                changes["group_name"] = group_name
+            if sort_order is not None:
+                changes["sort_order"] = sort_order
+            if changes or reference_dossier is not None:
+                if current.is_builtin:
+                    changes["seed_user_modified"] = 1
+                changes["updated_at"] = now
+                assignments = ", ".join(f"{column} = ?" for column in changes)
                 await db.execute(
-                    f"UPDATE personas SET {', '.join(sets)} WHERE persona_id = ? AND deleted_at IS NULL",
-                    tuple(params),
+                    f"UPDATE personas SET {assignments} WHERE persona_id = ? AND deleted_at IS NULL",
+                    (*changes.values(), persona_id),
                 )
                 if reference_dossier is not None:
                     await self._upsert_reference_dossier(db, persona_id, reference_dossier.model_dump_json())
@@ -620,6 +616,9 @@ class PersonaRepository:
     @staticmethod
     def _row_to_record(row) -> PersonaRecord:
         config = PersonalityConfig.from_dict(json.loads(row["config_json"]))
+        # The indexed display fields also own metadata-only edits.
+        config.name = row["name"]
+        config.avatar = row["avatar_path"] or ""
         config.translations = {
             locale: PersonalityConfig.from_dict(data)
             for locale, data in json.loads(row["translations_json"]).items()

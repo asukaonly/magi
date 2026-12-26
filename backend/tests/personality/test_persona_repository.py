@@ -195,9 +195,10 @@ class TestPersonaRepository:
     @pytest.mark.asyncio
     async def test_update(self, repo: PersonaRepository) -> None:
         pid = await repo.create(_SAMPLE_CONFIG, slug="upd")
-        await repo.update(pid, name="New Name", sort_order=99)
+        await repo.update(pid, name="New Name", avatar_path="new.svg", sort_order=99)
         record = await repo.get(pid)
-        assert record.name == "New Name"
+        assert record.config.name == record.name == "New Name"
+        assert record.config.avatar == record.avatar_path == "new.svg"
         assert record.sort_order == 99
 
 

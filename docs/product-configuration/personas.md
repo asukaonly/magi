@@ -50,7 +50,8 @@ The picker preview, persona list, detail, greeting, opening fallback and proacti
 task messages use the selected conversation language. With automatic mode the
 center default provides an initial presentation. Device headers only affect
 interface copy. Locale views are read-only. Saving edits to a translated
-configuration makes that displayed version user-owned. It retains the same
+configuration, including a name or avatar edit, makes that displayed version
+user-owned. Reordering keeps both presentations. An edit retains the same
 persona ID, journal and first-contact progress.
 
 May is first and recommended by default. The knowledge-partner quick setup
