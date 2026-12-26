@@ -204,7 +204,8 @@ async def test_prior_history_cannot_cross_personas_or_outlive_authorship(memory)
         await _project(memory, n)
     allowed = {"chat-0": "other", "chat-1": "seven"}
 
-    async def verify(persona, user, reply):
+    async def verify(persona, pairs):
+        ((user, reply),) = pairs
         return user["turn_id"] == reply["turn_id"] and allowed[user["turn_id"]] == persona
 
     async def read(persona, check):

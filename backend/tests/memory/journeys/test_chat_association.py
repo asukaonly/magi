@@ -408,7 +408,7 @@ async def test_both_sides_of_exchange_must_survive_dispatch(memory, previous_cha
             rows[-1].replaced_by_message_id = "superseding"
         else:
             rows[-1].content_text = "An edited message"
-        monkeypatch.setattr(previous_chat, "list_messages_for_turn", AsyncMock(return_value=rows))
+        monkeypatch.setattr(previous_chat, "load_completed_transcripts", AsyncMock(return_value={"1": rows}))
     with pytest.raises(RuntimeError, match="expired"):
         await ref.before_dispatch()
     rebuilt = await _with_persona(memory, previous_chat)
@@ -471,7 +471,7 @@ async def test_user_quote_requires_the_original_recipient_and_current_context(me
     elif change == "new_persona":
         rows = await previous_chat.list_messages_for_turn(turn_id="1")
         rows[0].persona_id = "another"
-        previous_chat.list_messages_for_turn = AsyncMock(return_value=rows)
+        previous_chat.load_completed_transcripts = AsyncMock(return_value={"1": rows})
     else:
         await _continue_chat(memory, previous_chat, 2, _LATER, "还没确认。")
         assert await memory.store_chat_turn_links(
@@ -487,16 +487,16 @@ async def test_exchange_validates_each_bubble_against_canonical_reply(previous_c
     user, bubble = await previous_chat.list_messages_for_turn(turn_id="1")
     first = replace(bubble, message_kind="assistant_rhythm_segment", content_text="First")
     last = replace(first, message_id="last", content_text="Second")
-    previous_chat.list_messages_for_turn = AsyncMock(return_value=[user, first, last])
+    previous_chat.load_completed_transcripts = AsyncMock(return_value={"1": [user, first, last]})
     source = dict(user_id="u", session_id="old", turn_id="1", source_item_id=user.message_id, content=_FIRST)
     reply = dict(user_id="u", session_id="old", turn_id="1", source_item_id=first.message_id, content="First\nSecond")
-    assert await owns_exchange(previous_chat, "one", source, reply)
+    assert await owns_exchange(previous_chat, "one", ((source, reply),))
     original = dict(reply, source="chat", author_type="assistant")
     assert await verified_original(previous_chat, original, "one")
     assert not await verified_original(previous_chat, dict(original, content="First"), "one")
     assert not await verified_original(previous_chat, original, "two")
     last.is_visible = False
-    assert not await owns_exchange(previous_chat, "one", source, reply)
+    assert not await owns_exchange(previous_chat, "one", ((source, reply),))
     assert not await verified_original(previous_chat, original, "one")
 
 
@@ -695,13 +695,10 @@ async def test_incomplete_or_ambiguous_incident_cannot_restore_an_assistant_clai
         assert not package.prompt_context.self_memory.retrieval_memory.previous_exchange
 
 
-async def test_journal_checks_both_speakers_from_one_read_per_turn_and_reloads_on_recheck(previous_chat):
+async def test_journal_checks_both_speakers_in_one_session_read_and_reloads_on_recheck(previous_chat):
     from magi.chat.task_agent.previous_exchange import verified_originals
 
-    store = SimpleNamespace(**{
-        name: AsyncMock(wraps=getattr(previous_chat, name))
-        for name in ("get_turn", "is_session_available", "list_messages_for_turn")
-    })
+    store = SimpleNamespace(load_completed_transcripts=AsyncMock(wraps=previous_chat.load_completed_transcripts))
     user = dict(event_id="u1", user_id="u", session_id="old", turn_id="1", source="chat",
                 source_item_id="m-1-0", content=_FIRST, author_type="user")
     reply = dict(user, event_id="a1", source_item_id="m-1-1", author_type="assistant", content="不可靠的助手假设。")
@@ -714,17 +711,17 @@ async def test_journal_checks_both_speakers_from_one_read_per_turn_and_reloads_o
     later = dict(user, event_id="u2", turn_id="2", source_item_id="m-2-0", content=_LATER)
     batch = [reply, later, user, dict(user, event_id="unused", source="history_import")]
     assert await verified_originals(store, batch, "one") == {"a1", "u1", "u2"}
-    assert store.get_turn.await_count == store.list_messages_for_turn.await_count == 2
-    store.is_session_available.assert_awaited_once_with(user_id="u", session_id="old")
+    store.load_completed_transcripts.assert_awaited_once_with(
+        user_id="u", session_id="old", turn_ids=("1", "2"),
+    )
     await previous_chat.hide_message(session_id="old", message_id="m-1-1")
     assert await verified_originals(store, batch, "one") == {"u1", "u2"}
-    assert store.get_turn.await_count == store.list_messages_for_turn.await_count == 4
-    assert store.is_session_available.await_count == 2
+    assert store.load_completed_transcripts.await_count == 2
     assert not await verified_originals(store, batch, "two")
     assert not await verified_originals(store, [dict(user, content="wrong")], "one")
     assert not await verified_originals(store, [user, dict(user, content="wrong")], "one")
     assert not await verified_originals(store, [dict(user, user_id="another")], "one")
-    store.is_session_available.return_value = False
+    store.load_completed_transcripts.return_value = {}
     assert not await verified_originals(store, batch, "one")
 
 
@@ -781,3 +778,85 @@ async def test_owner_lookup_distinguishes_an_archive_read_from_your_own_reply(me
             assert "不可靠的助手假设。" not in text
     await previous_chat.hide_message(session_id="old", message_id="m-1-0")
     assert not (await read(other, history))[0]
+
+
+async def test_exchange_checks_the_complete_incident_in_one_fresh_read(memory, previous_chat, monkeypatch):
+    await _turn(memory, 1, _FIRST)
+    await _continue_chat(memory, previous_chat, 2, _LATER, "旧判断", earlier=1)
+    read = AsyncMock(wraps=previous_chat.load_completed_transcripts)
+    monkeypatch.setattr(previous_chat, "load_completed_transcripts", read)
+    reference = (await _with_persona(memory, previous_chat)).prompt_context.self_memory
+    assert reference.retrieval_memory.previous_exchange
+    read.assert_awaited_once_with(user_id="u", session_id="old", turn_ids=("1", "2"))
+    await previous_chat.hide_message(session_id="old", message_id="m-2-1")
+    with pytest.raises(RuntimeError, match="expired"):
+        await reference.before_dispatch()
+    assert read.await_count == 2
+
+
+@pytest.mark.parametrize("status,superseded_by", [("failed", None), ("completed", "other-turn")])
+async def test_transcript_read_filters_turn_and_session_before_returning_any_rows(previous_chat, status, superseded_by):
+    read = previous_chat.load_completed_transcripts
+    assert await read(user_id="other", session_id="old", turn_ids=("1",)) == {}
+    assert await read(user_id="u", session_id="foreign", turn_ids=("1",)) == {}
+    assert await read(user_id="u", session_id="old", turn_ids=()) == {}
+    rows = await read(user_id="u", session_id="old", turn_ids=("absent", "1", "1"))
+    assert [row.message_id for row in rows["1"]] == ["m-1-0", "m-1-1"]
+    original = await previous_chat.get_turn("1")
+    await previous_chat.upsert_turn(replace(original, status=status, superseded_by_turn_id=superseded_by))
+    assert await read(user_id="u", session_id="old", turn_ids=("1",)) == {}
+
+
+@pytest.mark.parametrize("removed", ["archived_at_ms", "deleted_at_ms"])
+async def test_transcript_receipts_roundtrip_through_the_storage_worker_and_expire(previous_chat, removed):
+    from magi.chat.storage.plugin_proxy import ChatStorageProxy
+    from magi_plugin_sdk.storage_dispatch import (
+        CHAT_REPOSITORY_CONTRACTS, CHAT_REPOSITORY_METHODS, RepositoryDispatcher,
+    )
+    assert "load_completed_transcripts" in CHAT_REPOSITORY_METHODS["chat"]
+    dispatcher = RepositoryDispatcher(
+        {"chat": previous_chat}, {"chat": ("load_completed_transcripts",)}, CHAT_REPOSITORY_CONTRACTS,
+    )
+
+    async def invoke(request, handler):
+        assert request.arguments["turn_ids"] == ["1"]
+        return await dispatcher.invoke(request)
+
+    proxy = ChatStorageProxy(SimpleNamespace(invoke_with_host=invoke), "storage", repository="chat", host=Mock())
+    rows = await proxy.load_completed_transcripts(user_id="u", session_id="old", turn_ids=("1",))
+    assert [m.content_text for m in rows["1"]] == [_FIRST, "不可靠的助手假设。"]
+    await previous_chat.upsert_session(ChatSessionRecord(
+        session_id="old", user_id="u", title="Old", title_overridden=False, summary="",
+        created_at_ms=1, updated_at_ms=2, last_message_at_ms=None, last_user_message_at_ms=None,
+        last_message_preview="", last_user_message_preview="", message_count=2,
+        archived_at_ms=2 if removed == "archived_at_ms" else None,
+        deleted_at_ms=2 if removed == "deleted_at_ms" else None,
+    ))
+    assert not await proxy.load_completed_transcripts(user_id="u", session_id="old", turn_ids=("1",))
+
+
+async def test_verification_timeout_omits_every_quoted_message_and_cancels_the_read(memory, previous_chat, monkeypatch):
+    await _turn(memory, 1, _FIRST)
+    cancelled = asyncio.Event()
+
+    async def pending(**kwargs):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    monkeypatch.setattr(previous_chat, "load_completed_transcripts", pending)
+    package = await asyncio.wait_for(_with_persona(memory, previous_chat), timeout=3)
+    assert cancelled.is_set()
+    assert _FIRST not in package.working_context and "不可靠的助手假设" not in package.working_context
+    assert not package.prompt_context.self_memory.retrieval_memory.previous_exchange
+
+
+@pytest.mark.parametrize("changed", [{"user_id": "other"}, {"session_id": "elsewhere"}, {"turn_id": "different"}])
+async def test_exchange_rejects_mixed_identities_before_reading_messages(changed):
+    from magi.chat.task_agent.previous_exchange import verified_transcript
+
+    reader = AsyncMock()
+    event = {"user_id": "u", "session_id": "s", "turn_id": "t"}
+    assert not await verified_transcript(reader, "one", ((event, dict(event, **changed)),))
+    reader.load_completed_transcripts.assert_not_awaited()

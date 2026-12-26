@@ -19,7 +19,7 @@ from .retained_governance import blocked_source_references, history_references, 
 
 Row = dict[str, Any]
 Pair = tuple[Row, Row]
-ExchangeVerifier = Callable[[str, Row, Row], Awaitable[bool]]
+ExchangeVerifier = Callable[[str, tuple[Pair, ...]], Awaitable[bool]]
 OriginalVerifier = Callable[[Row, str], Awaitable[bool]]
 _RELATIONS = {"answers", "continues", "resumes"}
 _ENDPOINTS = ("source_user", "source_assistant", "target_user", "target_assistant")

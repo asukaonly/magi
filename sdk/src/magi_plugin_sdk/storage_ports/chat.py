@@ -55,6 +55,10 @@ class ChatTranscriptRepository(Protocol):
 
     async def list_messages_for_turn(self, *, turn_id: str) -> list[ChatMessageRecord]: ...
 
+    async def load_completed_transcripts(
+        self, *, user_id: str, session_id: str, turn_ids: tuple[str, ...],
+    ) -> dict[str, list[ChatMessageRecord]]: ...
+
     async def forget_recall_citations(self, *, event_ids: list[str]) -> int: ...
 
     async def update_message_label(

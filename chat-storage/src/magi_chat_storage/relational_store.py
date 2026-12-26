@@ -222,6 +222,13 @@ class RelationalChatRepository:
     async def list_messages_for_turn(self, *, turn_id: str) -> list[ChatMessageRecord]:
         return await self._messages.list_messages_for_turn(turn_id=turn_id)
 
+    async def load_completed_transcripts(
+        self, *, user_id: str, session_id: str, turn_ids: tuple[str, ...],
+    ) -> dict[str, list[ChatMessageRecord]]:
+        return await self._messages.load_completed_transcripts(
+            user_id=user_id, session_id=session_id, turn_ids=turn_ids,
+        )
+
     async def forget_recall_citations(self, *, event_ids: list[str]) -> int:
         """Retire matching derived previews in the selected chat database."""
         references = {key for key in event_ids if key}

@@ -588,7 +588,12 @@ owner searches and separately authorized owner facts retain their own rules.
 
 Chat verifies the user and full freeform reply against every completed,
 visible and unreplaced transcript, including all bubbles and the persistent
-persona ID on both sides. Each original passes scope, governance and cloud
+persona ID on both sides. The transcript repository loads the full bounded
+incident in one scoped statement. The statement verifies the speaker, live
+session and completed, unsuperseded turns together. Hidden and replaced
+messages must remain in the result for the per-bubble check to reject them.
+Dispatch repeats this read after any queue wait. It never reuses an earlier
+authorization. Each original passes scope, governance and cloud
 egress checks. Entries carry their local calendar date. Later user statements
 can change the meaning of earlier turns. Assistant statements remain
 conversation-only history. Only the user side can support reflection cues.

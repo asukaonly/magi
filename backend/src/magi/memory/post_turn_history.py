@@ -82,7 +82,7 @@ async def load_post_turn_history(
     selected = []
     for pair in prior:
         if (all(row["event_id"] in visible and native_chat(row) and private_original(row, user_id)
-                for row in pair) and await verify(persona_id, *pair)):
+                for row in pair) and await verify(persona_id, (pair,))):
             selected.append(pair)
     eligible = tuple(selected)
     epoch = memory.memory_operation_epoch()
@@ -107,8 +107,8 @@ async def load_post_turn_history(
             }
             if valid != originals.keys():
                 raise RuntimeError("Post-turn history is no longer available")
-            for pair in eligible:
-                if pair[0]["turn_id"] in targets and not await verify(persona_id, *pair):
-                    raise RuntimeError("Post-turn transcript authorization expired")
+            selected = tuple(pair for pair in eligible if pair[0]["turn_id"] in targets)
+            if selected and not await verify(persona_id, selected):
+                raise RuntimeError("Post-turn transcript authorization expired")
 
     return PostTurnHistory(current, eligible, recheck)

@@ -480,6 +480,45 @@ class ChatMessages:
             rows = await cursor.fetchall()
         return [self._row_to_message(row) for row in rows]
 
+    async def load_completed_transcripts(
+        self, *, user_id: str, session_id: str, turn_ids: tuple[str, ...],
+    ) -> dict[str, list[ChatMessageRecord]]:
+        """Read transcript evidence and current admission together, including hidden bubbles."""
+        if not user_id or not session_id or not turn_ids:
+            return {}
+        ordered = tuple(dict.fromkeys(turn_ids))
+        result: dict[str, list[ChatMessageRecord]] = {}
+        await self._connections.initialize()
+        async with self._connections.session() as db:
+            # Keep larger journal requests within both drivers' bind limits.
+            # Each bounded conversational incident fits in one statement.
+            for start in range(0, len(ordered), 500):
+                batch = ordered[start:start + 500]
+                rows = await db.execute_fetchall(
+                    statement("""
+                    SELECT {columns}
+                    FROM chat_messages
+                    WHERE turn_id IN (
+                        SELECT t.turn_id
+                        FROM chat_turns t
+                        JOIN chat_sessions s ON s.session_id = t.session_id AND s.user_id = t.user_id
+                        WHERE t.user_id = ? AND t.session_id = ? AND t.turn_id IN ({ids})
+                          AND s.archived_at_ms IS NULL AND s.deleted_at_ms IS NULL
+                          AND t.status = 'completed' AND t.superseded_by_turn_id IS NULL
+                    )
+                    ORDER BY turn_id, {ordering}
+                    """, columns=MESSAGE_SELECT_COLUMNS, ids=", ".join("?" for _ in batch), ordering=MESSAGE_ORDER_SQL),
+                    (user_id, session_id, *batch),
+                )
+                for row in rows:
+                    message = self._row_to_message(row)
+                    if not message.turn_id or message.turn_id not in batch:
+                        return {}
+                    if message.user_id != user_id or message.session_id != session_id:
+                        return {}
+                    result.setdefault(message.turn_id, []).append(message)
+        return result
+
     @staticmethod
     async def _fetch_message_boundary(
         db: AsyncChatConnection,

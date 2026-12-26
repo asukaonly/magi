@@ -1751,6 +1751,13 @@ agent, event, and outreach imports of concrete chat storage. Context assembly
 must use the injected reader; it cannot retarget a shared reader by mutating a
 database filename. Startup workspace claims consume a repository projection.
 
+Historical speech verification uses the transcript port's
+`load_completed_transcripts` with an explicit owner, session and turn IDs.
+The shared relational implementation checks session visibility and turn
+admission in the message query. The worker returns ordered message records
+grouped by turn, including replacement and visibility flags. A missing turn
+cannot prove authorship. Every verification pass reads current storage.
+
 Chat queries, session commands and delivery recovery use the same operation
 signatures for the bundled SQLite provider and external storage workers.
 `magi_plugin_sdk.storage_ports.chat_reads.ChatStorageReads` defines the storage

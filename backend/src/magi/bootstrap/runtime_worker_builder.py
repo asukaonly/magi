@@ -34,7 +34,7 @@ from ..agent.lifecycle import AgentRuntimeModule, AgentScheduleRegistrationModul
 from ..chat import get_chat_read_service
 from ..chat.task_agent.factory import create_chat_agent_factory
 from ..chat.task_agent.previous_exchange import verified_transcript
-from ..memory.chat_turn_links import Row
+from ..memory.chat_turn_links import Pair
 from ..awareness.lifecycle import (
     SourceModule,
     SourceScheduleRegistrationModule,
@@ -246,9 +246,9 @@ def _build_infrastructure_modules(context: RuntimeBootstrapContext) -> list[Life
 
 def _build_stateful_service_modules(context: RuntimeBootstrapContext) -> list[LifecycleModule]:
     """Build the stateful services and shared runtime stores phase."""
-    async def verify_exchange(persona_id: str, user: Row, reply: Row) -> bool:
+    async def verify_exchange(persona_id: str, turns: tuple[Pair, ...]) -> bool:
         store = require_initialized(context.chat.store, "chat store")
-        return await verified_transcript(store, persona_id, user, reply)
+        return await verified_transcript(store, persona_id, turns)
 
     return [
         MemoryStoreModule(

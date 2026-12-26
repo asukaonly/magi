@@ -178,6 +178,8 @@ done
 BOUNDARY_TARGETS=(
   # agent
   magi/memory/post_turn_history.py magi/chat/task_agent/previous_exchange.py
+  "$ROOT_DIR/chat-storage/src/magi_chat_storage/messages.py"
+  "$ROOT_DIR/chat-storage/src/magi_chat_storage/relational_store.py"
   magi/agent/post_turn_batch.py magi/memory/l0/working/workbench.py
   magi/agent/asset_refs.py magi/agent/background/contracts.py magi/agent/background/executor.py
   magi/agent/background/manager.py magi/agent/background/memory_isolation.py
