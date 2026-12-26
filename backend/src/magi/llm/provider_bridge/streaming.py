@@ -334,7 +334,9 @@ class ProviderBridgeChatStreamingMixin:
         event_context: Optional[Dict[str, Any]] = None,
     ) -> AsyncIterator[LLMStreamEvent]:
         capture_billing_context(event_context, chat_kwargs)
-        stream = await create_completion(host.llm._client,**chat_kwargs)
+        stream = await create_completion(
+            host.llm._client, provider=getattr(host.llm, "provider_name", ""), **chat_kwargs
+        )
         scrubber = ThinkTagScrubber()
         raw_logger = RawProviderResponseLogger(host.llm, event_context)
         async with aclosing(stream):

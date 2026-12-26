@@ -1719,6 +1719,15 @@ signal, tool fragment, nonblank text removed by sanitization or unrecognized
 extension prevents this retry. The warning reason is `blank_chat_retry`.
 Another blank response remains a generation failure.
 
+The OpenAI provider requests [streamed usage](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/)
+for Chat Completions. Other compatible endpoints can supply usage without
+receiving unsupported flags. A missing usage trailer is unknown. For
+[stateless Responses](https://developers.openai.com/api/docs/guides/reasoning),
+the transport sends `store=false` and replays returned encrypted reasoning,
+assistant commentary and function calls in their original order. A model or
+endpoint change drops the private continuation. An item ID alone cannot
+reference an unstored reasoning item.
+
 Stream completion must be explicit: Chat Completions requires a finish reason,
 Anthropic requires its stop reason and message-stop event, and Responses requires
 the completed response event. EOF alone is an incomplete-stream failure; no tool

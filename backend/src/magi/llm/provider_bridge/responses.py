@@ -418,8 +418,8 @@ class ProviderBridgeResponseMixin:
                        if getattr(message, "reasoning_content", None) else {}),
                     **({"encrypted_content": message.encrypted_content}
                        if getattr(message, "encrypted_content", None) else {}),
-                    **({"responses_reasoning": message.responses_reasoning}
-                       if getattr(message, "responses_reasoning", None) else {}),
+                    **({"responses_replay": message.responses_replay}
+                       if getattr(message, "responses_replay", None) else {}),
                 },
                 metadata=self._build_openai_metadata(choice, message, raw_tool_calls),
                 usage=self._extract_openai_usage(response),
@@ -449,7 +449,7 @@ class ProviderBridgeResponseMixin:
         if hasattr(message, "model_dump"):
             try:
                 dumped = message.model_dump()
-                dumped.pop("responses_reasoning", None)
+                dumped.pop("responses_replay", None)
                 dumped.pop("encrypted_content", None)
                 metadata["raw_message"] = dumped
             except Exception:

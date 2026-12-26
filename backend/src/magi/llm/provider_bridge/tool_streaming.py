@@ -63,7 +63,8 @@ class _OpenAIToolStreamState:
     content_parts: List[str] = field(default_factory=list)
     reasoning_parts: List[str] = field(default_factory=list)
     encrypted_content: str | None = None
-    responses_reasoning: List[Dict[str, Any]] = field(default_factory=list)
+    responses_replay: Dict[str, Any] | None = None
+    native_text: List[str] = field(default_factory=list)
     has_tool_calls: bool = False
     chunks_emitted: int = 0
     usage_data: Any = None
@@ -445,7 +446,9 @@ class ProviderBridgeToolStreamingMixin:
             event_context=event_context,
         )
         capture_billing_context(event_context, kwargs)
-        stream = await create_completion(host.llm._client,**kwargs)
+        stream = await create_completion(
+            host.llm._client, provider=getattr(host.llm, "provider_name", ""), **kwargs
+        )
         state = _OpenAIToolStreamState()
         raw_logger = RawProviderResponseLogger(host.llm, event_context)
 
@@ -506,8 +509,8 @@ class ProviderBridgeToolStreamingMixin:
         delta = chunk.choices[0].delta
         if getattr(delta, "encrypted_content", None):
             state.encrypted_content = delta.encrypted_content
-        if getattr(delta, "responses_reasoning", None):
-            state.responses_reasoning = delta.responses_reasoning
+        if getattr(delta, "responses_replay", None):
+            state.responses_replay = delta.responses_replay
 
         if hasattr(delta, "tool_calls") and delta.tool_calls:
             await self._handle_openai_tool_call_deltas(delta.tool_calls, state)
@@ -615,9 +618,7 @@ class ProviderBridgeToolStreamingMixin:
         )
         if not content:
             return
-        if state.has_tool_calls:
-            state.content_parts.append(content)
-            return
+        state.native_text.append(content)
         visible, reasoning_leak = state.scrubber.feed(content)
         if reasoning_leak:
             await emit_stream_event(
@@ -625,6 +626,8 @@ class ProviderBridgeToolStreamingMixin:
             )
         if visible:
             state.content_parts.append(visible)
+            if state.has_tool_calls:
+                return
             await emit_stream_event(LLMStreamEvent(kind="text_delta", text=visible))
             state.chunks_emitted += 1
 
@@ -635,8 +638,10 @@ class ProviderBridgeToolStreamingMixin:
             await emit_stream_event(
                 LLMStreamEvent(kind="reasoning_delta", text=tail_reasoning)
             )
-        if tail_visible and not state.has_tool_calls:
+        if tail_visible:
             state.content_parts.append(tail_visible)
+            if state.has_tool_calls:
+                return
             await emit_stream_event(
                 LLMStreamEvent(kind="text_delta", text=tail_visible)
             )
@@ -693,13 +698,13 @@ class ProviderBridgeToolStreamingMixin:
                 tool_calls=tool_calls,
                 assistant_message={
                     "role": "assistant",
-                    "content": content_text or "",
+                    "content": "".join(state.native_text) if state.responses_replay else content_text,
                     "tool_calls": raw_tool_calls,
                     **({"reasoning_content": "".join(state.reasoning_parts)}
-                       if state.reasoning_parts else {}),
+                       if state.reasoning_parts and not state.responses_replay else {}),
                     **({"encrypted_content": state.encrypted_content} if state.encrypted_content else {}),
-                    **({"responses_reasoning": state.responses_reasoning}
-                       if state.responses_reasoning else {}),
+                    **({"responses_replay": state.responses_replay}
+                       if state.responses_replay else {}),
                 },
                 usage=usage,
             )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any, AsyncIterator
@@ -48,10 +49,44 @@ def _requires_responses(model: str, kwargs: dict[str, Any]) -> bool:
         return False
     if kwargs.get("tools") and kwargs.get("reasoning_effort") != "none":
         return True
-    return any(message.get("responses_reasoning") for message in kwargs["messages"])
+    return any(message.get("responses_replay") for message in kwargs["messages"])
 
 
-def _responses_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
+def _function_input(call: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "function_call", "call_id": call["id"],
+            "name": call["function"]["name"], "arguments": call["function"]["arguments"]}
+
+
+def _replay(message: dict[str, Any], scope: str) -> list[dict[str, Any]]:
+    """Resolve native ordering against the actual assistant calls, without storing duplicate arguments."""
+    replay = message.get("responses_replay")
+    if message["role"] != "assistant" or not replay or replay["scope"] != scope:
+        return []
+    calls = {call["id"]: call for call in message["tool_calls"]}
+    text = message.get("content") or ""
+    items = []
+    for part in replay["items"]:
+        if part["type"] == "function_call":
+            items.append(_function_input(calls.pop(part["call_id"])))
+        elif part["type"] == "message":
+            length = part["length"]
+            if length > len(text):
+                raise ValueError("Incomplete assistant content in Responses history")
+            if length:
+                items.append({"role": "assistant", "content": text[:length],
+                              **({"phase": part["phase"]} if part.get("phase") else {})})
+            text = text[length:]
+        elif part["type"] == "reasoning":
+            items.append({"type": "reasoning", "encrypted_content": part["encrypted_content"],
+                          "summary": part["summary"]})
+        else:
+            raise ValueError("Unsupported item in Responses history")
+    if calls or text:
+        raise ValueError("Responses history does not match assistant content")
+    return items
+
+
+def _responses_kwargs(kwargs: dict[str, Any], *, scope: str = "") -> dict[str, Any]:
     result = dict(kwargs)
     items: list[dict[str, Any]] = []
     for message in result.pop("messages"):
@@ -60,7 +95,9 @@ def _responses_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
             items.append({"type": "function_call_output", "call_id": message["tool_call_id"],
                           "output": message.get("content") or ""})
             continue
-        items.extend(message.get("responses_reasoning", []))
+        if replay := _replay(message, scope):
+            items.extend(replay)
+            continue
         content = message.get("content")
         if content:
             if isinstance(content, list):
@@ -78,8 +115,7 @@ def _responses_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
                 content = parts
             items.append({"role": role, "content": content})
         for call in message.get("tool_calls", []):
-            items.append({"type": "function_call", "call_id": call["id"],
-                          "name": call["function"]["name"], "arguments": call["function"]["arguments"]})
+            items.append(_function_input(call))
     result["input"] = items
     result["store"] = False
     tokens = result.pop("max_tokens", None)
@@ -127,7 +163,7 @@ def _response_usage(response: Any) -> dict[str, Any] | None:
             "completion_tokens_details": {"reasoning_tokens": getattr(usage.output_tokens_details, "reasoning_tokens", 0)}}
 
 
-def _completion_from_response(response: Any) -> ChatCompletion:
+def _completion_from_response(response: Any, scope: str) -> ChatCompletion:
     if response.status == "incomplete" and getattr(getattr(response, "incomplete_details", None), "reason", None) == "max_output_tokens":
         raise OutputLimitReached(SimpleNamespace(**(_response_usage(response) or {})), usage_format="openai")
     if response.status != "completed":
@@ -135,17 +171,24 @@ def _completion_from_response(response: Any) -> ChatCompletion:
         raise RuntimeError(f"Responses request did not complete: {response.status}")
     content: list[str] = []
     calls: list[dict[str, Any]] = []
-    reasoning: list[dict[str, Any]] = []
+    layout: list[dict[str, Any]] = []
     for item in response.output:
         if item.type == "reasoning":
-            reasoning.append(item.model_dump(exclude_none=True))
+            # Stateless continuation must not refer to an unstored server-side item ID.
+            if getattr(item, "encrypted_content", None):
+                layout.append({"type": "reasoning", "encrypted_content": item.encrypted_content,
+                               "summary": [part.model_dump(exclude_none=True) for part in item.summary]})
         elif item.type == "message":
+            start = len(content)
             for part in item.content:
                 if part.type == "output_text":
                     content.append(part.text)
                 elif part.type == "refusal":
                     content.append(part.refusal)
+            layout.append({"type": "message", "length": sum(map(len, content[start:])),
+                           "phase": getattr(item, "phase", None)})
         elif item.type == "function_call":
+            layout.append({"type": "function_call", "call_id": item.call_id})
             if not item.call_id or not item.name or not isinstance(json.loads(item.arguments), dict):
                 raise ValueError("Responses function call requires an ID, name and JSON object arguments")
             calls.append({"id": item.call_id, "type": "function",
@@ -157,20 +200,22 @@ def _completion_from_response(response: Any) -> ChatCompletion:
         "model": response.model, "usage": _response_usage(response),
         "choices": [{"index": 0, "finish_reason": "tool_calls" if calls else "stop",
                      "message": {"role": "assistant", "content": "".join(content),
-                                 "tool_calls": calls or None, "responses_reasoning": reasoning}}],
+                                 "tool_calls": calls or None, "responses_replay": {"scope": scope, "items": layout}}}],
     })
 
 
-async def _response_chunks(stream: Any, model: str) -> AsyncIterator[ChatCompletionChunk]:
+async def _response_chunks(stream: Any, model: str, scope: str) -> AsyncIterator[ChatCompletionChunk]:
     calls: dict[str, tuple[int, str, str]] = {}
     arguments: dict[str, str] = {}
     terminal = False
+    text = []
     async for event in stream:
         delta: dict[str, Any] = {}
         usage = None
         finish_reason = None
         if event.type in {"response.output_text.delta", "response.refusal.delta"}:
             delta["content"] = event.delta
+            text.append(event.delta)
         elif event.type == "response.reasoning_summary_text.delta":
             delta["reasoning_content"] = event.delta
         elif event.type == "response.output_item.added" and event.item.type == "function_call":
@@ -186,18 +231,24 @@ async def _response_chunks(stream: Any, model: str) -> AsyncIterator[ChatComplet
             arguments[event.item_id] += event.delta
             delta["tool_calls"] = [{"index": index, "function": {"arguments": event.delta}}]
         elif event.type == "response.completed":
-            completion = _completion_from_response(event.response)
+            completion = _completion_from_response(event.response, scope)
             choice = completion.choices[0]
             received = [(call_id, name, arguments[item_id]) for item_id, (_, call_id, name) in calls.items()]
             expected = [(call.id, call.function.name, call.function.arguments) for call in choice.message.tool_calls or []]
             if received != expected:
                 raise ValueError("Responses stream function calls do not match the completed response")
-            delta["responses_reasoning"] = choice.message.responses_reasoning
+            final_text = choice.message.content or ""
+            prefix = "".join(text)
+            if not final_text.startswith(prefix):
+                raise ValueError("Responses stream content does not match the completed response")
+            if final_text != prefix:
+                delta["content"] = final_text[len(prefix):]
+            delta["responses_replay"] = choice.message.responses_replay
             usage = completion.usage.model_dump() if completion.usage else None
             finish_reason = choice.finish_reason
             terminal = True
         elif event.type == "response.incomplete":
-            _completion_from_response(event.response)
+            _completion_from_response(event.response, scope)
             raise RuntimeError("Responses stream ended with an incomplete response")
         elif event.type in {"response.failed", "error"}:
             raise RuntimeError(f"Responses stream failed: {event.type}")
@@ -211,10 +262,10 @@ async def _response_chunks(stream: Any, model: str) -> AsyncIterator[ChatComplet
         raise IncompleteStreamError("Responses stream ended before completion")
 
 
-async def _completion_chunks(stream: Any, model: str, *, responses: bool) -> AsyncIterator[Any]:
+async def _completion_chunks(stream: Any, model: str, *, responses: bool, scope: str) -> AsyncIterator[Any]:
     try:
         if responses:
-            async for chunk in _response_chunks(stream, model):
+            async for chunk in _response_chunks(stream, model, scope):
                 yield chunk
         else:
             service_tier = None
@@ -239,7 +290,7 @@ async def _completion_chunks(stream: Any, model: str, *, responses: bool) -> Asy
             await stream.aclose()
 
 
-async def create_completion(client: Any, **kwargs: Any) -> Any:
+async def create_completion(client: Any, *, provider: str, **kwargs: Any) -> Any:
     """Select the native endpoint and keep one internal completion shape."""
     if kwargs.get("max_tokens") is None:
         kwargs.pop("max_tokens", None)
@@ -252,9 +303,14 @@ async def create_completion(client: Any, **kwargs: Any) -> Any:
             kwargs.pop("temperature", None)
             kwargs.pop("top_p", None)
     responses = _requires_responses(model, kwargs)
+    scope = ""
     if responses:
-        result = await client.responses.create(**_responses_kwargs(kwargs))
+        identity = (provider, str(getattr(client, "base_url", "")), kwargs["model"])
+        scope = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+        result = await client.responses.create(**_responses_kwargs(kwargs, scope=scope))
     else:
+        if provider == "openai" and kwargs.get("stream"):
+            kwargs["stream_options"] = {**(kwargs.get("stream_options") or {}), "include_usage": True}
         reasoning_chat = _OPENAI_REASONING_CHAT.match(model)
         if "max_tokens" in kwargs and (
             reasoning_chat or model == "qwen4-max" or model.startswith(("mimo-v2.6", "kimi-k3.1", "minimax-m3", "grok-4"))
@@ -265,13 +321,13 @@ async def create_completion(client: Any, **kwargs: Any) -> Any:
             if kwargs.get("reasoning_effort", default_effort) != "none":
                 for key in ("temperature", "top_p", "logprobs", "top_logprobs"):
                     kwargs.pop(key, None)
-        kwargs["messages"] = [{k: v for k, v in message.items() if k != "responses_reasoning"}
+        kwargs["messages"] = [{k: v for k, v in message.items() if k != "responses_replay"}
                               for message in kwargs["messages"]]
         result = await client.chat.completions.create(**kwargs)
     if kwargs.get("stream"):
-        return _completion_chunks(result, kwargs["model"], responses=responses)
+        return _completion_chunks(result, kwargs["model"], responses=responses, scope=scope)
     if responses:
-        return _completion_from_response(result)
+        return _completion_from_response(result, scope)
     if getattr(result, "choices", None) and getattr(result.choices[0], "finish_reason", None) == "length":
         raise OutputLimitReached(getattr(result, "usage", None), usage_format="openai")
     return result

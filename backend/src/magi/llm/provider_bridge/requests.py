@@ -280,7 +280,9 @@ class ProviderBridgeRequestMixin:
             request=chat_kwargs,
         )
         capture_billing_context(request.event_context, chat_kwargs)
-        response = await create_completion(request.sdk_client(host.llm._client), **chat_kwargs)
+        response = await create_completion(
+            request.sdk_client(host.llm._client), provider=getattr(host.llm, "provider_name", ""), **chat_kwargs
+        )
 
         RawProviderResponseLogger(host.llm, request.event_context).log_response(response)
         raw_response_summary = _summarize_raw_provider_response(response)
@@ -444,6 +446,8 @@ class ProviderBridgeRequestMixin:
         kwargs = host._apply_cache_routing(kwargs, event_context)
 
         capture_billing_context(event_context, kwargs)
-        response = await create_completion(host.llm._client,**kwargs)
+        response = await create_completion(
+            host.llm._client, provider=getattr(host.llm, "provider_name", ""), **kwargs
+        )
         RawProviderResponseLogger(host.llm, event_context).log_response(response)
         return host._parse_openai_response(response)
