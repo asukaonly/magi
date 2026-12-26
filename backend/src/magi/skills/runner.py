@@ -13,7 +13,7 @@ from typing import Any, Callable, Dict, List, Optional
 from magi_plugin_sdk.turn import UserTurnInput
 
 from ..utils.diagnostic_logging import full_content_logging_enabled
-from ..utils.runtime import get_default_chat_workspace_path
+from .template import render_skill_template, skill_workspace
 from .schema import SkillContent, SkillResult
 from .loader import SkillLoader
 from .tool_registry_port import ToolRegistryPort
@@ -95,7 +95,7 @@ class SkillRunner:
         Args:
             skill_name: Name of the skill to execute
             arguments: Command-line arguments passed to the skill
-            context: Execution context (user_id, session_id, env_vars, etc.)
+            context: Execution context (user_id, session_id, workspace, etc.)
 
         Returns:
             SkillResult with execution outcome
@@ -132,13 +132,13 @@ class SkillRunner:
                 execution_time=time.time() - start_time,
             )
 
-        prompt = self._substitute_variables(
-            skill.prompt_template,
-            arguments,
-            context,
-        )
-
         try:
+            prompt = render_skill_template(
+                skill.prompt_template, arguments,
+                user_id=str(context.get("user_id") or ""),
+                session_id=str(context.get("session_id") or ""),
+                workspace=context.get("workspace"),
+            )
             if skill.frontmatter.context == "fork":
                 result = await self._execute_fork(skill, prompt, context)
             else:
@@ -171,63 +171,6 @@ class SkillRunner:
                 error=str(e),
                 execution_time=execution_time,
             )
-
-    def _substitute_variables(
-        self,
-        template: str,
-        arguments: List[str],
-        context: Dict[str, Any],
-    ) -> str:
-        """
-        Substitute variables in the skill template
-
-        Supported variables:
-        - $argumentS or $@ - All arguments joined by spaces
-        - $0, $1, $2, ... - Individual arguments by index
-        - $# - Number of arguments
-        - ${CLAUDE_session_id} - Session id from context
-        - ${user_id} - User id from context
-        - ${HOME} - User home directory
-        - ${PWD} - Current working directory
-
-        Args:
-            template: Skill template with variables
-            arguments: Command-line arguments
-            context: Execution context
-
-        Returns:
-            Template with variables substituted
-        """
-        result = template
-        workspace_root = self._resolve_workspace(context)
-
-        all_args = " ".join(arguments)
-        result = result.replace("$argumentS", all_args)
-        result = result.replace("$@", all_args)
-        result = result.replace("$#", str(len(arguments)))
-
-        for i, arg in enumerate(arguments):
-            result = result.replace(f"${i}", arg)
-
-        env_vars = context.get("env_vars", {})
-        for key, value in env_vars.items():
-            result = result.replace(f"${{{key}}}", str(value))
-
-        result = result.replace("${CLAUDE_session_id}", context.get("session_id", ""))
-        result = result.replace("${user_id}", context.get("user_id", ""))
-        result = result.replace("${HOME}", os.path.expanduser("~"))
-        result = result.replace("${PWD}", workspace_root)
-
-        return result
-
-    def _resolve_workspace(self, context: Dict[str, Any]) -> str:
-        env_vars = context.get("env_vars", {})
-        raw_workspace = (
-            str(context.get("workspace", "")).strip()
-            or str(env_vars.get("PWD", "")).strip()
-            or get_default_chat_workspace_path()
-        )
-        return os.path.realpath(os.path.expandvars(os.path.expanduser(raw_workspace)))
 
     async def _execute_direct(
         self,
@@ -299,7 +242,7 @@ class SkillRunner:
                     allow_memory_lookup=context.get("allow_memory_lookup") is True,
                     execution_preset="skill",
                     execution_agent_id="skill_child",
-                    execution_workspace=self._resolve_workspace(context),
+                    execution_workspace=skill_workspace(context.get("workspace")),
                     working_context=prompt,
                     context_sources=(
                         {

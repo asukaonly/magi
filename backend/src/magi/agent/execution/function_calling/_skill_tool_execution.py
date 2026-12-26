@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import getpass
 import logging
-import os
 import time
 from typing import Any, cast
 
@@ -225,11 +223,6 @@ class _SkillToolExecutor:
             "allow_memory_lookup": request.allow_memory_lookup,
             "before_dispatch": self._host.dispatch_check,
             "workspace": workspace_root,
-            "env_vars": {
-                "user": getpass.getuser(),
-                "HOME": os.path.expanduser("~"),
-                "PWD": workspace_root,
-            },
         }
 
     def _build_trace_context(

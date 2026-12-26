@@ -37,6 +37,7 @@ from ...commands import CommandRegistry, CommandRunner
 from ...core.logger import get_logger
 from magi.api.runtime_dependencies import require_chat_surface_write_service
 from ...identity import CANONICAL_LOCAL_USER as DEFAULT_USER_ID
+from ...skills.template import SkillTemplateError
 from ...skills.expander import SkillExpansion, expand_skill
 from ...skills.allowed_tools_rules import parse_allowed_tools, rules_to_strings
 from ...skills.provider import resolve_skill_indexer
@@ -148,6 +149,8 @@ def _expand_background_skill(request: RunSkillAsBackgroundRequest) -> SkillExpan
             session_id=request.session_id,
             workspace=request.workspace_path,
         )
+    except SkillTemplateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if expansion is None:

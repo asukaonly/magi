@@ -567,6 +567,12 @@ within the skill directory are expanded, within one 256 KiB UTF-8 budget.
 Each invocation reads the current document without caching authorization or
 scanning unrelated resource folders.
 
+Slash expansion and model execution use one pass over the original template.
+`$ARGUMENTS` and `$@` join the arguments, `$#` counts them, and `$0`, `$1` through
+multi-digit indices select individual arguments. `${user_id}`, `${session_id}` and
+`${PWD}` come from the host. Substituted text, unknown tokens and environment
+variables stay literal. Expanded content must fit the same UTF-8 budget.
+
 Every command invocation/result written to chat uses the chat-owned surface
 writer. Commands do not assemble transcript rows directly.
 

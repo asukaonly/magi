@@ -12,18 +12,17 @@ from magi.skills.runner import SkillRunner
 from magi.skills.schema import SkillContent, SkillFrontmatter
 
 
-def test_skill_runner_substitutes_pwd_from_workspace_context(tmp_path: Path) -> None:
+@pytest.mark.asyncio
+async def test_skill_runner_substitutes_pwd_from_workspace_context(tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    runner = SkillRunner(loader=None, llm_adapter=None)
-
-    rendered = runner._substitute_variables(
-        template="pwd=${PWD}",
-        arguments=[],
-        context={"workspace": str(workspace)},
+    skill = SkillContent(
+        name="here", frontmatter=SkillFrontmatter(name="here", description="test"),
+        prompt_template="pwd=${PWD}", source_file=workspace / "SKILL.md",
     )
-
-    assert rendered == f"pwd={workspace.resolve()}"
+    runner = SkillRunner(loader=SimpleNamespace(load_skill=lambda name: skill))
+    result = await runner.execute("here", context={"workspace": str(workspace)})
+    assert result.success and result.content == f"pwd={workspace.resolve()}"
 
 
 @pytest.mark.asyncio
