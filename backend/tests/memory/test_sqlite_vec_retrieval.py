@@ -199,6 +199,7 @@ async def test_l3_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
 async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatch, query, expected):
     from magi.events.events import Event, EventLevel, EventTypes
     from magi.memory.event_contracts import normalize_runtime_event
+    from magi.memory.l4.learning.strategy import ExtractedStrategy
     from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
 
     store = L4ProceduralMemoryStore(
@@ -209,7 +210,7 @@ async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
     try:
         await store.initialize()
 
-        await store.record_memory_event(
+        browser = await store.record_memory_event(
             normalize_runtime_event(
                 Event(
                     type=EventTypes.ACTION_EXECUTED,
@@ -217,7 +218,7 @@ async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
                         "action_type": "browser.open",
                         "success": True,
                         "execution_time": 0.3,
-                        "optimized_prompt": "browser stress workflow",
+                        "optimized_prompt": "untrusted calm",
                     },
                     source="runtime",
                     level=EventLevel.INFO,
@@ -226,7 +227,7 @@ async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
                 ),
             )
         )
-        await store.record_memory_event(
+        calendar = await store.record_memory_event(
             normalize_runtime_event(
                 Event(
                     type=EventTypes.ACTION_EXECUTED,
@@ -234,7 +235,7 @@ async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
                         "action_type": "calendar.create",
                         "success": True,
                         "execution_time": 0.2,
-                        "optimized_prompt": "calm calendar workflow",
+                        "optimized_prompt": "untrusted stress",
                     },
                     source="runtime",
                     level=EventLevel.INFO,
@@ -243,6 +244,15 @@ async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
                 ),
             )
         )
+
+        # Only a validated, published strategy can contribute advice to a vector.
+        for skill_id, approach in ((browser, "browser stress workflow"), (calendar, "calm calendar workflow")):
+            snapshot = await store._skill_embedding_snapshot(skill_id=skill_id, display_skill_name="")
+            assert not snapshot["optimized_prompt"]
+            await store._persist_strategy(
+                skill_id=skill_id,
+                strategy=ExtractedStrategy(recommended_approach=approach, confidence=0.9),
+            )
 
         assert store._vector_index is not None
         search_calls = []
