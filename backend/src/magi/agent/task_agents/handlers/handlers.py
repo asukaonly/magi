@@ -413,6 +413,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             _allows_memory_lookup(request)
             and getattr(request.admission, "required_memory_query", None) is None
             and not getattr(request.admission, "verify_personal_fact", False)
+            and not getattr(request.admission, "reported_incident", False)
         )
         context = request.context
         payload = context.latest_payload
@@ -598,7 +599,6 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         if not run_id:
             raise RuntimeError("Chat agent run requires a canonical run_id")
         self_memory = getattr(request.prompt_context, "self_memory", None)
-        plan = getattr(self_memory, "persona_turn_plan", None)
         attachments = resolve_effective_turn_attachments(request.context, resolver=self._attachment_resolver)
         text = request.context.latest_user_message
         if not text and not attachments and getattr(request.context.latest_payload, "attachments", None):
@@ -616,10 +616,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             working_context=request.working_context,
             selected_tools=request.selected_tools,
             required_memory_query=getattr(request.admission, "required_memory_query", None),
-            verify_personal_fact=(
-                getattr(request.admission, "verify_personal_fact", False)
-                and getattr(plan, "register", None) not in {"emotional", "crisis"}
-            ),
+            verify_personal_fact=getattr(request.admission, "verify_personal_fact", False),
             allow_memory_lookup=_allows_memory_lookup(request),
             user_id=request.context.user_id,
             run_id=run_id,

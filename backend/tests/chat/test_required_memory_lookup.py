@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -608,15 +609,17 @@ async def test_host_first_read_respects_denial_without_invoking_provider(runtime
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("special", ["crisis", "emotional", "no_tool", "ordinary"])
-async def test_no_forced_read_for_priority_turns_or_missing_capability(chat_runtime, special):
+@pytest.mark.parametrize("question,tools", [
+    ("My phone was stolen. Where did I leave my watch?", True),
+    ("我手机被盗了，我上次提交的累计金额是多少？", True),
+    ("How are you?", True),
+    ("Where did I leave my watch?", False),
+    ("Where did I leave my watch? Don't look through my records.", True),
+])
+async def test_no_forced_read_for_priority_turns_or_missing_capability(chat_runtime, question, tools):
     host, retrieve = chat_runtime
     host._call_llm_with_tools.return_value = {"content": "Hello."}
-    question = "How are you?" if special == "ordinary" else "Where did I leave my watch?"
-    result = await run(
-        chat_runtime, question, tools=special != "no_tool",
-        prompt_context=SimpleNamespace(self_memory=SimpleNamespace(persona_turn_plan=SimpleNamespace(register=special))),
-    )
+    result = await run(chat_runtime, question, tools=tools)
     assert result.content == "Hello."
     retrieve.assert_not_awaited()
     host._call_llm_with_tools.assert_awaited_once()
@@ -667,3 +670,57 @@ async def test_declined_lookup_rejects_absolute_history_without_reading_or_persi
     assert all(message.get("content") != text for message in messages)
     retrieve.assert_not_awaited()
     host._call_llm_with_tools.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("register", ["chat", "emotional", "crisis"])
+async def test_register_alone_cannot_revoke_a_first_read(chat_runtime, register):
+    host, retrieve = chat_runtime
+    retrieve.return_value = recall("I left my watch at home.")
+    host._call_llm_with_tools.return_value = {"content": "You left your watch at home."}
+    result = await run(
+        chat_runtime, "Where did I leave my watch?",
+        prompt_context=SimpleNamespace(self_memory=SimpleNamespace(persona_turn_plan=SimpleNamespace(register=register))),
+    )
+    assert result.succeeded
+    retrieve.assert_awaited_once()
+    host._call_llm_with_tools.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("persona", sorted((Path(__file__).resolve().parents[2] / "personalities/zh").glob("*.json")),
+                         ids=lambda path: path.stem)
+@pytest.mark.parametrize("question", [
+    "我上次提交的金额是多少？", "我上次提交的累计金额是多少？", "我今天好累，我上次提交的金额是多少？",
+])
+async def test_all_builtin_personas_verify_eligible_facts_before_answering(chat_runtime, persona, question):
+    from magi.personality.loader import PersonalityConfig
+    from magi.personality.turn_planner import PersonaTurnPlanner
+
+    plan = PersonaTurnPlanner().build_plan(
+        config=PersonalityConfig.from_dict(json.loads(persona.read_text(encoding="utf-8"))),
+        user_message=question, scenario="chat", task_category="chat",
+    )
+    if "累计" in question:
+        assert plan.register != "emotional"
+    host, retrieve = chat_runtime
+    retrieve.return_value = recall("我上次提交的金额是 123 元。")
+    host._call_llm_with_tools.return_value = {"content": "你说过上次提交了 123 元。"}
+    result = await run(
+        chat_runtime, question,
+        prompt_context=SimpleNamespace(self_memory=SimpleNamespace(persona_turn_plan=plan)),
+    )
+    assert result.succeeded
+    retrieve.assert_awaited_once()
+    assert retrieve.await_args.args[0].query == question
+    host._call_llm_with_tools.assert_awaited_once()
+    assert any(item["role"] == "tool" for item in host._call_llm_with_tools.await_args.kwargs["messages"])
+
+
+@pytest.mark.parametrize("field", ["user_id", "session_id", "latest_user_message"])
+@pytest.mark.parametrize("question", [QUESTION, "Where did I leave my watch?"])
+def test_host_lookup_requires_an_exact_turn_binding(field, question):
+    context, _ = admit(question)
+    setattr(context, field, "different")
+    decision = ChatTurnAdmissionService().resolve(context)
+    assert decision.required_memory_query is None and not decision.verify_personal_fact

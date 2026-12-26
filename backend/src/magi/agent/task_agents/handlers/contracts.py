@@ -145,6 +145,7 @@ class TurnAdmissionDecision(BaseAdmissionDecision):
     capability_resolution: CapabilityResolution | None = None
     required_memory_query: str | None = None
     verify_personal_fact: bool = False
+    reported_incident: bool = False
     allow_memory_lookup: bool = True
 
 

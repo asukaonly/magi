@@ -1264,6 +1264,14 @@ per-turn blob:
   for every call in the run, but is removed when the run is promoted to the
   Session Accepted Surface.
 
+Chat admission owns the first evidence read. An eligible owner question
+keeps its verification requirement across persona registers, including an
+emotional reply. The current payload must match the user, session and input.
+A reported incident is detected independently of style. It defers automatic
+verification and implicit retrieval so the model can address the immediate
+situation. Explicit opt-outs and audience restrictions still take precedence.
+An incident may change working guidance without changing the cached system head.
+
 The verified profile projection is the only source for preferred names,
 forms of address and other profile fields in the working context.
 Retrieved payloads cannot supply a second profile. Task-specific working
