@@ -37,7 +37,7 @@ from .model_egress import apply_llm_egress_privacy
 from .manifest_selector import ManifestSelector
 from .result_fusion import ResultFusion
 from .service_execution import HybridRetrievalExecutionMixin
-from .service_policy import is_original_browse
+from .service_policy import intent_purpose
 from .service_postprocessing import HybridRetrievalPostProcessingMixin
 
 logger = logging.getLogger(__name__)
@@ -458,7 +458,7 @@ class HybridRetrievalService(
             context_scope=dict(request.context_scope or {}),
             query_mode_hint=mode_context.intent_query_mode_hint,
             l1_limit=request.limit,
-            purpose="browse_originals" if is_original_browse(request) else "general",
+            purpose=intent_purpose(request),
         )
 
     def _apply_intent_decision(

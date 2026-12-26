@@ -18,7 +18,7 @@ from .models import (
 from .service_backstops import HybridRetrievalBackstopMixin
 from .service_plan_augmentation import HybridRetrievalPlanAugmentationMixin
 from .service_plan_execution import execute_layer_plan
-from .service_policy import count_payload_results, is_original_browse, needs_question_expansion, rule_backstop_reason
+from .service_policy import count_payload_results, intent_purpose, needs_question_expansion, rule_backstop_reason
 from .service_query_expansion import HybridRetrievalQueryExpansionMixin
 
 logger = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ def _can_omit_redundant_expansion(
     request: RetrievalQuery, decision: IntentDecision, payload: RetrievalPayload, config: RetrievalConfig,
 ) -> bool:
     """Limit coverage checks to automatic, ordinary original-record browsing."""
-    if not is_original_browse(request):
+    if intent_purpose(request) != "browse_originals":
         return False
     mode = payload.trace.get("resolved_query_mode")
     shape = decision.recall_shape

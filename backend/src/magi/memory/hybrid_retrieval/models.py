@@ -111,6 +111,9 @@ class HistoricalRecallPayload:
 # ---------------------------------------------------------------------------
 
 
+IntentPurpose = Literal["general", "browse_originals", "original_question"]
+
+
 @dataclass
 class IntentDeciderInput:
     """Input to the intent decider."""
@@ -125,7 +128,11 @@ class IntentDeciderInput:
     context_scope: Dict[str, Any] = field(default_factory=dict)
     query_mode_hint: Optional[str] = None  # from RetrievalQuery.query_mode
     l1_limit: int = 10  # per-plan L1 event limit, forwarded from request
-    purpose: Literal["general", "browse_originals"] = "general"
+    purpose: IntentPurpose = "general"
+
+    @property
+    def searches_originals(self) -> bool:
+        return self.purpose in {"browse_originals", "original_question"}
 
 
 @dataclass

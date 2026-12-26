@@ -105,7 +105,9 @@ re-parse query prose through date keyword tables. Explicit caller time constrain
 take precedence; malformed caller constraints cannot trigger a prose fallback.
 Unknown meaning remains unresolved rather than inventing a date. Calendar
 exclusive endpoints are translated explicitly to the inclusive retrieval API.
-In automatic original-record browsing, a model-proposed rolling filter also
+Automatic original-record searches distinguish terms (`browse_originals`)
+from direct questions (`original_question`). Only terms add a browsing hint
+to the model prompt. In both cases, a model-proposed rolling filter also
 needs a duration in its cited span. The host checks the declared unit and
 directly readable quantities in English and Chinese. A topic or a generic
 recency word alone cannot remove older records. This check can only reject

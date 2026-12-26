@@ -172,8 +172,30 @@ async def test_browsing_does_not_rewrite_explicit_fact_requests(question):
     for interactive in (False, True):
         request = RetrievalQuery(query=question, interactive_search=interactive)
         inp = service._build_intent_input(request, service._resolve_query_mode_context(request))
-        assert inp.purpose == "general"
+        assert inp.purpose == ("original_question" if interactive else "general")
         await decider.decide(inp)
     first, second = bridge.chat.await_args_list
     assert first.kwargs["messages"] == second.kwargs["messages"]
     assert first.kwargs["system_prompt"] == second.kwargs["system_prompt"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("query", "span", "operation"), [
+    ("想起之前看的手冲教程，闷蒸到底等多久？", "闷蒸", "search"),
+    ("东关站最近一次的气温是多少？", "最近一次", "latest_observation"),
+])
+async def test_interactive_questions_apply_host_guards_without_changing_the_prompt(query, span, operation):
+    decider, bridge = _decider({
+        "query_mode": "exact_fact", "content_query": query,
+        "recall_shape": {"operation": "search"},
+        "query_temporal": {"kind": "rolling_window", "raw_expression": span, "unit": "minute", "count": 1},
+    })
+    memory = SimpleNamespace(l0=None, l1=None, l2=None, l2_entity_catalog=None, l3=None, l4=None)
+    service = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
+    service._intent_decider = decider
+    result = await service.query(RetrievalQuery(query=query, interactive_search=True))
+    assert result.trace["intent_purpose"] == "original_question"
+    assert result.trace["recall_shape"]["operation"] == operation
+    assert not result.trace["resolved_time_range"]
+    bridge.chat.assert_awaited_once()
+    assert "browse_originals" not in bridge.chat.await_args.kwargs["messages"][0]["content"]

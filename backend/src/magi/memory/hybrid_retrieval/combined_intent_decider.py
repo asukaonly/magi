@@ -212,7 +212,7 @@ class IntentDecider:
             time_range = rule_decision.time_range
             if inp.raw_time_range is None:
                 temporal = llm_refinement.query_temporal
-                if inp.purpose == "browse_originals":
+                if inp.searches_originals:
                     temporal = supported_browse_time(temporal)
                 time_range = resolve_query_temporal(
                     temporal,
@@ -239,7 +239,7 @@ class IntentDecider:
         shape = final_decision.recall_shape
         if (shape.operation == "search" and shape.freshness == "retained"
                 and shape.domain_hint not in {"mail", "calendar"}
-                and asks_for_last_record(inp.query, browse_originals=inp.purpose == "browse_originals")
+                and asks_for_last_record(inp.query, browse_originals=inp.searches_originals)
                 and final_decision.query_mode in {"exact_fact", "current_state"} and inp.query_mode_hint in {None, "exact_fact"}):
             final_decision.recall_shape = replace(shape, operation="latest_observation", desired_coverage="sample")
         final_decision.source = decision_source
