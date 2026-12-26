@@ -11,6 +11,7 @@
   },
   "chat": {
     "action": {
+      "plan_unavailable": "我暂时无法读取任务计划，没能核实每一步的完成情况。",
       "command_pending": "命令还没有返回最终结果。请先检查运行状态，避免重复执行。",
       "unverified_result": "还有内容未能核实。以下是目前的部分结果。\n\n{content}",
       "uncertain": "我无法确认这次操作的结果，请先核对目标状态，以免重复执行。",
@@ -69,7 +70,19 @@
       "execution_failed_generic": "探索任务在生成结果前已停止。"
     },
     "delivery": {
-      "execution_failed": "这条消息没能处理完成。请重新发送一次再试。",
+      "execution_failed": "这条消息没能处理完成。若涉及实际操作，请先核对结果。",
+      "execution_blocked": "我还没能核实完成情况，请先检查已有结果。",
+      "rate_limit": "模型服务触发了限流。请稍后再试。",
+      "auth_failed": "模型服务认证失败，请检查密钥配置。",
+      "service_unavailable": "模型服务暂时不可用。",
+      "timed_out": "等待结果超时。若涉及实际操作，请先核对结果。",
+      "image_unsupported": "当前模型无法查看图片。请切换到支持图片的模型，或改用文字描述。",
+      "image_failed": "我没能读取图片内容。请检查附件和模型配置。",
+      "tool_unsupported": "当前模型无法使用完成这项任务所需的工具组合，请更换支持这些工具的模型。",
+      "tool_unavailable": "任务所需的工具或核验能力不可用。请检查工具配置和权限。",
+      "authorization_changed": "授权发生了变化，我已停止处理。请先检查当前权限。",
+      "instruction_changed": "收到的指令已更新，之前的答复未提交。",
+      "handoff_failed": "未能确认任务已转入后台。请先检查后台任务列表。",
       "execution_limit_reached": "这个任务已达到执行上限，为避免无边界循环，系统已停止继续执行。请缩小任务范围，或新建一个任务继续。",
       "recovery_failed": "这条消息在上次中断后没能继续处理。请重新发送一次。"
     },

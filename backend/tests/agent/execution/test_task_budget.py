@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from magi.agent.execution.function_calling.failures import FunctionCallingFailureMixin
+from magi.agent.execution.failures import execution_failure_code
 from magi.agent.execution.function_calling.llm import _prepare_llm_call
 from magi.agent.execution.function_calling.orchestrator import (
     FunctionCallingOrchestrator,
@@ -292,7 +292,7 @@ async def test_common_llm_prepare_boundary_reserves_calls() -> None:
             await _prepare_llm_call(_Owner(), None)
 
     assert (
-        FunctionCallingFailureMixin()._classify_exception_failure(error.value)
+        execution_failure_code(error.value)
         == "TASK_BUDGET_EXCEEDED"
     )
 

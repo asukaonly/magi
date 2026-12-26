@@ -179,7 +179,7 @@ async def test_context_failure_stops_before_model_request() -> None:
             return ExecutionOutcome(
                 status="failed",
                 content="",
-                failure_reason="Context window exceeded",
+                failure_reason="context_window_exceeded",
                 iterations=state.iteration,
             )
 
@@ -194,7 +194,7 @@ async def test_context_failure_stops_before_model_request() -> None:
     outcome = await runner.run(run_input, control=null_run_control())
 
     assert outcome.status == "failed"
-    assert outcome.failure_reason == "Context window exceeded"
+    assert outcome.failure_reason == "context_window_exceeded"
     assert events == ["prepare"]
 
 
@@ -346,4 +346,5 @@ async def test_plan_reader_failure_blocks_completion() -> None:
 
     assert outcome.status == "blocked"
     assert outcome.failure_reason == "plan_governance_unavailable"
-    assert "canonical run plan" in outcome.content
+    assert "task plan" in outcome.content and "done" not in outcome.content
+    assert "canonical run plan" in outcome.error_text

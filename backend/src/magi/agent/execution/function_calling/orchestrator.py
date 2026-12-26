@@ -40,7 +40,6 @@ from ..checkpoint import AgentRunCheckpoint
 from ..task_budget import (
     task_execution_budget_scope,
 )
-from .failures import FunctionCallingFailureMixin
 from .fallback import FunctionCallingFallbackMixin
 from .guardrails import FunctionCallingGuardrailsMixin
 from .context_layers import materialize_dynamic_context_layers
@@ -79,7 +78,7 @@ class _RunModelResources:
     input_queue: RunInputInbox | None = None
 
 
-class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
+class FunctionCallingOrchestrator:
     """
     Function Calling Orchestrator
 
@@ -454,7 +453,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         return ExecutionOutcome(
             status="failed",
             content="",
-            failure_reason="Context window exceeded",
+            failure_reason="context_window_exceeded",
             error_text=(
                 f"Prompt estimated at {usage.estimated_tokens} tokens exceeds the "
                 f"active model input capacity of {usage.input_capacity} tokens."
@@ -698,7 +697,6 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
 
 
 class _FunctionCallingOperations(
-    FunctionCallingFailureMixin,
     FunctionCallingFallbackMixin,
     FunctionCallingGuardrailsMixin,
     FunctionCallingLlmMixin,

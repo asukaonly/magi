@@ -2372,7 +2372,22 @@ async def test_handle_commits_final_chat_message_before_notification(
 
 
 @pytest.mark.asyncio
-async def test_handle_persists_failed_agent_run_as_failed_terminal_outcome(
+@pytest.mark.parametrize(
+    "run_status,reason,terminal,fragment",
+    [
+        ("failed", "EXECUTION_ERROR", "failed", "没能处理完成"),
+        ("blocked", "authorization_changed", "blocked", "授权"),
+        ("suspended", "attachments_unsupported", "blocked", "图片"),
+        ("detached", None, "failed", "后台"),
+        ("partial", None, "blocked", "核实"),
+        ("unexpected", None, "failed", "没能处理完成"),
+    ],
+)
+async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
+    run_status: str,
+    reason: str | None,
+    terminal: str,
+    fragment: str,
     runtime_trace_store: RuntimeTraceStore,
     trace_event_bus,
     chat_store: ChatStore,
@@ -2406,12 +2421,16 @@ async def test_handle_persists_failed_agent_run_as_failed_terminal_outcome(
         turn_id="turn-failed",
         ux_plan=base_result.ux_plan,
         execution_outcome={
-            "status": "failed",
-            "failure_reason": "EXECUTION_ERROR",
+            "status": run_status,
+            "failure_reason": reason,
+            "error_text": "upstream-private-input",
         },
     )
 
-    outcome = await service.handle(context, result)
+    from magi.i18n import language_context
+
+    with language_context("zh-CN"):
+        outcome = await service.handle(context, result)
     await trace_event_bus.drain()
 
     turn = await chat_store.get_turn("turn-failed")
@@ -2422,22 +2441,25 @@ async def test_handle_persists_failed_agent_run_as_failed_terminal_outcome(
 
     assert outcome.emitted is True
     assert turn is not None
-    assert turn.status == "failed"
-    assert turn.error_text == "EXECUTION_ERROR"
+    assert turn.status == terminal
+    expected_error = reason or {"detached": "handoff_failed", "partial": "partial"}.get(run_status, "EXECUTION_ERROR")
+    assert turn.error_text == expected_error
     assert delivery is not None
     assert delivery.delivery_state == "terminal"
-    assert messages[-1].content_text == "Execution failed: EXECUTION_ERROR"
+    assert fragment in messages[-1].content_text
+    assert "upstream-private-input" not in messages[-1].content_text
+    assert expected_error not in messages[-1].content_text
     assert await chat_store.get_assistant_memory_projection(messages[-1].message_id) is None
     assert trace_turn is not None
-    assert trace_turn.status == "failed"
-    assert trace_turn.error_summary == "EXECUTION_ERROR"
+    assert trace_turn.status == terminal
+    assert trace_turn.error_summary == expected_error
     assert (
         model_context.items[-1]
         .message["content"]
-        .startswith("[Runtime outcome] The turn ended with status 'failed'")
+        .startswith(f"[Runtime outcome] The turn ended with status '{terminal}'")
     )
     assert not any(
-        item.message.get("content") == "Execution failed: EXECUTION_ERROR"
+        item.message.get("content") == messages[-1].content_text
         for item in model_context.items
     )
 

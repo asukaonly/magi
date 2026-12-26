@@ -6,6 +6,7 @@ from typing import Any, cast
 
 from magi.runtime_trace.run_events import AgentRunEventType
 
+from ..failures import execution_failure_code
 from ....config.models import ThinkingDepth
 from ....llm.cancellable_client import CancellationRaised, RetractRaised
 from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
@@ -240,21 +241,20 @@ class FunctionCallingStepExecutor:
         except (ModelContextRunClosedError, CancellationRaised, RetractRaised):
             raise
         except Exception as exc:
-            failure_reason = self._driver._classify_exception_failure(exc)
-            error_text = self._driver._format_exception_trace_text(exc)
+            failure_reason = execution_failure_code(exc)
             await self._driver._complete_iteration_trace(
                 turn_id=ctx.turn_id,
                 iteration=iteration,
                 execution_agent_id=ctx.execution_agent_id,
                 started_at_ms=iteration_started_at_ms,
                 status="failed",
-                error_text=error_text,
+                error_text=failure_reason,
             )
             return None, FunctionCallingStepOutcome(
                 status="failed",
                 iteration=iteration,
                 failure_reason=failure_reason,
-                error_text=error_text,
+                error_text=failure_reason,
             )
 
         if control is not None:
@@ -299,7 +299,7 @@ class FunctionCallingStepExecutor:
             return FunctionCallingStepOutcome(
                 status="failed",
                 iteration=iteration,
-                failure_reason="Empty final response",
+                failure_reason="empty_final_response",
             )
         await self._record_final_response(
             response=response,
@@ -360,5 +360,5 @@ class FunctionCallingStepExecutor:
         return FunctionCallingStepOutcome(
             status="failed",
             iteration=iteration,
-            failure_reason="Unexpected function-calling response",
+            failure_reason="unexpected_model_response",
         )

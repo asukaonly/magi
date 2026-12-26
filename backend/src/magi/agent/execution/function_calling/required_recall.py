@@ -39,8 +39,8 @@ _PROTOCOL_TEXT = re.compile(
 )
 
 
-def _message(key: str, **values: object) -> str:
-    return str(t(f"chat.lookup.{key}", **values))
+def _message(key: str, *, excerpt: str = "", count: int = 0) -> str:
+    return t(f"chat.lookup.{key}", excerpt=excerpt, count=count)
 
 
 def _recall(result: ToolCallResult) -> dict[str, Any]:

@@ -64,7 +64,7 @@ async def test_prepare_context_fails_when_fixed_prompt_still_exceeds_capacity() 
 
     assert failure is not None
     assert failure.status == "failed"
-    assert failure.failure_reason == "Context window exceeded"
+    assert failure.failure_reason == "context_window_exceeded"
     assert state.messages[-1]["content"] == "keep this current request"
 
 
@@ -81,7 +81,7 @@ async def test_prepare_context_never_truncates_oversized_current_request() -> No
     failure = await orchestrator._prepare_context_for_model(state)
 
     assert failure is not None
-    assert failure.failure_reason == "Context window exceeded"
+    assert failure.failure_reason == "context_window_exceeded"
     assert state.messages[-1]["content"] == current_request
 
 

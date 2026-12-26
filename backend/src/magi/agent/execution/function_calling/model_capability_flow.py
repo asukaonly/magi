@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ..failures import execution_failure_code
 from ....config.models import ThinkingDepth
 from ....core.logger import get_logger
 from ....llm.streaming_events import stream_scope
@@ -189,7 +190,7 @@ class FunctionCallingModelCapabilityFlow:
                 status="failed",
                 content="",
                 failure_reason="attachment_observation_failed",
-                error_text=self._host._format_exception_trace_text(exc),
+                error_text=execution_failure_code(exc),
                 iterations=state.iteration,
             )
 

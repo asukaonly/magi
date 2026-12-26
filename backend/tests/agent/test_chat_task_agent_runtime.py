@@ -9,11 +9,14 @@ from types import SimpleNamespace
 import pytest
 
 from magi.agent.runtime.contracts import FactRecord
+from magi.llm.cancellable_client import CancellationRaised, RetractRaised
 from magi.agent.runtime.types import TaskAgentType
 from magi.chat.task_agent.postprocess.constants import CHAT_TOOL_LOOP_STEP_EVENT_TYPE
 from magi.chat.task_agent import chat_task_agent as chat_task_agent_module
 from magi.chat.task_agent import session_control as session_control_module
-from magi.chat.task_agent.chat_task_agent import ChatTaskAgent, _format_llm_error
+from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
+from magi.agent.execution.failures import execution_failure_code
+from magi.chat.task_agent.postprocess.terminal import failure_notice, terminal_reply
 from magi.agent.task_agents.common import IncomingFactKind
 from magi.agent.task_agents.common.contracts import UserMessagePayload
 from magi.chat.storage.sqlite_store import SqliteChatRepository as ChatStore
@@ -438,7 +441,7 @@ async def test_chat_task_agent_prefers_user_fact_over_tool_loop_trace_in_mixed_b
 
 
 # ---------------------------------------------------------------------------
-# _format_llm_error helpers
+# Provider failure notices
 # ---------------------------------------------------------------------------
 
 
@@ -460,12 +463,11 @@ class _FakeServerError(Exception):
         self.status_code = 503
 
 
-def test_format_llm_error_task_budget() -> None:
+def test_budget_notice_is_independent_of_exception_text() -> None:
     from magi.agent.execution.task_budget import TaskBudgetExceeded
 
-    msg = _format_llm_error(
-        TaskBudgetExceeded(resource="llm_calls", limit=30, used=30, requested=1)
-    )
+    code = execution_failure_code(TaskBudgetExceeded(resource="llm_calls", limit=30, used=30, requested=1))
+    msg = failure_notice(code, user_input="hello")
 
     assert "execution limit" in msg
     assert "AI service" not in msg
@@ -483,9 +485,9 @@ def test_format_llm_error_task_budget() -> None:
         (_FakeRateLimitError(), "turn-x", True, "rate-limited"),
         (_FakeAuthError(), "turn-x", True, "Authentication failed"),
         (_FakeServerError(), "turn-x", True, "temporarily unavailable"),
-        (ValueError("something went wrong"), "turn-x", True, "ValueError"),
+        (ValueError("something went wrong"), "turn-x", True, "finish this message"),
         (_FakeRateLimitError(), "turn-x", False, "rate-limited"),
-        (RuntimeError("boom"), "", True, "RuntimeError"),
+        (RuntimeError("boom"), "", True, "finish this message"),
     ],
     ids=["rate-limit", "auth", "unavailable", "generic", "disabled", "missing-turn"],
 )
@@ -529,10 +531,10 @@ async def test_execution_failure_returns_terminal_result_and_scoped_stream(
     assert result.root_user_message == "hello"
     assert result.turn_id == (turn_id or None)
     assert result.streamed is bool(turn_id and enabled)
-    from magi.chat.task_agent.postprocess_service import ChatPostProcessService
-    assert ChatPostProcessService._resolve_execution_terminal(result) == (
-        "failed", result.response_text,
-    )
+    reply = terminal_reply(result, user_input="hello")
+    assert reply.status == "failed" and result.response_text == reply.text
+    assert reply.error == execution_failure_code(error)
+    assert str(error) not in reply.text and type(error).__name__ not in reply.text
     if turn_id and enabled:
         assert emitted.await_count == 2
         calls = [c.kwargs for c in emitted.await_args_list]
@@ -547,7 +549,11 @@ async def test_execution_failure_returns_terminal_result_and_scoped_stream(
 
 
 @pytest.mark.asyncio
-async def test_failed_llm_turn_is_finalized_before_next_user_message(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "error,status",
+    [(RuntimeError("boom"), "failed"), (CancellationRaised("stop"), "cancelled"), (RetractRaised(None), "retracted")],
+)
+async def test_failed_llm_turn_is_finalized_before_next_user_message(monkeypatch, error, status) -> None:
     """A failed first turn must not leave the active run open for turn two.
 
     Regression: when request execution re-raised, `TaskAgent._run_loop`
@@ -563,8 +569,12 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(monkeypatch
 
     class _FakeCoordinator:
         async def execute_request(self, _request):
-            raise RuntimeError("boom")
+            raise error
 
+    from unittest.mock import AsyncMock
+    emitted = AsyncMock()
+    monkeypatch.setattr(agent, "_emit_stream_event", emitted)
+    monkeypatch.setattr(agent, "_streaming_enabled", lambda _: True)
     agent._event_emitter = _FakeEmitter()  # type: ignore[assignment]
     agent._coordinator = _FakeCoordinator()
 
@@ -577,6 +587,11 @@ async def test_failed_llm_turn_is_finalized_before_next_user_message(monkeypatch
         SimpleNamespace(mode=None),
     )
     await agent.finalize_result(first_context, result)
+
+    assert result.execution_outcome["status"] == status
+    if status != "failed":
+        emitted.assert_not_awaited()
+        assert result.response_text == ""
 
     # The failed turn is fully finalized, so there is no active run left.
     assert agent._session_run_coordinator.get_active_run("s-chat") is None

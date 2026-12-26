@@ -60,10 +60,10 @@ from magi.i18n import language_context
 from magi.personality.communication import ConversationLanguage
 from magi.chat.task_agent.session_control import ChatSessionControlMixin
 from .memory_access import run_memory_scope
-from .streaming import (
-    ChatStreamingMixin,
-    format_llm_error as _format_llm_error,
-)
+from magi.agent.execution.failures import execution_failure_code
+from magi.llm.cancellable_client import CancellationRaised, RetractRaised
+from .postprocess.terminal import failure_notice
+from .streaming import ChatStreamingMixin
 from .runtime_dependencies import (
     ChatTaskAgentRuntimeCallbacks,
     ChatTaskAgentRuntimeConfig,
@@ -794,28 +794,40 @@ class ChatTaskAgent(
         try:
             async with stream_scope(sink, source="chat"):
                 return await self._coordinator.execute_request(request)
+        except TaskAgentBatchDiscarded:
+            raise
         except Exception as exc:
+            retracted = isinstance(exc, RetractRaised) or context.control.retract_signal.is_requested()
+            if retracted or isinstance(exc, CancellationRaised) or await context.control.cancel_token.is_cancelled():
+                return AgentRunExecutionResult(
+                    mode=request.mode,
+                    execution_outcome={"status": "retracted" if retracted else "cancelled"},
+                    root_user_message=context.latest_user_message,
+                    turn_id=turn_id,
+                )
+            await self._raise_if_execution_cancelled(context)
+            code = execution_failure_code(exc)
             logger.error(
                 "ChatTaskAgent LLM execution failed",
                 session_id=context.session_id,
                 turn_id=turn_id,
-                error=str(exc),
-                exc_info=True,
+                failure_code=code,
+                error_type=type(exc).__name__,
             )
+            error_text = failure_notice(code, user_input=context.latest_user_message)
             if sink is not None:
-                await self._emit_llm_error(context, exc)
+                await self._emit_llm_error(context, error_text)
             correlation_id = (
                 str(context.latest_fact.correlation_id or "").strip()
                 if isinstance(context.latest_fact, FactRecord)
                 else None
             )
-            error_text = _format_llm_error(exc)
             return AgentRunExecutionResult(
                 mode=request.mode,
                 response_text=error_text,
                 execution_outcome={
                     "status": "failed",
-                    "failure_reason": error_text,
+                    "failure_reason": code,
                 },
                 root_user_message=context.latest_user_message,
                 correlation_id=correlation_id,

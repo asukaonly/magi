@@ -87,10 +87,6 @@ async def test_attachment_grounding_keeps_instruction_out_of_stable_system_promp
                 )
             }
 
-        @staticmethod
-        def _format_exception_trace_text(exc: Exception) -> str:
-            return str(exc)
-
     class _Journal:
         async def record_effective_context(self, *args, **kwargs):  # type: ignore[no-untyped-def]
             _ = (args, kwargs)

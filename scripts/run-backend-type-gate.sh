@@ -89,6 +89,8 @@ TYPE_GATE_FILES=(
   magi/agent/execution/child_preset.py
   magi/agent/execution/child_result.py
   magi/agent/execution/context_compactor.py
+  magi/agent/execution/failures.py
+  magi/i18n/__init__.py
   magi/context/summary_generation.py
   magi/core/deadline.py
   magi/llm/window_budget.py

@@ -1214,6 +1214,16 @@ localized pending notice without the proposed answer, internal job IDs or
 repair instructions. Finalization checks the same gate, but cannot start a
 repair, advance its counter or inject an instruction for an unfunded step.
 
+An accepted response and a failed attempt are different chat records. Only a
+completed run or a separate successful launch acknowledgement can be stored
+as a successful answer. When a suspended run reaches chat without a handoff,
+it is blocked. An unconfirmed detach is a failed handoff. Neither enters
+assistant memory. In-flight cancellation and retraction are silent. Execution
+exceptions use stable failure categories in the trace and model context. Chat
+renders a localized notice from that category and never uses upstream
+diagnostics as the reply. A verified partial explanation from the completion
+gate can still be shown without recording a successful turn.
+
 Gate rejection is not a hidden fixed workflow such as “always plan, then act,
 then validate.” Simple conversation skips plans, tools, and validation. The
 runtime adds those constraints only when observed effects, an explicit plan, or

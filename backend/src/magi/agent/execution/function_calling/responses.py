@@ -28,6 +28,8 @@ def blocked_outcome_message(
     if gap:
         return unconfirmed_message(user_input, key=gap)
     language = get_current_language(default="") or catalog_reply_locale(user_input)
+    if decision.reason_code == "plan_governance_unavailable":
+        return t("chat.action.plan_unavailable", language=language)
     if decision.reason_code == "shell_job_pending":
         return t("chat.action.command_pending", language=language)
     if not content.strip():

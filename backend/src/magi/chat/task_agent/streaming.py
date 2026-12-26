@@ -6,26 +6,7 @@ from typing import Any
 from dataclasses import replace
 
 from magi.core.chat_expression import ChatExpressionStreamBuffer
-from magi.agent.execution.task_budget import TaskBudgetExceeded
-from magi.llm.error_classifier import LLMErrorKind, classify_exception
 from magi.llm.streaming_events import LLMStreamEvent
-
-
-def format_llm_error(exc: Exception) -> str:
-    """Return a concise user-facing error string for an LLM call failure."""
-    if isinstance(exc, TaskBudgetExceeded):
-        return (
-            "⚠️ This task reached its execution limit and was stopped to avoid "
-            "an unbounded loop. Please narrow the request or continue in a new task."
-        )
-    classified = classify_exception(exc)
-    if classified.kind == LLMErrorKind.RATE_LIMIT:
-        return "⚠️ The AI service is rate-limited. Please wait a moment and try again."
-    if classified.kind == LLMErrorKind.AUTH:
-        return "⚠️ Authentication failed. Please check your API key configuration."
-    if classified.kind == LLMErrorKind.SERVICE_UNAVAILABLE:
-        return "⚠️ The AI service is temporarily unavailable. Please try again later."
-    return f"⚠️ The AI service returned an error. Please try again. ({exc.__class__.__name__})"
 
 
 class ChatStreamingMixin:
@@ -109,12 +90,11 @@ class ChatStreamingMixin:
 
         return sink
 
-    async def _emit_llm_error(self, context: Any, exc: Exception) -> None:
+    async def _emit_llm_error(self, context: Any, error_text: str) -> None:
         """Emit a user-visible error message when LLM call fails."""
         turn_id = str(getattr(context.latest_payload, "turn_id", "") or "").strip()
         if not (context.user_id and context.session_id and turn_id):
             return
-        error_text = format_llm_error(exc)
         await self._emit_stream_event(
             event=LLMStreamEvent(kind="text_delta", text=error_text),
             user_id=context.user_id,

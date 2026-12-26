@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
+from ..failures import execution_failure_code
 from ....config.models import ThinkingDepth
 from magi.control.cancel import CancelToken, null_cancel_token
 from magi.control.run_control import RunControl
@@ -50,8 +51,6 @@ class FallbackHostProtocol(Protocol):
         decision: ModelDecision | None = None,
     ) -> dict[str, Any]: ...
 
-    def _format_exception_trace_text(self, exc: Exception, *, max_length: int = 600) -> str: ...
-
     async def _complete_iteration_trace(
         self,
         *,
@@ -63,8 +62,6 @@ class FallbackHostProtocol(Protocol):
         result_preview: str | None = None,
         error_text: str | None = None,
     ) -> None: ...
-
-    def _classify_exception_failure(self, exc: Exception) -> str: ...
 
     def _classify_final_failure(
         self,
@@ -115,7 +112,7 @@ async def _record_fallback_call_failure(
     *,
     complete_iteration_trace: bool,
 ) -> ExecutionOutcome:
-    error_text = host._format_exception_trace_text(exc)
+    failure_code = execution_failure_code(exc)
     if complete_iteration_trace:
         await host._complete_iteration_trace(
             turn_id=context.turn_id,
@@ -123,13 +120,13 @@ async def _record_fallback_call_failure(
             execution_agent_id=context.execution_agent_id,
             started_at_ms=None,
             status="failed",
-            error_text=error_text,
+            error_text=failure_code,
         )
     return ExecutionOutcome(
         status="failed",
         content="",
-        failure_reason=host._classify_exception_failure(exc),
-        error_text=error_text,
+        failure_reason=failure_code,
+        error_text=failure_code,
         tool_failures=list(state.tool_failures),
         iterations=state.iteration,
     )

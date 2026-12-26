@@ -11,6 +11,7 @@
   },
   "chat": {
     "action": {
+      "plan_unavailable": "I couldn't read the task plan to verify that each step was complete.",
       "command_pending": "The command has no final result yet. Check its status before running it again.",
       "unverified_result": "Partial result (completion not verified)\n\n{content}",
       "uncertain": "I couldn’t verify the effect of this operation. Check the destination before retrying.",
@@ -69,7 +70,19 @@
       "execution_failed_generic": "The exploration stopped before it could produce a result."
     },
     "delivery": {
-      "execution_failed": "I couldn't finish this message. Send it again to retry.",
+      "execution_failed": "I couldn't finish this message. Check any actions already taken before trying again.",
+      "execution_blocked": "I couldn't verify completion. Please check the existing results.",
+      "rate_limit": "The AI service is rate-limited. Please wait a moment.",
+      "auth_failed": "Authentication failed. Please check your API key configuration.",
+      "service_unavailable": "The AI service is temporarily unavailable.",
+      "timed_out": "The request timed out. Check any actions already taken before trying again.",
+      "image_unsupported": "This model cannot inspect images. Choose a vision model or describe the image in text.",
+      "image_failed": "I couldn't read the image. Please check the attachment and model configuration.",
+      "tool_unsupported": "This model cannot use the required set of tools. Choose a model that supports them.",
+      "tool_unavailable": "A required tool or verification step is unavailable. Check the tool settings and permissions.",
+      "authorization_changed": "Authorization changed. I stopped the task. Check the current permissions.",
+      "instruction_changed": "The instructions changed. The previous answer was withheld.",
+      "handoff_failed": "I couldn't confirm the background handoff. Check the background task list.",
       "execution_limit_reached": "This task reached its execution limit and was stopped to avoid an unbounded loop. Narrow the request or start a new task.",
       "recovery_failed": "This message could not continue after the last interruption. Please send it again."
     },
