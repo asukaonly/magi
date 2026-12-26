@@ -78,12 +78,11 @@ async def test_restart_fences_v5_scope_and_preserves_history_and_budgets(tmp_pat
             SELECT DISTINCT task_max_llm_calls,task_llm_calls_used FROM background_tasks
         """).fetchall() == [(23, 7)]
         snapshots = db.execute("""
-            SELECT state,task_json FROM background_task_completion_intents
+            SELECT state,task_json,intent_json,composed_body FROM background_task_completion_intents
             WHERE task_id='succeeded' ORDER BY attempt_index
         """).fetchall()
-        assert [s for s, _ in snapshots] == ["discarded", "discarded", "handled", "discarded"]
-        for _, snapshot in snapshots:
-            assert BackgroundTaskSpec.from_dict(json.loads(snapshot)["spec"]).requires_authorization
+        assert [row[0] for row in snapshots] == ["discarded", "discarded", "handled", "discarded"]
+        assert all(row[1:] == ("{}", None, None) for row in snapshots)
         db.execute("UPDATE background_tasks SET user_id='other' WHERE task_id='failed'")
     with pytest.raises(ValueError, match="persisted owner"):
         await store.get_task("failed")
