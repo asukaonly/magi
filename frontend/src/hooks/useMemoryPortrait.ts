@@ -47,7 +47,7 @@ export function useMemoryPortrait({
   }, []);
 
   const fetchPayload = useCallback(
-    async (force: boolean, silent = false): Promise<ChatPortraitPayload | null> => {
+    async (force: boolean, silent = false): Promise<ChatPortraitPayload | null | undefined> => {
       const isCurrent = beginRead('portrait');
       if (!sessionId || !userId || !personaId) {
         setOwnedPayload(null);
@@ -56,13 +56,14 @@ export function useMemoryPortrait({
       if (!silent) { setIsLoading(true); setError(null); }
       try {
         const result = await memoryPortraitApi.get(sessionId, userId, { force });
-        if (!isCurrent()) return null;
+        if (!isCurrent()) return undefined;
         setError(null);
         setOwnedPayload({ ownerKey, value: result });
         lastFetchAt.current = Date.now();
         return result;
       } catch (e) {
-        if (isCurrent()) setError(e instanceof Error ? e.message : String(e));
+        if (!isCurrent()) return undefined;
+        setError(e instanceof Error ? e.message : String(e));
         return null;
       } finally {
         if (isCurrent()) setIsLoading(false);
@@ -72,7 +73,8 @@ export function useMemoryPortrait({
   );
 
   const schedulePollIfComputing = useCallback(
-    (latest: ChatPortraitPayload | null) => {
+    (latest: ChatPortraitPayload | null | undefined) => {
+      if (latest === undefined) return;
       clearPollTimer();
       // Keep polling whenever the backend is still working: either the
       // initial "computing" cold-start, or a stale-while-revalidate
@@ -135,7 +137,10 @@ export function useMemoryPortrait({
     })();
   }, [fetchPayload, schedulePollIfComputing, error]);
 
-  useCenterRefresh(() => fetchPayload(false, true), ["memory","personality","personas"], Boolean(sessionId && userId && personaId));
+  useCenterRefresh(async () => {
+    const next = await fetchPayload(false, true);
+    schedulePollIfComputing(next);
+  }, ['memory', 'personality', 'personas', 'config'], Boolean(sessionId && userId && personaId));
 
   return { payload, isLoading, error, refresh };
 }

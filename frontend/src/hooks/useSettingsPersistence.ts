@@ -1,4 +1,5 @@
 import { hasEmbeddingConfigChanged } from '@/utils/embedding-config-change';
+import { APP_EVENTS, dispatchCustomAppEvent } from '@/constants/events';
 import { getRuntimeGeneration } from '@/runtime/config';
 import { seedSystemConfigCache } from '@/runtime/config-read-cache';
 import type { ConnectionSettingsController } from './useConnectionSettings';
@@ -253,6 +254,9 @@ export function useSettingsPersistence({
         setDraftConfig(current => ({ ...acceptSavedDraft(current, draftConfig, persistedConfig), revision: persistedConfig.revision }));
         const before = savedConfig.preferences;
         const after = persistedConfig.preferences;
+        if (before.communication_language !== after.communication_language && owner === getRuntimeGeneration()) {
+          dispatchCustomAppEvent(APP_EVENTS.CENTER_STATE_CHANGED, { resource: 'personas' });
+        }
         await Promise.all([
           before.close_to_tray_enabled !== after.close_to_tray_enabled && syncCloseToTrayPreference(after.close_to_tray_enabled),
           before.start_minimized !== after.start_minimized && syncStartMinimizedPreference(after.start_minimized),

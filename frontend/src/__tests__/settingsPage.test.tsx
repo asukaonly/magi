@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SettingsCenterDialog from '@/components/layout/SettingsCenterDialog';
+import { APP_EVENTS } from '@/constants/events';
 import { SettingsPage } from '@/pages/Settings';
 import { ttsApi } from '@/api/modules/tts';
 import { asrApi } from '@/api/modules/asr';
@@ -979,6 +980,37 @@ describe('settings page draft saving', () => {
     await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
     await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText('settings.pendingChanges')).not.toBeInTheDocument());
+  });
+
+  it('publishes a persona display refresh only after the chat language save succeeds', async () => {
+    const user = userEvent.setup();
+    const changed = vi.fn();
+    window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, changed);
+    try {
+      render(<SettingsPage />);
+      await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+      await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
+      const group = await screen.findByRole('radiogroup', { name: 'chatLanguage.label' });
+      expect(within(group).getByRole('radio', { name: 'chatLanguage.auto' })).toBeChecked();
+      await user.click(within(group).getByRole('radio', { name: 'chatLanguage.en' }));
+      expect(configApi.update).not.toHaveBeenCalled();
+      vi.mocked(configApi.update).mockRejectedValueOnce(new Error('offline'));
+      await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
+      await waitFor(() => expect(configApi.update).toHaveBeenCalledTimes(1));
+      expect(changed).not.toHaveBeenCalled();
+      expect(within(group).getByRole('radio', { name: 'chatLanguage.en' })).toBeChecked();
+      await user.click(screen.getByRole('button', { name: 'settings.actions.save' }));
+      await waitFor(() => expect(changed).toHaveBeenCalledWith(expect.objectContaining({
+        detail: { resource: 'personas' },
+      })));
+      expect(configApi.update).toHaveBeenLastCalledWith(expect.objectContaining({
+        preferences: expect.objectContaining({ language: 'zh', communication_language: 'en' }),
+      }));
+      expect(changeLanguageMock).not.toHaveBeenCalled();
+      expect(screen.queryByText('settings.pendingChanges')).not.toBeInTheDocument();
+    } finally {
+      window.removeEventListener(APP_EVENTS.CENTER_STATE_CHANGED, changed);
+    }
   });
 
   it('saves interface language on the device without center writes', async () => {

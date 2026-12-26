@@ -355,14 +355,15 @@ export function useChatSessionLifecycle({
     purpose: PersonaSnapshotPurpose,
   ) => {
     const isCurrent = beginRead(`persona-${purpose}`);
-    const isCancelled = () => !isCurrent();
+    // The latest display read owns both names. Bootstrap evaluation stays session-owned.
+    const canDisplay = beginRead('persona-display');
     const loadRegistry = async () => {
       try {
         const personasResponse = await personasApi.list({ includeDeleted: true });
         const personaItems = Array.isArray(personasResponse.data)
           ? personasResponse.data as PersonaSummary[]
           : [];
-        if (!isCancelled()) {
+        if (canDisplay()) {
           reportStartupMilestone('chat.persona_registry_ready');
           setAssistantPersonas(Object.fromEntries(personaItems.map((item) => [
             item.persona_id,
@@ -382,16 +383,18 @@ export function useChatSessionLifecycle({
     try {
       const response = await personasApi.getGreeting();
       const data = response.data;
-      if (!data || isCancelled()) return undefined;
-      reportStartupMilestone('chat.active_persona_ready');
-      setAiName(data.name || 'AI');
-      setAiAvatar(data.avatar || '');
+      if (!data || !isCurrent()) return undefined;
+      if (canDisplay()) {
+        reportStartupMilestone('chat.active_persona_ready');
+        setAiName(data.name || 'AI');
+        setAiAvatar(data.avatar || '');
+      }
       return data;
     } catch { return undefined; }
   }, [beginRead]);
 
   useCenterRefresh(cycle => loadCoreModelConfig(cycle), ['config']);
-  useCenterRefresh(() => loadPersonaSnapshot('display-refresh'), ['personality', 'personas']);
+  useCenterRefresh(() => loadPersonaSnapshot('display-refresh'), ['personality', 'personas', 'config']);
   useCenterRefresh(() => currentSessionId
     ? requestHistory(currentSessionId, { force: true, maxAttempts: 1, showError: false })
     : Promise.resolve(), ['messages', 'chat', 'sessions', 'memory']);

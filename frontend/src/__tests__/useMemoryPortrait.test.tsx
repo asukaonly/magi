@@ -1,5 +1,6 @@
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
+import { APP_EVENTS } from '@/constants/events';
 import { useMemoryPortrait } from '@/hooks/useMemoryPortrait';
 import { memoryPortraitApi } from '@/api/modules/memoryPortrait';
 
@@ -83,6 +84,25 @@ describe('useMemoryPortrait', () => {
     vi.mocked(memoryPortraitApi.get).mockImplementation(() => new Promise(() => {}));
     rerender({ sessionId: 's2' });
     expect(result.current.payload).toBeNull();
+  });
+
+  it('refreshes the portrait for a changed conversation language and polls the new version', async () => {
+    const hook = renderHook(() => useMemoryPortrait({ sessionId: 's1', userId: 'u1', personaId: 'p1' }));
+    await waitFor(() => expect(hook.result.current.payload?.cold_start_line).toBe('hi'));
+    vi.mocked(memoryPortraitApi.get).mockResolvedValueOnce({
+      session_id: 's1', persona_id: 'p1', topic: '', generated_at: 0,
+      observations: [], is_cold_start: true, cold_start_line: '重新整理中',
+      cold_start_reason: 'computing', is_stale: false,
+    });
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'config' } }));
+      await vi.advanceTimersByTimeAsync(2500);
+    });
+    expect(hook.result.current.payload?.cold_start_line).toBe('重新整理中');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(memoryPortraitApi.get).toHaveBeenCalledTimes(3);
+    expect(memoryPortraitApi.get).toHaveBeenLastCalledWith('s1', 'u1', { force: false });
+    hook.unmount();
   });
 
   it('polls again when backend reports cold_start_reason="computing"', async () => {

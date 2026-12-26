@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { configApi, type SystemConfig } from '@/api/modules/config';
 import { requireConfiguration } from '@/api/config-contract';
 import type { ControlSettingsDTO } from '@/api/modules/control';
+import { CommunicationLanguageControl } from '@/components/CommunicationLanguageControl';
 import { ControlSettingsPanel } from '@/components/control';
 import { SettingsGroup, SettingsSectionShell, SettingsSwitchRow } from '@/components/settings/SettingsSectionPrimitives';
 import { Button } from '@/components/ui/button';
@@ -77,6 +78,14 @@ export function SettingsConversationSection({
 
   return (
     <SettingsSectionShell>
+      <SettingsGroup title={t('chatLanguage.label')} description={t('chatLanguage.description')}>
+        <CommunicationLanguageControl
+          value={draftConfig.preferences.communication_language}
+          onChange={(language) => patchDraftConfig((draft) => {
+            draft.preferences.communication_language = language;
+          })}
+        />
+      </SettingsGroup>
       <SettingsGroup
         title={t('settings.fields.defaultChatWorkspace')}
         description={t('settings.defaultChatWorkspaceDesc')}

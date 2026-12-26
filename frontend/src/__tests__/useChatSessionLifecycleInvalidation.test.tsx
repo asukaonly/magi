@@ -148,6 +148,34 @@ describe('useChatSessionLifecycle destructive invalidation', () => {
     expect(useConversationStore.getState().messagesBySession['session-1']).toBeUndefined();
   });
 
+  it('refreshes names after a language change without replaying a session or showing late startup names', async () => {
+    const staleGreeting = createDeferred<{ data: { name: string; needs_bootstrap: boolean } }>();
+    const staleRegistry = createDeferred<{ data: { persona_id: string; name: string }[] }>();
+    getHistoryMock.mockResolvedValue({ messages: [], count: 0 });
+    listPersonasMock.mockReturnValueOnce(staleRegistry.promise)
+      .mockResolvedValue({ data: [{ persona_id: 'p1', name: 'Seven', avatar_path: 'seven.svg' }] });
+    getGreetingMock.mockReturnValueOnce(staleGreeting.promise)
+      .mockResolvedValue({ data: { name: 'Seven', avatar: 'seven.svg', needs_bootstrap: true } });
+    const hook = renderHook(() => useChatSessionLifecycle({
+      currentSessionId: 'session-1',
+      upsertMessage: useConversationStore.getState().upsertMessage,
+      removeMessage: useConversationStore.getState().removeMessage,
+      translate: (key) => key,
+    }));
+    await waitFor(() => expect(getGreetingMock).toHaveBeenCalledTimes(1));
+    act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'config' } })));
+    await waitFor(() => expect(hook.result.current.aiName).toBe('Seven'), { timeout: 3000 });
+    await act(async () => {
+      staleGreeting.resolve({ data: { name: '七号', needs_bootstrap: false } });
+      staleRegistry.resolve({ data: [{ persona_id: 'p1', name: '七号' }] });
+    });
+    expect(hook.result.current.aiName).toBe('Seven');
+    expect(hook.result.current.assistantPersonas.p1).toEqual({ name: 'Seven', avatar: 'seven.svg' });
+    expect(getHistoryMock).toHaveBeenCalledTimes(1);
+    expect(personasApi.bootstrapInit).not.toHaveBeenCalled();
+    hook.unmount();
+  });
+
   it('reconciles another device history without replaying persona bootstrap', async () => {
     const history = (version: number, content: string) => ({
       user_id: 'local_user', session_id: 'session-1', history_version: version,

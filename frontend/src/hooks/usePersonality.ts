@@ -342,7 +342,7 @@ export function usePersonality(
   }, [beginRequest, loadCurrent, loadList, loadOne, setSelectedId]);
 
   useEffect(() => { void retryLoad(); }, [retryLoad]);
-  useCenterRefresh(retryLoad, ["personality","personas"]);
+  useCenterRefresh(retryLoad, ['personality', 'personas', 'config']);
 
   // ============================================================================
   // Actions

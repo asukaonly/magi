@@ -1,5 +1,6 @@
 {
   "chatLanguage": {
+    "description": "Auto follows the language of your messages. Your persona and shared history stay the same across languages.",
     "label": "Chat language",
     "auto": "Auto",
     "follow": "Reply in the language you use in chat.",
