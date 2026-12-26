@@ -98,6 +98,10 @@ Design expectations:
 
 Both first-run and settings creation use one description, source confirmation, language and generation workflow. A new persona in settings can also be authored entirely by hand. Generating or clearing a pending description re-enables saving the form once its content is valid. A confirmed reference and the available source details remain inspectable on the generated draft. A disabled research preference hides the refresh action.
 
+An inconsistent intent result pauses for manual review. A malformed verification
+result keeps the selected reference for retry. A change of name, work, period or
+reference kind requires confirmation even if the server marked it verified.
+
 A blank creation form has no placeholder name and sends no existing configuration.
 A new draft tracks fields edited by the user, treating each list as one field.
 Only these choices inform subsequent generation, and they take priority over

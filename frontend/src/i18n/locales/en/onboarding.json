@@ -324,6 +324,7 @@
       "resolving": "Checking for a character or person reference…",
       "verifying": "Verifying the reference and public sources…",
       "resolveFailed": "The reference was unclear. Confirm it manually to continue.",
+      "invalidVerification": "The verification response was incomplete. Your choice is saved in the draft. Try again.",
       "verificationNeedsReview": "Public sources changed or could not disambiguate the identity. Please confirm it again.",
       "verificationUnavailable": "Public-source verification is temporarily unavailable. Generation will remain explicitly unverified.",
       "verificationSources": "Verification material · {{count}} public sources",

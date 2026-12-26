@@ -5,7 +5,7 @@
  * are routed through UUID-keyed persona registry.
  */
 import { z } from 'zod';
-import { api, unwrapGatewayPayload } from '../client';
+import { api, unwrapGatewayPayload, type ApiResponse } from '../client';
 import type { LLMConfig } from './config';
 import { getRuntimeConfig } from '@/runtime/config';
 
@@ -124,7 +124,7 @@ const referenceIdentity = referenceFields.extend({
   source_kind: z.enum(['fictional_reference', 'public_person_reference']),
 });
 const confirmedReference = referenceFields.extend({ user_confirmed: z.literal(true) });
-const referenceCandidate = referenceFields.extend({ candidate_id: z.string(), confidence });
+const referenceCandidate = referenceFields.extend({ candidate_id: z.string().min(1), confidence });
 
 export const personaIntentResolutionSchema = z.object({
   status: z.enum(['original', 'resolved', 'ambiguous', 'unknown']),
@@ -181,6 +181,22 @@ export const personaIdentityVerificationSchema = z.object({
   reference_fingerprint: z.string().nullish(),
   sources: z.array(personaReferenceSourceSchema),
   warning: z.string().nullish(),
+});
+
+const resolutionResponse = z.object({
+  success: z.literal(true),
+  message: z.string(),
+  data: personaIntentResolutionSchema.refine(({ status, requires_confirmation, candidates }) => {
+    if (status === 'original') return !requires_confirmation && !candidates.length;
+    if (!requires_confirmation || (status === 'resolved' && candidates.length !== 1)) return false;
+    return new Set(candidates.map((entry) => entry.candidate_id)).size === candidates.length;
+  }),
+});
+
+const verificationResponse = z.object({
+  success: z.literal(true),
+  message: z.string(),
+  data: personaIdentityVerificationSchema,
 });
 
 export const personaGenerationIntentSchema = z.object({
@@ -630,24 +646,16 @@ export const personasApi = {
     }) as Promise<PersonalityGenerateResponse>,
 
   /** Resolve whether a free-text description refers to an existing prototype. */
-  resolveGenerationIntent: (request: PersonaIntentResolveRequest) =>
-    api.post<PersonaIntentResolution>('/personality/generation-intents/resolve', request, {
+  resolveGenerationIntent: async (request: PersonaIntentResolveRequest): Promise<ApiResponse<PersonaIntentResolution>> =>
+    resolutionResponse.parse(await api.post<unknown>('/personality/generation-intents/resolve', request, {
       timeout: 30000,
-    }) as Promise<{
-      success: boolean;
-      message: string;
-      data?: PersonaIntentResolution;
-    }>,
+    })),
 
   /** Verify a selected public or fictional reference using public sources. */
-  verifyReferenceIdentity: (request: PersonaIdentityVerifyRequest) =>
-    api.post<PersonaIdentityVerification>('/personality/generation-intents/verify', request, {
+  verifyReferenceIdentity: async (request: PersonaIdentityVerifyRequest): Promise<ApiResponse<PersonaIdentityVerification>> =>
+    verificationResponse.parse(await api.post<unknown>('/personality/generation-intents/verify', request, {
       timeout: 90000,
-    }) as Promise<{
-      success: boolean;
-      message: string;
-      data?: PersonaIdentityVerification;
-    }>,
+    })),
 
   /** Apply a scoped change to an unsaved persona draft. */
   adjust: (request: PersonaAdjustmentRequest) =>

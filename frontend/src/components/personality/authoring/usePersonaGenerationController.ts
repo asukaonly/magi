@@ -235,6 +235,7 @@ export function usePersonaGenerationController({
             "settings.fakeIpCompatibilityPromptDesc",
             { ns: "app" },
           ),
+          invalidResponse: t("personaPreview.reference.invalidVerification"),
           needsReview: t(
             "personaPreview.reference.verificationNeedsReview",
           ),

@@ -324,6 +324,7 @@
       "resolving": "正在判断是否有人物原型…",
       "verifying": "正在核验人物与公开资料…",
       "resolveFailed": "没有判断清楚人物来源，请手动确认后继续。",
+      "invalidVerification": "核验结果不完整。已保留你选的人物，请重试。",
       "verificationNeedsReview": "公开资料里的身份信息需要你再确认一次。",
       "verificationUnavailable": "暂时无法核验公开资料，将明确按未核验状态继续。",
       "verificationSources": "核验依据 · {{count}} 个公开来源",
