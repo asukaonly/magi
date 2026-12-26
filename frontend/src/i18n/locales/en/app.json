@@ -2053,7 +2053,8 @@
         "autostart": "Start on launch",
         "transport": "Transport:",
         "command": "Command",
-        "args": "Arguments (space-separated)",
+        "args": "Arguments (JSON array of strings)",
+        "cwd": "Working directory (optional)",
         "env": "Environment (KEY=VALUE per line)",
         "url": "Endpoint URL",
         "headers": "Headers (HEADER=VALUE per line)",
@@ -2077,6 +2078,9 @@
         "errors": {
           "command": "Command is required for stdio transport.",
           "url": "URL is required for HTTP transport.",
+          "args": "Enter arguments as a JSON array of strings.",
+          "fields": "Enter one unique KEY=VALUE pair per line.",
+          "target": "Environment references are allowed only in environment values and HTTP headers.",
           "tool_overrides": "Check the tool overrides JSON. Only risk and effect are supported.",
           "missingServer": "This MCP server no longer exists on the center."
         }

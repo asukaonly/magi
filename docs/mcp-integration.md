@@ -23,7 +23,7 @@ There are two paths: the settings UI and editing TOML directly.
 
 ### Settings UI (recommended)
 
-Settings → MCP Servers → **Add server**. Choose `stdio` (the default; runs a subprocess) or `http` (Streamable HTTP). For stdio, fill in `command` plus space-separated `args` and optional `KEY=VALUE` env lines. Toggle **Start on launch** if the server should boot automatically. Save persists `~/.magi/config/mcp/<id>.toml` and starts the server immediately if `enabled` and `autostart` are on.
+Settings → MCP Servers → **Add server**. Choose `stdio` (the default; runs a subprocess) or `http` (Streamable HTTP). For stdio, fill in `command` plus arguments as a JSON string array, the working directory if needed, and one `KEY=VALUE` per environment entry. Arguments keep their exact boundaries, including spaces and empty strings. Toggle **Start on launch** if the server should boot automatically. Save persists `~/.magi/config/mcp/<id>.toml` and starts the server immediately if `enabled` and `autostart` are on.
 
 ### TOML directly
 

@@ -2052,7 +2052,8 @@
         "autostart": "启动时自动连接",
         "transport": "传输方式：",
         "command": "可执行命令",
-        "args": "参数（空格分隔）",
+        "args": "参数（JSON 字符串数组）",
+        "cwd": "工作目录（可选）",
         "env": "环境变量（每行一个 KEY=VALUE）",
         "url": "接入端点 URL",
         "headers": "请求头（每行一个 HEADER=VALUE）",
@@ -2076,6 +2077,9 @@
         "errors": {
           "command": "stdio 传输需要填写命令。",
           "url": "HTTP 传输需要填写 URL。",
+          "args": "请用 JSON 字符串数组填写参数。",
+          "fields": "请每行填写一组 KEY=VALUE，键名不能重复。",
+          "target": "仅环境变量值和 HTTP 请求头可引用系统环境变量。",
           "tool_overrides": "请检查工具覆盖 JSON，仅支持 risk 和 effect。",
           "missingServer": "此 MCP 服务已从中心删除。"
         }
