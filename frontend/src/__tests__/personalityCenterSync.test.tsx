@@ -24,7 +24,7 @@ function snapshot(id: string, revision: number, name = id) {
   config.identity_core = { identity_statement: 'Identity', values_loved: ['Care'], values_rejected: ['Harm'], attention_biases: [] };
   config.idiolect.sentence_style = 'Brief';
   config.registers.chat = { behavior: 'Listen', description: 'Chat', examples: [] };
-  return { data: { persona_id: id, updated_at: revision, config } };
+  return { success: true, data: { persona_id: id, updated_at: revision, config } };
 }
 async function refresh() { await act(async () => { await Promise.all([...mocks.refresh].map(read => read())); }); }
 
@@ -49,6 +49,47 @@ it('loads the requested persona and rejects a late previous selection', async ()
   expect(result.current.selectedId).toBe('b');
   expect(result.current.config.name).toBe('b');
 });
+
+it('rejects an incomplete registry response instead of filling it with editor defaults', async () => {
+  mocks.get.mockResolvedValueOnce({ success: true, data: { persona_id: 'a', updated_at: 1, config: { name: 'Partial' } } });
+  const { result } = renderHook(() => usePersonality());
+  await waitFor(() => expect(result.current.loadError).toBe(true));
+  expect(result.current.detailReady).toBe(false);
+  await act(() => result.current.retryLoad());
+  expect(result.current.config.name).toBe('a');
+});
+
+it('commits an avatar without inventing missing registers', async () => {
+  const original = snapshot('a', 1);
+  original.data.config.registers = { chat: original.data.config.registers.chat };
+  mocks.get.mockResolvedValueOnce(original);
+  const { result } = renderHook(() => usePersonality());
+  await waitFor(() => expect(result.current.config.name).toBe('a'));
+  act(() => result.current.patch(draft => { draft.avatar = 'new.png'; }));
+  const updated = structuredClone(original);
+  updated.data.updated_at = 2;
+  updated.data.config.avatar = 'new.png';
+  mocks.update.mockResolvedValueOnce(updated);
+  await act(() => result.current.save());
+  expect(JSON.parse(mocks.update.mock.calls[0][1].config_json)).toEqual(updated.data.config);
+  expect(result.current.canSavePersona).toBe(false);
+  expect(result.current.conflict).toBe(false);
+});
+
+it.each([[1, 'Edited'], [2, 'Another edit']] as const)(
+  'preserves the draft when the center acknowledges version %i with %s', async (revision, name) => {
+    const first = renderHook(() => usePersonality());
+    await waitFor(() => expect(first.result.current.config.name).toBe('a'));
+    act(() => first.result.current.patch(draft => { draft.name = 'Edited'; }));
+    mocks.update.mockResolvedValueOnce(snapshot('a', revision, name));
+    await act(() => first.result.current.save());
+    expect(first.result.current.conflict).toBe(true);
+    expect(first.result.current.config.name).toBe('Edited');
+    first.unmount();
+    const next = renderHook(() => usePersonality());
+    await waitFor(() => expect(next.result.current.config.name).toBe('Edited'));
+  },
+);
 
 it('preserves a dirty editor and its original revision until explicit reload', async () => {
   const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));

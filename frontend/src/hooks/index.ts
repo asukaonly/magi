@@ -7,12 +7,7 @@ export {
   type UsePersonalityOptions,
   type UsePersonalityReturn,
   type PersonalityInfo,
-  parseLines,
-  toLines,
   getInitials,
-  normalizeSituationalShift,
-  normalizeClosenessGrowth,
-  mergeConfig,
 } from './usePersonality';
 
 export { useMemory, formatTimestamp, type UseMemoryReturn } from './useMemory';

@@ -41,12 +41,16 @@ function storedConfig(config: PersonalityConfig): string {
   });
 }
 
+export function matchesStoredConfig(receipt: PersonalityConfig, submitted: PersonalityConfig): boolean {
+  return storedConfig(receipt) === storedConfig(submitted);
+}
+
 function matches(snapshot: PersonaDetail | null | undefined, draft: CustomPersonaWrite): snapshot is PersonaDetail {
   const parsed = personalityConfigSchema.safeParse(snapshot?.config);
   return Boolean(snapshot && snapshot.persona_id === draft.personaId && !snapshot.is_builtin &&
     !snapshot.deleted_at && Number.isFinite(snapshot.updated_at) && snapshot.updated_at >= 0 &&
     snapshot.locale === draft.locale && parsed.success &&
-    storedConfig(parsed.data) === storedConfig(draft.config) &&
+    matchesStoredConfig(parsed.data, draft.config) &&
     canonical(snapshot.reference_dossier ?? null) === canonical(draft.referenceDossier ?? null));
 }
 

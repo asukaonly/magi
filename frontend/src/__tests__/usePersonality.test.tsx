@@ -140,7 +140,7 @@ describe('usePersonality', () => {
       ],
     });
     mockPersonasApi.get.mockImplementation(async (id: string) => ({
-      data: {
+      success: true, data: {
         persona_id: id,
         name: id === 'uuid-seven' ? '七号' : '惣流·明日香·兰格雷',
         slug: id === 'uuid-seven' ? 'seven' : 'asuka',

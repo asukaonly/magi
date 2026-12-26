@@ -16,15 +16,15 @@ import { useTranslation } from 'react-i18next';
 import {
   personasApi,
   DEFAULT_PERSONALITY_CONFIG,
-  type ClosenessGrowth,
+  personalityConfigSchema,
   type PersonalityConfig,
   type PersonaSummary,
   type PersonaDetail,
-  type SituationalShift,
 } from '@/api/modules/personas';
 import { createPersonaDraftStore, editDraftSchema } from '@/components/personality/authoring/personaDraftStore';
+import type { ApiResponse } from '@/api/client';
 import type { LanguageCode } from '@/api/modules/config';
-import { persistCustomPersona } from '@/components/personality/authoring/persistCustomPersona';
+import { isPersonaConflict, matchesStoredConfig, persistCustomPersona } from '@/components/personality/authoring/persistCustomPersona';
 import { useSettingsPersonaDraft, type SettingsPersonaCreation } from '@/components/personality/authoring/useSettingsPersonaDraft';
 import { handleError } from '@/utils/error-handler';
 import { formatPersonaValidationIssues, validatePersonalityConfig } from '@/utils/personaValidation';
@@ -102,44 +102,6 @@ const CONFIDENCE_OPTIONS = ['Extremely High', 'High', 'Medium', 'Low'] as const;
 // Helper Functions
 // ============================================================================
 
-const normalizeSituationalShift = (item: Partial<SituationalShift> = {}): SituationalShift => ({
-  when: item.when || '',
-  shift: item.shift || '',
-  serious_clamp: Boolean(item.serious_clamp),
-});
-
-const normalizeClosenessGrowth = (item?: Partial<ClosenessGrowth>): ClosenessGrowth => ({
-  familiar: item?.familiar || '',
-  close: item?.close || '',
-  turning_point: item?.turning_point || '',
-});
-
-const mergeConfig = (incoming: Partial<PersonalityConfig>): PersonalityConfig => {
-  const next = structuredClone(DEFAULT_PERSONALITY_CONFIG);
-  next.name = incoming.name || next.name;
-  next.avatar = incoming.avatar || next.avatar;
-  next.description = incoming.description || next.description;
-  next.appearance_prompt = incoming.appearance_prompt || next.appearance_prompt;
-  next.identity_core = { ...next.identity_core, ...(incoming.identity_core || {}) };
-  next.idiolect = { ...next.idiolect, ...(incoming.idiolect || {}) };
-  next.registers = { ...next.registers, ...(incoming.registers || {}) };
-  next.situational_shifts = Array.isArray(incoming.situational_shifts)
-    ? incoming.situational_shifts.map(normalizeSituationalShift)
-    : next.situational_shifts;
-  next.closeness_growth = normalizeClosenessGrowth(incoming.closeness_growth);
-  next.interim_lines = incoming.interim_lines ?? next.interim_lines;
-  next.bootstrap = incoming.bootstrap ?? next.bootstrap;
-  return next;
-};
-
-const parseLines = (value: string): string[] =>
-  value
-    .split('\n')
-    .map((item) => item.trim())
-    .filter(Boolean);
-
-const toLines = (items: string[]): string => items.join('\n');
-
 const getInitials = (name: string): string => {
   const words = name.split(/[\s_-]+/).filter(Boolean);
   if (words.length === 0) return name.charAt(0).toUpperCase();
@@ -147,12 +109,14 @@ const getInitials = (name: string): string => {
   return (words[0].charAt(0) + words[words.length - 1].charAt(0)).toUpperCase();
 };
 
-const requirePersonaSnapshot = (detail: PersonaDetail | null | undefined, id?: string): PersonaDetail => {
-  if (!detail || (id && detail.persona_id !== id) || !Number.isFinite(detail.updated_at) || detail.updated_at < 0) {
+function requirePersonaSnapshot(response: ApiResponse<PersonaDetail>, id: string) {
+  const detail = response.data;
+  if (response.success !== true || !detail || detail.persona_id !== id || detail.deleted_at != null ||
+      !Number.isFinite(detail.updated_at) || detail.updated_at < 0) {
     throw new Error('Invalid persona snapshot');
   }
-  return detail;
-};
+  return { revision: detail.updated_at, config: personalityConfigSchema.parse(detail.config) };
+}
 
 // ============================================================================
 // Hook Implementation
@@ -303,16 +267,15 @@ export function usePersonality(
       if (!silent || !saved) setLoading(true);
       try {
         const result = await personasApi.get(id);
-        const detail = requirePersonaSnapshot(result.data, id);
+        const { revision, config: next } = requirePersonaSnapshot(result, id);
         if (!isCurrent() || view.current !== selected || baseline.current !== saved || configRef.current !== draft) return;
-        const next = mergeConfig(detail.config as Partial<PersonalityConfig>);
         const local = discardDraft ? null : edits.read(id);
         if (discardDraft) edits.write(id, null);
         baseline.current = local
           ? { id, revision: local.revision, config: local.original }
-          : { id, revision: detail.updated_at, config: next };
+          : { id, revision, config: next };
         setConfig(local?.config ?? next);
-        setConflict(local !== null && local.revision !== detail.updated_at);
+        setConflict(local !== null && local.revision !== revision);
         setDetailError(false);
       } catch {
         if (isCurrent() && view.current === selected && baseline.current === saved) setDetailError(true);
@@ -409,7 +372,7 @@ export function usePersonality(
         });
         if (!isCurrent() || view.current !== selected) return;
         const newerDraft = configRef.current !== submitted;
-        const next = mergeConfig(detail.config as Partial<PersonalityConfig>);
+        const next = personalityConfigSchema.parse(detail.config);
         setSelectedId(detail.persona_id);
         baseline.current = { id: detail.persona_id, revision: detail.updated_at, config: next };
         if (!newerDraft) setConfig(next);
@@ -423,11 +386,14 @@ export function usePersonality(
           name: submitted.name,
           config_json: JSON.stringify(submitted),
         });
-        const detail = requirePersonaSnapshot(result.data, selected.id);
         if (!isCurrent() || view.current !== selected) return;
+        const { revision, config: next } = requirePersonaSnapshot(result, selected.id);
+        if (revision <= saved!.revision || !matchesStoredConfig(next, submitted)) {
+          setConflict(true);
+          return;
+        }
         beginRequest('detail');
-        const next = mergeConfig(detail.config as Partial<PersonalityConfig>);
-        baseline.current = { id: selected.id, revision: detail.updated_at, config: next };
+        baseline.current = { id: selected.id, revision, config: next };
         if (configRef.current === submitted) setConfig(next);
         retainEdit(configRef.current);
         setConflict(false);
@@ -437,7 +403,7 @@ export function usePersonality(
       }
     } catch (error) {
       if (!isCurrent() || view.current !== selected) return;
-      if (typeof error === 'object' && error !== null && 'status' in error && (error.status === 409 || error.status === 428)) {
+      if (isPersonaConflict(error)) {
         setConflict(true);
       } else handleError(error, 'Save personality');
     } finally {
@@ -520,7 +486,7 @@ export function usePersonality(
       }
     } catch (error) {
       if (!isCurrent() || view.current !== selected) return;
-      if (typeof error === 'object' && error !== null && 'status' in error && (error.status === 409 || error.status === 428)) setConflict(true);
+      if (isPersonaConflict(error)) setConflict(true);
       else handleError(error, 'Delete personality');
     }
   }, [edits, loadList, loadCurrent, loadOne, beginRequest, setSelectedId]);
@@ -588,10 +554,5 @@ export function usePersonality(
 
 export {
   CONFIDENCE_OPTIONS,
-  parseLines,
-  toLines,
   getInitials,
-  normalizeSituationalShift,
-  normalizeClosenessGrowth,
-  mergeConfig,
 };
