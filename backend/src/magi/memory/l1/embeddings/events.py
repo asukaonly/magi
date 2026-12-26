@@ -50,7 +50,7 @@ class L1EventEmbeddingMixin(
         """Rank distinct eligible events with the original query embedding identity."""
         host = cast(L1EventEmbeddingHostProtocol, self)
         service, index = host._embedding_service, host._vector_index
-        if not host._vectors_enabled() or not query.strip() or limit <= 0:
+        if not query.strip() or limit <= 0 or not host._vectors_configured():
             return []
         if service is None or index is None:
             record_vector_gap("vector_service_unavailable")

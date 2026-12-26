@@ -91,11 +91,13 @@ class L1EventLifecycleMixin:
             return None
 
     def _vectors_enabled(self) -> bool:
-        return self._can_use_vectors(self._current_memory_config())
+        return self._embedding_service is not None and self._vectors_configured()
 
-    def _can_use_vectors(self, config: Any | None) -> bool:
-        if self._embedding_service is None:
-            return False
+    def _vectors_configured(self) -> bool:
+        """Check the requested L1 vector path independently of runtime availability."""
+        return self._config_allows_vectors(self._current_memory_config())
+
+    def _config_allows_vectors(self, config: Any | None) -> bool:
         if config is None:
             return self._memory_config_getter is None and self._default_vector_enabled
         return bool(
@@ -127,7 +129,7 @@ class L1EventLifecycleMixin:
 
         config = self._current_memory_config()
         config_resolved_at = time.perf_counter()
-        vectors_enabled = self._can_use_vectors(config)
+        vectors_enabled = self._config_allows_vectors(config)
         used_default_vector_setting = self._memory_config_getter is None
         vectors_decided_at = time.perf_counter()
 

@@ -279,19 +279,51 @@ async def test_base_provider_prefix_is_bounded_and_incomplete_authorized_hits_ar
     assert not coverage.lexical
 
 
+@pytest.mark.parametrize(("mode", "enabled", "vectors", "unavailable"), [
+    ("local", True, True, True),
+    ("remote", True, True, True),
+    ("off", True, True, False),
+    ("local", False, True, False),
+    ("remote", True, False, False),
+])
+async def test_missing_service_only_degrades_configured_vector_reads(tmp_path, mode, enabled, vectors, unavailable):
+    from magi.memory.event_retrieval import capture_search_coverage
+
+    config = SimpleNamespace(
+        embedding=SimpleNamespace(mode=mode, backend="sqlite_vec"),
+        l1=SimpleNamespace(enabled=enabled, vectors_enabled=vectors),
+    )
+    store = build_l1_store(
+        db_path=str(tmp_path / "events.db"), memory_config_getter=lambda: config,
+        embedding_service=None,
+    )
+    try:
+        handler = L1Handler(store)
+        assert not store._vectors_enabled()
+        with capture_search_coverage() as skipped:
+            assert await handler._vector_path_with_details("", 2, scope=_scope()) == ([], {})
+            assert await handler._vector_path_with_details("seed", 0, scope=_scope()) == ([], {})
+            assert not skipped.vector
+        with capture_search_coverage() as coverage:
+            assert await handler._vector_path_with_details("seed", 2, scope=_scope()) == ([], {})
+            assert coverage.vector == ({"vector_service_unavailable"} if unavailable else set())
+    finally:
+        await store.shutdown()
+
+
 async def test_vector_unavailable_is_not_inferred_from_empty_hits(storage, monkeypatch):
     from unittest.mock import AsyncMock
     from magi.memory.event_retrieval import capture_search_coverage
 
     _, _, store = storage
     handler = L1Handler(store)
-    monkeypatch.setattr(store, "_vectors_enabled", lambda: False)
+    monkeypatch.setattr(store, "_default_vector_enabled", False)
     with capture_search_coverage() as disabled:
         assert await handler._vector_path_with_details("seed", 2, scope=_scope()) == ([], {})
         assert not disabled.vector
 
     with monkeypatch.context() as patched:
-        patched.setattr(store, "_vectors_enabled", lambda: True)
+        patched.setattr(store, "_default_vector_enabled", True)
         patched.setattr(store, "_vector_index", object())
         patched.setattr(store, "_embedding_service", AsyncMock())
         store._embedding_service.embed_text.return_value = None
