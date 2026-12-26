@@ -1031,6 +1031,17 @@ It enforces these current invariants:
 - other local-write and unknown-effect work retains its validation requirements;
 - repair cannot exceed the configured budget.
 
+The invocation service binds authorized arguments after hooks and permission
+checks to domain readbacks before settling the effect ledger. The host retains
+only the resulting action identities and confirmation state alongside private
+checkpoint evidence. Trace references and the ledger contain no action fields.
+File identity, the task owner and resulting version, and the exact scheduled
+instant have separate checks. Saving a task and synchronizing its reminder
+produce distinct facts. A send must bind the recipient to a channel receipt
+with the same session, channel and delivery ID and a remote message ID.
+Missing or mismatched proof after a reported send leaves the durable effect
+uncertain. A different transport ID cannot authorize replay of that same send.
+
 On direct Chinese or English requests for reminders, sending messages or
 reading local files, the chat handler holds the reply until the gate has run.
 A bounded check rejects recognized success assertions or promises without a

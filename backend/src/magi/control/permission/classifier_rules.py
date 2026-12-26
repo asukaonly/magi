@@ -249,6 +249,12 @@ def _is_outside_workspace(path: str, workspace: str | None) -> bool:
         return True
 
 
+EXTERNAL_SEND_NAMES = frozenset({
+    "send_message", "send_email", "telegram_send", "email_send", "post_message",
+    "publish_message", "notify_user", "notification_send", "sms_send", "send_sms", "send_notification",
+})
+
+
 RULES: dict[str, Callable[..., ClassificationResult]] = {
     "bash": _classify_shell,
     "powershell": _classify_powershell,
@@ -270,15 +276,7 @@ RULES: dict[str, Callable[..., ClassificationResult]] = {
     "web-search": _classify_web_search,
     "web_search": _classify_web_search,
     "search_web": _classify_web_search,
-    "send_message": _classify_send_message,
-    "send_email": _classify_send_message,
-    "telegram_send": _classify_send_message,
-    "email_send": _classify_send_message,
-    "post_message": _classify_send_message,
-    "publish_message": _classify_send_message,
-    "notify_user": _classify_send_message,
-    "notification_send": _classify_send_message,
-    "sms_send": _classify_send_message,
+    **dict.fromkeys(EXTERNAL_SEND_NAMES, _classify_send_message),
     "image-generation": _classify_image_generation,
     "image_generation": _classify_image_generation,
 }
@@ -298,4 +296,4 @@ def classify_external_send(arguments: dict[str, Any]) -> ClassificationResult:
     return _classify_send_message(arguments)
 
 
-__all__ = ["EXTERNAL_SEND_SUBSTRINGS", "RULES", "classify_external_send"]
+__all__ = ["EXTERNAL_SEND_NAMES", "EXTERNAL_SEND_SUBSTRINGS", "RULES", "classify_external_send"]

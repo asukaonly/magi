@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from ..action_binding import ActionReceipt
     from ..checkpoint import AgentRunCheckpoint
     from ..tool_effects import ToolEffectState
     from ..tool_metadata import ToolCapabilityMetadata
@@ -34,6 +35,7 @@ class ToolCallResult:
     model_text: str | None = None
     effect_metadata: ToolCapabilityMetadata | None = None
     effect_state: ToolEffectState | None = None
+    action_receipts: tuple[ActionReceipt, ...] = ()
 
 
 @dataclass

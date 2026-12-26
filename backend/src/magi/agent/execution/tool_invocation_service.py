@@ -19,13 +19,16 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import Any, Mapping, Optional
 from magi_plugin_sdk.runtime import InvocationIdentity
+from magi_plugin_sdk.tools import ToolResult
 
+from magi.control.permission.classifier_rules import EXTERNAL_SEND_NAMES
 from magi.core.async_cleanup import finish_cleanup
 from magi.core.tool_context import ToolExecutionContext
 from magi.events.domain_payloads import TaskContext, ToolError
 from magi.events.tracing import current_trace_context, start_async_span
 from magi.runtime_trace import build_root_span_id, build_trace_id, normalize_turn_id
 
+from .action_binding import RECEIPT_TOOLS, bind_actions
 from .tool_effects import (
     ToolEffectIntent,
     ToolEffectReceipt,
@@ -201,8 +204,26 @@ class ToolInvocationService:
                     await _settle_interrupted_attempt(effect_attempt, "CANCELLED", dispatched=False)
                     return _effect_denied_result(call, error_code="CANCELLED", message="Run stopped before dispatch.")
                 try:
+                    authorized = deepcopy(call.args) if call.name in RECEIPT_TOOLS else None
                     dispatched = True
                     result = await self._tool_registry.execute(call.name, call.args, ctx.execution_context)
+                    if authorized is not None:
+                        actions = bind_actions(
+                            call.name, authorized, success=(
+                                result.success and getattr(result, "operation_status", None) in {None, "succeeded"}
+                            ),
+                            result=result.data, user_id=runtime.user_id,
+                            session_id=runtime.session_id, workspace=runtime.workspace,
+                        )
+                        if ctx.effect_receipt is not None:
+                            ctx.effect_receipt.actions = actions
+                        if call.name in EXTERNAL_SEND_NAMES and result.success and not any(
+                            action.confirmed for action in actions
+                        ):
+                            result = ToolResult(
+                                success=False, operation_status="uncertain", error_code="TOOL_EFFECT_UNCERTAIN",
+                                error="Delivery was not confirmed for this recipient and session. Do not resend.",
+                            )
                     await finish_cleanup(_finish_effect_from_result(effect_attempt, result))
                     snapshot = _build_tool_execution_snapshot(result, runtime)
                     _apply_tool_result_to_span(span, snapshot)
@@ -228,13 +249,14 @@ class ToolInvocationService:
         metadata = resolve_tool_capability_metadata(
             self._tool_registry, call.name, arguments=call.args,
         )
+        sending = call.name in EXTERNAL_SEND_NAMES
         policy = metadata.replay_policy
         if not policy.requires_ledger:
             return None, None
 
         ledger, required = self._resolve_effect_ledger()
         if ledger is None:
-            if required or isinstance(
+            if required or sending or isinstance(
                 getattr(ctx.execution_context, "invocation", None), InvocationIdentity
             ):
                 return None, _effect_denied_result(
@@ -257,11 +279,16 @@ class ToolInvocationService:
             call.args,
             metadata.idempotency_key_parameter,
         )
+        # A new transport identifier cannot make an ambiguous send safe to replay.
+        action_digest = (
+            _stable_digest({k: v for k, v in call.args.items() if k != "delivery_id"})
+            if sending else arguments_digest
+        )
         semantic_key = _stable_digest(
             {
                 "scope_id": scope_id,
                 "tool_name": metadata.name,
-                "arguments_digest": arguments_digest,
+                "arguments_digest": action_digest,
                 "connection_id": getattr(
                     getattr(ctx.execution_context, "invocation", None),
                     "connection_id",

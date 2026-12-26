@@ -151,7 +151,8 @@ class FunctionCallingToolBatchJournal:
                 "TOOL_EFFECT_UNCERTAIN" if result.effect_state is ToolEffectState.UNCERTAIN
                 else result.error_code
             ),
-            result=None if stopped else (result.data if result.success else result.error),
+            result=None if stopped else (result.data if result.data is not None else result.error),
+            action_receipts=() if stopped else result.action_receipts,
             tool_call_id=record.tool_call.id,
         )
         state.tool_evidence.append(evidence)

@@ -58,6 +58,7 @@ class _RegisteredToolExecutor:
             )
         result = self._to_tool_call_result(request, arguments, invocation_result)
         result.effect_state = receipt.state
+        result.action_receipts = receipt.actions
         return result
 
     def _apply_worker_guardrails(
