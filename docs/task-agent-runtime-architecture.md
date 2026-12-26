@@ -1010,7 +1010,9 @@ It enforces these current invariants:
 - explicit deletion verification checks absence after a successful mutation;
   a missing file in an ordinary check never implicitly passes. A rollback's
   own byte readback proves restoration to its snapshot, even if the restored
-  original would fail a syntax checker;
+  original would fail a syntax checker. Restore uses the same publication
+  path, requires the recorded post-edit digest and stops at the first
+  conflict. Retain the receipts from successful earlier restorations;
 - settings mutations verify their saved values by reading them back. Their
   scoped receipts cannot validate unrelated files or unknown effects;
 - a native command's normal exit proves execution ended, without requiring an

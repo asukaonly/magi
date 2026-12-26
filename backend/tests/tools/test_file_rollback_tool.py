@@ -185,10 +185,28 @@ async def test_rollback_verifies_snapshot_instead_of_requiring_original_syntax_t
 @pytest.mark.asyncio
 async def test_rollback_readback_mismatch_does_not_create_passing_receipt(tmp_path, monkeypatch):
     _, _, context = await _make_two_edits(tmp_path)
-    monkeypatch.setattr(
-        "magi.tools.builtin.file_rollback_tool.atomic_write_bytes",
-        lambda path, data: path.write_bytes(b"incorrect snapshot"),
-    )
+    from magi.tools.builtin import _file_mutation
+
+    original = _file_mutation._publish
+
+    def replace_after_publish(revision, staged):
+        original(revision, staged)
+        revision.path.write_bytes(b"incorrect snapshot")
+
+    monkeypatch.setattr(_file_mutation, "_publish", replace_after_publish)
     result = await FileRollbackTool().execute({"mode": "last"}, context)
+    assert not result.success and result.operation_status == "uncertain"
     assert result.data["restored"][0]["ok"] is False
     assert result.data["results"][0]["status"] == "fail"
+
+
+@pytest.mark.asyncio
+async def test_rollback_does_not_overwrite_external_work_or_discard_prior_results(tmp_path):
+    a, b, context = await _make_two_edits(tmp_path)
+    a.write_bytes(b"new external work")
+    result = await FileRollbackTool().execute({"mode": "all"}, context)
+    assert not result.success
+    assert a.read_bytes() == b"new external work" and b.read_text() == "b1\n"
+    assert [entry["ok"] for entry in result.data["restored"]] == [True, False]
+    assert [item["path"] for item in result.data["validation_targets"]] == [str(b)]
+    assert result.metadata["effect_state"] == "committed"
