@@ -480,7 +480,6 @@ def test_checkpoint_resume_refreshes_dynamic_context_layers() -> None:
             {"role": "tool", "tool_call_id": "call-1", "content": "done"},
         ],
         effective_system_prompt=f"stable head\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
-        tools=[],
         iteration=1,
         reasoning_policy=policy,
         reasoning_state=ReasoningState.start(policy),

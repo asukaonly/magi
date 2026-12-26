@@ -285,7 +285,6 @@ async def test_checkpoint_preserves_discovery_and_refreshes_contextual_controls(
         run_id="restored-run",
         messages=[],
         effective_system_prompt=request.system_prompt,
-        tools=state.tools,
         selected_tool_names=state.selected_tool_names,
         iteration=2,
         reasoning_policy=state.reasoning_policy,
@@ -373,3 +372,35 @@ async def test_deferred_tools_can_be_discovered_sequentially_in_one_run(runtime,
     assert not {"trace_query", "batch_create"} & snapshots[0]
     assert "trace_query" in snapshots[1]
     assert {"trace_query", "batch_create"}.issubset(snapshots[2])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preset", ["skill", "child_review", "batch", "background"])
+async def test_unattended_scope_filters_resumed_and_expanded_names(runtime, preset):
+    from magi.agent.execution.checkpoint import AgentRunCheckpoint
+    from magi.agent.execution.function_calling.loop_runner import FunctionCallingLoopRunner
+
+    host, _, _ = runtime
+    request = _request()
+    policy = request.reasoning_policy
+    restricted = ["bash", "file_write", "shell_job", "skill_test", "mcp__x__list", "system_settings"]
+    checkpoint = AgentRunCheckpoint(
+        user_id="alice", session_id="session-a", turn_id=None,
+        requires_authorization=False, allow_memory_lookup=False,
+        run_id="resumed-child", messages=[], effective_system_prompt=request.system_prompt,
+        selected_tool_names=restricted + ["file_read", "memory_query"], iteration=1,
+        reasoning_policy=policy, reasoning_state=ReasoningState.start(policy),
+    )
+    child = AgentRunRequest.headless(
+        turn=request.turn, user_id="alice", session_id="session-a", selected_tools=[],
+        execution_preset=preset, checkpoint=checkpoint,
+    )
+    runtime_host = FunctionCallingOrchestrator(
+        tool_registry=host.tool_registry, llm_adapter=SimpleNamespace(model_name="offline", provider_name="test"),
+    )
+    state = FunctionCallingLoopRunner(runtime_host)._build_initial_state(child)
+    assert state.selected_tool_names == ["file_read"]
+    assert [tool["function"]["name"] for tool in state.tools] == ["file_read"]
+    state.selected_tool_names.extend(restricted + ["memory_query"])
+    assert await refresh_contextual_tools(host, state=state, run_input=child)
+    assert state.selected_tool_names == ["file_read"]

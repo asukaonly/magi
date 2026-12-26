@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from magi.core.tool_scope import run_allows_tool
+
 import asyncio
 import contextvars
 import logging
@@ -293,6 +295,15 @@ class ToolRegistryExecutionMixin:
         display_tool_name: str,
         context: ToolExecutionContext,
     ) -> ToolResult | None:
+        if not run_allows_tool(
+            context.execution_preset, invocation.canonical_name, memory=context.allow_memory_lookup,
+        ) or (
+            context.execution_preset != "chat"
+            and getattr(invocation.tool, "_plugin_package_id", None) not in (None, "core-tools")
+        ):
+            return _failure_result(
+                error="This tool is not allowed in this run", error_code=ToolErrorCode.POLICY_BLOCKED,
+            )
         if not self._is_tool_enabled(invocation.canonical_name):
             logger.warning("Tool %s is disabled by configuration", invocation.canonical_name)
             return _failure_result(

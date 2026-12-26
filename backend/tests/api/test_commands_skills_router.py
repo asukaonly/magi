@@ -111,7 +111,7 @@ def client(monkeypatch):
                     description="Audit the whole repo",
                     user_invocable=True,
                     context="fork",
-                    allowed_tools=["read_file", "list_files", "bash(git diff *)"],
+                    allowed_tools=["file_read", "file_list", "bash(git diff *)"],
                 ),
                 prompt_template="Scan workspace ${PWD} for security issues.",
                 source_file=Path("/tmp/deep-scan/SKILL.md"),
@@ -228,7 +228,7 @@ def test_run_skill_as_background_enqueues_task(client):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["title"] == "/deep-scan"
-    assert body["selected_tools"] == ["read_file", "list_files", "bash"]
+    assert body["selected_tools"] == ["file_read", "file_list"]
     assert body["task_id"]
     assert body["pending_message_id"]
 
@@ -241,11 +241,10 @@ def test_run_skill_as_background_enqueues_task(client):
     assert "Scan workspace" in spec.goal
     assert spec.goal.endswith("for security issues.")
     assert "/tmp/work" in spec.goal
-    assert spec.selected_tools == ["read_file", "list_files", "bash"]
+    assert spec.selected_tools == ["file_read", "file_list"]
     assert spec.skill_preapproval_rules == (
-        "read_file",
-        "list_files",
-        "bash(git diff *)",
+        "file_read",
+        "file_list",
     )
 
     # Pending row was written with the patched task_id payload.

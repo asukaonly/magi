@@ -182,3 +182,22 @@ async def test_stop_during_group_inserts_rolls_back_before_publication(runtime_p
         run.assert_not_awaited()
     finally:
         await manager.stop()
+
+
+@pytest.mark.asyncio
+async def test_background_group_cannot_delegate_a_wider_write_authority():
+    tool = AgentTool()
+    result = await tool.execute(
+        {
+            "action": "launch", "run_in_background": True,
+            "workers": [
+                {"description": "read", "prompt": "inspect", "preset": "read_only"},
+                {"description": "write", "prompt": "edit", "preset": "workspace_write"},
+            ],
+        },
+        ToolExecutionContext(
+            agent_id="background:test", workspace=".", execution_preset="background",
+            env_vars={"user_id": "test", "session_id": "demo", "run_id": "parent"},
+        ),
+    )
+    assert not result.success and "workspace edits" in result.error

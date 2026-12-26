@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from magi.core.tool_scope import scoped_tools
+
 from contextlib import nullcontext
 from typing import Any, cast
 
@@ -236,10 +238,10 @@ class FunctionCallingLoopRunner:
                     )
                 ),
                 system_prompt=run_input.system_prompt,
-                selected_tools=(
-                    run_input.selected_tools
-                    if checkpoint is None
-                    else checkpoint.selected_tool_names
+                selected_tools=scoped_tools(
+                    run_input.execution_preset,
+                    run_input.selected_tools if checkpoint is None else checkpoint.selected_tool_names,
+                    memory=run_input.allow_memory_lookup,
                 ),
                 conversation_history=(
                     run_input.conversation_history
@@ -269,8 +271,6 @@ class FunctionCallingLoopRunner:
         state.reasoning_policy = run_input.reasoning_policy
         if checkpoint is not None:
             state.effective_system_prompt = checkpoint.effective_system_prompt
-            state.tools = [dict(tool) for tool in checkpoint.tools]
-            state.selected_tool_names = list(checkpoint.selected_tool_names)
             state.active_instruction_count = checkpoint.active_instruction_count
             state.iteration = checkpoint.iteration
             state.repair_iterations = checkpoint.repair_iterations

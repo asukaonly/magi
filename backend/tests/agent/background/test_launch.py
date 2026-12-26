@@ -94,7 +94,6 @@ def _make_checkpoint(run_id: str = "run-detached", turn_id: str = "turn-1") -> d
         run_id=run_id,
         messages=[{"role": "user", "content": "detached chat task"}],
         effective_system_prompt=f"system\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
-        tools=[],
         iteration=1,
         reasoning_policy=policy,
         reasoning_state=ReasoningState.start(policy),
@@ -143,7 +142,7 @@ def test_acknowledgment_has_a_task_label_and_background_context(title, expected)
 def test_build_spec_captures_request_snapshot(workspace, expected_workspace) -> None:
     request = _make_request(
         user_message="deep research: renewable energy storage trends",
-        tools=["deep_research"],
+        tools=["web-search"],
         workspace_path=workspace,
         turn_id="turn-xyz",
     )
@@ -159,7 +158,7 @@ def test_build_spec_captures_request_snapshot(workspace, expected_workspace) -> 
     assert spec.origin_turn_id == "turn-xyz"
     assert spec.goal == "deep research: renewable energy storage trends"
     assert spec.title == "deep research: renewable energy storage trends"
-    assert spec.selected_tools == ["deep_research"]
+    assert spec.selected_tools == ["web-search"]
     assert spec.workspace_path == expected_workspace
     assert spec.trigger is None
     assert spec.trigger_source is BackgroundTaskTriggerSource.RULE
@@ -242,7 +241,7 @@ async def test_launch_acknowledges_the_durable_task_with_complete_trigger(
         BackgroundTaskTriggerSource.USER if external_trigger else BackgroundTaskTriggerSource.RULE
     )
     request = _make_request(
-        user_message="deep research job", tools=["deep_research"], turn_id="turn-7"
+        user_message="deep research job", tools=["web-search"], turn_id="turn-7"
     )
     result = await service.enqueue_from_request(
         request, trigger_source=source, agent_run_checkpoint=_make_checkpoint(turn_id="turn-7"), trigger=trigger
@@ -251,7 +250,7 @@ async def test_launch_acknowledges_the_durable_task_with_complete_trigger(
     stored = await manager.get_task(task_id)
     assert stored is not None
     assert stored.spec.goal == "deep research job"
-    assert stored.spec.selected_tools == ["deep_research"]
+    assert stored.spec.selected_tools == ["web-search"]
     assert stored.spec.origin_turn_id == "turn-7"
     assert stored.spec.trigger_source is source
     assert (stored.spec.trigger.to_dict() if stored.spec.trigger else None) == (
@@ -326,7 +325,7 @@ async def test_run_fn_wraps_execute_with_tools_outcome() -> None:
         origin_turn_id="turn-1",
         title="T",
         goal="do the thing",
-        selected_tools=["deep_research"],
+        selected_tools=["web-search"],
         skill_preapproval_rules=("bash(git diff *)",),
         system_prompt=f"stable prompt\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
         working_context="run-local guidance",
@@ -348,7 +347,7 @@ async def test_run_fn_wraps_execute_with_tools_outcome() -> None:
     assert len(orchestrator.calls) == 1
     call = orchestrator.calls[0]
     assert call.turn.text == "do the thing"
-    assert call.selected_tools == ["deep_research"]
+    assert call.selected_tools == ["web-search"]
     assert call.user_id == "u1"
     assert call.session_id == "s1"
     assert call.execution_workspace == "/w"
@@ -537,11 +536,10 @@ async def test_run_fn_resumes_from_agent_checkpoint() -> None:
         run_id="run-1",
         messages=snapshot_messages,
         effective_system_prompt=f"system\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
-        tools=[],
         iteration=1,
         reasoning_policy=policy,
         reasoning_state=ReasoningState.start(policy),
-        selected_tool_names=["deep_research"],
+        selected_tool_names=["web-search"],
     )
     spec = BackgroundTaskSpec(
         user_id="u1",
@@ -550,7 +548,7 @@ async def test_run_fn_resumes_from_agent_checkpoint() -> None:
         title="T",
         goal="please analyse the repo",
         run_id="run-1",
-        selected_tools=["deep_research"],
+        selected_tools=["web-search"],
         trigger_source=BackgroundTaskTriggerSource.MANUAL,
         agent_run_checkpoint=checkpoint.to_dict(),
     )

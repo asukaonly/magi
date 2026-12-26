@@ -82,7 +82,6 @@ def _checkpoint() -> AgentRunCheckpoint:
         run_id="run-1",
         messages=[{"role": "user", "content": "hi"}],
         effective_system_prompt="system",
-        tools=[{"type": "function", "function": {"name": "read"}}],
         iteration=3,
         reasoning_policy=policy,
         reasoning_state=ReasoningState.start(policy),
@@ -106,7 +105,7 @@ def test_agent_run_checkpoint_roundtrips_through_dict() -> None:
     assert restored.run_id == snap.run_id
     assert restored.messages == snap.messages
     assert restored.iteration == snap.iteration
-    assert restored.tools == snap.tools
+    assert "tools" not in snap.to_dict()
     assert restored.selected_tool_names == snap.selected_tool_names
     assert restored.tool_evidence[0].evidence_id == snap.tool_evidence[0].evidence_id
     assert restored.reason == snap.reason

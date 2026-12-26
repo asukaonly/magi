@@ -63,7 +63,6 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
                 run_id=f"run-{index}",
                 messages=[{"role": "user", "content": f"goal-{index}"}],
                 effective_system_prompt="system",
-                tools=[],
                 iteration=1,
                 reasoning_policy=policy,
                 reasoning_state=ReasoningState.start(policy),

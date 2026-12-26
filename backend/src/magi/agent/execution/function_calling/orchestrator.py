@@ -668,7 +668,6 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             allow_memory_lookup=state.allow_memory_lookup,
             messages=[dict(message) for message in state.messages],
             effective_system_prompt=state.effective_system_prompt,
-            tools=[dict(tool) for tool in state.tools],
             iteration=state.iteration,
             reasoning_policy=state.reasoning_policy,
             reasoning_state=state.reasoning_state,

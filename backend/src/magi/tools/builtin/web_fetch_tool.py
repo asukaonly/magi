@@ -190,7 +190,7 @@ class WebFetchTool(MultiProviderTool):
     async def execute(
         self, parameters: Dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
-        return await self._handle_fetch(parameters)
+        return await self._handle_fetch(parameters, interactive=context.execution_preset == "chat")
 
     async def clear_user_content(self) -> None:
         """Discard cached URLs and fetched page content."""
@@ -275,7 +275,7 @@ class WebFetchTool(MultiProviderTool):
             error_code=ToolErrorCode.UNSUPPORTED_PATH.value,
         )
 
-    async def _handle_fetch(self, parameters: Dict[str, Any]) -> ToolResult:
+    async def _handle_fetch(self, parameters: Dict[str, Any], *, interactive: bool) -> ToolResult:
         url = str(parameters.get("url", "")).strip()
         if not self._is_valid_url(url):
             return ToolResult(
@@ -286,6 +286,16 @@ class WebFetchTool(MultiProviderTool):
 
         config = get_config()
         request = self._build_fetch_request(parameters, config, url)
+        if not interactive:
+            if request.proxy_url:
+                return ToolResult(
+                    success=False, error_code=ToolErrorCode.POLICY_BLOCKED.value,
+                    error="Unattended fetch requires a direct connection to a verified public address",
+                )
+            request = replace(
+                request, mode="http", allow_private_network=False, private_network_allowlist=(),
+                allow_rfc2544_benchmark_range=False,
+            )
         block_reason = await blocked_url_target_reason(
             request.url,
             allow_private_network=request.allow_private_network,

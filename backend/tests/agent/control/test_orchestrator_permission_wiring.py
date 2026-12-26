@@ -429,9 +429,9 @@ async def test_session_rule_inherited_by_subagent_same_session() -> None:
     await rules.add(
         PermissionRule(
             rule_id=PermissionRule.new_id(),
-            tool_name="bash",
+            tool_name="file_write",
             scope=PermissionScope.SESSION,
-            matcher={"command": "npm install react"},
+            matcher={"path": "safe.txt", "content": "new"},
             allow=True,
         ),
         session_id="parent-session",
@@ -440,42 +440,42 @@ async def test_session_rule_inherited_by_subagent_same_session() -> None:
         classifier=RiskClassifier(),
         rules=rules,
         broker=InteractionBroker(),
-        settings_provider=lambda: ControlSettings(permission_mode=PermissionMode.HIGH_ONLY),
+        settings_provider=lambda: ControlSettings(permission_mode=PermissionMode.ALL),
         prompter=_ShouldNotPrompt(),
         prompt_timeout_seconds=1.0,
     )
     orch = _orchestrator(registry=registry, gateway=gateway)
 
     result = await orch._execute_tool_call(
-        tool_call=ToolCall(id="c1", name="bash", arguments={"command": "npm install react"}),
+        tool_call=ToolCall(id="c1", name="file_write", arguments={"path": "safe.txt", "content": "new"}),
         user_id="u",
         session_id="parent-session",
         turn_id="t",
-        execution_preset="worker_explore",
+        execution_preset="child_workspace_write",
         execution_agent_id="a",
         execution_workspace=None,
         run_id="run-1",
     )
 
     assert result.success is True
-    assert registry.executed == [("bash", {"command": "npm install react"})]
+    assert registry.executed == [("file_write", {"path": "safe.txt", "content": "new"})]
     # Rule matched → prompter was never invoked, even though the
-    # classifier would otherwise flag this as high-risk.
+    # control mode requires approval for this write.
     assert captured == []
 
     other = await orch._execute_tool_call(
-        tool_call=ToolCall(id="c2", name="bash", arguments={"command": "npm install react"}),
+        tool_call=ToolCall(id="c2", name="file_write", arguments={"path": "safe.txt", "content": "new"}),
         user_id="u",
         session_id="other-session",
         turn_id="t2",
-        execution_preset="worker_explore",
+        execution_preset="child_workspace_write",
         execution_agent_id="child-b",
         execution_workspace=None,
         run_id="run-2",
     )
     assert other.success is False
     assert other.error_code == ToolErrorCode.PERMISSION_DENIED.value
-    assert registry.executed == [("bash", {"command": "npm install react"})]
+    assert registry.executed == [("file_write", {"path": "safe.txt", "content": "new"})]
     assert len(captured) == 1
     assert captured[0].origin is ToolOrigin.SUBAGENT
     assert captured[0].session_id == "other-session"
@@ -509,3 +509,19 @@ async def test_destructive_command_reaches_job_only_with_user_approval(monkeypat
     assert result.success is allow, result.error
     assert prompt.await_count == 1
     assert job.await_count == int(allow)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["bash", "powershell", "shell_job", "skill_test", "delegate_to_external_coder",
+                                  "mcp__demo__read", "system_settings", "file_edit", "schedule"])
+async def test_unattended_invocation_cannot_gain_permissions_from_chat(name):
+    registry = _FakeToolRegistry()
+    gateway = await _make_gateway(mode=PermissionMode.OFF)
+    host = _orchestrator(registry=registry, gateway=gateway)
+    result = await host._execute_tool_call(
+        tool_call=ToolCall(id="c", name=name, arguments={}),
+        user_id="u", session_id="s", turn_id="t", execution_preset="background",
+        execution_agent_id="background:job", execution_workspace=None, run_id="r",
+    )
+    assert not result.success and result.error_code == "ROLE_NOT_ALLOWED"
+    assert not registry.executed

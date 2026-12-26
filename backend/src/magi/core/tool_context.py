@@ -17,6 +17,7 @@ class ToolExecutionContext(PublicToolExecutionContext):
 
     capabilities: InstanceOf[ToolCapabilities] | None = Field(default=None, exclude=True)
     before_dispatch: Callable[[], Awaitable[None]] | None = Field(default=None, exclude=True, repr=False, frozen=True)
+    execution_preset: str = Field(default="chat", exclude=True, frozen=True)
     allow_memory_lookup: bool = Field(default=True, exclude=True, frozen=True)
     verify_plan_item: Callable[[str, tuple[str, ...]], bool] | None = Field(
         default=None, exclude=True, repr=False, frozen=True,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from magi.core.tool_scope import run_allows_tool
+
 from dataclasses import dataclass
 from enum import Enum
 import json
@@ -89,10 +91,9 @@ def resolve_child_tools(tool_registry: Any, preset: ChildRunPreset) -> list[str]
     """Resolve child capabilities from canonical effect metadata."""
 
     policy = child_preset_policy(preset)
-    excluded = {"agent", "todo_write", "ask_user_question", "detach_to_background"}
     selected: list[str] = []
     for name in sorted(tool_registry.list_tools()):
-        if name in excluded:
+        if not run_allows_tool(f"child_{preset.value}", name):
             continue
         metadata = resolve_tool_capability_metadata(tool_registry, name)
         if metadata.effect_class in policy.allowed_effects:

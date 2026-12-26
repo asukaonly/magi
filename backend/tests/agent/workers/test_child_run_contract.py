@@ -52,8 +52,8 @@ class _Tool:
 class _Registry:
     def __init__(self) -> None:
         self._tools = {
-            "inspect": _Tool("inspect", "read_only"),
-            "write_file": _Tool("write_file", "local_write"),
+            "file_read": _Tool("file_read", "read_only"),
+            "file_write": _Tool("file_write", "local_write"),
             "publish": _Tool("publish", "external_write"),
             "delete": _Tool("delete", "destructive"),
             "unclassified": _Tool("unclassified", "unknown"),
@@ -119,11 +119,11 @@ def test_public_presets_are_exact_and_do_not_accept_retired_aliases() -> None:
 def test_child_tool_scope_is_derived_from_effect_metadata() -> None:
     registry = _Registry()
 
-    assert resolve_child_tools(registry, ChildRunPreset.READ_ONLY) == ["inspect"]
-    assert resolve_child_tools(registry, ChildRunPreset.REVIEW) == ["inspect"]
+    assert resolve_child_tools(registry, ChildRunPreset.READ_ONLY) == ["file_read"]
+    assert resolve_child_tools(registry, ChildRunPreset.REVIEW) == ["file_read"]
     assert resolve_child_tools(registry, ChildRunPreset.WORKSPACE_WRITE) == [
-        "inspect",
-        "write_file",
+        "file_read",
+        "file_write",
     ]
 
 
@@ -157,16 +157,16 @@ def test_child_prompt_separates_stable_rules_from_dynamic_assignment() -> None:
         worker_id="worker-1",
         preset="read_only",
         description="inspect runtime",
-        selected_tools=["inspect", "current_time"],
+        selected_tools=["file_read", "current_time"],
     )
 
     assert "worker-1" not in layers.system_prompt
     assert "inspect runtime" not in layers.system_prompt
-    assert "inspect, current_time" not in layers.system_prompt
+    assert "file_read, current_time" not in layers.system_prompt
     assert layers.system_prompt.endswith(SYSTEM_PROMPT_CACHE_BOUNDARY)
     assert "worker-1" in layers.working_context
     assert "inspect runtime" in layers.working_context
-    assert "inspect, current_time" in layers.working_context
+    assert "file_read, current_time" in layers.working_context
 
 
 def test_foreground_child_request_materializes_all_prompt_lifecycles() -> None:
@@ -183,7 +183,7 @@ def test_foreground_child_request_materializes_all_prompt_lifecycles() -> None:
             system_prompt=f"stable child rules\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
             working_context="child assignment",
         ),
-        selected_tools=["inspect"],
+        selected_tools=["file_read"],
         max_iterations=5,
         execution_workspace="/workspace",
     )
@@ -267,7 +267,7 @@ async def test_background_child_launch_transfers_to_durable_runtime() -> None:
     assert result.data["parent_run_id"] == "run-parent"
     assert manager.spec.execution_preset == "child_read_only"
     assert manager.spec.parent_run_id == "run-parent"
-    assert manager.spec.selected_tools == ["inspect"]
+    assert manager.spec.selected_tools == ["file_read"]
     assert manager.spec.final_response_json_mode is True
     assert "inspect runtime" not in manager.spec.system_prompt
     assert "inspect runtime" in manager.spec.working_context

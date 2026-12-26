@@ -23,7 +23,6 @@ class AgentRunCheckpoint:
     allow_memory_lookup: bool
     messages: list[dict[str, Any]]
     effective_system_prompt: str
-    tools: list[dict[str, Any]]
     iteration: int
     reasoning_policy: ReasoningPolicy
     reasoning_state: ReasoningState
@@ -67,7 +66,6 @@ class AgentRunCheckpoint:
             "allow_memory_lookup": self.allow_memory_lookup,
             "messages": [with_image_references(message) for message in deepcopy(self.messages)],
             "effective_system_prompt": self.effective_system_prompt,
-            "tools": deepcopy(self.tools),
             "iteration": self.iteration,
             "reasoning_policy": self.reasoning_policy.to_dict(),
             "reasoning_state": self.reasoning_state.to_dict(),
@@ -104,7 +102,6 @@ class AgentRunCheckpoint:
             allow_memory_lookup=value["allow_memory_lookup"] is True,
             messages=[with_image_references(message) for message in deepcopy(value["messages"])],
             effective_system_prompt=str(value["effective_system_prompt"]),
-            tools=deepcopy(value["tools"]),
             iteration=int(value["iteration"]),
             reasoning_policy=ReasoningPolicy.from_dict(dict(value["reasoning_policy"])),
             reasoning_state=ReasoningState.from_dict(dict(value["reasoning_state"])),

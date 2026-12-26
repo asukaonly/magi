@@ -19,6 +19,8 @@ as a ``background_task_completion`` chat message.
 
 from __future__ import annotations
 
+from magi.core.tool_scope import run_allows_tool
+
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -252,6 +254,7 @@ def _background_skill_spec(
             },
         ),
         workspace_path=request.workspace_path,
+        execution_preset="skill",
         trigger_source=BackgroundTaskTriggerSource.MANUAL,
         max_iterations=int(request.max_iterations),
         timeout_seconds=request.timeout_seconds,
@@ -309,7 +312,9 @@ async def run_skill_as_background(
     expansion = _expand_background_skill(request)
     manager = _resolve_background_manager()
     title = _background_skill_title(expansion, request.skill_name)
-    preapproval_rules = parse_allowed_tools(expansion.allowed_tools)
+    preapproval_rules = [
+        rule for rule in parse_allowed_tools(expansion.allowed_tools) if run_allows_tool("skill", rule.tool)
+    ]
     selected_tools = list(dict.fromkeys(rule.tool for rule in preapproval_rules))
     serialized_preapproval_rules = tuple(rules_to_strings(preapproval_rules))
 

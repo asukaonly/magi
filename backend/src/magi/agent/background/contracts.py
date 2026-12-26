@@ -7,6 +7,8 @@ behavior — the store owns IO, the manager owns lifecycle transitions.
 
 from __future__ import annotations
 
+from magi.core.tool_scope import scoped_tools
+
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -157,6 +159,9 @@ class BackgroundTaskSpec:
     """
 
     def __post_init__(self) -> None:
+        if self.execution_preset == "chat":
+            raise ValueError("A background task cannot run as an interactive chat")
+        self.selected_tools = scoped_tools(self.execution_preset, self.selected_tools, memory=self.allow_memory_lookup)
         self.requires_authorization = self.requires_authorization or self.before_dispatch is not None
         checkpoint = self.agent_run_checkpoint
         if checkpoint is None:

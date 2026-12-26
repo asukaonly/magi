@@ -234,7 +234,7 @@ async def test_batch_create_persists_default_or_explicit_concurrency(
     "requested_tool",
     [
         "missing-tool",
-        "bash" if default_batch_tool_names()[2] == "powershell" else "powershell",
+        "bash", "powershell",
     ],
 )
 async def test_batch_create_rejects_unavailable_tool_override_before_persisting(

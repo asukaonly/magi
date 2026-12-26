@@ -950,6 +950,17 @@ Child scan defaults
 skip large dependency trees and lockfiles only for broad scans; explicit targets
 and explicit exclusion lists take precedence while result limits remain bounded.
 
+Without an isolated process sandbox, unattended runs use the host allowlist in
+`core/tool_scope.py`. A checkpoint stores tool names and rebuilds schemas from
+the live registry. The host rechecks the ceiling after expansion and at dispatch.
+Background parents may manage their own children and delegate reads. Only an
+interactive parent may launch a workspace-write child. A batch may report item
+results against its lease. Shell, external coding, remote tools, arbitrary plugin
+tools and forked skills cannot be added by a model or a restored selection.
+Unattended web fetch uses direct HTTP to checked public addresses, including
+after redirects. A configured proxy prevents this operation, and private-network
+exceptions and browser rendering are confined to interactive requests.
+
 Tool results become `ToolExecutionEvidence`. The completion gate consumes this
 normalized evidence instead of trusting a model claim that work succeeded.
 Mixed-action tools explicitly declare their read-only actions. Invocation

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from magi.core.tool_scope import scoped_tools
+
 from dataclasses import replace
 from sqlite3 import Error as SQLiteError
 from typing import Any
@@ -63,6 +65,7 @@ async def refresh_contextual_tools(
         if name not in state.suppressed_tool_names and (name not in STATE_MANAGED_TOOLS or name in contextual)
     ]
     names.extend(sorted(contextual - set(names) - state.suppressed_tool_names))
+    names = scoped_tools(run_input.execution_preset, names, memory=state.allow_memory_lookup)
     if names == state.selected_tool_names:
         return False
     logger.info(

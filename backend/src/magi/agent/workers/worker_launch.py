@@ -418,6 +418,12 @@ def _resolve_worker_start_spec(
             error_code=ToolErrorCode.INVALID_PARAMETERS.value,
         )
 
+    if context.execution_preset != "chat" and preset is ChildRunPreset.WORKSPACE_WRITE:
+        return ToolResult(
+            success=False,
+            error="A delegated run cannot grant workspace edits to another run",
+            error_code=ToolErrorCode.POLICY_BLOCKED.value,
+        )
     user_id = str(context.env_vars.get("user_id") or "").strip()
     parent_type, parent_id = _resolve_parent_task_agent(context, user_id)
     parent_run_id, run_revision = _resolve_run_identity(context)

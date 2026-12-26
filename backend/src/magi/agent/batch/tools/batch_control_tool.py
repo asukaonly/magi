@@ -14,7 +14,7 @@ from ..store import BatchStore, default_batch_store
 
 async def owned_job(store: BatchStore, job_id: str, context: ToolExecutionContext) -> BatchJob | None:
     """Do not expose review evidence or decisions across conversations or to workers."""
-    if not job_id or context.task_id or context.env_vars.get("execution_preset", "chat") != "chat":
+    if not job_id or context.task_id or context.execution_preset != "chat":
         return None
     job = await store.get_job(job_id)
     if (

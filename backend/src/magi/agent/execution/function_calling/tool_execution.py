@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from magi.core.tool_scope import run_allows_tool
+
 import logging
 import time
 from typing import Any, cast
@@ -235,41 +237,23 @@ class FunctionCallingToolExecutionMixin:
             return _cancelled_tool_call_result(request)
 
         try:
+            if not run_allows_tool(request.execution_preset, request.tool_name, memory=allow_memory_lookup):
+                return ToolCallResult(
+                    tool_call_id=request.tool_call.id,
+                    tool_name=request.tool_name,
+                    success=False,
+                    error=f"{request.tool_name} is not available in this run.",
+                    error_code="ROLE_NOT_ALLOWED",
+                    execution_time=time.time() - request.start_time,
+                )
             if request.tool_name.startswith("skill_"):
                 return await _SkillToolExecutor(host).execute(request)
-
-            role_result = self._reject_worker_owned_tool(request)
-            if role_result is not None:
-                return role_result
 
             return await _RegisteredToolExecutor(host).execute(request)
 
         except Exception as exc:
             logger.error("[FunctionCalling] Tool execution error: %s", exc)
             return _failed_tool_call_result(request, exc)
-
-    def _reject_worker_owned_tool(
-        self,
-        request: _RegisteredToolExecutionRequest,
-    ) -> ToolCallResult | None:
-        if request.tool_name != "todo_write":
-            return None
-        if not (
-            str(request.execution_preset or "").startswith("worker_")
-            or str(request.execution_agent_id or "").startswith("worker_")
-        ):
-            return None
-        return ToolCallResult(
-            tool_call_id=request.tool_call.id,
-            tool_name=request.tool_name,
-            success=False,
-            error=(
-                "todo_write is owned by the parent task agent; "
-                "worker agents must report progress through worker results."
-            ),
-            error_code="ROLE_NOT_ALLOWED",
-            execution_time=time.time() - request.start_time,
-        )
 
 
 __all__ = ["FunctionCallingToolExecutionMixin"]

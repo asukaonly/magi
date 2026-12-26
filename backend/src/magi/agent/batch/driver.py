@@ -63,6 +63,7 @@ class BatchDriver:
             title=f"[batch:{job.job_id}] {job.title}",
             goal=build_batch_goal(prompt, job, items),
             selected_tools=tools,
+            execution_preset="batch",
             workspace_path=job.seed_spec.get("root"),
             allow_memory_lookup=False,
             trigger_source=BackgroundTaskTriggerSource.RULE,

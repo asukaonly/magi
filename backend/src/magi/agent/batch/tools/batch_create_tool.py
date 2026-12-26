@@ -31,12 +31,10 @@ class BatchCreateTool(Tool):
             name="batch_create",
             description=(
                 "Create a long-running batch job over MANY homogeneous items — e.g. "
-                "rename every video in a folder, transcode a directory, batch-verify a "
-                "list. **Use this instead of processing items one-by-one with native "
-                "shell/file tools whenever there are many similar items**: first glob the target; if "
-                "it's more than ~30 items, use batch_create. (One-by-one hits the per-turn "
-                "iteration cap, can't resume on crash, and re-prompts for permission each "
-                "time.) Provide how to process ONE item via `handler_prompt` (inline "
+                "classify videos by title, propose new names, batch-verify a "
+                "list. Workers can inspect workspace files, perform public lookups, "
+                "and report findings or proposed changes for review. They cannot run "
+                "commands or change files. Provide either handler_prompt (an inline "
                 "instruction — easiest) OR `handler_ref` (a skill name). Seeds a manifest "
                 "from `seed_spec` and drives each item through that handler. "
                 "Returns job_id + total_items."
@@ -53,7 +51,7 @@ class BatchCreateTool(Tool):
                     description=(
                         "Inline instruction for processing ONE item (use this for quick/"
                         "one-off jobs instead of writing a skill). e.g. 'Look up the movie "
-                        "for this file via web search, rename it to \"Title (Year) - Genre "
+                        "for this file via web search, suggest the name \"Title (Year) - Genre "
                         "- Cast\"; if unsure, mark needs_review.'"
                     ),
                 ),
@@ -65,8 +63,7 @@ class BatchCreateTool(Tool):
                     name="handler_config", type=ParameterType.OBJECT, required=False, default={},
                     description=(
                         "Handler options, e.g. {dry_run:true}. An optional `tools` array "
-                        "overrides the live registered tool set; unknown and non-native "
-                        "shell names are rejected."
+                        "selects approved reads. The reporting tool is always included."
                     ),
                 ),
                 ToolParameter(

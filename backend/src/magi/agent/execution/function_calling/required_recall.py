@@ -283,6 +283,7 @@ async def _attempt(
                     execution_workspace=request.execution_workspace,
                     cancel_token=control.abort_token,
                     recent_messages=state.messages,
+                    allow_memory_lookup=state.allow_memory_lookup,
                 ),
             ),
             timeout=remaining,

@@ -6,6 +6,8 @@ import logging
 import os
 import time
 import uuid
+
+from magi.core.tool_scope import scoped_tools
 from typing import Any, Callable, Dict, List, Optional
 
 from magi_plugin_sdk.turn import UserTurnInput
@@ -266,8 +268,9 @@ class SkillRunner:
 
         allowed = skill.frontmatter.allowed_tools
         child_session_id = f"skill-{skill.name}-{uuid.uuid4().hex[:12]}"
-        selected_tools = (
-            self._tool_registry.list_tools() if self._tool_registry is not None else []
+        selected_tools = scoped_tools(
+            "skill", self._tool_registry.list_tools() if self._tool_registry is not None else [],
+            memory=context.get("allow_memory_lookup") is True,
         )
         token = _fork_depth.set(depth + 1)
         try:

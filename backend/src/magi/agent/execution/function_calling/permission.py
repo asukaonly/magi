@@ -125,7 +125,7 @@ def _tool_origin(execution_preset: str) -> ToolOrigin:
         return ToolOrigin.SUBAGENT
     if execution_preset == "skill":
         return ToolOrigin.SKILL
-    if execution_preset == "background":
+    if execution_preset in {"background", "batch"}:
         return ToolOrigin.BACKGROUND
     return ToolOrigin.CHAT
 
