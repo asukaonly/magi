@@ -137,6 +137,7 @@ class ImageGenerationTool(Tool):
             effect_class="external_write",
             effect_replay_policy="reconcilable",
             tags=["image", "generation", "creative"],
+            metadata={"search_terms": ["生成图片", "画图", "绘制插图", "生成海报", "参考图", "插画", "illustration", "artwork"]},
         )
 
     def get_schema(self) -> ToolSchema:

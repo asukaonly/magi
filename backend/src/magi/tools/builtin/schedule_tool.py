@@ -155,6 +155,7 @@ class ScheduleTool(Tool):
             "task_intents": ["schedule_task", "manage_reminder", "automation"],
             "domains": ["automation", "scheduler"],
             "operations": ["list", "create", "update", "delete", "run"],
+            "search_terms": ["定时任务", "周期执行", "重复提醒", "定期运行", "任务调度", "timer", "recurring"],
             "tool_hint": "Use for reminders and recurring agent tasks; do not emulate scheduling with shell sleeps.",
         }
 

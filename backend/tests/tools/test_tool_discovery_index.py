@@ -286,3 +286,34 @@ def test_discovery_index_keeps_photo_resolution_ahead_of_generic_chat_attachment
     )
 
     assert results[0]["name"] == "photo_library_resolve_photo_refs"
+
+
+def test_unsegmented_search_uses_local_terms_without_changing_provider_schemas(tmp_path) -> None:
+    from magi.agent.execution.function_calling.tools import build_tools_parameter
+    from magi.bootstrap.runtime_tools import register_runtime_tools
+    from magi.tools.core_tools import CORE_TOOL_CLASSES
+
+    registry = ToolRegistry()
+    for cls in CORE_TOOL_CLASSES:
+        registry.register(cls)
+    register_runtime_tools(registry)
+    registry.register_skill_index({
+        "reconcile": SkillMetadata(
+            name="reconcile", description="检查报销凭证与发票", directory=tmp_path,
+        ),
+    })
+    index = ToolDiscoveryIndex.from_registry(registry)
+    for query, expected in (
+        ("列出当前目录", "file_list"), ("看看这个文件夹", "file_list"),
+        ("杭州气温", "weather"), ("明天的降水概率", "weather"),
+        ("定时执行任务", "schedule"), ("每周重复提醒", "schedule"),
+        ("生成一张插图", "image-generation"), ("绘制水彩插画", "image-generation"),
+        ("审核这笔报销凭证", "reconcile"),
+    ):
+        hits = index.search(query=query, limit=1)
+        assert hits and hits[0]["name"] == expected, (query, hits)
+    matches = index.search(query="file_read", limit=5)
+    assert [row["name"] for row in matches] == ["file_read"]
+    definitions = build_tools_parameter(registry, ["file_list", "weather", "schedule", "image-generation"])
+    assert "search_terms" not in str(definitions)
+    assert "目录浏览" not in str(definitions)

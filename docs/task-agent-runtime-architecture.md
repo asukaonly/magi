@@ -759,6 +759,10 @@ measures provider messages and reserves generation space for chat, task executio
 If the first surface is insufficient, the model may use the resident,
 bounded `find-relevant-tools` capability during the loop. Metadata retrieval and
 L4 advisory reranking happen only inside that explicit discovery step.
+Search indexes local descriptions and optional `metadata.search_terms` without
+putting those terms into provider schemas. It tokenizes contiguous Han text
+with overlapping character pairs on both sides. Exact eligible identifiers
+resolve to their own entry, avoiding unrelated sibling operations.
 The registry filters candidates before scoring using the live run scope,
 model visibility, role, feature flags and blanket denials. The host supplies
 loaded and suppressed names. Neither a prior success rate nor the privileges

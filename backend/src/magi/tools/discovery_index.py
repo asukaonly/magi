@@ -42,6 +42,7 @@ _METADATA_SEARCH_KEYS = (
     "domains",
     "operations",
     "query_shapes",
+    "search_terms",
     "tool_hint",
 )
 _MEMORY_QUERY_TOKENS = {
@@ -214,6 +215,11 @@ class ToolDiscoveryIndex:
             for index, candidate in enumerate(self._candidates)
             if candidate.name not in excluded and (include_names is None or candidate.name in include_names)
         ]
+        # An exact eligible identifier is unambiguous. Avoid recommending
+        # sibling operations that only share a namespace or parameter names.
+        exact = [row for row in corpus if row[1].name == query_text]
+        if exact:
+            corpus = exact
         stats = _build_bm25_stats([tokens for _, _, tokens in corpus])
         scored: list[tuple[float, int, ToolDiscoveryCandidate]] = []
 
@@ -455,6 +461,10 @@ def tokenize_discovery_text(text: str, *, include_english_aliases: bool = True) 
         token = match.lower().strip()
         if len(token) > 1:
             tokens.append(token)
+        # Unsegmented Han text needs overlapping words for BM25. Apply the
+        # same analyzer to user queries, skill text and tool metadata.
+        if len(token) > 2 and not token.isascii():
+            tokens.extend(token[i:i + 2] for i in range(len(token) - 1))
     return tokens
 
 

@@ -186,6 +186,7 @@ class FileListTool(Tool):
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["file", "directory", "list", "structured"],
+            metadata={"search_terms": ["目录浏览", "文件夹列表", "列出文件", "子目录", "folder contents"]},
         )
 
     async def execute(
