@@ -1,4 +1,11 @@
 {
+  "chatLanguage": {
+    "label": "Chat language",
+    "auto": "Auto",
+    "follow": "Reply in the language you use in chat.",
+    "zh": "中文",
+    "en": "English"
+  },
   "clientReset": {
     "checkTitle": "Checking client status…",
     "checkFailed": "Client status could not be read",

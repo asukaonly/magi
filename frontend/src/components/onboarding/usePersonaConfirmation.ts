@@ -60,13 +60,12 @@ export function usePersonaConfirmation({
     () =>
       seedSlug
         ? JSON.stringify([
-            seedLocale,
             seedSlug,
             selectedCustomPersona?.personaId ?? null,
             selectedCustomPersona?.config ?? null,
           ])
         : null,
-    [seedLocale, seedSlug, selectedCustomPersona],
+    [seedSlug, selectedCustomPersona],
   );
   const currentFingerprintRef = useRef(fingerprint);
   currentFingerprintRef.current = fingerprint;

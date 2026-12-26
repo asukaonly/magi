@@ -5,7 +5,7 @@ import {
   useRef,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { LLMConfig } from "../../../api/modules/config";
+import type { LanguageCode, LLMConfig } from "../../../api/modules/config";
 import {
   personasApi,
   type PersonaGenerationIntent,
@@ -29,6 +29,7 @@ import type { PersonaDraftRegistry } from "./usePersonaDraftRegistry";
 
 interface UsePersonaGenerationControllerOptions {
   disabled: boolean;
+  locale: LanguageCode;
   llmConfig?: LLMConfig;
   initialCreationDraft?: PersonaCreationDraft | null;
   onCreationDraftChange?: (draft: PersonaCreationDraft | null) => void;
@@ -39,12 +40,9 @@ interface UsePersonaGenerationControllerOptions {
   registry: PersonaDraftRegistry;
 }
 
-function targetLanguage(language: string): "Chinese" | "English" {
-  return language.startsWith("zh") ? "Chinese" : "English";
-}
-
 export function usePersonaGenerationController({
   disabled,
+  locale,
   llmConfig,
   initialCreationDraft,
   onCreationDraftChange,
@@ -54,7 +52,8 @@ export function usePersonaGenerationController({
   clearTranscript,
   registry,
 }: UsePersonaGenerationControllerOptions) {
-  const { t, i18n } = useTranslation("onboarding");
+  const { t } = useTranslation("onboarding");
+  const targetLanguage = locale === "zh" ? "Chinese" : "English";
   const [state, dispatch] = useReducer(
     personaGenerationReducer,
     createPersonaGenerationState(initialCreationDraft),
@@ -166,7 +165,7 @@ export function usePersonaGenerationController({
         existingJobId,
         disabled,
         llmConfig,
-        targetLanguage: targetLanguage(i18n.language || ""),
+        targetLanguage,
         isActive: () => isActiveOperation(operationId),
         publishDraft: (draft) =>
           publishCreationDraft(draft, operationId),
@@ -195,7 +194,7 @@ export function usePersonaGenerationController({
     [
       clearTranscript,
       disabled,
-      i18n.language,
+      targetLanguage,
       isActiveOperation,
       llmConfig,
       onActiveSeedChange,
@@ -214,7 +213,7 @@ export function usePersonaGenerationController({
       verifyPersonaReference({
         sourceDraft,
         llmConfig,
-        targetLanguage: targetLanguage(i18n.language || ""),
+        targetLanguage,
         isActive: () => isActiveOperation(operationId),
         publishDraft: (draft) =>
           publishCreationDraft(draft, operationId),
@@ -239,7 +238,7 @@ export function usePersonaGenerationController({
         },
       }),
     [
-      i18n.language,
+      targetLanguage,
       isActiveOperation,
       llmConfig,
       publishCreationDraft,
@@ -306,7 +305,7 @@ export function usePersonaGenerationController({
       try {
         const response = await personasApi.resolveGenerationIntent({
           description,
-          target_language: targetLanguage(i18n.language || ""),
+          target_language: targetLanguage,
           llm_override: llmConfig,
         });
         if (!isActiveOperation(operationId)) return;
@@ -355,7 +354,7 @@ export function usePersonaGenerationController({
   }, [
     beginOperation,
     disabled,
-    i18n.language,
+    targetLanguage,
     isActiveOperation,
     llmConfig,
     publishCreationDraft,

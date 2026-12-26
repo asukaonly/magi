@@ -836,9 +836,10 @@ describe("OnboardingFlow (linear 5-step)", () => {
     );
     const earlyPayload = (configApi as any).updateOnboardingDraft.mock
       .calls[0][0] as any;
-    expect(Object.keys(earlyPayload).sort()).toEqual(["language", "llm", "revision"]);
+    expect(Object.keys(earlyPayload).sort()).toEqual(["communication_language", "language", "llm", "revision"]);
     expect(earlyPayload.revision).toBe('a'.repeat(64));
     expect(earlyPayload.language).toBe("zh");
+    expect(earlyPayload.communication_language).toBe("auto");
     expect(earlyPayload.llm.providers.openai.enabled).toBe(true);
     expect(configApi.update).not.toHaveBeenCalled();
 
@@ -891,9 +892,10 @@ describe("OnboardingFlow (linear 5-step)", () => {
 
     await waitFor(() => expect(completeOnboarding).toHaveBeenCalledTimes(1));
     const payload = completeOnboarding.mock.calls[0][0] as any;
-    expect(Object.keys(payload).sort()).toEqual(["language", "llm", "revision"]);
+    expect(Object.keys(payload).sort()).toEqual(["communication_language", "language", "llm", "revision"]);
     expect(payload.revision).toBe('b'.repeat(64));
     expect(payload.language).toBe("zh");
+    expect(payload.communication_language).toBe("auto");
     expect(payload.llm.providers.openai.enabled).toBe(true);
     expect(payload.llm.providers.openai.api_key).toBe("sk-test");
     expect(configApi.testLLMProviderConnection).toHaveBeenCalledTimes(1);
@@ -1669,7 +1671,82 @@ describe("OnboardingFlow (linear 5-step)", () => {
     expect(personasApi.setActive).toHaveBeenCalledTimes(1);
   });
 
-  it("uses the selected device language for persona previews and final persona setup", async () => {
+  it("preserves the chosen identity and trial history when the conversation and interface languages differ", async () => {
+    const user = userEvent.setup();
+    const config = { ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) };
+    const complete = vi.spyOn(configApi, "completeOnboarding").mockResolvedValue({
+      success: true, message: "ok", data: config,
+    });
+    vi.mocked(personasApi.seedPreviews).mockImplementation(async (locale) => ({
+      success: true, message: "ok",
+      data: stubSeedPreviews().map((item) => item.seed_slug === "ember" && locale === "zh"
+        ? { ...item, name: "七号", description: "爱斗嘴" } : item),
+    }));
+    render(<OnboardingFlow initialConfig={config} />);
+    await user.click(screen.getByRole("button", { name: "EN" }));
+    await enterPersonaStep(user);
+    const choice = (code: string) => screen.getByRole("radio", { name: "chatLanguage." + code });
+    expect(choice("auto")).toBeChecked();
+    await user.click(screen.getByTestId("persona-chat-ember"));
+    await user.type(screen.getByPlaceholderText(/composerPlaceholder/i), "hello");
+    await user.click(screen.getByRole("button", { name: /^(personaPreview\.)?send$/i }));
+    await waitFor(() => expect(screen.getByText("hi")).toBeVisible());
+    expect(streamChatPreviewMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      seed_slug: "ember", locale: "en", communication_language: "auto",
+    }));
+    await user.click(screen.getByTestId("persona-back-to-picker"));
+    await user.click(choice("zh"));
+    expect(await screen.findByRole("button", { name: "七号" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("爱斗嘴")).toBeVisible();
+    expect(document.documentElement.lang).toBe("en");
+    await user.click(screen.getByTestId("persona-chat-ember"));
+    await waitFor(() => expect(screen.getByText("hello")).toBeVisible());
+    await user.type(screen.getByPlaceholderText(/composerPlaceholder/i), "在吗");
+    await user.click(screen.getByRole("button", { name: /^(personaPreview\.)?send$/i }));
+    await waitFor(() => expect(streamChatPreviewMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      seed_slug: "ember", locale: "zh", communication_language: "zh",
+      history: [{ role: "user", content: "hello" }, { role: "assistant", content: "hi" }],
+    })));
+    await user.click(screen.getByRole("button", { name: "actions.next" }));
+    await screen.findByText("firstContext.title");
+    expect(configApi.updateOnboardingDraft).toHaveBeenLastCalledWith(expect.objectContaining({
+      language: "en", communication_language: "zh", revision: "b".repeat(64),
+    }));
+    expect(personasApi.setActive).toHaveBeenCalledWith("uuid-ember");
+    await user.click(screen.getByRole("button", { name: "actions.previous" }));
+    await user.click(await screen.findByTestId("persona-back-to-picker"));
+    await user.click(choice("en"));
+    expect(await screen.findByTestId("persona-pick-ember")).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "中文" }));
+    expect(choice("en")).toBeChecked();
+    await waitFor(() => expect(screen.getByText("Ember")).toBeVisible());
+    await user.click(screen.getByRole("button", { name: "actions.next" }));
+    await user.click(await screen.findByRole("button", { name: "actions.skipContext" }));
+    await user.click(await screen.findByRole("button", { name: "actions.enterApp" }));
+    await waitFor(() => expect(complete).toHaveBeenCalledWith(expect.objectContaining({
+      language: "zh", communication_language: "en",
+    })));
+    expect(personasApi.setActive).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the selection through a failed locale fetch and blocks activation on a stale draft", async () => {
+    const user = userEvent.setup();
+    render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) }} />);
+    await enterPersonaStep(user);
+    await user.click(screen.getByTestId("persona-pick-ember"));
+    vi.mocked(personasApi.seedPreviews).mockRejectedValueOnce(new Error("offline"));
+    await user.click(screen.getByRole("radio", { name: "chatLanguage.en" }));
+    expect(await screen.findByText("messages.previewsFailed")).toBeVisible();
+    expect(screen.getByRole("button", { name: "actions.next" })).toBeDisabled();
+    await user.click(screen.getByText("messages.retryPreviews"));
+    expect(await screen.findByTestId("persona-pick-ember")).toHaveAttribute("aria-pressed", "true");
+    vi.mocked(configApi.updateOnboardingDraft).mockRejectedValueOnce({ status: 409 });
+    await user.click(screen.getByRole("button", { name: "actions.next" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "actions.next" })).toBeDisabled());
+    expect(personasApi.setActive).not.toHaveBeenCalled();
+  });
+
+  it("uses the device language as the initial automatic fallback for persona previews and final setup", async () => {
     const user = userEvent.setup();
     localStorageMock.getItem.mockReturnValue(null);
     const completeOnboarding = vi

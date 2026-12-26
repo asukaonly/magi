@@ -1,8 +1,13 @@
+import type { CommunicationLanguage } from '@/api/modules/config';
 import { centerLocalStorage } from '@/runtime/center-storage';
 import { STORAGE_KEYS } from "../../constants/app";
 import { isPersonaPreviewRoute } from "./persona-preview/personaPreviewRoute";
 
 export const ONBOARDING_PROGRESS_VERSION = 1;
+
+export function isCommunicationLanguage(value: unknown): value is CommunicationLanguage {
+  return value === "auto" || value === "zh" || value === "en";
+}
 
 const CREDENTIAL_FIELD_NAMES = new Set([
   "apikey",
@@ -67,11 +72,28 @@ export function sanitizeStoredOnboardingProgress(
       (rawPreferences as Record<string, unknown>).language === "en"
         ? "en"
         : "zh";
+    const { revision } = rawValues as Record<string, unknown>;
+    const { communication_language } = rawPreferences as Record<string, unknown>;
+    const validRevision = typeof revision === "string" && /^[a-f0-9]{64}$/.test(revision);
+    // Normalize the four former English preset keys once at the storage boundary.
+    const custom = Array.isArray(parsed.customPersonas) && parsed.customPersonas.some(
+      (item: unknown) => item && typeof item === "object" && "slug" in item && item.slug === parsed.seedSlug,
+    );
+    const seedSlug = typeof parsed.seedSlug === "string" && !custom
+      ? parsed.seedSlug.replace(/^(xiaoman|qihao|sichen_studio|chichi)_en$/, "$1")
+      : parsed.seedSlug;
     return JSON.stringify({
       version: parsed.version,
       current: parsed.current,
-      values: { preferences: { language } },
-      seedSlug: parsed.seedSlug,
+      values: {
+        revision: validRevision ? revision : undefined,
+        preferences: {
+          language,
+          communication_language: validRevision && isCommunicationLanguage(communication_language)
+            ? communication_language : undefined,
+        },
+      },
+      seedSlug,
       customPersonas: stripOnboardingCredentialFields(parsed.customPersonas),
       personaCreationDraft: stripOnboardingCredentialFields(
         parsed.personaCreationDraft,

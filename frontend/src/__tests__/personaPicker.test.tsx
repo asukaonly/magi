@@ -13,6 +13,7 @@ it.each([
   const onSelect = vi.fn();
   render(
     <PersonaPicker
+      locale={language === "zh-CN" ? "zh" : "en"}
       items={[
         { slug: defaultSlug, name: defaultName, description: 'First', isCustom: false },
         { slug: sampleSlug, name: sampleName, description: 'Second', isCustom: false },
@@ -28,6 +29,9 @@ it.each([
   );
 
   expect(screen.getByText(hint)).toBeVisible();
+  expect(screen.getByText('Second')).toHaveAttribute('lang', language);
+  expect(screen.getByText('Second')).not.toHaveClass('line-clamp-2');
+  expect(screen.getByText('Third')).not.toHaveAttribute('lang');
   const sample = screen.getByTestId(`persona-pick-${sampleSlug}`);
   expect(sample).toHaveAccessibleName(sampleName);
   expect(sample).toHaveAccessibleDescription(`Second ${hint}`);

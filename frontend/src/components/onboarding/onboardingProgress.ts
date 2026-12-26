@@ -18,6 +18,7 @@ import {
 } from "./persona-preview/personaPreviewRoute";
 import {
   ONBOARDING_PROGRESS_VERSION,
+  isCommunicationLanguage,
   sanitizeOnboardingProgressStorage,
   stripOnboardingCredentialFields,
 } from "./onboardingStorage";
@@ -91,9 +92,8 @@ type OnboardingProgressAction = {
 };
 
 interface PersistedOnboardingValues {
-  preferences: {
-    language: string;
-  };
+  revision?: string;
+  preferences: Pick<SystemConfig["preferences"], "language" | "communication_language">;
 }
 
 interface PersistedOnboardingProgressState
@@ -112,8 +112,10 @@ export function serializeOnboardingProgress(
     version: state.version,
     current: state.current,
     values: {
+      revision: state.values.revision ?? undefined,
       preferences: {
-        language: state.values.preferences?.language || "zh",
+        language: state.values.preferences.language,
+        communication_language: state.values.preferences.communication_language,
       },
     },
     seedSlug: state.seedSlug,
@@ -284,12 +286,15 @@ export function restoreOnboardingProgress(
       ...initialConfig,
       preferences: {
         ...initialConfig.preferences,
-        language:
-          (savedLanguage === "en" || savedLanguage === "zh"
-            ? savedLanguage
-            : undefined) ||
-          persistedPreferences?.language ||
-          initialConfig.preferences.language,
+        language: savedLanguage === "en" || savedLanguage === "zh"
+          ? savedLanguage
+          : persistedPreferences?.language === "en" || persistedPreferences?.language === "zh"
+            ? persistedPreferences.language : initialConfig.preferences.language,
+        communication_language:
+          initialConfig.revision && parsed.values.revision === initialConfig.revision &&
+          isCommunicationLanguage(persistedPreferences?.communication_language)
+            ? persistedPreferences.communication_language
+            : initialConfig.preferences.communication_language,
       },
     };
     return {

@@ -4,7 +4,8 @@ import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { personasApi, type SeedPreview } from "../../api/modules/personas";
-import type { LLMConfig } from "../../api/modules/config";
+import { CommunicationLanguageControl } from "@/components/CommunicationLanguageControl";
+import type { CommunicationLanguage, LanguageCode, LLMConfig } from "../../api/modules/config";
 import {
   buildRailItems,
   type CustomPersonaDraft,
@@ -33,11 +34,10 @@ export interface PersonaPreviewChatProps {
   previewsLoading: boolean;
   /** The persona slug selected by the parent onboarding flow. */
   activeSeed: string | null;
-  /**
-   * Seed locale ("zh" / "en") the previews were loaded with — forwarded to the
-   * preview endpoint so a seed_slug resolves against the right preset folder.
-   */
-  locale?: string;
+  locale: LanguageCode;
+  communicationLanguage: CommunicationLanguage;
+  onCommunicationLanguageChange: (language: CommunicationLanguage) => void;
+  onRetryPreviews?: () => void;
   /**
    * The in-progress (unsaved) onboarding LLM config. Passed to the preview
    * endpoint as `llm_override` and to persona generation, so both work before
@@ -74,6 +74,9 @@ export function PersonaPreviewChat({
   previewsLoading,
   activeSeed,
   locale,
+  communicationLanguage,
+  onCommunicationLanguageChange,
+  onRetryPreviews,
   llmConfig,
   onActiveSeedChange,
   disabled,
@@ -87,6 +90,7 @@ export function PersonaPreviewChat({
   onGeneratingChange,
 }: PersonaPreviewChatProps): JSX.Element {
   const { t } = useTranslation("onboarding");
+  const { t: appText } = useTranslation("app");
   const shouldReduceMotion = useReducedMotion() ?? false;
   const registry = usePersonaDraftRegistry({
     initialDrafts: initialCustomPersonas ?? [],
@@ -118,6 +122,7 @@ export function PersonaPreviewChat({
     activeItem,
     disabled,
     locale,
+    communicationLanguage,
     llmConfig,
     registry,
   });
@@ -129,6 +134,7 @@ export function PersonaPreviewChat({
   }, [changeRoute]);
   const generation = usePersonaGenerationController({
     disabled,
+    locale,
     llmConfig,
     initialCreationDraft,
     onCreationDraftChange,
@@ -150,13 +156,14 @@ export function PersonaPreviewChat({
   useEffect(() => {
     if (
       !previewsLoading &&
+      !onRetryPreviews &&
       !disabled &&
       railItems.length > 0 &&
       !railItems.some((item) => item.slug === activeSeed)
     ) {
       onActiveSeedChange(railItems[0].slug);
     }
-  }, [activeSeed, disabled, onActiveSeedChange, previewsLoading, railItems]);
+  }, [activeSeed, disabled, onActiveSeedChange, onRetryPreviews, previewsLoading, railItems]);
 
   const onGeneratingChangeRef = useRef(onGeneratingChange);
   onGeneratingChangeRef.current = onGeneratingChange;
@@ -167,10 +174,9 @@ export function PersonaPreviewChat({
     onGeneratingChangeRef.current?.(creationBlocksNavigation);
   }, [creationBlocksNavigation]);
 
-  const profileLocale = locale || "en";
   const activeProfileKey =
     activeItem && !activeItem.isCustom
-      ? `${profileLocale}:${activeItem.slug}`
+      ? `${locale}:${activeItem.slug}`
       : null;
   const activeProfileState = activeProfileKey
     ? presetProfiles[activeProfileKey]
@@ -188,7 +194,7 @@ export function PersonaPreviewChat({
   const loadPresetProfile = useCallback(
     async (item: RailItem, force = false) => {
       if (item.isCustom || item.config) return;
-      const key = `${profileLocale}:${item.slug}`;
+      const key = `${locale}:${item.slug}`;
       const cached = presetProfiles[key];
       if (!force && cached) {
         return;
@@ -201,7 +207,7 @@ export function PersonaPreviewChat({
       try {
         const response = await personasApi.getPresetConfig(
           item.slug,
-          profileLocale,
+          locale,
         );
         if (!response.data) {
           throw new Error("Persona profile is unavailable");
@@ -217,7 +223,7 @@ export function PersonaPreviewChat({
         }));
       }
     },
-    [presetProfiles, profileLocale],
+    [presetProfiles, locale],
   );
 
   useEffect(() => {
@@ -283,7 +289,16 @@ export function PersonaPreviewChat({
             </h1>
           )}
         </div>
-        {stage === 'detail' && mode !== 'create' ? (
+        {stage === 'picker' ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-sm text-muted-foreground">{appText('chatLanguage.label')}</span>
+            <CommunicationLanguageControl
+              value={communicationLanguage}
+              onChange={onCommunicationLanguageChange}
+              disabled={disabled}
+            />
+          </div>
+        ) : mode !== 'create' ? (
           <div
             role="group"
             aria-label={t('personaPreview.modeLabel', { name: activeItem?.name || '' })}
@@ -321,9 +336,18 @@ export function PersonaPreviewChat({
           </div>
         ) : null}
       </div>
+      {onRetryPreviews && stage === "picker" && (
+        <div role="alert" className="mb-3 flex items-center gap-3 text-sm">
+          {t("messages.previewsFailed")}
+          <button type="button" className="text-primary underline" disabled={disabled} onClick={onRetryPreviews}>
+            {t("messages.retryPreviews")}
+          </button>
+        </div>
+      )}
       <AnimatePresence initial={false} mode="wait">
         {stage === "picker" ? (
           <PersonaPicker
+            locale={locale}
             items={railItems}
             activeSeed={activeSeed}
             disabled={disabled}
@@ -358,6 +382,7 @@ export function PersonaPreviewChat({
         />
       ) : (
         <PersonaPreviewDetail
+          locale={locale}
           item={activeItem}
           mode={mode === "profile" ? "profile" : "chat"}
           profileConfig={activeProfileConfig}

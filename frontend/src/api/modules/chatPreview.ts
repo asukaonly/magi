@@ -8,7 +8,7 @@
 
 import { authenticatedFetch, resolveApiBaseUrl } from '../client';
 import { isRecord } from '../../utils/value-guards';
-import type { LLMConfig } from './config';
+import type { CommunicationLanguage, LanguageCode, LLMConfig } from './config';
 import type { PersonalityConfig } from './personas';
 
 export interface PreviewTurn {
@@ -22,12 +22,9 @@ export type PreviewPersonaOverride = PersonalityConfig;
 export interface ChatPreviewRequest {
   /** A known persona seed. Omit when sending `persona_override` instead. */
   seed_slug?: string;
-  /**
-   * Seed locale folder ("zh" / "en") — selects which bundled preset the
-   * `seed_slug` resolves against (must match the locale the previews were
-   * loaded with). Ignored when `persona_override` is set.
-   */
-  locale?: string;
+  /** The preview uses the unsaved display locale and reply preference. */
+  locale?: LanguageCode;
+  communication_language?: CommunicationLanguage;
   history: PreviewTurn[];
   message: PreviewTurn;
   /**

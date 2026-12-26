@@ -12,6 +12,22 @@ import {
 } from "../components/onboarding/onboardingStorage";
 
 describe("onboarding progress restoration", () => {
+  it("restores an unsaved conversation choice only against its original center revision", () => {
+    const current = { ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) };
+    const progress = restoreOnboardingProgress(null, structuredClone(current), null);
+    progress.values.preferences.communication_language = "zh";
+    progress.seedSlug = "qihao_en";
+    const saved = sanitizeStoredOnboardingProgress(serializeOnboardingProgress(progress));
+    const restored = restoreOnboardingProgress(saved, current, "en");
+    expect(restored.values.preferences).toMatchObject({ language: "en", communication_language: "zh" });
+    expect(restored.seedSlug).toBe("qihao");
+    const newer = { ...current, revision: "c".repeat(64) };
+    expect(restoreOnboardingProgress(saved, newer, "en").values.preferences.communication_language).toBe("auto");
+    const malformed = saved?.replace('"communication_language":"zh"', '"communication_language":"unexpected"');
+    expect(restoreOnboardingProgress(malformed ?? null, current, "en").values.preferences.communication_language).toBe("auto");
+  });
+
+
   it("removes onboarding-authored content while preserving setup progress", () => {
     window.localStorage.setItem(centerStorageKey("magi_onboarding_state"), JSON.stringify({
       version: 1,
@@ -299,7 +315,7 @@ describe("onboarding progress restoration", () => {
     expect(serialized).not.toContain('"***"');
     expect(serialized).not.toContain("api_key");
     expect(JSON.parse(serialized).values).toEqual({
-      preferences: { language: backendConfig.preferences.language },
+      preferences: { language: backendConfig.preferences.language, communication_language: "auto" },
     });
   });
 

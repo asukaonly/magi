@@ -538,12 +538,8 @@ export interface EmbeddingConfigPreflight {
   proposed_identities: Record<VectorLayerId, EmbeddingVectorIdentity | null>;
 }
 
-export interface OnboardingConfigUpdate {
-  revision: string;
-  language: LanguageCode;
-  communication_language?: CommunicationLanguage;
-  llm: LLMConfig;
-}
+export type OnboardingConfigUpdate = Pick<UserPreferences, 'language' | 'communication_language'> &
+  { revision: string; llm: LLMConfig };
 
 export type OnboardingStatus = components['schemas']['OnboardingStatusDataModel'];
 

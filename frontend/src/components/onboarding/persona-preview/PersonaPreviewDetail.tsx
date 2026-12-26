@@ -4,6 +4,7 @@ import { shouldSubmitOnEnter } from '@/utils/keyboard';
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
+import type { LanguageCode } from "@/api/modules/config";
 import type { PersonalityConfig } from "../../../api/modules/personas";
 import { PersonaPreviewStarterChips } from "../PersonaPreviewStarterChips";
 import { PersonaProfilePanel } from "../PersonaProfilePanel";
@@ -17,6 +18,7 @@ import type { PersonaPreviewConversationController } from "./usePersonaPreviewCo
 import { TypingDots } from "./PersonaPreviewPrimitives";
 
 interface PersonaPreviewDetailProps {
+  locale: LanguageCode;
   item?: RailItem;
   mode: "chat" | "profile";
   profileConfig?: PersonalityConfig;
@@ -32,6 +34,7 @@ interface PersonaPreviewDetailProps {
 }
 
 export function PersonaPreviewDetail({
+  locale,
   item,
   mode,
   profileConfig,
@@ -267,7 +270,7 @@ export function PersonaPreviewDetail({
             )}
           </div>
 
-          <PersonaPreviewStarterChips onPick={setDraft} />
+          <PersonaPreviewStarterChips locale={locale} onPick={setDraft} />
 
           {item?.customDraft ? (
             <div

@@ -34,6 +34,8 @@
     "cancel": "取消"
   },
   "messages": {
+    "previewsFailed": "暂时无法加载默认人格。",
+    "retryPreviews": "重试",
     "saveFailed": "保存失败",
     "saveTimedOut": "保存请求一直没有返回，请检查后端状态后重试。配置可能仍在后台写入。",
     "personaSetupTimedOut": "人格启用暂时没有返回，请留在这里重试。",

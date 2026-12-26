@@ -4,11 +4,14 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { LanguageCode } from "@/api/modules/config";
+import { toI18nLanguage } from "@/utils/language";
 import { isDemoCompanion } from "@/runtime/demo/companion";
 import type { RailItem } from "./personaPreviewModel";
 import { PreviewAvatar } from "./PersonaPreviewPrimitives";
 
 interface PersonaPickerProps {
+  locale: LanguageCode;
   items: RailItem[];
   activeSeed: string | null;
   disabled: boolean;
@@ -19,6 +22,7 @@ interface PersonaPickerProps {
 }
 
 export function PersonaPicker({
+  locale,
   items,
   activeSeed,
   disabled,
@@ -46,6 +50,7 @@ export function PersonaPicker({
       <div className="grid grid-cols-2 gap-3 p-1 sm:grid-cols-3 xl:grid-cols-4">
         {items.map((item, index) => {
           const selected = activeSeed === item.slug;
+          const lang = item.isCustom ? undefined : toI18nLanguage(locale);
           const nameId = `${pickerId}-name-${index}`;
           const descriptionId = `${pickerId}-description-${index}`;
           const sampleId = !item.isCustom && isDemoCompanion(item.slug)
@@ -85,10 +90,14 @@ export function PersonaPicker({
                   avatar={item.avatar}
                   size="lg"
                 />
-                <span id={nameId} className="w-full truncate text-sm font-semibold text-foreground">
+                <span lang={lang} id={nameId} className="w-full truncate text-sm font-semibold text-foreground">
                   {item.name}
                 </span>
-                <span id={descriptionId} className="line-clamp-2 min-h-5 w-full wrap-anywhere text-xs leading-5 text-muted-foreground">
+                <span
+                  id={descriptionId}
+                  lang={lang}
+                  className={cn("min-h-5 w-full wrap-anywhere text-xs leading-5 text-muted-foreground", item.isCustom && "line-clamp-2")}
+                >
                   {item.description}
                 </span>
                 {sampleId && (

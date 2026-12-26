@@ -1,5 +1,5 @@
 import type { ChatPreviewRequest } from "../../../api/modules/chatPreview";
-import type { LLMConfig } from "../../../api/modules/config";
+import type { CommunicationLanguage, LanguageCode, LLMConfig } from "../../../api/modules/config";
 import { personasApi } from "../../../api/modules/personas";
 import {
   buildPreviewHistory,
@@ -14,8 +14,8 @@ interface RunPersonaAdjustmentOptions {
   customDraft: CustomPersonaDraft;
   seedSlug: string;
   llmConfig?: LLMConfig;
-  locale?: string;
-  targetLanguage: "Chinese" | "English";
+  locale: LanguageCode;
+  communicationLanguage: CommunicationLanguage;
   registry: PersonaDraftRegistry;
   getTranscripts: () => TranscriptMap;
   updateTranscripts: (
@@ -36,7 +36,7 @@ export async function runPersonaAdjustment({
   seedSlug,
   llmConfig,
   locale,
-  targetLanguage,
+  communicationLanguage,
   registry,
   getTranscripts,
   updateTranscripts,
@@ -48,7 +48,7 @@ export async function runPersonaAdjustment({
     current_config: customDraft.config,
     instruction,
     scope: "auto",
-    target_language: targetLanguage,
+    target_language: locale === "zh" ? "Chinese" : "English",
     intent: customDraft.intent,
     llm_override: llmConfig,
   });
@@ -113,5 +113,6 @@ export async function runPersonaAdjustment({
     message: { role: "user", content: lastUser.content },
     llm_override: llmConfig,
     locale,
+    communication_language: communicationLanguage,
   });
 }

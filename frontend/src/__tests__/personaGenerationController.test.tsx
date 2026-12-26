@@ -84,6 +84,7 @@ function ambiguousResolution(name: string): {
 function controllerOptions(initialCreationDraft: PersonaCreationDraft) {
   return {
     disabled: false,
+    locale: "zh" as const,
     initialCreationDraft,
     onActiveSeedChange: vi.fn(),
     onGenerated: vi.fn(),

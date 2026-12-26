@@ -5,7 +5,7 @@ import {
   type ChatPreviewRequest,
   type PreviewTurn,
 } from "../../../api/modules/chatPreview";
-import type { LLMConfig } from "../../../api/modules/config";
+import type { CommunicationLanguage, LanguageCode, LLMConfig } from "../../../api/modules/config";
 import {
   buildPreviewHistory,
   createStableId,
@@ -74,7 +74,8 @@ interface UsePersonaPreviewConversationOptions {
   activeSeed: string | null;
   activeItem?: RailItem;
   disabled: boolean;
-  locale?: string;
+  locale: LanguageCode;
+  communicationLanguage: CommunicationLanguage;
   llmConfig?: LLMConfig;
   registry: PersonaDraftRegistry;
 }
@@ -84,10 +85,11 @@ export function usePersonaPreviewConversation({
   activeItem,
   disabled,
   locale,
+  communicationLanguage,
   llmConfig,
   registry,
 }: UsePersonaPreviewConversationOptions) {
-  const { t, i18n } = useTranslation("onboarding");
+  const { t } = useTranslation("onboarding");
   const [state, dispatch] = useReducer(conversationReducer, INITIAL_STATE);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -189,6 +191,7 @@ export function usePersonaPreviewConversation({
     if (
       disabled ||
       !activeSeed ||
+      !activeItem ||
       !message ||
       sendInFlightRef.current ||
       adjustmentInFlightRef.current
@@ -216,6 +219,7 @@ export function usePersonaPreviewConversation({
       await deliverReply(seed, streamGroupId, {
         seed_slug: personaOverride ? undefined : seed,
         locale,
+        communication_language: communicationLanguage,
         persona_override: personaOverride,
         history: snapshotHistory,
         message: userTurn,
@@ -234,6 +238,7 @@ export function usePersonaPreviewConversation({
     disabled,
     llmConfig,
     locale,
+    communicationLanguage,
     deliverReply,
   ]);
 
@@ -263,9 +268,7 @@ export function usePersonaPreviewConversation({
         seedSlug: seed,
         llmConfig,
         locale,
-        targetLanguage: (i18n.language || "").startsWith("zh")
-          ? "Chinese"
-          : "English",
+        communicationLanguage,
         registry,
         getTranscripts: () => stateRef.current.transcripts,
         updateTranscripts,
@@ -293,7 +296,7 @@ export function usePersonaPreviewConversation({
     activeItem,
     activeSeed,
     disabled,
-    i18n.language,
+    communicationLanguage,
     llmConfig,
     locale,
     registry,

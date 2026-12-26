@@ -30,8 +30,8 @@ import type {
   LLMConfig,
   SystemConfig,
 } from "../../api/modules/config";
-import { personasApi } from "../../api/modules/personas";
-import type { SeedPreview } from "../../api/modules/personas";
+import { toI18nLanguage } from "@/utils/language";
+import { usePersonaPreviews } from "./usePersonaPreviews";
 import {
   listInstallable,
   type InstallableCatalogMode,
@@ -76,10 +76,6 @@ import type { PersonaPreviewRoute } from "./persona-preview/personaPreviewRoute"
 
 const STORAGE_KEY = STORAGE_KEYS.ONBOARDING_STATE;
 const ONBOARDING_SAVE_TIMEOUT_MS = 20_000;
-const normalizeLanguageCode = (language?: string): LanguageCode =>
-  language === "en" ? "en" : "zh";
-const toI18nLanguage = (language?: string): "en" | "zh-CN" =>
-  language === "en" ? "en" : "zh-CN";
 const LLM_SETUP_STEP = 1;
 const PERSONA_STEP = 2;
 const FIRST_CONTEXT_STEP = 3;
@@ -170,11 +166,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const historyImportFlowRef = useRef<HistoryImportFlowHandle | null>(null);
   const [leavingPreview, setLeavingPreview] = useState(false);
   const finishInFlightRef = useRef(false);
-  const [renderLanguage, setRenderLanguage] = useState(() =>
-    toI18nLanguage(
-      onboardingProgress.values.preferences?.language || "zh",
-    ),
-  );
+  const { language: onboardingLanguage, communication_language: communicationLanguage } =
+    onboardingProgress.values.preferences;
   const llmSetup = useOnboardingLlmSetup(onboardingProgress.values.llm);
   const {
     value: llmValue,
@@ -200,6 +193,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const lastPersistedDraftFingerprintRef = useRef(
     JSON.stringify({
       language: initialConfig.preferences.language,
+      communication_language: initialConfig.preferences.communication_language,
       llm: initialConfig.llm,
     }),
   );
@@ -231,10 +225,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
   }, []);
 
-  // Persona previews (loaded once on mount for the active locale).
-  const [seedPreviews, setSeedPreviews] = useState<SeedPreview[]>([]);
-  const [seedPreviewsLoading, setSeedPreviewsLoading] = useState(true);
-
   const debugI18n = localStorage.getItem("magi_i18n_debug") === "1";
 
   useEffect(() => {
@@ -245,9 +235,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   }, []);
 
   useEffect(() => {
-    const formLanguage = normalizeLanguageCode(
-      onboardingProgress.values.preferences?.language,
-    );
+    const formLanguage = onboardingLanguage;
     if (initializedLanguageRef.current === formLanguage) {
       return;
     }
@@ -256,15 +244,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
     localStorage.setItem("magi_language", formLanguage);
     document.documentElement.lang = configuredLanguage;
-    setRenderLanguage(configuredLanguage);
 
     if ((i18n.resolvedLanguage || i18n.language) !== configuredLanguage) {
       void i18n.changeLanguage(configuredLanguage);
     }
-  }, [
-    i18n,
-    onboardingProgress.values.preferences?.language,
-  ]);
+  }, [i18n, onboardingLanguage]);
 
   // Runtime location is selected before the center-owned configuration steps.
   const steps = useMemo(
@@ -279,19 +263,12 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   );
 
   const isLastStep = current === steps.length - 1;
-  const onboardingLanguage = renderLanguage.startsWith("zh") ? "zh" : "en";
-  const readConfig = (): SystemConfig => ({
-    ...onboardingProgressRef.current.values,
-    preferences: {
-      ...onboardingProgressRef.current.values.preferences,
-      language: normalizeLanguageCode(onboardingProgressRef.current.values.preferences.language),
-    },
-  });
-
-  // Seed locale folder ("zh" / "en"). Drives both which previews we load and
-  // which preset folder the preview chat resolves a seed_slug against — they
-  // must agree, or the backend can't find the seed.
-  const seedLocale = onboardingLanguage;
+  const readConfig = (): SystemConfig => {
+    const { values } = onboardingProgressRef.current;
+    return { ...values, preferences: { ...values.preferences } };
+  };
+  const seedLocale = communicationLanguage === "auto" ? onboardingLanguage : communicationLanguage;
+  const preview = usePersonaPreviews(seedLocale);
   const selectedCustomPersona = useMemo(
     () => customPersonas.find((draft) => draft.slug === seedSlug) ?? null,
     [customPersonas, seedSlug],
@@ -303,32 +280,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   });
   const personaConfirming = personaConfirmation.confirming;
   const personaConfirmationError = personaConfirmation.error;
-
-  // Load persona seed previews for the current locale once on mount and when
-  // language changes. This keeps the avatar rail in sync with i18n.
-  useEffect(() => {
-    let cancelled = false;
-    const locale = seedLocale;
-    setSeedPreviewsLoading(true);
-    setSeedPreviews([]);
-    void (async () => {
-      try {
-        const resp = await personasApi.seedPreviews(locale);
-        if (cancelled) return;
-        const data = resp.data ?? [];
-        setSeedPreviews(Array.isArray(data) ? data : []);
-      } catch {
-        // Persona preview is best-effort; chat preview server may be offline.
-      } finally {
-        if (!cancelled) {
-          setSeedPreviewsLoading(false);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [seedLocale]);
 
   useEffect(() => {
     if (current < 1 || installablePreloadStartedRef.current) {
@@ -408,16 +359,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     };
   }, [debugI18n, i18n]);
 
-  useEffect(() => {
-    const handleLanguageChanged = (lng: string) => {
-      setRenderLanguage(toI18nLanguage(lng));
-    };
-    i18n.on("languageChanged", handleLanguageChanged);
-    return () => {
-      i18n.off("languageChanged", handleLanguageChanged);
-    };
-  }, [i18n]);
-
   const handleLlmChange = (next: LLMConfig) => {
     llmSetup.change(next);
     saveProgress({ ...readConfig(), llm: next });
@@ -435,9 +376,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   const markFirstContextHandled = () => {
     const values = readConfig();
-    if (!values.preferences) {
-      values.preferences = { ...initialConfig.preferences };
-    }
     saveProgress(
       values,
       seedSlug,
@@ -513,12 +451,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const persistOnboardingDraft = async (): Promise<boolean> => {
     if (writeIssue || draftWriteInFlightRef.current) return false;
     const values = readConfig();
-    if (!values.preferences) {
-      values.preferences = { ...initialConfig.preferences };
-    }
     values.llm = llmValue;
     const payload = {
-      language: normalizeLanguageCode(values.preferences.language),
+      language: values.preferences.language,
+      communication_language: values.preferences.communication_language,
       llm: values.llm,
     };
     const fingerprint = JSON.stringify(payload);
@@ -652,6 +588,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         configApi.completeOnboarding({
           revision: onboardingRevisionRef.current ?? '',
           language: values.preferences.language,
+          communication_language: values.preferences.communication_language,
           llm: values.llm,
         }),
         ONBOARDING_SAVE_TIMEOUT_MS,
@@ -706,14 +643,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const firstContextStoryError = firstContextSubmission.error;
 
   /** Keep device language available throughout setup. */
-  const handleLanguageChange = (lang: "zh" | "en") => {
+  const handleLanguageChange = (language: LanguageCode) => {
     const values = readConfig();
-    saveProgress({ ...values, preferences: { ...values.preferences, language: lang } });
-    localStorage.setItem("magi_language", lang);
-    const mapped = toI18nLanguage(lang);
-    document.documentElement.lang = mapped;
-    setRenderLanguage(mapped);
-    void i18n.changeLanguage(mapped);
+    saveProgress({ ...values, preferences: { ...values.preferences, language } });
   };
 
   const handleNext = async () => {
@@ -729,11 +661,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
 
     if (current === PERSONA_STEP) {
-      if (!(await confirmPersonaSelection())) {
-        return;
-      }
-      const persisted = await persistOnboardingDraft();
-      if (!persisted) {
+      if (!(await persistOnboardingDraft()) || !(await confirmPersonaSelection())) {
         return;
       }
     }
@@ -866,6 +794,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const nextDisabled =
     navigationPending ||
     (current === LLM_SETUP_STEP && !llmValid) ||
+    (current === PERSONA_STEP && !selectedCustomPersona && (preview.loading || preview.failed)) ||
     historyImportRestoring ||
     historyImportPreparingSelection ||
     (historyImportAwaitingConfirmation && !historyImportActionState.canConfirm);
@@ -891,8 +820,15 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     if (current === PERSONA_STEP) {
       return (
         <PersonaPreviewChat
-          previews={seedPreviews}
-          previewsLoading={seedPreviewsLoading}
+          previews={preview.previews}
+          previewsLoading={preview.loading}
+          onRetryPreviews={preview.failed ? preview.retry : undefined}
+          communicationLanguage={communicationLanguage}
+          onCommunicationLanguageChange={(choice) => {
+            if (personaConfirmationError) invalidatePersonaConfirmation();
+            const values = readConfig();
+            saveProgress({ ...values, preferences: { ...values.preferences, communication_language: choice } });
+          }}
           activeSeed={seedSlug}
           disabled={personaConfirming || saving}
           confirmationError={personaConfirmationError}

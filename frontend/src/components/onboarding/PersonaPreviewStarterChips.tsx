@@ -2,9 +2,12 @@ import { useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ChevronDown, MessageCircleQuestion } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { LanguageCode } from '@/api/modules/config';
+import { toI18nLanguage } from '@/utils/language';
 import { cn } from '@/lib/utils';
 
 export interface PersonaPreviewStarterChipsProps {
+  locale: LanguageCode;
   onPick: (prompt: string) => void;
 }
 
@@ -16,6 +19,7 @@ const CHIP_KEYS = [
 ] as const;
 
 export function PersonaPreviewStarterChips({
+  locale,
   onPick,
 }: PersonaPreviewStarterChipsProps): JSX.Element {
   const { t } = useTranslation('onboarding');
@@ -49,11 +53,12 @@ export function PersonaPreviewStarterChips({
           className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2"
         >
           {CHIP_KEYS.map((key) => {
-            const label = t(key);
+            const label = t(key, { lng: toI18nLanguage(locale) });
             return (
               <button
                 type="button"
                 key={key}
+                lang={toI18nLanguage(locale)}
                 onClick={() => onPick(label)}
                 className="group flex min-w-0 items-center gap-2.5 rounded-lg border border-border/60 bg-card px-3 py-2.5 text-left text-[13px] leading-5 text-muted-foreground shadow-[0_1px_2px_hsl(var(--shadow-color)/0.04)] transition-[border-color,color,box-shadow] duration-200 hover:border-primary/35 hover:text-foreground hover:shadow-[0_4px_14px_-10px_hsl(var(--shadow-color)/0.22)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
               >

@@ -12,7 +12,7 @@ vi.mock('react-i18next', () => ({
 
 describe('PersonaPreviewStarterChips', () => {
   it('renders four starter prompts expanded by default', () => {
-    render(<PersonaPreviewStarterChips onPick={() => {}} />);
+    render(<PersonaPreviewStarterChips locale="zh" onPick={() => {}} />);
     const grid = screen.getByTestId('persona-preview-starter-prompts');
     expect(within(grid).getAllByRole('button')).toHaveLength(4);
     expect(screen.getByTestId('persona-starter-prompts-toggle')).toHaveAttribute(
@@ -23,7 +23,7 @@ describe('PersonaPreviewStarterChips', () => {
 
   it('invokes onPick with the starter prompt when clicked', async () => {
     const onPick = vi.fn();
-    render(<PersonaPreviewStarterChips onPick={onPick} />);
+    render(<PersonaPreviewStarterChips locale="zh" onPick={onPick} />);
     const grid = screen.getByTestId('persona-preview-starter-prompts');
     await userEvent.click(within(grid).getAllByRole('button')[0]);
     expect(onPick).toHaveBeenCalledOnce();
@@ -32,7 +32,7 @@ describe('PersonaPreviewStarterChips', () => {
   });
 
   it('collapses and re-expands via the toggle', async () => {
-    render(<PersonaPreviewStarterChips onPick={() => {}} />);
+    render(<PersonaPreviewStarterChips locale="zh" onPick={() => {}} />);
     const toggle = screen.getByTestId('persona-starter-prompts-toggle');
 
     await userEvent.click(toggle);

@@ -51,6 +51,12 @@ const previews: SeedPreview[] = [
   },
 ];
 
+const languageProps = {
+  locale: 'zh' as const,
+  communicationLanguage: 'auto' as const,
+  onCommunicationLanguageChange: vi.fn(),
+};
+
 type ControlledPersonaPreviewProps = Omit<
   ComponentProps<typeof PersonaPreviewChat>,
   | 'activeSeed'
@@ -58,7 +64,9 @@ type ControlledPersonaPreviewProps = Omit<
   | 'previewsLoading'
   | 'disabled'
   | 'confirmationError'
+  | keyof typeof languageProps
 > & {
+  locale?: 'zh' | 'en';
   initialActiveSeed?: string | null;
   onActiveSeedChange?: (seedSlug: string | null) => void;
   previewsLoading?: boolean;
@@ -78,6 +86,7 @@ function ControlledPersonaPreview({
 
   return (
     <PersonaPreviewChat
+      {...languageProps}
       {...props}
       activeSeed={activeSeed}
       previewsLoading={previewsLoading}
@@ -239,7 +248,7 @@ describe('PersonaPreviewChat', () => {
 
     expect(await screen.findByTestId('persona-profile-panel')).toBeInTheDocument();
     expect(screen.getByText('A precise assistant with a guarded honest streak.')).toBeInTheDocument();
-    expect(presetSpy).toHaveBeenCalledWith('nova', 'en');
+    expect(presetSpy).toHaveBeenCalledWith('nova', 'zh');
     expect(screen.queryByPlaceholderText(/composerPlaceholder/i)).not.toBeInTheDocument();
 
     const closenessToggle = screen.getByRole('button', {
@@ -400,6 +409,7 @@ describe('PersonaPreviewChat', () => {
     const onActiveSeedChange = vi.fn();
     const { rerender } = render(
       <PersonaPreviewChat
+        {...languageProps}
         previews={[]}
         previewsLoading
         activeSeed="ember"
@@ -413,6 +423,7 @@ describe('PersonaPreviewChat', () => {
 
     rerender(
       <PersonaPreviewChat
+        {...languageProps}
         previews={previews}
         previewsLoading={false}
         activeSeed="ember"
@@ -433,6 +444,7 @@ describe('PersonaPreviewChat', () => {
     const onActiveSeedChange = vi.fn();
     const { rerender } = render(
       <PersonaPreviewChat
+        {...languageProps}
         previews={[]}
         previewsLoading
         activeSeed="missing"
@@ -446,6 +458,7 @@ describe('PersonaPreviewChat', () => {
 
     rerender(
       <PersonaPreviewChat
+        {...languageProps}
         previews={previews}
         previewsLoading={false}
         activeSeed="missing"
@@ -588,6 +601,7 @@ describe('PersonaPreviewChat', () => {
 
     render(
       <PersonaPreviewChat
+        {...languageProps}
         previews={[]}
         previewsLoading
         activeSeed="ember"
