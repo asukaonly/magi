@@ -9,6 +9,7 @@ from magi.context.contracts import PromptPackage
 from magi.context.renderer import PromptContextRenderer, is_cjk_persona_plan
 from magi.context.scenarios import Scenario
 from magi.context.service import ContextAssemblyService
+from magi.personality.communication import ConversationLanguage
 from magi.personality.loader import PersonalityConfig
 
 
@@ -16,6 +17,7 @@ async def build_preview_prompt_package(
     *,
     persona_config: PersonalityConfig,
     user_message: str,
+    conversation_language: ConversationLanguage | None = None,
 ) -> PromptPackage:
     """Return the same persona-aware prompt package used by a first chat turn.
 
@@ -50,6 +52,7 @@ async def build_preview_prompt_package(
         tools=[],
         scenario=Scenario.CHAT,
         include_tool_catalog=False,
+        conversation_language=conversation_language,
         persona_id=persona_id,
     )
     availability = (

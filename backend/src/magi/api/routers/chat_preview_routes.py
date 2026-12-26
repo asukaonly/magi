@@ -19,7 +19,6 @@ Tests inject their own callables for isolation.
 
 from __future__ import annotations
 
-import json
 import time
 from typing import TYPE_CHECKING, Any, AsyncIterator, Callable, Optional
 
@@ -45,6 +44,7 @@ from magi.chat_preview import (
 from magi.config import get_config
 from magi.core.chat_expression import parse_chat_expression
 from magi.core.logger import get_logger
+from magi.personality.communication import ConversationLanguage
 from magi.personality.loader import PersonalityConfig
 from magi.api.services.config_secrets import (
     llm_settings_have_masked_secrets,
@@ -110,6 +110,7 @@ def build_default_chat_preview_router(
         # for an unknown seed or a config (override or persisted) with no core
         # model selected — instead of leaking a 500 mid-stream.
         try:
+            language = ConversationLanguage(request.communication_language, request.locale)
             if request.persona_override is not None:
                 persona_config = PersonalityConfig.from_dict(
                     request.persona_override.model_dump()
@@ -117,11 +118,12 @@ def build_default_chat_preview_router(
             else:
                 resolve_persona = persona_loader_dep()
                 # Raises ValueError → 400 if the seed is unknown.
-                persona_config = resolve_persona(request.seed_slug, request.locale)
+                persona_config = resolve_persona(request.seed_slug, language.locale)
 
             prompt_package = await build_preview_prompt_package(
                 persona_config=persona_config,
                 user_message=request.message.content,
+                conversation_language=language,
             )
             llm_override = _normalize_llm_override(request.llm_override)
             core_model = core_model_dep(llm_override)
@@ -165,19 +167,9 @@ def _resolve_persona_config(seed_slug: str, locale: str) -> PersonalityConfig:
     UI can show is resolvable here, even before the persona registry has been
     seeded (which only happens at the end of onboarding).
     """
-    from magi.personality.persona_seed import _seed_dir
+    from magi.personality.persona_seed import load_preset
 
-    if not seed_slug.isidentifier():
-        raise ValueError("Invalid preset key")
-    seed_file = _seed_dir(locale) / f"{seed_slug}.json"
-    try:
-        data = json.loads(seed_file.read_text(encoding="utf-8"))
-    except Exception as exc:  # FileNotFoundError, JSON errors, etc.
-        raise ValueError(f"unknown seed: {seed_slug}") from exc
-
-    if not isinstance(data, dict):
-        raise ValueError(f"unknown seed: {seed_slug}")
-    return PersonalityConfig.from_dict(data)
+    return load_preset(seed_slug, locale)
 
 
 async def _build_preview_delivery(

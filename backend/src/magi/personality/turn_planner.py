@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import datetime
 from typing import Any
 
+from .communication import ConversationLanguage
 from .loader import PersonalityConfig, Register
 from .session_state import SESSION_STATE_TAGS
 
@@ -145,6 +146,8 @@ class PersonaTurnPlan:
     shared_norms: list[dict[str, str]] = field(default_factory=list)
     selected_examples: list[str] = field(default_factory=list)
     recent_user_context_cue: str | None = None
+    conversation_language: ConversationLanguage | None = None
+    localized_names: tuple[str, str] | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -298,10 +301,17 @@ class PersonaTurnPlanner:
         milestones: list[dict[str, Any]] | None = None,
         shared_norms: list[dict[str, Any]] | None = None,
         recent_user_context_cue: str | None = None,
+        conversation_language: ConversationLanguage | None = None,
     ) -> PersonaTurnPlan:
         """Build a per-turn persona behavior plan."""
+        source = config or PersonalityConfig()
+        localized_names = None
+        if conversation_language is not None and isinstance(source, PersonalityConfig):
+            if source.translations:
+                localized_names = (source.for_locale("zh").name, source.for_locale("en").name)
+            source = conversation_language.project(source)
         turn = _TurnPlanningContext(
-            config=config or PersonalityConfig(),
+            config=source,
             user_message=str(user_message or ""),
             tools=_normalized_tools(tools),
             relationship=relationship or {},
@@ -321,6 +331,8 @@ class PersonaTurnPlanner:
             shared_norms=shared_norms,
         )
         plan = self._build_turn_plan(turn, state)
+        plan.conversation_language = conversation_language
+        plan.localized_names = localized_names
         plan.recent_user_context_cue = str(recent_user_context_cue or "").strip() or None
         return plan
 

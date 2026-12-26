@@ -7,6 +7,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 from magi.config.models import LLMSettings
+from magi.i18n import CommunicationLanguage
 from magi.api.routers.personality_config_schemas import PersonalityConfigModel
 
 
@@ -41,7 +42,8 @@ class PreviewMessageRequest(BaseModel):
     seed_slug: Optional[str] = Field(default=None)
     # Seed locale folder ("zh" / "en"); selects which bundled preset file the
     # ``seed_slug`` resolves against. Ignored when ``persona_override`` is set.
-    locale: str = Field(default="en")
+    locale: Literal["zh", "en"] = "en"
+    communication_language: CommunicationLanguage = "auto"
     history: list[PreviewTurn] = Field(default_factory=list, max_length=20)
     message: PreviewTurn
     llm_override: Optional[LLMSettings] = Field(

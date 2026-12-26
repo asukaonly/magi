@@ -372,6 +372,18 @@ Each optional example uses `[User: ...]`, a newline, and a good reply. The syste
 
 Shared conversation rules enforce truthfulness, privacy, task completeness, and explicit user needs. They do not prescribe one emotional response or a hard conversational length for every persona. Ambiguous complaints can invite practical help, humor, or listening according to the persona and context. Relationship depth and session carryover never unlock honesty or reduce task reliability. Fictional backstory does not establish real activities or shared memories.
 
+The chat service captures the center conversation preference before its first
+asynchronous lookup. Preview supplies the unsaved choice directly. The Personality
+Layer selects an authored resource and retains both names for a bilingual preset.
+Automatic mode uses the center fallback for a stable presentation (the preview
+locale during setup). The model follows the user's conversational language in
+context. Explicit requests for this turn and applicable relationship agreements
+take precedence. An acknowledgment, quote, code fragment or the requested
+language of an artifact alone does not change the conversation preference.
+These instructions live in the per-turn working context. Nothing writes a
+detected language to the registry, memory or settings. Custom profiles keep
+their authored identity. Non-chat jobs retain their own output contracts.
+
 The normal reply prompt has no permanent generic dialogue demonstrations. Segmentation has one compact format hint when conversation rhythm is enabled. First-contact openings use identity, idiolect, first-contact instructions, and governed context without borrowing chat examples.
 
 Both bundles offer the same four perspectives in display order. The first is

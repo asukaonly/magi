@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 from ..memory.chat_association import ChatAssociation
 from ..memory.use_context import OWNER_PRIVATE, current_use
 from ..memory.l0.contracts import AttentionExchange
+from ..personality.communication import ConversationLanguage
 from ..personality.feature_flags import get_personality_feature_flags
 from ..personality.loader import PersonalityConfig
 from ..personality.reflection_policy import PersonaChatState
@@ -46,6 +47,7 @@ class PromptSelfMemoryMixin:
         persona_turn_plan: "Optional[PersonaTurnPlan]" = None,
         persona_name: str,
         allow_implicit_memory: bool = True,
+        conversation_language: ConversationLanguage | None = None,
         recent_exchanges: tuple[AttentionExchange, ...] = (),
     ) -> SelfMemoryContext:
         payload = (retrieved_memory_payload or {}) if allow_implicit_memory else {}
@@ -143,6 +145,7 @@ class PromptSelfMemoryMixin:
                 selected_tools=selected_tools,
                 recent_user_context_cue=recent_user_context_cue,
                 shared_norms=state.norms,
+                conversation_language=conversation_language,
                 allow_implicit_memory=allow_implicit_memory,
             )
 
@@ -169,6 +172,7 @@ class PromptSelfMemoryMixin:
         recent_user_context_cue: str | None = None,
         shared_norms: list[dict[str, Any]] | None = None,
         allow_implicit_memory: bool = True,
+        conversation_language: ConversationLanguage | None = None,
     ) -> PersonaTurnPlan:
         config = PersonalityConfig()
         session_state = None
@@ -200,6 +204,7 @@ class PromptSelfMemoryMixin:
             session_state=session_state,
             milestones=milestones,
             shared_norms=shared_norms,
+            conversation_language=conversation_language,
             recent_user_context_cue=recent_user_context_cue,
         )
 

@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 from ..core.logger import get_logger
 from ..memory.l0.contracts import AttentionExchange
+from ..personality.communication import ConversationLanguage
 from ..memory.use_context import current_use
 from .assembler import PromptContextAssembler, PromptContextRenderer
 from .contracts import ChatAssociationRequest, PromptPackage
@@ -97,7 +98,10 @@ class ContextAssemblyService:
         allow_implicit_memory: bool = True,
         chat_association: ChatAssociationRequest | None = None,
         recent_exchanges: tuple[AttentionExchange, ...] = (),
+        conversation_language: ConversationLanguage | None = None,
     ) -> PromptPackage:
+        if scenario == Scenario.CHAT and conversation_language is None:
+            conversation_language = ConversationLanguage.configured()
         policy = self._policy.decide(
             user_message=user_message,
             task_category=task_category,
@@ -179,6 +183,7 @@ class ContextAssemblyService:
             attachments=list(attachments or []),
             allow_implicit_memory=allow_implicit_memory,
             recent_exchanges=recent_exchanges if allow_implicit_memory and scenario == Scenario.CHAT else (),
+            conversation_language=conversation_language,
         )
         if resolved_persona_id:
             prompt_context.metadata["persona_id"] = resolved_persona_id

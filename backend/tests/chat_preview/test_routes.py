@@ -446,6 +446,7 @@ async def test_locale_preset_reaches_normal_prompt_assembly(tmp_path, monkeypatc
     from magi.personality import persona_seed
     from magi.api.routers.chat_preview_routes import _resolve_persona_config
     from magi.chat_preview import build_preview_prompt_package
+    from magi.personality.communication import ConversationLanguage
 
     bundled = json.loads((persona_seed._seed_dir("zh") / "xiaoman.json").read_text())
     expected = PersonalityConfig.from_dict(bundled)
@@ -469,7 +470,9 @@ async def test_locale_preset_reaches_normal_prompt_assembly(tmp_path, monkeypatc
     ]:
         config = _resolve_persona_config("xiaoman", locale)
         assert config.identity_core.identity_statement == identity
-        package = await build_preview_prompt_package(persona_config=config, user_message="hi")
+        package = await build_preview_prompt_package(
+            persona_config=config, user_message="hi", conversation_language=ConversationLanguage("auto", locale),
+        )
         assert identity in package.system_prompt and other not in package.system_prompt
         assert ("# 角色：小满" if locale == "zh" else "# Persona: May") in package.system_prompt
         marker = "# 本轮指引" if locale == "zh" else "# Persona Turn Steer"
@@ -522,6 +525,21 @@ def test_post_preview_threads_locale_to_loader() -> None:
         b"".join(response.iter_bytes())
 
     assert seen == {"seed_slug": "sumen_listener", "locale": "zh"}
+
+
+def test_preview_uses_unsaved_communication_language_without_editing_device_or_center() -> None:
+    captured = {}
+    client = TestClient(_capture_prompt_app(captured))
+    payload = {
+        "seed_slug": "qihao", "locale": "en", "communication_language": "zh", "history": [],
+        "message": {"role": "user", "content": "OK"},
+    }
+    result = client.post("/chat/preview", json=payload, headers={"Accept-Language": "en"})
+    assert result.status_code == 200
+    assert "qihao-zh" in captured["system_prompt"]
+    assert any("Default conversation language: Simplified Chinese" in entry["content"]
+               for entry in captured["messages"])
+    assert client.post("/chat/preview", json={**payload, "communication_language": "XX"}).status_code == 422
 
 
 def test_post_preview_requires_seed_or_override() -> None:

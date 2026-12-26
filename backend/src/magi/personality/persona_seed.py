@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from ..core.logger import get_logger
 from ..i18n import is_zh_language
 from ..utils.packaged_paths import get_backend_root
+from .loader import PersonalityConfig
 from .persona_repository import PersonaRepository
 
 if TYPE_CHECKING:
@@ -72,6 +73,34 @@ async def sync_builtin_personas(
     return ran, result or []
 
 
+def _read_bundle(seed_slug: str, locale: str) -> tuple[str, dict[str, str]]:
+    if not seed_slug.isidentifier() or locale not in SEED_LOCALES:
+        raise ValueError("Invalid preset key or locale")
+    filename = f"{seed_slug}.json"
+    raw = (_seed_dir(locale) / filename).read_text(encoding="utf-8")
+    translations: dict[str, str] = {}
+    for lang in SEED_LOCALES:
+        sibling = _seed_dir(lang) / filename
+        if lang != locale and sibling.is_file():
+            translations[lang] = sibling.read_text(encoding="utf-8")
+    if not all(isinstance(json.loads(value), dict) for value in (raw, *translations.values())):
+        raise ValueError("Invalid persona object")
+    return raw, translations
+
+
+def load_preset(seed_slug: str, locale: str) -> PersonalityConfig:
+    """Resolve both names and the same authored voice as a registered preset."""
+    try:
+        raw, translations = _read_bundle(seed_slug, locale)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"unknown seed: {seed_slug}") from exc
+    config = PersonalityConfig.from_dict(json.loads(raw))
+    config.translations = {
+        lang: PersonalityConfig.from_dict(json.loads(value)) for lang, value in translations.items()
+    }
+    return config
+
+
 async def seed_builtin_personas(
     repo: PersonaRepository,
     locale: str,
@@ -90,14 +119,7 @@ async def seed_builtin_personas(
         seed_slug = preset_file.stem
 
         try:
-            raw = preset_file.read_text(encoding="utf-8")
-            translations: dict[str, str] = {}
-            for lang in SEED_LOCALES:
-                sibling = _seed_dir(lang) / preset_file.name
-                if lang != locale and sibling.is_file():
-                    translations[lang] = sibling.read_text(encoding="utf-8")
-            if not all(isinstance(json.loads(value), dict) for value in (raw, *translations.values())):
-                raise ValueError("Invalid persona object")
+            raw, translations = _read_bundle(seed_slug, locale)
         except (OSError, ValueError):
             logger.warning("Invalid seed preset, skipping: %s", preset_file)
             continue

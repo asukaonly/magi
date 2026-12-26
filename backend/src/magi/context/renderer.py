@@ -13,6 +13,7 @@ from ..config import get_user_preference
 from ..config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
 from ..personality.turn_planner import PersonaTurnPlan
 from .association_rendering import association_sections
+from .conversation_language import render_conversation_language
 from .personal_recall import personal_recall_guidance
 from .recent_life_brief import RECENT_LIFE_BRIEF_HEADER_LINES
 from .schema import (
@@ -152,6 +153,8 @@ class PromptContextRenderer:
             )
         # Style describes the reply after verification, including casual recall.
         working_lines.extend(self._render_persona_turn_steer(plan, cjk=cjk))
+        if plan and plan.conversation_language:
+            working_lines.extend(["", render_conversation_language(plan, cjk=cjk)])
         if plan and register not in {"emotional", "crisis"} and "memory_query" in selected:
             working_lines.extend(["", personal_recall_guidance(cjk=cjk)])
 

@@ -285,6 +285,7 @@ BOUNDARY_TARGETS=(
   magi/config/plugin_models.py magi/config/pricing_models.py magi/config/storage_models.py
   # context
   magi/context/contracts.py magi/context/association_rendering.py
+  magi/context/conversation_language.py magi/personality/communication.py
   # control
   magi/control/common
   # core
