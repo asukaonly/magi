@@ -1666,6 +1666,28 @@ async def test_persona_adjustment_filters_unrelated_identity_changes() -> None:
     assert adjusted.identity_core.identity_statement == "Keep this identity."
     assert adjusted.idiolect.sentence_style == "Use shorter, more natural sentences."
     assert adjusted.idiolect.chattiness == 0.2
+    assert adjusted.model_dump(exclude={"idiolect"}) == current.model_dump(exclude={"idiolect"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("patch", [
+    {},
+    {"identity_core": {"identity_statement": "Not allowed"}},
+    {"idiolect": {"sentence_style": "Current"}},
+    {"idiolect": {"bad_key": "Not a field"}},
+])
+async def test_invalid_voice_adjustment_does_not_create_a_revision(patch) -> None:
+    from magi.api.services.personality_adjustment import InvalidPersonaAdjustment, adjust_personality_config
+    from magi.api.routers.personality_config_schemas import PersonalityConfigModel
+
+    adapter = _SequentialLLMAdapter([json.dumps(patch)])
+    current = PersonalityConfigModel(idiolect={"sentence_style": "Current"})
+    before = current.model_dump()
+    with pytest.raises(InvalidPersonaAdjustment):
+        await adjust_personality_config(
+            current, "Please be brief", scope="voice", adapter_resolver=lambda *args, **kwargs: adapter
+        )
+    assert current.model_dump() == before
 
 
 @pytest.mark.asyncio

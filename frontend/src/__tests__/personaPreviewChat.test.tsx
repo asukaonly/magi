@@ -1399,6 +1399,22 @@ describe('PersonaPreviewChat', () => {
     expect(mockStream.mock.calls[2][0].persona_override).toBe(adjustedConfig);
   });
 
+  it('keeps the adjustment instruction and transcript when a patch is ineffective', async () => {
+    vi.spyOn(personasApi, 'adjust').mockRejectedValue({ status: 422 });
+    const draft = {
+      personaId: '11111111-1111-4111-8111-111111111111', slug: 'custom-1',
+      name: 'Sage', description: 'wise mentor', revision: 1, config: makeGeneratedConfig(),
+    };
+    renderPersonaPreview({ previews, initialActiveSeed: draft.slug, initialCustomPersonas: [draft] });
+    const input = screen.getByTestId('persona-adjustment-input');
+    await userEvent.type(input, 'A little shorter');
+    await userEvent.click(screen.getByTestId('persona-adjustment-submit'));
+    expect(await screen.findByText(/adjustment.notApplied/)).toBeInTheDocument();
+    expect(input).toHaveValue('A little shorter');
+    expect(screen.queryByTestId('persona-adjustment-divider')).not.toBeInTheDocument();
+    expect(mockStream).not.toHaveBeenCalled();
+  });
+
   it('blocks chat input while a persona adjustment is still running', async () => {
     const originalConfig = makeGeneratedConfig();
     const customDraft: CustomPersonaDraft = {

@@ -398,6 +398,7 @@
       "submit": "应用调整",
       "adjusting": "调整中…",
       "failed": "人格调整失败，请稍后再试。",
+      "notApplied": "这次没有可应用的修改。原稿已保留，可以换个说法再试。",
       "reanswered": "调整后重新回答",
       "quick": {
         "shorter": "回复再短一点",

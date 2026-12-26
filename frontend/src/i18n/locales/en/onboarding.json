@@ -398,6 +398,7 @@
       "submit": "Apply",
       "adjusting": "Adjusting…",
       "failed": "Persona adjustment failed. Please try again.",
+      "notApplied": "No changes could be applied. Your draft is intact. Try rephrasing the request.",
       "reanswered": "Re-answered after adjustment",
       "quick": {
         "shorter": "Shorter replies",

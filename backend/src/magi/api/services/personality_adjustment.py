@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import copy
 import json
 from typing import Any, Callable, Optional
+
+from pydantic import ValidationError
 
 from ...config.models import LLMSettings
 from ...llm import create_llm_adapter
@@ -14,10 +15,13 @@ from ..routers.personality_config_schemas import (
     PersonalityConfigModel,
 )
 from .personality_generation.model_stages import _run_generation_stage
-from .personality_generation.normalization import (
-    _deep_merge_payload,
-    normalize_generated_personality_payload,
-)
+from .personality_generation.normalization import _deep_merge_payload
+from .personality_generation.normalization_primitives import _clean_generated_text_tree
+
+
+class InvalidPersonaAdjustment(ValueError):
+    """The model proposed no applicable change to the current draft."""
+
 
 PERSONA_ADJUSTMENT_SYSTEM_PROMPT = """You apply one scoped adjustment to an existing persona configuration.
 
@@ -114,16 +118,19 @@ Return only the smallest valid JSON patch that applies the adjustment."""
         retry_on_json_error=True,
     )
     filtered_patch = _filter_adjustment_patch(raw_patch, scope)
-    merged = copy.deepcopy(current_config.model_dump())
-    _deep_merge_payload(merged, filtered_patch)
-    normalized = normalize_generated_personality_payload(
-        merged,
-        target_language=target_language,
-    )
-    return PersonalityConfigModel.model_validate(normalized)
+    # Only clean the patch. Generation defaults must never rewrite unrelated fields.
+    merged = _deep_merge_payload(current_config.model_dump(), _clean_generated_text_tree(filtered_patch))
+    try:
+        updated = PersonalityConfigModel.model_validate(merged, extra="forbid")
+    except ValidationError as exc:
+        raise InvalidPersonaAdjustment("The adjustment contains invalid fields") from exc
+    if updated == current_config:
+        raise InvalidPersonaAdjustment("No applicable changes were returned")
+    return updated
 
 
 __all__ = [
+    "InvalidPersonaAdjustment",
     "PERSONA_ADJUSTMENT_SYSTEM_PROMPT",
     "adjust_personality_config",
 ]

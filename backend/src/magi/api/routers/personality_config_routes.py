@@ -11,6 +11,7 @@ from ... import i18n as core_i18n
 from ...config import get_config
 from ...config.models import LLMSettings
 from ...personality.communication import ConversationLanguage
+from ..services.personality_adjustment import InvalidPersonaAdjustment
 from ..services.config_secrets import (
     llm_settings_have_masked_secrets,
     normalize_masked_llm_settings_secrets,
@@ -503,6 +504,8 @@ async def adjust_personality(request: PersonaAdjustmentRequest) -> PersonalityRe
         )
     except HTTPException:
         raise
+    except InvalidPersonaAdjustment as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         legacy.logger.error("Persona adjustment failed: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc)) from exc

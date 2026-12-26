@@ -281,9 +281,9 @@ export function usePersonaPreviewConversation({
       if (mountedRef.current) {
         dispatch({
           type: "setAdjustmentError",
-          value:
-            (error as Error).message ||
-            t("personaPreview.adjustment.failed"),
+          value: typeof error === "object" && error !== null && "status" in error && error.status === 422
+            ? t("personaPreview.adjustment.notApplied")
+            : t("personaPreview.adjustment.failed"),
         });
       }
     } finally {
