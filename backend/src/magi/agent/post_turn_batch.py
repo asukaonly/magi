@@ -12,6 +12,7 @@ from typing import Any
 from magi.core.logger import get_logger
 from magi.core.sqlite import sqlite_connection_async
 from magi.llm.background_budget import BackgroundBudgetExceededError
+from magi.memory.chat_turn_links import ExchangeVerifier
 from magi.memory.l0.attention_update_scheduler import (
     AcceptedL0AttentionTurn,
     AttentionBatch,
@@ -64,6 +65,7 @@ class PostTurnBatchProcessor:
         memory_epoch_matches: Callable[[int], bool],
         outcome_is_revoked: Callable[[AcceptedConversationOutcome], bool],
         attention: PostTurnAttention,
+        verify_exchange: ExchangeVerifier | None,
     ) -> None:
         self._unified_memory = unified_memory
         self._self_memory = self_memory
@@ -73,6 +75,7 @@ class PostTurnBatchProcessor:
         self._memory_epoch_matches = memory_epoch_matches
         self._outcome_is_revoked = outcome_is_revoked
         self._attention = attention
+        self._verify_exchange = verify_exchange
         self._analysis_semaphore = asyncio.Semaphore(_MAX_CONCURRENT_ANALYSES)
 
     async def process_batch(self, batch: AttentionBatch) -> bool:
@@ -416,6 +419,7 @@ class PostTurnBatchProcessor:
     def _eligible_chat(item: AcceptedConversationOutcome, first: AcceptedConversationOutcome) -> bool:
         return (
             bool(item.user_id) and item.user_id == first.user_id and item.session_id == first.session_id
+            and item.persona_id == first.persona_id
             and item.incoming_fact_kind == "user_message" and item.execution_mode == "agent_run"
             and not item.task_id
         )
@@ -434,6 +438,7 @@ class PostTurnBatchProcessor:
                 return await load_post_turn_history(
                     memory, user_id=first.user_id, session_id=first.session_id,
                     current=tuple(item.source_turn_id for item in outcomes), cutoff=cutoff,
+                    persona_id=first.persona_id, verify=self._verify_exchange,
                 )
         except Exception as exc:
             # A missing optional reference must not prevent normal attention updates.

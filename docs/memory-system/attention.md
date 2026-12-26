@@ -236,7 +236,10 @@ the same model call can propose one earlier reference per current turn.
 The host locates the first source turn in that session's L1 sequence. It considers
 up to five complete user/assistant pairs in the preceding 31 event slots,
 excluding the current batch, corrected or withdrawn originals, and pairs that
-cannot be shared with the selected analysis adapter. Missing or ambiguous
+cannot be shared with the selected analysis adapter. The chat owner verifies
+both messages, complete visible reply segments and the original persona ID
+against the accepted transcript. The check repeats before model dispatch and
+after the call. Unassigned batches cannot import earlier pairs. Missing or ambiguous
 originals reduce coverage. Outbox replay never samples the newest conversation
 tail. The prompt uses the shared multilingual estimator and retains both ends of
 each long exchange to a combined 128-token target, with a 1024-token envelope

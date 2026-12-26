@@ -10,7 +10,7 @@ import math
 from typing import Any
 
 from ..core.sqlite import sqlite_connection_async
-from .chat_turn_links import chat_turn_pairs, governed_chat_ids, is_chat_original
+from .chat_turn_links import ExchangeVerifier, chat_turn_pairs, governed_chat_ids, is_chat_original
 from .clear_generation import memory_clear_generation_on_connection
 from .evidence.recall import select_evidence
 from .hybrid_retrieval.answerability import extract_query_tokens
@@ -24,7 +24,6 @@ _MIN_COSINE = 0.80
 _MIN_LEAD = 0.05
 _MAX_CHARS = 240
 _Row = dict[str, Any]
-ExchangeVerifier = Callable[[str, _Row, _Row], Awaitable[bool]]
 _MIN_CORROBORATED_COSINE = 0.65
 
 

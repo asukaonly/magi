@@ -6,7 +6,8 @@ import asyncio
 import logging
 from typing import Any
 
-from ..memory.chat_association import ChatAssociation, ExchangeVerifier, related_user_quotes
+from ..memory.chat_association import ChatAssociation, related_user_quotes
+from ..memory.chat_turn_links import ExchangeVerifier
 from ..memory.hybrid_retrieval import build_query
 from ..memory.l0.contracts import AttentionExchange
 from ..memory.person_references import resolve_person_references

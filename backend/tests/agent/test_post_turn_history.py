@@ -68,7 +68,8 @@ async def test_earlier_window_is_anchored_and_privacy_checked_for_actual_model(m
     for n in range(9):
         await _project(memory, n, private=n == 4)
     history = await load_post_turn_history(
-        memory, user_id="owner", session_id="session", current=("chat-7",), cutoff=None,
+        memory, user_id="owner", session_id="session", persona_id="q",
+        verify=AsyncMock(return_value=True), current=("chat-7",), cutoff=None,
     )
     assert history is not None
     assert [u["turn_id"] for u, _ in history.earlier] == [f"chat-{n}" for n in range(2, 7)]
@@ -93,7 +94,8 @@ async def test_earlier_window_is_anchored_and_privacy_checked_for_actual_model(m
     assert "question 2" not in json.dumps(persisted) and "reply 2" not in json.dumps(persisted)
     assert decode_interaction_analysis(persisted, batch=batch).chat_links == result.chat_links
     recent = await load_post_turn_history(
-        memory, user_id="owner", session_id="session", current=("chat-7",), cutoff=150.0,
+        memory, user_id="owner", session_id="session", persona_id="q",
+        verify=AsyncMock(return_value=True), current=("chat-7",), cutoff=150.0,
     )
     assert recent is not None and [u["turn_id"] for u, _ in recent.earlier] == ["chat-6"]
 
@@ -104,11 +106,11 @@ async def test_shared_batch_can_link_without_l0_seed_or_l2(memory, monkeypatch):
     await _project(memory, 2)
     bridge = _bridge(link=["H2", "resumes", "question 2", "reply 0"])
     monkeypatch.setattr(analyzer, "_resolve_analysis_bridge", lambda: bridge)
-    service = PostTurnUnderstandingService(unified_memory=memory, self_memory=None)
+    service = PostTurnUnderstandingService(unified_memory=memory, self_memory=None, verify_exchange=AsyncMock(return_value=True))
     outcome = AcceptedConversationOutcome(
         "outcome:accepted", "chat-2", "owner", "session", "question 2", "reply 2",
         memory.memory_operation_epoch(), 121.0, incoming_fact_kind="user_message",
-        execution_mode="agent_run", immediate=True,
+        execution_mode="agent_run", immediate=True, persona_id="q",
     )
     try:
         assert await service.admit(outcome)
@@ -162,7 +164,8 @@ async def test_withdrawal_while_waiting_for_model_budget_blocks_dispatch(memory,
     old = await _project(memory, 0)
     await _project(memory, 1)
     history = await load_post_turn_history(
-        memory, user_id="owner", session_id="session", current=("chat-1",), cutoff=None,
+        memory, user_id="owner", session_id="session", persona_id="q",
+        verify=AsyncMock(return_value=True), current=("chat-1",), cutoff=None,
     )
     assert history and history.earlier
     invoke = AsyncMock()
@@ -194,3 +197,28 @@ def test_link_quotes_must_exist_in_both_the_original_and_the_visible_excerpt():
     for source, target in [("hidden", "left"), ("start", "xx…xx")]:
         assert not view.resolve([{"link": ["H1", "continues", source, target]}], batch, shown)
     assert view.resolve([{"link": ["H1", "continues", "start", "right"]}], batch, shown)
+
+
+async def test_prior_history_cannot_cross_personas_or_outlive_authorship(memory):
+    for n in range(3):
+        await _project(memory, n)
+    allowed = {"chat-0": "other", "chat-1": "seven"}
+
+    async def verify(persona, user, reply):
+        return user["turn_id"] == reply["turn_id"] and allowed[user["turn_id"]] == persona
+
+    async def read(persona, check):
+        return await load_post_turn_history(
+            memory, user_id="owner", session_id="session", current=("chat-2",), cutoff=None,
+            persona_id=persona, verify=check,
+        )
+
+    assert not (await read("seven", None)).earlier
+    assert not (await read(None, verify)).earlier
+    assert not (await read("same-name", verify)).earlier
+    view = await read("seven", verify)
+    assert [u["turn_id"] for u, _ in view.earlier] == ["chat-1"]
+    await view.recheck(False, frozenset({"chat-1"}))
+    allowed["chat-1"] = "other"
+    with pytest.raises(RuntimeError, match="transcript authorization"):
+        await view.recheck(False, frozenset({"chat-1"}))

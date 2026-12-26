@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,6 +18,7 @@ from .retained_governance import blocked_source_references, history_references, 
 
 Row = dict[str, Any]
 Pair = tuple[Row, Row]
+ExchangeVerifier = Callable[[str, Row, Row], Awaitable[bool]]
 _RELATIONS = {"answers", "continues", "resumes"}
 _ENDPOINTS = ("source_user", "source_assistant", "target_user", "target_assistant")
 # Each branch can stop at the requested limit using its ordered endpoint index.

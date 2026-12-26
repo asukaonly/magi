@@ -10,6 +10,7 @@ from typing import Any
 
 from magi.config import get_config
 from magi.core.logger import get_logger
+from magi.memory.chat_turn_links import ExchangeVerifier
 from magi.memory.l0.attention_update_scheduler import (
     AcceptedL0AttentionTurn,
     AttentionBatch,
@@ -46,6 +47,7 @@ class PostTurnUnderstandingService:
         unified_memory: Any,
         self_memory: Any,
         chat_store: PostTurnOutbox,
+        verify_exchange: ExchangeVerifier | None = None,
     ) -> None:
         if chat_store is None:
             raise ValueError("Post-turn understanding requires the durable chat store")
@@ -83,6 +85,7 @@ class PostTurnUnderstandingService:
             memory_epoch_matches=self._memory_epoch_matches,
             outcome_is_revoked=self._outcome_is_revoked,
             attention=self._attention,
+            verify_exchange=verify_exchange,
         )
         self._scheduler = self._build_scheduler()
 

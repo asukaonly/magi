@@ -12,7 +12,16 @@ async def owns_exchange(
     store: ChatRepository, persona_id: str, user: dict[str, Any], reply: dict[str, Any],
 ) -> bool:
     """Accept only the complete visible reply of this persona, including all bubbles."""
-    if not persona_id or not get_personality_feature_flags().state_memory_enabled:
+    return get_personality_feature_flags().state_memory_enabled and await verified_transcript(
+        store, persona_id, user, reply,
+    )
+
+
+async def verified_transcript(
+    store: ChatRepository, persona_id: str, user: dict[str, Any], reply: dict[str, Any],
+) -> bool:
+    """Verify authorship without granting access to any particular memory feature."""
+    if not persona_id:
         return False
     owner, session, turn_id = user["user_id"], user["session_id"], user["turn_id"]
     turn = await store.get_turn(turn_id)

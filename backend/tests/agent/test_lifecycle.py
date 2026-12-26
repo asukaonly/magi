@@ -19,6 +19,7 @@ def test_default_agent_factory_wiring_matches_runtime_contract() -> None:
         chat_read_service_factory=lambda *_args, **_kwargs: None,
         build_timeline_handler=lambda *_args, **_kwargs: None,
         global_clear_pending=AsyncMock(return_value=False),
+        verify_exchange=AsyncMock(return_value=True),
     )
     deps = SimpleNamespace(
         config=object(),

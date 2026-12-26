@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..events.events import EventTypes
-from .chat_turn_links import Pair, chat_turn_pairs
+from .chat_turn_links import ExchangeVerifier, Pair, chat_turn_pairs
+from .use_context import native_chat, private_original
 from .history_governance import governed_history
 from .privacy_filter import should_exclude_event_from_llm
 
@@ -32,6 +33,7 @@ class PostTurnHistory:
 
 async def load_post_turn_history(
     memory: Any, *, user_id: str, session_id: str, current: tuple[str, ...], cutoff: float | None,
+    persona_id: str | None, verify: ExchangeVerifier | None,
 ) -> PostTurnHistory | None:
     """Anchor the window to the batch start, even during delayed outbox recovery."""
     l1 = getattr(memory, "l1", None)
@@ -40,6 +42,8 @@ async def load_post_turn_history(
         or not all(current) or len(set(current)) != len(current)
     ):
         return None
+    if not persona_id or not verify:
+        return PostTurnHistory(current, ())
     ids = await l1.list_active_event_ids_by_chat_sources(
         user_id=user_id, turn_ids=[current[0]], limit=9,
     )
@@ -75,9 +79,12 @@ async def load_post_turn_history(
         row["event_id"] for row in await governed_history(memory, [r for pair in prior for r in pair])
         if row["correction_status"] == "uncorrected"
     }
-    eligible = tuple(
-        pair for pair in prior if all(row["event_id"] in visible for row in pair)
-    )
+    selected = []
+    for pair in prior:
+        if (all(row["event_id"] in visible and native_chat(row) and private_original(row, user_id)
+                for row in pair) and await verify(persona_id, *pair)):
+            selected.append(pair)
+    eligible = tuple(selected)
     epoch = memory.memory_operation_epoch()
 
     async def recheck(local: bool, targets: frozenset[str]) -> None:
@@ -100,5 +107,8 @@ async def load_post_turn_history(
             }
             if valid != originals.keys():
                 raise RuntimeError("Post-turn history is no longer available")
+            for pair in eligible:
+                if pair[0]["turn_id"] in targets and not await verify(persona_id, *pair):
+                    raise RuntimeError("Post-turn transcript authorization expired")
 
     return PostTurnHistory(current, eligible, recheck)

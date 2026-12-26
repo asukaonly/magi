@@ -178,7 +178,7 @@ async def test_worker_update_cannot_authorize_norm(memory):
     processor = PostTurnBatchProcessor(
         unified_memory=None, self_memory=memory, outbox=AsyncMock(), outcomes={},
         session_guard=AsyncMock(), memory_epoch_matches=lambda _: True,
-        outcome_is_revoked=lambda _: False, attention=AsyncMock(),
+        outcome_is_revoked=lambda _: False, attention=AsyncMock(), verify_exchange=None,
     )
     request = InteractionRequest(
         outcome_id="worker", user_id="u", user_message=text, response_text="ok",

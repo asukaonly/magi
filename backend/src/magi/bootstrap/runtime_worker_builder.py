@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 
-from .context import RuntimeBootstrapContext
+from .context import RuntimeBootstrapContext, require_initialized
 from .exports import CapabilityExportsModule, RuntimeExportsModule, build_capability_exports
 from .control_plane import ControlPlaneModule
 from .lifecycle import LifecycleModule
@@ -33,6 +33,8 @@ from ..agent.execution.function_calling.headless_factory import (
 from ..agent.lifecycle import AgentRuntimeModule, AgentScheduleRegistrationModule
 from ..chat import get_chat_read_service
 from ..chat.task_agent.factory import create_chat_agent_factory
+from ..chat.task_agent.previous_exchange import verified_transcript
+from ..memory.chat_turn_links import Row
 from ..awareness.lifecycle import (
     SourceModule,
     SourceScheduleRegistrationModule,
@@ -244,6 +246,10 @@ def _build_infrastructure_modules(context: RuntimeBootstrapContext) -> list[Life
 
 def _build_stateful_service_modules(context: RuntimeBootstrapContext) -> list[LifecycleModule]:
     """Build the stateful services and shared runtime stores phase."""
+    async def verify_exchange(persona_id: str, user: Row, reply: Row) -> bool:
+        store = require_initialized(context.chat.store, "chat store")
+        return await verified_transcript(store, persona_id, user, reply)
+
     return [
         MemoryStoreModule(
             context,
@@ -290,6 +296,7 @@ def _build_stateful_service_modules(context: RuntimeBootstrapContext) -> list[Li
         AgentRuntimeModule(
             context,
             create_chat_agent_factory=create_chat_agent_factory,
+            verify_exchange=verify_exchange,
             chat_read_service_factory=get_chat_read_service,
             build_timeline_handler=build_timeline_handler,
             global_clear_pending=_is_global_conversation_clear_pending,

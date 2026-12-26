@@ -13,6 +13,7 @@ from ..bootstrap.background_tasks import (
     build_background_task_wiring,
 )
 from ..core.logger import get_logger
+from ..memory.chat_turn_links import ExchangeVerifier
 from ..control.permission.provider import get_permission_gateway
 from ..control.provider import resolve_control_session_store
 from ..tools import tool_registry
@@ -60,6 +61,7 @@ class AgentRuntimeModule(LifecycleModule):
         self,
         context: RuntimeBootstrapContext,
         *,
+        verify_exchange: ExchangeVerifier,
         create_chat_agent_factory: Callable[..., Callable[[str], "TaskAgent"]],
         chat_read_service_factory: Callable[..., Any],
         build_timeline_handler: Callable[..., Any],
@@ -85,6 +87,7 @@ class AgentRuntimeModule(LifecycleModule):
         self._full_clear_background_owner = None
         self._create_chat_agent_factory = create_chat_agent_factory
         self._chat_read_service_factory = chat_read_service_factory
+        self._verify_exchange = verify_exchange
         self._build_timeline_handler = build_timeline_handler
         self._global_clear_pending = global_clear_pending
 
@@ -98,6 +101,7 @@ class AgentRuntimeModule(LifecycleModule):
             unified_memory=deps.unified_memory,
             self_memory=deps.memory,
             chat_store=deps.chat_store,
+            verify_exchange=self._verify_exchange,
         )
         await post_turn_understanding_service.start()
         self._context.agent_runtime.post_turn_understanding_service = (
