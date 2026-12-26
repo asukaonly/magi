@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from magi.core.memory_lookup_policy import declines_record_lookup
-from magi.i18n import t
+from magi.i18n import catalog_reply_locale, get_current_language, t
 
 # Limit matching to explicit requests. Quoted examples, drafts and explanations
 # must remain speakable, including a verbatim confirmation the user supplied.
@@ -153,6 +153,7 @@ def claimed_action(user_input: str, reply: str) -> str | None:
     return action if promise and promise.search(reply) else None
 
 
-def unconfirmed_message(user_input: str, *, key: str = "unconfirmed") -> str:
+def unconfirmed_message(user_input: str, *, key: str = "unconfirmed", locale: str | None = None) -> str:
     """Keep unsupported assertions out of user-facing fallback text."""
-    return str(t(f"chat.action.{key}", language="zh-CN" if re.search("[一-鿿]", user_input) else "en"))
+    language = locale or get_current_language(default="") or catalog_reply_locale(user_input)
+    return str(t(f"chat.action.{key}", language=language))

@@ -218,3 +218,44 @@ async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit
     assert handler._deps.context_service.calls[0]["allow_implicit_memory"] is False
     assert request.selected_tools == tools
     assert "without a completed query" in request.system_prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "device,pref,message,expected",
+    [
+        ("zh-CN", "en", "我昨天说了什么？", "en"),
+        ("en", "zh", "What happened yesterday?", "zh-CN"),
+        ("en", "auto", "我昨天说了什么？", "zh-CN"),
+        ("zh-CN", "auto", "What happened yesterday?", "en"),
+        ("en", "auto", "OK", "zh-CN"),
+    ],
+)
+async def test_chat_receipts_and_guidance_share_a_pinned_preference(monkeypatch, device, pref, message, expected):
+    from magi import i18n
+    from magi.agent.execution.action_claims import unconfirmed_message
+    from magi.agent.task_agents.common import CapabilitySelection
+    from magi.agent.task_agents.handlers.contracts import TurnAdmissionDecision
+    from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
+
+    current = {"value": pref}
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: current["value"])
+    monkeypatch.setattr("magi.personality.communication.get_preferred_language", lambda: "zh-CN")
+    agent = ChatTaskAgent.__new__(ChatTaskAgent)
+    agent._chat_store = None
+    context = _build_context(message)
+    handler = _build_handler()
+    with i18n.language_context(device):
+        async with agent.execution_scope(context):
+            current["value"] = "zh" if expected == "en" else "en"
+            await handler.build_request(SimpleNamespace(
+                mode=None, context=context,
+                admission=TurnAdmissionDecision(run_kind="unified_agent_run", execution_mode=None, reasoning="recall"),
+                capabilities=CapabilitySelection(tools=["memory_query"], reasoning="recall"),
+            ))
+            pinned = handler._deps.context_service.calls[0]["conversation_language"]
+            assert pinned.preference == pref
+            assert unconfirmed_message(message) == i18n.t("chat.action.unconfirmed", language=expected)
+            for key in ("chat.remember.clarify", "chat.forget.unconfirmed", "chat.lookup.failed"):
+                assert i18n.t(key) == i18n.t(key, language=expected)
+        assert i18n.get_current_language() == device

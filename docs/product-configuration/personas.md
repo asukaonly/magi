@@ -49,7 +49,11 @@ language change does not rewrite profile evidence.
 The picker preview, persona list, detail, greeting, opening fallback and proactive
 task messages use the selected conversation language. With automatic mode the
 center default provides an initial presentation. Device headers only affect
-interface copy. Locale views are read-only. Saving edits to a translated
+interface copy. A chat run captures its preference once for model guidance and
+fixed replies such as a memory confirmation or a missing action receipt.
+Automatic mode uses the message script for these fixed replies, falling back
+to the center language for ambiguous input. It never changes the saved preference.
+Locale views are read-only. Saving edits to a translated
 configuration, including a name or avatar edit, makes that displayed version
 user-owned. Reordering keeps both presentations. An edit retains the same
 persona ID, journal and first-contact progress.

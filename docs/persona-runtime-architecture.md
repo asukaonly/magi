@@ -372,9 +372,13 @@ Each optional example uses `[User: ...]`, a newline, and a good reply. The syste
 
 Shared conversation rules enforce truthfulness, privacy, task completeness, and explicit user needs. They do not prescribe one emotional response or a hard conversational length for every persona. Ambiguous complaints can invite practical help, humor, or listening according to the persona and context. Relationship depth and session carryover never unlock honesty or reduce task reliability. Fictional backstory does not establish real activities or shared memories.
 
-The chat service captures the center conversation preference before its first
-asynchronous lookup. Preview supplies the unsaved choice directly. The Personality
-Layer selects an authored resource and retains both names for a bilingual preset.
+The chat agent captures the center conversation preference on entry to the
+execution scope. It passes the snapshot into prompt assembly and binds the
+language for fixed catalog replies only for this run. On exit the surrounding
+interface locale is restored. Standalone chat assembly captures its own
+preference before its first lookup. Preview supplies the unsaved choice
+directly for both model replies and action receipts. The Personality Layer
+selects an authored resource and retains both names for a bilingual preset.
 Automatic mode uses the center fallback for a stable presentation (the preview
 locale during setup). The model follows the user's conversational language in
 context. Explicit requests for this turn and applicable relationship agreements

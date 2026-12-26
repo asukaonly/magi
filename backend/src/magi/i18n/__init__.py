@@ -6,6 +6,7 @@ import contextlib
 import contextvars
 import json
 import logging
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterator, Literal
@@ -77,6 +78,13 @@ def app_language_code(language: str | None, *, default: str = DEFAULT_LANGUAGE) 
 def is_effective_zh_language(*, default: str = DEFAULT_LANGUAGE) -> bool:
     """Return whether the current effective language is Chinese."""
     return is_zh_language(get_effective_language(default=default), default=default)
+
+
+def catalog_reply_locale(text: str, *, fallback: str = DEFAULT_LANGUAGE) -> str:
+    """Resolve prewritten chat receipts only. Never select a persona or rewrite prompts."""
+    if re.search("[一-鿿]", text):
+        return "zh"
+    return "en" if re.search(r"[A-Za-z]{3,}", text) else fallback
 
 
 def effective_app_language_code(*, default: str = DEFAULT_LANGUAGE) -> str:

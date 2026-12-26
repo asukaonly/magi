@@ -29,6 +29,7 @@ class PreviewMode:
 
     seed_slug: str
     core_model: str
+    receipt_locale: str | None = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,8 @@ async def run_preview(
         reply = "".join(pending)
         gap = receipt_gap(message.content, reply, [])
         if gap:
-            yield unconfirmed_message(message.content, key="history" if gap == "history" else "preview")
+            yield unconfirmed_message(
+                message.content, key="history" if gap == "history" else "preview", locale=mode.receipt_locale,
+            )
         else:
             yield reply

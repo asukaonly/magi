@@ -133,7 +133,10 @@ def build_default_chat_preview_router(
 
         chunks: list[str] = []
         async for chunk in run_preview(
-            PreviewMode(seed_slug=request.seed_slug or "", core_model=core_model),
+            PreviewMode(
+                seed_slug=request.seed_slug or "", core_model=core_model,
+                receipt_locale=language.catalog_locale(request.message.content),
+            ),
             history=[
                 PreviewMessage(role=t.role, content=t.content)
                 for t in request.history

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from magi_plugin_sdk.storage_models.delivery_plan import DeliveryPlan
 
@@ -20,6 +20,10 @@ from ..common import (
 from .run_contracts import AgentRun
 from ...execution.capability_resolver import CapabilityResolution
 from ...execution.reasoning import ReasoningPreference
+
+
+if TYPE_CHECKING:
+    from magi.personality.communication import ConversationLanguage
 
 
 class AssistantSurfaceMode(str, Enum):
@@ -95,6 +99,7 @@ class ChatRuntimeContext(BaseRuntimeContext):
     model_context_revision: int = 0
     current_turn_in_model_context: bool = False
     active_persona_id: str | None = None
+    conversation_language: ConversationLanguage | None = None
     streaming_chat_enabled: bool = False
     allow_media_grounding_for_conversation: bool = False
     core_model_supports_vision: bool = False

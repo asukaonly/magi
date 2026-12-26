@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..config.loader import get_user_preference
-from ..i18n import CommunicationLanguage, app_language_code, get_preferred_language
+from ..i18n import CommunicationLanguage, app_language_code, catalog_reply_locale, get_preferred_language
 from .loader import PersonalityConfig
 
 
@@ -27,6 +27,10 @@ class ConversationLanguage:
         value = get_user_preference("communication_language", "auto")
         preference: CommunicationLanguage = value if value in ("zh", "en") else "auto"
         return cls(preference, app_language_code(get_preferred_language()))
+
+    def catalog_locale(self, message: str) -> str:
+        """Choose only the fixed receipts that cannot follow model instructions."""
+        return catalog_reply_locale(message, fallback=self.fallback) if self.preference == "auto" else self.locale
 
     def project(self, config: PersonalityConfig) -> PersonalityConfig:
         return config.for_locale(self.locale)

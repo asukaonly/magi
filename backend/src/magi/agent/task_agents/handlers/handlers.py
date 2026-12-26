@@ -442,6 +442,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             workspace_path=_resolve_turn_workspace_path(request.context),
             persona_id=getattr(request.context, "active_persona_id", None),
             allow_implicit_memory=allow_implicit,
+            conversation_language=getattr(context, "conversation_language", None),
             require_text_reply=require_text_reply,
             recent_exchanges=exchanges,
             chat_association=_chat_association(request, getattr(self._deps, "coordinator", None)) if allow_implicit else None,

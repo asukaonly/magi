@@ -54,9 +54,9 @@ from magi.chat.task_agent.context_assembler import CachedConversationHistory
 from magi.chat.task_agent.postprocess_service import ChatPostProcessService
 from magi.chat.task_agent.reply_context import ChatReplyContextMixin
 from magi.chat.task_agent.recall_feedback_context import ChatRecallFeedbackContextMixin
-from magi.agent.response_rhythm import (
-    is_conversation_rhythm_enabled,
-)
+from magi.agent.response_rhythm import is_conversation_rhythm_enabled
+from magi.i18n import language_context
+from magi.personality.communication import ConversationLanguage
 from magi.chat.task_agent.session_control import ChatSessionControlMixin
 from .memory_access import run_memory_scope
 from .streaming import (
@@ -411,11 +411,7 @@ class ChatTaskAgent(
                     root_turn_id=run_decision.active_run.root_turn_id,
                     on_consumed=self._persist_run_input_supersessions,
                 )
-            self._register_turn_control(
-                classified.session_id,
-                run_decision,
-                turn_control,
-            )
+            self._register_turn_control(classified.session_id, run_decision, turn_control)
             await self._after_execution_run_admitted(
                 classified=classified,
                 run_decision=run_decision,
@@ -692,10 +688,13 @@ class ChatTaskAgent(
 
     @asynccontextmanager
     async def execution_scope(self, context: ChatRuntimeContext) -> AsyncIterator[None]:
-        """Bind the admitted run to its original budget and authorized memory audience."""
+        """Pin conversation language, budget and memory audience to this run."""
+        language = context.conversation_language = ConversationLanguage.configured()
+        locale = language.catalog_locale(getattr(context, "latest_user_message", ""))
         root_turn_id = await self._resolve_context_root_turn_id(context)
         async with self._task_budget_scope(root_turn_id), run_memory_scope(context, getattr(self, "_coordinator", None)):
-            yield
+            with language_context(locale):
+                yield
 
     async def _resolve_context_root_turn_id(self, context: object) -> str:
         """Recover the durable budget identity even after the chat actor restarts."""
