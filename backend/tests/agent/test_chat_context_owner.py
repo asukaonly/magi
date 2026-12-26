@@ -14,6 +14,7 @@ from magi.agent.task_agents.handlers import (
 )
 from magi.chat.task_agent.chat_task_agent import ChatTaskAgent
 from magi.context.contracts import PromptPackage
+from magi.personality.communication import ConversationLanguage
 
 pytestmark = pytest.mark.usefixtures("bound_chat_reader")
 
@@ -55,6 +56,7 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
             conversation_history=[{"role": "user", "content": "你好"}],
             recent_tool_errors=[],
             latest_user_message="今天天气怎么样",
+            conversation_language=ConversationLanguage("en", "zh"),
             incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
             latest_payload=GenericFactPayload(),
         )
@@ -80,6 +82,7 @@ class TestChatContextOwner(unittest.IsolatedAsyncioTestCase):
             workspace_path=None,
             persona_id=None,
             allow_implicit_memory=True,
+            conversation_language=ConversationLanguage("en", "zh"),
             require_text_reply=False,
             recent_exchanges=(),
             chat_association=None,
