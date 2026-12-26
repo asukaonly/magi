@@ -262,6 +262,7 @@ class FunctionCallingLoopRunner:
             state.effective_system_prompt = checkpoint.effective_system_prompt
             state.tools = [dict(tool) for tool in checkpoint.tools]
             state.selected_tool_names = list(checkpoint.selected_tool_names)
+            state.active_instruction_count = checkpoint.active_instruction_count
             state.iteration = checkpoint.iteration
             state.repair_iterations = checkpoint.repair_iterations
             state.tool_evidence = list(checkpoint.tool_evidence)
@@ -557,6 +558,7 @@ class FunctionCallingLoopRunner:
                         },
                     )
             observation = "\n".join(decision.observations)
+            state.active_instruction_count += 1
             state.messages.append(
                 {
                     "role": "user",

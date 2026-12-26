@@ -1032,3 +1032,32 @@ class TestGetUsage:
         c.begin_run()
         assert c.get_usage() is None
         assert c.should_compact([]) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("summary", [False, True])
+async def test_active_user_corrections_survive_under_pressure_and_repeated_compaction(summary):
+    pool = SimpleNamespace(get=lambda _: SimpleNamespace()) if summary else None
+    compactor = ContextCompactor(context_window=8192, scenario_llm_pool=pool)
+    active = [
+        {"role": "user", "content": "Keep originals. Analyze both months."},
+        {"role": "user", "content": "Only November."},
+        {"role": "user", "content": "No external delivery."},
+    ]
+    messages = [{"role": "user", "content": "Previous turn."}, {"role": "assistant", "content": "Earlier"}]
+    for index, entry in enumerate(active):
+        messages.append(entry)
+        messages.extend(_make_round_messages(9)[1:])
+    with patch.object(compactor, "_call_summariser", new_callable=AsyncMock, return_value="Old tools") as summarize:
+        result = await compactor.compact(messages, active_instruction_count=3)
+        again = await compactor.compact(result.messages + _make_round_messages(8)[1:], active_instruction_count=3)
+    for step in (result, again):
+        assert step.compacted
+        assert [m for m in step.messages if m in active] == active
+        assert all(any(m is expected for m in step.messages) for expected in active)
+        assert [m["tool_call_id"] for m in step.messages if m["role"] == "tool"] == [
+            c["id"] for m in step.messages for c in m.get("tool_calls", [])
+        ]
+    if summary:
+        assert summarize.await_count == 2
+        assert all(item["content"] not in str(summarize.await_args_list) for item in active)

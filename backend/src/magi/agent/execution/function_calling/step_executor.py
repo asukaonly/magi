@@ -108,7 +108,7 @@ class FunctionCallingStepExecutor:
                 return FunctionCallingStepOutcome(status="aborted", iteration=iteration)
             # Keep the paired call/result in model context, never attribute a host
             # decision to the provider or emit speculative text before permission.
-            self._driver._append_message(state.messages, lookup["assistant_message"])
+            state.messages.append(lookup["assistant_message"])
             return await self._tool_batch_executor.handle_tool_call_response(
                 state=state, response=lookup, ctx=ctx, iteration=iteration,
                 iteration_started_at_ms=iteration_started_at_ms, cancel_token=cancel_token,
@@ -150,7 +150,7 @@ class FunctionCallingStepExecutor:
                 },
             )
         if assistant_message:
-            self._driver._append_message(state.messages, assistant_message)
+            state.messages.append(assistant_message)
             if state.model_context_port is not None:
                 await state.model_context_port.commit(
                     messages=state.messages,

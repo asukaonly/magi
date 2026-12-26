@@ -266,7 +266,7 @@ class FunctionCallingToolBatchJournal:
             result=record.result,
             evidence_ref=evidence.evidence_id,
         )
-        self._driver._append_message(state.messages, message)
+        state.messages.append(message)
 
     @staticmethod
     async def _append_child_run_events(

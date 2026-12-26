@@ -1,94 +1,117 @@
-"""Tool-history compaction hysteresis (#100/P2b).
+"""Keep every active user constraint through tool rounds and model-context commits."""
 
-Compaction must be append-only between triggers so the request prefix stays
-byte-stable and the provider prompt-cache keeps hitting through a tool loop.
-It should only rewrite the history when raw tool blocks reach the high-water
-mark (_COMPACT_TRIGGER), then reduce to the floor (_RAW_TOOL_HISTORY_LIMIT).
-"""
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
-from magi.agent.execution.function_calling.messages import (
-    FunctionCallingMessageHistoryMixin,
-)
+import pytest
 
+from agent.permission_helpers import AllowAllPermissionGateway
+from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
+from magi.agent.execution.function_calling.run_input import AgentRunRequest
+from magi.agent.turn_input import UserTurnInput
+from magi.chat.contracts import ChatSessionRecord
+from magi.chat.storage.sqlite_store import SqliteChatRepository
+from magi.chat.task_agent.model_context_port import ChatModelContextPort
+from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
+from magi.control.run_control import RunInputMessage, null_run_control
+from magi.llm.model_context import ModelContextProfile, ResolvedModel
+from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderToolCall
+from magi.tools.builtin.file_read_tool import FileReadTool
+from magi.tools.registry import ToolRegistry
 
-class _History(FunctionCallingMessageHistoryMixin):
-    _RAW_TOOL_HISTORY_LIMIT = 2
-    _COMPACT_TRIGGER = 4
-
-
-def _tool_block(i: int) -> list[dict]:
-    return [
-        {"role": "assistant", "content": "", "tool_calls": [{"id": f"t{i}", "function": {"name": "bash"}}]},
-        {"role": "tool", "tool_call_id": f"t{i}", "content": '{"success": true}'},
-    ]
-
-
-def _build(n: int) -> list[dict]:
-    msgs: list[dict] = [{"role": "user", "content": "hi"}]
-    for i in range(n):
-        msgs.extend(_tool_block(i))
-    return msgs
+CORRECTION = "只分析十一月的记录"
 
 
-def _summary_count(msgs: list[dict]) -> int:
-    return sum(
-        1 for m in msgs if str(m.get("content", "")).startswith("Previous tool activity summary:")
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rounds", [11, 12, 13, 24])
+async def test_interleaved_steering_survives_tool_rounds(tmp_path, rounds):
+    from _shared.db_schema import apply_chain_schema
+
+    apply_chain_schema("chat", tmp_path / "test.db")
+    store = SqliteChatRepository(db_path=str(tmp_path / "test.db"))
+    await store.upsert_session(
+        ChatSessionRecord(
+            session_id="demo",
+            user_id="test",
+            title="Demo",
+            title_overridden=False,
+            summary="",
+            created_at_ms=1,
+            updated_at_ms=1,
+            last_message_at_ms=None,
+            last_user_message_at_ms=None,
+            last_message_preview="",
+            last_user_message_preview="",
+            message_count=0,
+            archived_at_ms=None,
+            deleted_at_ms=None,
+        )
     )
+    port = ChatModelContextPort(store=store, session_id="demo", revision=0)
+    control = null_run_control()
+    registry = ToolRegistry()
+    registry.register(FileReadTool)
+    resolved = ResolvedModel(
+        SimpleNamespace(model_name="stub", provider_name="test"),
+        ModelContextProfile("test", "stub", 128_000, 1024),
+    )
+    events = []
+    host = FunctionCallingOrchestrator(
+        registry, active_model_provider=lambda: resolved, permission_gateway=AllowAllPermissionGateway(),
+        runtime_trace_store=AsyncMock(append_run_event=AsyncMock(side_effect=events.append)),
+    )
+    seen = []
 
+    async def fake_provider(bridge, **kwargs):
+        n = len(seen) + 1
+        messages = kwargs["messages"]
+        calls = [call["id"] for message in messages for call in message.get("tool_calls", [])]
+        results = [message["tool_call_id"] for message in messages if message["role"] == "tool"]
+        seen.append((str(messages).count(CORRECTION), calls == results, len(results)))
+        if n == 2:
+            await control.input_queue.push(RunInputMessage(content=CORRECTION, metadata={"turn_id": "t2"}))
+        if n > rounds:
+            return ProviderResponse(content="Done.")
+        path = tmp_path / f"demo-{n}.txt"
+        path.write_text("done")
+        args = {"path": str(path)}
+        tool_call = {
+            "id": f"call{n}",
+            "type": "function",
+            "function": {"name": "file_read", "arguments": json.dumps(args)},
+        }
+        return ProviderResponse(
+            tool_calls=[ProviderToolCall(tool_call["id"], "file_read", args)],
+            assistant_message={
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [tool_call],
+            },
+        )
 
-def test_no_compaction_below_trigger() -> None:
-    host = _History()
-    msgs = _build(3)  # 3 raw blocks, below trigger (4)
-    from copy import deepcopy
-
-    before = deepcopy(msgs)
-    host._compact_message_history(msgs)
-    # Append-only: nothing summarized, all raw blocks retained, prefix unchanged.
-    assert _summary_count(msgs) == 0
-    assert len(host._collect_completed_tool_blocks(msgs)) == 3
-    assert msgs == before
-
-
-def test_compaction_fires_at_trigger_and_reduces_to_floor() -> None:
-    host = _History()
-    msgs = _build(4)  # reaches trigger
-    host._compact_message_history(msgs)
-    assert _summary_count(msgs) == 1
-    assert len(host._collect_completed_tool_blocks(msgs)) <= host._RAW_TOOL_HISTORY_LIMIT
-
-
-def test_append_only_between_triggers() -> None:
-    host = _History()
-    msgs = _build(4)
-    host._compact_message_history(msgs)  # -> summary + 2 raw blocks
-    from copy import deepcopy
-
-    prefix = deepcopy(msgs)
-    # Add one more completed block via the real append path (now 3 raw < trigger).
-    for m in _tool_block(99):
-        host._append_message(msgs, m)
-    # No re-compaction: still a single summary, raw blocks just grew by one.
-    assert _summary_count(msgs) == 1
-    assert len(host._collect_completed_tool_blocks(msgs)) == 3
-    assert msgs[: len(prefix)] == prefix
-    assert msgs[len(prefix) :] == _tool_block(99)
-
-
-def test_compaction_invalidates_provider_usage_snapshot() -> None:
-    class _UsageTracker:
-        def __init__(self) -> None:
-            self.calls = 0
-
-        def invalidate_recorded_usage(self) -> None:
-            self.calls += 1
-
-    host = _History()
-    usage_tracker = _UsageTracker()
-    host._context_compactor = usage_tracker  # type: ignore[attr-defined]
-    msgs = _build(3)
-
-    for message in _tool_block(99):
-        host._append_message(msgs, message)
-
-    assert _summary_count(msgs) == 1
-    assert usage_tracker.calls == 1
+    with patch.object(LLMProviderBridge, "chat_with_tools", fake_provider):
+        outcome = await host.run(
+            AgentRunRequest(
+                turn=UserTurnInput(text="分析这批报告"),
+                system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+                selected_tools=["file_read"],
+                user_id="test",
+                control=control,
+                session_id="demo",
+                execution_workspace=str(tmp_path),
+                run_id="run-1",
+                turn_id="t1",
+                model_context_port=port,
+                working_context="Check each file.",
+                runtime_world_state="Test environment",
+            )
+        )
+    assert outcome.status == "completed"
+    assert seen == [(int(i >= 2), True, i) for i in range(rounds + 1)]
+    snapshot = await store.load_model_context(session_id="demo", run_id="run-1")
+    assert str(snapshot.to_prompt_messages()).count(CORRECTION) == 1
+    revisions = [e["payload"]["instruction_version"] for e in events if e["event_type"] == "model_attempt"]
+    assert revisions == [0, 0] + [1] * (rounds - 1)
+    assert len([e for e in events if e["event_type"] == "control_received"]) == 1
+    assert CORRECTION not in str(events)

@@ -11,16 +11,6 @@ if TYPE_CHECKING:
 
 
 @dataclass
-class ToolMessageBlock:
-    """One protocol-complete assistant tool-call block plus its tool messages."""
-
-    start: int
-    end: int
-    assistant_message: dict[str, Any]
-    tool_messages: list[dict[str, Any]]
-
-
-@dataclass
 class ToolCall:
     """Represents a single tool call from LLM."""
 

@@ -44,7 +44,6 @@ from .guardrails import FunctionCallingGuardrailsMixin
 from .context_layers import materialize_dynamic_context_layers
 from .llm import FunctionCallingLlmMixin
 from .loop_runner import FunctionCallingLoopRunner
-from .messages import FunctionCallingMessageHistoryMixin
 from .permission import FunctionCallingPermissionMixin
 from .postprocessor import FunctionCallingPostprocessor
 from .responses import FunctionCallingResponseMixin
@@ -86,17 +85,6 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
     Supports continuous tool calling with multi-turn conversations.
     """
 
-    MAX_ITERATIONS = 30
-    # Tool history we feed back into the LLM verbatim. Anything older than the
-    # last few rounds is summarized; raw payloads stay full-fidelity for recent
-    # turns where the LLM is most likely to reference them.
-    _RAW_TOOL_HISTORY_LIMIT = 4
-    # Hysteresis high-water mark: only compact once raw tool blocks reach this,
-    # then reduce back to _RAW_TOOL_HISTORY_LIMIT in one batch. Between triggers
-    # the tool history is append-only, so the request prefix stays byte-stable
-    # and the provider prompt-cache keeps hitting through the loop; most tool
-    # loops never reach this and so never break the cache (#100/P2b).
-    _COMPACT_TRIGGER = 12
     # How many failed iterations we tolerate before forcing a re-plan. Two
     # gives the LLM one opportunity to self-correct without loop-thrashing.
     _FAILED_ITERATION_REPLAN_LIMIT = 2
@@ -421,6 +409,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
                     state.messages,
                     state.effective_system_prompt,
                     preserve_user_turns=state.iteration == 0,
+                    active_instruction_count=state.active_instruction_count,
                 )
                 if result.compacted:
                     state.messages[:] = result.messages
@@ -556,6 +545,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             )
             state.messages.append(model_message)
             state.instruction_version += 1
+            state.active_instruction_count += 1
             injected.append(
                 {
                     "reason": message.reason,
@@ -676,6 +666,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             run_plan_id=plan.plan_id if plan is not None else None,
             run_plan_version=plan.version if plan is not None else 0,
             instruction_version=state.instruction_version,
+            active_instruction_count=state.active_instruction_count,
             selected_tool_names=list(state.selected_tool_names),
             repair_iterations=state.repair_iterations,
             tool_evidence=list(state.tool_evidence),
@@ -704,7 +695,6 @@ class _FunctionCallingOperations(
     FunctionCallingFallbackMixin,
     FunctionCallingGuardrailsMixin,
     FunctionCallingLlmMixin,
-    FunctionCallingMessageHistoryMixin,
     FunctionCallingPermissionMixin,
     FunctionCallingResponseMixin,
     FunctionCallingToolExecutionMixin,

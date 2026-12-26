@@ -164,15 +164,6 @@ def _flatten_groups(groups: List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
     return [msg for group in groups for msg in group]
 
 
-def _latest_user_message(
-    messages: List[Dict[str, Any]],
-) -> Dict[str, Any] | None:
-    for message in reversed(messages):
-        if message.get("role") == "user" and not _is_runtime_owned_context(message):
-            return message
-    return None
-
-
 def _is_runtime_owned_context(message: Dict[str, Any]) -> bool:
     return is_runtime_owned_context_message(message)
 
@@ -217,11 +208,22 @@ def _without_runtime_owned_context(
     return [message for message in messages if not _is_runtime_owned_context(message)]
 
 
-def _contains_message(
-    messages: List[Dict[str, Any]],
-    target: Dict[str, Any] | None,
-) -> bool:
-    return target is not None and any(message is target for message in messages)
+def _split_active_context(
+    messages: list[dict[str, Any]],
+    recent: list[dict[str, Any]],
+    active_instruction_count: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Preserve the root request and each later user or repair input in order."""
+    tail = _without_runtime_owned_context(recent)
+    tail_ids = {id(item) for item in tail}
+    history = _without_runtime_owned_context(messages)
+    active = [item for item in history if item.get("role") == "user"][-max(1, active_instruction_count):]
+    pinned = [item for item in active if id(item) not in tail_ids]
+    retained = tail_ids.union(id(item) for item in pinned)
+    return (
+        [item for item in history if id(item) not in retained],
+        [*pinned, *_latest_runtime_owned_context(messages), *tail],
+    )
 
 
 def _render_tool_call_for_summary(call: Any) -> str | None:
@@ -415,6 +417,7 @@ class ContextCompactor:
         system_prompt: str = "",
         *,
         preserve_user_turns: bool = False,
+        active_instruction_count: int = 1,
     ) -> CompactionResult:
         """Run compaction and return the replacement message list."""
         if self._circuit_blocks_summary_attempt():
@@ -425,6 +428,7 @@ class ContextCompactor:
             return self._rule_based_compact(
                 messages,
                 preserve_user_turns=preserve_user_turns,
+                active_instruction_count=active_instruction_count,
             )
 
         if self._scenario_llm_pool is None:
@@ -434,6 +438,7 @@ class ContextCompactor:
             return self._rule_based_compact(
                 messages,
                 preserve_user_turns=preserve_user_turns,
+                active_instruction_count=active_instruction_count,
             )
 
         try:
@@ -441,6 +446,7 @@ class ContextCompactor:
                 messages,
                 system_prompt,
                 preserve_user_turns=preserve_user_turns,
+                active_instruction_count=active_instruction_count,
             )
         except TaskBudgetExceeded:
             logger.warning(
@@ -449,6 +455,7 @@ class ContextCompactor:
             return self._rule_based_compact(
                 messages,
                 preserve_user_turns=preserve_user_turns,
+                active_instruction_count=active_instruction_count,
             )
         except Exception:
             self._consecutive_failures += 1
@@ -461,6 +468,7 @@ class ContextCompactor:
             return self._rule_based_compact(
                 messages,
                 preserve_user_turns=preserve_user_turns,
+                active_instruction_count=active_instruction_count,
             )
 
     def _circuit_blocks_summary_attempt(self) -> bool:
@@ -485,6 +493,7 @@ class ContextCompactor:
         system_prompt: str,
         *,
         preserve_user_turns: bool,
+        active_instruction_count: int = 1,
     ) -> CompactionResult:
         """Summarise older messages via LLM and replace them."""
         groups = (
@@ -496,6 +505,7 @@ class ContextCompactor:
             return self._rule_based_compact(
                 messages,
                 preserve_user_turns=preserve_user_turns,
+                active_instruction_count=active_instruction_count,
             )
 
         # Split: older groups → summarise, recent groups → keep verbatim.
@@ -504,26 +514,14 @@ class ContextCompactor:
             groups,
             max_groups=max_recent_groups,
         )
-        older_groups = groups[: -len(recent_groups)]
-        older_messages = _flatten_groups(older_groups)
-        recent_messages = _flatten_groups(recent_groups)
-        runtime_context = _latest_runtime_owned_context(messages)
-        older_messages = _without_runtime_owned_context(older_messages)
-        recent_messages = [
-            *runtime_context,
-            *_without_runtime_owned_context(recent_messages),
-        ]
-        latest_user_message = _latest_user_message(messages)
-        if _contains_message(older_messages, latest_user_message):
-            older_messages = [
-                message for message in older_messages if message is not latest_user_message
-            ]
-            assert latest_user_message is not None
-            recent_messages = [latest_user_message, *recent_messages]
+        older_messages, recent_messages = _split_active_context(
+            messages, _flatten_groups(recent_groups), active_instruction_count,
+        )
         if not older_messages:
             return self._rule_based_compact(
                 messages,
                 preserve_user_turns=preserve_user_turns,
+                active_instruction_count=active_instruction_count,
             )
 
         # Build human-readable conversation text for the summariser.
@@ -668,6 +666,7 @@ class ContextCompactor:
         messages: List[Dict[str, Any]],
         *,
         preserve_user_turns: bool = False,
+        active_instruction_count: int = 1,
     ) -> CompactionResult:
         """Drop oldest messages, keeping only the most recent ones."""
         under_token_pressure = self._current_token_estimate(messages) >= self.compact_threshold
@@ -684,15 +683,9 @@ class ContextCompactor:
             if preserve_user_turns
             else _group_messages_by_round(messages)
         )
-        kept = self._select_recent_group_suffix(groups)
-        runtime_context = _latest_runtime_owned_context(messages)
-        kept = [*runtime_context, *_without_runtime_owned_context(kept)]
-        latest_user_message = _latest_user_message(messages)
-        if latest_user_message is not None and not _contains_message(
-            kept,
-            latest_user_message,
-        ):
-            kept = [latest_user_message, *kept]
+        _, kept = _split_active_context(
+            messages, self._select_recent_group_suffix(groups), active_instruction_count,
+        )
         boundary: Dict[str, Any] = {
             "role": _CONTEXT_BOUNDARY_ROLE,
             "content": (

@@ -850,8 +850,10 @@ the original structured output regardless of model presentation.
 Tool messages carry a small runtime-only `ToolResultMetadata` record with
 success, a bounded activity summary, and the evidence reference. Chat persists
 it in model-context item metadata and restores it only for runtime reuse;
-provider requests exclude it. Historical tool-block compaction reads this
-record instead of parsing externally sourced observation text as JSON. Missing
+provider requests exclude it. The Working Surface stays append-only while the
+measured prompt fits. Tool round count alone never discards an intervening
+user correction. Only the context window owner compacts history, keeping
+complete call/result groups and the active instructions together. Missing
 status remains unknown and cannot be promoted to success or failure by text
 inside a web page. The chat Model Context Log owns the exact observation for replay. The run journal keeps a scoped digest and size.
 

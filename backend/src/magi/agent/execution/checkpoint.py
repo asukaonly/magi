@@ -30,6 +30,7 @@ class AgentRunCheckpoint:
     run_plan_id: str | None = None
     run_plan_version: int = 0
     instruction_version: int = 0
+    active_instruction_count: int = 1
     selected_tool_names: list[str] = field(default_factory=list)
     repair_iterations: int = 0
     tool_evidence: list[ToolExecutionEvidence] = field(default_factory=list)
@@ -72,6 +73,7 @@ class AgentRunCheckpoint:
             "run_plan_id": self.run_plan_id,
             "run_plan_version": self.run_plan_version,
             "instruction_version": self.instruction_version,
+            "active_instruction_count": self.active_instruction_count,
             "selected_tool_names": list(self.selected_tool_names),
             "repair_iterations": self.repair_iterations,
             "tool_evidence": [item.to_dict() for item in self.tool_evidence],
@@ -109,6 +111,7 @@ class AgentRunCheckpoint:
             ),
             run_plan_version=int(value.get("run_plan_version") or 0),
             instruction_version=int(value["instruction_version"]),
+            active_instruction_count=int(value["active_instruction_count"]),
             selected_tool_names=[str(item) for item in value["selected_tool_names"]],
             repair_iterations=int(value["repair_iterations"]),
             tool_evidence=[

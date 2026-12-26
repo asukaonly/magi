@@ -82,7 +82,7 @@ class FunctionCallingToolBatchExecutor:
                 "save the usable draft before replying."
             )
             if guidance is not None:
-                self._driver._append_message(state.messages, guidance)
+                state.messages.append(guidance)
                 if state.model_context_port is not None:
                     await state.model_context_port.commit(
                         messages=state.messages,
@@ -113,7 +113,7 @@ class FunctionCallingToolBatchExecutor:
         if guidance is None:
             return
         state.tool_recovery_guidance_emitted = True
-        self._driver._append_message(state.messages, guidance)
+        state.messages.append(guidance)
         if state.model_context_port is not None:
             await state.model_context_port.commit(
                 messages=state.messages,
