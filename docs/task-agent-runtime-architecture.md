@@ -578,6 +578,14 @@ writer. Commands do not assemble transcript rows directly.
 
 ## Deterministic Turn Admission
 
+The chat, timeline and default factories snapshot `agent.runtime` at startup.
+Each actor bounds its waiting facts with `task_agent_queue_maxsize`. The one
+`task_agent_enqueue_timeout_ms` deadline includes transfer-lock contention and
+waiting for free capacity. Rejection happens before durable admission. Once
+that write starts, publication settles even if the caller cancels. A store
+timeout remains a store failure. Active-run input and cancellation keep their
+own control path.
+
 The chat execution scope pins the resolved reply plan before admission. It
 binds a host-owned memory use across admission, prompt assembly, the model loop
 and its tools. A direct message needs the verified sender on the original

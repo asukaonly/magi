@@ -21,8 +21,10 @@ def test_default_agent_factory_wiring_matches_runtime_contract() -> None:
         global_clear_pending=AsyncMock(return_value=False),
         verify_exchange=AsyncMock(return_value=True),
     )
+    from magi.config.models import AppConfig
+
     deps = SimpleNamespace(
-        config=object(),
+        config=AppConfig.model_validate({"agent": {"runtime": {"task_agent_queue_maxsize": 7}}}),
         llm_adapter=object(),
         llm_pool=object(),
         unified_memory=object(),
@@ -35,6 +37,7 @@ def test_default_agent_factory_wiring_matches_runtime_contract() -> None:
 
     assert isinstance(agent, DefaultTaskAgent)
     assert agent.runtime_key == "custom:worker-1"
+    assert agent.get_stats()["queue_maxsize"] == 7
 
 
 @pytest.mark.asyncio

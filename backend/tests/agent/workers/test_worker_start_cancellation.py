@@ -88,7 +88,7 @@ async def test_registry_returns_cancelled_result_for_late_worker_start() -> None
 
 class _RegistryCallingTaskAgent(TaskAgent):
     def __init__(self, registry: ToolRegistry) -> None:
-        super().__init__(TaskAgentType.CHAT, "actor-survival", queue_maxsize=4)
+        super().__init__(TaskAgentType.CHAT, "actor-survival")
         self._registry = registry
         self.results: list[ToolResult | str] = []
         self.result_available = asyncio.Event()

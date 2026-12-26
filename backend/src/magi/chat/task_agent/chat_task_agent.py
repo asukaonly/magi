@@ -27,6 +27,7 @@ from magi.chat.terminal_outcomes import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
 from magi.chat.user_turn_delivery import parse_user_turn_runtime_envelope
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.config import get_config, get_user_preference
+from magi.config.models import RuntimeSettings
 from magi.config.constants import DEFAULT_ALLOW_MEDIA_GROUNDING
 from magi.core.logger import get_logger
 from magi.events.events import EventTypes
@@ -145,7 +146,7 @@ class ChatTaskAgent(
         post_turn_understanding_service=None,
         hybrid_retrieval_service=None,
         memory_integration=None,
-        history_cache_max_sessions: int = 500,
+        runtime_settings: RuntimeSettings | None = None,
         skill_runner=None,
         runtime_trace_store: RuntimeTraceStore | None = None,
         chat_store: ChatRepository | None = None,
@@ -161,8 +162,9 @@ class ChatTaskAgent(
             from magi.control.session_store import ControlSessionStore
 
             run_plan_store = ControlSessionStore()
-        super().__init__(agent_type=TaskAgentType.CHAT, agent_id=agent_id)
-        init_values = locals()
+        settings = runtime_settings or RuntimeSettings()
+        super().__init__(agent_type=TaskAgentType.CHAT, agent_id=agent_id, runtime_settings=settings)
+        init_values = {**locals(), "history_cache_max_sessions": settings.chat_history_cache_max_sessions}
         self._store_runtime_roots(init_values)
         runtime_parts = build_chat_task_agent_runtime_parts(
             self._build_runtime_config(init_values),

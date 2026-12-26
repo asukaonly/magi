@@ -398,7 +398,7 @@ class RuntimeSettings(BaseModel):
 
     router_restart_backoff_seconds: float = Field(default=1.0, ge=0.1)
     task_agent_queue_maxsize: int = Field(default=100, ge=1)
-    task_agent_enqueue_timeout_ms: float = Field(default=100.0, ge=1.0)
+    task_agent_enqueue_timeout_ms: float = Field(default=100.0, ge=1.0, allow_inf_nan=False)
     task_agent_manager_idle_ttl_seconds: float = Field(default=1800.0, ge=60.0)
     task_agent_manager_max_dynamic_instances: int = Field(default=100, ge=1)
     chat_history_cache_max_sessions: int = Field(default=500, ge=1)

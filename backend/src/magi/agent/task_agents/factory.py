@@ -25,6 +25,8 @@ def create_default_agent_factory(
 ) -> Callable[[str, str], Any]:
     """Return a factory callable that creates non-chat task agent instances."""
 
+    settings = config.agent.runtime.model_copy()
+
     def _create(agent_type: str, agent_id: str) -> Any:
         if agent_type == TaskAgentType.TIMELINE.value:
             return TimelineTaskAgent(
@@ -36,9 +38,8 @@ def create_default_agent_factory(
                     plugin_manager=plugin_manager,
                     ingestion_gateway=source_ingestion_gateway,
                 ),
-                config=config,
-                unified_memory=unified_memory,
+                runtime_settings=settings,
             )
-        return DefaultTaskAgent(agent_type, agent_id)
+        return DefaultTaskAgent(agent_type, agent_id, runtime_settings=settings)
 
     return _create

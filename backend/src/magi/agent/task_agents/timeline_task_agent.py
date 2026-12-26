@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ...agent.runtime.contracts import FactRecord
+from ...config.models import RuntimeSettings
 from ...agent.runtime.task_agent import TaskAgent, TaskAgentRuntimeContext
 from ...agent.runtime.types import TaskAgentType
 from .timeline import (
@@ -32,12 +33,10 @@ class TimelineTaskAgent(
         self,
         agent_id: str,
         timeline_handler: TimelineHandler | None = None,
-        config=None,
-        unified_memory=None,
+        *,
+        runtime_settings: RuntimeSettings | None = None,
     ) -> None:
-        super().__init__(agent_type=TaskAgentType.TIMELINE, agent_id=agent_id)
-        self.config = config
-        self.unified_memory = unified_memory
+        super().__init__(agent_type=TaskAgentType.TIMELINE, agent_id=agent_id, runtime_settings=runtime_settings)
         self._fact_classifier = TimelineFactClassifier()
         self._coordinator = TimelineExecutionCoordinator(timeline_handler=timeline_handler)
         self._last_batch_facts: list[FactRecord] = []
