@@ -308,6 +308,10 @@ class BackgroundTask:
     finished_at: float | None = None
     updated_at: float = field(default_factory=time)
 
+    @property
+    def needs_reconciliation(self) -> bool:
+        return self.error in {"uncertain_effect", "unverified_effect", "shell_job_pending"}
+
     @staticmethod
     def allocate_id() -> str:
         """Allocate the durable identity before acquiring work on behalf of this task."""

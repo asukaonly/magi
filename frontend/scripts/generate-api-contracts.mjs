@@ -45,7 +45,7 @@ await generate('product-events', ['ProductEvent']);
 await generate('tts', ['SynthesisJob', 'TTSConfiguration', 'TTSModelStatus', 'TTSReferenceAudio']);
 await generate('plugins', ['PluginConnectionResponse', 'PluginConnectionsResponse', 'PluginPackageResponse', 'PluginInstallCandidateResponse', 'PluginInstallJobSnapshot', 'PluginRegistryResponse', 'PluginInstallPlanResponse', 'PluginSettingsActionRunResponse', 'PluginSettingsResourceResponse', 'PluginsListResponse', 'SourceCatalogResponse']);
 
-await generate('events', ['ChatDisplayMessage', 'ChatSessionSummary', 'HistoryPageResponse', 'SessionPageResponse', 'BackgroundTask', 'BackgroundTaskEvent', 'RunEvent', 'DelegateResult']);
+await generate('events', ['ChatDisplayMessage', 'ChatSessionSummary', 'HistoryPageResponse', 'SessionPageResponse', 'BackgroundTaskView', 'BackgroundTaskEventView', 'RunEvent', 'DelegateResult']);
 
 await generate('lifecycle', ['HistoryImportJobResponse', 'HistoryImportAppendResponse', 'HistoryImporterResponse', 'HistoryImportSourcePreviewResponse', 'MemoryPortabilityOperation', 'ClearMemoryResponseModel', 'DeleteL1EventResponse', 'ForgetEntityResponse', 'ForgetEpisodeResponse', 'ForgetSourcePreview', 'ForgetSourceResponse', 'ClearHistoryResponse', 'DeleteMessageResponse', 'DeleteSessionResponse', 'MemoryStorageReport', 'HistoryCacheUsage', 'HistoryImportEventsResponse']);
 

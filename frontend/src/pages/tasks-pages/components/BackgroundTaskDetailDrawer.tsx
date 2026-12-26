@@ -33,27 +33,6 @@ const isActiveStatus = (status: BackgroundTaskStatus): boolean =>
 const isTerminalStatus = (status: BackgroundTaskStatus): boolean =>
   status === 'succeeded' || status === 'partial' || status === 'failed' || status === 'cancelled';
 
-const summarizeExecutionPayload = (
-  payload: Record<string, unknown> | null | undefined,
-): string => {
-  if (!payload || Object.keys(payload).length === 0) return '';
-  const preview: Record<string, unknown> = {};
-  for (const key of ['status', 'iterations', 'failure_reason', 'error_text']) {
-    if (payload[key] !== undefined && payload[key] !== null && payload[key] !== '') {
-      preview[key] = payload[key];
-    }
-  }
-  const toolFailures = payload.tool_failures;
-  if (Array.isArray(toolFailures) && toolFailures.length > 0) {
-    preview.tool_failures = toolFailures;
-  }
-  const attachments = payload.attachments;
-  if (Array.isArray(attachments) && attachments.length > 0) {
-    preview.attachments = attachments.length;
-  }
-  return Object.keys(preview).length > 0 ? JSON.stringify(preview, null, 2) : '';
-};
-
 export interface BackgroundTaskDetailDrawerProps {
   taskId: string | null;
   onClose: () => void;
@@ -148,7 +127,6 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
   }, [taskId, t, removeTask, onClose, onMutated, beginRead]);
 
   const task = cachedTask;
-  const executionPayloadPreview = task ? summarizeExecutionPayload(task.result_payload) : '';
 
   return (
     <TaskDetailSheet size="lg" onClose={onClose} described={false}>
@@ -176,12 +154,14 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
                 </span>
               </div>
               <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                    {t('tasks.fields.goal')}
-                  </dt>
-                  <dd className="mt-2 whitespace-pre-wrap leading-6 text-foreground">{task.spec.goal}</dd>
-                </div>
+                {task.spec.goal ? (
+                  <div className="sm:col-span-2">
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                      {t('tasks.fields.goal')}
+                    </dt>
+                    <dd className="mt-2 whitespace-pre-wrap leading-6 text-foreground">{task.spec.goal}</dd>
+                  </div>
+                ) : null}
                 <div>
                   <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                     {t('tasks.fields.created')}
@@ -236,14 +216,27 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
               </section>
             ) : null}
 
-            {executionPayloadPreview ? (
+            {task.execution ? (
               <section className="rounded-lg border border-border/60 bg-background/70 p-5">
                 <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                   {t('tasks.fields.executionResult')}
                 </h3>
-                <pre className="mt-3 max-h-52 overflow-auto rounded-md border border-border/60 bg-muted/40 p-3 font-mono text-xs leading-5 text-muted-foreground">
-                  {executionPayloadPreview}
-                </pre>
+                <dl className="mt-3 flex flex-wrap gap-6 text-sm">
+                  {task.execution.iterations !== null ? (
+                    <div>
+                      <dt className="text-muted-foreground">{t('tasks.fields.iterations')}</dt>
+                      <dd>{task.execution.iterations}</dd>
+                    </div>
+                  ) : null}
+                  <div>
+                    <dt className="text-muted-foreground">{t('tasks.fields.toolFailures')}</dt>
+                    <dd>{task.execution.tool_failures}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{t('tasks.fields.attachments')}</dt>
+                    <dd>{task.execution.attachments}</dd>
+                  </div>
+                </dl>
               </section>
             ) : null}
 
@@ -252,7 +245,7 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
                 <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-destructive">
                   {t('tasks.fields.error')}
                 </h3>
-                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-destructive">{task.error}</p>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-destructive">{t('tasks.problems.' + task.error)}</p>
               </section>
             ) : null}
 
@@ -261,7 +254,7 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
                 <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                   {t('tasks.fields.cancelReason')}
                 </h3>
-                <p className="mt-2 text-sm text-foreground">{task.cancel_reason}</p>
+                <p className="mt-2 text-sm text-foreground">{t('tasks.problems.' + task.cancel_reason)}</p>
               </section>
             ) : null}
 
@@ -284,7 +277,7 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
                       className="rounded-md border border-border/60 bg-background/60 p-3 text-xs"
                     >
                       <div className="flex items-center justify-between gap-3">
-                        <span className="font-medium text-foreground">{event.event_type}</span>
+                        <span className="font-medium text-foreground">{event.to_status ? t('tasks.status.' + event.to_status) : t('tasks.fields.progress')}</span>
                         <span className="shrink-0 text-muted-foreground">
                           {formatUnixSeconds(event.created_at)}
                         </span>
@@ -317,7 +310,7 @@ const BackgroundDetail: React.FC<BackgroundTaskDetailDrawerProps & { taskId: str
                 {t('tasks.actions.cancel')}
               </Button>
             ) : null}
-            {task.status === 'failed' ? (
+            {task.can_retry ? (
               <Button
                 variant="default"
                 size="sm"

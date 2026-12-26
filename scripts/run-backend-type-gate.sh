@@ -183,6 +183,7 @@ BOUNDARY_TARGETS=(
   magi/agent/background/manager.py magi/agent/background/memory_isolation.py
   magi/agent/background/notifications.py magi/agent/background/provider.py
   magi/agent/background/query.py magi/agent/background/retention.py
+  magi/agent/background/presentation.py
   magi/agent/background/store.py magi/agent/background/store_mapping.py
   magi/agent/background/store_schema.py magi/agent/batch/contracts.py magi/control/cancel.py
   magi/agent/execution/capability_resolver.py magi/agent/execution/checkpoint.py

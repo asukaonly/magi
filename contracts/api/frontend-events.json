@@ -1,131 +1,107 @@
 {
   "components": {
     "schemas": {
-      "BackgroundTask": {
-        "description": "Mutable runtime state for one background task.\n\n``task_id`` is stable across retries; each retry bumps ``attempt_index``\nand clears ``started_at`` / ``finished_at`` / ``error`` / ``summary`` /\n``result_payload`` before transitioning back to\n``pending``.",
+      "BackgroundExecutionCounts": {
+        "additionalProperties": false,
         "properties": {
-          "attempt_index": {
-            "default": 0,
-            "title": "Attempt Index",
+          "attachments": {
+            "title": "Attachments",
             "type": "integer"
           },
-          "cancel_reason": {
+          "iterations": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
-            "title": "Cancel Reason"
+            "title": "Iterations"
           },
-          "created_at": {
-            "title": "Created At",
-            "type": "number"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Error"
-          },
-          "finished_at": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Finished At"
-          },
-          "result_payload": {
-            "additionalProperties": true,
-            "title": "Result Payload",
-            "type": "object"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/BackgroundTaskSpec"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Started At"
-          },
-          "status": {
-            "$ref": "#/components/schemas/BackgroundTaskStatus",
-            "default": "pending"
-          },
-          "summary": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Summary"
-          },
-          "task_id": {
-            "title": "Task Id",
-            "type": "string"
-          },
-          "updated_at": {
-            "title": "Updated At",
-            "type": "number"
-          },
-          "user_task_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "User Task Id"
+          "tool_failures": {
+            "title": "Tool Failures",
+            "type": "integer"
           }
         },
         "required": [
-          "task_id",
-          "spec",
-          "status",
-          "attempt_index",
-          "user_task_id",
-          "summary",
-          "result_payload",
-          "error",
-          "cancel_reason",
-          "created_at",
-          "started_at",
-          "finished_at",
-          "updated_at"
+          "iterations",
+          "tool_failures",
+          "attachments"
         ],
-        "title": "BackgroundTask",
+        "title": "BackgroundExecutionCounts",
         "type": "object"
       },
-      "BackgroundTaskEvent": {
-        "description": "An append-only entry in the task's event log.\n\nEvents are recorded for every state transition plus ad-hoc progress\nnotes. The store guarantees insertion order but does not enforce any\ntransition validity; the manager is the authority on legal transitions.",
+      "BackgroundTaskDetails": {
+        "additionalProperties": false,
+        "properties": {
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
+          "max_iterations": {
+            "title": "Max Iterations",
+            "type": "integer"
+          },
+          "origin_turn_id": {
+            "title": "Origin Turn Id",
+            "type": "string"
+          },
+          "priority": {
+            "title": "Priority",
+            "type": "integer"
+          },
+          "selected_tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Selected Tools",
+            "type": "array"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trigger_source": {
+            "$ref": "#/components/schemas/BackgroundTaskTriggerSource"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "session_id",
+          "origin_turn_id",
+          "title",
+          "goal",
+          "selected_tools",
+          "trigger_source",
+          "priority",
+          "max_iterations",
+          "timeout_seconds"
+        ],
+        "title": "BackgroundTaskDetails",
+        "type": "object"
+      },
+      "BackgroundTaskEventView": {
+        "additionalProperties": false,
         "properties": {
           "attempt_index": {
             "title": "Attempt Index",
@@ -154,14 +130,8 @@
             ]
           },
           "message": {
-            "default": "",
             "title": "Message",
             "type": "string"
-          },
-          "payload": {
-            "additionalProperties": true,
-            "title": "Payload",
-            "type": "object"
           },
           "task_id": {
             "title": "Task Id",
@@ -186,248 +156,9 @@
           "from_status",
           "to_status",
           "message",
-          "payload",
           "created_at"
         ],
-        "title": "BackgroundTaskEvent",
-        "type": "object"
-      },
-      "BackgroundTaskSpec": {
-        "description": "Immutable input used to (re-)launch a background task.\n\nA spec is created once at dispatch time and is preserved verbatim across\nretries; the mutable state lives on :class:`BackgroundTask`.",
-        "properties": {
-          "agent_run_checkpoint": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Agent Run Checkpoint"
-          },
-          "allow_memory_lookup": {
-            "default": true,
-            "title": "Allow Memory Lookup",
-            "type": "boolean"
-          },
-          "context_sources": {
-            "default": [],
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Context Sources",
-            "type": "array"
-          },
-          "ephemeral_context": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Ephemeral Context"
-          },
-          "execution_preset": {
-            "default": "background",
-            "title": "Execution Preset",
-            "type": "string"
-          },
-          "final_response_json_mode": {
-            "default": false,
-            "title": "Final Response Json Mode",
-            "type": "boolean"
-          },
-          "goal": {
-            "title": "Goal",
-            "type": "string"
-          },
-          "max_iterations": {
-            "default": 50,
-            "title": "Max Iterations",
-            "type": "integer"
-          },
-          "origin_turn_id": {
-            "title": "Origin Turn Id",
-            "type": "string"
-          },
-          "parent_run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Parent Run Id"
-          },
-          "pending_message_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Pending Message Id"
-          },
-          "priority": {
-            "default": 0,
-            "title": "Priority",
-            "type": "integer"
-          },
-          "reasoning_policy": {
-            "additionalProperties": true,
-            "title": "Reasoning Policy",
-            "type": "object"
-          },
-          "requires_authorization": {
-            "default": false,
-            "title": "Requires Authorization",
-            "type": "boolean"
-          },
-          "run_id": {
-            "title": "Run Id",
-            "type": "string"
-          },
-          "selected_tools": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Selected Tools",
-            "type": "array"
-          },
-          "serial_task_ids": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Serial Task Ids",
-            "type": "array"
-          },
-          "session_id": {
-            "title": "Session Id",
-            "type": "string"
-          },
-          "skill_preapproval_rules": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Skill Preapproval Rules",
-            "type": "array"
-          },
-          "system_prompt": {
-            "default": "",
-            "title": "System Prompt",
-            "type": "string"
-          },
-          "task_budget_root_turn_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Task Budget Root Turn Id"
-          },
-          "timeout_seconds": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Timeout Seconds"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "trigger": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunTrigger"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "trigger_source": {
-            "$ref": "#/components/schemas/BackgroundTaskTriggerSource",
-            "default": "rule"
-          },
-          "user_id": {
-            "title": "User Id",
-            "type": "string"
-          },
-          "working_context": {
-            "default": "",
-            "title": "Working Context",
-            "type": "string"
-          },
-          "workspace_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Workspace Path"
-          }
-        },
-        "required": [
-          "user_id",
-          "session_id",
-          "origin_turn_id",
-          "title",
-          "goal",
-          "run_id",
-          "selected_tools",
-          "skill_preapproval_rules",
-          "system_prompt",
-          "working_context",
-          "ephemeral_context",
-          "execution_preset",
-          "reasoning_policy",
-          "parent_run_id",
-          "serial_task_ids",
-          "final_response_json_mode",
-          "context_sources",
-          "workspace_path",
-          "trigger_source",
-          "trigger",
-          "priority",
-          "max_iterations",
-          "timeout_seconds",
-          "task_budget_root_turn_id",
-          "requires_authorization",
-          "allow_memory_lookup",
-          "agent_run_checkpoint",
-          "pending_message_id"
-        ],
-        "title": "BackgroundTaskSpec",
+        "title": "BackgroundTaskEventView",
         "type": "object"
       },
       "BackgroundTaskStatus": {
@@ -457,6 +188,130 @@
         ],
         "title": "BackgroundTaskTriggerSource",
         "type": "string"
+      },
+      "BackgroundTaskView": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_index": {
+            "title": "Attempt Index",
+            "type": "integer"
+          },
+          "can_retry": {
+            "title": "Can Retry",
+            "type": "boolean"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "authorization_expired",
+                  "background_disabled",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "enum": [
+                  "timeout",
+                  "backend_restart",
+                  "uncertain",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackgroundExecutionCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/BackgroundTaskDetails"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BackgroundTaskStatus"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "number"
+          }
+        },
+        "required": [
+          "task_id",
+          "spec",
+          "status",
+          "attempt_index",
+          "can_retry",
+          "summary",
+          "execution",
+          "error",
+          "cancel_reason",
+          "created_at",
+          "started_at",
+          "finished_at",
+          "updated_at"
+        ],
+        "title": "BackgroundTaskView",
+        "type": "object"
       },
       "ChatContextUsageResponse": {
         "description": "Serialized usage for the latest accepted assistant answer.",
@@ -1023,63 +878,6 @@
         "title": "DiffStats",
         "type": "object"
       },
-      "EndpointRef": {
-        "description": "Address one contribution target without conflating it with a user/session.",
-        "properties": {
-          "connection_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Connection Id"
-          },
-          "contribution_id": {
-            "title": "Contribution Id",
-            "type": "string"
-          },
-          "device_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Device Id"
-          },
-          "target_id": {
-            "title": "Target Id",
-            "type": "string"
-          },
-          "thread_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Thread Id"
-          }
-        },
-        "required": [
-          "connection_id",
-          "contribution_id",
-          "target_id",
-          "thread_id",
-          "device_id"
-        ],
-        "title": "EndpointRef",
-        "type": "object"
-      },
       "HistoryPageResponse": {
         "description": "One chronological transcript page from a revision-bound snapshot.",
         "properties": {
@@ -1157,71 +955,6 @@
         "title": "HistoryPageResponse",
         "type": "object"
       },
-      "IngressContext": {
-        "description": "Host-validated provenance captured with the admitted input.",
-        "properties": {
-          "channel_clear_generation": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Channel Clear Generation"
-          },
-          "data_epoch": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Data Epoch"
-          },
-          "event_id": {
-            "title": "Event Id",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "message",
-              "observation",
-              "command"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "origin": {
-            "$ref": "#/components/schemas/EndpointRef"
-          },
-          "reply_to": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EndpointRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "kind",
-          "event_id",
-          "origin",
-          "reply_to",
-          "channel_clear_generation",
-          "data_epoch"
-        ],
-        "title": "IngressContext",
-        "type": "object"
-      },
       "RunEvent": {
         "additionalProperties": false,
         "properties": {
@@ -1256,68 +989,6 @@
           "payload"
         ],
         "title": "RunEvent",
-        "type": "object"
-      },
-      "RunTrigger": {
-        "description": "Describes how / why a run was started.\n\nCarried on ``AgentRun.trigger`` so observability, delivery, and retract\npropagation can preserve provenance.",
-        "properties": {
-          "correlation": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Correlation",
-            "type": "array"
-          },
-          "ingress": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IngressContext"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "payload": {
-            "additionalProperties": true,
-            "title": "Payload",
-            "type": "object"
-          },
-          "priority": {
-            "title": "Priority",
-            "type": "string"
-          },
-          "requester": {
-            "title": "Requester",
-            "type": "string"
-          },
-          "source_channel": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Channel"
-          },
-          "trigger_type": {
-            "title": "Trigger Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "trigger_type",
-          "source_channel",
-          "requester",
-          "priority",
-          "correlation",
-          "payload",
-          "ingress"
-        ],
-        "title": "RunTrigger",
         "type": "object"
       },
       "SessionPageResponse": {

@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 from ... import i18n as core_i18n
 from ...agent.background import BackgroundTask, BackgroundTaskAdmissionBlockedError, BackgroundTaskStatus
 from ...agent.background.provider import resolve_background_task_manager
+from ...agent.background.presentation import BackgroundTaskEventView, BackgroundTaskView
 
 background_tasks_router = APIRouter()
 
@@ -40,8 +41,8 @@ def _get_manager():
         ) from exc
 
 
-def _serialize_task(task: BackgroundTask) -> dict[str, Any]:
-    return task.to_dict()
+def _serialize_task(task: BackgroundTask, *, can_retry: bool) -> dict[str, Any]:
+    return BackgroundTaskView.from_task(task, can_retry=can_retry).model_dump(mode="json")
 
 
 @background_tasks_router.get("")
@@ -80,7 +81,7 @@ async def list_background_tasks(
         statuses=statuses,
     )
     return {
-        "tasks": [_serialize_task(task) for task in tasks],
+        "tasks": [_serialize_task(task, can_retry=manager.can_retry(task)) for task in tasks],
         "active_count": manager.active_count(),
         "total": total,
     }
@@ -88,7 +89,7 @@ async def list_background_tasks(
 
 @background_tasks_router.get("/{task_id}")
 async def get_background_task(task_id: str) -> dict[str, Any]:
-    """Return a single task plus its full event log."""
+    """Return the display fields and visible history for a single task."""
     manager = _get_manager()
     task = await manager.store.get_task(task_id)
     if task is None:
@@ -102,8 +103,8 @@ async def get_background_task(task_id: str) -> dict[str, Any]:
         )
     events = await manager.store.list_events(task_id)
     return {
-        "task": _serialize_task(task),
-        "events": [event.to_dict() for event in events],
+        "task": _serialize_task(task, can_retry=manager.can_retry(task)),
+        "events": [BackgroundTaskEventView.from_event(event).model_dump(mode="json") for event in events],
     }
 
 
@@ -141,7 +142,7 @@ async def cancel_background_task(
             ),
         )
     task = await manager.store.get_task(task_id)
-    return {"task": _serialize_task(task) if task is not None else None}
+    return {"task": _serialize_task(task, can_retry=manager.can_retry(task)) if task is not None else None}
 
 
 @background_tasks_router.post("/{task_id}/retry")
@@ -171,7 +172,7 @@ async def retry_background_task(task_id: str) -> dict[str, Any]:
                 status=existing.status.value,
             ),
         )
-    return {"task": _serialize_task(task)}
+    return {"task": _serialize_task(task, can_retry=manager.can_retry(task))}
 
 
 @background_tasks_router.post("/{task_id}/dismiss")

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -336,7 +338,7 @@ class AgentRuntimeModule(LifecycleModule):
             logger.warning("Agent and background task execution held for full-clear recovery")
             return
         await agent_runtime.start()
-        background_wiring.manager.add_listener(broadcast_background_task_state_changed)
+        background_wiring.manager.add_listener(partial(broadcast_background_task_state_changed, can_retry=background_wiring.manager.can_retry))
         await background_wiring.manager.start(
             reconcile=lambda: self._resume_batch_jobs(
                 background_wiring, global_clear_pending=self._global_clear_pending,

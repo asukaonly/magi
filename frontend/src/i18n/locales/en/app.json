@@ -279,10 +279,23 @@
       "tools": "Tools",
       "summary": "Summary",
       "finalOutput": "Final Output",
-      "executionResult": "Execution Metadata",
+      "executionResult": "Execution details",
+      "iterations": "Iterations",
+      "toolFailures": "Tool failures",
+      "attachments": "Attachments",
+      "progress": "Progress",
       "error": "Error",
       "cancelReason": "Cancel reason",
       "events": "Event log"
+    },
+    "problems": {
+      "timeout": "The task timed out. Check its effects before trying again.",
+      "backend_restart": "The service restarted before the result was saved.",
+      "uncertain": "The result is uncertain. Check the destination before repeating the action.",
+      "failed": "The task could not be completed.",
+      "authorization_expired": "Authorization expired. Start a new request in the original conversation.",
+      "background_disabled": "Background tasks are disabled.",
+      "cancelled": "The task was stopped."
     },
     "actions": {
       "cancel": "Cancel",

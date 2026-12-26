@@ -125,3 +125,20 @@ async def test_no_cross_session_task_read_when_private_lookup_is_disabled(task_c
     denied = await TaskQueryTool().execute({"scope": "user"}, limited)
     assert not denied.success and denied.error_code == "TASK_SCOPE_UNAVAILABLE"
     assert (await TaskQueryTool().execute({}, limited)).success
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preset", ["batch", "child_explore", "skill", "scheduled", "background"])
+async def test_queries_do_not_replay_private_or_assembled_instructions(task_context, preset):
+    store, context = task_context
+    task = BackgroundTask.new(BackgroundTaskSpec(
+        user_id="alice", session_id="session-a", origin_turn_id="turn-a", title="Research",
+        execution_preset=preset, goal="PRIVATE prompt", requires_authorization=preset == "background",
+    ))
+    task.status = BackgroundTaskStatus.FAILED
+    task.error = "PRIVATE raw exception"
+    task.summary = "PRIVATE result" if preset in {"batch", "background"} else "Visible findings"
+    await store.create_task(task)
+    result = await TaskQueryTool().execute({"task_id": task.task_id}, context)
+    assert result.success and "PRIVATE" not in str(result.data)
+    assert result.data["tasks"][0]["error"] == "failed"

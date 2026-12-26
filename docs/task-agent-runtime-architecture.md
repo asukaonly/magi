@@ -2022,6 +2022,16 @@ and the number of iterations. The manager rejects direct retries for
 uncertain effects, effects without a trusted receipt and commands still
 running, including when finalization had no repair budget. Exception
 messages are not forwarded as task errors.
+
+The REST task list, item, cancel and retry responses and the terminal SSE
+notification use the same closed task view. Only the store and completion
+outbox serialize the recovery specification. The view exposes the manager's
+retry decision, visible task metadata, status and counts. It excludes
+checkpoints, host and skill prompts, raw tool failures, attachments, trigger
+payloads, authority references, paths and event payloads. It never uses
+assembled child, batch or skill instructions as a task goal. The task-query
+tool also withholds protected results that would reintroduce private material
+in a later model request. A new retry still requires a fresh admission check.
 A forked skill publishes one pending chat record with the durable task ID
 between admission and queue dispatch. A blocked admission cannot produce a
 placeholder. Publication failure cancels the admitted task before execution.

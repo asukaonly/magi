@@ -660,7 +660,7 @@ class BackgroundTaskManager:
             and task.status in {BackgroundTaskStatus.FAILED, BackgroundTaskStatus.CANCELLED}
             and not task.spec.requires_authorization
             and not self._authority.is_managed(task.spec)
-            and task.error not in {"uncertain_effect", "unverified_effect", "shell_job_pending"}
+            and not task.needs_reconciliation
         )
 
     async def retry(self, task_id: str) -> BackgroundTask | None:

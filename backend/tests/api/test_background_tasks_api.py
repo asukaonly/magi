@@ -26,6 +26,10 @@ from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 class _FakeManager:
     """Manager stub exposing the bits the router needs."""
 
+    @staticmethod
+    def can_retry(task: BackgroundTask) -> bool:
+        return task.status is BackgroundTaskStatus.FAILED and not task.spec.requires_authorization
+
     def __init__(self, store: BackgroundTaskStore) -> None:
         self._store = store
         self.cancel_calls: list[tuple[str, str]] = []
@@ -178,8 +182,10 @@ def test_get_returns_task_and_events(client):
     response = tc.get(f"/api/background-tasks/{task.task_id}")
     assert response.status_code == 200
     data = response.json()
-    assert data["task"] == task.to_dict()
-    assert data["events"] == [event.to_dict() for event in events]
+    assert data["task"]["task_id"] == task.task_id
+    assert [event["message"] for event in data["events"]] == ["first", "second"]
+    assert [event["event_id"] for event in data["events"]] == [event.event_id for event in events]
+    assert not any("payload" in event for event in data["events"])
 
 
 def test_get_returns_404_for_unknown_id(client):
@@ -198,7 +204,8 @@ def test_cancel_invokes_manager_with_reason(client, body, reason):
     response = tc.post(f"/api/background-tasks/{task.task_id}/cancel", json=body)
     assert response.status_code == 200
     assert manager.cancel_calls == [(task.task_id, reason)]
-    assert response.json()["task"] == task.to_dict()
+    assert response.json()["task"]["task_id"] == task.task_id
+    assert "working_context" not in response.json()["task"]["spec"]
 
 
 def test_cancel_returns_404_for_unknown(client):
@@ -229,7 +236,8 @@ def test_retry_returns_manager_attempt(client):
     response = tc.post(f"/api/background-tasks/{task.task_id}/retry")
     assert response.status_code == 200
     assert manager.retry_calls == [task.task_id]
-    assert response.json()["task"] == retried.to_dict()
+    assert response.json()["task"]["attempt_index"] == retried.attempt_index
+    assert response.json()["task"]["can_retry"] is False
     assert response.json()["task"]["attempt_index"] == 1
     assert response.json()["task"]["status"] == "pending"
 
@@ -297,3 +305,43 @@ def test_retry_rejected_by_admission_returns_conflict(client):
     response = tc.post("/api/background-tasks/blocked/retry")
     assert response.status_code == 409
     assert "admission_blocked" not in response.text
+
+
+def test_list_and_detail_never_export_a_recovery_snapshot(client):
+    import json
+
+    tc, manager, store = client
+    task = BackgroundTask.new(_make_spec(
+        run_id="run-1", origin_owner_ref="PRIVATE sender", requires_authorization=True,
+        goal="PRIVATE model instruction", execution_preset="child_explore",
+        workspace_path="PRIVATE path", working_context="PRIVATE working",
+        ephemeral_context="PRIVATE ephemeral", system_prompt="PRIVATE system",
+        agent_run_checkpoint={"run_id": "run-1", "messages": ["PRIVATE user"]},
+        context_sources=({"observation": "PRIVATE fact"},),
+    ))
+    task.status = BackgroundTaskStatus.FAILED
+    task.error = "PRIVATE upstream details"
+    task.result_payload = {
+        "iterations": 4, "snapshot": "PRIVATE checkpoint", "error_text": "PRIVATE error",
+        "tool_failures": [{"arguments": "PRIVATE call"}], "attachments": [{"data": "PRIVATE bytes"}],
+    }
+
+    async def seed():
+        await store.create_task(task)
+        await store.append_event(BackgroundTaskEvent.transition(
+            task_id=task.task_id, attempt_index=0, from_status=BackgroundTaskStatus.RUNNING,
+            to_status=task.status, message=task.error, payload={"details": "PRIVATE event"},
+        ))
+        return await store.get_task(task.task_id)
+
+    recovered = asyncio.run(seed())
+    assert recovered.spec.agent_run_checkpoint == task.spec.agent_run_checkpoint
+    listing = tc.get("/api/background-tasks").json()["tasks"][0]
+    detail = tc.get(f"/api/background-tasks/{task.task_id}").json()
+    assert listing == detail["task"]
+    assert "PRIVATE" not in json.dumps(detail)
+    assert not listing["can_retry"]
+    assert listing["execution"] == {"iterations": 4, "tool_failures": 1, "attachments": 1}
+    assert listing["error"] == "failed"
+    assert "origin_owner_ref" not in listing["spec"] and "result_payload" not in listing
+    assert "payload" not in detail["events"][0]
