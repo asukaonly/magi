@@ -1,6 +1,6 @@
 """Connect quiet reflection to existing memory, chat and scheduling owners."""
 
-from ..chat.task_agent.previous_exchange import verified_original
+from ..chat.task_agent.previous_exchange import verified_originals
 from ..identity.defaults import CANONICAL_LOCAL_USER
 from ..memory.reflection_evidence import JournalEvidenceReader
 from ..personality.growth_memory import forget_persona_growth_sources
@@ -52,7 +52,7 @@ class PersonaReflectionModule(LifecycleModule):
         self._personas = PersonaRepository(str(paths.persona_registry_db_path))
         self._service = PersonaJournalService(
             store=ReflectionStore(str(paths.growth_db_path)), evidence=JournalEvidenceReader(memory),
-            personas=self._personas, allow_event=self._allow_event,
+            personas=self._personas, allow_events=self._allow_events,
         )
         bind_persona_journal_service(self._service)
         scheduler = require_initialized(self._context.scheduler.scheduler_service, "scheduler")
@@ -60,11 +60,9 @@ class PersonaReflectionModule(LifecycleModule):
         if not self._context.runtime_commands.full_clear_recovery_pending:
             await refresh_persona_reflection_schedule(scheduler)
 
-    async def _allow_event(self, event: dict, persona_id: str) -> bool:
-        if event["source"] != "chat":
-            return False
+    async def _allow_events(self, events: list[dict], persona_id: str) -> set[str]:
         store = require_initialized(self._context.chat.store, "chat store")
-        return await verified_original(store, event, persona_id)
+        return await verified_originals(store, events, persona_id)
 
     async def _run(self, context: ScheduledExecutionContext) -> ScheduledExecutionResult:
         manager = self._context.agent_runtime.task_agent_manager

@@ -12,6 +12,7 @@ from ..ports import ChatRepository
 
 async def _transcript(
     store: ChatRepository, event: dict[str, Any],
+    *, sessions: dict[tuple[str, str], bool] | None = None,
 ) -> list[ChatMessageRecord]:
     owner, session, turn_id = event.get("user_id"), event.get("session_id"), event.get("turn_id")
     if not owner or not session or not turn_id:
@@ -20,8 +21,12 @@ async def _transcript(
     if (
         not turn or turn.turn_id != turn_id or turn.session_id != session or turn.user_id != owner
         or turn.status != "completed" or turn.superseded_by_turn_id
-        or not await store.is_session_available(user_id=owner, session_id=session)
     ):
+        return []
+    visibility = sessions if sessions is not None else {}
+    if (owner, session) not in visibility:
+        visibility[owner, session] = await store.is_session_available(user_id=owner, session_id=session)
+    if not visibility[owner, session]:
         return []
     return await store.list_messages_for_turn(turn_id=turn_id)
 
@@ -56,6 +61,39 @@ async def original_participation(
     if not source or not source.persona_id or not _matches(messages, event, persona_id=source.persona_id, role=role):
         return None
     return "current_persona" if source.persona_id == persona_id else "archive_only"
+
+
+async def verified_originals(
+    store: ChatRepository, events: list[dict[str, Any]], persona_id: str,
+) -> set[str]:
+    """Read a turn once for both speakers. Each authorization pass starts from fresh receipts."""
+    if not persona_id:
+        return set()
+    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    seen: set[str] = set()
+    ambiguous: set[str] = set()
+    for event in events:
+        ref = event.get("event_id")
+        if not ref:
+            continue
+        if ref in seen:
+            ambiguous.add(ref)
+            continue
+        seen.add(ref)
+        if event.get("source") != "chat" or event.get("author_type") not in {"user", "assistant"}:
+            continue
+        owner, session, turn = event.get("user_id"), event.get("session_id"), event.get("turn_id")
+        if owner and session and turn:
+            grouped.setdefault((owner, session, turn), []).append(event)
+
+    sessions: dict[tuple[str, str], bool] = {}
+    confirmed: set[str] = set()
+    for batch in grouped.values():
+        messages = await _transcript(store, batch[0], sessions=sessions)
+        for event in batch:
+            if _matches(messages, event, persona_id=persona_id, role=event["author_type"]):
+                confirmed.add(event["event_id"])
+    return confirmed - ambiguous
 
 
 async def verified_original(

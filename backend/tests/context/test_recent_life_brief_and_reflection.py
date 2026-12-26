@@ -413,7 +413,7 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
             get_by_slug=AsyncMock(return_value=persona),
             get_active_id=AsyncMock(return_value="p1"),
         ),
-        allow_event=AsyncMock(return_value=True),
+        allow_events=AsyncMock(side_effect=lambda rows, persona: {r["event_id"] for r in rows}),
         generate=AsyncMock(return_value=json.dumps({"thoughts": drafts}, ensure_ascii=False)),
         verify=AsyncMock(return_value='{"supported": [true, true]}'),
     )

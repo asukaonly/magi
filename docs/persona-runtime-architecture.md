@@ -565,6 +565,12 @@ reviewer sees each thought's attributed excerpts with the same order and
 turn numbers, never the other messages in the window. It still
 has to judge paraphrases and unsupported inferences. Its verdict is fallible.
 
+Within a journal evidence check, the host verifies session availability once
+per owner and session and reads each completed turn once for both speakers.
+Missing or ambiguous event IDs provide no evidence. These receipts live only
+for that pass. Rechecks after ranking, immediately before dispatch and on a
+later turn always read fresh data.
+
 The growth-memory owner stores thoughts and bounded-run receipts in dedicated
 tables, independently of relationship counters and milestones. Existing ungrounded
 journal milestones remain historical records and are not injected into prompts.

@@ -116,21 +116,29 @@ class _ReflectionRevoked(RuntimeError):
 class PersonaJournalService:
     def __init__(self, *, store: ReflectionStore, evidence: JournalEvidenceReader,
                  personas: PersonaRepository,
-                 allow_event: Callable[[dict, str], Awaitable[bool]],
+                 allow_events: Callable[[list[dict], str], Awaitable[set[str]]],
                  generate: Callable[[str], Awaitable[str]] | None = None,
                  verify: Callable[[str], Awaitable[str]] | None = None) -> None:
         self.store = store
         self.evidence = evidence
         self.personas = personas
-        self._allow_event = allow_event
+        self._allow_events = allow_events
         self._generate = generate
         self._verify = verify
         self._lock = asyncio.Lock()
         self._reflection_embedding_cache: dict[tuple[str, str, str], list[list[float]]] = {}
 
+    async def _allow_event(self, event: dict, persona_id: str) -> bool:
+        ref = event.get("event_id")
+        return bool(ref) and ref in await self._allow_events([event], persona_id)
+
     async def _current(self, user_id: str, persona_id: str, ids: list[str]) -> dict[str, dict]:
-        return {event["event_id"]: event for event in await self.evidence.current(user_id, ids)
-                if event.get("source") == "chat" and await self._allow_event(event, persona_id)}
+        events = [event for event in await self.evidence.current(user_id, ids)
+                  if event.get("source") == "chat" and event.get("event_id")]
+        if not events:
+            return {}
+        allowed = await self._allow_events(events, persona_id)
+        return {event["event_id"]: event for event in events if event["event_id"] in allowed}
 
     async def _policy(self, user_id: str, persona_id: str, session_id: str = "") -> ReflectionPolicy:
         return await read_policy(self.store.db_path, self.evidence, self._allow_event,

@@ -103,7 +103,7 @@ async def test_only_local_documents_split_fields_and_caches_stay_profile_scoped(
     )
     journal = PersonaJournalService(
         store=None, evidence=SimpleNamespace(memory=SimpleNamespace(embedding_service=engine)),
-        personas=None, allow_event=None,
+        personas=None, allow_events=None,
     )
     item = candidate(quote="private excerpt")
     scores = await journal._compute_semantic_scores("music", [item])

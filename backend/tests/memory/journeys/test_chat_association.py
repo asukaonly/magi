@@ -695,6 +695,39 @@ async def test_incomplete_or_ambiguous_incident_cannot_restore_an_assistant_clai
         assert not package.prompt_context.self_memory.retrieval_memory.previous_exchange
 
 
+async def test_journal_checks_both_speakers_from_one_read_per_turn_and_reloads_on_recheck(previous_chat):
+    from magi.chat.task_agent.previous_exchange import verified_originals
+
+    store = SimpleNamespace(**{
+        name: AsyncMock(wraps=getattr(previous_chat, name))
+        for name in ("get_turn", "is_session_available", "list_messages_for_turn")
+    })
+    user = dict(event_id="u1", user_id="u", session_id="old", turn_id="1", source="chat",
+                source_item_id="m-1-0", content=_FIRST, author_type="user")
+    reply = dict(user, event_id="a1", source_item_id="m-1-1", author_type="assistant", content="不可靠的助手假设。")
+    original = await previous_chat.get_turn("1")
+    await previous_chat.upsert_turn(replace(original, turn_id="2"))
+    await previous_chat.append_message(replace(
+        await previous_chat.get_message("m-1-0"), turn_id="2", sequence_no=3,
+        message_id="m-2-0", content_text=_LATER,
+    ))
+    later = dict(user, event_id="u2", turn_id="2", source_item_id="m-2-0", content=_LATER)
+    batch = [reply, later, user, dict(user, event_id="unused", source="history_import")]
+    assert await verified_originals(store, batch, "one") == {"a1", "u1", "u2"}
+    assert store.get_turn.await_count == store.list_messages_for_turn.await_count == 2
+    store.is_session_available.assert_awaited_once_with(user_id="u", session_id="old")
+    await previous_chat.hide_message(session_id="old", message_id="m-1-1")
+    assert await verified_originals(store, batch, "one") == {"u1", "u2"}
+    assert store.get_turn.await_count == store.list_messages_for_turn.await_count == 4
+    assert store.is_session_available.await_count == 2
+    assert not await verified_originals(store, batch, "two")
+    assert not await verified_originals(store, [dict(user, content="wrong")], "one")
+    assert not await verified_originals(store, [user, dict(user, content="wrong")], "one")
+    assert not await verified_originals(store, [dict(user, user_id="another")], "one")
+    store.is_session_available.return_value = False
+    assert not await verified_originals(store, batch, "one")
+
+
 async def test_owner_lookup_distinguishes_an_archive_read_from_your_own_reply(memory, previous_chat, monkeypatch):
     from magi.chat.task_agent.previous_exchange import original_participation
     from magi.config import get_config

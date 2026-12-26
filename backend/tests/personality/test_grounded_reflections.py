@@ -51,7 +51,7 @@ def harness(tmp_path, ensure_db_schema, monkeypatch):
     store = ReflectionStore(str(path))
     service = PersonaJournalService(store=store, evidence=evidence,
                                    personas=SimpleNamespace(get=AsyncMock(return_value=persona), get_by_slug=AsyncMock(return_value=persona), get_active_id=AsyncMock(return_value="p1")),
-                                   allow_event=AsyncMock(return_value=True), generate=generate,
+                                   allow_events=AsyncMock(side_effect=lambda rows, persona: {r["event_id"] for r in rows}), generate=generate,
                                    verify=AsyncMock(return_value='{"supported": [true]}'))
     return SimpleNamespace(service=service, store=store, evidence=evidence, settings=settings, events=events,
                            generate=generate, draft=draft, persona=persona)
@@ -228,7 +228,7 @@ async def test_uncited_material_must_stay_visible_but_not_appear_as_a_citation(h
     assert await h.service.reflect("u1", "p1") == "completed"
     item = (await h.service.page("u1", "p1")).items[0]
     assert len((await h.service.detail("u1", "p1", item.id)).evidence) == 2
-    h.service._allow_event.side_effect = lambda event, persona: event["event_id"] != "e3"
+    h.service._allow_events.side_effect = lambda rows, persona: {r["event_id"] for r in rows} - {"e3"}
     with pytest.raises(KeyError):
         await h.service.detail("u1", "p1", item.id)
     assert (await h.service.page("u1", "p1")).items == []
@@ -281,9 +281,20 @@ async def _apply_limit(h, text):
         source_turn_id="limit-turn", source_session_id="chat", source_event_ids=["reply"],
     )
     h.evidence.user_confirmations = AsyncMock(
-        side_effect=lambda uid, groups: {group: {"content": text} for group in groups},
+        side_effect=lambda uid, groups: {group: {"event_id": "limit-user", "content": text} for group in groups},
     )
     return growth, saved
+
+
+async def test_confirmation_without_an_original_id_cannot_authorize_a_norm(harness):
+    h = harness
+    text = "以后聊我爸的事，别替他猜心思。"
+    await _apply_limit(h, text)
+    h.evidence.user_confirmations.side_effect = lambda uid, groups: {group: {"content": text} for group in groups}
+    policy = await h.service._policy("u1", "p1")
+    assert policy.unresolved_limit
+    assert not policy.limits
+    h.service._allow_events.assert_not_awaited()
 
 
 async def test_limit_hides_prior_interpretation_without_deleting_it(harness):
@@ -430,7 +441,7 @@ async def test_quiet_journal_requires_user_material_and_never_splits_a_late_corr
     h.evidence.recent.assert_not_awaited()
     h.evidence.last_chat_at.return_value = 0
     h.events.insert(0, dict(h.events[0], event_id="unrelated", content="Another persona"))
-    h.service._allow_event.side_effect = lambda event, persona: event["event_id"] != "unrelated"
+    h.service._allow_events.side_effect = lambda rows, persona: {r["event_id"] for r in rows} - {"unrelated"}
     h.events.insert(0, dict(h.events[1], event_id="overlong", content="x" * 1800 + "I take that back"))
     h.events[2]["author_type"] = "assistant"
     assert await h.service.reflect("u1", "p1") == "no_material"
