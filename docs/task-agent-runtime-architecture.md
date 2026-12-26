@@ -459,7 +459,11 @@ scheduled target is mapped to its lifecycle contributor in
 and the L1 and L2 stores. It remains available while model selection is pending
 and through changes of the core model. Unavailable targets keep paused jobs and
 reject manual execution without consuming a persisted one-off task. After
-capabilities resume, the scheduler re-arms those jobs. Source synchronization
+capabilities resume, the scheduler re-arms those jobs. A user-agent firing
+checks the exact schedule revision and origin again under the mutation
+lock immediately before admission. A one-off firing consumes only its own
+revision, even when the replacement has an identical trigger. A task already
+admitted has an independent background identity. Source synchronization
 retains its dedicated execution thread. The desktop never decides Python module
 activation from which onboarding page happens to be visible.
 

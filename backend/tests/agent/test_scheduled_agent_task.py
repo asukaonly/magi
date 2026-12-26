@@ -87,8 +87,8 @@ async def test_user_agent_task_contributor_enqueues_background_task() -> None:
             assert target_type is ScheduledTargetType.USER_AGENT_TASK
             self.handler = handler
 
-        async def run_user_agent_effect(self, data_generation, operation):
-            admitted_generations.append(data_generation)
+        async def run_user_agent_effect(self, context, operation):
+            admitted_generations.append(context.data_generation)
             return await operation()
 
     contributor = UserAgentTaskScheduleContributor(FakeBackgroundManager())
@@ -167,7 +167,7 @@ async def test_disabled_background_gates_agent_schedules_without_blocking_remind
         )
         assert not command.success and command.error == "capability_unavailable"
         assert not await scheduler.repository.list_executions(schedule_id=current.schedule_id)
-        result = await contributor._handle_user_agent_task(_context())
+        result = await contributor._handle_user_agent_task(replace(_context(), schedule=current))
         assert not result.success and result.message == "background_task_unavailable"
         disabled = await scheduler.schedule(replace(current, enabled=False))
         with pytest.raises(ScheduleConflictError):
@@ -240,3 +240,53 @@ async def test_scheduled_workspace_is_checked_again_after_persistence(tmp_path):
         pass
     with pytest.raises(PermissionError):
         await verify_scheduled_scope(task)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["before_enqueue", "after_enqueue"])
+async def test_edit_at_same_firing_time_survives_previous_attempt(tmp_path, when):
+    import time
+    from dataclasses import replace
+    from magi.scheduler.service import SchedulerService
+
+    service = SchedulerService(db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path)
+    admitted = []
+
+    class Jobs:
+        async def enqueue(self, spec):
+            admitted.append(spec.goal)
+            return SimpleNamespace(task_id="bg-1")
+
+    contributor = UserAgentTaskScheduleContributor(Jobs())
+    await contributor.register_schedules(service)
+    initial = _context().schedule
+    initial.trigger = TriggerDefinition(TriggerType.ONCE, {"run_at": time.time() + 90})
+    initial.metadata["workspace_path"] = str(tmp_path.resolve())
+
+    async def with_edit(context):
+        async def change_prompt():
+            current = context.schedule
+            await service.schedule(replace(
+                current, target_payload={**current.target_payload, "prompt": "Use the revised instructions."},
+            ), expected_revision=current.revision)
+
+        if when == "before_enqueue":
+            await change_prompt()
+        result = await contributor._handle_user_agent_task(context)
+        if when == "after_enqueue":
+            await change_prompt()
+        return result
+
+    service.register_handler(ScheduledTargetType.USER_AGENT_TASK, with_edit)
+    await service.start(paused=True)
+    try:
+        scheduled = await service.schedule(initial)
+        result = await service.execute_schedule(scheduled.schedule_id)
+        assert admitted == (["Summarize project state."] if when == "after_enqueue" else [])
+        assert result.success == (when == "after_enqueue")
+        replacement = await service.get_schedule(scheduled.schedule_id)
+        assert replacement is not None and replacement.revision != scheduled.revision
+        assert replacement.target_payload["prompt"] == "Use the revised instructions."
+        assert service._scheduler.get_job(scheduled.schedule_id) is not None
+    finally:
+        await service.stop()

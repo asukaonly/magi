@@ -69,6 +69,19 @@ class ScheduleDefinition:
     job_id: Optional[str] = None
     revision: float = 0.0
 
+    def same_configuration_as(self, other: ScheduleDefinition) -> bool:
+        """Compare persisted content independently from edit revision and implicit job IDs."""
+        return (
+            self.schedule_id == other.schedule_id
+            and self.target_type is other.target_type
+            and self.target_key == other.target_key
+            and self.trigger == other.trigger
+            and self.target_payload == other.target_payload
+            and self.enabled == other.enabled
+            and self.metadata == other.metadata
+            and (self.job_id or self.schedule_id) == (other.job_id or other.schedule_id)
+        )
+
 
 class ScheduleConflictError(ValueError):
     """A schedule mutation was based on an obsolete definition."""

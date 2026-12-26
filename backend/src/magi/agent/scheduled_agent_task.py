@@ -11,6 +11,7 @@ from ..identity import CANONICAL_LOCAL_USER
 from ..scheduler.management import AgentTaskTarget, ScheduleActorContext
 
 from ..scheduler.contracts import (
+    ScheduleConflictError,
     ScheduledExecutionContext,
     ScheduledExecutionResult,
     ScheduledTargetType,
@@ -101,7 +102,9 @@ class UserAgentTaskScheduleContributor:
             return await self._background_task_manager.enqueue(spec)
 
         try:
-            task = await scheduler.run_user_agent_effect(context.data_generation, enqueue)
+            task = await scheduler.run_user_agent_effect(context, enqueue)
+        except ScheduleConflictError:
+            return ScheduledExecutionResult(success=False, message="schedule_changed")
         except BackgroundTaskAdmissionBlockedError:
             return ScheduledExecutionResult(success=False, message="background_task_unavailable")
         return ScheduledExecutionResult(

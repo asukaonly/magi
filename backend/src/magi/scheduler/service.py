@@ -259,7 +259,7 @@ class SchedulerService:
                 raise ScheduleConflictError("Schedule changed on the center")
             if create_only and existing is not None:
                 raise ScheduleConflictError("Schedule identifier is already in use")
-            if existing is not None and _same_schedule_definition(existing, definition):
+            if existing is not None and existing.same_configuration_as(definition):
                 job_id = existing.job_id or existing.schedule_id
                 if existing.enabled and (await self._scheduler_call(self._scheduler.get_job, job_id)) is None:
                     await self._upsert_job(existing)
@@ -835,13 +835,21 @@ class SchedulerService:
 
     async def run_user_agent_effect(
         self,
-        data_generation: int,
+        context: ScheduledExecutionContext,
         operation: Callable[[], Awaitable[_T]],
     ) -> _T:
-        """Commit one user-agent side effect only in its admitted generation."""
+        """Serialize dispatch with changes to the admitted schedule and data generation."""
 
         async with self._data_clear_lock:
-            self._assert_execution_generation(data_generation)
+            self._assert_execution_generation(context.data_generation)
+            admitted = context.schedule
+            current = await self._repository.get_schedule(admitted.schedule_id)
+            if (
+                current is None or not current.enabled
+                or current.target_type is not ScheduledTargetType.USER_AGENT_TASK
+                or current.revision != admitted.revision or not current.same_configuration_as(admitted)
+            ):
+                raise ScheduleConflictError("Schedule changed before dispatch")
             return await operation()
 
     def _assert_schedule_mutation_admitted(self) -> None:
@@ -869,21 +877,13 @@ class SchedulerService:
             raise
 
     async def _consume_once_schedule(self, executed: ScheduleDefinition) -> None:
-        """Delete only the exact one-off definition that just finished.
-
-        A handler may schedule the same identifier for a future retry before it
-        returns.  In that case the replacement must survive completion of the
-        currently executing definition.
-        """
+        """A replacement may use the same ID and firing time with a different payload."""
         async with self._schedule_lock:
-            current = await self._repository.get_schedule(executed.schedule_id)
-            if current is None or not _same_once_trigger(current, executed):
-                return
             try:
-                await self._scheduler_call(self._scheduler.remove_job, current.job_id or current.schedule_id)
-            except Exception:
-                pass
-            await self._repository.delete_schedule(executed.schedule_id)
+                await self._unschedule_locked(executed.schedule_id, expected_revision=executed.revision)
+            except ScheduleConflictError:
+                # The attempt owns no subsequent revision or job binding.
+                return
 
     async def get_schedule(self, schedule_id: str) -> ScheduleDefinition | None:
         """Read a schedule definition without exposing the scheduler repository."""
@@ -997,29 +997,3 @@ class SchedulerService:
         if isinstance(value, datetime):
             return value
         return datetime.fromtimestamp(float(value), tz=timezone.utc)
-
-
-def _same_once_trigger(left: ScheduleDefinition, right: ScheduleDefinition) -> bool:
-    """Return whether two definitions represent the same one-off firing."""
-    return (
-        left.trigger.trigger_type is TriggerType.ONCE
-        and right.trigger.trigger_type is TriggerType.ONCE
-        and left.trigger.config == right.trigger.config
-    )
-
-
-def _same_schedule_definition(
-    left: ScheduleDefinition,
-    right: ScheduleDefinition,
-) -> bool:
-    """Return whether persisting ``right`` would leave the schedule unchanged."""
-    return (
-        left.schedule_id == right.schedule_id
-        and left.target_type is right.target_type
-        and left.target_key == right.target_key
-        and left.trigger == right.trigger
-        and left.target_payload == right.target_payload
-        and left.enabled == right.enabled
-        and left.metadata == right.metadata
-        and (left.job_id or left.schedule_id) == (right.job_id or right.schedule_id)
-    )

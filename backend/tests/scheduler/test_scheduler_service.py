@@ -767,10 +767,7 @@ async def test_user_data_clear_fences_stale_user_handler_and_preserves_system_jo
         async def enqueue() -> None:
             enqueue_attempts.append(context.schedule.schedule_id)
 
-        await service.run_user_agent_effect(
-            context.data_generation,
-            enqueue,
-        )
+        await service.run_user_agent_effect(context, enqueue)
         return ScheduledExecutionResult(success=True, message="enqueued")
 
     service.register_handler(ScheduledTargetType.USER_AGENT_TASK, user_handler)
