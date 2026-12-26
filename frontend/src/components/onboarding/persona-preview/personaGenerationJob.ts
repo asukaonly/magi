@@ -1,3 +1,4 @@
+import { isReadyPersonaConfig } from "@/utils/personaValidation";
 import type { LLMConfig } from "../../../api/modules/config";
 import {
   personasApi,
@@ -17,6 +18,7 @@ import type { PersonaDraftRegistry } from "./usePersonaDraftRegistry";
 interface PersonaGenerationMessages {
   compatibilityRequired: string;
   timedOut: string;
+  incomplete: string;
   unknownFailure: string;
 }
 
@@ -122,8 +124,8 @@ export async function runPersonaGenerationJob({
     );
     if (!isActive()) return;
     const config = response.data;
-    if (!config) {
-      throw new Error("generation returned no config");
+    if (!response.success || !isReadyPersonaConfig(config)) {
+      throw Object.assign(new Error(messages.incomplete), { terminal: true, code: "PERSONA_INCOMPLETE_DRAFT" });
     }
     const slug =
       workingDraft.editingPersonaSlug ||
@@ -161,7 +163,9 @@ export async function runPersonaGenerationJob({
         ? undefined
         : failure.jobId || workingDraft.generationJobId,
     };
-    if (errorCode(error) === FAKE_IP_COMPATIBILITY_REQUIRED) {
+    if (errorCode(error) === "PERSONA_INCOMPLETE_DRAFT") {
+      setError(messages.incomplete);
+    } else if (errorCode(error) === FAKE_IP_COMPATIBILITY_REQUIRED) {
       setError(messages.compatibilityRequired);
       setCompatibilityRetry({
         kind: "generation",

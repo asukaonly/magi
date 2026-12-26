@@ -7,6 +7,7 @@ import {
   persistCustomPersona,
   type PersonaSavePoint,
 } from "@/components/personality/authoring/persistCustomPersona";
+import { isReadyPersonaConfig } from "@/utils/personaValidation";
 import type { CustomPersonaDraft } from "./PersonaPreviewChat";
 
 const PERSONA_SETUP_TIMEOUT_MS = 15_000;
@@ -133,6 +134,9 @@ export function usePersonaConfirmation({
       const runConfirmation = async () => {
         let personaId: string;
         if (customDraft) {
+          if (!isReadyPersonaConfig(customDraft.config)) {
+            throw new PersonaConfirmationError(t("personaPreview.incompleteDraft"));
+          }
           const revision = customDraft.revision ?? 1;
           const snapshot = await persistCustomPersona({
             ...customDraft,

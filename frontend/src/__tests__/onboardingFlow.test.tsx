@@ -312,8 +312,8 @@ const generatedPersonaConfig = () => ({
   appearance_prompt: "",
   identity_core: {
     identity_statement: "a patient mentor",
-    values_loved: [],
-    values_rejected: [],
+    values_loved: ["patience"],
+    values_rejected: ["haste"],
     attention_biases: [],
   },
   idiolect: {
@@ -322,7 +322,7 @@ const generatedPersonaConfig = () => ({
     vocab_avoided: [],
     structural_quirks: [],
   },
-  registers: {},
+  registers: { chat: { description: "", behavior: "Listen.", examples: [] } },
   situational_shifts: [],
   closeness_growth: { familiar: "", close: "", turning_point: "" },
   interim_lines: {},
@@ -3052,8 +3052,8 @@ describe("OnboardingFlow (linear 5-step)", () => {
         appearance_prompt: "",
         identity_core: {
           identity_statement: "patient",
-          values_loved: [],
-          values_rejected: [],
+          values_loved: ["patience"],
+          values_rejected: ["haste"],
           attention_biases: [],
         },
         idiolect: {
@@ -3062,7 +3062,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
           vocab_avoided: [],
           structural_quirks: [],
         },
-        registers: {},
+        registers: { chat: { description: "", behavior: "Listen.", examples: [] } },
         situational_shifts: [],
         closeness_growth: { familiar: "", close: "", turning_point: "" },
         interim_lines: {},

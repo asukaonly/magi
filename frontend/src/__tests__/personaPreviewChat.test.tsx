@@ -570,8 +570,8 @@ describe('PersonaPreviewChat', () => {
       appearance_prompt: '',
       identity_core: {
         identity_statement: 'a patient mentor',
-        values_loved: [],
-        values_rejected: [],
+        values_loved: ["patience"],
+        values_rejected: ["haste"],
         attention_biases: [],
       },
       idiolect: {
@@ -581,7 +581,7 @@ describe('PersonaPreviewChat', () => {
         structural_quirks: [],
         chattiness: 0.8,
       },
-      registers: {},
+      registers: { chat: { description: "", behavior: "Listen.", examples: [] } },
       situational_shifts: [],
       closeness_growth: { familiar: '', close: '', turning_point: '' },
       interim_lines: {},

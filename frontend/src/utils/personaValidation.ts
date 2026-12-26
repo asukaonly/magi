@@ -1,4 +1,4 @@
-import type { PersonalityConfig, PersonaRegister, SituationalShift } from '@/api/modules/personas';
+import { personalityConfigSchema, type PersonalityConfig, type PersonaRegister, type SituationalShift } from '@/api/modules/personas';
 
 export type PersonaValidationScope = 'minimum' | 'expert';
 
@@ -90,6 +90,11 @@ export const validatePersonalityConfig = (config: PersonalityConfig): PersonaVal
     isExpertReady: minimumIssues.length === 0 && expertIssues.length === 0,
   };
 };
+
+export function isReadyPersonaConfig(value: unknown): value is PersonalityConfig {
+  const parsed = personalityConfigSchema.safeParse(value);
+  return parsed.success && validatePersonalityConfig(parsed.data).isMinimumReady;
+}
 
 export const formatPersonaValidationIssues = (
   issues: PersonaValidationIssue[],

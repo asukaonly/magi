@@ -36,8 +36,8 @@ function generatedConfig(): PersonalityConfig {
     appearance_prompt: "",
     identity_core: {
       identity_statement: "a patient mentor",
-      values_loved: [],
-      values_rejected: [],
+      values_loved: ["patience"],
+      values_rejected: ["haste"],
       attention_biases: [],
     },
     idiolect: {
@@ -46,7 +46,7 @@ function generatedConfig(): PersonalityConfig {
       vocab_avoided: [],
       structural_quirks: [],
     },
-    registers: {},
+    registers: { chat: { description: "", behavior: "Listen.", examples: [] } },
     situational_shifts: [],
     closeness_growth: { familiar: "", close: "", turning_point: "" },
     interim_lines: {},
@@ -229,7 +229,23 @@ describe("persona generation failure identity", () => {
       compatibilityRequired: "compatibility",
       timedOut: "timed out",
       unknownFailure: "unknown",
+      incomplete: "incomplete",
     },
+  });
+
+  it("keeps an incomplete result out of the picker and allows a fresh attempt", async () => {
+    const options = runOptions({ ...createEmptyCreationDraft(), description: "My notes" }, vi.fn());
+    const draft = generatedConfig();
+    draft.identity_core.values_loved = [" "];
+    vi.spyOn(personasApi, "generateWithProgress").mockResolvedValue({
+      success: true, message: "ok", data: draft, stages: [],
+    });
+    await runPersonaGenerationJob(options);
+    expect(options.onGenerated).not.toHaveBeenCalled();
+    expect(options.setError).toHaveBeenLastCalledWith("incomplete");
+    expect(options.publishDraft).toHaveBeenLastCalledWith(expect.objectContaining({
+      phase: "failed", description: "My notes", generationRequestId: undefined, generationJobId: undefined,
+    }));
   });
 
   it("preserves request and job ids when the outcome is unknown", async () => {

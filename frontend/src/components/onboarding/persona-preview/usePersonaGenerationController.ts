@@ -186,6 +186,7 @@ export function usePersonaGenerationController({
             { ns: "app" },
           ),
           timedOut: t("personaPreview.generationTimedOut"),
+          incomplete: t("personaPreview.incompleteDraft"),
           unknownFailure: t(
             "personaPreview.generationFailedUnknown",
           ),

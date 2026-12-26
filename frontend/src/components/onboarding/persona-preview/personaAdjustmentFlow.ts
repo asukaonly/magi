@@ -1,3 +1,4 @@
+import { isReadyPersonaConfig } from "@/utils/personaValidation";
 import type { ChatPreviewRequest } from "../../../api/modules/chatPreview";
 import type { CommunicationLanguage, LanguageCode, LLMConfig } from "../../../api/modules/config";
 import { personasApi } from "../../../api/modules/personas";
@@ -53,7 +54,7 @@ export async function runPersonaAdjustment({
     llm_override: llmConfig,
   });
   if (!isActive()) return;
-  if (!response.data) {
+  if (!response.success || !isReadyPersonaConfig(response.data)) {
     throw new Error("Persona adjustment returned no config");
   }
   registry.upsert({
