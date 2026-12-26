@@ -242,8 +242,8 @@ class PromptContextRenderer:
         if require_text_reply:
             return [
                 "## 文字回应" if cjk else "## Written Reply",
-                "请用对方使用的语言，简短、自然地用文字回应。"
-                if cjk else "Reply briefly and naturally in writing, in the user's language.",
+                "请用文字简短、自然地回应。"
+                if cjk else "Reply briefly and naturally in writing.",
                 "",
             ]
         rhythm_on = _conversation_rhythm_enabled()

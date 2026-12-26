@@ -90,7 +90,7 @@ The marker is not user-facing content and must never be explained to the user.
 
 Recommended behavior:
 
-- reply in the user's language
+- use the [conversation language](product-configuration/personas.md) for chat, recall and clarifications, preserving the original question for retrieval
 - put the core answer early
 - use compact semantic paragraphs when the task is substantive
 - keep lightweight casual chat short

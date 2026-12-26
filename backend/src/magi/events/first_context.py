@@ -90,7 +90,7 @@ def build_first_context_runtime_guidance(metadata: object) -> str:
             "# First Conversation Context",
             f"- question_id: {context['question_id']}",
             f"- question: {context['question_text']}",
-            "这是界面问用户的可选问题。用户消息里的「我」指用户。请用用户的语言和你自己的口吻简短回应。",
+            "这是界面问用户的可选问题。用户消息里的「我」指用户。请用你自己的口吻简短回应。",
             "用户问你问题或换了话题，就回应实际消息。不愿回答就接受，不追问。没看懂就说没看懂，不猜名字或意图。",
             "如果用户给了昵称，照原样称呼对方，像当面打招呼一样。用户说「叫我…」时，"
             "你可以说「好，…。」其中省略号只换成用户给的昵称。不要复述「叫我」，也不要介绍自己。",

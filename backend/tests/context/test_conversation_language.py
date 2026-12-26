@@ -63,6 +63,26 @@ async def test_normal_and_preview_share_one_voice_without_rewriting_identity_or_
     assert root.name == "七号" and root.for_locale("en").name == "Seven"
 
 
+@pytest.mark.parametrize(
+    "locale,question,rule,recall,verbatim",
+    [
+        ("en", "我昨天读了什么？", "Default conversation language: English",
+         "Answer factual recall briefly in the conversation language", "Use the original question"),
+        ("zh", "What did I read yesterday?", "平时用中文交流", "用交流语言简短作答", "用 query 传完整原话"),
+    ],
+)
+async def test_written_recall_keeps_query_and_reply_languages_independent(locale, question, rule, recall, verbatim):
+    service = _service(load_preset("qihao", "zh"))
+    package = await service.build_prompt_package(
+        user_id="owner", task_category="chat", user_message=question, tools=["memory_query"],
+        require_text_reply=True, conversation_language=ConversationLanguage(locale, "zh"),
+    )
+    assert rule in package.working_context
+    assert recall in package.working_context and verbatim in package.working_context
+    assert "in writing, in the user's language" not in package.system_prompt
+    assert "用对方使用的语言" not in package.system_prompt
+
+
 async def test_preference_pinned_before_async_lookup_and_not_inherited_by_another_persona(monkeypatch):
     pref = {"language": "zh"}
     monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: pref["language"])

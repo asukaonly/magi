@@ -181,7 +181,7 @@ def _ask_parameters() -> list[ToolParameter]:
             type=ParameterType.STRING,
             description=(
                 "The question to ask the user. Write it in the "
-                "same language as the latest user message."
+                "conversation language."
             ),
             required=True,
         ),
@@ -239,8 +239,7 @@ def _ask_metadata() -> dict[str, Any]:
         "tool_hint": (
             "Use only when a missing user decision blocks safe "
             "progress or would likely cause rework. Write the "
-            "question and options in the same language as the "
-            "latest user message."
+            "question and options in the conversation language."
         ),
     }
 
@@ -252,9 +251,8 @@ class AskUserQuestionTool(Tool):
         self.schema = ToolSchema(
             name="ask_user_question",
             description=(
-                "Ask the user a clarifying question in the same "
-                "language as the latest user message and wait for "
-                "their reply. Use sparingly — only when proceeding "
+                "Ask the user a clarifying question in the "
+                "conversation language and wait for their reply. Use sparingly — only when proceeding "
                 "without the answer would cause rework. Provide "
                 "optional multiple-choice ``options``; the user can "
                 "still answer freely unless ``allow_free_text`` is "

@@ -203,7 +203,7 @@ def _append_tool_specific_guidance(guidance_parts: list[str], tool_name: str) ->
         )
     elif tool_name == "ask_user_question":
         guidance_parts.append(
-            "Write the question and any options in the same language as the latest user message."
+            "Write the question and any options in the conversation language."
         )
         guidance_parts.append(
             "Use this when the target location is ambiguous and leaving the current workspace "

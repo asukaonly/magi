@@ -129,7 +129,7 @@ def _render_historical_recall(
         )
     if guidance is not None:
         sections.append(
-            "Follow fact_guidance. Answer briefly in the language of the user's question. "
+            "Follow fact_guidance. Answer briefly in the conversation language. "
             "Check each quote against the requested subject even if marked direct. "
             "A conditional match is only a possibility. Context cannot fill an evidence gap. "
             "Answer each supported part in one short sentence. Read value inside its full quote. "
