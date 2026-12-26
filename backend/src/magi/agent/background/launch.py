@@ -149,6 +149,10 @@ def build_spec_from_request(
         task_budget_root_turn_id=task_budget_root_turn_id,
         agent_run_checkpoint=checkpoint.to_dict(),
         before_dispatch=check,
+        origin_owner_ref=(
+            getattr(context, "origin_owner_ref", None)
+            if check and trigger and trigger.trigger_type == "external_inbound" else None
+        ),
         allow_memory_lookup=checkpoint.allow_memory_lookup,
     )
 

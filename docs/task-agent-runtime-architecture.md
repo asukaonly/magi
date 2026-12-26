@@ -595,7 +595,11 @@ output (including an audio device) disables private memory lookup and automatic
 recall for that turn. It cannot activate the required personal fact check.
 The stricter native-only rule still applies to cross-session quotations and
 automatic fact verification. Private results reuse the pinned plan when the
-outcome is committed. External sends verify the recipient again.
+outcome is committed. Private target identity includes the confirmed sender,
+connection, address and thread. A second approved sender at the same address
+does not inherit a live grant. A detached external turn keeps only its
+original owner reference for completion routing. The reference cannot
+authorize access to the checkpoint. External sends verify the recipient again.
 
 The generic `TaskAgent` pipeline names its stages after their actual runtime
 responsibilities: `admit_context`, `resolve_capabilities`,

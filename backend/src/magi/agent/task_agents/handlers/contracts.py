@@ -95,6 +95,7 @@ class ChatRuntimeContext(BaseRuntimeContext):
     reply_context: "ChatReplyContext | None" = None
     recall_feedback: "RecallFeedbackContext | None" = None
     owner_recall_delivery_plan: DeliveryPlan | None = None
+    origin_owner_ref: str | None = None
     session_summary: str | None = None
     model_context_revision: int = 0
     current_turn_in_model_context: bool = False

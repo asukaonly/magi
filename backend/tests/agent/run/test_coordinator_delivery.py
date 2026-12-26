@@ -336,3 +336,63 @@ async def test_protected_derivation_rechecks_original_authority(change):
         context.active_persona_id = "another"
     with pytest.raises(RuntimeError, match="authorization"):
         await guard()
+
+
+@pytest.mark.asyncio
+async def test_handoff_binds_the_original_private_sender_even_between_two_approved_accounts(monkeypatch):
+    from dataclasses import replace
+
+    from magi.agent.background.contracts import BackgroundTaskSpec, BackgroundTaskTriggerSource
+    from magi.agent.background.launch import build_spec_from_request
+    from magi.agent.execution.checkpoint import AgentRunCheckpoint
+    from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningState
+    from magi.channels.private_access import owner_reference
+    from magi.config import get_config
+    from magi_plugin_sdk.channels import ChannelSessionMapping
+    from magi_plugin_sdk.endpoints import IngressContext
+
+    config = get_config().model_copy(deep=True)
+    monkeypatch.setattr("magi.channels.private_access.get_config", lambda: config)
+    monkeypatch.setattr("magi.memory.use_context.get_config", lambda: config)
+    mapping = ChannelSessionMapping("personal:tg", "dm", "s", "local_user", metadata_json='{"external_user_id":"first"}')
+    other = replace(mapping, metadata_json='{"external_user_id":"second"}')
+    config.agent.memory.owner_channel_refs = [owner_reference(mapping), owner_reference(other)]
+    mapper = SimpleNamespace(lookup=AsyncMock(return_value=mapping))
+    coordinator = _coordinator(ChatDeliveryDispatcher(
+        delivery_router=SimpleNamespace(), user_prefs_provider=AsyncMock(return_value={}), session_mapper=mapper,
+    ))
+    context = _owner_turn("hello")
+    origin = EndpointRef("personal", "tg", "dm")
+    ingress = IngressContext("message", "event", origin, origin)
+    context.user_id = context.latest_payload.user_id = "local_user"
+    context.latest_payload.source = origin.registry_key
+    context.latest_payload.ingress = ingress
+    trigger = build_user_message_trigger(
+        source=origin.registry_key, requester="local_user", content="hello", turn_id="t", ingress=ingress,
+    )
+    context.active_run.trigger = trigger
+    use = await coordinator.memory_use(context)
+    assert use.permits_private("local_user")
+    policy = ReasoningPolicy()
+    spec = build_spec_from_request(
+        SimpleNamespace(
+            context=context, capabilities=SimpleNamespace(tools=[]),
+            prompt_context=SimpleNamespace(self_memory=SimpleNamespace(before_dispatch=use.recheck)),
+        ),
+        trigger_source=BackgroundTaskTriggerSource.USER,
+        trigger=trigger,
+        agent_run_checkpoint=AgentRunCheckpoint(
+            run_id="run", user_id="local_user", session_id="s", turn_id="t",
+            requires_authorization=True, allow_memory_lookup=True,
+            messages=[{"role": "user", "content": "hello"}], effective_system_prompt="system",
+            iteration=1, reasoning_policy=policy, reasoning_state=ReasoningState.start(policy),
+        ).to_dict(),
+    )
+    await spec.verify_access()
+    restored = BackgroundTaskSpec.from_dict(spec.to_dict())
+    assert restored.origin_owner_ref == owner_reference(mapping)
+    with pytest.raises(PermissionError):
+        await restored.verify_access()
+    mapper.lookup.return_value = other
+    with pytest.raises(RuntimeError, match="authorization"):
+        await spec.verify_access()

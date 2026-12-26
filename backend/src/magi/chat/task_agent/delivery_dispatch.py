@@ -17,7 +17,9 @@ class ChatDeliveryDispatchPort(Protocol):
 
     async def resolve_delivery_plan(self, context: Any) -> DeliveryPlan: ...
 
-    async def verify_private_targets(self, plan: DeliveryPlan, *, origin: EndpointRef | None) -> bool: ...
+    async def private_target_bindings(
+        self, plan: DeliveryPlan, *, origin: EndpointRef | None,
+    ) -> tuple[str, ...] | None: ...
 
     async def deliver_final_response(
         self,
