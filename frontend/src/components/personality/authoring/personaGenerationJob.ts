@@ -128,7 +128,7 @@ export async function runPersonaGenerationJob({
       config,
       originalDescription: description,
       intent,
-      referenceDossier: response.reference_dossier,
+      referenceDossier: response.reference_dossier ?? undefined,
       revision: workingDraft.revision,
       authoringLocale: targetLanguage === "Chinese" ? "zh" : "en",
     };

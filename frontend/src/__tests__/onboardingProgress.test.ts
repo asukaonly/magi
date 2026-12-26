@@ -1,3 +1,5 @@
+import { DEFAULT_PERSONALITY_CONFIG } from "@/api/modules/personas";
+import { createEmptyCreationDraft } from "@/components/personality/authoring/personaCreationModel";
 import { centerStorageKey } from '@/runtime/center-storage';
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SYSTEM_CONFIG } from "../api/modules/config";
@@ -171,16 +173,18 @@ describe("onboarding progress restoration", () => {
 
   it("returns to model setup while retaining persona and first-context work", () => {
     const customPersona = {
-      personaId: "persona-1",
+      personaId: "11111111-1111-4111-8111-111111111111",
       slug: "custom-1",
       name: "Custom",
       description: "Custom persona",
-      config: {},
+      config: DEFAULT_PERSONALITY_CONFIG,
+      authoringLocale: "en",
+      saved: { revision: 1, updatedAt: 3 },
     };
     const creationDraft = {
-      draftId: "draft-1",
-      personaId: "persona-1",
-      phase: "editing",
+      ...createEmptyCreationDraft(),
+      authoringLocale: "zh",
+      researchPreference: "disabled",
       description: "unfinished",
     };
     const firstContextProgress = {
@@ -227,11 +231,23 @@ describe("onboarding progress restoration", () => {
     expect(restored.firstContextProgress).toEqual(firstContextProgress);
   });
 
+  it("drops malformed persona data without discarding other onboarding work", () => {
+    const saved = {
+      version: 1, current: 2, values: DEFAULT_SYSTEM_CONFIG, seedSlug: "qihao",
+      customPersonas: [{ personaId: "broken", config: {} }],
+      personaCreationDraft: { ...createEmptyCreationDraft(), phase: "generating", researchPreference: "invalid" },
+    };
+    const restored = restoreOnboardingProgress(JSON.stringify(saved), DEFAULT_SYSTEM_CONFIG, null);
+    expect(restored.customPersonas).toEqual([]);
+    expect(restored.personaCreationDraft).toBeNull();
+    expect(restored.seedSlug).toBe("qihao");
+  });
+
   it("keeps a retained draft inactive when no persona subview was saved", () => {
     const creationDraft = {
-      draftId: "draft-1",
-      personaId: "persona-1",
-      phase: "editing",
+      ...createEmptyCreationDraft(),
+      authoringLocale: "zh",
+      researchPreference: "disabled",
       description: "unfinished",
     };
 

@@ -8,9 +8,11 @@ import {
   type FirstContextQuestionId,
   type FirstContextRoute,
 } from "./FirstContextStep";
-import type {
-  CustomPersonaDraft,
-  PersonaCreationDraft,
+import {
+  creationDraftSchema,
+  customPersonaDraftSchema,
+  type CustomPersonaDraft,
+  type PersonaCreationDraft,
 } from "@/components/personality/authoring/personaCreationModel";
 import {
   isPersonaPreviewRoute,
@@ -305,13 +307,12 @@ export function restoreOnboardingProgress(
       seedSlug:
         typeof parsed.seedSlug === "string" ? parsed.seedSlug : null,
       customPersonas: Array.isArray(parsed.customPersonas)
-        ? parsed.customPersonas
+        ? parsed.customPersonas.flatMap((item) => {
+            const result = customPersonaDraftSchema.safeParse(item);
+            return result.success ? [result.data] : [];
+          })
         : [],
-      personaCreationDraft:
-        parsed.personaCreationDraft &&
-        typeof parsed.personaCreationDraft === "object"
-          ? parsed.personaCreationDraft
-          : null,
+      personaCreationDraft: creationDraftSchema.safeParse(parsed.personaCreationDraft).data ?? null,
       personaPreviewRoute: isPersonaPreviewRoute(parsed.personaPreviewRoute)
         ? parsed.personaPreviewRoute
         : "picker",

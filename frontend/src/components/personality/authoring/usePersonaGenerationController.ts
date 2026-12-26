@@ -132,6 +132,15 @@ export function usePersonaGenerationController({
     restoredCreationDraftHandledRef.current = true;
     const restored = creationDraftRef.current;
     if (!restored) return;
+    if (restored.phase === "generating" && !canConfirmReference(restored)) {
+      publishCreationDraft({
+        ...restored,
+        phase: restored.resolution ? "reviewing" : "editing",
+        generationRequestId: undefined,
+        generationJobId: undefined,
+      });
+      return;
+    }
     if (restored.phase === "resolving" || restored.phase === "verifying") {
       publishCreationDraft({
         ...restored,
@@ -408,6 +417,7 @@ export function usePersonaGenerationController({
     if (
       !restored ||
       restored.phase !== "generating" ||
+      !canConfirmReference(restored) ||
       !resumeKey
     ) {
       return;

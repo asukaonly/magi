@@ -104,126 +104,118 @@ export type PersonaClosenessStage = 'initial' | 'familiar' | 'close';
 export type RelationshipNormItem = z.infer<typeof relationshipNormSchema>;
 export type PersonaRelationshipSummary = z.infer<typeof personaRelationshipSummarySchema>;
 
-export type PersonaReferenceKind =
-  | 'fictional_reference'
-  | 'public_person_reference'
-  | 'private_person_reference';
+export const personaReferenceKindSchema = z.enum([
+  'fictional_reference', 'public_person_reference', 'private_person_reference',
+]);
+export const personaFidelitySchema = z.enum(['traits', 'natural', 'faithful']);
+export const researchPreferenceSchema = z.enum(['auto', 'disabled', 'required']);
+const referenceIdentityStatus = z.enum(['verified', 'ambiguous', 'unverified']);
+const referenceGroundingStatus = z.enum(['disabled', 'model_prior', 'verified', 'unavailable', 'insufficient']);
+const confidence = z.number().min(0).max(1);
 
-export type PersonaResolutionStatus = 'original' | 'resolved' | 'ambiguous' | 'unknown';
+const referenceFields = z.object({
+  source_kind: personaReferenceKindSchema,
+  name: z.string().min(1),
+  work_title: z.string().nullish(),
+  version: z.string().nullish(),
+  context: z.string().nullish(),
+});
+const referenceIdentity = referenceFields.extend({
+  source_kind: z.enum(['fictional_reference', 'public_person_reference']),
+});
+const confirmedReference = referenceFields.extend({ user_confirmed: z.literal(true) });
+const referenceCandidate = referenceFields.extend({ candidate_id: z.string(), confidence });
 
-export type PersonaFidelityLevel = 'traits' | 'natural' | 'faithful';
-export type PersonaExpressionLevel = 'low' | 'balanced' | 'high_contextual';
-export type PersonaResearchPreference = 'auto' | 'disabled' | 'required';
+export const personaIntentResolutionSchema = z.object({
+  status: z.enum(['original', 'resolved', 'ambiguous', 'unknown']),
+  candidates: z.array(referenceCandidate),
+  selected_candidate_id: z.string().nullish(),
+  confidence,
+  requires_confirmation: z.boolean(),
+  explicit_constraints: z.array(z.string()),
+});
 
-export interface PersonaReferenceCandidate {
-  candidate_id: string;
-  source_kind: PersonaReferenceKind;
-  name: string;
-  work_title?: string | null;
-  version?: string | null;
-  context?: string | null;
-  confidence: number;
-}
+export const personaReferenceSourceSchema = z.object({
+  source_id: z.string(),
+  url: z.url({ protocol: /^https?$/ }),
+  title: z.string(),
+  domain: z.string(),
+  source_type: z.string(),
+  authority: confidence,
+  directness: confidence,
+  summary: z.string(),
+  retrieved_at: z.string(),
+  user_provided: z.boolean(),
+  warnings: z.array(z.string()),
+});
 
-export interface PersonaIntentResolution {
-  status: PersonaResolutionStatus;
-  candidates: PersonaReferenceCandidate[];
-  selected_candidate_id?: string | null;
-  confidence: number;
-  requires_confirmation: boolean;
-  explicit_constraints: string[];
-}
+export const personaReferenceDossierSchema = z.object({
+  schema_version: z.number().int(),
+  reference_fingerprint: z.string().min(1),
+  identity_status: referenceIdentityStatus,
+  grounding_status: referenceGroundingStatus,
+  research_level: z.enum(['none', 'identity', 'representative', 'full']),
+  canonical_identity: referenceIdentity.nullish(),
+  profile_dimensions: z.record(z.string(), z.array(z.string())),
+  evidence: z.array(z.object({
+    dimension: z.string(),
+    claim: z.string(),
+    source_ids: z.array(z.string()),
+    confidence,
+  })),
+  unknowns: z.array(z.string()),
+  contradictions: z.array(z.string()),
+  sources: z.array(personaReferenceSourceSchema),
+  coverage: confidence,
+  volatility: z.enum(['stable', 'evolving', 'current', 'unknown']),
+  sufficient: z.boolean(),
+  warning: z.string().nullish(),
+});
 
-export interface PersonaReference {
-  source_kind: PersonaReferenceKind;
-  name: string;
-  work_title?: string | null;
-  version?: string | null;
-  context?: string | null;
-  user_confirmed: true;
-}
+export const personaIdentityVerificationSchema = z.object({
+  status: referenceIdentityStatus,
+  canonical_identity: referenceIdentity.nullish(),
+  alternatives: z.array(referenceIdentity),
+  confidence,
+  requires_confirmation: z.boolean(),
+  reference_fingerprint: z.string().nullish(),
+  sources: z.array(personaReferenceSourceSchema),
+  warning: z.string().nullish(),
+});
 
-export type ReferenceIdentityStatus = 'verified' | 'ambiguous' | 'unverified';
-export type ReferenceGroundingStatus =
-  | 'disabled'
-  | 'model_prior'
-  | 'verified'
-  | 'unavailable'
-  | 'insufficient';
+export const personaGenerationIntentSchema = z.object({
+  source_kind: z.union([z.literal('original'), personaReferenceKindSchema]),
+  reference: confirmedReference.nullish(),
+  fidelity_level: personaFidelitySchema,
+  expression_level: z.enum(['low', 'balanced', 'high_contextual']),
+  research: z.object({
+    preference: researchPreferenceSchema,
+    force_refresh: z.boolean(),
+    reference_urls: z.array(z.string()),
+    identity_confidence: confidence,
+    identity_ambiguous: z.boolean(),
+    identity_verified: z.boolean(),
+    reference_modified: z.boolean(),
+    verification_fingerprint: z.string().nullish(),
+  }),
+  explicit_constraints: z.array(z.string()),
+});
 
-export interface PersonaReferenceIdentity {
-  source_kind: 'fictional_reference' | 'public_person_reference';
-  name: string;
-  work_title?: string | null;
-  version?: string | null;
-  context?: string | null;
-}
-
-export interface PersonaReferenceSource {
-  source_id: string;
-  url: string;
-  title: string;
-  domain: string;
-  source_type: string;
-  authority: number;
-  directness: number;
-  summary: string;
-  retrieved_at: string;
-  user_provided: boolean;
-  warnings: string[];
-}
-
-export interface PersonaReferenceDossier {
-  schema_version: number;
-  reference_fingerprint: string;
-  identity_status: ReferenceIdentityStatus;
-  grounding_status: ReferenceGroundingStatus;
-  research_level: 'none' | 'identity' | 'representative' | 'full';
-  canonical_identity?: PersonaReferenceIdentity | null;
-  profile_dimensions: Record<string, string[]>;
-  evidence: Array<{
-    dimension: string;
-    claim: string;
-    source_ids: string[];
-    confidence: number;
-  }>;
-  unknowns: string[];
-  contradictions: string[];
-  sources: PersonaReferenceSource[];
-  coverage: number;
-  volatility: 'stable' | 'evolving' | 'current' | 'unknown';
-  sufficient: boolean;
-  warning?: string | null;
-}
-
-export interface PersonaIdentityVerification {
-  status: ReferenceIdentityStatus;
-  canonical_identity?: PersonaReferenceIdentity | null;
-  alternatives: PersonaReferenceIdentity[];
-  confidence: number;
-  requires_confirmation: boolean;
-  reference_fingerprint?: string | null;
-  sources: PersonaReferenceSource[];
-  warning?: string | null;
-}
-
-export interface PersonaGenerationIntent {
-  source_kind: 'original' | PersonaReferenceKind;
-  reference?: PersonaReference | null;
-  fidelity_level: PersonaFidelityLevel;
-  expression_level: PersonaExpressionLevel;
-  research: {
-    preference: PersonaResearchPreference;
-    force_refresh: boolean;
-    reference_urls: string[];
-    identity_confidence: number;
-    identity_ambiguous: boolean;
-    identity_verified: boolean;
-    reference_modified: boolean;
-    verification_fingerprint?: string | null;
-  };
-  explicit_constraints: string[];
-}
+export type PersonaReferenceKind = z.infer<typeof personaReferenceKindSchema>;
+export type PersonaFidelityLevel = z.infer<typeof personaFidelitySchema>;
+export type PersonaResearchPreference = z.infer<typeof researchPreferenceSchema>;
+export type PersonaReferenceCandidate = z.infer<typeof referenceCandidate>;
+export type PersonaIntentResolution = z.infer<typeof personaIntentResolutionSchema>;
+export type PersonaResolutionStatus = PersonaIntentResolution['status'];
+export type PersonaReference = z.infer<typeof confirmedReference>;
+export type ReferenceIdentityStatus = z.infer<typeof referenceIdentityStatus>;
+export type ReferenceGroundingStatus = z.infer<typeof referenceGroundingStatus>;
+export type PersonaReferenceIdentity = z.infer<typeof referenceIdentity>;
+export type PersonaReferenceSource = z.infer<typeof personaReferenceSourceSchema>;
+export type PersonaReferenceDossier = z.infer<typeof personaReferenceDossierSchema>;
+export type PersonaIdentityVerification = z.infer<typeof personaIdentityVerificationSchema>;
+export type PersonaGenerationIntent = z.infer<typeof personaGenerationIntentSchema>;
+export type PersonaExpressionLevel = PersonaGenerationIntent['expression_level'];
 
 export interface PersonaIntentResolveRequest {
   description: string;

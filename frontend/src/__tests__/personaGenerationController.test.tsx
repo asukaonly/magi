@@ -183,6 +183,21 @@ describe("persona generation operation ownership", () => {
     expect(options.onGenerated).toHaveBeenCalledWith(expect.objectContaining({ authoringLocale: "en" }), undefined);
   });
 
+  it("requires review instead of resuming an unconfirmed reference", async () => {
+    const generate = vi.spyOn(personasApi, "generateWithProgress");
+    const verify = vi.spyOn(personasApi, "verifyReferenceIdentity");
+    const initial: PersonaCreationDraft = {
+      ...createEmptyCreationDraft(),
+      phase: "generating", description: "A name", generationRequestId: "pending",
+      referenceConfirmed: false, resolution: ambiguousResolution("A name").data,
+    };
+    const { result } = renderHook(() => usePersonaGenerationController(controllerOptions(initial)));
+    await waitFor(() => expect(result.current.creationDraft?.phase).toBe("reviewing"));
+    expect(result.current.creationDraft?.generationRequestId).toBeUndefined();
+    expect(generate).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
+  });
+
   it("resumes a restored start request with the same request id", async () => {
     const generationSpy = vi
       .spyOn(personasApi, "generateWithProgress")

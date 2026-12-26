@@ -1,32 +1,39 @@
 import type { CommunicationLanguage, LanguageCode } from "@/api/modules/config";
-import type { PersonaSavePoint } from "@/components/personality/authoring/persistCustomPersona";
-import type {
-  PersonaFidelityLevel,
-  PersonaGenerationIntent,
-  PersonaIntentResolution,
-  PersonaReferenceDossier,
-  PersonaReferenceKind,
-  PersonaReferenceSource,
-  PersonaResearchPreference,
-  PersonalityConfig,
-  PersonaReferenceCandidate,
+import { z } from "zod";
+import {
+  personaFidelitySchema,
+  personaGenerationIntentSchema,
+  personaIntentResolutionSchema,
+  personalityConfigSchema,
+  personaReferenceDossierSchema,
+  personaReferenceKindSchema,
+  personaReferenceSourceSchema,
+  researchPreferenceSchema,
+  type PersonaFidelityLevel,
+  type PersonaGenerationIntent,
+  type PersonaIntentResolution,
+  type PersonaReferenceCandidate,
+  type PersonaReferenceKind,
 } from "@/api/modules/personas";
 
 export const FAKE_IP_COMPATIBILITY_REQUIRED = "FAKE_IP_COMPATIBILITY_REQUIRED";
 
-export interface CustomPersonaDraft {
-  personaId: string;
-  slug: string;
-  name: string;
-  description: string;
-  config: PersonalityConfig;
-  originalDescription?: string;
-  intent?: PersonaGenerationIntent;
-  referenceDossier?: PersonaReferenceDossier;
-  revision?: number;
-  authoringLocale?: LanguageCode;
-  saved?: PersonaSavePoint;
-}
+const language = z.enum(["zh", "en"]);
+const revision = z.number().int().positive();
+export const customPersonaDraftSchema = z.object({
+  personaId: z.uuid(),
+  slug: z.string().min(1),
+  name: z.string(),
+  description: z.string(),
+  config: personalityConfigSchema,
+  originalDescription: z.string().optional(),
+  intent: personaGenerationIntentSchema.optional(),
+  referenceDossier: personaReferenceDossierSchema.optional(),
+  revision: revision.optional(),
+  authoringLocale: language.optional(),
+  saved: z.object({ updatedAt: z.number().nonnegative(), revision }).optional(),
+});
+export type CustomPersonaDraft = z.infer<typeof customPersonaDraftSchema>;
 
 export type GeneratedPersonaDraft = Omit<CustomPersonaDraft, "slug" | "saved"> & {
   revision: number;
@@ -40,36 +47,38 @@ export function personaAuthoringLocale(
   return communicationLanguage === "auto" ? centerDefault : communicationLanguage;
 }
 
-export interface PersonaCreationDraft {
-  draftId: string;
-  authoringLocale?: LanguageCode;
-  personaId: string;
-  phase:
-    | "editing"
-    | "resolving"
-    | "reviewing"
-    | "verifying"
-    | "generating"
-    | "failed";
-  description: string;
-  resolution?: PersonaIntentResolution;
-  reference: EditablePersonaReference;
-  referenceConfirmed: boolean;
-  fidelityLevel: PersonaFidelityLevel;
-  researchPreference: PersonaResearchPreference;
-  referenceUrlsText: string;
-  referenceModified: boolean;
-  identityVerified: boolean;
-  verificationFingerprint?: string;
-  verificationSources: PersonaReferenceSource[];
-  verificationWarning?: string;
-  forceResearchRefresh: boolean;
-  constraintsText: string;
-  generationRequestId?: string;
-  generationJobId?: string;
-  editingPersonaSlug?: string;
-  revision: number;
-}
+export const creationDraftSchema = z.object({
+  draftId: z.string().min(1),
+  authoringLocale: language.optional(),
+  personaId: z.uuid(),
+  phase: z.enum(["editing", "resolving", "reviewing", "verifying", "generating", "failed"]),
+  description: z.string(),
+  resolution: personaIntentResolutionSchema.optional(),
+  reference: z.object({
+    sourceKind: z.union([z.literal("original"), personaReferenceKindSchema]),
+    name: z.string(),
+    workTitle: z.string(),
+    version: z.string(),
+    context: z.string(),
+  }),
+  referenceConfirmed: z.boolean(),
+  fidelityLevel: personaFidelitySchema,
+  researchPreference: researchPreferenceSchema,
+  referenceUrlsText: z.string(),
+  referenceModified: z.boolean(),
+  identityVerified: z.boolean(),
+  verificationFingerprint: z.string().optional(),
+  verificationSources: z.array(personaReferenceSourceSchema),
+  verificationWarning: z.string().optional(),
+  forceResearchRefresh: z.boolean(),
+  constraintsText: z.string(),
+  generationRequestId: z.string().min(1).optional(),
+  generationJobId: z.string().min(1).optional(),
+  editingPersonaSlug: z.string().min(1).optional(),
+  revision,
+});
+export type PersonaCreationDraft = z.infer<typeof creationDraftSchema>;
+export type EditablePersonaReference = PersonaCreationDraft["reference"];
 
 export type FakeIpCompatibilityRetry =
   | { kind: "verification"; draft: PersonaCreationDraft }
@@ -389,14 +398,6 @@ export function updateCreationDescription(
     generationRequestId: undefined,
     generationJobId: undefined,
   };
-}
-
-export interface EditablePersonaReference {
-  sourceKind: 'original' | PersonaReferenceKind;
-  name: string;
-  workTitle: string;
-  version: string;
-  context: string;
 }
 
 export function defaultFidelityLevel(
