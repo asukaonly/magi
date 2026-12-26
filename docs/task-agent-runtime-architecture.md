@@ -1042,14 +1042,22 @@ with the same session, channel and delivery ID and a remote message ID.
 Missing or mismatched proof after a reported send leaves the durable effect
 uncertain. A different transport ID cannot authorize replay of that same send.
 
-On direct Chinese or English requests for reminders, sending messages or
-reading local files, the chat handler holds the reply until the gate has run.
-A bounded check rejects recognized success assertions or promises without a
-matching current-run receipt. A due date alone, a read-only schedule lookup
-and a pending reminder registration are insufficient. A rejected claim is
-never included as a partial deliverable, and the gate does not replay a write.
-This safeguard covers common explicit phrasings and native receipt shapes.
-It does not infer authorization or verify arbitrary prose, recipients or dates.
+For direct file reads and saves, personal-task changes, reminders and sends,
+the host holds the reply until it has checked each requested action separately.
+Concrete paths, recipients, task IDs and requested status, quoted content and
+explicit clock or timezone constraints must match current-run evidence. A
+verified interaction clock takes precedence over the service clock. The same
+policy applies to the cited evidence for a completed plan objective. Reading
+a different object, citing proposed prose and looking up an existing schedule
+cannot prove a change. An unverified proposal is discarded. A compound request
+can return a bounded account of verified and outstanding targets. The gate
+never repeats a write to obtain proof. A pending registration can prove the
+task was saved without proving its reminder was scheduled.
+
+The language boundary recognizes common explicit Chinese and English requests,
+including compound requests. Questions, explanations and refusals can still be
+delivered. This does not establish the meaning of arbitrary prose or infer a
+recipient from a pronoun. These checks do not decide access or choose tools.
 
 The same check withholds a standalone promise to inspect a file without a
 read receipt. On a record-lookup opt-out, an admission of uncertainty is

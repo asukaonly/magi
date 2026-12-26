@@ -219,7 +219,7 @@ async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_
 
 
 @pytest.mark.asyncio
-async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime, monkeypatch):
+async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime, monkeypatch, tmp_path):
     from magi.agent.execution.plan_evidence import PlanEvidence
     from magi.agent.execution.evidence import ToolExecutionEvidence
     from magi.control.session_store import ControlSessionStore
@@ -230,10 +230,23 @@ async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime,
     monkeypatch.setattr("magi.control.tools.todo_write_tool.resolve_control_session_store", lambda: plans)
     host, _ = runtime
     host.tool_registry.register(TodoWriteTool)
-    settled = PlanEvidence.for_dispatch([
-        ToolExecutionEvidence("file_read", True, "read_only", "read_only", tool_call_id="read-1",
-                              result={"path": "A.txt", "content": "one"}),
-    ], "Read A.txt")
+    from magi.tools.builtin.file_read_tool import FileReadTool
+
+    host.tool_registry.register(FileReadTool)
+    reads = []
+    for name in ("A.txt", "B.txt"):
+        (tmp_path / name).write_text(name)
+        result = await host._execute_tool_call(
+            tool_call=ToolCall(id=name, name="file_read", arguments={"path": name}),
+            user_id="user-1", session_id="session-1", turn_id="turn-1", execution_preset="chat",
+            execution_agent_id="chat:user-1", execution_workspace=str(tmp_path), run_id="run-1",
+        )
+        assert result.success and result.action_receipts[0].confirmed
+        reads.append(ToolExecutionEvidence(
+            "file_read", True, "read_only", "read_only", tool_call_id=name, result=result.data,
+            action_receipts=result.action_receipts,
+        ))
+    settled = PlanEvidence.for_dispatch(reads, "Read A.txt")
 
     async def call(ref):
         return await host._execute_tool_call(
@@ -248,6 +261,8 @@ async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime,
     rejected = await call("made-up")
     assert not rejected.success and "evidence" in rejected.error
     assert plans.current_run_plan("session-1", run_id="run-1") is None
-    valid = await call("read-1")
+    unrelated = await call("B.txt")
+    assert not unrelated.success and plans.current_run_plan("session-1", run_id="run-1") is None
+    valid = await call("A.txt")
     assert valid.success, valid.error
     assert plans.current_run_plan("session-1", run_id="run-1").status.value == "completed"

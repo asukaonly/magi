@@ -7,7 +7,7 @@ from typing import Any
 from ....utils.model_context_messages import build_working_context_message
 from ...asset_refs import normalize_asset_ref_payload
 from ..action_claims import unconfirmed_message
-from ..action_receipts import receipt_gap
+from ..action_receipts import action_coverage, receipt_gap
 from ..contracts import CompletionDecision
 from ..evidence import ToolExecutionEvidence
 from .postprocessor import FunctionCallingPostprocessor, has_reviewed_recall
@@ -19,6 +19,8 @@ def blocked_outcome_message(
 ) -> str:
     """Never append an unsupported claim as a partial result, even on other failures."""
     gap = receipt_gap(user_input, content, evidence)
+    if gap == "partial":
+        return action_coverage(user_input, evidence, reply=content).partial_message(user_input)
     if gap:
         return unconfirmed_message(user_input, key=gap)
     detail = " ".join(item.strip() for item in decision.observations if item.strip())

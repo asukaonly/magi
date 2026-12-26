@@ -199,6 +199,7 @@ async def test_run_cancel_marks_owned_plan_and_items_cancelled() -> None:
 async def test_unknown_reference_is_rejected_before_durable_terminal_transition():
     from magi.agent.execution.evidence import ToolExecutionEvidence
     from magi.agent.execution.plan_evidence import PlanEvidence
+    from magi.agent.execution.action_binding import ActionReceipt
 
     store = ControlSessionStore()
     await store.initialize()
@@ -208,7 +209,8 @@ async def test_unknown_reference_is_rejected_before_durable_terminal_transition(
     )
     evidence = [
         ToolExecutionEvidence("file_read", True, "read_only", "read_only", tool_call_id="call-a",
-                              result={"path": "A.txt", "content": "first"}),
+                              result={"path": "A.txt", "content": "first"},
+                              action_receipts=(ActionReceipt("file", "A.txt", "file_read", True),)),
         ToolExecutionEvidence("todo_write", True, "external_write", "reconcilable", tool_call_id="admin"),
         ToolExecutionEvidence("file_read", False, "read_only", "read_only", tool_call_id="failed"),
     ]

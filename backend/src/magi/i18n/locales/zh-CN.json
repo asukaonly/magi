@@ -11,6 +11,12 @@
   },
   "chat": {
     "action": {
+      "kind_file": "读文件",
+      "kind_save": "保存文件",
+      "kind_task": "更新任务",
+      "kind_reminder": "设置提醒",
+      "kind_send": "发送消息",
+      "partial": "已核实 {verified}。还没核实 {missing}，请先别当作全部完成。",
       "file": "我没能读到这个文件。可以把文件上传到这里，或贴出相关内容。",
       "history": "我现在不能确定，也没法断定你以前有没有说过。",
       "tasks_only": "这次查的待办里没找到匹配项。其他安排我还不能确认。",

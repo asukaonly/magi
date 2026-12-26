@@ -11,6 +11,12 @@
   },
   "chat": {
     "action": {
+      "kind_file": "file read",
+      "kind_save": "file saved",
+      "kind_task": "task change",
+      "kind_reminder": "reminder",
+      "kind_send": "message sent",
+      "partial": "I verified {verified}. I couldn’t confirm {missing}.",
       "file": "I couldn’t read the file. You can upload it here or paste the relevant text.",
       "history": "I’m not sure, and I can’t tell whether you mentioned it before.",
       "tasks_only": "I found no matching to-dos. I can’t confirm any other plans.",

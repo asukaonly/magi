@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from magi.control.run_plan import FINAL_RESPONSE_EVIDENCE_REF, USER_INPUT_EVIDENCE_REF
 
+from .action_receipts import action_coverage
 from .evidence import ToolExecutionEvidence
 
 
@@ -40,4 +41,6 @@ class PlanEvidence:
             for reference in (item.evidence_id, item.tool_call_id)
             if reference and reference not in _TEXT
         }
-        return bool(refs) and set(refs).issubset(available | self.text_refs)
+        if not refs or not set(refs).issubset(available | self.text_refs):
+            return False
+        return not action_coverage(content, list(self.tools), refs=refs).missing

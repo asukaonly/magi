@@ -97,7 +97,9 @@ def _file(
     else:
         count = data.get("replacements")
         valid = valid and _positive(count) and (count == 1 or args.get("replace_all") is True)
-    return ActionReceipt("save", target, name, valid, content_digest=digest)
+    content = args.get("content") if name == "file_write" else args.get("new_string")
+    text_digest = hashlib.sha256(content.encode()).hexdigest() if isinstance(content, str) else ""
+    return ActionReceipt("save", target, name, valid, content_digest=text_digest)
 
 
 def _task(
@@ -189,7 +191,9 @@ def _send(
             and receipt.magi_session_id == session and _positive(receipt.delivered_at_ms)
             and bool(_text(receipt.external_message_id))
         )
-    return ActionReceipt("send", recipient, name, valid, channel)
+    body = args.get("text")
+    digest = hashlib.sha256(body.encode()).hexdigest() if isinstance(body, str) else ""
+    return ActionReceipt("send", recipient, name, valid, channel, content_digest=digest)
 
 
 def bind_actions(
