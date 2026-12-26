@@ -128,6 +128,21 @@ The custom personality editor exposes a streamlined, plain-language form:
 - spoiler-gated `closeness_growth` (`familiar`, `close`, optional `turning_point`) without numeric thresholds or modifier tables
 - appearance prompt (image-generation only)
 
+### Trying an edit
+
+Switch between **Edit** and **Try chatting** without publishing or activating
+the draft. Enter a message or use a suggested starting point. Changing the
+relationship stage or situation starts a separate trial. Simulated stages
+exercise the authored behavior without fabricating shared experiences.
+
+After editing, retry the last message. A saved version can also answer that
+same message. Only the selected reply enters the next turn. Selecting a
+different reply restores its draft too. Another sample with no edits shows
+ordinary variation. An unchanged model input is reported explicitly. Undo
+restores successive edits and the set of manually authored fields in a new
+draft. The trial transcript, comparisons and undo history are in memory only,
+separate from resumable form data. Trial messages never execute tasks.
+
 On the persona page, saved personas also expose **Relationship & Shared Norms** (`GET /api/personas/{persona_id}/relationship`, `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}`), displaying the system-managed closeness stage (`Initial` / `Familiar` / `Close`), interaction counts and active days, and learned shared norms that the user can remove individually. Each complete, unambiguous user statement nominated by the observer has a separate relationship slot, independent of the three ordinary observations per batch. Boundaries are retained independently of the five most recent `style` and `shared_moment` entries. The management view lists all retained boundaries. The chat display budget never deletes one.
 
 ### Scope and changes to relationship boundaries

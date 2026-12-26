@@ -102,7 +102,7 @@ const buildHookState = (overrides: Partial<Record<string, unknown>> = {}) => ({
   switching: false,
   selectedInfo: { id: 'uuid-seven', name: '七号', displayName: '七号', subtitle: '嘴硬有梗，熟悉后会开始护短' },
   switchPrompt: null,
-  patch: vi.fn(),
+  patch: vi.fn(), undo: vi.fn(), restoreDraft: vi.fn(), canUndo: false,
   selectPersonality: vi.fn(),
   startNewPersonality: vi.fn(),
   cancelNewPersonality: vi.fn(),

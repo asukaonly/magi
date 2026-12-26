@@ -41,8 +41,11 @@ export function useSettingsPersonaDraft(applyForm: (config: PersonalityConfig) =
   }, []);
   const discard = useCallback(() => publish(null), [publish]);
 
-  const edit = useCallback((config: PersonalityConfig, locale: LanguageCode) => {
-    if (active.current) publish(editSettingsPersona(active.current, config, locale));
+  const edit = useCallback((config: PersonalityConfig, locale: LanguageCode, restoredFields?: string[]) => {
+    const current = active.current;
+    if (!current) return;
+    publish(restoredFields ? { ...current, config, authoredFields: restoredFields }
+      : editSettingsPersona(current, config, locale));
   }, [publish]);
 
   const id = draft?.creation.draftId;

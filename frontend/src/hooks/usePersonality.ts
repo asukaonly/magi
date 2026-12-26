@@ -24,6 +24,7 @@ import { createPersonaDraftStore, editDraftSchema } from '@/components/personali
 import type { LanguageCode } from '@/api/modules/config';
 import { isPersonaConflict, persistCustomPersona, persistPersonaEdit, requirePersonaSnapshot } from '@/components/personality/authoring/persistCustomPersona';
 import { useSettingsPersonaDraft, type SettingsPersonaCreation } from '@/components/personality/authoring/useSettingsPersonaDraft';
+import { useDraftUndo, type DraftCheckpoint } from '@/components/personality/authoring/useDraftUndo';
 import { handleError } from '@/utils/error-handler';
 import { formatPersonaValidationIssues, validatePersonalityConfig } from '@/utils/personaValidation';
 
@@ -75,6 +76,9 @@ export interface UsePersonalityReturn {
 
   // Actions
   patch: (fn: (draft: PersonalityConfig) => void) => void;
+  restoreDraft: (checkpoint: DraftCheckpoint) => void;
+  canUndo: boolean;
+  undo: () => void;
   selectPersonality: (id: string) => void;
   startNewPersonality: () => void;
   cancelNewPersonality: () => void;
@@ -178,9 +182,11 @@ export function usePersonality(
   const phase = creation?.draft.creation.phase;
   const generating = phase === 'resolving' || phase === 'verifying' || phase === 'generating';
   const pendingDescription = Boolean(creation?.draft.creation.description.trim());
-  const missingFields = isNewMode
-    ? formatPersonaValidationIssues(validatePersonalityConfig(config).minimumIssues, t)
-    : [];
+  const missingFields = formatPersonaValidationIssues(validatePersonalityConfig(config).minimumIssues, t);
+  const { remember, pop, clear: clearUndo, canUndo } = useDraftUndo(JSON.stringify([
+    view.current.generation, baseline.current?.revision, creation?.draft.creation.draftId,
+  ]));
+  const authoredFields = creation?.draft.authoredFields;
 
   const retainEdit = useCallback((next: PersonalityConfig) => {
     const saved = baseline.current;
@@ -190,23 +196,38 @@ export function usePersonality(
       : null);
   }, [edits]);
 
+  const applyDraft = useCallback(({ config: next, authoredFields: fields }: DraftCheckpoint) => {
+    if (view.current.id === '__new__') {
+      if (!authoringLocale) return;
+      editDraft(next, authoringLocale, fields);
+    } else retainEdit(next);
+    setConfig(next);
+  }, [authoringLocale, editDraft, retainEdit, setConfig]);
+
+  const restoreDraft = useCallback((checkpoint: DraftCheckpoint) => {
+    if (!personaChanged(checkpoint.config, configRef.current)) return;
+    remember({ config: configRef.current, authoredFields });
+    applyDraft(checkpoint);
+  }, [applyDraft, authoredFields, remember]);
+
+  const undo = useCallback(() => {
+    const prior = pop();
+    if (prior) applyDraft(prior);
+  }, [applyDraft, pop]);
+
   const patch = useCallback((fn: (draft: PersonalityConfig) => void) => {
     const next = structuredClone(configRef.current);
     fn(next);
-    if (view.current.id === '__new__') {
-      if (!authoringLocale) return;
-      editDraft(next, authoringLocale);
-    } else {
-      const saved = baseline.current;
-      if (saved && next.name !== configRef.current.name) {
-        // While an input is empty keep a stable binding for the next keystroke.
-        bindDisplayName(next, configRef.current.name || saved.config.name,
-          next.name || saved.config.name, saved.presentation.is_builtin);
-      }
-      retainEdit(next);
+    if (!personaChanged(next, configRef.current)) return;
+    const saved = baseline.current;
+    if (saved && next.name !== configRef.current.name) {
+      // While an input is empty keep a stable binding for the next keystroke.
+      bindDisplayName(next, configRef.current.name || saved.config.name,
+        next.name || saved.config.name, saved.presentation.is_builtin);
     }
-    setConfig(next);
-  }, [authoringLocale, editDraft, retainEdit, setConfig]);
+    remember({ config: configRef.current, authoredFields }, next);
+    applyDraft({ config: next });
+  }, [applyDraft, authoredFields, remember]);
 
   // ============================================================================
   // Data Loading (registry-backed)
@@ -267,7 +288,10 @@ export function usePersonality(
         const { updated_at: revision, config: next } = snapshot;
         if (!isCurrent() || view.current !== selected || baseline.current !== saved || configRef.current !== draft) return;
         const local = discardDraft ? null : edits.read(id);
-        if (discardDraft) edits.write(id, null);
+        if (discardDraft) {
+          edits.write(id, null);
+          clearUndo();
+        }
         baseline.current = local
           ? { id, revision: local.revision, config: local.original, presentation: local.presentation }
           : { id, revision, config: next, presentation: presentationSchema.parse(snapshot) };
@@ -280,7 +304,7 @@ export function usePersonality(
         if (isCurrent()) setLoading(false);
       }
     },
-    [beginRequest, edits, setConfig]
+    [beginRequest, clearUndo, edits, setConfig]
   );
 
   const retryLoad = useCallback(async () => {
@@ -525,6 +549,9 @@ export function usePersonality(
 
     // Actions
     patch,
+    restoreDraft,
+    canUndo,
+    undo,
     selectPersonality,
     startNewPersonality,
     cancelNewPersonality,
