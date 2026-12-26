@@ -1982,6 +1982,10 @@ A forked skill publishes one pending chat record with the durable task ID
 between admission and queue dispatch. A blocked admission cannot produce a
 placeholder. Publication failure cancels the admitted task before execution.
 Shutdown drains in-flight publication before disposing of the manager.
+A protected completion never authorizes another model call for notification
+wording. Failures, cancellations and partial outcomes use local language
+templates. Raw errors and cancellation reasons stay outside notification
+text. Terminal notices close task attention without creating a chat turn.
 
 Background tasks, scheduled agent tasks, fork-context skills, and child runs all
 call the unified loop with explicit presets and durable budgets. A fork-context

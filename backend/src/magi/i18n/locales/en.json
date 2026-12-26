@@ -355,8 +355,12 @@
     },
     "outreach": {
       "partial": "Background task partially completed. {facts}",
-      "failed": "Background task failed: {facts}",
-      "cancelled": "Background task cancelled: {facts}",
+      "failed": "Background task failed.",
+      "cancelled": "Background task cancelled.",
+      "timeout": "The background task timed out.",
+      "backend_restart": "The service restarted before the task finished.",
+      "authorization_expired": "The task was cancelled because its authorization expired.",
+      "background_disabled": "The task was cancelled because background work is disabled.",
       "no_details": "(no details)"
     },
     "bootstrap": {

@@ -59,6 +59,7 @@ class OutreachIntent:
     completed_at_ms: int
     origin_turn_id: str | None = None
     origin_owner_ref: str | None = None
+    requires_authorization: bool = False
     pending_message_id: str | None = None
     urgency: Urgency = Urgency.NORMAL
     payload: dict[str, Any] = field(default_factory=dict)
@@ -74,6 +75,7 @@ class OutreachIntent:
             "completed_at_ms": int(self.completed_at_ms),
             "origin_turn_id": self.origin_turn_id,
             "origin_owner_ref": self.origin_owner_ref,
+            "requires_authorization": self.requires_authorization,
             "pending_message_id": self.pending_message_id,
             "urgency": self.urgency.value,
             "payload": dict(self.payload),
@@ -96,6 +98,7 @@ class OutreachIntent:
             completed_at_ms=int(data["completed_at_ms"]),
             origin_turn_id=data.get("origin_turn_id"),
             origin_owner_ref=data["origin_owner_ref"],
+            requires_authorization=data["requires_authorization"] is not False,
             pending_message_id=data.get("pending_message_id"),
             urgency=Urgency(data.get("urgency") or Urgency.NORMAL.value),
             payload=dict(data.get("payload") or {}),

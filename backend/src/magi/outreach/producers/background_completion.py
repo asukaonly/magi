@@ -90,9 +90,9 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
     if task.status in {BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL}:
         facts = (task.summary or "").strip()
     elif task.status is BackgroundTaskStatus.FAILED:
-        facts = (task.error or "").strip() or "unknown error"
+        facts = task.error if task.error in {"timeout", "backend_restart"} else ""
     else:
-        facts = (getattr(task, "cancel_reason", "") or "").strip() or "cancelled"
+        facts = task.cancel_reason if task.cancel_reason in {"authorization_expired", "background_disabled"} else ""
 
     finished = task.finished_at if task.finished_at is not None else task.updated_at
     completed_at_ms = int(finished * 1000) if finished else now_wall_ms()
@@ -116,6 +116,7 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
 
     return OutreachIntent(
         kind=kind, user_id=user_id, origin_session_id=session_id, title=title,
+        requires_authorization=spec.requires_authorization,
         origin_owner_ref=(
             spec.origin_owner_ref
             if spec.requires_authorization and spec.trigger and spec.trigger.trigger_type == "external_inbound"

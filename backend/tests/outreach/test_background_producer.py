@@ -91,7 +91,7 @@ def _task(
             "",
             "boom",
             OutreachKind.TASK_FAILED,
-            "boom",
+            "",
             Urgency.HIGH,
         ),
         (
@@ -571,3 +571,29 @@ def test_private_route_only_follows_an_authenticated_origin_and_accepted_result(
     task.spec.requires_authorization = True
     expected = "a" * 64 if status in {BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL} else None
     assert task_to_intent(task).origin_owner_ref == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, protected, expected", [
+    (BackgroundTaskStatus.SUCCEEDED, True, "confirmed only"),
+    (BackgroundTaskStatus.PARTIAL, False, "Background task partially completed. confirmed only"),
+    (BackgroundTaskStatus.CANCELLED, False, "Background task cancelled."),
+    (BackgroundTaskStatus.FAILED, False, "Background task failed."),
+])
+async def test_terminal_outreach_does_not_dispatch_a_new_model_request(monkeypatch, status, protected, expected):
+    from unittest.mock import Mock
+
+    from magi.outreach.contracts import OutreachIntent
+    from magi.outreach.lifecycle import OutreachModule
+
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: "en")
+    model = Mock()
+    monkeypatch.setattr("magi.personality.outreach_compose.get_scenario_llm_pool", model)
+    task = _task(status, summary="confirmed only", error="private-exception")
+    task.cancel_reason = "private-cancellation"
+    task.spec.requires_authorization = protected
+    original = task_to_intent(task)
+    restored = OutreachIntent.from_dict(original.to_dict())
+    assert await OutreachModule._compose(restored) == expected
+    assert "private-" not in canonical_intent_json(restored)
+    model.assert_not_called()

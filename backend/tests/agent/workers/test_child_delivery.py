@@ -90,7 +90,13 @@ async def test_terminal_status_includes_business_result(children, reported, stor
     intent = task_to_intent(task)
     assert intent.kind.value == kind
     assert intent.payload["background_task_status"] == stored
-    assert (error or task.summary) == intent.facts
+    if error:
+        # A model-defined failure reason is available to the parent via
+        # task status, never as trusted wording for a new notification.
+        assert not intent.facts
+        assert error not in str(intent.to_dict())
+    else:
+        assert intent.facts == task.summary
 
 
 def observation(result):

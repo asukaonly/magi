@@ -27,25 +27,17 @@ _GROUNDING_GUARD = (
     "character, end by offering the obvious next step. Output ONLY the message."
 )
 
-_KIND_HINT = {
-    "task_completed": "The task finished successfully.",
-    "task_partial": "The task is only partially complete. Clearly mention what remains.",
-    "task_failed": "The task failed.",
-    "task_cancelled": "The task was cancelled.",
-}
-
-
-def _fallback_template(*, kind: str, title: str, facts: str) -> str:
+def render_outreach_line(*, kind: str, facts: str) -> str:
+    """Keep the accepted answer intact and render only controlled status reasons."""
     locale = ConversationLanguage.configured().locale
-    facts = (facts or "").strip() or t("personality.outreach.no_details", language=locale)
-    if kind == "task_completed":
-        return facts
+    if kind in {"task_failed", "task_cancelled"}:
+        key = "failed" if kind == "task_failed" else "cancelled"
+        if facts in {"authorization_expired", "background_disabled", "timeout", "backend_restart"}:
+            key = facts
+        return t(f"personality.outreach.{key}", language=locale)
+    facts = facts.strip() or t("personality.outreach.no_details", language=locale)
     if kind == "task_partial":
         return t("personality.outreach.partial", language=locale, facts=facts)
-    if kind == "task_failed":
-        return t("personality.outreach.failed", language=locale, facts=facts)
-    if kind == "task_cancelled":
-        return t("personality.outreach.cancelled", language=locale, facts=facts)
     return facts
 
 
@@ -54,10 +46,13 @@ async def compose_outreach_line(
     kind: str,
     title: str,
     facts: str,
+    allow_model: bool,
     persona_name: str | None = None,
 ) -> str:
+    fallback = render_outreach_line(kind=kind, facts=facts)
+    if not allow_model or kind != "task_completed" or not facts.strip():
+        return fallback
     language = ConversationLanguage.configured()
-    fallback = _fallback_template(kind=kind, title=title, facts=facts)
     try:
         # persona_name=None means "use the active persona". resolve_persona_config
         # requires a real slug (it returns None for None), so read the active
@@ -83,7 +78,7 @@ async def compose_outreach_line(
     system_prompt = "\n".join(p for p in [persona_desc, identity, _GROUNDING_GUARD, output_language] if p)
 
     user_prompt = (
-        f"{_KIND_HINT.get(kind, '')}\n"
+        "The task finished successfully.\n"
         f"Task: {title or '(untitled)'}\n"
         f"Facts: {(facts or '').strip() or '(no details)'}"
     )

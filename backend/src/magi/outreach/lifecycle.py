@@ -172,7 +172,7 @@ class OutreachModule(LifecycleModule):
             kind=intent.kind.value,
             title=intent.title,
             facts=intent.facts,
-            persona_name=None,
+            allow_model=not intent.requires_authorization and not intent.origin_owner_ref,
         )
 
     async def _register_background_completion(

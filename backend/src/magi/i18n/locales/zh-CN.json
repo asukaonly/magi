@@ -355,8 +355,12 @@
     },
     "outreach": {
       "partial": "后台任务部分完成，{facts}",
-      "failed": "后台任务失败，{facts}",
-      "cancelled": "后台任务已取消，{facts}",
+      "failed": "后台任务未能完成。",
+      "cancelled": "后台任务已取消。",
+      "timeout": "后台任务已超时。",
+      "backend_restart": "服务重启，任务未能完成。",
+      "authorization_expired": "原授权已失效，任务已取消。",
+      "background_disabled": "后台执行已关闭，任务已取消。",
       "no_details": "暂无详情"
     },
     "bootstrap": {
