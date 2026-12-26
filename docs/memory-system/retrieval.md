@@ -875,6 +875,16 @@ distinguishes success, empty, no_gain, skipped, timeout, output_limit,
 invalid_output and error. A failed supplement preserves the primary results.
 A duplicate original can still contribute to ranking when no new ID is added.
 
+Full page search returns stable `trace.recall_issues` codes separately from
+model transport counters. `expansion_incomplete` means supplemental work
+failed, `relevance_unverified` indicates an incomplete candidate review,
+`vector_unavailable` requires a failed enabled L1 vector path, and
+`retrieval_incomplete` covers other failures such as failed plans or lexical
+reads. Neither disabled vectors nor zero hits are failures. Concurrent plans
+share only request-local coverage data. A valid empty review is authoritative.
+Show a quiet notice when only expansion failed and originals are available.
+A retry runs a new authorized read. No issue code can release a prior preview.
+
 The debug retrieval trace carries request-scoped `timing_ms` measurements.
 Total is wall time inside the hybrid service. Intent, L1 paths, plan execution,
 archive, fusion and grounding can overlap. Path times accumulate across plans

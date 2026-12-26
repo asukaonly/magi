@@ -408,6 +408,7 @@ async def test_single_fact_verification_cannot_discard_pages_or_quote_an_unseen_
     assert "grounding_filter" not in result.trace
     verified = result.trace["fact_verification"]
     assert verified["input_count"] == 16
+    assert ("degraded_reason" in verified) == (verified["verified_count"] == 0)
     assert verified["verified_count"] == int(response.get("support", [{}]) == [
         {"idx": 2, "quote": "Distinct OCR record 1"},
     ])

@@ -9,6 +9,7 @@ from fastapi import HTTPException, Request, status
 from magi.llm.request_budget import interactive_model_budget
 from magi.memory.evidence.recall import is_conversation_only
 from magi.memory.hybrid_retrieval import build_query
+from magi.memory.hybrid_retrieval.diagnostics import recall_issues
 from magi.memory.hybrid_retrieval.retained_scope import bind_retained_scope
 from magi.memory.personal_history import PersonalHistory
 from magi.memory.l2.assertion_display import decorate_assertion_display
@@ -25,10 +26,9 @@ from .schemas import RetrievalRequest
 async def search_memory(request: RetrievalRequest, http: Request):
     with interactive_model_budget() as budget:
         response = await _search(request, http, preview=False)
-    response["trace"]["model_budget"] = budget.trace()
-    if response["trace"].get("query_expansion_status") == "timeout":
-        # The outer evidence-plan deadline can cancel the provider before its own timeout.
-        response["trace"]["model_budget"]["degraded"] = True
+    trace = response["trace"]
+    trace["model_budget"] = budget.trace()
+    trace["recall_issues"] = recall_issues(trace)
     return response
 
 

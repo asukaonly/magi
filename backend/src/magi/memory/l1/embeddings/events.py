@@ -7,7 +7,7 @@ from typing import Any, cast
 
 from ...embedding.ports import VectorSearchHit
 from ...embedding.scoped_search import ScopedParents, search_scoped_vectors
-from ...event_retrieval import EventSearchScope
+from ...event_retrieval import EventSearchScope, record_vector_gap
 
 from ...embedding.embedding_pipeline import (
     EmbeddingPipelineItem,
@@ -50,11 +50,15 @@ class L1EventEmbeddingMixin(
         """Rank distinct eligible events with the original query embedding identity."""
         host = cast(L1EventEmbeddingHostProtocol, self)
         service, index = host._embedding_service, host._vector_index
-        if not host._vectors_enabled() or service is None or index is None or not query.strip() or limit <= 0:
+        if not host._vectors_enabled() or not query.strip() or limit <= 0:
+            return []
+        if service is None or index is None:
+            record_vector_gap("vector_service_unavailable")
             return []
         await host.initialize()
         embedding = await service.embed_text(query)
         if embedding is None:
+            record_vector_gap("query_embedding_unavailable")
             return []
         profile = self._profile_from_embedding_result(embedding)
         indexed = service.result_for_index(embedding, text_builder_version=EMBEDDING_TEXT_BUILDER_VERSION)

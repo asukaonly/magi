@@ -9,10 +9,10 @@ from ...utils.diagnostic_logging import full_content_logging_enabled
 from ..evidence.policy import is_profile_audit_source
 from .answerability import extract_query_tokens, extract_quoted_spans
 from .debug_detail import DETAIL_LIMIT, event_record, log_detail
-from ..event_retrieval import EventSearchScope, LexicalWindowIncomplete
+from ..event_retrieval import EventSearchScope, LexicalWindowIncomplete, record_lexical_gap, record_vector_gap
 from .models import L1Conditions, TimeRange
 from .protocols import L1StoreProtocol
-from .retained_scope import RetainedSourceScope, record_lexical_gap
+from .retained_scope import RetainedSourceScope
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +70,7 @@ class L1SearchPathMixin:
             accepted = exc.hits
         except Exception as exc:
             record_lexical_gap("lexical_read_failed")
-            logger.warning("BM25 path failed: %s", exc)
+            logger.warning("BM25 path failed: %s", type(exc).__name__)
             return [], {}
         return [key for key, _ in accepted], {
             key: {"rank": rank, "score": score} for rank, (key, score) in enumerate(accepted, 1)
@@ -104,7 +104,8 @@ class L1SearchPathMixin:
                 }
             return list(details), details
         except Exception as exc:
-            logger.warning("Vector path failed: %s", exc)
+            record_vector_gap("vector_read_failed")
+            logger.warning("Vector path failed: %s", type(exc).__name__)
             return [], {}
 
     async def _keyword_path(
@@ -155,7 +156,8 @@ class L1SearchPathMixin:
             ]
             return matched
         except Exception as exc:
-            logger.warning("Keyword path failed: %s", exc)
+            record_lexical_gap("keyword_read_failed")
+            logger.warning("Keyword path failed: %s", type(exc).__name__)
             return []
 
     async def _filter_ids_by_user(self, event_ids: List[str], user_id: str) -> List[str]:

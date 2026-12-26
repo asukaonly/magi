@@ -218,6 +218,8 @@ class GroundingFilter:
         if window.verify_only:
             spans = verified_event_spans(raw, window.sliced_events, list(range(1, window.total + 1)))
             review = verified_details(raw, window.sliced_events)
+            if not review and not spans:
+                review = {"degraded_reason": "bad_response_shape"}
             payload.trace["fact_verification"] = {
                 **review,
                 "input_count": window.total, "verified_count": len(review.get("details", spans)),

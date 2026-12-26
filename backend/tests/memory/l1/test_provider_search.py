@@ -258,7 +258,7 @@ async def test_host_rejected_phase_advances_only_after_exhaustion_and_never_rela
 
 async def test_base_provider_prefix_is_bounded_and_incomplete_authorized_hits_are_explicit(storage, monkeypatch):
     from magi.memory.event_retrieval import LexicalWindowIncomplete
-    from magi.memory.hybrid_retrieval.retained_scope import capture_lexical_gaps
+    from magi.memory.event_retrieval import capture_search_coverage
     from magi.memory.l1.retrieval import fts
 
     provider, opened, store = storage
@@ -271,9 +271,39 @@ async def test_base_provider_prefix_is_bounded_and_incomplete_authorized_hits_ar
         await store.bm25_search("persimmon", limit=2, scope=_scope())
     assert [key for key, _ in failure.value.hits] == ["e0"]
     assert [call.arguments["limit"] for call in provider.calls if call.operation == "bm25_search"] == [2, 4]
-    with capture_lexical_gaps() as gaps:
+    with capture_search_coverage() as coverage:
         assert await L1Handler(store)._bm25_path("persimmon", 2, scope=_scope()) == ["e0"]
-    assert gaps == {"lexical_prefix_budget"}
-    with capture_lexical_gaps() as gaps:
+    assert coverage.lexical == {"lexical_prefix_budget"}
+    with capture_search_coverage() as coverage:
         assert await L1Handler(store)._bm25_path("persimmon", 1, scope=_scope()) == ["e0"]
-    assert not gaps
+    assert not coverage.lexical
+
+
+async def test_vector_unavailable_is_not_inferred_from_empty_hits(storage, monkeypatch):
+    from unittest.mock import AsyncMock
+    from magi.memory.event_retrieval import capture_search_coverage
+
+    _, _, store = storage
+    handler = L1Handler(store)
+    monkeypatch.setattr(store, "_vectors_enabled", lambda: False)
+    with capture_search_coverage() as disabled:
+        assert await handler._vector_path_with_details("seed", 2, scope=_scope()) == ([], {})
+        assert not disabled.vector
+
+    with monkeypatch.context() as patched:
+        patched.setattr(store, "_vectors_enabled", lambda: True)
+        patched.setattr(store, "_vector_index", object())
+        patched.setattr(store, "_embedding_service", AsyncMock())
+        store._embedding_service.embed_text.return_value = None
+        with capture_search_coverage() as missing:
+            await handler._vector_path_with_details("seed", 2, scope=_scope())
+            assert missing.vector == {"query_embedding_unavailable"}
+
+    search = AsyncMock(side_effect=[OSError("unavailable"), []])
+    monkeypatch.setattr(store, "scoped_vector_search", search)
+    with capture_search_coverage() as failed:
+        await handler._vector_path_with_details("seed", 2, scope=_scope())
+        assert failed.vector == {"vector_read_failed"}
+        with capture_search_coverage() as empty:
+            await handler._vector_path_with_details("seed", 2, scope=_scope())
+            assert not empty.vector

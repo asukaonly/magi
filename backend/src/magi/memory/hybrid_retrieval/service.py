@@ -8,6 +8,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from ...core.operation_timing import measure, timing_scope
 from ...config import AppConfig
+from ..event_retrieval import capture_search_coverage
 from ..use_context import current_use, native_chat
 from ..context_scope import (
     ContextScopeResolver,
@@ -25,7 +26,7 @@ from .mode_registry import MODE_REGISTRY, VALID_MODES
 from .recall_shape import RecallShape
 from .router import normalize_query_mode
 from ..evidence.recall import requests_conversation
-from .retained_scope import RetainedSourceScope, bind_retained_scope, capture_lexical_gaps, current_retained_scope
+from .retained_scope import RetainedSourceScope, bind_retained_scope, current_retained_scope
 from .models import (
     IntentDeciderInput,
     RetrievalConfig,
@@ -54,7 +55,11 @@ _TRACE_KEYS_LOGGED: tuple[str, ...] = (
     "indexical_cue_orphaned",
     "mode_rrf_applied",
     "l1_retrieval_scopes",
-    "recall_shape",
+    "intent_degraded_reason",
+    "query_expansion_source",
+    "query_expansion_status",
+    "query_expansion_count",
+    "query_expansion_added",
     "structured_recall",
     "dropped_unresolved_entity_count",
 )
@@ -216,13 +221,15 @@ class HybridRetrievalService(
                 ("chat", use.cache_partition, *(inherited.key if inherited else ())),
                 lambda row: native_chat(row) and use.allows_event(row) and (inherited is None or inherited.allows(row)),
             )
-        with bind_retained_scope(scope), timing_scope() as durations, capture_lexical_gaps() as gaps:
+        with bind_retained_scope(scope), timing_scope() as durations, capture_search_coverage() as coverage:
             result = await measure("total", self._preview(request) if preview else self._query(request))
             if use:
                 await use.recheck()
             result.trace["timing_ms"] = dict(durations)
-            if gaps:
-                result.trace["l1_lexical_coverage"] = {"status": "partial", "reasons": sorted(gaps)}
+            if coverage.lexical:
+                result.trace["l1_lexical_coverage"] = {"status": "partial", "reasons": sorted(coverage.lexical)}
+            if coverage.vector:
+                result.trace["l1_vector_coverage"] = {"status": "partial", "reasons": sorted(coverage.vector)}
             return result
 
     async def _preview(self, request: RetrievalQuery) -> RetrievalPayload:
