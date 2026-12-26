@@ -29,7 +29,8 @@ REFERENCE = datetime.fromisoformat("2030-12-31T09:00:00+08:00").timestamp()
 SCHEDULE = {
     "schedule_id": "agent-task:x", "enabled": True,
     "trigger": {"trigger_type": "once", "config": {"run_at": datetime.fromisoformat(ITEM["remind_at"]).timestamp()}},
-    "target_payload": {"user_id": "owner", "session_id": "s", "kind": "agent_task", "prompt": ITEM["title"]},
+    "metadata": {"owner_kind": "agent_created", "user_id": "owner", "session_id": "s"},
+    "target_payload": {"kind": "agent_task", "prompt": ITEM["title"]},
 }
 
 

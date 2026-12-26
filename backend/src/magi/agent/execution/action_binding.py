@@ -172,12 +172,14 @@ def _schedule(
     at = _object(trigger.get("config")).get("run_at")
     payload, requested = _object(record.get("target_payload")), _object(spec.get("target"))
     prompt = _text(requested.get("prompt"))
+    origin = _object(record.get("metadata"))
     requested_id = _text(args.get("schedule_id"))
     if op == "add" and requested_id and not requested_id.startswith("agent-task:"):
         requested_id = f"agent-task:{requested_id}"
     if at is None or not (
         trigger.get("trigger_type") == "once" and (not requested_id or requested_id == target) and
-        owner and session and payload.get("user_id") == owner and payload.get("session_id") == session
+        owner and session and origin.get("user_id") == owner and origin.get("session_id") == session
+        and origin.get("owner_kind") == "agent_created"
         and payload.get("kind") == "agent_task" and record.get("schedule_id") == target
         and prompt and prompt == payload.get("prompt") and actual.get("trigger_type") == "once"
     ):

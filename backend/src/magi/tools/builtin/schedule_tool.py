@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from magi.core.tool_scope import run_allows_tool
+from magi.core.tool_scope import scheduled_reads
 from magi.scheduler.contracts import ScheduleConflictError
 from magi.scheduler.management import (
     ScheduleActorContext,
@@ -68,8 +68,10 @@ def _command(parameters: dict[str, Any]) -> _Command:
         raise ScheduleManagementError("Only add accepts schedule and only update accepts patch")
     spec = command.schedule or command.patch
     if spec and spec.target and spec.target.selected_tools is not None:
-        if any(not run_allows_tool("scheduled", name, memory=False) for name in spec.target.selected_tools):
-            raise SchedulePermissionError("Scheduled tasks only support unattended reads without private recall")
+        try:
+            scheduled_reads(spec.target.selected_tools)
+        except ValueError as exc:
+            raise SchedulePermissionError(str(exc)) from exc
     return command
 
 

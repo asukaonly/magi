@@ -40,3 +40,12 @@ def scoped_tools(preset: str, names: Iterable[str], *, memory: bool = True) -> l
 def runs_project_code(name: str, arguments: Mapping[str, Any] | None) -> bool:
     """The project verifier loads executable code from the requested workspace."""
     return name == "verify" and arguments is not None and arguments.get("mode") == "project"
+
+
+def scheduled_reads(names: object) -> list[str]:
+    """Scheduled execution has no live chat grant or current attachments."""
+    if not isinstance(names, list) or any(
+        not isinstance(name, str) or not run_allows_tool("scheduled", name, memory=False) for name in names
+    ):
+        raise ValueError("Scheduled tasks only support unattended reads without private recall")
+    return list(dict.fromkeys(names))

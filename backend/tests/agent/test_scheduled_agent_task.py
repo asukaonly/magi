@@ -29,16 +29,14 @@ def _context() -> ScheduledExecutionContext:
         target_payload={
             "prompt": "Summarize project state.",
             "title": "Project summary",
-            "selected_tools": ["memory_query"],
-            "user_id": "user-1",
-            "session_id": "session-1",
-            "workspace_path": "D:/code/magi",
+            "selected_tools": ["file_read"],
             "timeout_seconds": 900,
             "max_iterations": 12,
         },
         metadata={
             "display_name": "Project summary", "owner_kind": "agent_created",
             "user_id": "user-1", "session_id": "session-1",
+            "created_by_agent": "chat", "workspace_path": "D:/code/magi",
         },
     )
     return ScheduledExecutionContext(
@@ -60,7 +58,8 @@ def test_build_background_spec_from_schedule() -> None:
     assert spec.origin_turn_id == "agent-task:test"
     assert spec.title == "Project summary"
     assert spec.goal == "Summarize project state."
-    assert spec.selected_tools == ["memory_query"]
+    assert spec.selected_tools == ["file_read"]
+    assert not spec.allow_memory_lookup and spec.execution_preset == "scheduled"
     assert spec.workspace_path == "D:/code/magi"
     assert spec.timeout_seconds == 900
     assert spec.max_iterations == 12
@@ -140,7 +139,7 @@ async def test_disabled_background_gates_agent_schedules_without_blocking_remind
     await previous.start(paused=True)
     try:
         definition = _context().schedule
-        definition.target_payload["workspace_path"] = str(tmp_path.resolve())
+        definition.metadata["workspace_path"] = str(tmp_path.resolve())
         await previous.schedule(definition)
     finally:
         await previous.stop()
@@ -163,7 +162,7 @@ async def test_disabled_background_gates_agent_schedules_without_blocking_remind
         assert await scheduler.get_schedule("new") is None
         command = await schedule_tool.ScheduleTool().execute(
             {"action": "run", "schedule_id": current.schedule_id},
-            ToolExecutionContext(agent_id="agent", workspace=current.target_payload["workspace_path"],
+            ToolExecutionContext(agent_id="agent", workspace=current.metadata["workspace_path"],
                                  env_vars={"user_id": "user-1", "session_id": "session-1"}),
         )
         assert not command.success and command.error == "capability_unavailable"
@@ -183,3 +182,61 @@ async def test_disabled_background_gates_agent_schedules_without_blocking_remind
     finally:
         await scheduler.stop()
         await manager.stop()
+
+
+@pytest.mark.parametrize("field", ["user_id", "session_id", "workspace_path", "allow_memory_lookup"])
+def test_mutable_schedule_target_cannot_convey_authority(field):
+    context = _context()
+    context.schedule.target_payload[field] = "foreign"
+    with pytest.raises(PermissionError, match="Execution scope"):
+        build_background_spec_from_schedule(context)
+
+
+@pytest.mark.parametrize("field, invalid", [
+    ("max_iterations", 0), ("max_iterations", -2), ("max_iterations", True), ("max_iterations", "2"),
+    ("selected_tools", ["memory_query"]), ("selected_tools", ["bash"]), ("selected_tools", "file_read"),
+])
+def test_invalid_scheduled_controls_are_rejected(field, invalid):
+    context = _context()
+    context.schedule.target_payload[field] = invalid
+    with pytest.raises(ValueError):
+        build_background_spec_from_schedule(context)
+
+
+@pytest.mark.asyncio
+async def test_desktop_schedule_never_inherits_a_conversation():
+    from magi.agent.background import BackgroundTask
+    from magi.agent.scheduled_agent_task import verify_scheduled_scope
+    from magi.identity import CANONICAL_LOCAL_USER
+
+    context = _context()
+    context.schedule.metadata = {"target_kind": "agent_task", "display_name": "Desktop"}
+    spec = build_background_spec_from_schedule(context)
+    assert spec.user_id == CANONICAL_LOCAL_USER
+    assert not spec.session_id and not spec.allow_memory_lookup and not spec.workspace_path
+    task = BackgroundTask.new(spec)
+    await verify_scheduled_scope(task)
+    task.spec.session_id = "forged"
+    with pytest.raises(PermissionError):
+        await verify_scheduled_scope(task)
+
+
+@pytest.mark.asyncio
+async def test_scheduled_workspace_is_checked_again_after_persistence(tmp_path):
+    from magi.agent.background import BackgroundTask, BackgroundTaskSpec
+    from magi.agent.scheduled_agent_task import verify_scheduled_scope
+
+    root = tmp_path.resolve() / "workspace"
+    root.mkdir()
+    context = _context()
+    context.schedule.metadata["workspace_path"] = str(root)
+    spec = build_background_spec_from_schedule(context)
+    task = BackgroundTask.new(BackgroundTaskSpec.from_dict(spec.to_dict()))
+    await verify_scheduled_scope(task)
+    root.rename(tmp_path / "moved")
+    try:
+        root.symlink_to(tmp_path / "moved", target_is_directory=True)
+    except OSError:
+        pass
+    with pytest.raises(PermissionError):
+        await verify_scheduled_scope(task)

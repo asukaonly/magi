@@ -62,8 +62,8 @@ async def test_schedule_tool_adds_lists_and_runs_agent_task_schedule(tmp_path, m
     assert schedule["target_type"] == "user_agent_task"
     assert schedule["owner_kind"] == "agent_created"
     assert schedule["target_payload"]["selected_tools"] == ["file_read"]
-    assert schedule["target_payload"]["user_id"] == "user-1"
-    assert schedule["target_payload"]["session_id"] == "session-1"
+    assert schedule["metadata"]["user_id"] == "user-1"
+    assert schedule["metadata"]["session_id"] == "session-1"
 
     list_result = await tool.execute(
         {"action": "list"},

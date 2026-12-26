@@ -18,6 +18,8 @@ from ...scheduler.contracts import (
     TriggerDefinition,
     TriggerType,
 )
+from ...core.tool_scope import scheduled_reads
+from ...scheduler.management import AgentTaskTarget, SCOPE_FIELDS, ScheduleActorContext, SchedulePermissionError
 from ...scheduler.repository import ScheduleRepository
 from ...utils.runtime import get_runtime_paths
 
@@ -201,6 +203,19 @@ async def list_schedules(
     return {"schedules": items}
 
 
+def _validate_agent_schedule(schedule: ScheduleDefinition, existing: ScheduleDefinition | None = None) -> None:
+    if schedule.target_type is not ScheduledTargetType.USER_AGENT_TASK:
+        return
+    metadata = existing.metadata if existing else {}
+    if any(schedule.metadata.get(key) != metadata.get(key) for key in SCOPE_FIELDS):
+        raise HTTPException(status_code=422, detail="Conversation scope is host-managed")
+    try:
+        ScheduleActorContext.origin(schedule)
+        scheduled_reads(AgentTaskTarget.parse(schedule.target_payload).selected_tools)
+    except (ValueError, SchedulePermissionError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @schedules_router.post("", status_code=status.HTTP_201_CREATED)
 async def create_schedule(body: ScheduleCreateBody) -> dict[str, Any]:
     schedule = ScheduleDefinition(
@@ -213,6 +228,7 @@ async def create_schedule(body: ScheduleCreateBody) -> dict[str, Any]:
         metadata=dict(body.metadata),
         job_id=body.schedule_id,
     )
+    _validate_agent_schedule(schedule)
     repository = _repository()
     await repository.initialize()
     scheduler_service = _scheduler_service_or_503()
@@ -281,6 +297,7 @@ async def update_schedule(schedule_id: str, body: ScheduleUpdateBody) -> dict[st
         metadata=dict(body.metadata) if body.metadata is not None else dict(existing.metadata),
         job_id=existing.job_id,
     )
+    _validate_agent_schedule(next_schedule, existing)
     scheduler_service = _scheduler_service_or_503()
     try:
         saved = await scheduler_service.schedule(next_schedule, expected_revision=body.revision)

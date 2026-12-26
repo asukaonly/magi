@@ -1979,6 +1979,13 @@ receipt. Mutations compare revisions and handler admission checks the active
 revision inside the transaction. A manual run cannot override a user agent
 payload. A one-time ISO datetime must specify its offset.
 
+Only immutable scheduler metadata carries chat ownership. The task page can
+create local desktop plans without a conversation. The public API cannot
+supply a conversation or replace its workspace. Scheduled runs cannot inherit
+private recall or attachment access from a past turn. They use the unattended
+read set, rechecking the bound directory at dispatch. Recreate plans disabled
+by scheduler v7 from the intended conversation.
+
 Scheduler availability for user agent tasks includes live background
 admission. While unavailable, existing timing and definitions survive in a
 paused job, new enabled definitions are refused, and manual execution cannot

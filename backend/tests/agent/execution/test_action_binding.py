@@ -60,14 +60,15 @@ def test_progress_cannot_claim_an_existing_reminder_or_a_different_task():
 def test_schedule_requires_matching_trigger_user_session_and_prompt():
     command = {"action": "add", "schedule": {"target": {"prompt": "打电话"},
         "trigger": {"trigger_type": "once", "config": {"run_at": STAMP}}}}
-    payload = {"user_id": "owner", "session_id": "s", "prompt": "打电话", "kind": "agent_task"}
+    origin = {"user_id": "owner", "session_id": "s", "owner_kind": "agent_created"}
+    payload = {"prompt": "打电话", "kind": "agent_task"}
     trigger = {"trigger_type": "once", "config": {"run_at": datetime.fromisoformat(STAMP).timestamp()}}
-    schedule = dict(schedule_id="agent-task:one", enabled=True, target_payload=payload, trigger=trigger)
+    schedule = dict(schedule_id="agent-task:one", enabled=True, target_payload=payload, trigger=trigger, metadata=origin)
     assert bind("schedule", command, schedule=schedule)[0].confirmed
     assert not bind("schedule", {"action": "get"}, schedule=schedule)
     assert not bind("schedule", {**command, "schedule_id": "two"}, schedule=schedule)[0].confirmed
     assert bind("schedule", {**command, "schedule_id": "one"}, schedule=schedule)[0].confirmed
-    for changes in ({"enabled": False}, {"trigger": {}}, {"target_payload": {**payload, "session_id": "other"}},
+    for changes in ({"enabled": False}, {"trigger": {}}, {"metadata": {**origin, "session_id": "other"}},
                     {"target_payload": {**payload, "prompt": "other"}}, {"trigger": {**trigger, "config": {"run_at": 1}}}):
         assert not bind("schedule", command, schedule={**schedule, **changes})[0].confirmed
 

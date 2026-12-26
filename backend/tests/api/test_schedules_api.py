@@ -178,10 +178,21 @@ def test_public_schedule_writes_register_jobs_and_require_read_revision(monkeypa
     with client:
         client.portal.call(service.start)
         try:
+            for fields in (
+                {"metadata": {"user_id": "other", "session_id": "foreign"}},
+                {"target_payload": {"prompt": "test", "workspace_path": "/"}},
+                {"target_payload": {"prompt": "test", "selected_tools": ["memory_query"]}},
+                {"target_payload": {"prompt": "test", "max_iterations": 0}},
+                {"target_payload": {"prompt": "test", "timeout_seconds": True}},
+            ):
+                assert client.post("/api/schedules", json={**body, **fields}).status_code == 422
             first = client.post("/api/schedules", json=body)
             assert first.status_code == 201
             revision = first.json()["schedule"]["revision"]
             assert service._scheduler.get_job("client-retry") is not None
+            assert client.patch("/api/schedules/client-retry", json={
+                "revision": revision, "metadata": {"owner_kind": "agent_created", "session_id": "other"},
+            }).status_code == 422
             assert client.post("/api/schedules", json=body).json()["schedule"]["revision"] == revision
             assert client.patch("/api/schedules/client-retry", json={"enabled": False}).status_code == 428
             paused = client.patch("/api/schedules/client-retry", json={"enabled": False, "revision": revision})

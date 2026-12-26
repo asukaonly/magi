@@ -382,6 +382,12 @@ and commit of the staged databases and managed files. See the
 | `data/batch/batch.db` | batch | batch job and item manifests |
 | `data/memory/self_memory_v2.db` | (reserved) | — |
 
+Scheduler v7 disables user agent plans with caller or workspace information
+in mutable inputs and removes their scheduler bindings. Keep the definition
+and execution history for inspection. Recreate affected plans from an
+authorized conversation. Desktop plans without an attached conversation and
+system schedules retain their timing.
+
 Scheduler migration `v3` adds content-free creation receipts keyed by the client
 schedule identifier. A request fingerprint prevents identifier reuse with a
 different payload. Receipts survive schedule execution, deletion, and user-data

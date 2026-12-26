@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .contracts import (
     ScheduleDefinition,
@@ -19,6 +21,9 @@ from .service import SchedulerService
 
 USER_SCHEDULE_OWNER_KIND = "agent_created"
 USER_AGENT_TARGET_KIND = "agent_task"
+SCOPE_FIELDS = frozenset({
+    "user_id", "session_id", "workspace_path", "created_by_agent", "owner_kind", "allow_memory_lookup",
+})
 MIN_INTERVAL_SECONDS = 60.0
 DEFAULT_MAX_ITERATIONS = 50
 MAX_PROMPT_LENGTH = 16000
@@ -45,16 +50,37 @@ class ScheduleActorContext:
         if not self.user_id or not self.session_id or not self.workspace_path:
             raise SchedulePermissionError("A foreground conversation and workspace are required")
 
-    def owns(self, schedule: ScheduleDefinition) -> bool:
+    @classmethod
+    def origin(cls, schedule: ScheduleDefinition) -> ScheduleActorContext | None:
+        """Only the host can attach a conversation to a scheduled execution."""
         metadata = schedule.metadata
-        payload = schedule.target_payload
+        if SCOPE_FIELDS.intersection(schedule.target_payload):
+            raise SchedulePermissionError("Execution scope is not a target parameter")
+        if not SCOPE_FIELDS.intersection(metadata):
+            return None
+        if (
+            schedule.target_type is not ScheduledTargetType.USER_AGENT_TASK
+            or schedule.schedule_id != schedule.target_key
+            or metadata.get("owner_kind") != USER_SCHEDULE_OWNER_KIND
+            or not all(isinstance(metadata.get(key), str) and metadata[key].strip()
+                       for key in ("user_id", "session_id", "workspace_path", "created_by_agent"))
+        ):
+            raise SchedulePermissionError("A valid schedule origin is required")
+        return cls(
+            agent_id=metadata["created_by_agent"], user_id=metadata["user_id"],
+            session_id=metadata["session_id"], workspace_path=metadata["workspace_path"],
+        )
+
+    def owns(self, schedule: ScheduleDefinition) -> bool:
+        if schedule.target_type is not ScheduledTargetType.USER_AGENT_TASK:
+            return False
+        try:
+            origin = self.origin(schedule)
+        except SchedulePermissionError:
+            return False
         return bool(
-            schedule.target_type is ScheduledTargetType.USER_AGENT_TASK
-            and schedule.schedule_id == schedule.target_key
-            and metadata.get("owner_kind") == USER_SCHEDULE_OWNER_KIND
-            and metadata.get("user_id") == self.user_id == payload.get("user_id")
-            and metadata.get("session_id") == self.session_id == payload.get("session_id")
-            and payload.get("workspace_path") == self.workspace_path
+            origin and origin.user_id == self.user_id and origin.session_id == self.session_id
+            and origin.workspace_path == self.workspace_path
         )
 
 
@@ -75,16 +101,25 @@ def _finite_float(value: Any, *, field_name: str) -> float:
     return number
 
 
-def _optional_positive_int(value: Any, *, field_name: str, default: int | None) -> int | None:
-    if value is None:
-        return default
-    parsed = _finite_float(value, field_name=field_name)
-    if isinstance(value, bool) or not parsed.is_integer():
-        raise ScheduleManagementError(f"{field_name} must be a whole number")
-    number = int(parsed)
-    if number < 1:
-        raise ScheduleManagementError(f"{field_name} must be >= 1")
-    return number
+class AgentTaskTarget(BaseModel):
+    """The same editable payload is checked before saving and before dispatch."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    kind: Literal["agent_task"] = "agent_task"
+    prompt: str = Field(min_length=1, max_length=MAX_PROMPT_LENGTH)
+    title: str | None = None
+    selected_tools: list[str] = Field(default_factory=list)
+    timeout_seconds: int | None = Field(default=None, gt=0)
+    max_iterations: int = Field(default=DEFAULT_MAX_ITERATIONS, gt=0)
+
+    @classmethod
+    def parse(cls, payload: dict[str, Any]) -> AgentTaskTarget:
+        try:
+            return cls.model_validate(payload)
+        except ValidationError as exc:
+            raise ScheduleManagementError(
+                "Use a valid agent task prompt, declared fields, and positive integer limits"
+            ) from exc
 
 
 def _parse_run_at(value: Any) -> float:
@@ -153,7 +188,7 @@ def _normalize_trigger(raw: dict[str, Any]) -> TriggerDefinition:
 
 
 def _normalize_target(
-    raw: dict[str, Any], actor: ScheduleActorContext, existing: dict[str, Any] | None = None,
+    raw: dict[str, Any], existing: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     target = raw.get("target") or {}
     if set(raw) - {"schedule_id", "title", "trigger", "target", "enabled"} or set(target) - {
@@ -161,24 +196,9 @@ def _normalize_target(
     }:
         raise SchedulePermissionError("Only declared schedule fields can be modified")
     merged = {**(existing or {}), **target}
-    if merged.get("kind", USER_AGENT_TARGET_KIND) != USER_AGENT_TARGET_KIND:
-        raise ScheduleManagementError("Only agent_task targets are supported")
-    prompt = _string_value(merged.get("prompt"))
-    if not prompt or len(prompt) > MAX_PROMPT_LENGTH:
-        raise ScheduleManagementError(f"target.prompt must have between 1 and {MAX_PROMPT_LENGTH} characters")
-    return {
-        "kind": USER_AGENT_TARGET_KIND,
-        "prompt": prompt,
-        "title": _string_value(raw.get("title") or merged.get("title"), prompt.splitlines()[0][:80]),
-        "selected_tools": merged.get("selected_tools", []),
-        "workspace_path": actor.workspace_path,
-        "user_id": actor.user_id,
-        "session_id": actor.session_id,
-        "timeout_seconds": _optional_positive_int(merged.get("timeout_seconds"), field_name="timeout_seconds", default=None),
-        "max_iterations": _optional_positive_int(
-            merged.get("max_iterations"), field_name="max_iterations", default=DEFAULT_MAX_ITERATIONS,
-        ),
-    }
+    if "title" in raw:
+        merged["title"] = raw["title"]
+    return AgentTaskTarget.parse(merged).model_dump()
 
 
 def serialize_schedule(schedule: ScheduleDefinition, state: ScheduledTargetState | None = None) -> dict[str, Any]:
@@ -250,7 +270,7 @@ class ScheduleManagementService:
         actor = self._actor
         title = _string_value(raw.get("title"), "Scheduled agent task")[:120]
         trigger = _normalize_trigger(raw)
-        target_payload = _normalize_target({**raw, "title": title}, actor)
+        target_payload = _normalize_target({**raw, "title": title})
         schedule_id = _string_value(raw.get("schedule_id")) or f"agent-task:{uuid4().hex[:16]}"
         if not schedule_id.startswith("agent-task:"):
             schedule_id = f"agent-task:{schedule_id}"
@@ -268,6 +288,7 @@ class ScheduleManagementService:
                 "target_kind": USER_AGENT_TARGET_KIND,
                 "display_name": title,
                 "created_by_agent": actor.agent_id,
+                "workspace_path": actor.workspace_path,
                 "user_id": actor.user_id,
                 "session_id": actor.session_id,
             },
@@ -281,11 +302,10 @@ class ScheduleManagementService:
 
     async def update_user_schedule(self, schedule_id: str, patch: dict[str, Any]) -> dict[str, Any]:
         existing = await self._owned(schedule_id)
-        actor = self._actor
         if not patch:
             raise ScheduleManagementError("A non-empty patch is required")
         trigger = _normalize_trigger(patch) if "trigger" in patch else existing.trigger
-        target_payload = _normalize_target(patch, actor, existing=existing.target_payload)
+        target_payload = _normalize_target(patch, existing=existing.target_payload)
         metadata = dict(existing.metadata or {})
         title = _string_value(patch.get("title"))
         if title:
