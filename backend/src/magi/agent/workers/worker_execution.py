@@ -272,6 +272,8 @@ def _build_agent_run_request(
         final_response_json_mode=True,
         control=_worker_run_control(run_state),
         ephemeral_context=run_state.parent_context_summary,
+        before_dispatch=run_state.before_dispatch,
+        allow_memory_lookup=run_state.allow_memory_lookup,
     )
 
 

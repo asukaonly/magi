@@ -58,6 +58,8 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
         for index in range(4):
             policy = ReasoningPolicy()
             checkpoint = AgentRunCheckpoint(
+                user_id="owner", session_id="session", turn_id=f"turn-{index}",
+                requires_authorization=False, allow_memory_lookup=True,
                 run_id=f"run-{index}",
                 messages=[{"role": "user", "content": f"goal-{index}"}],
                 effective_system_prompt="system",

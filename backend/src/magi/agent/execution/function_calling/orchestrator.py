@@ -75,6 +75,7 @@ class _RunModelResources:
     bridge: LLMProviderBridge | None
     compactor: ContextCompactor
     before_dispatch: Callable[[], Awaitable[None]] | None = None
+    allow_memory_lookup: bool = True
 
 
 class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
@@ -207,6 +208,14 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             budget_provider=lambda: build_context_window_budget(self._active_model_context),
             on_event=self.loop_event_callback,
         )
+
+    @property
+    def dispatch_check(self) -> Callable[[], Awaitable[None]] | None:
+        return self._current_model_resources().before_dispatch
+
+    @property
+    def allow_memory_lookup(self) -> bool:
+        return self._current_model_resources().allow_memory_lookup
 
     @property
     def llm(self) -> LLMAdapter | None:
@@ -376,6 +385,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             bridge = LLMProviderBridge(current.adapter, before_dispatch=request.before_dispatch)
         model_token = self._model_resources.set(replace(
             current, compactor=self._new_context_compactor(), bridge=bridge, before_dispatch=request.before_dispatch,
+            allow_memory_lookup=request.allow_memory_lookup,
         ))
         try:
             async with task_execution_budget_scope():
@@ -652,6 +662,11 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         plan = state.run_plan_reader.current() if state.run_plan_reader is not None else None
         return AgentRunCheckpoint(
             run_id=state.run_id,
+            user_id=state.owner_id,
+            session_id=state.session_id,
+            turn_id=state.model_context_turn_id,
+            requires_authorization=state.requires_authorization,
+            allow_memory_lookup=state.allow_memory_lookup,
             messages=[dict(message) for message in state.messages],
             effective_system_prompt=state.effective_system_prompt,
             tools=[dict(tool) for tool in state.tools],

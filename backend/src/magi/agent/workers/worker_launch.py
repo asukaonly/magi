@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Dict, List, Protocol, cast
 
@@ -54,6 +55,8 @@ class _WorkerStartSpec:
     max_iterations: int
     retry_count: int
     parent_context_summary: str
+    before_dispatch: Callable[[], Awaitable[None]] | None
+    allow_memory_lookup: bool
     turn_id: str | None
     user_id: str
     session_id: str
@@ -193,6 +196,8 @@ class WorkerLaunchMixin:
                 system_prompt=prompt_layers.system_prompt,
                 working_context=prompt_layers.working_context,
                 ephemeral_context=spec.parent_context_summary or None,
+                before_dispatch=spec.before_dispatch,
+                allow_memory_lookup=spec.allow_memory_lookup,
                 execution_preset=f"child_{spec.preset.value}",
                 reasoning_policy=spec.reasoning_policy.to_dict(),
                 parent_run_id=spec.parent_run_id,
@@ -454,6 +459,8 @@ def _resolve_worker_start_spec(
         prompt=prompt.strip(),
         max_iterations=max_iterations,
         retry_count=retry_count,
+        before_dispatch=context.before_dispatch,
+        allow_memory_lookup=context.allow_memory_lookup,
         parent_context_summary=context.parent_dialogue if parameters.get("inherit_context") is True else "",
         turn_id=optional_string(context.env_vars.get("turn_id")),
         user_id=user_id,
@@ -552,6 +559,8 @@ def _build_worker_run_state(spec: _WorkerStartSpec) -> WorkerRunState:
         updated_at=created_at,
         retry_count=spec.retry_count,
         parent_context_summary=spec.parent_context_summary,
+        before_dispatch=spec.before_dispatch,
+        allow_memory_lookup=spec.allow_memory_lookup,
         started_at_ms=int(created_at * 1000),
         started_monotonic=time.monotonic(),
         cancel_token=EventCancelToken(),

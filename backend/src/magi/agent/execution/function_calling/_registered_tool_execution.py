@@ -133,6 +133,8 @@ class _RegisteredToolExecutor:
                 "memory_context_workspace": request.execution_workspace or "",
             },
             parent_dialogue=request.parent_dialogue,
+            before_dispatch=self._host.dispatch_check if request.tool_name == "agent" else None,
+            allow_memory_lookup=self._host.allow_memory_lookup if request.tool_name == "agent" else False,
             permissions=permissions,
             cancellation=request.token,
             capabilities=build_tool_capabilities(),
@@ -217,6 +219,9 @@ class _RegisteredToolExecutor:
             )
             if denied is not None:
                 return denied
+            # Permission prompts can outlive the original audience or a source grant.
+            if self._host.dispatch_check:
+                await self._host.dispatch_check()
             call.args = dict(guarded)
             arguments.clear()
             arguments.update(call.args)

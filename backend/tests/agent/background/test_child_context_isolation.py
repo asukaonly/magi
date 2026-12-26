@@ -159,3 +159,36 @@ async def test_parent_context_survives_interleaved_shared_orchestrator(tmp_path,
     finally:
         await manager.stop()
         await plans.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_during_inference_discards_late_answer(monkeypatch):
+    from magi.agent.execution.function_calling.run_input import AgentRunRequest
+    from magi.agent.turn_input import UserTurnInput
+    from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse
+
+    active = True
+
+    async def verify():
+        if not active:
+            raise PermissionError("Audience changed")
+
+    async def infer(bridge, **kwargs):
+        nonlocal active
+        await bridge._operations.check_dispatch()
+        active = False
+        return ProviderResponse(
+            content="withheld", assistant_message={"role": "assistant", "content": "withheld"},
+        )
+
+    monkeypatch.setattr(LLMProviderBridge, "chat_with_tools", infer)
+    host = FunctionCallingOrchestrator(
+        tool_registry=ToolRegistry(), permission_gateway=AllowAllPermissionGateway(),
+        llm_adapter=SimpleNamespace(model_name="offline", provider_name="test"),
+    )
+    outcome = await host.run(AgentRunRequest.headless(
+        turn=UserTurnInput(text="test"), selected_tools=[], user_id="owner", before_dispatch=verify,
+    ))
+    assert not active
+    assert outcome.status == "blocked" and outcome.failure_reason == "authorization_changed"
+    assert "withheld" not in str(outcome.to_dict())

@@ -24,6 +24,10 @@ class FunctionCallingStepState:
     tools: list[dict[str, Any]]
     selected_tool_names: list[str] = field(default_factory=list)
     iteration: int = 0
+    owner_id: str = ""
+    session_id: str | None = None
+    requires_authorization: bool = False
+    allow_memory_lookup: bool = True
     instruction_version: int = 0
     stop_reason: str | None = None
     tool_failures: list[dict[str, Any]] = field(default_factory=list)

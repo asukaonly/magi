@@ -36,6 +36,7 @@ from typing import Awaitable, Callable
 import structlog
 
 from ..cancel import EventCancelToken
+from ..execution.context_fingerprint import stable_hash
 from .contracts import (
     BackgroundTask,
     BackgroundTaskEvent,
@@ -133,6 +134,7 @@ class BackgroundTaskManager:
         self._store = store
         self._run_fn = run_fn
         self._max_concurrent = max_concurrent
+        self._dispatch_checks: dict[str, tuple[str, Callable[[], Awaitable[None]]]] = {}
         self._clock = clock
         self._executor: BackgroundTaskExecutor | None = None
         self._queue: asyncio.Queue[str] | None = None
@@ -253,6 +255,7 @@ class BackgroundTaskManager:
             await asyncio.gather(*attempt_notifications, return_exceptions=True)
         self._attempt_notifications.clear()
         self._running.clear()
+        self._dispatch_checks.clear()
         self._started = False
         self._stopping = False
         logger.info("background task manager stopped")
@@ -266,6 +269,7 @@ class BackgroundTaskManager:
         self._require_started()
         async with self._admission_lock:
             self._assert_admitted(task_id=None, spec=spec)
+            await spec.verify_access()
             task = BackgroundTask.new(spec)
             await self._store.create_task(task)
             await self._store.append_event(
@@ -278,6 +282,8 @@ class BackgroundTaskManager:
                 )
             )
             assert self._queue is not None
+            if spec.before_dispatch:
+                self._dispatch_checks[task.task_id] = (stable_hash(spec.to_dict()), spec.before_dispatch)
             self._queue.put_nowait(task.task_id)
         logger.info(
             "background task enqueued",
@@ -395,6 +401,7 @@ class BackgroundTaskManager:
                     message=reason,
                 ),
             )
+            self._dispatch_checks.pop(task_id, None)
             terminal_task = task
         if terminal_task is not None:
             self._schedule_terminal_notification(terminal_task)
@@ -826,6 +833,13 @@ class BackgroundTaskManager:
         assert self._executor is not None
         assert self._semaphore is not None
         try:
+            grant = self._dispatch_checks.pop(task.task_id, None)
+            if grant:
+                # A grant belongs to the exact admitted request, including delivery and origin.
+                digest, check = grant
+                task.spec.requires_authorization = True
+                if stable_hash(task.spec.to_dict()) == digest:
+                    task.spec.before_dispatch = check
             finished = await self._executor.execute(task, cancel_token)
             if finished.status in TERMINAL_BACKGROUND_TASK_STATUSES:
                 await self._notify_listeners(finished)

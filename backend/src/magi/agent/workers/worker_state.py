@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -52,6 +53,8 @@ class WorkerRunState:
     cancel_token: EventCancelToken | None = None
     selected_tools: list[str] = field(default_factory=list)
     parent_context_summary: str = ""
+    before_dispatch: Callable[[], Awaitable[None]] | None = field(default=None, repr=False)
+    allow_memory_lookup: bool = True
     started_at_ms: int = 0
     started_monotonic: float = 0.0
     startup_committed: bool = False

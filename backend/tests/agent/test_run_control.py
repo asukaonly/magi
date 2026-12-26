@@ -77,6 +77,8 @@ async def test_detach_signal_wakes_waiter_with_first_complete_payload():
 def _checkpoint() -> AgentRunCheckpoint:
     policy = ReasoningPolicy()
     return AgentRunCheckpoint(
+        user_id="owner", session_id="session", turn_id="turn",
+        requires_authorization=False, allow_memory_lookup=True,
         run_id="run-1",
         messages=[{"role": "user", "content": "hi"}],
         effective_system_prompt="system",

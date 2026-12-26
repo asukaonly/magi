@@ -120,6 +120,13 @@ def build_spec_from_request(
     )
     workspace_path = str(getattr(latest_payload, "workspace_path", "") or "").strip() or None
     user_message = context.latest_user_message or ""
+    memory = getattr(getattr(request, "prompt_context", None), "self_memory", None)
+    check = getattr(memory, "before_dispatch", None)
+    checkpoint.verify_origin(context.user_id, context.session_id, turn_id or None, authorized=check is not None)
+    if trigger is not None and trigger.requester != context.user_id:
+        raise PermissionError("Background requester does not match the original speaker")
+    if check and trigger != getattr(active_run, "trigger", None):
+        raise PermissionError("Background recipients must match the authorized run")
     return BackgroundTaskSpec(
         user_id=context.user_id,
         session_id=context.session_id or "",
@@ -138,6 +145,8 @@ def build_spec_from_request(
         max_iterations=max_iterations,
         task_budget_root_turn_id=task_budget_root_turn_id,
         agent_run_checkpoint=checkpoint.to_dict(),
+        before_dispatch=check,
+        allow_memory_lookup=checkpoint.allow_memory_lookup,
     )
 
 
@@ -290,6 +299,8 @@ def build_background_run_fn(
                     ),
                     working_context=spec.working_context,
                     ephemeral_context=spec.ephemeral_context,
+                    before_dispatch=spec.verify_access if spec.requires_authorization else None,
+                    allow_memory_lookup=spec.allow_memory_lookup,
                     control=_background_run_control(cancel_token),
                     context_sources=spec.context_sources,
                     checkpoint=checkpoint,

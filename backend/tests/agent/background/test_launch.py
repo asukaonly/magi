@@ -86,9 +86,11 @@ def _make_request(
     )
 
 
-def _make_checkpoint(run_id: str = "run-detached") -> dict[str, Any]:
+def _make_checkpoint(run_id: str = "run-detached", turn_id: str = "turn-1") -> dict[str, Any]:
     policy = ReasoningPolicy()
     return AgentRunCheckpoint(
+        user_id="u1", session_id="s1", turn_id=turn_id,
+        requires_authorization=False, allow_memory_lookup=True,
         run_id=run_id,
         messages=[{"role": "user", "content": "detached chat task"}],
         effective_system_prompt=f"system\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
@@ -149,7 +151,7 @@ def test_build_spec_captures_request_snapshot(workspace, expected_workspace) -> 
     spec = build_spec_from_request(
         request,
         trigger_source=BackgroundTaskTriggerSource.RULE,
-        agent_run_checkpoint=_make_checkpoint(),
+        agent_run_checkpoint=_make_checkpoint(turn_id="turn-xyz"),
     )
 
     assert spec.user_id == "u1"
@@ -163,7 +165,7 @@ def test_build_spec_captures_request_snapshot(workspace, expected_workspace) -> 
     assert spec.trigger_source is BackgroundTaskTriggerSource.RULE
     assert spec.task_budget_root_turn_id == "turn-xyz"
     assert spec.run_id == "run-detached"
-    assert spec.agent_run_checkpoint == _make_checkpoint()
+    assert spec.agent_run_checkpoint == _make_checkpoint(turn_id="turn-xyz")
 
 
 def test_build_spec_rejects_incomplete_checkpoint() -> None:
@@ -243,7 +245,7 @@ async def test_launch_acknowledges_the_durable_task_with_complete_trigger(
         user_message="deep research job", tools=["deep_research"], turn_id="turn-7"
     )
     result = await service.enqueue_from_request(
-        request, trigger_source=source, agent_run_checkpoint=_make_checkpoint(), trigger=trigger
+        request, trigger_source=source, agent_run_checkpoint=_make_checkpoint(turn_id="turn-7"), trigger=trigger
     )
     task_id = result.message_payload["background_task_id"]
     stored = await manager.get_task(task_id)
@@ -530,6 +532,8 @@ async def test_run_fn_resumes_from_agent_checkpoint() -> None:
     ]
     policy = ReasoningPolicy()
     checkpoint = AgentRunCheckpoint(
+        user_id="u1", session_id="s1", turn_id="turn-1",
+        requires_authorization=False, allow_memory_lookup=True,
         run_id="run-1",
         messages=snapshot_messages,
         effective_system_prompt=f"system\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
@@ -587,3 +591,13 @@ def test_spec_serialization_isolates_checkpoint_in_both_directions(has_checkpoin
     else:
         assert payload["agent_run_checkpoint"] is None
         assert restored.agent_run_checkpoint is None
+
+
+@pytest.mark.parametrize("field", ["user_id", "session_id", "turn_id", "requires_authorization"])
+def test_detach_rejects_rebound_or_unverifiable_checkpoint(field):
+    checkpoint = _make_checkpoint()
+    checkpoint[field] = True if field == "requires_authorization" else "another"
+    with pytest.raises(PermissionError):
+        build_spec_from_request(
+            _make_request(), trigger_source=BackgroundTaskTriggerSource.USER, agent_run_checkpoint=checkpoint,
+        )

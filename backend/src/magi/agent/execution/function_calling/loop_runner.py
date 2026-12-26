@@ -251,6 +251,10 @@ class FunctionCallingLoopRunner:
             ),
         )
         state.run_id = run_input.run_id
+        state.owner_id = run_input.user_id
+        state.session_id = run_input.session_id
+        state.requires_authorization = run_input.before_dispatch is not None
+        state.allow_memory_lookup = run_input.allow_memory_lookup
         state.instruction_version = max(run_input.run_revision, checkpoint.instruction_version if checkpoint else 0)
         state.model_capabilities = run_input.model_capabilities
         state.reasoning_policy = run_input.reasoning_policy
@@ -707,7 +711,16 @@ class FunctionCallingLoopRunner:
         state: FunctionCallingStepState,
         outcome: ExecutionOutcome,
     ) -> ExecutionOutcome:
-        if outcome.status != "cancelled":
+        if outcome.status != "cancelled" and state.requires_authorization:
+            try:
+                await self._host.dispatch_check()
+            except Exception:
+                outcome = ExecutionOutcome(
+                    status="blocked", content="", failure_reason="authorization_changed",
+                    iterations=state.iteration,
+                )
+                state.message_payload.clear()
+        if outcome.status != "cancelled" and outcome.failure_reason != "authorization_changed":
             await self._sync_model_context(state)
         released = await release_prepaid_task_llm_calls()
         return await self._journal.record_terminal(state, outcome, released=released)

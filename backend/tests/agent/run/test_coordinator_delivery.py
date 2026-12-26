@@ -311,3 +311,28 @@ async def test_additional_recipient_is_reverified_before_inference(monkeypatch):
     mapper.lookup.return_value = None
     with pytest.raises(RuntimeError, match="authorization"):
         await use.recheck()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["audience", "session", "speaker", "source", "persona", "turn", "targets"])
+async def test_protected_derivation_rechecks_original_authority(change):
+    dispatcher = ChatDeliveryDispatcher(delivery_router=SimpleNamespace(), user_prefs_provider=AsyncMock(return_value={}))
+    context = _owner_turn()
+    guard = (await _coordinator(dispatcher).memory_use(context)).recheck
+    await guard()
+    if change == "audience":
+        context.owner_recall_delivery_plan = build_delivery_plan(session_id="another", user_id="owner")
+    elif change == "session":
+        context.session_id = "another"
+    elif change == "speaker":
+        context.latest_payload.user_id = "guest"
+    elif change == "source":
+        context.latest_payload.source = "channel"
+    elif change == "turn":
+        context.latest_payload.turn_id = "replacement"
+    elif change == "targets":
+        context.latest_payload.delivery_targets = (_EXTERNAL,)
+    else:
+        context.active_persona_id = "another"
+    with pytest.raises(RuntimeError, match="authorization"):
+        await guard()

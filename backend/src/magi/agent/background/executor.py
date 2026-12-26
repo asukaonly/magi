@@ -101,7 +101,9 @@ class BackgroundTaskExecutor:
         if self._on_attempt_started is not None:
             await self._on_attempt_started(task)
         try:
+            await task.spec.verify_access()
             result = await self._run_fn(task, cancel_token)
+            await task.spec.verify_access()
         except asyncio.CancelledError:
             await self._transition_to_cancelled(
                 task, reason=cancel_token.reason or "cancelled"

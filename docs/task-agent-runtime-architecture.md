@@ -1320,6 +1320,15 @@ default. With `inherit_context=true`, the host passes a bounded, immutable
 snapshot of the caller's dialogue through its private tool context. It excludes
 runtime layers, tool exchanges and binary blocks. There is no orchestrator-wide
 conversation pointer. Model arguments cannot supply the snapshot.
+
+A checkpoint binds the authenticated user, session and turn. A child cannot
+widen its parent's memory permission. Derived work carries the parent's live
+source and audience checks through permission waits and model dispatch, and
+checks again before accepting results. A protected background attempt binds
+those checks to its exact durable spec. Only the obligation to check is
+serialized. Process restart or retry without the original live grant fails
+closed; a fresh authorized request is required. Unprotected scheduled and
+standalone tasks keep normal recovery semantics.
 Foreground launch waits for results. Background launch returns child IDs and is
 appropriate when the parent can continue useful independent work before using
 `status`, `await`, or `cancel`.

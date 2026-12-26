@@ -170,6 +170,11 @@ def test_child_prompt_separates_stable_rules_from_dynamic_assignment() -> None:
 
 def test_foreground_child_request_materializes_all_prompt_lifecycles() -> None:
     state = _state()
+    async def check():
+        raise PermissionError("Withdrawn")
+
+    state.before_dispatch = check
+    state.allow_memory_lookup = False
     state.parent_context_summary = "parent snapshot"
     request = _build_agent_run_request(
         state,
@@ -187,6 +192,7 @@ def test_foreground_child_request_materializes_all_prompt_lifecycles() -> None:
     assert "worker-1" in request.runtime_world_state
     assert request.working_context == "child assignment"
     assert request.ephemeral_context == "parent snapshot"
+    assert request.before_dispatch is check and not request.allow_memory_lookup
 
 
 @pytest.mark.asyncio

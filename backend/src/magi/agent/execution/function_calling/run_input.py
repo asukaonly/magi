@@ -73,8 +73,15 @@ class AgentRunRequest:
 
     def __post_init__(self) -> None:
         self.system_prompt = require_stable_system_prompt(self.system_prompt)
+        if ((self.turn.user_id and self.turn.user_id != self.user_id)
+                or (self.turn.session_id and self.turn.session_id != self.session_id)):
+            raise PermissionError("Turn identity does not match the requesting run")
         if self.checkpoint is None:
             return
+        self.checkpoint.verify_origin(
+            self.user_id, self.session_id, self.turn_id, authorized=self.before_dispatch is not None,
+        )
+        self.allow_memory_lookup = self.allow_memory_lookup and self.checkpoint.allow_memory_lookup
         require_stable_system_prompt(self.checkpoint.effective_system_prompt)
         self.run_id = self.checkpoint.run_id
         self.reasoning_policy = self.checkpoint.reasoning_policy
@@ -103,6 +110,8 @@ class AgentRunRequest:
         execution_agent_id: str = "chat_agent",
         execution_workspace: str | None = None,
         control: RunControl | None = None,
+        before_dispatch: Callable[[], Awaitable[None]] | None = None,
+        allow_memory_lookup: bool = True,
         reasoning_policy: ReasoningPolicy | None = None,
         reasoning_state: ReasoningState | None = None,
         llm_timeout_seconds: float | None = None,
@@ -138,6 +147,8 @@ class AgentRunRequest:
             execution_agent_id=execution_agent_id,
             execution_workspace=execution_workspace,
             control=control,
+            before_dispatch=before_dispatch,
+            allow_memory_lookup=allow_memory_lookup,
             reasoning_policy=reasoning_policy or ReasoningPolicy(),
             reasoning_state=reasoning_state,
             llm_timeout_seconds=llm_timeout_seconds,

@@ -464,6 +464,8 @@ def test_checkpoint_resume_refreshes_dynamic_context_layers() -> None:
     assert old_working_context is not None
     assert old_launch_context is not None
     checkpoint = AgentRunCheckpoint(
+        user_id="user-1", session_id=None, turn_id=None,
+        requires_authorization=False, allow_memory_lookup=True,
         run_id="run-resumed",
         messages=[
             old_runtime_state,

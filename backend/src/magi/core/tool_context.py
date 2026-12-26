@@ -1,6 +1,6 @@
 """Host-only tool context shared by operation admission and bundled tools."""
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from pydantic import Field, InstanceOf
@@ -14,6 +14,8 @@ class ToolExecutionContext(PublicToolExecutionContext):
     """Keep live service handles and authorization outside the public SDK."""
 
     capabilities: InstanceOf[ToolCapabilities] | None = Field(default=None, exclude=True)
+    before_dispatch: Callable[[], Awaitable[None]] | None = Field(default=None, exclude=True, repr=False, frozen=True)
+    allow_memory_lookup: bool = Field(default=True, exclude=True, frozen=True)
     parent_dialogue: str = Field(default="", exclude=True, repr=False, frozen=True)
     cancellation: Any = Field(default=None, exclude=True)
     trace_context: Any = Field(default=None, exclude=True)

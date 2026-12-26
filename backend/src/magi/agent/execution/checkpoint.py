@@ -16,6 +16,11 @@ class AgentRunCheckpoint:
     """Complete model-facing and governance state captured between steps."""
 
     run_id: str
+    user_id: str
+    session_id: str | None
+    turn_id: str | None
+    requires_authorization: bool
+    allow_memory_lookup: bool
     messages: list[dict[str, Any]]
     effective_system_prompt: str
     tools: list[dict[str, Any]]
@@ -41,9 +46,23 @@ class AgentRunCheckpoint:
     reason: str = "checkpoint"
     note: str = ""
 
+    def verify_origin(
+        self, user_id: str, session_id: str | None, turn_id: str | None, *, authorized: bool,
+    ) -> None:
+        """Require the same authenticated origin and a live check for protected snapshots."""
+        if (self.user_id, self.session_id, self.turn_id) != (user_id, session_id, turn_id):
+            raise PermissionError("Checkpoint origin changed")
+        if self.requires_authorization and not authorized:
+            raise PermissionError("Checkpoint authorization is no longer available")
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "run_id": self.run_id,
+            "user_id": self.user_id,
+            "session_id": self.session_id,
+            "turn_id": self.turn_id,
+            "requires_authorization": self.requires_authorization,
+            "allow_memory_lookup": self.allow_memory_lookup,
             "messages": [with_image_references(message) for message in deepcopy(self.messages)],
             "effective_system_prompt": self.effective_system_prompt,
             "tools": deepcopy(self.tools),
@@ -74,6 +93,11 @@ class AgentRunCheckpoint:
     def from_dict(cls, value: dict[str, Any]) -> "AgentRunCheckpoint":
         return cls(
             run_id=str(value["run_id"]),
+            user_id=str(value["user_id"]),
+            session_id=value["session_id"],
+            turn_id=value["turn_id"],
+            requires_authorization=value["requires_authorization"] is not False,
+            allow_memory_lookup=value["allow_memory_lookup"] is True,
             messages=[with_image_references(message) for message in deepcopy(value["messages"])],
             effective_system_prompt=str(value["effective_system_prompt"]),
             tools=deepcopy(value["tools"]),

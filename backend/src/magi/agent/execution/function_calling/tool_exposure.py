@@ -60,7 +60,7 @@ async def refresh_contextual_tools(
     names = [
         name
         for name in state.selected_tool_names
-        if name not in STATE_MANAGED_TOOLS or name in contextual
+        if name not in state.suppressed_tool_names and (name not in STATE_MANAGED_TOOLS or name in contextual)
     ]
     names.extend(sorted(contextual - set(names) - state.suppressed_tool_names))
     if names == state.selected_tool_names:

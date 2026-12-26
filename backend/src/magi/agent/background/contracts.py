@@ -8,6 +8,7 @@ behavior — the store owns IO, the manager owns lifecycle transitions.
 from __future__ import annotations
 
 from copy import deepcopy
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from time import time
@@ -137,6 +138,9 @@ class BackgroundTaskSpec:
     batch, and manually-created tasks leave it unset and use ``task_id`` as
     their background-owned budget identity.
     """
+    before_dispatch: Callable[[], Awaitable[None]] | None = field(default=None, repr=False, compare=False)
+    requires_authorization: bool = False
+    allow_memory_lookup: bool = True
     agent_run_checkpoint: dict[str, Any] | None = None
     """Complete unified-loop checkpoint used for foreground handoff."""
     pending_message_id: str | None = None
@@ -150,6 +154,7 @@ class BackgroundTaskSpec:
     """
 
     def __post_init__(self) -> None:
+        self.requires_authorization = self.requires_authorization or self.before_dispatch is not None
         checkpoint = self.agent_run_checkpoint
         if checkpoint is None:
             return
@@ -157,8 +162,17 @@ class BackgroundTaskSpec:
         if not checkpoint_run_id or checkpoint_run_id != self.run_id:
             raise ValueError("Background checkpoint must match the spec run_id")
 
+    async def verify_access(self) -> None:
+        """Never resume protected model input using a serialized grant."""
+        if self.requires_authorization and self.before_dispatch is None:
+            raise PermissionError("Background authorization expired")
+        if self.before_dispatch is not None:
+            await self.before_dispatch()
+
     def to_dict(self) -> dict[str, Any]:
         return {
+            "requires_authorization": self.requires_authorization,
+            "allow_memory_lookup": self.allow_memory_lookup,
             "user_id": self.user_id,
             "session_id": self.session_id,
             "origin_turn_id": self.origin_turn_id,
@@ -195,6 +209,8 @@ class BackgroundTaskSpec:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "BackgroundTaskSpec":
         return cls(
+            requires_authorization=data["requires_authorization"] is not False,
+            allow_memory_lookup=data["allow_memory_lookup"] is True,
             user_id=str(data["user_id"]),
             session_id=str(data["session_id"]),
             origin_turn_id=str(data["origin_turn_id"]),

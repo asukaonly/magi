@@ -90,12 +90,29 @@ async def turn_memory_use(
             or (external and origin not in plan.targets)):
         return denied
 
-    async def verify() -> bool:
-        return bool(dispatcher and await dispatcher.verify_private_targets(
+    source = payload.source if payload else None
+    turn_id = payload.turn_id if payload else None
+    destinations = tuple(payload.delivery_targets or ()) if payload else ()
+
+    async def targets_valid() -> bool:
+        return plan == native or bool(dispatcher and await dispatcher.verify_private_targets(
             plan, origin=origin,
         ))
 
-    if plan != native and not await verify():
+    async def verify() -> bool:
+        return bool(
+            context.user_id == owner and context.session_id == plan.session_id
+            and context.active_persona_id == persona
+            and (dispatcher is None or context.owner_recall_delivery_plan == plan)
+            and getattr(context.active_run, "trigger", None) == trigger
+            and (not payload or (context.latest_payload is payload and payload.user_id == owner
+                                 and payload.session_id == plan.session_id and payload.ingress == ingress
+                                 and payload.source == source and payload.turn_id == turn_id
+                                 and tuple(payload.delivery_targets or ()) == destinations))
+            and await targets_valid()
+        )
+
+    if not await targets_valid():
         return denied
     # The postprocessor commits the very same plan, including inherited defaults.
     if dispatcher is not None:
@@ -108,5 +125,5 @@ async def turn_memory_use(
         explicit_lookup=bool(payload and payload.content == context.latest_user_message and (
             explicit_record_query(payload) or asks_personal_fact(payload)
         )),
-        verify_delivery=verify if plan != native else None, chat_receipt=chat_receipt,
+        verify_delivery=verify, chat_receipt=chat_receipt,
     )

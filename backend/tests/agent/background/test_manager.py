@@ -1322,3 +1322,55 @@ async def test_missing_operations_and_invalid_resume_leave_existing_tasks_unchan
         run_fn.assert_not_awaited()
     finally:
         await manager.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("when", ["authorized", "pending", "running", "restart"])
+async def test_live_authorization_is_bound_to_queued_attempt(runtime_paths_with_schema, when):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    entered, release = asyncio.Event(), asyncio.Event()
+    allowed = True
+    terminal = asyncio.get_running_loop().create_future()
+
+    async def guard():
+        if not allowed:
+            raise PermissionError("Origin withdrawn")
+
+    async def run_fn(task, token):
+        entered.set()
+        await release.wait()
+        return BackgroundTaskRunResult(summary="private-result", result_payload={"value": "private-result"})
+
+    async def done(task):
+        if not terminal.done():
+            terminal.set_result(task)
+
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager.add_listener(done)
+    spec = BackgroundTaskSpec(
+        user_id="u", session_id="s", origin_turn_id="t", title="test", goal="test", before_dispatch=guard,
+    )
+    assert "before_dispatch" not in spec.to_dict()
+    if when == "restart":
+        await store.create_task(BackgroundTask.new(spec))
+    await manager.start()
+    try:
+        if when != "restart":
+            await manager.enqueue(spec)
+        if when == "pending":
+            allowed = False
+        if when in {"running", "authorized"}:
+            await asyncio.wait_for(entered.wait(), 5)
+        if when == "running":
+            allowed = False
+        release.set()
+        result = await asyncio.wait_for(terminal, 5)
+        assert entered.is_set() == (when in {"running", "authorized"})
+        if when == "authorized":
+            assert result.status == BackgroundTaskStatus.SUCCEEDED and result.summary == "private-result"
+        else:
+            assert result.status == BackgroundTaskStatus.FAILED and not result.summary and not result.result_payload
+        assert not manager._dispatch_checks
+    finally:
+        release.set()
+        await manager.stop()

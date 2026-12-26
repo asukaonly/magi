@@ -70,6 +70,9 @@ class _LlmHostProtocol(Protocol):
     _context_compactor: ContextCompactor
     _RATE_LIMIT_BACKOFF_SECONDS: tuple[float, ...]
 
+    @property
+    def dispatch_check(self) -> Callable[[], Awaitable[None]] | None: ...
+
     def _resolve_llm(self) -> LLMAdapter: ...
 
 
@@ -433,6 +436,8 @@ async def _call_with_generation_recovery(
                 request_id=request.request_id, number=attempt + 1, retry_reason=retry_reason,
             ) as fields:
                 result = await invoke(replace(request, attribution=fields))
+                if decision.journal is not None and prepared.host.dispatch_check:
+                    await prepared.host.dispatch_check()
                 usage = getattr(getattr(result, "provider_response", None), "usage", None)
                 if usage is not None:
                     fields.update(

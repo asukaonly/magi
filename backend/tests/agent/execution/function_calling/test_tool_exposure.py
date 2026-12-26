@@ -280,6 +280,8 @@ async def test_checkpoint_preserves_discovery_and_refreshes_contextual_controls(
         host, request, selected=["enter_plan_mode", "exit_plan_mode", "trace_query", "task_query"]
     )
     checkpoint = AgentRunCheckpoint(
+        user_id="alice", session_id="session-a", turn_id=None,
+        requires_authorization=False, allow_memory_lookup=True,
         run_id="restored-run",
         messages=[],
         effective_system_prompt=request.system_prompt,

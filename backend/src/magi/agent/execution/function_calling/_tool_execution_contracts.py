@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -24,6 +25,12 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
     _tool_invocation_service: Any
     _FILE_SCAN_TOOLS: set[str]
     _SLOW_SCAN_WARNING_SECONDS: float
+
+    @property
+    def dispatch_check(self) -> Callable[[], Awaitable[None]] | None: ...
+
+    @property
+    def allow_memory_lookup(self) -> bool: ...
 
     def _resolve_execution_workspace(self, execution_workspace: str | None) -> str: ...
 
