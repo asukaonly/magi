@@ -10,6 +10,7 @@ from ...agent.runtime import TaskAgentType
 from ... import i18n as core_i18n
 from ...config import get_config
 from ...config.models import LLMSettings
+from ...personality.authoring import IncompletePersonaError
 from ...personality.communication import ConversationLanguage
 from ..services.personality_adjustment import InvalidPersonaAdjustment
 from ..services.config_secrets import (
@@ -375,6 +376,8 @@ async def generate_personality(request: AIGenerateRequest):
         )
     except HTTPException:
         raise
+    except IncompletePersonaError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         legacy.logger.error("AI generate personality failed: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc)) from exc

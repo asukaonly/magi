@@ -12,11 +12,12 @@ from typing import Any, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from ...core.async_cleanup import finish_cleanup
 from ...core.logger import get_logger
 from ...identity.defaults import CANONICAL_LOCAL_USER, canonicalize_user_id
+from ...personality.authoring import IncompletePersonaError, require_persona_minimum
 from ...personality.communication import ConversationLanguage
 from ...personality.growth_memory import GrowthMemoryEngine
 from ...personality.persona_repository import PersonaConflictError, PersonaRecord, PersonaRepository
@@ -25,6 +26,7 @@ from ... import i18n as core_i18n
 from ...personality.persona_seed import list_seed_previews, seed_builtin_personas
 from ...personality.turn_planner import resolve_closeness_stage
 from ...utils.runtime import get_runtime_paths
+from .personality_config_schemas import PersonalityConfigModel
 
 logger = get_logger(__name__)
 
@@ -221,6 +223,38 @@ async def _restore_previous_persona_safely(
 
 # ---- endpoints ----
 
+def _validate_authoring_payload(request: Request, data: object) -> None:
+    try:
+        config = PersonalityConfigModel.model_validate(data, strict=True)
+        require_persona_minimum(config.model_dump(exclude_unset=True))
+    except (ValidationError, IncompletePersonaError) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=core_i18n.t(
+                "personality.personas.errors.incomplete_config",
+                language=_request_language(request),
+                fallback="The persona configuration is incomplete or invalid.",
+            ),
+        ) from exc
+
+
+def _validate_authored_config(request: Request, config_json: str, name: str | None = None) -> None:
+    try:
+        data = json.loads(config_json)
+    except json.JSONDecodeError:
+        raise HTTPException(
+            status_code=400,
+            detail=core_i18n.t(
+                "personality.personas.errors.invalid_config_json",
+                language=_request_language(request),
+                fallback="Invalid config_json",
+            ),
+        ) from None
+    if name is not None and isinstance(data, dict):
+        data["name"] = name
+    _validate_authoring_payload(request, data)
+
+
 @personas_router.get("/", response_model=PersonaListResponse)
 async def list_personas(include_deleted: bool = False):
     """List all registered personas."""
@@ -261,6 +295,7 @@ async def set_active_persona(request: Request, payload: ActivePersonaRequest):
                 ),
             ) from None
 
+        _validate_authoring_payload(request, record.config.to_dict())
         memory = None
         try:
             await repo.set_active(payload.persona_id)
@@ -321,17 +356,7 @@ async def create_persona(request: Request, payload: PersonaCreateRequest):
     """Create a new custom persona."""
     repo = _get_repo()
     await repo.init()
-    try:
-        json.loads(payload.config_json)
-    except (json.JSONDecodeError, TypeError):
-        raise HTTPException(
-            status_code=400,
-            detail=core_i18n.t(
-                "personality.personas.errors.invalid_config_json",
-                language=_request_language(request),
-                fallback="Invalid config_json",
-            ),
-        ) from None
+    _validate_authored_config(request, payload.config_json)
     try:
         persona_id = await repo.create(
             config_json=payload.config_json,
@@ -465,6 +490,17 @@ async def update_persona(request: Request, persona_id: str, payload: PersonaUpda
     """Update mutable fields of an existing persona."""
     if payload.expected_updated_at is None:
         raise HTTPException(status_code=428, detail="Persona snapshot version is required")
+    if payload.config_json is not None:
+        _validate_authored_config(request, payload.config_json, payload.name)
+    elif payload.name is not None and not payload.name.strip():
+        raise HTTPException(
+            status_code=422,
+            detail=core_i18n.t(
+                "personality.personas.errors.incomplete_config",
+                language=_request_language(request),
+                fallback="Persona name cannot be empty",
+            ),
+        )
     repo = _get_repo()
     await repo.init()
     try:

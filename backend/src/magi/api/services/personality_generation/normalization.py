@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Sequence
 
+from ....personality.authoring import require_persona_minimum
 from .constants import (
     GENERATION_INTERNAL_KEYS,
     META_DESIGN_FIELDS,
@@ -88,6 +89,8 @@ def _should_use_chinese_copy(
 def normalize_generated_personality_payload(
     payload: Dict[str, Any],
     target_language: str = "English",
+    *,
+    require_minimum: bool = False,
 ) -> Dict[str, Any]:
     """Normalize common scalar mismatches and complete required runtime fields."""
     payload = _clean_generated_text_tree(payload)
@@ -129,6 +132,8 @@ def normalize_generated_personality_payload(
         except (TypeError, ValueError):
             idiolect["chattiness"] = 0.5
 
+    if require_minimum:
+        require_persona_minimum(payload)
     use_chinese = _should_use_chinese_copy(payload, target_language)
     _complete_registers(payload, use_chinese)
     _complete_situational_shifts(payload, use_chinese)

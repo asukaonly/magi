@@ -182,9 +182,8 @@ def _build_personality_generation_result(
     data = normalize_generated_personality_payload(
         _runtime_payload_from_combined(combined),
         target_language=target_language,
+        require_minimum=True,
     )
-    if not data.get("name"):
-        data["name"] = "AI Assistant"
     status_by_id = {item["stage_id"]: item["status"] for item in stage_status}
     return PersonalityGenerationResult(
         config=PersonalityConfigModel(**data),

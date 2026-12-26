@@ -22,7 +22,11 @@ _SAMPLE_CONFIG = json.dumps(
         "avatar": "trace.jpg",
         "identity_core": {
             "identity_statement": "A traceable persona used by tests.",
+            "values_loved": ["Detail"],
+            "values_rejected": ["Guesswork"],
         },
+        "idiolect": {"sentence_style": "Conversational"},
+        "registers": {"chat": {"behavior": "Listen carefully."}},
     }
 )
 
@@ -452,6 +456,32 @@ def test_persona_public_request_errors(tmp_path, monkeypatch, method, path, kwar
     assert response.json()["detail"] == detail
 
 
+@pytest.mark.parametrize("config", [{}, [], {"name": "Only a name"}, {"name": 1}])
+def test_incomplete_persona_cannot_be_created_or_replace_a_saved_draft(tmp_path, monkeypatch, config):
+    repo = PersonaRepository(str(tmp_path / "personas.db"))
+    client = _build_client(repo, monkeypatch)
+    invalid = {"config_json": json.dumps(config)}
+    assert client.post("/api/personas/", json=invalid).status_code == 422
+    assert client.get("/api/personas/").json()["data"] == []
+    original = client.post("/api/personas/", json={"config_json": _SAMPLE_CONFIG}).json()["data"]
+    url = f"/api/personas/{original['persona_id']}"
+    for patch in [invalid, {"name": "  "}]:
+        assert client.put(url, json={**patch, "expected_updated_at": original["updated_at"]}).status_code == 422
+    assert client.get(url).json()["data"] == original
+
+
+def test_activation_checks_readiness_before_changing_active_persona(tmp_path, monkeypatch):
+    repo = PersonaRepository(str(tmp_path / "personas.db"))
+    asyncio.run(repo.init())
+    previous = asyncio.run(repo.create(_SAMPLE_CONFIG))
+    asyncio.run(repo.set_active(previous))
+    incomplete = asyncio.run(repo.create('{"name":"Incomplete"}'))
+    client = _build_client(repo, monkeypatch)
+    response = client.put("/api/personas/active", json={"persona_id": incomplete})
+    assert response.status_code == 422
+    assert asyncio.run(repo.get_active_id()) == previous
+
+
 def test_create_persona_with_same_id_is_idempotent(tmp_path, monkeypatch) -> None:
     repo = PersonaRepository(str(tmp_path / "persona_registry.db"))
     asyncio.run(repo.init())
@@ -590,7 +620,7 @@ def test_public_persona_crud_preserves_versions_contents_and_unrelated_personas(
     edited = {
         **original,
         "name": "First device",
-        "identity_core": {"identity_statement": "Changed target only"},
+        "identity_core": {**original["identity_core"], "identity_statement": "Changed target only"},
     }
     response = client.put(
         url, json={"config_json": json.dumps(edited), "expected_updated_at": version}

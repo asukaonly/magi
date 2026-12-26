@@ -336,6 +336,7 @@
     "personas": {
       "errors": {
         "not_found": "未找到人格",
+        "incomplete_config": "请补全人格的名字、身份、喜欢与反感的事物、句式和日常聊天方式，并检查各项格式。",
         "invalid_config_json": "人格配置 JSON 无效",
         "save_failed": "人格未能保存，可以重试当前草稿。",
         "activation_failed": "人格启用失败",

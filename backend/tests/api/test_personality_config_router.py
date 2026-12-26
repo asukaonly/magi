@@ -698,6 +698,43 @@ async def test_ai_generate_personality_coerces_numeric_top_level_fields(monkeypa
     assert result.name == "14"
 
 
+@pytest.mark.asyncio
+async def test_empty_stages_cannot_publish_a_placeholder_draft() -> None:
+    from magi.api.services.personality_generation import generate_personality_config_result
+    from magi.personality.authoring import IncompletePersonaError
+
+    class EmptyAdapter(_FakeLLMAdapter):
+        def _content(self) -> str:
+            return "{}"
+
+    adapter = EmptyAdapter()
+    with pytest.raises(IncompletePersonaError) as failure:
+        await generate_personality_config_result(
+            "Someone curious", adapter_resolver=lambda *args, **kwargs: adapter,
+        )
+    assert failure.value.fields == [
+        "name", "identity_statement", "values_loved", "values_rejected", "sentence_style", "chat_register",
+    ]
+
+
+@pytest.mark.parametrize("path", [
+    "name", "identity_core.identity_statement", "identity_core.values_loved",
+    "identity_core.values_rejected", "idiolect.sentence_style", "registers.chat.behavior",
+])
+def test_generation_defaults_cannot_hide_missing_minimum_fields(path: str) -> None:
+    from magi.api.services.personality_generation.pipeline import _build_personality_generation_result
+    from magi.personality.authoring import IncompletePersonaError
+
+    payload = json.loads(_FakeLLMAdapter()._content())
+    node = payload
+    *sections, key = path.split(".")
+    for section in sections:
+        node = node[section]
+    node[key] = [" "] if isinstance(node[key], list) else "  "
+    with pytest.raises(IncompletePersonaError):
+        _build_personality_generation_result(payload, [], target_language="English")
+
+
 def test_normalize_generated_personality_payload_completes_sparse_payload() -> None:
     from magi.api.routers.personality_config import normalize_generated_personality_payload
 
@@ -1649,7 +1686,10 @@ async def test_persona_adjustment_filters_unrelated_identity_changes() -> None:
     ])
     current = PersonalityConfigModel(
         name="Stable Persona",
-        identity_core={"identity_statement": "Keep this identity."},
+        identity_core={
+            "identity_statement": "Keep this identity.", "values_loved": ["play"], "values_rejected": ["noise"],
+        },
+        registers={"chat": {"behavior": "Be curious."}},
         idiolect={"sentence_style": "Long and elaborate", "chattiness": 0.8},
     )
 
@@ -1675,13 +1715,15 @@ async def test_persona_adjustment_filters_unrelated_identity_changes() -> None:
     {"identity_core": {"identity_statement": "Not allowed"}},
     {"idiolect": {"sentence_style": "Current"}},
     {"idiolect": {"bad_key": "Not a field"}},
+    {"idiolect": {"sentence_style": "   "}},
 ])
 async def test_invalid_voice_adjustment_does_not_create_a_revision(patch) -> None:
     from magi.api.services.personality_adjustment import InvalidPersonaAdjustment, adjust_personality_config
     from magi.api.routers.personality_config_schemas import PersonalityConfigModel
 
     adapter = _SequentialLLMAdapter([json.dumps(patch)])
-    current = PersonalityConfigModel(idiolect={"sentence_style": "Current"})
+    current = PersonalityConfigModel.model_validate_json(_FakeLLMAdapter()._content())
+    current.idiolect.sentence_style = "Current"
     before = current.model_dump()
     with pytest.raises(InvalidPersonaAdjustment):
         await adjust_personality_config(

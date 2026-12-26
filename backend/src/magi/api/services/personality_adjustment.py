@@ -8,6 +8,7 @@ from typing import Any, Callable, Optional
 from pydantic import ValidationError
 
 from ...config.models import LLMSettings
+from ...personality.authoring import IncompletePersonaError, require_persona_minimum
 from ...llm import create_llm_adapter
 from ...llm.draft import resolve_adapter_for_scenario
 from ..routers.personality_config_schemas import (
@@ -122,7 +123,8 @@ Return only the smallest valid JSON patch that applies the adjustment."""
     merged = _deep_merge_payload(current_config.model_dump(), _clean_generated_text_tree(filtered_patch))
     try:
         updated = PersonalityConfigModel.model_validate(merged, extra="forbid")
-    except ValidationError as exc:
+        require_persona_minimum(updated.model_dump())
+    except (ValidationError, IncompletePersonaError) as exc:
         raise InvalidPersonaAdjustment("The adjustment contains invalid fields") from exc
     if updated == current_config:
         raise InvalidPersonaAdjustment("No applicable changes were returned")
