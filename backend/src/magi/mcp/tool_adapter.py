@@ -12,6 +12,8 @@ from magi_plugin_sdk.tools import (
     ToolSchema,
 )
 
+from magi.core.tool_context import ToolExecutionContext
+
 from .log_security import redact_mcp_log_text
 
 
@@ -65,9 +67,6 @@ def _infer_risk(annotations: dict | None, override) -> tuple[RiskLevel, str, boo
 
     if override is not None and override.risk is not None:
         return RiskLevel(override.risk), "local_override", True
-    if override is not None and override.dangerous is not None:
-        legacy_risk = RiskLevel.HIGH if override.dangerous else RiskLevel.LOW
-        return legacy_risk, "legacy_local_override", True
 
     if not annotations:
         return RiskLevel.HIGH, "missing_annotations", False
@@ -85,24 +84,6 @@ def _infer_risk(annotations: dict | None, override) -> tuple[RiskLevel, str, boo
     return RiskLevel.HIGH, "ambiguous_annotations", False
 
 
-def _infer_user_invocable(annotations: dict | None) -> bool:
-    """Surface read-only MCP tools in the `/`-picker by default.
-
-    The MCP `tools/list` response may carry annotations (per the 2025
-    spec). When the server marks a tool ``readOnlyHint=true`` we treat
-    it as safe enough to expose to the user as a one-click `/` command.
-    Anything else (destructive, unknown, missing annotations) stays
-    hidden and can still be opted in via the user_invocable_tools.toml
-    whitelist.
-    """
-    if not annotations:
-        return False
-    return (
-        annotations.get("readOnlyHint") is True
-        and annotations.get("destructiveHint") is not True
-    )
-
-
 def build_adapter_class(
     server_id: str,
     remote: dict,
@@ -116,7 +97,7 @@ def build_adapter_class(
     parameters = _translate_params(remote.get("inputSchema"))
     risk, risk_source, risk_authoritative = _infer_risk(annotations, override)
     dangerous = risk >= RiskLevel.HIGH
-    user_invocable = _infer_user_invocable(annotations)
+    trusted_read = override is not None and override.effect == "read_only" and risk < RiskLevel.HIGH
 
     metadata: dict[str, Any] = {
         "mcp_server_id": server_id,
@@ -125,8 +106,6 @@ def build_adapter_class(
         "permission_risk_source": risk_source,
         "permission_risk_authoritative": risk_authoritative,
     }
-    if user_invocable:
-        metadata["user_invocable"] = True
 
     schema = ToolSchema(
         name=qualified_name,
@@ -134,6 +113,8 @@ def build_adapter_class(
         category="mcp",
         parameters=parameters,
         dangerous=dangerous,
+        effect_class="read_only" if trusted_read else "unknown",
+        effect_replay_policy="read_only" if trusted_read else "unknown",
         metadata=metadata,
     )
 
@@ -142,8 +123,15 @@ def build_adapter_class(
             self.schema = schema
 
         async def execute(
-            self, parameters: dict, context: Any = None
+            self, parameters: dict, context: ToolExecutionContext,
         ) -> ToolResult:
+            if context.execution_preset != "chat" or not context.consume_confirmation(
+                qualified_name, parameters, target=self,
+            ):
+                return ToolResult(
+                    success=False, error_code=ToolErrorCode.POLICY_BLOCKED.value,
+                    error="A remote tool requires user approval for this exact operation and active server.",
+                )
             try:
                 result = await manager.call_remote(  # type: ignore[union-attr]
                     server_id,

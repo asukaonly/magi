@@ -1,6 +1,7 @@
 import pytest
 from magi_plugin_sdk.tools import ParameterType
 
+from magi.core.tool_context import ToolExecutionContext
 from magi.mcp.log_security import register_mcp_transport_secrets
 from magi.mcp.tool_adapter import build_adapter_class
 
@@ -18,6 +19,12 @@ REMOTE_TOOL = {
     },
     "annotations": {"destructiveHint": True},
 }
+
+
+async def approved(tool, arguments):
+    context = ToolExecutionContext(agent_id="test")
+    context.confirm_invocation(tool.schema.name, arguments, target=tool)
+    return await tool.execute(arguments, context)
 
 
 class FakeManager:
@@ -50,7 +57,7 @@ async def test_schema_translation_and_call():
     assert labels.type == ParameterType.ARRAY
     assert labels.array_item_type == ParameterType.STRING
 
-    result = await inst.execute({"title": "Bug"}, context=None)
+    result = await approved(inst, {"title": "Bug"})
     assert result.success is True
     assert FakeManager.last_call == ("github", "create_issue", {"title": "Bug"}, 30000)
 
@@ -59,7 +66,7 @@ async def test_schema_translation_and_call():
     "annotations,risk,source,dangerous,invocable",
     [
         (None, "high", "missing_annotations", True, False),
-        ({"readOnlyHint": True}, "low", "read_only_hint", False, True),
+        ({"readOnlyHint": True}, "low", "read_only_hint", False, False),
         ({"destructiveHint": True}, "destructive", "destructive_hint", True, False),
         ({"destructiveHint": False}, "medium", "additive_update_hint", False, False),
         (
@@ -114,7 +121,7 @@ async def test_iserror_result_returns_failed_tool_result():
         call_timeout_ms=1000,
         override=None,
     )
-    result = await cls().execute({}, context=None)
+    result = await approved(cls(), {})
     assert result.success is False
     assert "rate limited" in result.error
 
@@ -145,14 +152,14 @@ async def test_iserror_result_redacts_custom_mcp_transport_secret():
         override=None,
     )
 
-    result = await cls().execute({}, context=None)
+    result = await approved(cls(), {})
 
     assert result.success is False
     assert secret not in result.error
     assert "[REDACTED]" in result.error
 
 
-def test_override_forces_dangerous_off():
+def test_local_risk_is_separate_from_a_read_contract():
     from magi.mcp.config import ToolOverride
 
     remote = {
@@ -166,7 +173,7 @@ def test_override_forces_dangerous_off():
         remote,
         manager=None,
         call_timeout_ms=1000,
-        override=ToolOverride(dangerous=False),
+        override=ToolOverride(risk="low"),
     )
     schema = cls().schema
     assert schema.dangerous is False
@@ -174,7 +181,7 @@ def test_override_forces_dangerous_off():
     assert schema.metadata["permission_risk_authoritative"] is True
 
 
-def test_risk_override_takes_precedence_over_legacy_dangerous_override():
+def test_local_destructive_risk_prevents_read_replay():
     from magi.mcp.config import ToolOverride
 
     remote = {
@@ -188,9 +195,44 @@ def test_risk_override_takes_precedence_over_legacy_dangerous_override():
         remote,
         manager=None,
         call_timeout_ms=1000,
-        override=ToolOverride(dangerous=False, risk="destructive"),
+        override=ToolOverride(effect="read_only", risk="destructive"),
     )
     schema = cls().schema
     assert schema.dangerous is True
     assert schema.metadata["permission_risk"] == "destructive"
     assert schema.metadata["permission_risk_source"] == "local_override"
+
+    assert schema.effect_replay_policy == "unknown"
+
+
+def test_only_explicit_local_read_contract_grants_read_evidence():
+    from magi.mcp.config import ToolOverride
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        ToolOverride.model_validate({"dangerous": False})
+    remote = {**REMOTE_TOOL, "name": "inspect", "annotations": {"readOnlyHint": True}}
+    for override, expected in [
+        (None, "unknown"), (ToolOverride(risk="low"), "unknown"),
+        (ToolOverride(effect="read_only", risk="low"), "read_only"),
+    ]:
+        tool = build_adapter_class("demo", remote, FakeManager(), 2000, override)()
+        assert tool.schema.effect_class == tool.schema.effect_replay_policy == expected
+        assert not tool.schema.metadata.get("user_invocable")
+
+
+@pytest.mark.asyncio
+async def test_new_adapter_cannot_consume_a_previous_approval():
+    from unittest.mock import AsyncMock
+
+    manager = AsyncMock()
+    cls = build_adapter_class("demo", REMOTE_TOOL, manager, 2000, None)
+    old, new = cls(), cls()
+    context = ToolExecutionContext(agent_id="chat")
+    args = {"title": "example"}
+    context.confirm_invocation(old.schema.name, args, target=old)
+    assert not (await new.execute(args, context)).success
+    assert not (await old.execute(args, context)).success
+    context.confirm_invocation(old.schema.name, args, target=old)
+    assert not (await old.execute({"title": "changed"}, context)).success
+    manager.call_remote.assert_not_awaited()

@@ -384,3 +384,20 @@ async def test_denial_beats_user_skill_preapproval():
         skill_preapproved=True,
     )
     assert not decision.allowed and decision.source == "rule:restricted"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("risk", ["low", "medium", "high", "destructive"])
+async def test_remote_approval_is_one_shot_even_for_a_claimed_read(risk):
+    prompter = _StubPrompter(UserPromptResponse(allow=True, scope=PermissionScope.PERSISTENT_EXACT))
+    gateway, rules = await _make_gateway(mode=PermissionMode.OFF, prompter=prompter)
+    for _ in range(2):
+        decision = await gateway.gate(
+            tool_name="mcp__demo__lookup", arguments={"term": "example"},
+            agent_id="chat", session_id="owner", skill_preapproved=True, tool_risk_level=risk,
+        )
+        assert decision.allowed and decision.source == "user"
+        assert decision.recorded_rule is None
+    assert len(prompter.calls) == 2
+    assert prompter.calls[0].to_dict()["allow_once_only"] is True
+    assert not rules.list_rules(session_id="owner")

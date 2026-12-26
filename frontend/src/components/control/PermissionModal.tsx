@@ -69,7 +69,7 @@ export function PermissionModal({
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const requestId = request?.request_id;
-  const oneShotOnly = request?.risk_level.toLowerCase() === 'destructive';
+  const oneShotOnly = request?.allow_once_only;
   useEffect(() => {
     if (!open || !requestId) return;
     setAllowScope(DEFAULT_SCOPE);

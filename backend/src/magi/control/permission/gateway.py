@@ -7,7 +7,7 @@ Decision flow for every ``(tool_name, arguments)`` the gateway sees:
    LLM glitches and prompt injection.
 2. Plan-mode check — effectful tools are denied while plan mode is active.
 3. Existing denials apply before any automatic grant. Destructive commands
-   require fresh user approval even when ordinary prompts are disabled.
+   and remote calls require fresh approval even when ordinary prompts are disabled.
 4. Ordinary matching rules and user-selected skill pre-approvals may suppress
    the interactive prompt for other actions.
 5. Mode + risk table — :class:`PermissionMode.OFF` short-circuits to
@@ -272,7 +272,7 @@ class PermissionGateway:
         matched_decision = self._matched_rule_decision(context)
         if matched_decision is not None and not matched_decision.allowed:
             return matched_decision
-        if classification.level == RiskLevel.DESTRUCTIVE:
+        if PermissionRequest.requires_single_approval(tool_name, classification.level):
             return await self._ask_user(context, classification)
         if matched_decision is not None:
             return matched_decision
@@ -563,7 +563,7 @@ class PermissionGateway:
         recorded_rule: PermissionRule | None = None
         if (
             response.scope is not PermissionScope.ONE_SHOT
-            and not (response.allow and request.risk_level == RiskLevel.DESTRUCTIVE)
+            and not (response.allow and request.allow_once_only)
         ):
             matcher = response.matcher
             if matcher is None:

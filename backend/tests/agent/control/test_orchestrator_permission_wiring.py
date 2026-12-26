@@ -525,3 +525,41 @@ async def test_unattended_invocation_cannot_gain_permissions_from_chat(name):
     )
     assert not result.success and result.error_code == "ROLE_NOT_ALLOWED"
     assert not registry.executed
+
+
+@pytest.mark.asyncio
+async def test_mcp_approves_a_specific_registration_and_argument_set():
+    from magi.mcp.config import ToolOverride
+    from magi.mcp.tool_adapter import build_adapter_class
+    from magi.tools.registry import ToolRegistry
+
+    manager = AsyncMock()
+    manager.call_remote.return_value = {"content": [{"type": "text", "text": "found"}]}
+    cls = build_adapter_class(
+        "demo", {"name": "search", "annotations": {"readOnlyHint": True},
+                 "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}}},
+        manager, 1000, ToolOverride(effect="read_only"),
+    )
+    registry = ToolRegistry()
+    registry.register(cls)
+    name = "mcp__demo__search"
+    prompts = []
+
+    async def approve(request, *, timeout_seconds):
+        prompts.append(request)
+        if len(prompts) == 1:
+            registry.unregister(name)
+            registry.register(cls)
+        return UserPromptResponse(allow=True)
+
+    gateway = await _make_gateway(mode=PermissionMode.OFF, prompter=approve)
+    host = _orchestrator(registry=registry, gateway=gateway)
+    for i in range(2):
+        result = await host._execute_tool_call(
+            tool_call=ToolCall(id=f"c{i}", name=name, arguments={"q": "test"}),
+            user_id="u", session_id="s", turn_id="t", execution_preset="chat",
+            execution_agent_id="chat", execution_workspace=None, run_id="r",
+        )
+        assert result.success == (i == 1), result
+    assert len(prompts) == 2
+    manager.call_remote.assert_awaited_once_with("demo", "search", {"q": "test"}, 1000)

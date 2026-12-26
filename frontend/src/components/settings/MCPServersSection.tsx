@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { getErrorMessage } from '@/utils/error-handler';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +15,7 @@ import {
   ScrollText,
 } from 'lucide-react';
 
-import { mcpApi } from '@/api/modules/mcp';
+import { mcpApi, mcpOverridesSchema } from '@/api/modules/mcp';
 import type {
   MCPServerCreatePayload,
   MCPAvailableTool,
@@ -184,10 +183,7 @@ const buildPayload = (
   if (draft.toolOverridesJson.trim() && draft.toolOverridesJson.trim() !== '{}') {
     try {
       const parsed: unknown = JSON.parse(draft.toolOverridesJson);
-      toolOverrides = z.record(z.string(), z.object({
-        dangerous: z.boolean().nullish(),
-        risk: z.enum(['low', 'medium', 'high', 'destructive']).nullish(),
-      }).strict()).parse(parsed);
+      toolOverrides = mcpOverridesSchema.parse(parsed);
     } catch {
       return { payload: null, error: 'tool_overrides' };
     }

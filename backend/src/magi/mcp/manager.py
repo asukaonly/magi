@@ -135,8 +135,12 @@ class MCPManager:
         args: dict,
         timeout_ms: int,
     ) -> Any:
-        await self.start_server(server_id)
-        rt = self._runtimes[server_id]
+        rt = self._runtimes.get(server_id)
+        if (
+            rt is None or not rt.cfg.server.enabled
+            or f"mcp__{server_id}__{tool_name}" not in rt.registered_tool_names
+        ):
+            raise PermissionError("The approved remote tool is no longer active")
         return await rt.conn.request(
             "tools/call",
             {"name": tool_name, "arguments": args},
@@ -208,7 +212,9 @@ class MCPManager:
                 rt.cfg.server.id,
                 redact_mcp_log_text(exc),
             )
-            rt.tools = []
+            if self._runtimes.get(rt.cfg.server.id) is rt:
+                self._unregister_runtime_tools(rt)
+                rt.tools = []
             return
         if self._runtimes.get(rt.cfg.server.id) is not rt:
             return

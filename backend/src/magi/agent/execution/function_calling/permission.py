@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 class _ToolRegistryProtocol(Protocol):
+    def get_tool(self, tool_name: str) -> object | None: ...
     def get_tool_info(self, tool_name: str) -> dict[str, Any] | None: ...
 
 
@@ -84,6 +85,7 @@ class FunctionCallingPermissionMixin:
             execution_preset=execution_preset,
             start_time=start_time,
         )
+        target = host.tool_registry.get_tool(tool_name) if tool_name.startswith("mcp__") else None
         tool_info = host.tool_registry.get_tool_info(tool_name) or {}
         tool_metadata = tool_info.get("metadata") or {}
 
@@ -113,7 +115,7 @@ class FunctionCallingPermissionMixin:
 
         if decision.allowed:
             if execution_context is not None and decision.source == "user":
-                execution_context.confirm_invocation(tool_name, arguments)
+                execution_context.confirm_invocation(tool_name, arguments, target=target)
             return None
         return _blocked_tool_result(request, decision)
 

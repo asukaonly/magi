@@ -13,6 +13,7 @@ import shutil
 
 import pytest
 
+from magi.core.tool_context import ToolExecutionContext
 from magi.mcp.config import MCPServerConfig
 from magi.mcp.manager import MCPManager
 from magi.tools.registry import ToolRegistry
@@ -57,7 +58,10 @@ async def test_server_everything_round_trip(everything_server):
         echo = registry.get_tool("mcp__everything__echo")
         assert echo is not None
         assert {p.name for p in echo.get_schema().parameters if p.required} == {"message"}
-        result = await echo.execute({"message": "magi-e2e"}, context=None)
+        context = ToolExecutionContext(agent_id="test")
+        args = {"message": "magi-e2e"}
+        context.confirm_invocation(echo.schema.name, args, target=echo)
+        result = await echo.execute(args, context)
         assert result.success is True
         assert result.data["content"] == [{"type": "text", "text": "Echo: magi-e2e"}]
         assert result.metadata["output"] == "Echo: magi-e2e"

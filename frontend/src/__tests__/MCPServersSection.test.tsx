@@ -284,7 +284,7 @@ describe('MCPServersSection', () => {
         { name: 'read', description: 'Read data', enabled: true, available: true },
         { name: 'write', description: 'Write data', enabled: true, available: true },
       ],
-      tool_overrides: { write: { risk: 'high' } },
+      tool_overrides: { write: { risk: 'high' }, lookup: { effect: 'read_only', risk: 'low' } },
       state: 'connected',
       tool_count: 2,
       resource_count: 0,
@@ -302,12 +302,12 @@ describe('MCPServersSection', () => {
     await user.click(await screen.findByText('settings.mcp.editor.advancedShow'));
 
     const overrides = screen.getByRole('textbox', { name: /settings\.mcp\.editor\.toolOverrides/ });
-    fireEvent.change(overrides, { target: { value: '{"write":{"dangerous":"false"}}' } });
+    fireEvent.change(overrides, { target: { value: '{"write":{"dangerous":false}}' } });
     await user.click(screen.getByText('settings.mcp.editor.save'));
     expect(await screen.findByText('settings.mcp.editor.errors.tool_overrides')).toBeTruthy();
     expect(api.patch).not.toHaveBeenCalled();
-    expect(overrides).toHaveValue('{"write":{"dangerous":"false"}}');
-    fireEvent.change(overrides, { target: { value: '{"write":{"risk":"high"}}' } });
+    expect(overrides).toHaveValue('{"write":{"dangerous":false}}');
+    fireEvent.change(overrides, { target: { value: '{"write":{"risk":"high"},"lookup":{"effect":"read_only","risk":"low"}}' } });
 
     const writeLabel = (await screen.findByText('write')).closest('label');
     const writeCheckbox = writeLabel?.querySelector('input[type="checkbox"]');
@@ -320,7 +320,7 @@ describe('MCPServersSection', () => {
         '/mcp/servers/demo',
         expect.objectContaining({
           tools: { include: ['read'] },
-          tool_overrides: { write: { risk: 'high' } },
+          tool_overrides: { write: { risk: 'high' }, lookup: { effect: 'read_only', risk: 'low' } },
         }),
       );
     });

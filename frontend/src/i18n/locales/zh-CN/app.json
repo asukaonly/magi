@@ -2070,13 +2070,13 @@
         "toolUnavailable": "当前服务器未提供这个已配置工具",
         "toolsUnavailableHint": "启动服务器并刷新后，可以在这里选择它实际提供的工具。",
         "toolOverrides": "工具覆盖（JSON）",
-        "toolOverridesHint": "用 {risk: low|medium|high|destructive} 覆盖本地风险分类。",
+        "toolOverridesHint": "每个工具可设置 risk 为 low、medium、high 或 destructive。仅对已核实的低、中风险只读工具设置 effect 为 read_only。每次调用仍需确认。",
         "save": "保存",
         "cancel": "取消",
         "errors": {
           "command": "stdio 传输需要填写命令。",
           "url": "HTTP 传输需要填写 URL。",
-          "tool_overrides": "工具覆盖必须是合法的 JSON。",
+          "tool_overrides": "请检查工具覆盖 JSON，仅支持 risk 和 effect。",
           "missingServer": "此 MCP 服务已从中心删除。"
         }
       },

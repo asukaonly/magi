@@ -1,7 +1,7 @@
 from __future__ import annotations
 import re
 from typing import Annotated, Literal, Union
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -73,7 +73,9 @@ class ToolSelection(BaseModel):
 
 
 class ToolOverride(BaseModel):
-    dangerous: bool | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    effect: Literal["read_only"] | None = None
     risk: Literal["low", "medium", "high", "destructive"] | None = None
 
 

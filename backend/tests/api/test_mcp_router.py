@@ -275,7 +275,7 @@ def test_create_and_update_preserve_toml_keys_and_risk_overrides(client, tmp_pat
         "tool_overrides": {
             "search.web": {"risk": "high"},
             'lookup"item': {"risk": "medium"},
-            "查找文档": {"dangerous": False},
+            "查找文档": {"risk": "low", "effect": "read_only"},
         },
     }
     loader = MCPConfigLoader(tmp_path / "config" / "mcp")

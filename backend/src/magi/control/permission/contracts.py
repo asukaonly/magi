@@ -95,6 +95,15 @@ class PermissionRequest:
     #: chars of ``request_id``.
     short_id: str = ""
 
+    @staticmethod
+    def requires_single_approval(tool_name: str, risk_level: RiskLevel) -> bool:
+        """A remote annotation never establishes a trusted execution boundary."""
+        return risk_level is RiskLevel.DESTRUCTIVE or tool_name.startswith("mcp__")
+
+    @property
+    def allow_once_only(self) -> bool:
+        return self.requires_single_approval(self.tool_name, self.risk_level)
+
     def __post_init__(self) -> None:
         if not self.short_id and self.request_id:
             # Derive short_id from request_id deterministically so the
@@ -126,6 +135,7 @@ class PermissionRequest:
             "tool_name": self.tool_name,
             "arguments": self.arguments,
             "risk_level": self.risk_level.value,
+            "allow_once_only": self.allow_once_only,
             "origin": self.origin.value,
             "agent_id": self.agent_id,
             "session_id": self.session_id,

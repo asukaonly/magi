@@ -232,6 +232,7 @@ export interface PendingPermissionDTO {
   tool_name: string;
   arguments: Record<string, unknown>;
   risk_level: string;
+  allow_once_only: boolean;
   workspace: string | null;
   preview: string | null;
   signals: string[];
@@ -244,7 +245,7 @@ export interface PendingPermissionDTO {
 function normalizePendingPermission(rawValue: unknown): PendingPermissionDTO {
   const raw = asRecord(rawValue);
   const created = createdAtFields(raw);
-  const argumentsValue = asRecord(raw.arguments ?? raw.tool_args);
+  const argumentsValue = z.record(z.string(), z.unknown()).parse(raw.arguments);
   return {
     ...raw,
     request_id: String(raw.request_id ?? ''),
@@ -253,7 +254,8 @@ function normalizePendingPermission(rawValue: unknown): PendingPermissionDTO {
     turn_id: stringOrNull(raw.turn_id),
     agent_id: stringOrNull(raw.agent_id),
     origin: stringOrNull(raw.origin),
-    tool_name: String(raw.tool_name ?? raw.tool ?? ''),
+    tool_name: z.string().min(1).parse(raw.tool_name),
+    allow_once_only: z.boolean().parse(raw.allow_once_only),
     arguments: argumentsValue,
     risk_level: String(raw.risk_level ?? ''),
     workspace: stringOrNull(raw.workspace),
@@ -263,7 +265,7 @@ function normalizePendingPermission(rawValue: unknown): PendingPermissionDTO {
     created_at_ms: created.created_at_ms,
     timeout_seconds: numberOrNull(raw.timeout_seconds),
     expires_at_ms: deadlineFrom(raw, created.created_at_ms),
-  } as PendingPermissionDTO;
+  };
 }
 
 export async function listPendingPermissions(

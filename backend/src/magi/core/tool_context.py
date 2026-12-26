@@ -29,18 +29,25 @@ class ToolExecutionContext(PublicToolExecutionContext):
     host_service_authorize: Callable[[HostMethod], bool] | None = Field(default=None, exclude=True)
 
     _confirmation: tuple[str, str, str] | None = PrivateAttr(default=None)
+    _approved_target: object | None = PrivateAttr(default=None)
 
     def _approval_key(self, name: str, arguments: dict[str, Any]) -> tuple[str, str, str]:
         return name, self.workspace, json.dumps(arguments, sort_keys=True, allow_nan=False)
 
-    def confirm_invocation(self, name: str, arguments: dict[str, Any]) -> None:
+    def confirm_invocation(
+        self, name: str, arguments: dict[str, Any], *, target: object | None = None,
+    ) -> None:
         """Bind fresh user approval to a snapshot of this invocation only."""
         self._confirmation = self._approval_key(name, arguments)
+        self._approved_target = target
 
-    def consume_confirmation(self, name: str, arguments: dict[str, Any]) -> bool:
+    def consume_confirmation(
+        self, name: str, arguments: dict[str, Any], *, target: object | None = None,
+    ) -> bool:
         """Reject missing, changed and reused approvals."""
         confirmed, self._confirmation = self._confirmation, None
-        return confirmed == self._approval_key(name, arguments)
+        original, self._approved_target = self._approved_target, None
+        return target is original and confirmed == self._approval_key(name, arguments)
 
     async def is_cancelled(self) -> bool:
         """Poll the host stop signal before an operation crosses an effect boundary."""

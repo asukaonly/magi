@@ -153,6 +153,7 @@ class CommandRunner:
             invocation_message_id=invocation_message_id,
         )
 
+        target = self._registry.get_tool(tool_name) if tool_name.startswith("mcp__") else None
         gateway_decision = await self._gate(
             tool_name=tool_name,
             arguments=arguments,
@@ -167,7 +168,7 @@ class CommandRunner:
 
         ctx = self._execution_context(call)
         if gateway_decision.source == "user":
-            ctx.confirm_invocation(call.tool_name, call.arguments)
+            ctx.confirm_invocation(call.tool_name, call.arguments, target=target)
         return await self._execute_and_record(call, ctx)
 
     async def _preflight_tool_command(

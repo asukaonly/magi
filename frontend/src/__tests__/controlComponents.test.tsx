@@ -95,6 +95,7 @@ const baseRequest: PendingPermissionDTO = {
   tool_name: 'git_push',
   arguments: { remote: 'origin', branch: 'main' },
   risk_level: 'high',
+  allow_once_only: false,
   workspace: null,
   preview: null,
   signals: [],
@@ -131,11 +132,11 @@ describe('PermissionModal', () => {
     vi.clearAllMocks();
   });
 
-  it('limits destructive actions to a fresh one-shot approval', async () => {
+  it.each(['destructive', 'low'])('honors the host approval scope for %s risk', async (risk) => {
     const { respondPermission } = await import('@/api/modules/control');
     render(
       <PermissionModal
-        request={{ ...baseRequest, risk_level: 'destructive' }}
+        request={{ ...baseRequest, risk_level: risk, allow_once_only: true }}
         open
         onOpenChange={() => undefined}
       />,

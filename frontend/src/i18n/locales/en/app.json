@@ -2071,13 +2071,13 @@
         "toolUnavailable": "This configured tool is not currently advertised by the server",
         "toolsUnavailableHint": "Start the server and refresh to select the tools it actually provides.",
         "toolOverrides": "Tool overrides (JSON)",
-        "toolOverridesHint": "Map tool names to {risk: low|medium|high|destructive} to override the local risk classification.",
+        "toolOverridesHint": "Set risk to low, medium, high or destructive. Set effect to read_only only for verified reads with low or medium risk. Every call still needs approval.",
         "save": "Save",
         "cancel": "Cancel",
         "errors": {
           "command": "Command is required for stdio transport.",
           "url": "URL is required for HTTP transport.",
-          "tool_overrides": "Tool overrides must be valid JSON.",
+          "tool_overrides": "Check the tool overrides JSON. Only risk and effect are supported.",
           "missingServer": "This MCP server no longer exists on the center."
         }
       },
