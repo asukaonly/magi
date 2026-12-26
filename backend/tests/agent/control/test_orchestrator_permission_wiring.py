@@ -562,4 +562,4 @@ async def test_mcp_approves_a_specific_registration_and_argument_set():
         )
         assert result.success == (i == 1), result
     assert len(prompts) == 2
-    manager.call_remote.assert_awaited_once_with("demo", "search", {"q": "test"}, 1000)
+    manager.call_remote.assert_awaited_once_with("demo", "search", {"q": "test"})
