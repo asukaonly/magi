@@ -6271,6 +6271,23 @@
     }
   },
   "personality": {
+    "tuning": {
+      "title": "Fine-tune this reply",
+      "hint": "Use this trial to adjust expression. Applying edits only changes the draft. Save to use it in real chats.",
+      "original": "Original reply",
+      "suggested": "After tuning",
+      "scope": "Tuning scope",
+      "auto": "Voice and response",
+      "voice": "Voice only",
+      "expression": "{{register}} behavior only",
+      "input": "What should change?",
+      "example": "For example, share your view instead of explaining how I feel.",
+      "failed": "Could not generate a comparison. Your draft and answer are intact. Try rewording the request.",
+      "preview": "Preview changes",
+      "apply": "Apply to draft",
+      "cancel": "Keep original",
+      "empty": "Empty"
+    },
     "trial": {
       "views": "Persona editor",
       "edit": "Edit",

@@ -386,6 +386,8 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
             </div>
           ) : detailReady ? (
             <PersonaWorkbench key={creation?.draft.creation.draftId ?? selectedId + '/' + baseline?.revision}
+              creation={creation?.draft}
+              locale={baseline?.presentation.locale ?? creation?.draft.creation.authoringLocale ?? authoringLocale}
               draft={{ config, authoredFields: creation?.draft.authoredFields }} baseline={baseline}
               blocked={busy || conflict || Boolean(missingFields.length || creation?.draft.creation.description.trim())}
               missingFields={missingFields} busy={busy} undo={undo} canUndo={canUndo} restoreDraft={restoreDraft}>

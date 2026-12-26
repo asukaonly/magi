@@ -6,6 +6,7 @@ import { AutoResizeTextarea } from '@/components/ui/auto-resize-textarea';
 import { cn } from '@/lib/utils';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { usePersonaTrial, type TrialOptions } from './usePersonaTrial';
+import { TrialAdjustmentDialog } from './TrialAdjustmentDialog';
 import { currentReply, matches, type TrialRound } from './trialModel';
 
 interface WorkbenchProps extends TrialOptions {
@@ -126,11 +127,13 @@ export function PersonaWorkbench({ children, canUndo, undo, busy, missingFields,
         </div>)}
         {pending && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={14} className="animate-spin" />{t('personality.trial.pending')}</div>}
       </div>
-      {notice && <p role="status" className="text-sm text-muted-foreground">{t('personality.trial.' + notice)}</p>}
+      {notice && notice !== 'adjustFailed' && <p role="status" className="text-sm text-muted-foreground">{t('personality.trial.' + notice)}</p>}
       {active && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <span className="text-muted-foreground">{t('personality.trial.used', {
           register: t('personality.registers.' + (active.answer.receipt.active_register === 'casual' ? 'chat' : active.answer.receipt.active_register)),
         })}</span>
+        {!edited && <button type="button" className="py-1 text-primary hover:underline disabled:opacity-40"
+          disabled={disabled} onClick={trial.startTuning}>{t('personality.tuning.title')}</button>}
         <button type="button" className="py-1 text-primary hover:underline disabled:opacity-40" disabled={disabled}
           onClick={asEventHandler(() => trial.run(edited ? 'compare' : 'resample'))}>
           {t(edited ? 'personality.trial.compare' : 'personality.trial.resample')}
@@ -151,6 +154,7 @@ export function PersonaWorkbench({ children, canUndo, undo, busy, missingFields,
           <ArrowUp size={17} />
         </Button>
       </div>
+      {trial.tuning && <TrialAdjustmentDialog trial={trial} />}
     </section>}
   </>;
 }

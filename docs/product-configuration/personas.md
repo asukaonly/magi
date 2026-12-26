@@ -143,6 +143,13 @@ restores successive edits and the set of manually authored fields in a new
 draft. The trial transcript, comparisons and undo history are in memory only,
 separate from resumable form data. Trial messages never execute tasks.
 
+**Fine-tune this reply** takes an editing instruction separately from the
+conversation. It proposes a change in voice, behavior for the active
+register, or both. The editor previews the same turn and shows the exact
+field changes before adoption. A failed re-answer leaves both the draft and
+the selected answer intact. Applying the proposal is one undoable local
+edit. Saving remains explicit.
+
 On the persona page, saved personas also expose **Relationship & Shared Norms** (`GET /api/personas/{persona_id}/relationship`, `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}`), displaying the system-managed closeness stage (`Initial` / `Familiar` / `Close`), interaction counts and active days, and learned shared norms that the user can remove individually. Each complete, unambiguous user statement nominated by the observer has a separate relationship slot, independent of the three ordinary observations per batch. Boundaries are retained independently of the five most recent `style` and `shared_moment` entries. The management view lists all retained boundaries. The chat display budget never deletes one.
 
 ### Scope and changes to relationship boundaries

@@ -192,3 +192,92 @@ it('keeps the last ten complete pairs, including visible reactions, and never in
   expect(prefix[18].content).toBe('a11');
   expect(prefix.filter(m => m.content === '🙂')).toHaveLength(1);
 });
+
+function tune() {
+  fireEvent.click(screen.getByRole('button', { name: 'personality.tuning.title' }));
+  fireEvent.click(screen.getByRole('button', { name: 'personality.tuning.voice' }));
+  fireEvent.change(screen.getByLabelText('personality.tuning.input'), { target: { value: 'more natural' } });
+  fireEvent.click(screen.getByRole('button', { name: 'personality.tuning.preview' }));
+}
+function candidate() {
+  const revised = structuredClone(config);
+  revised.name = 'Wrong name';
+  revised.idiolect.sentence_style = 'Understated';
+  revised.registers.chat.behavior = 'Unwanted register change';
+  revised.identity_core.identity_statement = 'Wrong identity';
+  return revised;
+}
+
+it('proposes a scoped patch and re-answer before applying, without injecting the instruction into the chat', async () => {
+  const call = vi.spyOn(preview, 'previewDraft').mockResolvedValueOnce(answer('start'))
+    .mockResolvedValueOnce(answer('original')).mockResolvedValueOnce(answer('proposed')).mockResolvedValueOnce(answer('followup'));
+  const adjust = vi.spyOn(personasApi, 'adjust').mockResolvedValue({ success: true, message: 'ok', data: candidate() });
+  await open();
+  click('try');
+  send('hello');
+  await screen.findByText('start');
+  send('I won a prize');
+  await screen.findByText('original');
+  tune();
+  await screen.findByText('proposed');
+  const history = [{ role: 'user', content: 'hello' }, { role: 'assistant', content: 'start' }];
+  expect(adjust.mock.calls[0][0]).toMatchObject({ instruction: 'more natural', target_language: 'Chinese', scope: 'voice',
+    target: { active_register: 'chat', sample: { history, question: 'I won a prize', reply: 'original' } } });
+  expect(call.mock.calls[2][0]).toMatchObject({
+    history, message: { role: 'user', content: 'I won a prize' },
+    persona_override: { ...config, idiolect: { ...config.idiolect, sentence_style: 'Understated' } },
+  });
+  expect(JSON.stringify(call.mock.calls[2][0])).not.toContain('more natural');
+  expect(screen.getByText('Understated')).toBeVisible();
+  expect(screen.getByTestId('personality-save')).toBeDisabled();
+  expect(JSON.stringify(sessionStorage)).not.toContain('Understated');
+  fireEvent.click(screen.getByRole('button', { name: 'personality.tuning.apply' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByTestId('personality-save')).toBeEnabled();
+  expect(JSON.stringify(sessionStorage)).toContain('Understated');
+  expect(JSON.stringify(sessionStorage)).not.toContain('I won a prize');
+  click('undo');
+  expect(screen.getByTestId('personality-save')).toBeDisabled();
+  send('continue');
+  await screen.findByText('followup');
+  expect(call.mock.calls[3][0].history[3].content).toBe('original');
+  expect(personasApi.update).not.toHaveBeenCalled();
+});
+
+it('lets a failed adjustment retry with its instruction and discard the proposed version', async () => {
+  const call = vi.spyOn(preview, 'previewDraft').mockResolvedValueOnce(answer('original'))
+    .mockRejectedValueOnce(new Error('failed')).mockResolvedValueOnce(answer('proposed')).mockResolvedValueOnce(answer('next'));
+  vi.spyOn(personasApi, 'adjust').mockResolvedValue({ success: true, message: 'ok', data: candidate() });
+  await open();
+  click('try');
+  send('first');
+  await screen.findByText('original');
+  tune();
+  await screen.findByText('personality.tuning.failed');
+  expect(screen.getByLabelText('personality.tuning.input')).toHaveValue('more natural');
+  fireEvent.click(screen.getByRole('button', { name: 'personality.tuning.preview' }));
+  await screen.findByText('proposed');
+  fireEvent.click(screen.getByRole('button', { name: 'personality.tuning.cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(screen.getByTestId('personality-save')).toBeDisabled();
+  send('again');
+  await screen.findByText('next');
+  expect(call.mock.calls[3][0].history[1].content).toBe('original');
+  expect(call.mock.calls[3][0].persona_override).toEqual(config);
+});
+
+it('prevents a late adjustment from starting another model call after cancellation', async () => {
+  const call = vi.spyOn(preview, 'previewDraft').mockResolvedValueOnce(answer('original'));
+  let finish: (value: Awaited<ReturnType<typeof personasApi.adjust>>) => void = () => {};
+  const adjust = vi.spyOn(personasApi, 'adjust').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await open();
+  click('try');
+  send('first');
+  await screen.findByText('original');
+  tune();
+  fireEvent.click(screen.getByRole('button', { name: 'personality.tuning.cancel' }));
+  await act(async () => finish({ success: true, message: 'ok', data: candidate() }));
+  expect(adjust.mock.calls[0][1]?.aborted).toBe(true);
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('personality-save')).toBeDisabled();
+});

@@ -6269,6 +6269,23 @@
     }
   },
   "personality": {
+    "tuning": {
+      "title": "微调这句",
+      "hint": "根据这段试聊调整表达。采用后只改草稿，保存后才会影响正式聊天。",
+      "original": "原回答",
+      "suggested": "调整后",
+      "scope": "调整范围",
+      "auto": "语气和回应",
+      "voice": "只调语气",
+      "expression": "只调「{{register}}」回应",
+      "input": "希望怎么调整",
+      "example": "比如，少解释我的感受，可以直接说自己的看法。",
+      "failed": "这次没能生成有效对比，原草稿和回答已保留。可以修改要求再试。",
+      "preview": "生成对比",
+      "apply": "采用到草稿",
+      "cancel": "保留原样",
+      "empty": "未填写"
+    },
     "trial": {
       "views": "人格编辑方式",
       "edit": "编辑",
