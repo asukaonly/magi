@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import asdict
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -300,14 +300,14 @@ async def set_active_persona(request: Request, payload: ActivePersonaRequest):
 
 
 @personas_router.get("/seed-previews", response_model=SeedPreviewResponse)
-async def get_seed_previews(locale: str = "en"):
+async def get_seed_previews(locale: Literal["zh", "en"] = "en"):
     """Return lightweight previews of available seed personas."""
     previews = await list_seed_previews(locale)
     return SeedPreviewResponse(data=previews)
 
 
 @personas_router.post("/seed", response_model=SeedResponse)
-async def seed_personas(locale: str = "en"):
+async def seed_personas(locale: Literal["zh", "en"] = "en"):
     """Seed builtin personas from bundled presets (idempotent)."""
     repo = _get_repo()
     await repo.init()

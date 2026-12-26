@@ -36,7 +36,7 @@ function InlineRecords({ visit, ids, children }: {
 function Turn({ visit, turn, answerRef }: {
   visit: ChatProps; turn: DemoTurn; answerRef?: Ref<HTMLDivElement>;
 }) {
-  const { t, i18n } = useTranslation('demo');
+  const { t } = useTranslation('demo');
   const [expanded, setExpanded] = useState(() => visit.position?.expandedTurns?.[turn.id] ?? turn.id === 'train');
   function toggleRecords() {
     if (visit.position) {
@@ -50,7 +50,7 @@ function Turn({ visit, turn, answerRef }: {
   return <article className="space-y-5">
     <p className="ml-auto w-fit max-w-[88%] rounded-2xl border border-[hsl(var(--chat-user-border))] bg-[hsl(var(--chat-user-background))] px-4 py-2.5 text-sm leading-6 text-[hsl(var(--chat-user-foreground))]">{turn.user}</p>
     <div className="flex items-start gap-3">
-      <img src={demoAvatar(i18n.resolvedLanguage ?? i18n.language)} alt="" className="size-7 shrink-0" />
+      <img src={demoAvatar} alt="" className="size-7 shrink-0" />
       <div className="min-w-0 flex-1">
         <p className="mb-1 text-xs font-medium leading-6 text-muted-foreground">{t('cast.assistant')}</p>
         <div ref={answerRef} data-reader-anchor={answerAnchor(turn.id)} tabIndex={-1} className="space-y-1.5 text-[15px] leading-7 outline-none">

@@ -294,8 +294,8 @@ async def test_explicit_seriousness_renders_a_clamp_separately_from_candidates()
         ),
         (
             "en",
-            "xiaoman_en.json",
-            "Xiaoman",
+            "xiaoman.json",
+            "May",
             "Let's talk for a minute.",
             "wandering old streets",
             ["...I'm ready", "outside standard parameters", "documented parameters"],

@@ -1,6 +1,6 @@
 """Seed the persona registry from bundled personality presets.
 
-Called once during onboarding to populate the registry with builtin personas
+Synchronizes a shared catalog of builtin identities and localized resources
 from ``backend/personalities/{locale}/*.json``.
 """
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 SEED_LOCALES = ("zh", "en")
-BUILTIN_PERSONA_SEED_REVISION = "5"
+BUILTIN_PERSONA_SEED_REVISION = "6"
 
 
 def resolve_locale(language: str) -> str:
@@ -31,25 +31,21 @@ def resolve_locale(language: str) -> str:
 
 
 def _seed_dir(locale: str) -> Path:
+    if locale not in SEED_LOCALES:
+        raise ValueError(f"Unsupported preset locale: {locale}")
     return get_backend_root() / "personalities" / locale
 
 
 def seed_bundle_fingerprint(locale: str) -> str:
-    """Return a deterministic fingerprint for one bundled locale directory."""
-    seed_root = _seed_dir(locale)
-    digest = hashlib.sha256()
-    digest.update(locale.encode("utf-8"))
-    if not seed_root.is_dir():
-        digest.update(b"\0missing")
-        return digest.hexdigest()
-    for preset_file in sorted(seed_root.glob("*.json")):
-        digest.update(b"\0")
-        digest.update(preset_file.name.encode("utf-8"))
-        digest.update(b"\0")
-        try:
+    """Include sibling translations so an edit in either language is synchronized."""
+    digest = hashlib.sha256(locale.encode("utf-8"))
+    for lang in SEED_LOCALES:
+        digest.update(lang.encode("utf-8"))
+        for preset_file in sorted(_seed_dir(lang).glob("*.json")):
+            digest.update(b"\0")
+            digest.update(preset_file.name.encode("utf-8"))
+            digest.update(b"\0")
             digest.update(preset_file.read_bytes())
-        except OSError:
-            digest.update(b"unreadable")
     return digest.hexdigest()
 
 
@@ -80,7 +76,7 @@ async def seed_builtin_personas(
     repo: PersonaRepository,
     locale: str,
 ) -> list[str]:
-    """Insert all builtin personas for *locale* if none exist yet.
+    """Register the matching keys and their available translations atomically per key.
 
     Returns list of newly created persona_ids.
     """
@@ -95,9 +91,14 @@ async def seed_builtin_personas(
 
         try:
             raw = preset_file.read_text(encoding="utf-8")
-            # Validate JSON.
-            json.loads(raw)
-        except Exception:
+            translations: dict[str, str] = {}
+            for lang in SEED_LOCALES:
+                sibling = _seed_dir(lang) / preset_file.name
+                if lang != locale and sibling.is_file():
+                    translations[lang] = sibling.read_text(encoding="utf-8")
+            if not all(isinstance(json.loads(value), dict) for value in (raw, *translations.values())):
+                raise ValueError("Invalid persona object")
+        except (OSError, ValueError):
             logger.warning("Invalid seed preset, skipping: %s", preset_file)
             continue
 
@@ -105,6 +106,7 @@ async def seed_builtin_personas(
             config_json=raw,
             locale=locale,
             seed_slug=seed_slug,
+            translations=translations,
         )
         if created:
             created_ids.append(persona_id)

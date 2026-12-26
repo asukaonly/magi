@@ -167,6 +167,8 @@ def _resolve_persona_config(seed_slug: str, locale: str) -> PersonalityConfig:
     """
     from magi.personality.persona_seed import _seed_dir
 
+    if not seed_slug.isidentifier():
+        raise ValueError("Invalid preset key")
     seed_file = _seed_dir(locale) / f"{seed_slug}.json"
     try:
         data = json.loads(seed_file.read_text(encoding="utf-8"))

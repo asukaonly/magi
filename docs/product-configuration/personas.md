@@ -16,10 +16,9 @@ Native desktop bundles continue to consume their platform-specific PNG, ICO,
 and ICNS assets under `frontend/src-tauri/icons/`; SVG is the editable brand
 source rather than a replacement for those packaging formats.
 
-The Chinese and English builtin personas use editable SVG avatars under
-`backend/personalities/avatar/`. The Chinese presets reuse `echo.svg`, `seven.svg`,
-`sichen.svg`, and `sumen.svg`; the English presets use `nova.svg`, `jinx.svg`,
-`halberd.svg`, and `ember.svg`. They share the canonical mark's exact head and
+Both languages use the same editable SVG avatars under
+`backend/personalities/avatar/`. The four files in display order are
+`sumen.svg`, `seven.svg`, `sichen.svg` and `echo.svg`. They share the canonical mark's exact head and
 face outlines, with personality expressed through facial features and small
 accessories. Keep the head-only proportions and black border consistent across
 the series. Chat and sidebar persona images render without an added background
@@ -28,29 +27,26 @@ both themes. The Tux-themed hair clip credits the original penguin creator, Larr
 asset description and `ATTRIBUTION.txt` alongside the artwork.
 
 Bundled avatar files are served by the existing public `/static/avatars` mount.
-The changed preset filenames participate in the normal startup bundle
-fingerprint, so unedited builtin registry entries receive the new avatar paths
-when the service restarts. Startup synchronizes the current language and every
-already installed builtin language bundle, preserving persona IDs and the
-active selection. Editing a builtin persona makes its settings user-owned; future
-bundle updates preserve those edits. A deleted builtin stays deleted across
-startup, settings visits, and explicit seeding. On upgrade, unrecognized existing
-builtin configurations are preserved as user-owned. Custom personas do not cause extra language bundles to be
-installed. Both language sets use the approved default expressions;
-expression variants remain design studies and do not switch
-automatically at runtime.
+The two authored languages are synchronized together by preset key. Changing
+a language does not install another identity. An explicit edit makes the
+selected configuration user-owned and future updates preserve it. Deleting
+a builtin applies to both languages, including after a restart.
 
 ## Persona configuration
 
-New profiles offer Xiaoman (default), Seven, Sichen and Chichi in that
-order. The Chinese and English bundles have distinct seed slugs. Installing
-the new seeds leaves earlier identities, their histories, edits and the
-active selection intact. The knowledge-partner quick setup selects Sichen.
-Other quick setups select Xiaoman. An explicit selection takes priority.
-The Chinese seed slugs are `xiaoman`, `qihao`, `sichen_studio` and `chichi`.
-The English seeds add `_en`. Sichen has a new identity separate from the
-earlier `sichen` preset, even when both share a display name.
+| Preset key | 中文 | English |
+| --- | --- | --- |
+| `xiaoman` | 小满 | May |
+| `qihao` | 七号 | Seven |
+| `sichen_studio` | 司辰 | Iris |
+| `chichi` | 迟迟 | Cece |
 
+May is first and recommended by default. The knowledge-partner quick setup
+selects Iris. Explicit choices take precedence. The older `sichen` preset
+keeps its own identity. On upgrade, if two languages of one preset were
+already installed, the active record, then an edited record, then the
+unsuffixed record takes priority. The other remains an independent local
+persona with its original history. No relationship is combined or discarded.
 
 The durable architecture source of truth for persona runtime behavior is [Persona Runtime Architecture](../persona-runtime-architecture.md). Product configuration should treat persona as a structured behavior model rather than a single prompt-style filter.
 

@@ -7,14 +7,14 @@ five steps are service settings, setup method, Magi language, model configuratio
 and default persona. Choosing desktop setup skips the last three and opens
 device connection guidance. The console
 interface remains English; the selected `zh`/`en` Magi language is saved in the
-center and determines the builtin persona catalog and default conversation
+center and determines the catalog presentation and fallback conversation
 language. It does not override any desktop's interface language.
 
 The console uses the same server-side draft, revision checks, secret masking,
 provider verification and persona activation APIs as desktop. Language and model
 steps survive cancellation; completion is saved only after successful model
 verification and persona activation. A resumed template includes the center's
-saved language. Persona selection checks both locale and seed identity.
+saved language. Persona selection checks the shared preset key, independent of the original registry locale.
 
 Directory and provider-address inputs validate before advancing. Failed model
 verification retains the current attempt in memory: users may retry unchanged,

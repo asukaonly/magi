@@ -275,9 +275,9 @@ uses the device language for controls and identifies the fictional story as
 Chinese. It has no model, permission request, free-form chat or media playback.
 
 The story opens on Cheng's 90th day with Seven. The edition manifest owns
-both localized names and their builtin companion seed slugs. The client
-bundles the corresponding preset avatars for offline use. Changing the
-interface language changes labels and artwork only. Keep the original
+both localized names and one shared builtin companion key. The client
+bundles Seven's avatar for offline use. Changing the interface language
+updates labels and keeps the same artwork. Keep the original
 messages and the story in Chinese. Sample visits never read or activate
 an installed persona, and the assistant's earlier replies are context only.
 
@@ -323,7 +323,7 @@ and decisions never enter a connection profile or an onboarding draft.
 Setup from the welcome sample goes to the regular location selection. The user still
 chooses their own model, persona and optional first context.
 The persona picker labels the builtin Seven preset by seed slug, even if the
-user skipped the sample. This label preserves Xiaoman as the default and
+user skipped the sample. This label preserves May (小满) as the default and
 leaves any existing selection unchanged.
 
 ### Ownership and lifetime

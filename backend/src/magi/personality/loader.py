@@ -141,6 +141,14 @@ class PersonalityConfig:
 
     bootstrap: Optional[BootstrapConfig] = None
 
+    # Only populated by the registry. Never accept translations from an editor
+    # or preview, or publish them as part of an individual configuration.
+    translations: dict[str, PersonalityConfig] = field(default_factory=dict, init=False, repr=False)
+
+    def for_locale(self, locale: str) -> PersonalityConfig:
+        """Return one authored presentation without changing the stored source."""
+        return self.translations.get(locale, self)
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "PersonalityConfig":
         ic_raw = data.get("identity_core") or {}
@@ -161,7 +169,9 @@ class PersonalityConfig:
         )
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        payload = asdict(self)
+        del payload["translations"]
+        return payload
 
 
 def _parse_identity_core(raw: Dict[str, Any]) -> IdentityCore:

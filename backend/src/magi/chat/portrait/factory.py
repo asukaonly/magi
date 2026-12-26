@@ -346,7 +346,12 @@ def _build_persona_loader(repo: Any):
             logger.debug("portrait persona load failed (%s): %s", persona_id, exc)
             return None
         config = record.config
-        config_dict = asdict(config) if is_dataclass(config) else dict(config or {})
+        from ...personality.loader import PersonalityConfig
+
+        if isinstance(config, PersonalityConfig):
+            config_dict = config.to_dict()
+        else:
+            config_dict = asdict(config) if is_dataclass(config) else dict(config or {})
         return {
             "persona_id": record.persona_id,
             "name": record.name,

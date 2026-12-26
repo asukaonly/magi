@@ -19,10 +19,10 @@ from ..routers.config_schemas import (
 logger = get_logger(__name__)
 
 QUICK_MODE_PERSONALITY_SEEDS = {
-    "chat_assistant": {"zh": "xiaoman", "en": "xiaoman_en"},
-    "life_monitor": {"zh": "xiaoman", "en": "xiaoman_en"},
-    "knowledge_partner": {"zh": "sichen_studio", "en": "sichen_studio_en"},
-    "default": {"zh": "xiaoman", "en": "xiaoman_en"},
+    "chat_assistant": "xiaoman",
+    "life_monitor": "xiaoman",
+    "knowledge_partner": "sichen_studio",
+    "default": "xiaoman",
 }
 
 
@@ -93,8 +93,9 @@ def quick_mode_personality_sort_key(preset_file: Path, payload: Dict[str, Any]) 
 
 
 def quick_mode_personality_seed_slug(locale: str, scenario: Optional[str]) -> Optional[str]:
-    scenario_key = scenario if scenario in QUICK_MODE_PERSONALITY_SEEDS else "default"
-    return QUICK_MODE_PERSONALITY_SEEDS.get(scenario_key, {}).get(locale)
+    if locale not in {"zh", "en"}:
+        return None
+    return QUICK_MODE_PERSONALITY_SEEDS.get(scenario or "", QUICK_MODE_PERSONALITY_SEEDS["default"])
 
 
 def load_quick_mode_personality(

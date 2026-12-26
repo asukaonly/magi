@@ -443,7 +443,7 @@ fn choose_persona(api: &Api, language: &str, prompt: &str) -> Result<String, Str
     let personas = api.call("GET", "/personas/", None)?;
     let current = array(&personas, "data")?
         .iter()
-        .find(|p| p["persona_id"] == active["persona_id"] && p["locale"] == language);
+        .find(|p| p["persona_id"] == active["persona_id"]);
     for choice in choices {
         let slug = string(choice, "seed_slug")?.to_owned();
         select = select.item(

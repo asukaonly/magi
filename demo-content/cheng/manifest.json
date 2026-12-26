@@ -52,7 +52,7 @@
   },
   "cast": {
     "zh": { "user": "小澄", "assistant": "七号", "seed": "qihao" },
-    "en": { "user": "Cheng", "assistant": "Seven", "seed": "qihao_en" }
+    "en": { "user": "Cheng", "assistant": "Seven", "seed": "qihao" }
   },
   "editorial": {
     "intro": "小澄，28 岁，在杭州租了间小房子，一个人住。工作日她给人做报表和文件导入，自己的照片却装在三个「未命名」里。她会为一把椅子等半天，也会把一天排到连看日落都得赶场。",

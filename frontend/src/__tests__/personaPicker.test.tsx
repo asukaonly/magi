@@ -5,7 +5,7 @@ import i18n from '@/i18n';
 
 it.each([
   ['zh-CN', 'xiaoman', '小满', 'qihao', '七号', '小澄示例中的人格'],
-  ['en', 'xiaoman_en', 'Xiaoman', 'qihao_en', 'Seven', 'From Cheng’s sample'],
+  ['en', 'xiaoman', 'May', 'qihao', 'Seven', 'From Cheng’s sample'],
 ])('marks only the built-in sample persona without changing selection in %s', async (
   language, defaultSlug, defaultName, sampleSlug, sampleName, hint,
 ) => {

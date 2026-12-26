@@ -456,7 +456,7 @@ async def test_locale_preset_reaches_normal_prompt_assembly(tmp_path, monkeypatc
         ("zh", "Fixture Mandarin persona identity.", "Mandarin fixture short style."),
         ("en", "Fixture English persona identity.", "English fixture long style."),
     ]:
-        data = json.loads((persona_seed._seed_dir(locale) / ("xiaoman.json" if locale == "zh" else "xiaoman_en.json")).read_text())
+        data = json.loads((persona_seed._seed_dir(locale) / "xiaoman.json").read_text())
         data["identity_core"]["identity_statement"] = identity
         data["idiolect"]["sentence_style"] = style
         directory = tmp_path / locale
@@ -471,7 +471,7 @@ async def test_locale_preset_reaches_normal_prompt_assembly(tmp_path, monkeypatc
         assert config.identity_core.identity_statement == identity
         package = await build_preview_prompt_package(persona_config=config, user_message="hi")
         assert identity in package.system_prompt and other not in package.system_prompt
-        assert ("# 角色：小满" if locale == "zh" else "# Persona: Xiaoman") in package.system_prompt
+        assert ("# 角色：小满" if locale == "zh" else "# Persona: May") in package.system_prompt
         marker = "# 本轮指引" if locale == "zh" else "# Persona Turn Steer"
         assert marker not in package.system_prompt
         assert marker in package.working_context

@@ -241,11 +241,7 @@ impl Api {
         let personas = self.call("GET", "/personas/", None)?;
         let persona = array(&personas, "data")?
             .iter()
-            .find(|persona| {
-                persona["seed_slug"] == slug
-                    && persona["locale"] == language
-                    && persona["is_builtin"] == true
-            })
+            .find(|persona| persona["seed_slug"] == slug && persona["is_builtin"] == true)
             .ok_or("Seeded persona was not found")?;
         let id = string(persona, "persona_id")?;
         let activated = self.call("PUT", "/personas/active", Some(&json!({"persona_id":id})))?;

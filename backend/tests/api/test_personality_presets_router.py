@@ -33,26 +33,14 @@ def test_builtin_avatar_dir_prefers_pyinstaller_internal_layout(tmp_path, monkey
     assert avatar_paths.builtin_avatar_dir() == internal_avatar_dir
 
 
-@pytest.mark.parametrize(
-    ("locale", "expected"),
-    [
-        ("zh", {
-            "chichi": "/static/avatars/echo.svg",
-            "qihao": "/static/avatars/seven.svg",
-            "sichen_studio": "/static/avatars/sichen.svg",
-            "xiaoman": "/static/avatars/sumen.svg",
-        }),
-        ("en", {
-            "chichi_en": "/static/avatars/nova.svg",
-            "qihao_en": "/static/avatars/jinx.svg",
-            "sichen_studio_en": "/static/avatars/halberd.svg",
-            "xiaoman_en": "/static/avatars/ember.svg",
-        }),
-    ],
-)
-def test_personality_list_returns_static_avatar_paths(
-    locale: str, expected: dict[str, str]
-) -> None:
+@pytest.mark.parametrize("locale", ["zh", "en"])
+def test_personality_list_returns_static_avatar_paths(locale: str) -> None:
+    expected = {
+        "chichi": "/static/avatars/echo.svg",
+        "qihao": "/static/avatars/seven.svg",
+        "sichen_studio": "/static/avatars/sichen.svg",
+        "xiaoman": "/static/avatars/sumen.svg",
+    }
     client = TestClient(create_transport_app())
 
     response = client.get(
@@ -92,7 +80,7 @@ def test_personality_avatar_upload_returns_localized_format_error() -> None:
     assert response.json()["detail"] == "不支持的图片格式"
 
 
-@pytest.mark.parametrize("locale,suffix", [("zh", ""), ("en", "_en")])
+@pytest.mark.parametrize("locale", ["zh", "en"])
 @pytest.mark.parametrize(
     "scenario,slug",
     [
@@ -103,7 +91,7 @@ def test_personality_avatar_upload_returns_localized_format_error() -> None:
     ],
 )
 async def test_quick_setup_loads_the_same_localized_persona_as_preview(
-    locale: str, suffix: str, scenario: str | None, slug: str
+    locale: str, scenario: str | None, slug: str
 ) -> None:
     from magi.api.services.config_onboarding import (
         load_quick_mode_personality,
@@ -111,9 +99,9 @@ async def test_quick_setup_loads_the_same_localized_persona_as_preview(
     )
     from magi.personality.persona_seed import list_seed_previews
 
-    assert quick_mode_personality_seed_slug(locale, scenario) == slug + suffix
+    assert quick_mode_personality_seed_slug(locale, scenario) == slug
     previews = await list_seed_previews(locale)
-    selected = next(p for p in previews if p["seed_slug"] == slug + suffix)
+    selected = next(p for p in previews if p["seed_slug"] == slug)
     config = load_quick_mode_personality(locale, scenario)
     assert config is not None
     assert (config.name, config.description) == (selected["name"], selected["description"])

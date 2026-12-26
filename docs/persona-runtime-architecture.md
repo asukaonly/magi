@@ -378,10 +378,10 @@ Both bundles offer the same four perspectives in display order. The first is
 the default for new users. Each has interests, tradeoffs and limitations,
 without preset dialogue examples or fictional shared memories.
 
-- Xiaoman notices how everyday relationships unfold and can take a friend’s side too quickly.
-- Seven enjoys testing odd ideas together and being outplayed. She can miss when the fun has worn off for someone else.
-- Sichen has exacting tastes and welcomes counterexamples. She can undervalue a preference that is hard to explain.
-- Chichi values freedom to reconsider and can underestimate the comfort of a commitment.
+- May (小满) notices how everyday relationships unfold and can take a friend’s side too quickly.
+- Seven (七号) enjoys testing odd ideas together and being outplayed. She can miss when the fun has worn off for someone else.
+- Iris (司辰) has exacting tastes and welcomes counterexamples. She can undervalue a preference that is hard to explain.
+- Cece (迟迟) values freedom to reconsider and can underestimate the comfort of a commitment.
 
 Chat, preview and optional background reflection consume the same structured
 identity core (statement, loved and rejected values, and attention biases).
@@ -393,7 +393,18 @@ Every preset can do serious work, acknowledge mistakes and respect an explicit n
 
 The editor and save flow share one validation contract. Minimum readiness requires name, identity statement, loved/rejected values, baseline sentence style, and chat behavior. Expert readiness additionally checks at least one complete situational shift, at least one `serious_clamp: true` shift, all five core registers, valid `[User: ...]`/reply format for supplied examples, and first-meeting bootstrap content. `closeness_growth` and example arrays may be empty at both readiness levels. The normalizer preserves supplied examples without padding them; runtime still selects at most two relevant examples. Minimum validation copy reads as save guidance, not as a startup error.
 
-Builtin personas are source-controlled presets. Startup synchronizes changed bundles for the preferred UI language and every already installed builtin locale through the initialization-state fingerprint; explicit seed installation can also synchronize them. This keeps existing personas' bundled asset references current even when their language differs from the UI. Custom personas do not cause additional language bundles to be installed. Registry listing is read-only: a connected desktop refreshing its list must not rewrite another editor's configuration. Unchanged seed rows retain their version. Custom personas remain registry-owned and are not overwritten by seed synchronization.
+The Personality Layer owns one catalog. Matching filename stems in the
+two bundled language directories refer to one managed preset. Startup
+fingerprints include sibling translations. Synchronization pins the original
+authoring locale and stores alternate presentations atomically with the
+primary config. The Chinese source owns a bilingual preset's core revision.
+A translation-only refresh advances the editor version and preserves journal
+eligibility. Projecting a locale is read-only. User edits take ownership of
+the selected configuration and stop automatic preset updates. Custom
+configurations cannot supply a translation map through the editor.
+Active selection, evidence, memories and relationship state are always keyed
+by `persona_id`. Names, registry slugs and locales are never interchangeable
+with that ID.
 
 Journal validity and reflection deduplication use a separate monotonic `identity_revision`. Only a change to the authored `identity_core` advances that version. Names, avatars, voice, and other presentation changes preserve previously grounded thoughts. A run already in flight still verifies the full editor snapshot before publication, in addition to the independent memory and policy fences.
 
@@ -494,7 +505,7 @@ Active persona edits serialize with activation. An edit commits its registry rev
 
 ## Database Schemas
 
-- `persona_registry` (`v2_identity_revision`): stores unified persona configs (`situational_shifts`, `closeness_growth`, `registers`), `persona_active`, `uq_personas_active_builtin_seed`, and `persona_reference_dossiers`. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "5"`.
+- `persona_registry` (`v3_shared_presets`): stores unified persona configs (`situational_shifts`, `closeness_growth`, `registers`), `persona_active`, `uq_personas_active_builtin_seed`, and `persona_reference_dossiers`. Builtin presets synchronize at `BUILTIN_PERSONA_SEED_REVISION = "6"`.
 - `emotional` (`v1`): stores `session_micro_states` keyed by `(persona_id, session_id)` with `ttl_turns` and `updated_at`, plus `persona_outcome_receipts`.
 - `growth_memory` (`v2`): stores persona-scoped `relationships` (including `active_dates`), `milestones`, `relationship_norms` (including source turn/session provenance for forgetting), `relationship_norm_blocks`, `persona_reflections`, `persona_reflection_runs`, `persona_outcome_receipts`, and `growth_statistics`.
 

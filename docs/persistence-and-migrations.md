@@ -615,6 +615,15 @@ from its exact prior `updated_at`. Existing journal entries keep their original
 version and provenance. Older invalid revisions remain invalid. Configuration
 updates keep a separate optimistic version even for a display-only change.
 
+Persona registry revision `v3_shared_presets` adds `translations_json` and
+normalizes only the four known language-specific builtin seed keys. Active
+selection, then explicit edits, then the original unsuffixed seed determine
+which live row remains managed. A second live row becomes an independent local
+persona. Tombstones retain the common preset key. Registry slugs, IDs, edits
+and all other stores stay in place. The first sync attaches translations
+without invalidating journals. This ownership migration is forward-only.
+Restoring the pre-upgrade registry requires its backup.
+
 The persona registry stores reference research separately from the runtime persona
 configuration. `persona_reference_dossiers` is keyed by stable `persona_id` and
 keeps the canonical reference fingerprint, grounding status, structured evidence,

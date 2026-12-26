@@ -12,7 +12,7 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 from ..core.logger import get_logger
@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS personas (
     slug          TEXT NOT NULL UNIQUE,
     locale        TEXT NOT NULL DEFAULT 'en',
     config_json   TEXT NOT NULL,
+    translations_json TEXT NOT NULL DEFAULT '{}',
     avatar_path   TEXT,
     group_name    TEXT NOT NULL DEFAULT 'general',
     sort_order    INTEGER NOT NULL DEFAULT 0,
@@ -95,6 +96,13 @@ class PersonaRecord:
     updated_at: float
     identity_revision: float
     deleted_at: float | None = None
+
+    def for_locale(self, locale: str) -> PersonaRecord:
+        """Project one localized view while keeping the ID and both revisions."""
+        localized = self.config.for_locale(locale)
+        if localized is self.config:
+            return self
+        return replace(self, config=localized, locale=locale, name=localized.name, avatar_path=localized.avatar)
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,14 +222,10 @@ class PersonaRepository:
         *,
         locale: str,
         seed_slug: str,
+        translations: dict[str, str] | None = None,
     ) -> tuple[str, bool]:
-        """Atomically synchronize one builtin seed and report whether it was created."""
-        data = json.loads(config_json)
-        display_name = data.get("name", "") or "Unnamed"
-        avatar = data.get("avatar", "")
-        description = data.get("description", "")
-        group = data.get("meta", {}).get("group", "general")
-        order = data.get("meta", {}).get("order", 0)
+        """Synchronize all available presentations in one registry transaction."""
+        sources = {**(translations or {}), locale: config_json}
         now = time.time()
 
         async with sqlite_connection_async(self._db_path) as db:
@@ -237,8 +241,23 @@ class PersonaRepository:
                 if rows[0]["deleted_at"] is not None or rows[0]["seed_user_modified"]:
                     await db.commit()
                     return persona_id, False
+                # Never flip the stored authoring language on a subsequent seed.
+                locale = rows[0]["locale"] if rows[0]["locale"] in sources else locale
+
+            data = json.loads(sources.pop(locale))
+            config_json = json.dumps(data, ensure_ascii=False, sort_keys=True)
+            other = {lang: json.loads(raw) for lang, raw in sources.items()}
+            translations_json = json.dumps(other, ensure_ascii=False, sort_keys=True)
+            display_name = data.get("name", "") or "Unnamed"
+            avatar = data.get("avatar", "")
+            description = data.get("description", "")
+            group = data.get("meta", {}).get("group", "general")
+            order = data.get("meta", {}).get("order", 0)
+
+            if rows:
                 desired = {
                     "name": display_name, "locale": locale, "config_json": config_json,
+                    "translations_json": translations_json,
                     "avatar_path": avatar, "group_name": group, "sort_order": order,
                     "description": description,
                 }
@@ -246,13 +265,17 @@ class PersonaRepository:
                     await db.commit()
                     return persona_id, False
                 current = self._row_to_record(rows[0])
-                changed = current.config.identity_core != PersonalityConfig.from_dict(data).identity_core
+                # The authored Chinese core owns the revision for bilingual seeds.
+                # First attachment of a translation preserves the previous journal.
+                core = PersonalityConfig.from_dict(other.get("zh", data)).identity_core
+                has_baseline = locale == "zh" or "zh" in current.config.translations or "zh" not in other
+                changed = has_baseline and current.config.for_locale("zh").identity_core != core
                 now = max(now, math.nextafter(rows[0]["updated_at"], math.inf))
                 await db.execute(
                     """UPDATE personas
                        SET name = ?, locale = ?, config_json = ?, avatar_path = ?,
                            group_name = ?, sort_order = ?, description = ?, updated_at = ?,
-                           identity_revision = ?
+                           identity_revision = ?, translations_json = ?
                        WHERE persona_id = ?""",
                     (
                         display_name,
@@ -264,6 +287,7 @@ class PersonaRepository:
                         description,
                         now,
                         now if changed else current.identity_revision,
+                        translations_json,
                         persona_id,
                     ),
                 )
@@ -288,8 +312,8 @@ class PersonaRepository:
                 """INSERT INTO personas
                    (persona_id, name, slug, locale, config_json, avatar_path,
                     group_name, sort_order, is_builtin, seed_slug, description,
-                    created_at, updated_at, identity_revision)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)""",
+                    created_at, updated_at, identity_revision, translations_json)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)""",
                 (
                     persona_id,
                     display_name,
@@ -304,6 +328,7 @@ class PersonaRepository:
                     now,
                     now,
                     now,
+                    translations_json,
                 ),
             )
             await db.commit()
@@ -342,12 +367,13 @@ class PersonaRepository:
             return self._row_to_record(row[0])
 
     async def get_by_seed_slug(self, seed_slug: str, *, include_deleted: bool = False) -> PersonaRecord | None:
-        """Load a builtin persona by its original seed filename stem."""
+        """Load the managed identity by its language-independent preset key."""
         async with sqlite_connection_async(self._db_path) as db:
             sql = "SELECT * FROM personas WHERE seed_slug = ? AND is_builtin = 1"
             params: tuple[object, ...] = (seed_slug,)
             if not include_deleted:
                 sql += " AND deleted_at IS NULL"
+            sql += " ORDER BY deleted_at IS NULL DESC, created_at DESC LIMIT 1"
             row = await db.execute_fetchall(sql, params)
             if not row:
                 return None
@@ -463,11 +489,16 @@ class PersonaRepository:
                 raise PersonaConflictError("Persona changed; reload its current snapshot")
             if sets or reference_dossier is not None:
                 if current.is_builtin:
-                    sets.append("seed_user_modified = 1")
+                    sets.extend(("seed_user_modified = 1", "translations_json = '{}'"))
                 now = max(time.time(), math.nextafter(current.updated_at, math.inf))
                 if config_json is not None:
                     updated = PersonalityConfig.from_dict(json.loads(config_json))
-                    if updated.identity_core != current.config.identity_core:
+                    prior = {current.locale: current.config, **current.config.translations}
+                    matching = [lang for lang, old in prior.items() if old.identity_core == updated.identity_core]
+                    if matching and current.locale not in matching:
+                        sets.append("locale = ?")
+                        params.append(matching[0])
+                    if not matching:
                         sets.append("identity_revision = ?")
                         params.append(now)
                 sets.append("updated_at = ?")
@@ -588,13 +619,17 @@ class PersonaRepository:
 
     @staticmethod
     def _row_to_record(row) -> PersonaRecord:
-        config_data = json.loads(row["config_json"])
+        config = PersonalityConfig.from_dict(json.loads(row["config_json"]))
+        config.translations = {
+            locale: PersonalityConfig.from_dict(data)
+            for locale, data in json.loads(row["translations_json"]).items()
+        }
         return PersonaRecord(
             persona_id=row["persona_id"],
             name=row["name"],
             slug=row["slug"],
             locale=row["locale"],
-            config=PersonalityConfig.from_dict(config_data),
+            config=config,
             avatar_path=row["avatar_path"] or "",
             group_name=row["group_name"],
             sort_order=row["sort_order"],

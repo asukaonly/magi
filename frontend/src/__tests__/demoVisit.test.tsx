@@ -6,7 +6,7 @@ import i18n from '@/i18n';
 import { ConnectionOnboarding } from '@/components/onboarding/ConnectionOnboarding';
 import DemoVisit from '@/components/demo/DemoVisit';
 import chineseSeven from '../../../backend/personalities/zh/qihao.json';
-import englishSeven from '../../../backend/personalities/en/qihao_en.json';
+import englishSeven from '../../../backend/personalities/en/qihao.json';
 import edition from '../../../demo-content/cheng/manifest.json';
 import memories from '../../../demo-content/cheng/memories.json';
 import stories from '../../../demo-content/cheng/stories.json';
@@ -24,7 +24,7 @@ vi.mock('@/runtime/connections', async importOriginal => ({
   listConnectionProfiles: async () => ({ supports_remote: true, state: { active_profile_id: null, profiles: [] } }),
 }));
 
-const artwork = import.meta.glob<string>('../../../backend/personalities/avatar/{seven,jinx}.svg', {
+const artwork = import.meta.glob<string>('../../../backend/personalities/avatar/seven.svg', {
   eager: true, import: 'default',
 });
 function expectSpeaker(answer: HTMLElement, preset: { name: string; avatar: string }) {
