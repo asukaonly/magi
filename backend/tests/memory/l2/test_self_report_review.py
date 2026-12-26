@@ -83,7 +83,7 @@ async def test_live_misattribution_replay_is_reviewed_before_storage(case, self_
     ],
 )
 def test_malformed_reviews_never_default_to_support(reviews):
-    assert validate_self_report_reviews({"reviews": reviews}, {0, 1})
+    assert validate_self_report_reviews({"reviews": reviews}, {0: "REAL_NAME", 1: "OWNS"})
 
 
 def test_complete_reviews_can_arrive_out_of_order():
@@ -95,7 +95,7 @@ def test_complete_reviews_can_arrive_out_of_order():
                     {"claim_index": 0, "verdict": "supported"},
                 ]
             },
-            {0, 1},
+            {0: "REAL_NAME", 1: "OWNS"},
         )
         == []
     )
@@ -195,6 +195,117 @@ async def test_review_preserves_other_subjects_and_only_sees_cited_context():
         ],
     )
     assert [claim.subject_ref for claim in result.fact_claims] == ["person:other"]
+
+
+@pytest.mark.parametrize("recover", [False, True])
+async def test_unscoped_preference_does_not_default_to_permission(recover):
+    from .test_preference_lifecycle import _claim_response
+
+    response = _claim_response(target="唱片", text_target=True, cue="stable")
+    verdict = {"claim_index": 0, "verdict": "supported"}
+    missing = json.dumps({"reviews": [verdict]})
+    scoped = json.dumps({"reviews": [{**verdict, "preference_scope": "general"}]})
+    adapter = _FakeAdapter(json.dumps(response), review_responses=[missing, scoped if recover else missing])
+    request = L2LLMService(_FakeScenarioPool(adapter)).extract_phase1(
+        event_window=L2EventWindow(events=[L2BatchEvent("e1", "我喜欢唱片。", source="chat")]),
+        focal_subject={"entity_ref": "user:self"},
+    )
+    if recover:
+        result = await request
+        assert [claim.object_ref for claim in result.fact_claims] == ["唱片"]
+    else:
+        with pytest.raises((RuntimeError, ValueError)):
+            await request
+    assert len(adapter.review_calls) == 2
+    first, retry = [call["messages"][-1]["content"] for call in adapter.review_calls]
+    assert retry.startswith(first) and "preference_scope" in retry[len(first):]
+
+
+@pytest.mark.parametrize(
+    "predicate,cue,scope,keep",
+    [
+        ("LIKES", "stable", "occasion", False),
+        ("DISLIKES", "unspecified", "occasion", False),
+        ("INTERESTED_IN", "stable", "occasion", False),
+        ("LIKES", "recent", "occasion", False),
+        ("LIKES", "recurring", "recent", False),
+        ("LIKES", "stable", "recent", False),
+        ("DISLIKES", "one_off", "occasion", True),
+        ("LIKES", "one_off", "general", True),
+        ("INTERESTED_IN", "one_off", "occasion", False),
+        ("INTERESTED_IN", "recent", "recent", True),
+        ("DISLIKES", "recent", "recent", True),
+        ("LIKES", "unspecified", "general", True),
+        ("LIKES", "stable", "general", True),
+    ],
+)
+async def test_review_cannot_expand_or_rewrite_a_personal_stance(predicate, cue, scope, keep):
+    text = "I enjoyed the performance."
+    result = L2Phase1Result.from_dict({"fact_claims": [{
+        "subject_ref": "user:self", "predicate": predicate, "object_ref": "performance",
+        "object_type": "concept", "evidence_text": text, "fact_kind": "stable_preference",
+        "temporal_cue": cue, "confidence": 0.98, "assertion_mode": "asserted", "supporting_event_ids": ["e1"],
+    }]})
+    candidate = result.fact_claims[0]
+    calls = []
+
+    async def review(**kwargs):
+        calls.append(kwargs["request_kind"])
+        claim, = json.loads(kwargs["prompt"])["candidates"]
+        assert "temporal_cue" not in claim and "fact_kind" not in claim and "confidence" not in claim
+        verdict = {"verdict": "supported", "claim_index": 0}
+        validate = kwargs["contract_validator"]
+        for bad in ({}, {"preference_scope": []}, {"preference_scope": "unknown"}):
+            assert validate({"reviews": [{**verdict, **bad}]})
+        decision = {"reviews": [{**verdict, "preference_scope": scope}]}
+        assert not validate(decision)
+        return decision
+
+    await review_self_report_claims(
+        generate_json=review, result=result, context_messages=[],
+        event_window=L2EventWindow(events=[L2BatchEvent("e1", text, source="chat", author_type="user")]),
+    )
+    assert calls == ["memory:l2_self_report_review"]
+    assert result.fact_claims == ([candidate] if keep else [])
+    assert candidate.temporal_cue.value == cue
+    assert result.diagnostics["self_report_review"]["rejected"] == int(not keep)
+
+
+async def test_an_episode_cannot_become_a_user_preference_or_displace_an_independent_one(tmp_path):
+    from .test_preference_lifecycle import _claim_response
+
+    text = "其实今天最让我开心的就是这几秒钟。我平时喜欢听古典音乐。"
+    response = _claim_response(target="这几秒钟", text_target=True, cue="stable")
+    music = _claim_response(target="古典音乐", text_target=True, cue="stable")["fact_claims"][0]
+    response["fact_claims"].append({**music, "evidence_ref": "E1.S2"})
+    decisions = {"reviews": [
+        {"claim_index": 1, "verdict": "supported", "preference_scope": "general"},
+        {"claim_index": 0, "verdict": "supported", "preference_scope": "occasion"},
+    ]}
+    adapter = _FakeAdapter(json.dumps(response), review_responses=[json.dumps(decisions)])
+    memory = await documents._memory(tmp_path, adapter)
+    try:
+        ingest = await memory.ingest_event({
+            "id": "evt", "type": EventTypes.USER_MESSAGE, "source": "chat", "timestamp": 1_790_000_000.0,
+            "data": {"user_id": "local_user", "session_id": "review", "content": text},
+        })
+        assert ingest["l2_job_enqueued"]
+        for _ in range(500):
+            stats = memory.get_l2_pipeline_stats()
+            if stats["extract_completed"] or stats["extract_failed"]:
+                break
+            await asyncio.sleep(0.01)
+        assert stats["extract_completed"] == 1 and stats["extract_failed"] == 0
+        assert len(adapter.review_calls) == 1
+        assert (await memory.l1.get_user_visible_event("evt"))["content"] == text
+        claims = await memory.l2.list_grounded_claims()
+        assert [claim["object_surface"] for claim in claims] == ["古典音乐"]
+        prefs = await memory.l2.list_current_assertions(entity_id="user:local_user")
+        assert [r["trait_value"] for r in prefs] == ["like"]
+        assert await memory.forget_source_event("evt")
+        assert not await memory.l2.list_current_assertions(entity_id="user:local_user")
+    finally:
+        await memory.shutdown()
 
 
 @pytest.mark.asyncio

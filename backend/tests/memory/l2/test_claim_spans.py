@@ -99,7 +99,8 @@ async def test_directive_requires_the_entity_surface_in_its_own_sentence(target,
 
     async def supported(**kwargs):
         return {"reviews": [{
-            "claim_index": 0, "verdict": "supported", "chat_action": "remember", "directive_ref": span.ref,
+            "claim_index": 0, "verdict": "supported", "preference_scope": "general",
+            "chat_action": "remember", "directive_ref": span.ref,
         }]}
 
     await review_self_report_claims(

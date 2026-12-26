@@ -123,7 +123,7 @@ async def test_strict_cloud_reviewer_cannot_receive_local_only_draft(monkeypatch
     }
     async with (
         model(local=True, responses=[{**EMPTY, "fact_claims": [claim]}] * 2) as (auxiliary, local_requests),
-        model(responses=[{"reviews": [{"claim_index": 0, "verdict": "supported"}]}]) as (core, cloud_requests),
+        model(responses=[{"reviews": [{"claim_index": 0, "verdict": "supported", "preference_scope": "general"}]}]) as (core, cloud_requests),
     ):
         service = L2LLMService(SimpleNamespace(get=lambda scenario: (core if scenario == LLMScenario.CORE else auxiliary).get(scenario)))
         window = L2EventWindow(events=[L2BatchEvent("public", PUBLIC)])

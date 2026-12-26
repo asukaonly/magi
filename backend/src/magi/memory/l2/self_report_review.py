@@ -11,7 +11,9 @@ from ...config.models import LLMScenario
 from ...events.first_context import first_context_from_metadata
 from .chat_intent import directive_target_is_grounded, reviewed_chat_instruction
 from .llm_priority import l2_llm_priority_for_event_window
-from .models import L2BatchEvent, L2EventWindow, L2Phase1Result
+from .models import L2BatchEvent, L2EventWindow, L2Phase1FactClaim, L2Phase1Result
+from .phase1_models import L2TemporalCue
+from .semantic_routing import allows_preference_graph_projection
 from .ontology import PROFILE_SIGNAL_PREDICATES
 
 SELF_REPORT_REVIEW_PROMPT = """Verify proposed facts about the user against the supplied source messages.
@@ -53,6 +55,16 @@ A comparison with a previous experience or a trial on someone else's behalf
 does not establish a personal preference. Check for a separate statement
 about the specific target, even when the extracted quote omits the qualifier.
 
+For every supported LIKES, DISLIKES or INTERESTED_IN claim, independently
+report preference_scope from the user's own words. Use "occasion" for a reaction
+to one occurrence, "recent" for a preference explicitly limited to a recent
+period, or "general" for an ongoing stance on that target. A description of
+somebody else's conduct does not establish the user's attitude. A reaction to
+what happened once does not establish a preference for similar situations.
+If attribution, target or scope is unclear, use an uncertain or unsupported
+verdict. Apply this to each candidate separately, including negative polarity.
+Omit preference_scope for other predicates and unsupported candidates.
+
 Polarity negates the relationship itself, NOT the certainty or provenance of a
 statement. Apply these contrastive examples to any subject/object:
 - User: "The assistant guessed that I like this band." Candidate LIKES/positive:
@@ -86,6 +98,8 @@ the directive and its value. Otherwise leave directive_ref empty. Never copy tex
   actions above where applicable. Do not decide whether anything is saved.
 
 Return JSON only: {"reviews":[{"claim_index":0,"verdict":"supported","chat_action":"none","directive_ref":""}]}.
+A supported preference entry also needs its scope, for example
+{"claim_index":1,"verdict":"supported","preference_scope":"occasion","chat_action":"none","directive_ref":""}.
 Copy each candidate's integer claim_index exactly once. Never omit a candidate.
 """
 
@@ -102,7 +116,11 @@ _VERDICTS = frozenset(
 )
 
 
-def validate_self_report_reviews(payload: dict[str, Any], expected: set[int]) -> list[str]:
+_PREFERENCE_PREDICATES = frozenset({"LIKES", "DISLIKES", "INTERESTED_IN"})
+_PREFERENCE_SCOPES = frozenset({"occasion", "recent", "general"})
+
+
+def validate_self_report_reviews(payload: dict[str, Any], expected: dict[int, str]) -> list[str]:
     """Reject incomplete, duplicate or invented verdicts instead of defaulting to approval."""
     reviews = payload.get("reviews")
     if not isinstance(reviews, list):
@@ -121,7 +139,12 @@ def validate_self_report_reviews(payload: dict[str, Any], expected: set[int]) ->
         verdict = review.get("verdict")
         if not isinstance(verdict, str) or verdict not in _VERDICTS:
             issues.append("verdict must be a supported review enum")
-    if seen != expected:
+        if (verdict == "supported" and type(index) is int
+                and expected.get(index) in _PREFERENCE_PREDICATES):
+            scope = review.get("preference_scope")
+            if not isinstance(scope, str) or scope not in _PREFERENCE_SCOPES:
+                issues.append("Supported preferences require preference_scope: occasion, recent or general")
+    if seen != expected.keys():
         issues.append("reviews must cover all candidates")
     return issues
 
@@ -129,8 +152,7 @@ def validate_self_report_reviews(payload: dict[str, Any], expected: set[int]) ->
 _HIGH_RISK_SELF_PREDICATES: frozenset[str] = frozenset(
     {
         *PROFILE_SIGNAL_PREDICATES,
-        "LIKES",
-        "DISLIKES",
+        *_PREFERENCE_PREDICATES,
         "LIVES_IN",
         "WORKS_AT",
         "WORKS_WITH",
@@ -212,6 +234,24 @@ def _review_message(event: L2BatchEvent) -> dict[str, Any]:
     return message
 
 
+def _scope_permits_claim(claim: L2Phase1FactClaim, review: dict[str, Any]) -> bool:
+    """A review can veto an overbroad claim but cannot rewrite the extractor's horizon."""
+    predicate = claim.predicate.strip().upper()
+    if predicate not in _PREFERENCE_PREDICATES:
+        return True
+    scope = review.get("preference_scope")
+    if scope == "general":
+        return True
+    if scope == "recent" and claim.temporal_cue is L2TemporalCue.RECENT:
+        return True
+    # An event-only attitude can survive only when both the assertion and graph
+    # paths already exclude its promotion. Never manufacture a new one-off claim.
+    return (
+        scope in ("occasion", "recent") and claim.temporal_cue is L2TemporalCue.ONE_OFF
+        and not allows_preference_graph_projection(predicate, L2TemporalCue.ONE_OFF.value)
+    )
+
+
 async def review_self_report_claims(
     *,
     generate_json: Callable[..., Awaitable[dict[str, Any]]],
@@ -256,7 +296,9 @@ async def review_self_report_claims(
     ]
     if not candidates:
         return
-    expected = {candidate["claim_index"] for candidate in candidates}
+    expected: dict[int, str] = {
+        candidate["claim_index"]: candidate["predicate"].strip().upper() for candidate in candidates
+    }
     antecedent_ids = {
         event_id for candidate in candidates for event_id in candidate["antecedent_event_ids"]
     }
@@ -303,6 +345,8 @@ async def review_self_report_claims(
         if review["verdict"] == "supported":
             index = review["claim_index"]
             claim = result.fact_claims[index]
+            if not _scope_permits_claim(claim, review):
+                continue
             if review.get("chat_action") == "temporary" and claim.predicate in {
                 "PREFERRED_FORM_OF_ADDRESS", "PREFERRED_COMMUNICATION_STYLE", "DISALLOWED_FORM_OF_ADDRESS",
             }:
@@ -319,7 +363,7 @@ async def review_self_report_claims(
     result.diagnostics["self_report_review"] = {
         "reviewed": len(expected),
         "accepted": len(accepted),
-        "rejected": len(expected - accepted),
+        "rejected": len(expected.keys() - accepted),
     }
 
 

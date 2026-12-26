@@ -115,6 +115,27 @@ pronouns and vague placeholders such as “那个”, “他”, generic “app�
 unless they resolve to a concrete named entity or asset.
 
 Preference evidence must support the user's own stance on the specific object.
+The existing Phase 1 self-report review independently checks `LIKES`, `DISLIKES`
+and `INTERESTED_IN` about the user. A supported attitude requires a
+`preference_scope` on that exact candidate. A bare `supported` verdict triggers
+normal contract validation and retry. Third-party reports, guesses and unclear
+attributions cannot establish the user's stance.
+
+| Reviewed evidence | Maximum accepted proposal |
+|---|---|
+| `occasion` | Only an existing `one_off` claim already excluded from reusable assertions and durable graph edges |
+| `recent` | A `recent` proposal or the same restricted event-only case |
+| `general` | The original proposal, still subject to its own time cue, grounding and promotion rules |
+
+A conflict removes only the overbroad candidate before persistence. The host
+keeps the original event and independent claims, without manufacturing a
+narrower claim or extending a time cue. Neither a diary interpretation nor
+a shared exchange counts as another user's endorsement. Both models may
+still misunderstand a statement. The review adds no new per-turn classifier
+or persistent attribute. A batch containing only a self-reported interest
+can now require the existing background review. Accepted claim identities,
+personal correction keys and historical records remain unchanged.
+
 A single-experience evaluation marked `one_off` by the extractor can remain
 event/Claim evidence. Promotion keeps it out of the reusable profile and graph
 routing independently excludes `one_off` `LIKES` and `DISLIKES` edges.

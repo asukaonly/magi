@@ -31,21 +31,26 @@ frontmatter, and transcript protocol roles). Ordinary labels, name-like strings,
 inline quotation marks, and reporting verbs do not establish authorship; prose
 attribution belongs to the same semantic extraction contract.
 
-Before persistence, every remaining self candidate (`user:self` or the host's
-canonical self entity reference) receives a separate
-semantic ownership/entailment review through the configured core model,
-with reasoning allowed rather than forcing the extraction pass's fast mode.
-The reviewer sees complete current messages with their source roles, the proposed
-Claim (including polarity), and only its cited bounded antecedents. It can accept
-or reject each candidate; it cannot create, rewrite, or promote a Claim. Only a
-`supported` verdict survives. Missing, duplicate, unknown, or invalid review
-entries fail the response contract; after the normal format retry, a failed review
-fails the extraction job rather than permitting unreviewed writes. Empty and
-third-party-only candidate sets require no additional call. Non-empty self-claim
-batches therefore normally add one core-model request. Extraction still uses the
-auxiliary model; the stronger review path is reserved for candidates that could
-describe the user. Source permissions and
-the existing assertion lifecycle still apply after review.
+Before persistence, the host groups high-risk self candidates (`user:self` or
+the canonical self entity reference) for one bounded authorship and entailment
+review. It includes profile signals, preferences, interests and other sensitive
+predicates, plus negated, low-confidence, contextual or attribution-sensitive
+self claims. Empty batches and third-party-only batches need no such review.
+The default reviewer uses the auxiliary model with thinking disabled.
+`agent.memory.l2.strict_core_self_report_review` selects the core reviewer
+with reasoning allowed. Each receiving adapter still checks source permissions.
+
+The reviewer sees complete eligible messages with their source roles, the
+proposed proposition including polarity and only the cited, bounded antecedents.
+The host withholds the extractor's confidence, fact kind and temporal cue.
+For an attitude, the reviewer independently judges the scope of the user's
+stance under the [grounded Claims contract](grounded-claims.md).
+Only a `supported` verdict with a sufficient scope where applicable survives.
+A reviewer can reject a proposal and cannot create, rewrite or promote it.
+Missing, duplicate or invalid decisions fail response validation. If the
+normal format retry also fails, the job fails without unreviewed writes.
+Grounding, correction, source governance and assertion lifecycle checks remain
+independent.
 
 This review specifically separates the real user from first-person translation,
 rewriting, roleplay, quoted speech, and assistant guesses. Disputing an attribution
