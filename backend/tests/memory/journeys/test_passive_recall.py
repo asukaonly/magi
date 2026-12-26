@@ -6,6 +6,7 @@ import json
 import os
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 from statistics import median
 from types import SimpleNamespace
@@ -38,6 +39,7 @@ from magi.memory.source_ingestion import SourceEventCommitter
 from magi.memory.unified_store import MemoryStoreTuning, UnifiedMemoryStore
 from magi.plugins.projections import PluginProjectionService
 from magi.plugins.sources import SourceRegistry
+from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 from magi.tools.schema import ToolExecutionContext
 from magi.utils.runtime import RuntimePaths, get_runtime_paths
@@ -47,6 +49,14 @@ from recall_measurement import StageCapture
 FIXTURES = Path(__file__).parent / "fixtures"
 DAY = 86400
 LIMIT = 5
+
+
+def explicit_owner_read() -> AbstractContextManager[UseContext]:
+    """Run the source fixtures inside a host-authorized personal search."""
+    return bind_use(UseContext.capture(
+        owner_id="local_user", sender_ref="local_user", persona_id=None, purpose="chat",
+        visibility_scope=OWNER_PRIVATE, explicit_lookup=True,
+    ))
 
 
 class FixtureSource(Source):
@@ -230,7 +240,8 @@ async def test_cross_month_passive_recall(tmp_path, monkeypatch):
 
     async def query_recall(question: str, *, measure: bool = False, **params: Any) -> dict[str, Any]:
         start = time.perf_counter()
-        result = await MemoryQueryTool().execute({"query": question, "limit": LIMIT, **params}, context)
+        with explicit_owner_read():
+            result = await MemoryQueryTool().execute({"query": question, "limit": LIMIT, **params}, context)
         assert result.success, result.error
         if measure:
             durations.append((time.perf_counter() - start) * 1000)
@@ -441,7 +452,8 @@ async def test_fact_feedback_and_verbatim_verification_through_tool(tmp_path):
                 ("partial", None), ("partial", None), ("sufficient", None),
                 ("sufficient", "answer"), ("partial", "abstain"),
             ]:
-                result = await MemoryQueryTool().execute({"query": question, "limit": 1}, context)
+                with explicit_owner_read():
+                    result = await MemoryQueryTool().execute({"query": question, "limit": 1}, context)
                 assert result.success, result.error
                 recall = result.data["recall"]
                 assert calls == ["memory:hybrid_query_expansion", "memory:grounding_filter"]

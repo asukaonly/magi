@@ -314,6 +314,8 @@ async def test_policy_denial_is_not_retried(runtime, monkeypatch):
 async def run_owner_handler(runtime, question):
     from magi.agent.task_agents.common import CapabilitySelection, ExecutionRequest
     from magi.chat.task_agent.prompt_service import ChatPromptService
+    from magi.chat.task_agent.memory_access import turn_memory_use
+    from magi.memory.use_context import bind_use
     from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
 
     host, _ = runtime
@@ -338,7 +340,11 @@ async def run_owner_handler(runtime, question):
         ),
     ))
     assert "memory_query" in request.selected_tools
-    result = await handler.execute(request)
+    context.active_run = None
+    context.active_persona_id = None
+    with bind_use(await turn_memory_use(context, None)) as use:
+        assert use.explicit_lookup
+        result = await handler.execute(request)
     implicit.assert_not_awaited()
     assert result.streamed is False and result.turn_id == "turn"
     assert result.execution_outcome["status"] == "completed"
@@ -395,7 +401,7 @@ async def test_registered_query_finds_a_real_record_in_another_session(
             )
         settings = PrivacyFilterSettings(blocked_domain_patterns=["private.invalid"])
         monkeypatch.setattr("magi.memory.privacy_filter.resolve_privacy_filter_settings", lambda *_: settings)
-        for module in ("service", "service_postprocessing", "service_backstops"):
+        for module in ("model_egress", "service_postprocessing", "service_backstops"):
             monkeypatch.setattr(
                 f"magi.memory.hybrid_retrieval.{module}.is_active_chat_llm_local",
                 lambda: question == PRIVATE and detail is not None,
