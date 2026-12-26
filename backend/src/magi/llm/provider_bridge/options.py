@@ -17,6 +17,7 @@ from .cache_routing import (
     cache_routing_request_kwargs,
     routing_key_from_event_context,
 )
+from .tool_protocol import message_groups
 from .cache_policy import (
     cache_marked_system_content,
     last_user_message_index,
@@ -394,11 +395,13 @@ class ProviderBridgeOptionsMixin:
         results to role ``user``, so this guard never skips on the native path —
         the Anthropic behavior is unchanged.
 
-        Indices align 1:1 between model-context messages and converted messages.
+        Native parallel results share one index on the wire.
         No-op for non-marker vendors or first turns.
         """
         if not vendor_supports_cache_marker(self._marker_vendor()):
             return api_messages
+        if self.is_anthropic():
+            injected_messages = [group[0] for group in message_groups(injected_messages)]
         context_start_index = dynamic_context_start_index(injected_messages)
         boundary_index = (
             context_start_index - 1

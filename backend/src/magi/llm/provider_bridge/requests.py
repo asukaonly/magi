@@ -16,6 +16,7 @@ from .logging import (
     summarize_raw_provider_response as _summarize_raw_provider_response,
     truncate_provider_response as _truncate_provider_response,
 )
+from .tool_protocol import anthropic_tool_options
 from .models import ProviderResponse
 from ..background_budget import (
     BackgroundBudgetExceededError,
@@ -413,8 +414,7 @@ class ProviderBridgeRequestMixin:
                 "temperature": temperature,
                 "system": host._cache_marked_system(system_prompt),
                 "messages": api_messages,
-                "tools": tools if tools else None,
-                "timeout": timeout_seconds,
+                **anthropic_tool_options(tools, timeout_seconds),
             }
             anthropic_kwargs = host._apply_provider_options(
                 anthropic_kwargs, thinking_depth

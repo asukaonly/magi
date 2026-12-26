@@ -5,6 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping
+from magi_plugin_sdk.storage_models.model_message_protocol import declared_tool_calls
 from magi_plugin_sdk.storage_models.model_context_messages import set_runtime_message_provenance
 from magi_plugin_sdk.storage_models.tool_result_metadata import TOOL_RESULT_METADATA_KEY, ToolResultMetadata
 
@@ -242,8 +243,7 @@ def infer_model_context_item_kind(message: Mapping[str, Any]) -> ModelContextIte
     if role in {"tool", "tool_result"}:
         return ModelContextItemKind.TOOL_RESULT
     if role == "assistant":
-        tool_calls = message.get("tool_calls")
-        if isinstance(tool_calls, list) and tool_calls:
+        if declared_tool_calls(message):
             return ModelContextItemKind.ASSISTANT_TOOL_CALL
         return ModelContextItemKind.ASSISTANT_MESSAGE
     return ModelContextItemKind.USER_MESSAGE

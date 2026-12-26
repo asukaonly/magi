@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Protocol, cast
 
 from ..streaming_events import LLMStreamEvent, emit_stream_event
+from .tool_protocol import anthropic_tool_options, tool_arguments
 from .models import ProviderResponse, ProviderToolCall, ToolStreamResult
 from .billing import capture_billing_context
 from .logging import RawProviderResponseLogger
@@ -38,7 +39,8 @@ class _AnthropicToolStreamState:
     tool_calls: List[ProviderToolCall] = field(default_factory=list)
     content_parts: List[str] = field(default_factory=list)
     assistant_blocks: List[Dict[str, Any]] = field(default_factory=list)
-    thinking_blocks: List[Dict[str, Any]] = field(default_factory=list)
+    current_text: list[str] = field(default_factory=list)
+    initial_input: dict[str, Any] = field(default_factory=dict)
     thinking_text_parts: List[str] = field(default_factory=list)
     thinking_signature: str | None = None
     redacted_data: str | None = None
@@ -147,8 +149,8 @@ class ProviderBridgeToolStreamingMixin:
         state = _AnthropicToolStreamState()
         raw_logger = RawProviderResponseLogger(host.llm, event_context)
 
-        async with stream:
-            async for event in stream:
+        async with stream as events:
+            async for event in events:
                 raw_logger.log_chunk(event)
                 await self._handle_anthropic_tool_stream_event(event, state)
 
@@ -174,8 +176,7 @@ class ProviderBridgeToolStreamingMixin:
             "temperature": temperature,
             "system": host._cache_marked_system(system_prompt),
             "messages": api_messages,
-            "tools": tools if tools else None,
-            "timeout": timeout_seconds,
+            **anthropic_tool_options(tools, timeout_seconds),
             "stream": True,
         }
         return host._apply_provider_options(anthropic_kwargs, thinking_depth)
@@ -215,6 +216,7 @@ class ProviderBridgeToolStreamingMixin:
         if block is not None and block_type == "tool_use":
             state.has_tool_calls = True
             state.current_tool_id = block.id
+            state.initial_input = getattr(block, "input", {}) or {}
             state.current_tool_name = block.name
             state.current_tool_json_parts = []
             await emit_stream_event(
@@ -224,6 +226,8 @@ class ProviderBridgeToolStreamingMixin:
                     tool_name=block.name,
                 )
             )
+        elif block_type == "text":
+            await self._record_anthropic_text_delta(getattr(block, "text", ""), state)
         elif block_type == "thinking":
             self._start_anthropic_thinking_block(state)
         elif block_type == "redacted_thinking":
@@ -251,9 +255,7 @@ class ProviderBridgeToolStreamingMixin:
         if delta_type == "thinking_delta":
             await self._record_anthropic_thinking_delta(delta, state)
         elif delta_type == "signature_delta":
-            state.thinking_signature = (
-                getattr(delta, "signature", None) or state.thinking_signature
-            )
+            state.thinking_signature = (state.thinking_signature or "") + (getattr(delta, "signature", "") or "")
         elif state.in_thinking and getattr(delta, "text", None):
             await emit_stream_event(
                 LLMStreamEvent(kind="reasoning_delta", text=delta.text)
@@ -282,6 +284,7 @@ class ProviderBridgeToolStreamingMixin:
         if not text:
             return
         state.content_parts.append(text)
+        state.current_text.append(text)
         if state.has_tool_calls:
             return
         await emit_stream_event(LLMStreamEvent(kind="text_delta", text=text))
@@ -313,6 +316,9 @@ class ProviderBridgeToolStreamingMixin:
             await self._finish_anthropic_tool_call(state)
         elif state.in_thinking:
             self._finish_anthropic_thinking_block(state)
+        elif state.current_text:
+            state.assistant_blocks.append({"type": "text", "text": "".join(state.current_text)})
+            state.current_text.clear()
         state.in_thinking = False
 
     @staticmethod
@@ -323,7 +329,7 @@ class ProviderBridgeToolStreamingMixin:
         if tool_id is None:
             return
         raw_json = "".join(state.current_tool_json_parts)
-        arguments = _parse_tool_arguments(raw_json)
+        arguments = tool_arguments(raw_json or state.initial_input)
         state.tool_calls.append(
             ProviderToolCall(
                 id=tool_id,
@@ -348,11 +354,11 @@ class ProviderBridgeToolStreamingMixin:
         state: _AnthropicToolStreamState,
     ) -> None:
         if state.redacted_data is not None:
-            state.thinking_blocks.append(
+            state.assistant_blocks.append(
                 {"type": "redacted_thinking", "data": state.redacted_data}
             )
         elif state.thinking_text_parts or state.thinking_signature is not None:
-            state.thinking_blocks.append(
+            state.assistant_blocks.append(
                 {
                     "type": "thinking",
                     "thinking": "".join(state.thinking_text_parts),
@@ -370,11 +376,6 @@ class ProviderBridgeToolStreamingMixin:
         state: _AnthropicToolStreamState,
     ) -> ToolStreamResult:
         content_text = "".join(state.content_parts)
-        if content_text:
-            state.assistant_blocks.insert(0, {"type": "text", "text": content_text})
-        for thinking_block in reversed(state.thinking_blocks):
-            state.assistant_blocks.insert(0, thinking_block)
-
         usage = host._extract_anthropic_stream_usage(stream, state.usage_data)
         if state.stop_reason == "max_tokens":
             raise OutputLimitReached(usage)

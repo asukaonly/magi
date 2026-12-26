@@ -12,6 +12,8 @@ capture them; the converter must re-send them.
 from types import SimpleNamespace
 from typing import Any, AsyncIterator, Dict, List, Optional
 
+from contextlib import aclosing
+
 import pytest
 
 from magi.llm.base import LLMAdapter
@@ -81,7 +83,7 @@ class _StreamingMessagesClient:
             for event in self.events:
                 yield event
 
-        return _gen()
+        return aclosing(_gen())
 
 
 def _bridge(messages_client: Any) -> LLMProviderBridge:

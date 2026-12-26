@@ -17,6 +17,7 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from ...utils.model_context_messages import strip_runtime_context_metadata
 
 from ..parsers import parse_legacy_tool_calls, sanitize_llm_text
+from .tool_protocol import assistant_content, message_groups, openai_assistant_message, tool_arguments
 from .models import ProviderResponse, ProviderToolCall, ProviderUsage
 from ...config.models import ThinkingDepth
 
@@ -230,36 +231,24 @@ class ProviderBridgeResponseMixin:
         self, messages: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
         converted: list[dict[str, Any]] = []
-        for message in messages:
-            if message.get("role") == "tool":
-                converted.append(
+        for group in message_groups(messages):
+            message = group[0]
+            role = message["role"]
+            content = message.get("content", "")
+            if role in {"tool", "tool_result"}:
+                role = "user"
+                content = [
                     {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "tool_result",
-                                "tool_use_id": message.get("tool_call_id"),
-                                "content": message.get("content", ""),
-                            }
-                        ],
+                        "type": "tool_result", "tool_use_id": result["tool_call_id"],
+                        "content": result.get("content", ""),
                     }
-                )
-            elif message.get("role") == "user" and isinstance(message.get("content"), list):
-                converted.append(
-                    {
-                        "role": "user",
-                        "content": self._convert_content_blocks_to_anthropic(message["content"]),
-                    }
-                )
-            elif message.get("role") == "assistant" and isinstance(message.get("content"), list):
-                converted.append({"role": "assistant", "content": message["content"]})
-            else:
-                converted.append(
-                    {
-                        "role": message.get("role"),
-                        "content": message.get("content", ""),
-                    }
-                )
+                    for result in group
+                ]
+            elif role == "user" and isinstance(content, list):
+                content = self._convert_content_blocks_to_anthropic(content)
+            elif role == "assistant":
+                content = assistant_content(message)
+            converted.append({"role": role, "content": content})
         return converted
 
     def _convert_messages_to_openai(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -274,7 +263,7 @@ class ProviderBridgeResponseMixin:
                     }
                 )
                 continue
-            converted.append(provider_message)
+            converted.append(openai_assistant_message(provider_message))
         return converted
 
     @staticmethod
@@ -357,7 +346,7 @@ class ProviderBridgeResponseMixin:
                     ProviderToolCall(
                         id=block.id,
                         name=block.name,
-                        arguments=block.input,
+                        arguments=tool_arguments(block.input),
                     )
                 )
                 assistant_blocks.append(

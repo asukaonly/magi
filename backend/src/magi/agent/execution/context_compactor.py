@@ -265,6 +265,9 @@ def _render_content_for_summary(content: Any) -> str:
             mime_type = str(block.get("mime_type") or "").strip()
             suffix = f" mime_type={mime_type}" if mime_type else ""
             rendered_blocks.append(f"[image input{suffix}]")
+        elif block_type in {"thinking", "redacted_thinking", "reasoning"}:
+            # Reasoning is opaque replay data, never summary material.
+            continue
         elif block_type == "tool_use":
             rendered_call = _render_tool_call_for_summary(block)
             if rendered_call:

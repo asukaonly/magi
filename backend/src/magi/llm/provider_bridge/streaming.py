@@ -165,8 +165,8 @@ class ProviderBridgeChatStreamingMixin:
         stream = await host.llm._client.messages.create(**anthropic_kwargs)
         in_thinking = False
         raw_logger = RawProviderResponseLogger(host.llm, event_context)
-        async with stream:
-            async for event in stream:
+        async with stream as events:
+            async for event in events:
                 raw_logger.log_chunk(event)
                 event_payload, in_thinking = self._anthropic_chat_event_to_payload(
                     event,

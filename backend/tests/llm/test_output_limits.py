@@ -3,6 +3,8 @@
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 
+from contextlib import aclosing
+
 import pytest
 
 from magi.config.models import ThinkingDepth
@@ -81,7 +83,7 @@ async def test_anthropic_fills_required_cap_and_retains_truncated_usage(streamin
         NS(type="message_delta", delta=NS(stop_reason="max_tokens"), usage=NS(output_tokens=4_096)),
     ]) if streaming else NS(content=[NS(type="text", text="partial")],
                             stop_reason="max_tokens", usage=usage))
-    bridge, create = bridge_for("anthropic", result)
+    bridge, create = bridge_for("anthropic", aclosing(result) if streaming else result)
     with pytest.raises(OutputLimitReached) as caught:
         await invoke(bridge, streaming, tools)
     assert create.await_args.kwargs["max_tokens"] == 65_536

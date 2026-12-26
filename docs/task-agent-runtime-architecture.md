@@ -1786,7 +1786,14 @@ local status subsets.
 Terminal promotion canonicalizes the provider-neutral
 transcript at this ownership boundary: an assistant tool-call message survives
 only when the immediately following tool results answer every declared call ID
-exactly once. An incomplete assistant/tool group and any orphan tool result are
+exactly once. Both function calls and native assistant tool-use blocks declare
+IDs. The provider boundary translates tools, groups parallel results into one
+Messages user turn and maps cache positions after grouping. Native response
+blocks retain their order and signatures across replays. Private reasoning
+stays out of summaries and cross-provider requests. See the Messages
+[tool definitions](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools)
+and [result ordering](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls).
+An incomplete assistant/tool group and any orphan tool result are
 removed before the runtime outcome is appended. The model boundary enforces the
 same invariant defensively before every provider call and records only privacy-
 safe repair counts, so an interrupted historical run cannot poison a later
