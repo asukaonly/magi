@@ -34,6 +34,7 @@ _MAX_COMPLETION_DRAIN_ITEMS = 500
 
 _STATUS_TO_KIND = {
     BackgroundTaskStatus.SUCCEEDED: OutreachKind.TASK_COMPLETED,
+    BackgroundTaskStatus.PARTIAL: OutreachKind.TASK_PARTIAL,
     BackgroundTaskStatus.FAILED: OutreachKind.TASK_FAILED,
     BackgroundTaskStatus.CANCELLED: OutreachKind.TASK_CANCELLED,
 }
@@ -86,7 +87,7 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
     if kind is None:
         return None
 
-    if task.status is BackgroundTaskStatus.SUCCEEDED:
+    if task.status in {BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL}:
         facts = (task.summary or "").strip()
     elif task.status is BackgroundTaskStatus.FAILED:
         facts = (task.error or "").strip() or "unknown error"

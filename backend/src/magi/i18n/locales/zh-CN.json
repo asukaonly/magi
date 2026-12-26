@@ -347,6 +347,7 @@
       "cold": "{name} 还在认识你 · 跟我多聊聊"
     },
     "outreach": {
+      "partial": "后台任务部分完成，{facts}",
       "failed": "后台任务失败，{facts}",
       "cancelled": "后台任务已取消，{facts}",
       "no_details": "暂无详情"

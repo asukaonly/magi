@@ -67,6 +67,11 @@ async def test_status_pagination_and_live_updates(task_context):
     await _task(store, status=BackgroundTaskStatus.SUCCEEDED)
     running = [await _task(store, status=BackgroundTaskStatus.RUNNING) for _ in range(3)]
     tool = TaskQueryTool()
+    partial = await _task(store, status=BackgroundTaskStatus.PARTIAL)
+    status = next(p for p in tool.get_schema().parameters if p.name == "status")
+    assert set(status.enum) == {state.value for state in BackgroundTaskStatus}
+    delivered = await tool.execute({"status": "partial"}, context)
+    assert [item["task_id"] for item in delivered.data["tasks"]] == [partial.task_id]
     first = await tool.execute({"status": "running", "limit": 2}, context)
     assert len(first.data["tasks"]) == 2
     assert first.data["has_more"]

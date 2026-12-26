@@ -260,6 +260,7 @@
       "description": "When the planner decides a turn should run in the background, it will appear here."
     },
     "status": {
+      "partial": "Partially completed",
       "suspended_waiting_user": "Waiting for your answer",
       "pending": "Queued",
       "running": "Running",

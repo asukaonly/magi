@@ -15,7 +15,7 @@ from ..background.contracts import BackgroundTask, BackgroundTaskSpec, Backgroun
 from ..cancel import EventCancelToken
 from ...core.async_cleanup import finish_cleanup
 from ..execution.task_budget import current_task_budget, reserve_task_worker_launches
-from .child_preset import (
+from ..execution.child_preset import (
     ChildRunPreset,
     parent_reasoning_policy_from_env,
     parent_reasoning_state_from_env,

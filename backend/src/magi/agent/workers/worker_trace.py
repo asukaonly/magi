@@ -234,8 +234,8 @@ class WorkerTraceMixin:
         )
 
     async def _emit_worker_completed_trace(self, run_state: WorkerRunState) -> None:
-        await self._emit_worker_terminal_trace(run_state=run_state, status="completed")
-        await self._emit_worker_attempt_terminal_trace(run_state=run_state, status="completed")
+        await self._emit_worker_terminal_trace(run_state=run_state, status=run_state.status)
+        await self._emit_worker_attempt_terminal_trace(run_state=run_state, status=run_state.status)
 
     async def _emit_worker_failed_trace(self, run_state: WorkerRunState) -> None:
         await self._emit_worker_terminal_trace(run_state=run_state, status="failed")
@@ -446,7 +446,7 @@ def _worker_error_payload(
     error_type: str,
     fallback_message: str,
 ) -> ToolError | None:
-    if status == "completed":
+    if status in {"completed", "partial"}:
         return None
     error_text = run_state.error or run_state.failure_reason or fallback_message
     return ToolError(type=error_type, message=error_text)

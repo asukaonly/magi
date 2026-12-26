@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from magi.agent.workers.child_preset import ChildRunPreset
+from magi.agent.execution.child_preset import ChildRunPreset
 from magi.agent.workers.worker_manager import ChildRunCoordinator
 from magi.agent.workers.worker_state import WorkerRunState
 from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool

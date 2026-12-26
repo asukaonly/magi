@@ -14,7 +14,7 @@ from magi.runtime_trace.subscribers.runtime_trace_subscriber import (
     RuntimeTraceSubscriber,
 )
 from magi.agent.runtime_tools import AgentTool, WorkerRunState
-from magi.agent.workers.child_preset import ChildRunPreset
+from magi.agent.execution.child_preset import ChildRunPreset
 from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
 
 

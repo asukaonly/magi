@@ -347,6 +347,7 @@
       "cold": "{name} is still getting to know you."
     },
     "outreach": {
+      "partial": "Background task partially completed. {facts}",
       "failed": "Background task failed: {facts}",
       "cancelled": "Background task cancelled: {facts}",
       "no_details": "(no details)"

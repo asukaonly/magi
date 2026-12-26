@@ -32,6 +32,8 @@ from ..cancel import CancelToken
 from ...control.run_control import null_run_control
 from ...context.runtime_world_state import build_runtime_world_state
 from ..turn_input import UserTurnInput
+from ..execution.child_preset import ChildRunPreset
+from ..execution.child_result import validate_child_result
 from ..execution.checkpoint import AgentRunCheckpoint
 from ..execution.function_calling.run_input import AgentRunRequest
 from ..execution.reasoning import ReasoningPolicy
@@ -41,6 +43,7 @@ from ..execution.task_budget import TaskExecutionBudgetStore, task_execution_bud
 from .contracts import (
     BackgroundTask,
     BackgroundTaskSpec,
+    BackgroundTaskStatus,
     BackgroundTaskTriggerSource,
 )
 from .executor import BackgroundTaskRunFn, BackgroundTaskRunResult
@@ -326,6 +329,24 @@ def build_background_run_fn(
         if outcome.status != "completed":
             detail = str(outcome.error_text or outcome.failure_reason or outcome.status).strip()
             raise RuntimeError(f"agent run ended with {outcome.status}: {detail}")
+        if spec.execution_preset and spec.execution_preset.startswith("child_"):
+            preset = ChildRunPreset(spec.execution_preset.removeprefix("child_"))
+            try:
+                child = validate_child_result(preset, summary)
+            except ValueError:
+                return BackgroundTaskRunResult(
+                    status=BackgroundTaskStatus.FAILED, error="INVALID_WORKER_RESULT",
+                )
+            return BackgroundTaskRunResult(
+                status={
+                    "success": BackgroundTaskStatus.SUCCEEDED,
+                    "failed": BackgroundTaskStatus.FAILED,
+                    "partial": BackgroundTaskStatus.PARTIAL,
+                }[child.result_status],
+                error=child.failure_reason if child.result_status == "failed" else None,
+                summary=child.summary,
+                result_payload=child.to_dict(),
+            )
         return BackgroundTaskRunResult(
             summary=summary,
             result_payload=outcome.to_dict(),

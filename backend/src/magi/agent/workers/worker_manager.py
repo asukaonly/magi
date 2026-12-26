@@ -11,12 +11,11 @@ from typing import Any, Callable, Dict, Optional
 from ...core.logger import get_logger
 from ...runtime_trace import RuntimeTraceStore
 from ...tools.registry import ToolRegistry, tool_registry
-from .child_preset import ChildRunPreset
+from ..execution.child_preset import ChildRunPreset
 from .worker_actions import WorkerActionMixin
 from .worker_execution import WorkerExecutionMixin
 from .worker_launch import WorkerLaunchMixin
 from .worker_prompting import WorkerPromptMixin
-from .worker_result_validation import WorkerResultValidationMixin
 from .worker_schema import WorkerSchemaMixin
 from .worker_state import WorkerRunState
 from .worker_status import WorkerStatusMixin
@@ -31,7 +30,6 @@ class ChildRunCoordinator(
     WorkerLaunchMixin,
     WorkerExecutionMixin,
     WorkerTraceMixin,
-    WorkerResultValidationMixin,
     WorkerPromptMixin,
     WorkerStatusMixin,
     WorkerSchemaMixin,

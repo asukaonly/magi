@@ -8,8 +8,8 @@ import json
 from typing import Any
 
 from ...config.models import ThinkingDepth
-from ..execution.reasoning import ReasoningPolicy, ReasoningPreference, ReasoningState
-from ..execution.tool_metadata import ToolEffectClass, resolve_tool_capability_metadata
+from .reasoning import ReasoningPolicy, ReasoningPreference, ReasoningState
+from .tool_metadata import ToolEffectClass, resolve_tool_capability_metadata
 
 
 class ChildRunPreset(str, Enum):

@@ -14,7 +14,7 @@ from ..workers.worker_schema import (
     build_worker_schema_examples,
     build_worker_schema_parameters,
 )
-from ..workers.child_preset import ChildRunPreset
+from ..execution.child_preset import ChildRunPreset
 
 # L12 -> L8 downward (legal): the agent tool still hands its sub-agents a
 # reference to the host tool registry so they can resolve their own tool set.

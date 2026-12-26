@@ -58,13 +58,7 @@ __all__ = [
 
 #: Statuses that represent a run-to-completion outcome worth notifying
 #: external observers about (completion handshake, UI refresh, etc.).
-TERMINAL_BACKGROUND_TASK_STATUSES: frozenset[BackgroundTaskStatus] = frozenset(
-    {
-        BackgroundTaskStatus.SUCCEEDED,
-        BackgroundTaskStatus.FAILED,
-        BackgroundTaskStatus.CANCELLED,
-    }
-)
+TERMINAL_BACKGROUND_TASK_STATUSES = BackgroundTaskStatus.terminal()
 
 #: Callback invoked after a background task reaches a terminal status.
 #: Implementations must be coroutine functions; raised exceptions are

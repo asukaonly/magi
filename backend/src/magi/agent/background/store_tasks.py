@@ -339,18 +339,15 @@ class BackgroundTaskRowStoreMixin:
         await self.initialize()
         cutoff = (now if now is not None else time.time()) - retention_seconds
         async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
+            statuses = [status.value for status in BackgroundTaskStatus.terminal()]
+            placeholders = ",".join("?" for _ in statuses)
             cursor = await db.execute(
-                """
+                f"""
                 SELECT task_id FROM background_tasks
-                WHERE status IN (?, ?, ?)
+                WHERE status IN ({placeholders})
                   AND COALESCE(finished_at, updated_at) < ?
                 """,
-                (
-                    BackgroundTaskStatus.SUCCEEDED.value,
-                    BackgroundTaskStatus.FAILED.value,
-                    BackgroundTaskStatus.CANCELLED.value,
-                    cutoff,
-                ),
+                (*statuses, cutoff),
             )
             rows = await cursor.fetchall()
             task_ids = [str(row[0]) for row in rows]

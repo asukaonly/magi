@@ -119,7 +119,7 @@ def normalize_completion(
         not outcome_id
         or not session_id
         or not task_id
-        or task_status not in {"succeeded", "failed", "cancelled"}
+        or task_status not in {"succeeded", "partial", "failed", "cancelled"}
     ):
         return None
     task_attempt = nonnegative_int(completion.task_attempt)

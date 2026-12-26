@@ -1357,6 +1357,13 @@ appropriate when the parent can continue useful independent work before using
 - bounded iteration/await timeouts;
 - cancellation propagation and structured result validation.
 
+Foreground and background children use the same typed result validator in
+`agent/execution/child_result.py`. A completed model call still needs a valid
+business result. Invalid and reported failures end as failed. Partial delivery
+is a distinct terminal state in storage, notifications and the task view.
+Preserve structured findings and gaps on partial or reported failure. Only a
+successful business result can satisfy the parent as a completed child.
+
 Presets are capability policies, not semantic task classes:
 
 - `read_only` — read-only tools, low baseline reasoning;

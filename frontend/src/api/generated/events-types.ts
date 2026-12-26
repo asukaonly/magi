@@ -109,6 +109,11 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             /**
+             * Allow Memory Lookup
+             * @default true
+             */
+            allow_memory_lookup: boolean;
+            /**
              * Context Sources
              * @default []
              */
@@ -158,10 +163,20 @@ export interface components {
             reasoning_policy: {
                 [key: string]: unknown;
             };
+            /**
+             * Requires Authorization
+             * @default false
+             */
+            requires_authorization: boolean;
             /** Run Id */
             run_id: string;
             /** Selected Tools */
             selected_tools: string[];
+            /**
+             * Serial Task Ids
+             * @default []
+             */
+            serial_task_ids: string[];
             /** Session Id */
             session_id: string;
             /**
@@ -210,17 +225,17 @@ export interface components {
          *     The valid transitions are:
          *
          *     * ``pending`` → ``running`` (slot acquired) | ``cancelled``
-         *     * ``running`` → ``cancelling`` | ``succeeded`` | ``failed``
+         *     * ``running`` → ``cancelling`` | ``succeeded`` | ``partial`` | ``failed``
          *       | ``suspended_waiting_user``
          *     * ``suspended_waiting_user`` → ``running`` (user answered the prompt)
          *       | ``cancelling``
          *     * ``cancelling`` → ``cancelled``
          *     * ``failed`` / ``cancelled`` → ``pending`` on retry (new ``attempt_index``)
          *
-         *     Succeeded tasks are terminal.
+         *     Succeeded and partial tasks are terminal.
          * @enum {string}
          */
-        BackgroundTaskStatus: "pending" | "running" | "cancelling" | "cancelled" | "succeeded" | "failed" | "suspended_waiting_user";
+        BackgroundTaskStatus: "pending" | "running" | "cancelling" | "cancelled" | "succeeded" | "partial" | "failed" | "suspended_waiting_user";
         /**
          * BackgroundTaskTriggerSource
          * @description How a task was launched. Used for auditing and dispatcher metrics.

@@ -208,6 +208,11 @@
             "default": null,
             "title": "Agent Run Checkpoint"
           },
+          "allow_memory_lookup": {
+            "default": true,
+            "title": "Allow Memory Lookup",
+            "type": "boolean"
+          },
           "context_sources": {
             "default": [],
             "items": {
@@ -286,6 +291,11 @@
             "title": "Reasoning Policy",
             "type": "object"
           },
+          "requires_authorization": {
+            "default": false,
+            "title": "Requires Authorization",
+            "type": "boolean"
+          },
           "run_id": {
             "title": "Run Id",
             "type": "string"
@@ -295,6 +305,14 @@
               "type": "string"
             },
             "title": "Selected Tools",
+            "type": "array"
+          },
+          "serial_task_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Serial Task Ids",
             "type": "array"
           },
           "session_id": {
@@ -394,6 +412,7 @@
           "execution_preset",
           "reasoning_policy",
           "parent_run_id",
+          "serial_task_ids",
           "final_response_json_mode",
           "context_sources",
           "workspace_path",
@@ -403,6 +422,8 @@
           "max_iterations",
           "timeout_seconds",
           "task_budget_root_turn_id",
+          "requires_authorization",
+          "allow_memory_lookup",
           "agent_run_checkpoint",
           "pending_message_id"
         ],
@@ -410,13 +431,14 @@
         "type": "object"
       },
       "BackgroundTaskStatus": {
-        "description": "Lifecycle states for a background task.\n\nThe valid transitions are:\n\n* ``pending`` → ``running`` (slot acquired) | ``cancelled``\n* ``running`` → ``cancelling`` | ``succeeded`` | ``failed``\n  | ``suspended_waiting_user``\n* ``suspended_waiting_user`` → ``running`` (user answered the prompt)\n  | ``cancelling``\n* ``cancelling`` → ``cancelled``\n* ``failed`` / ``cancelled`` → ``pending`` on retry (new ``attempt_index``)\n\nSucceeded tasks are terminal.",
+        "description": "Lifecycle states for a background task.\n\nThe valid transitions are:\n\n* ``pending`` → ``running`` (slot acquired) | ``cancelled``\n* ``running`` → ``cancelling`` | ``succeeded`` | ``partial`` | ``failed``\n  | ``suspended_waiting_user``\n* ``suspended_waiting_user`` → ``running`` (user answered the prompt)\n  | ``cancelling``\n* ``cancelling`` → ``cancelled``\n* ``failed`` / ``cancelled`` → ``pending`` on retry (new ``attempt_index``)\n\nSucceeded and partial tasks are terminal.",
         "enum": [
           "pending",
           "running",
           "cancelling",
           "cancelled",
           "succeeded",
+          "partial",
           "failed",
           "suspended_waiting_user"
         ],

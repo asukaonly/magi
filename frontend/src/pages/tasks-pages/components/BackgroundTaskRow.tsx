@@ -11,6 +11,7 @@ export const statusToneClass = (status: BackgroundTaskStatus): string => {
     case 'running':
       return 'bg-emerald-500/15 text-emerald-500';
     case 'suspended_waiting_user':
+    case 'partial':
     case 'pending':
       return 'bg-amber-500/15 text-amber-500';
     case 'cancelling':

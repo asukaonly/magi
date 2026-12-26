@@ -9,7 +9,7 @@ from typing import Any
 
 from ..cancel import EventCancelToken
 from ..execution.reasoning import ReasoningPolicy
-from .child_preset import ChildRunPreset
+from ..execution.child_preset import ChildRunPreset
 
 DEFAULT_WORKER_MAX_ITERATIONS = 20
 MAX_WORKER_MAX_ITERATIONS = 50

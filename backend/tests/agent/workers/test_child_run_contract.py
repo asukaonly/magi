@@ -16,7 +16,8 @@ from magi.agent.execution.reasoning import (
     ReasoningState,
 )
 from magi.agent.runtime_tools.agent_tool import AgentTool
-from magi.agent.workers.child_preset import (
+from magi.agent.execution.child_result import validate_child_result
+from magi.agent.execution.child_preset import (
     ChildRunPreset,
     parse_child_preset,
     resolve_child_reasoning_policy,
@@ -316,12 +317,11 @@ def test_workspace_write_results_require_artifacts_verified_success_and_partial_
         base["gaps"] = []
     if case == "partial-no-next-steps":
         base["next_steps"] = []
-    coordinator = ChildRunCoordinator()
     if error:
         with pytest.raises(ValueError, match=error):
-            coordinator._validate_worker_result(ChildRunPreset.WORKSPACE_WRITE, json.dumps(base))
+            validate_child_result(ChildRunPreset.WORKSPACE_WRITE, json.dumps(base))
     else:
-        result = coordinator._validate_worker_result(
+        result = validate_child_result(
             ChildRunPreset.WORKSPACE_WRITE, json.dumps(base)
         )
         assert result.result_status == base["result_status"]
@@ -329,3 +329,26 @@ def test_workspace_write_results_require_artifacts_verified_success_and_partial_
         assert [v.status for v in result.verification] == ["passed"]
         assert result.gaps == tuple(base["gaps"])
         assert result.next_steps == tuple(base["next_steps"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "expected"), [
+    ("partial", "partial"), ("success", "completed"), ("failed", "failed"),
+])
+async def test_foreground_child_delivery(status, expected):
+    from magi.agent.execution.function_calling.types import ExecutionOutcome
+
+    run = _state()
+    coordinator = ChildRunCoordinator()
+    outcome = ExecutionOutcome(
+        status="completed", content=json.dumps({
+            "result_status": status, "summary": "Part one", "records": [{"id": 1}],
+            "findings": [], "evidence": [], "gaps": ["gap"], "next_steps": ["finish"],
+            "failure_reason": "NO_SOURCE" if status == "failed" else None,
+        }),
+    )
+    await coordinator._handle_worker_outcome(run, outcome)
+    delivered = coordinator._build_run_result(run)
+    assert delivered.success == (expected == "completed")
+    assert delivered.data["status"] == expected
+    assert delivered.data["result"]["records"] == [{"id": 1}]

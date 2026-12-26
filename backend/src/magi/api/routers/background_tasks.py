@@ -189,12 +189,7 @@ async def dismiss_background_task(task_id: str) -> dict[str, Any]:
                 task_id=task_id,
             ),
         )
-    terminal = {
-        BackgroundTaskStatus.SUCCEEDED,
-        BackgroundTaskStatus.FAILED,
-        BackgroundTaskStatus.CANCELLED,
-    }
-    if existing.status not in terminal:
+    if not existing.status.is_terminal:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=core_i18n.t(

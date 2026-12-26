@@ -1,7 +1,7 @@
 """Runs a single BackgroundTask attempt to completion.
 
 The executor is deliberately thin: it owns the state-machine transitions
-(``pending → running → succeeded | failed | cancelled``) and the event
+(``pending → running → succeeded | partial | failed | cancelled``) and the event
 log, but delegates the actual work to a pluggable ``run_fn``. This lets
 phase 2 ship the lifecycle scaffolding in isolation — phase 3 plugs in
 ``FunctionCallingOrchestrator.run`` as the concrete run
@@ -47,10 +47,18 @@ logger = structlog.get_logger(__name__)
 
 @dataclass(slots=True)
 class BackgroundTaskRunResult:
-    """Structured successful outcome returned by a ``run_fn``."""
+    """Validated business outcome returned by a ``run_fn``."""
 
     summary: str | None = None
     result_payload: dict[str, Any] = field(default_factory=dict)
+    status: BackgroundTaskStatus = BackgroundTaskStatus.SUCCEEDED
+    error: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.status not in {BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL, BackgroundTaskStatus.FAILED}:
+            raise ValueError("Background result requires a terminal business status")
+        if (self.status is BackgroundTaskStatus.FAILED) != bool(self.error):
+            raise ValueError("Only failed results must have an error")
 
 
 BackgroundTaskRunFn = Callable[
@@ -138,7 +146,7 @@ class BackgroundTaskExecutor:
             )
             return task
 
-        await self._transition_to_succeeded(task, result)
+        await self._persist_result(task, result)
         return task
 
     # ------------------------------------------------------------------
@@ -163,14 +171,15 @@ class BackgroundTaskExecutor:
             ),
         )
 
-    async def _transition_to_succeeded(
+    async def _persist_result(
         self,
         task: BackgroundTask,
         result: BackgroundTaskRunResult,
     ) -> None:
         previous = task.status
         now = self._clock()
-        task.status = BackgroundTaskStatus.SUCCEEDED
+        task.status = result.status
+        task.error = result.error
         task.summary = result.summary
         task.result_payload = dict(result.result_payload or {})
         task.finished_at = now
@@ -181,28 +190,16 @@ class BackgroundTaskExecutor:
                 task_id=task.task_id,
                 attempt_index=task.attempt_index,
                 from_status=previous,
-                to_status=BackgroundTaskStatus.SUCCEEDED,
+                to_status=result.status,
+                message=result.error or "",
             ),
         )
 
     async def _transition_to_failed(
         self, task: BackgroundTask, *, reason: str
     ) -> None:
-        previous = task.status
-        now = self._clock()
-        task.status = BackgroundTaskStatus.FAILED
-        task.error = reason
-        task.finished_at = now
-        task.updated_at = now
-        await self._store.persist_terminal_transition(
-            task,
-            BackgroundTaskEvent.transition(
-                task_id=task.task_id,
-                attempt_index=task.attempt_index,
-                from_status=previous,
-                to_status=BackgroundTaskStatus.FAILED,
-                message=reason,
-            ),
+        await self._persist_result(
+            task, BackgroundTaskRunResult(status=BackgroundTaskStatus.FAILED, error=reason)
         )
 
     async def _transition_to_cancelled(

@@ -7,15 +7,16 @@ behavior — the store owns IO, the manager owns lifecycle transitions.
 
 from __future__ import annotations
 
-from copy import deepcopy
 from collections.abc import Awaitable, Callable
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
 from time import time
 from typing import Any
+from uuid import uuid4
 
 from magi_plugin_sdk.run_trigger import RunTrigger
-from uuid import uuid4
+from pydantic.json_schema import SkipJsonSchema
 
 
 class BackgroundTaskStatus(str, Enum):
@@ -24,14 +25,14 @@ class BackgroundTaskStatus(str, Enum):
     The valid transitions are:
 
     * ``pending`` → ``running`` (slot acquired) | ``cancelled``
-    * ``running`` → ``cancelling`` | ``succeeded`` | ``failed``
+    * ``running`` → ``cancelling`` | ``succeeded`` | ``partial`` | ``failed``
       | ``suspended_waiting_user``
     * ``suspended_waiting_user`` → ``running`` (user answered the prompt)
       | ``cancelling``
     * ``cancelling`` → ``cancelled``
     * ``failed`` / ``cancelled`` → ``pending`` on retry (new ``attempt_index``)
 
-    Succeeded tasks are terminal.
+    Succeeded and partial tasks are terminal.
     """
 
     PENDING = "pending"
@@ -39,12 +40,13 @@ class BackgroundTaskStatus(str, Enum):
     CANCELLING = "cancelling"
     CANCELLED = "cancelled"
     SUCCEEDED = "succeeded"
+    PARTIAL = "partial"
     FAILED = "failed"
     SUSPENDED_WAITING_USER = "suspended_waiting_user"
 
     @classmethod
     def terminal(cls) -> frozenset["BackgroundTaskStatus"]:
-        return frozenset({cls.SUCCEEDED, cls.FAILED, cls.CANCELLED})
+        return frozenset({cls.SUCCEEDED, cls.PARTIAL, cls.FAILED, cls.CANCELLED})
 
     @property
     def is_terminal(self) -> bool:
@@ -139,7 +141,7 @@ class BackgroundTaskSpec:
     batch, and manually-created tasks leave it unset and use ``task_id`` as
     their background-owned budget identity.
     """
-    before_dispatch: Callable[[], Awaitable[None]] | None = field(default=None, repr=False, compare=False)
+    before_dispatch: SkipJsonSchema[Callable[[], Awaitable[None]] | None] = field(default=None, repr=False, compare=False)
     requires_authorization: bool = False
     allow_memory_lookup: bool = True
     agent_run_checkpoint: dict[str, Any] | None = None

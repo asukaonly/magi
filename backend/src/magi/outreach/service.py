@@ -130,6 +130,7 @@ class OutreachService:
             payload.get("background_task_status")
             or {
                 "task_completed": "succeeded",
+                "task_partial": "partial",
                 "task_failed": "failed",
                 "task_cancelled": "cancelled",
             }.get(intent.kind.value)

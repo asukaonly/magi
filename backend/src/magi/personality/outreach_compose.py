@@ -29,6 +29,7 @@ _GROUNDING_GUARD = (
 
 _KIND_HINT = {
     "task_completed": "The task finished successfully.",
+    "task_partial": "The task is only partially complete. Clearly mention what remains.",
     "task_failed": "The task failed.",
     "task_cancelled": "The task was cancelled.",
 }
@@ -39,6 +40,8 @@ def _fallback_template(*, kind: str, title: str, facts: str) -> str:
     facts = (facts or "").strip() or t("personality.outreach.no_details", language=locale)
     if kind == "task_completed":
         return facts
+    if kind == "task_partial":
+        return t("personality.outreach.partial", language=locale, facts=facts)
     if kind == "task_failed":
         return t("personality.outreach.failed", language=locale, facts=facts)
     if kind == "task_cancelled":

@@ -31,7 +31,7 @@ const isActiveStatus = (status: BackgroundTaskStatus): boolean =>
   ACTIVE_STATUSES.includes(status);
 
 const isTerminalStatus = (status: BackgroundTaskStatus): boolean =>
-  status === 'succeeded' || status === 'failed' || status === 'cancelled';
+  status === 'succeeded' || status === 'partial' || status === 'failed' || status === 'cancelled';
 
 const summarizeExecutionPayload = (
   payload: Record<string, unknown> | null | undefined,
