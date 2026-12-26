@@ -99,6 +99,10 @@ async def test_http_timeout_starts_after_admission_and_keeps_guard() -> None:
             call = asyncio.create_task(
                 bridge.chat("system", [], timeout_seconds=0.05, before_dispatch=guard)
             )
+            async def wait_for_queue():
+                while limiter.get_stats(key).waiting != 1:
+                    await asyncio.sleep(0)
+            await asyncio.wait_for(wait_for_queue(), timeout=1)
             await asyncio.sleep(0.08)
             guard.assert_not_awaited()
         assert await call == "ok"

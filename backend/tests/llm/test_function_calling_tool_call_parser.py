@@ -345,7 +345,7 @@ async def test_max_iterations_fallback_does_not_execute_tool_markup(with_memory)
     async def _fake_call_llm_without_tools(**kwargs):  # type: ignore[no-untyped-def]
         from copy import deepcopy
 
-        captured_calls.append(deepcopy(kwargs))
+        captured_calls.append({**kwargs, "messages": deepcopy(kwargs["messages"])})
         _fake_call_llm_without_tools.calls += 1
         if _fake_call_llm_without_tools.calls == 1:
             return {
@@ -858,7 +858,7 @@ async def test_execute_with_tools_replans_after_recoverable_tool_failure(error_c
     async def _fake_call_llm_with_tools(**kwargs):  # type: ignore[no-untyped-def]
         from copy import deepcopy
 
-        llm_calls.append(deepcopy(kwargs))
+        llm_calls.append({**kwargs, "messages": deepcopy(kwargs["messages"])})
         call_index = len(llm_calls)
         if call_index == 1:
             return {
