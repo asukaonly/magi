@@ -1991,6 +1991,11 @@ cancellation records unconfirmed items for review and prevents direct background
 retry. Interrupted cancellation stays cancelled after restart. Failed attempts
 still use the item retry budget. Handler prompts never determine ownership.
 
+Creating, reviewing or resuming a batch requires an accepting manager before
+any command is persisted. A dispatch failure returns the durable job ID and
+fences runnable work for inspection. An interrupted enqueue releases only
+claims without a durable task. Status remains available while disabled.
+
 Only the originating foreground conversation can inspect review payloads or
 change job state. The host registers `batch_control` for paged status, whole-job
 pause and explicit resume. A pause fences claims before cancelling current

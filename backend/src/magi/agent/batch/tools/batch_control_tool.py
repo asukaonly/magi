@@ -4,49 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from magi_plugin_sdk import ParameterType, Tool, ToolExecutionContext, ToolParameter, ToolResult, ToolSchema
+from magi_plugin_sdk import ParameterType, Tool, ToolParameter, ToolResult, ToolSchema
 
-from ...background.provider import get_optional_background_task_manager
-from ..contracts import BatchJob, BatchJobStatus
-from ..driver import BatchDriver
-from ..store import BatchStore, default_batch_store
+from magi.core.tool_context import ToolExecutionContext
 
-
-async def owned_job(store: BatchStore, job_id: str, context: ToolExecutionContext) -> BatchJob | None:
-    """Do not expose review evidence or decisions across conversations or to workers."""
-    if not job_id or context.task_id or context.execution_preset != "chat":
-        return None
-    job = await store.get_job(job_id)
-    if (
-        job and job.owner == context.env_vars.get("user_id")
-        and job.origin_session_id == context.env_vars.get("session_id")
-    ):
-        return job
-    return None
-
-
-def resolve_driver(tool: Tool, store: BatchStore) -> BatchDriver | None:
-    manager = get_optional_background_task_manager()
-    if manager is None or not manager.accepting_work:
-        return None
-    return BatchDriver(manager, tool_registry=tool._tool_registry_ref, store_factory=lambda: store)
-
-
-async def wake_job(tool: Tool, store: BatchStore, job_id: str) -> dict[str, Any]:
-    """RUNNING is the durable wake if this process cannot enqueue immediately."""
-    job = await store.get_job(job_id)
-    if job is None or job.status is not BatchJobStatus.RUNNING:
-        return {"status": job.status.value if job else "missing"}
-    driver = resolve_driver(tool, store)
-    if driver is None:
-        return {"status": job.status.value, "dispatch": "pending"}
-    try:
-        started = await driver.kickoff(job_id)
-    except Exception as exc:
-        job = await store.get_job(job_id)
-        return {"status": job.status.value if job else "missing", "dispatch": "failed", "error": type(exc).__name__}
-    job = await store.get_job(job_id)
-    return {"status": job.status.value if job else "missing", "started": started}
+from ..contracts import BatchJobStatus
+from ..store import default_batch_store
+from ._runtime import owned_job, resolve_driver, unavailable, wake_job
 
 
 class BatchControlTool(Tool):
@@ -80,11 +44,14 @@ class BatchControlTool(Tool):
         if action == "pause":
             driver = resolve_driver(self, store)
             if driver is None:
-                return ToolResult(success=False, error="Background service unavailable", error_code="UNAVAILABLE")
+                return unavailable()
             await driver.pause(job.job_id)
         elif action == "resume":
+            driver = resolve_driver(self, store)
+            if driver is None:
+                return unavailable()
             if await store.set_paused(job.job_id, paused=False):
-                return ToolResult(success=True, data=await wake_job(self, store, job.job_id))
+                return await wake_job(driver, store, job.job_id)
             current = await store.get_job(job.job_id)
             if current and current.status is BatchJobStatus.PAUSED:
                 return ToolResult(

@@ -158,7 +158,7 @@ async def test_kickoff_respects_configured_pool_and_requested_concurrency(
     store, global_cap, requested, expected, runtime_paths_with_schema
 ):
     from unittest.mock import AsyncMock
-    from magi.agent.background import BackgroundTaskManager, BackgroundTaskStore
+    from magi.agent.background import BackgroundTaskAdmissionBlockedError, BackgroundTaskManager, BackgroundTaskStore
     from magi.config.models import BackgroundTasksSettings
 
     settings = (
@@ -175,7 +175,9 @@ async def test_kickoff_respects_configured_pool_and_requested_concurrency(
     manager.enqueue = AsyncMock()
     job = await _job(store, 20, batch_size=2, concurrency=requested)
     driver = _driver(manager, store)
-    assert await driver.kickoff(job.job_id) == 0
+    with pytest.raises(BackgroundTaskAdmissionBlockedError):
+        await driver.kickoff(job.job_id)
+    assert not await store.lease_owners(job.job_id)
     await manager.start()
     try:
         assert await driver.kickoff(job.job_id) == expected

@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from magi.core.tool_context import ToolExecutionContext
+
 from ..store import default_batch_store
-from .batch_control_tool import owned_job, wake_job
+from ._runtime import owned_job, resolve_driver, unavailable, wake_job
 
 # agent.batch.tools is host runtime-control code (L12). Import the Tool base +
 # schema helpers straight from the SDK (downward, legal), mirroring how
@@ -13,7 +15,6 @@ from magi_plugin_sdk import (
     ParameterType,
     Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -76,6 +77,9 @@ class BatchReviewTool(Tool):
             decision == "override" and not isinstance(parameters.get("data"), dict)
         ):
             return ToolResult(success=False, error="Invalid review inputs", error_code="INVALID_PARAMETERS")
+        driver = resolve_driver(self, store)
+        if driver is None:
+            return unavailable()
         applied = await store.apply_review(
             job.job_id, parameters["item_id"], decision, review_version=version, data=parameters.get("data"),
         )
@@ -84,5 +88,4 @@ class BatchReviewTool(Tool):
                 success=False, error="Review already resolved or superseded. Refresh batch_control status.",
                 error_code="STALE_BATCH_REVIEW", metadata={"effect_state": "none"},
             )
-        wake = await wake_job(self, store, job.job_id)
-        return ToolResult(success=True, data={"job_id": job.job_id, "applied": True, **wake})
+        return await wake_job(driver, store, job.job_id, applied=True)

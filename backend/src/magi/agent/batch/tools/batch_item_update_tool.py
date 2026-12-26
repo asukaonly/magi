@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from magi.core.tool_context import ToolExecutionContext
+
 from .. import BatchItemStatus, ItemOutcome
 from ..store import default_batch_store
 
@@ -13,7 +15,6 @@ from magi_plugin_sdk import (
     ParameterType,
     Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -76,8 +77,9 @@ class BatchItemUpdateTool(Tool):
         store = default_batch_store()
         job = await store.get_job(job_id)
         if (
-            job is None or not context.task_id or context.env_vars.get("user_id") != job.owner
-            or context.env_vars.get("session_id") != job.origin_session_id
+            job is None or not context.task_id or context.execution_preset != "batch"
+            or context.caller_user_id != job.owner
+            or context.caller_session_id != job.origin_session_id
             or any(not isinstance(oc.item_id, str) or not oc.item_id for oc in outcomes)
         ):
             return ToolResult(success=False, error="Batch owner mismatch", error_code="PERMISSION_DENIED")

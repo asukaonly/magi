@@ -4,7 +4,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Dict
 
+from magi.core.tool_context import ToolExecutionContext
+
 from .. import BatchJobStatus
+from ._runtime import is_foreground, resolve_driver, unavailable, wake_job
 from ..enumerator import enumerate_seed, scoped_seed
 from ..store import default_batch_store
 from ..tool_selection import BatchToolSelectionError, resolve_batch_tool_names
@@ -16,7 +19,6 @@ from magi_plugin_sdk import (
     ParameterType,
     Tool,
     ToolErrorCode,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -84,6 +86,12 @@ class BatchCreateTool(Tool):
     async def execute(
         self, parameters: Dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
+        if not is_foreground(context):
+            return ToolResult(success=False, error="A foreground session is required", error_code="PERMISSION_DENIED")
+        store = default_batch_store()
+        driver = resolve_driver(self, store)
+        if driver is None:
+            return unavailable()
         seed_spec = parameters.get("seed_spec") or {}
         handler_prompt = parameters.get("handler_prompt")
         handler_ref = parameters.get("handler_ref") or "inline"
@@ -120,37 +128,24 @@ class BatchCreateTool(Tool):
         if handler_prompt:
             handler_config["prompt"] = handler_prompt  # inline handler; no skill needed
 
-        store = default_batch_store()
-        owner = context.env_vars.get("user_id") or "local_user"
         job = await store.create_job(
             title=parameters.get("title") or "Batch job",
-            owner=owner,
-            origin_session_id=context.env_vars.get("session_id") or "",
+            owner=context.caller_user_id,
+            origin_session_id=context.caller_session_id,
             origin_turn_id=context.env_vars.get("turn_id") or "",
             handler_ref=handler_ref,
             handler_config=handler_config,
             seed_spec=seed_spec,
             concurrency=int(parameters.get("concurrency") or 3),
         )
-        # inputs is a lazy iterator; add_items consumes it and returns the count.
-        total_items = await store.add_items(job.job_id, inputs)
-        await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
-
-        # W1: fire the first batch through the real BackgroundManager. Surface
-        # the outcome in the result so failures are visible (not silently swallowed).
-        kickoff = "skipped"
         try:
-            from ...background.provider import resolve_background_task_manager
-            from ..driver import BatchDriver
-
-            started = await BatchDriver(
-                resolve_background_task_manager(),
-                tool_registry=registry,
-            ).kickoff(job.job_id)
-            kickoff = f"started {started} runs"
-        except Exception as exc:  # noqa: BLE001 - report kickoff failure, don't hide it
-            kickoff = f"kickoff failed: {type(exc).__name__}: {exc}"
-        return ToolResult(
-            success=True,
-            data={"job_id": job.job_id, "total_items": total_items, "kickoff": kickoff},
-        )
+            total_items = await store.add_items(job.job_id, inputs)
+            if await context.is_cancelled():
+                raise asyncio.CancelledError
+            if context.before_dispatch:
+                await context.before_dispatch()
+        except BaseException:
+            await store.set_job_status(job.job_id, BatchJobStatus.FAILED)
+            raise
+        await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
+        return await wake_job(driver, store, job.job_id, total_items=total_items)

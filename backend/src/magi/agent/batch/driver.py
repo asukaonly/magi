@@ -18,7 +18,9 @@ from typing import Any
 
 from magi_plugin_sdk.run_trigger import RunTrigger
 
-from ..background import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource
+from ..background import (
+    BackgroundTask, BackgroundTaskAdmissionBlockedError, BackgroundTaskSpec, BackgroundTaskTriggerSource,
+)
 from ..background.contracts import BackgroundTaskStatus
 from .contracts import BatchJob, BatchJobStatus, BatchRunIdentity
 from .runner import (
@@ -79,7 +81,7 @@ class BatchDriver:
         owner = items[0].lease_owner
         try:
             await self._manager.enqueue(spec, task_id=owner)
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             # A queue wake can fail after durable admission. Only release a missing task.
             if await self._manager.get_task(owner) is None:
                 await self._store_factory().settle_lease(job.job_id, owner, orphaned=True)
@@ -150,8 +152,10 @@ class BatchDriver:
         """Drive a durable running job, including an empty manifest awaiting closure."""
         store = self._store_factory()
         job = await store.get_job(job_id)
-        if job is None or job.status is not BatchJobStatus.RUNNING or not self._manager.accepting_work:
+        if job is None or job.status is not BatchJobStatus.RUNNING:
             return 0
+        if not self._manager.accepting_work:
+            raise BackgroundTaskAdmissionBlockedError("Background service unavailable")
         tools = await self._admit_job(store, job)
         return await replenish_job(
             store, job, enqueue_run=self._enqueue_admitted(tools), target_n=self._effective_n(job),
