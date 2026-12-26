@@ -8,6 +8,7 @@ from magi.runtime_trace.run_events import AgentRunEventType
 
 from ....config.models import ThinkingDepth
 from ....llm.cancellable_client import CancellationRaised, RetractRaised
+from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
 from ...cancel import CancelToken, null_cancel_token
 from ..action_receipts import receipt_gap
 from ..model_context_port import ModelContextRunClosedError
@@ -126,6 +127,11 @@ class FunctionCallingStepExecutor:
         if terminal_outcome is not None:
             return terminal_outcome
         if response is None:  # pragma: no cover - helper contract guard
+            return FunctionCallingStepOutcome(status="aborted", iteration=iteration)
+        if control is not None and not control.input_queue.is_empty():
+            # This decision predates pending user input. It owns no tool effect,
+            # assistant history entry or deliverable. The loop owns the drain.
+            await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label="instruction_changed"))
             return FunctionCallingStepOutcome(status="aborted", iteration=iteration)
         if isinstance(response.get("context_usage"), dict):
             state.latest_context_usage = dict(response["context_usage"])

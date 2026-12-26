@@ -793,6 +793,16 @@ safe-boundary control/input drain
        blocked   -> finish with a governed blocked outcome
 ```
 
+The inbox has one consuming boundary. Before committing a provider decision
+and immediately before dispatch after permission waits, the host checks for
+newer inputs without consuming them. A stale decision owns no new effect. The
+next boundary injects each correction once. A late input during no-tools
+finalization stays with the session handoff. Explicit user constraints and the
+memory-lookup grant travel in private checkpoints. Runtime repair instructions
+remain in working context but cannot become user-authored proof. An opt-out is
+inherited by following children. The current instruction revision determines
+claim checks and streaming holds even when the initial turn needed neither.
+
 The runtime owns maximum iterations, model/worker reservations, timeouts,
 permission waits, effect identities, repair bounds, context compaction, and
 cancellation checks. The model owns semantic decomposition and the choice of

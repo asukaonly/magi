@@ -75,7 +75,7 @@ class _RunModelResources:
     bridge: LLMProviderBridge | None
     compactor: ContextCompactor
     before_dispatch: Callable[[], Awaitable[None]] | None = None
-    allow_memory_lookup: bool = True
+    input_queue: RunInputInbox | None = None
 
 
 class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
@@ -202,13 +202,14 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             before_dispatch=before_dispatch, control=control,
         )
 
+    def instruction_current(self) -> bool:
+        """Recheck after an approval wait and immediately before dispatch."""
+        queue = self._current_model_resources().input_queue
+        return queue is None or queue.is_empty()
+
     @property
     def dispatch_check(self) -> Callable[[], Awaitable[None]] | None:
         return self._current_model_resources().before_dispatch
-
-    @property
-    def allow_memory_lookup(self) -> bool:
-        return self._current_model_resources().allow_memory_lookup
 
     @property
     def llm(self) -> LLMAdapter | None:
@@ -379,7 +380,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         model_token = self._model_resources.set(replace(
             current, compactor=self._new_context_compactor(request.before_dispatch, request.control),
             bridge=bridge, before_dispatch=request.before_dispatch,
-            allow_memory_lookup=request.allow_memory_lookup,
+            input_queue=request.control.input_queue if request.control else None,
         ))
         try:
             async with task_execution_budget_scope():
@@ -551,6 +552,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
                 origin_turn_id=str(message.metadata.get("turn_id") or "").strip() or None,
             )
             state.messages.append(model_message)
+            state.owner_input = f"{state.owner_input}\n{content}".strip()
             state.instruction_version += 1
             state.active_instruction_count += 1
             injected.append(
@@ -674,6 +676,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             run_plan_version=plan.version if plan is not None else 0,
             instruction_version=state.instruction_version,
             active_instruction_count=state.active_instruction_count,
+            owner_input=state.owner_input,
             selected_tool_names=list(state.selected_tool_names),
             repair_iterations=state.repair_iterations,
             tool_evidence=list(state.tool_evidence),

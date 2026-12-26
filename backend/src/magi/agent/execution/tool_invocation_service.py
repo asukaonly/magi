@@ -76,6 +76,7 @@ class InvocationContext:
     authorize_call: Callable[[ToolCall], Awaitable[Any | None]] | None = None
     trigger: str = "model"
     effect_receipt: ToolEffectReceipt | None = None
+    instruction_current: Callable[[], bool] | None = None
 
 
 @dataclass(slots=True)
@@ -203,6 +204,12 @@ class ToolInvocationService:
                 if await ctx.execution_context.is_cancelled():
                     await _settle_interrupted_attempt(effect_attempt, "CANCELLED", dispatched=False)
                     return _effect_denied_result(call, error_code="CANCELLED", message="Run stopped before dispatch.")
+                if ctx.instruction_current and not ctx.instruction_current():
+                    await _settle_interrupted_attempt(effect_attempt, "INSTRUCTION_CHANGED", dispatched=False)
+                    return _effect_denied_result(
+                        call, error_code="INSTRUCTION_CHANGED",
+                        message="The user supplied new instructions. Review them before issuing another call.",
+                    )
                 try:
                     authorized = deepcopy(call.args) if call.name in RECEIPT_TOOLS else None
                     dispatched = True

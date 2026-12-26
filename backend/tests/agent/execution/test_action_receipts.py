@@ -326,3 +326,10 @@ def test_effect_without_a_trusted_outcome_cannot_echo_a_success_claim(uncertain)
     decision = CompletionGate().evaluate(policy=CompletionPolicy(), evidence=evidence, repair_iterations=0)
     text = blocked_outcome_message(decision, "All done!", user_input="Submit the report", evidence=evidence)
     assert "All done" not in text and "retrying" in text
+
+
+def test_corrected_time_preserves_the_requested_day_and_independent_action():
+    text = "帮我设置明天北京时间早上九点的提醒。\n改到上午十点。\n再发条消息给小王。"
+    assert receipt_gap(text, "已设置。", [_receipt(item=ITEM)]) == "partial"
+    assert not receipt_gap(text, "已设置并发出了。", [_receipt(item=ITEM), _send("小王")])
+    assert receipt_gap(text, "已设置。", [_receipt(item={**ITEM, "remind_at": "2031-01-02T10:00:00+08:00"})])

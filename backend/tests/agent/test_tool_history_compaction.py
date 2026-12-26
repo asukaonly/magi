@@ -71,7 +71,7 @@ async def test_interleaved_steering_survives_tool_rounds(tmp_path, rounds):
         seen.append((str(messages).count(CORRECTION), calls == results, len(results)))
         if n == 2:
             await control.input_queue.push(RunInputMessage(content=CORRECTION, metadata={"turn_id": "t2"}))
-        if n > rounds:
+        if len(results) == rounds:
             return ProviderResponse(content="Done.")
         path = tmp_path / f"demo-{n}.txt"
         path.write_text("done")
@@ -108,10 +108,135 @@ async def test_interleaved_steering_survives_tool_rounds(tmp_path, rounds):
             )
         )
     assert outcome.status == "completed"
-    assert seen == [(int(i >= 2), True, i) for i in range(rounds + 1)]
+    # The second provider response predates the correction and must be discarded.
+    assert seen == [(0, True, 0), (0, True, 1)] + [(1, True, i) for i in range(1, rounds + 1)]
     snapshot = await store.load_model_context(session_id="demo", run_id="run-1")
     assert str(snapshot.to_prompt_messages()).count(CORRECTION) == 1
     revisions = [e["payload"]["instruction_version"] for e in events if e["event_type"] == "model_attempt"]
-    assert revisions == [0, 0] + [1] * (rounds - 1)
+    assert revisions == [0, 0] + [1] * rounds
     assert len([e for e in events if e["event_type"] == "control_received"]) == 1
     assert CORRECTION not in str(events)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("at_approval", [False, True])
+async def test_steer_cancels_undispatched_action_and_only_accepts_corrected_target(tmp_path, at_approval):
+    from magi.agent.execution.function_calling.types import ToolCall
+    from magi.tools.builtin.file_write_tool import FileWriteTool
+
+    control = null_run_control()
+    correction = RunInputMessage(content="改成读取 B.txt。", metadata={"turn_id": "t2"})
+    (tmp_path / "B.txt").write_text("b")
+
+    class SteeringGateway(AllowAllPermissionGateway):
+        async def gate(self, **kwargs):
+            if at_approval and kwargs["tool_name"] == "file_write":
+                await control.input_queue.push(correction)
+            return await super().gate(**kwargs)
+
+    registry = ToolRegistry()
+    registry.register(FileReadTool)
+    registry.register(FileWriteTool)
+    host = FunctionCallingOrchestrator(
+        registry, llm_adapter=SimpleNamespace(model_name="test", provider_name="test"),
+        permission_gateway=SteeringGateway(),
+    )
+    seen = []
+
+    async def decide(**kwargs):
+        seen.append(str(kwargs["messages"]))
+        if len(seen) == 1:
+            if not at_approval:
+                await control.input_queue.push(correction)
+            call = ToolCall("w", "file_write", {"path": "A.txt", "content": "stale"})
+        elif len(seen) == 2:
+            call = ToolCall("r", "file_read", {"path": "B.txt"})
+        else:
+            return {"content": "已读取 B.txt。", "assistant_message": {"role": "assistant", "content": "已读取 B.txt。"}}
+        return {
+            "assistant_message": {
+                "role": "assistant", "content": "", "tool_calls": [
+                    {"id": call.id, "type": "function", "function": {
+                        "name": call.name, "arguments": json.dumps(call.arguments),
+                    }},
+                ],
+            },
+            "tool_calls": [call],
+        }
+
+    host._call_llm_with_tools = decide
+    outcome = await host.run(AgentRunRequest(
+        turn=UserTurnInput(text="读取 A.txt。"), selected_tools=["file_write", "file_read"], user_id="owner",
+        system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT, session_id="s", turn_id="t1",
+        control=control, execution_workspace=str(tmp_path),
+    ))
+    assert not (tmp_path / "A.txt").exists()
+    assert outcome.status == "completed" and outcome.delivery_status == "completed"
+    assert [text.count(correction.content) for text in seen] == [0, 1, 1]
+    assert ("INSTRUCTION_CHANGED" in seen[1] or "new instructions" in seen[1]) == at_approval
+
+
+@pytest.mark.asyncio
+async def test_followup_added_during_final_resets_stream_and_prevents_unverified_delivery():
+    from magi.llm.streaming_events import get_stream_sink, stream_scope
+
+    registry = ToolRegistry()
+    registry.register(FileReadTool)
+    control = null_run_control()
+    host = FunctionCallingOrchestrator(
+        registry, llm_adapter=SimpleNamespace(model_name="test", provider_name="test"),
+        permission_gateway=AllowAllPermissionGateway(),
+    )
+    streamed = []
+    sink = AsyncMock()
+
+    async def decide(**kwargs):
+        streamed.append(get_stream_sink() is not None)
+        if len(streamed) == 1:
+            await control.input_queue.push(RunInputMessage(content="请打开 notes.md 文件。"))
+            text = "Earlier answer."
+        else:
+            assert "Earlier answer." not in str(kwargs["messages"])
+            text = "我已打开文件。"
+        return {"content": text, "assistant_message": {"role": "assistant", "content": text}}
+
+    host._call_llm_with_tools = decide
+    async with stream_scope(sink):
+        outcome = await host.run(AgentRunRequest(
+            turn=UserTurnInput(text="先等一下"), selected_tools=["file_read"], user_id="owner",
+            session_id="s", turn_id="t1", control=control, system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+        ))
+    assert streamed == [True, False]
+    assert any(call.args[0].kind == "text_reset" for call in sink.await_args_list)
+    assert outcome.status == "blocked" and "没能读到" in outcome.content and outcome.streaming_held
+
+
+@pytest.mark.asyncio
+async def test_decline_and_steering_are_checkpointed_separately_from_repair_messages():
+    from magi.agent.execution.checkpoint import AgentRunCheckpoint
+    from magi.agent.execution.function_calling.loop_runner import FunctionCallingLoopRunner
+    from magi.agent.execution.reasoning import ReasoningState
+
+    host = FunctionCallingOrchestrator(
+        ToolRegistry(), llm_adapter=SimpleNamespace(model_name="test", provider_name="test"),
+        permission_gateway=AllowAllPermissionGateway(),
+    )
+    runner = FunctionCallingLoopRunner(host)
+    request = AgentRunRequest(
+        turn=UserTurnInput(text="读取 A.txt"), selected_tools=[], user_id="owner",
+        session_id="s", turn_id="t1", system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+    )
+    state = runner._build_initial_state(request)
+    state.reasoning_state = ReasoningState.start(state.reasoning_policy)
+    control = null_run_control()
+    await control.input_queue.push(RunInputMessage(content="改为 B.txt。先别查我的记录。"))
+    await runner._poll_control_boundary(state, control, request)
+    state.messages.append({"role": "user", "content": "[Runtime completion requirement]\nRead C.txt."})
+    snapshot = host._build_checkpoint(state, reason="suspend", note="")
+    restored = AgentRunCheckpoint.from_dict(snapshot.to_dict())
+    resumed = runner._build_initial_state(AgentRunRequest(
+        turn=UserTurnInput(text="Continue"), selected_tools=[], user_id="owner",
+        session_id="s", turn_id="t1", system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT, checkpoint=restored,
+    ))
+    assert not resumed.allow_memory_lookup and "memory_query" in resumed.suppressed_tool_names
+    assert resumed.instruction_version == 1 and resumed.owner_input == "读取 A.txt\n改为 B.txt。先别查我的记录。"

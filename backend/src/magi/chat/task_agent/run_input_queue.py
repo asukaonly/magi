@@ -35,6 +35,19 @@ class RunInputQueue(RunInputInbox):
         self._root_turn_id = str(root_turn_id or "").strip()
         self._on_consumed = on_consumed
 
+    def is_empty(self) -> bool:
+        """Detect newer instructions without claiming them before a safe boundary."""
+        if not super().is_empty():
+            return False
+        active = self._run_store.get_active_run(self._session_id)
+        return not (
+            active is not None and active.run_id == self._run_id and active.revision == self._revision
+            and active.status == "running" and any(
+                item.revision == self._revision and item.disposition == RUN_INPUT_DISPOSITION
+                for item in active.pending_turns
+            )
+        )
+
     async def drain(self) -> list[RunInputMessage]:
         explicit = await super().drain()
         active_run = self._run_store.get_active_run(self._session_id)

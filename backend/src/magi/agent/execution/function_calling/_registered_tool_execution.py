@@ -154,7 +154,7 @@ class _RegisteredToolExecutor:
             parent_dialogue=request.parent_dialogue,
             verify_plan_item=request.verify_plan_item,
             before_dispatch=self._host.dispatch_check if request.tool_name == "agent" else None,
-            allow_memory_lookup=self._host.allow_memory_lookup if request.tool_name == "agent" else False,
+            allow_memory_lookup=request.allow_memory_lookup,
             permissions=permissions,
             cancellation=request.token,
             capabilities=build_tool_capabilities(),
@@ -262,6 +262,7 @@ class _RegisteredToolExecutor:
                 execution_context=context,
                 authorize_call=authorize_final_call,
                 effect_receipt=receipt,
+                instruction_current=self._host.instruction_current,
             ),
         )
 

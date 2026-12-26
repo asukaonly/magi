@@ -30,6 +30,7 @@ class FunctionCallingStepState:
     allow_memory_lookup: bool = True
     instruction_version: int = 0
     active_instruction_count: int = 1
+    owner_input: str = field(default="", repr=False)
     stop_reason: str | None = None
     tool_failures: list[dict[str, Any]] = field(default_factory=list)
     chat_attachments: list[dict[str, Any]] = field(default_factory=list)

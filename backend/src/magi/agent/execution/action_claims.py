@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from magi.core.memory_lookup_policy import declines_record_lookup
 from magi.i18n import catalog_reply_locale, get_current_language, t
 
 from .action_binding import Action
+from .action_time import replace_time_constraints
 
 # Limit matching to explicit requests. Quoted examples, drafts and explanations
 # must remain speakable, including a verbatim confirmation the user supplied.
@@ -176,7 +177,7 @@ def explicit_targets(kind: Action, text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(values))
 
 
-def requested_actions(text: str) -> tuple[ActionGoal, ...]:
+def _line_actions(text: str) -> tuple[ActionGoal, ...]:
     """Collect each direct obligation. The model need not first admit it acted."""
     if _draft(text):
         return ()
@@ -199,9 +200,36 @@ def requested_actions(text: str) -> tuple[ActionGoal, ...]:
     return tuple(dict.fromkeys(goals))
 
 
+_CORRECTION = re.compile(r"^(?:不对[，,]?\s*|(?:请|还是|那就)?改(?:成|为|到|读|看)|换成|更正|actually\b|instead\b)", re.I)
+
+
+def requested_actions(text: str) -> tuple[ActionGoal, ...]:
+    """Apply explicit replacements while retaining independent outstanding work."""
+    goals: list[ActionGoal] = []
+    for line in text.splitlines():
+        line = line.strip()
+        incoming = _line_actions(line)
+        if _CORRECTION.search(line):
+            replaced = {item.kind for item in incoming}
+            if not incoming and goals:
+                previous = goals[-1]
+                targets = explicit_targets(previous.kind, line)
+                if targets:
+                    goals.pop()
+                    incoming = tuple(replace(previous, target=target) for target in targets)
+                elif previous.kind == "reminder":
+                    goals[-1] = replace(previous, clause=replace_time_constraints(previous.clause, line))
+            else:
+                goals = [g for g in goals if g.kind not in replaced]
+        goals.extend(incoming)
+    return tuple(dict.fromkeys(goals))
+
+
 def requires_claim_review(text: str) -> bool:
     """Hold replies that need an evidence check before displaying any tokens."""
-    return not _draft(text) and bool(requested_actions(text) or declines_record_lookup(text) or _PLAN_SCOPE.search(text))
+    return bool(requested_actions(text)) or any(
+        not _draft(line) and (declines_record_lookup(line) or _PLAN_SCOPE.search(line)) for line in text.splitlines()
+    )
 
 
 def disclaims_action(goals: tuple[ActionGoal, ...], reply: str) -> bool:

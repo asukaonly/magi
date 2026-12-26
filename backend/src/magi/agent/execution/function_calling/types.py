@@ -54,6 +54,7 @@ class ExecutionOutcome:
     snapshot: "AgentRunCheckpoint | None" = None
     stop_reason: str | None = None
     delivery_status: str = "unknown"
+    streaming_held: bool = False
 
     @property
     def resumable(self) -> bool:

@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import Any, cast
 
 from ....config.models import ThinkingDepth
 from ....core.logger import get_logger
+from ..action_claims import requires_claim_review
 from ..action_receipts import receipt_gap
 from ....core.memory_lookup_policy import declines_record_lookup
 from ....llm.streaming_events import (
     LLMStreamEvent,
     emit_stream_event,
     get_stream_sink,
+    stream_scope,
 )
 from ...turn_input import UserTurnInput
 from magi.control.run_control import RunControl
@@ -82,6 +85,7 @@ class FunctionCallingLoopRunner:
                 outcome = self._host._build_retracted_outcome(state, control.retract_signal)
             else:
                 outcome = ExecutionOutcome(status="cancelled", content="", iterations=state.iteration)
+        outcome.streaming_held = requires_claim_review(state.owner_input)
         return await self._record_terminal_outcome(state, outcome)
 
     async def _run_active(
@@ -177,13 +181,14 @@ class FunctionCallingLoopRunner:
                 requested_reasoning_depth=requested_depth.value,
                 effective_reasoning_depth=effective_depth.value,
             )
-            step_outcome = await self._execute_step(
-                state=state,
-                run_input=run_input,
-                requested_thinking_depth=requested_depth,
-                thinking_depth=effective_depth,
-                control=control,
-            )
+            async with stream_scope(None) if requires_claim_review(state.owner_input) else nullcontext():
+                step_outcome = await self._execute_step(
+                    state=state,
+                    run_input=run_input,
+                    requested_thinking_depth=requested_depth,
+                    thinking_depth=effective_depth,
+                    control=control,
+                )
             await pre_poll_run_control(control)
             if run_input.execution_preset == "chat":
                 step_outcome = await failed_lookup_step(state, step_outcome)
@@ -253,6 +258,7 @@ class FunctionCallingLoopRunner:
                 current_turn_id=run_input.turn_id,
             ),
         )
+        state.owner_input = checkpoint.owner_input if checkpoint else run_input.turn.text
         state.run_id = run_input.run_id
         state.owner_id = run_input.user_id
         state.session_id = run_input.session_id
@@ -359,6 +365,7 @@ class FunctionCallingLoopRunner:
                 state.message_payload.clear()
                 return ExecutionOutcome(status="cancelled", content="", iterations=state.iteration)
             if declined:
+                state.allow_memory_lookup = False
                 state.suppressed_tool_names.add("memory_query")
                 state.repeated_blocker_tool_names.discard("memory_query")
                 if "memory_query" in state.selected_tool_names:
@@ -384,7 +391,7 @@ class FunctionCallingLoopRunner:
             FunctionCallingStepOutcome,
             await self._host.step_executor.execute_step(
                 state=state,
-                user_message=run_input.turn.text,
+                user_message=state.owner_input,
                 requested_thinking_depth=requested_thinking_depth,
                 thinking_depth=thinking_depth,
                 user_id=run_input.user_id,
@@ -483,7 +490,7 @@ class FunctionCallingLoopRunner:
                 evidence=state.tool_evidence,
                 repair_iterations=state.repair_iterations,
                 run_plan=run_plan,
-                user_input=run_input.turn.text,
+                user_input=state.owner_input or run_input.turn.text,
                 final_response=step_outcome.content,
             )
         logger.info(
@@ -599,7 +606,7 @@ class FunctionCallingLoopRunner:
         return ExecutionOutcome(
             status="blocked",
             content=blocked_outcome_message(
-                decision, step_outcome.content, user_input=run_input.turn.text, evidence=state.tool_evidence,
+                decision, step_outcome.content, user_input=state.owner_input or run_input.turn.text, evidence=state.tool_evidence,
             ),
             failure_reason=decision.reason_code,
             error_text=" ".join(decision.observations),
@@ -620,7 +627,7 @@ class FunctionCallingLoopRunner:
             state.messages
             and state.messages[-1].get("role") == "assistant"
             and state.messages[-1].get("content") == outcome.content
-            and receipt_gap(run_input.turn.text, outcome.content, state.tool_evidence)
+            and receipt_gap(state.owner_input or run_input.turn.text, outcome.content, state.tool_evidence)
         ):
             state.messages.pop()
         gated = await self._evaluate_proposed_final(
@@ -715,6 +722,10 @@ class FunctionCallingLoopRunner:
         control: RunControl,
         final_response_reason: str = "max_iterations_reached",
     ) -> ExecutionOutcome:
+        if not control.input_queue.is_empty():
+            pending = await self._poll_control_boundary(state, control, run_input)
+            if pending is not None:
+                return pending
         await pre_poll_run_control(control)
         state.stop_reason = final_response_reason
         context_failure = await self._host._prepare_context_for_model(
@@ -724,26 +735,27 @@ class FunctionCallingLoopRunner:
         if context_failure is not None:
             return cast(ExecutionOutcome, context_failure)
         await self._sync_model_context(state)
-        return cast(
-            ExecutionOutcome,
-            await self._host._execute_fallback_final_response(
-                state=state,
-                thinking_depth=thinking_depth,
-                user_id=run_input.user_id,
-                session_id=run_input.session_id,
-                run_id=run_input.run_id,
-                run_revision=run_input.run_revision,
-                turn_id=run_input.turn_id,
-                execution_preset=run_input.execution_preset,
-                execution_agent_id=run_input.execution_agent_id,
-                execution_workspace=run_input.execution_workspace,
-                llm_timeout_seconds=run_input.llm_timeout_seconds,
-                final_response_json_mode=run_input.final_response_json_mode,
-                final_response_reason=final_response_reason,
-                cancel_token=control.abort_token,
-                control=control,
-            ),
-        )
+        async with stream_scope(None) if requires_claim_review(state.owner_input) else nullcontext():
+            return cast(
+                ExecutionOutcome,
+                await self._host._execute_fallback_final_response(
+                    state=state,
+                    thinking_depth=thinking_depth,
+                    user_id=run_input.user_id,
+                    session_id=run_input.session_id,
+                    run_id=run_input.run_id,
+                    run_revision=run_input.run_revision,
+                    turn_id=run_input.turn_id,
+                    execution_preset=run_input.execution_preset,
+                    execution_agent_id=run_input.execution_agent_id,
+                    execution_workspace=run_input.execution_workspace,
+                    llm_timeout_seconds=run_input.llm_timeout_seconds,
+                    final_response_json_mode=run_input.final_response_json_mode,
+                    final_response_reason=final_response_reason,
+                    cancel_token=control.abort_token,
+                    control=control,
+                ),
+            )
 
 
 def _build_completed_outcome(

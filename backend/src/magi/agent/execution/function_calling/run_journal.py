@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from ..action_receipts import action_coverage
 from ....core.logger import get_logger
 from ..context_fingerprint import (
     context_source_refs,
@@ -192,6 +193,8 @@ class FunctionCallingRunJournal:
             outcome.delivery_status = "uncertain"
         elif outcome.status in {"detached", "suspended"}:
             outcome.delivery_status = "pending"
+        elif outcome.status == "completed" and action_coverage(state.owner_input, state.tool_evidence).missing:
+            outcome.delivery_status = "partial" if any(item.success for item in state.tool_evidence) else "none"
         elif outcome.status == "completed" and not state.stop_reason and not state.all_tools_failed:
             outcome.delivery_status = "completed"
         elif any(item.success for item in state.tool_evidence) or outcome.content.strip():

@@ -545,7 +545,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
                 request=request,
                 execution_outcome=execution_outcome,
                 turn_id=turn_id,
-                streamed=streaming_enabled and execution_outcome.status == "completed",
+                streamed=streaming_enabled and execution_outcome.status == "completed" and not execution_outcome.streaming_held,
             )
             handoff = await self._maybe_handoff_detached_outcome(request, fc_result)
             if handoff is not None:

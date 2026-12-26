@@ -393,6 +393,11 @@ async def _complete_fallback_response(
         response_preview=str(final_response.get("content", "")),
     )
 
+    if context.control and not context.control.input_queue.is_empty():
+        # Leave pending inputs for the session completion handoff.
+        return ExecutionOutcome(
+            status="blocked", content="", iterations=state.iteration, failure_reason="instruction_changed",
+        )
     final_content = str(final_response.get("content", ""))
     if final_content.strip():
         assistant_message = final_response.get("assistant_message")

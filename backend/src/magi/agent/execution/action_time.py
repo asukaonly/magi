@@ -64,6 +64,17 @@ def _clock_matches(match: re.Match[str], date: datetime) -> bool:
     )
 
 
+def replace_time_constraints(previous: str, correction: str) -> str:
+    """Replace only explicitly revised calendar fields, retaining other constraints."""
+    if _DATE.search(correction) or _RELATIVE.search(correction):
+        previous = _RELATIVE.sub("", _DATE.sub("", previous))
+    if _ZONE.search(correction):
+        previous = _ZONE.sub("", previous)
+    if _CLOCK.search(correction):
+        previous = _CLOCK.sub("", previous)
+    return f"{previous} {correction}"
+
+
 def matches_time(
     text: str, receipt: ActionReceipt, *, reference: float, client_zone: str = "",
 ) -> bool:

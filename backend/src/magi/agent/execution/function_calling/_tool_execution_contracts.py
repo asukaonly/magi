@@ -26,11 +26,10 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
     _FILE_SCAN_TOOLS: set[str]
     _SLOW_SCAN_WARNING_SECONDS: float
 
-    @property
-    def dispatch_check(self) -> Callable[[], Awaitable[None]] | None: ...
+    def instruction_current(self) -> bool: ...
 
     @property
-    def allow_memory_lookup(self) -> bool: ...
+    def dispatch_check(self) -> Callable[[], Awaitable[None]] | None: ...
 
     def _resolve_execution_workspace(self, execution_workspace: str | None) -> str: ...
 
@@ -89,6 +88,7 @@ class _RegisteredToolExecutionRequest:
     workspace_root: str
     skill_preapproval_rules: tuple[ToolRule, ...]
     parent_dialogue: str = ""
+    allow_memory_lookup: bool = False
     verify_plan_item: Callable[[str, tuple[str, ...]], bool] | None = None
 
 
