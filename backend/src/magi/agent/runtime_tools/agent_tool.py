@@ -120,11 +120,6 @@ class AgentTool(Tool):
             selected_tools=selected_tools,
         )
 
-    async def _await_worker(self, worker_id: str, timeout_seconds: int) -> ToolResult:
-        return await self._manager._await_worker(
-            worker_id=worker_id, timeout_seconds=timeout_seconds
-        )
-
 
 def _agent_tool_schema_parameters(tool: AgentTool) -> list[ToolParameter]:
     return build_worker_schema_parameters(tool)

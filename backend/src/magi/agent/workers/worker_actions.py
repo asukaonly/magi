@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Protocol, cast
+from typing import Any, Dict, Optional, Protocol, cast
 
 from ...tools.schema import ToolErrorCode, ToolExecutionContext, ToolResult
 from ..execution.task_budget import TaskBudgetExceeded
@@ -27,24 +27,9 @@ class _WorkerActionHostProtocol(Protocol):
 
     def _normalize_preset(self, preset: str) -> str: ...
 
-    async def _get_worker_status(self, worker_id: str) -> ToolResult: ...
-
-    async def _get_workers_status(self, worker_ids: List[str]) -> ToolResult: ...
-
-    async def _await_worker(self, worker_id: str, timeout_seconds: int) -> ToolResult: ...
-
-    async def _await_workers(self, worker_ids: List[str], timeout_seconds: int) -> ToolResult: ...
-
-    async def _cancel_worker(
-        self,
-        worker_id: str,
-        context: ToolExecutionContext,
-    ) -> ToolResult: ...
-
-    async def _cancel_workers(
-        self,
-        worker_ids: List[str],
-        context: ToolExecutionContext,
+    async def _manage_workers(
+        self, action: str, worker_ids: list[str], context: ToolExecutionContext,
+        *, single: bool, timeout_seconds: int,
     ) -> ToolResult: ...
 
     async def _launch_workers_batch(
@@ -98,6 +83,8 @@ class WorkerActionMixin:
             and not has_worker_ids
         ):
             return False, "worker_id or worker_ids is required for status/await/cancel actions"
+        if has_worker_ids and has_worker_id:
+            return False, "Use either worker_id or worker_ids"
 
         if action == host.ACTION_LAUNCH:
             workers = parameters.get("workers")
@@ -132,33 +119,15 @@ class WorkerActionMixin:
                 error=error or "Invalid worker action parameters",
                 error_code=ToolErrorCode.INVALID_PARAMETERS.value,
             )
-        if action == host.ACTION_STATUS:
-            worker_ids = parameters.get("worker_ids")
-            if isinstance(worker_ids, list) and worker_ids:
-                return await host._get_workers_status(worker_ids)
-            return await host._get_worker_status(str(parameters.get("worker_id", "")))
-        if action == host.ACTION_AWAIT:
-            worker_ids = parameters.get("worker_ids")
-            if isinstance(worker_ids, list) and worker_ids:
-                return await host._await_workers(
-                    worker_ids=worker_ids,
-                    timeout_seconds=int(
-                        parameters.get("timeout_seconds", DEFAULT_WORKER_AWAIT_TIMEOUT_SECONDS)
-                    ),
-                )
-            return await host._await_worker(
-                worker_id=str(parameters.get("worker_id", "")),
-                timeout_seconds=int(
-                    parameters.get("timeout_seconds", DEFAULT_WORKER_AWAIT_TIMEOUT_SECONDS)
-                ),
-            )
-        if action == host.ACTION_CANCEL:
-            worker_ids = parameters.get("worker_ids")
-            if isinstance(worker_ids, list) and worker_ids:
-                return await host._cancel_workers(worker_ids, context)
-            return await host._cancel_worker(
-                str(parameters.get("worker_id", "")),
+        if action != host.ACTION_LAUNCH:
+            group = parameters.get("worker_ids")
+            single = not group
+            return await host._manage_workers(
+                action,
+                [str(parameters["worker_id"])] if single else list(dict.fromkeys(group)),
                 context,
+                single=single,
+                timeout_seconds=int(parameters.get("timeout_seconds", DEFAULT_WORKER_AWAIT_TIMEOUT_SECONDS)),
             )
         try:
             workers = parameters.get("workers")

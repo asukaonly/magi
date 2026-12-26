@@ -199,38 +199,30 @@ def compact_file_read_tool_data(data: Dict[str, Any], *, max_text_chars: int) ->
 
 
 def compact_agent_tool_data(data: Dict[str, Any], *, max_items: int) -> Dict[str, Any]:
-    workers = data.get("workers")
-    if isinstance(workers, list):
+    children = data.get("children")
+    active = {"pending", "running", "cancelling"}
+    if isinstance(children, list):
+        rows = [child for child in children if isinstance(child, dict)]
         compact = {
-            "worker_count": len(workers),
-            "workers": [
-                compact_agent_tool_data(item, max_items=max_items)
-                for item in workers[:max_items]
-                if isinstance(item, dict)
+            key: data[key]
+            for key in ("parent_run_id", "status", "missing_worker_ids", "run_in_background", "parallel")
+            if key in data
+        }
+        compact.update({
+            "worker_count": len(rows),
+            "worker_ids": data.get("worker_ids") or [row.get("worker_id") for row in rows],
+            "children": [
+                compact_agent_tool_data(child, max_items=max_items) for child in rows[:max_items]
             ],
-        }
-        if "worker_ids" in data:
-            compact["worker_ids"] = data.get("worker_ids")
-        if "parent_run_id" in data:
-            compact["parent_run_id"] = data.get("parent_run_id")
-        if "status" in data:
-            compact["status"] = data.get("status")
-        if "missing_worker_ids" in data:
-            compact["missing_worker_ids"] = data.get("missing_worker_ids")
-        if "run_in_background" in data:
-            compact["run_in_background"] = data.get("run_in_background")
-        if "parallel" in data:
-            compact["parallel"] = data.get("parallel")
+            "needs_await": any(row.get("status") in active for row in rows),
+            "requires_user_input": any(row.get("status") == "suspended_waiting_user" for row in rows),
+        })
+        if len(rows) > max_items:
+            compact["remaining_worker_ids"] = [child["worker_id"] for child in rows[max_items:]]
+            compact["next_action"] = "Use agent status with remaining_worker_ids as worker_ids."
         return compact
-
-    if "worker_ids" in data and "worker_count" in data:
-        return {
-            "worker_count": data.get("worker_count"),
-            "worker_ids": data.get("worker_ids"),
-            "status": data.get("status"),
-            "run_in_background": data.get("run_in_background"),
-            "parallel": data.get("parallel"),
-        }
+    if "worker_id" not in data:
+        return {key: data[key] for key in ("reason", "resource", "limit", "used", "requested") if key in data}
 
     return {
         "worker_id": data.get("worker_id"),
@@ -242,7 +234,8 @@ def compact_agent_tool_data(data: Dict[str, Any], *, max_items: int) -> Dict[str
         "child_result": data.get("result") if isinstance(data.get("result"), dict) else None,
         "error": data.get("error"),
         "failure_reason": data.get("failure_reason"),
-        "needs_await": data.get("status") == "running",
+        "needs_await": data.get("status") in active,
+        "requires_user_input": data.get("status") == "suspended_waiting_user",
     }
 
 

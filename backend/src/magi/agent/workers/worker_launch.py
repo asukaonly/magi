@@ -418,9 +418,13 @@ def _resolve_worker_start_spec(
             error_code=ToolErrorCode.INVALID_PARAMETERS.value,
         )
 
-    user_id = str(context.env_vars.get("user_id", "unknown"))
+    user_id = str(context.env_vars.get("user_id") or "").strip()
     parent_type, parent_id = _resolve_parent_task_agent(context, user_id)
     parent_run_id, run_revision = _resolve_run_identity(context)
+    if parameters.get("run_in_background") and not (
+        user_id and parent_run_id and str(context.env_vars.get("session_id") or "").strip()
+    ):
+        return _invalid_start_spec("Background children require an authenticated parent run")
     max_iterations = _resolve_max_iterations(parameters.get("max_iterations"))
     if isinstance(max_iterations, ToolResult):
         return max_iterations
@@ -915,29 +919,17 @@ def _build_batch_result(
     run_states: List[WorkerRunState],
     options: _WorkerBatchOptions,
 ) -> ToolResult:
-    data = _build_batch_result_data(run_states, options)
-    if options.run_in_background:
-        data["status"] = "running"
-        data["worker_ids"] = [state.worker_id for state in run_states]
-        return ToolResult(success=True, data=data)
-
-    data["workers"] = [host._serialize_run_state(state) for state in run_states]
+    data = {
+        "worker_count": len(run_states),
+        "run_in_background": False,
+        "parallel": options.parallel,
+        "worker_ids": [state.worker_id for state in run_states],
+        "children": [host._serialize_run_state(state) for state in run_states],
+    }
     all_success = all(state.status == "completed" for state in run_states)
     return ToolResult(
         success=all_success,
         data=data,
-        error=None if all_success else "Some workers failed",
+        error=None if all_success else "Some children did not complete",
         error_code=None if all_success else ToolErrorCode.EXECUTION_ERROR.value,
     )
-
-
-def _build_batch_result_data(
-    run_states: List[WorkerRunState],
-    options: _WorkerBatchOptions,
-) -> Dict[str, Any]:
-    data: Dict[str, Any] = {
-        "worker_count": len(run_states),
-        "run_in_background": options.run_in_background,
-        "parallel": options.parallel,
-    }
-    return data

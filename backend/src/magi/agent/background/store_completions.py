@@ -95,20 +95,28 @@ class BackgroundTaskCompletionStoreMixin:
             await db.commit()
             return task
 
-    async def persist_running_transition(
+    async def persist_attempt_transition(
         self,
         task: BackgroundTask,
         event: BackgroundTaskEvent,
     ) -> bool:
-        """Start an attempt only while its durable row is still pending."""
-
-        if task.status is not BackgroundTaskStatus.RUNNING:
-            raise ValueError("Running transition requires a running task")
-        if event.to_status is not BackgroundTaskStatus.RUNNING:
-            raise ValueError("Running event must target the running state")
-        if event.task_id != task.task_id or event.attempt_index != task.attempt_index:
-            raise ValueError("Running event identity does not match the task attempt")
-
+        """Commit a nonterminal lifecycle change and its event against the observed attempt."""
+        status = BackgroundTaskStatus
+        if (
+            event.to_status is not task.status
+            or event.task_id != task.task_id or event.attempt_index != task.attempt_index
+        ):
+            raise ValueError("Lifecycle event does not match the target attempt")
+        transitions = {
+            (status.PENDING, status.RUNNING),
+            (status.RUNNING, status.SUSPENDED_WAITING_USER),
+            (status.SUSPENDED_WAITING_USER, status.RUNNING),
+            (status.FAILED, status.PENDING),
+            (status.CANCELLED, status.PENDING),
+        }
+        if (event.from_status, task.status) not in transitions:
+            raise ValueError("Invalid attempt transition")
+        expected_attempt = task.attempt_index - int(task.status is status.PENDING)
         await self.initialize()
         async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
             await db.execute("BEGIN IMMEDIATE")
@@ -125,9 +133,8 @@ class BackgroundTaskCompletionStoreMixin:
                 await db.commit()
                 return False
             if (
-                int(current[1] or 0) != int(task.attempt_index)
-                or BackgroundTaskStatus(str(current[0]))
-                is not BackgroundTaskStatus.PENDING
+                int(current[1]) != expected_attempt
+                or BackgroundTaskStatus(str(current[0])) is not event.from_status
             ):
                 await db.commit()
                 return False
@@ -156,7 +163,7 @@ class BackgroundTaskCompletionStoreMixin:
             db.row_factory = aiosqlite.Row
             cursor = await db.execute(
                 """
-                SELECT status, attempt_index
+                SELECT status, attempt_index, cancel_reason
                 FROM background_tasks
                 WHERE task_id = ?
                 """,
@@ -176,6 +183,17 @@ class BackgroundTaskCompletionStoreMixin:
             if current_status in BackgroundTaskStatus.terminal():
                 raise RuntimeError(
                     "Background task attempt is already terminal"
+                )
+            if current_status is BackgroundTaskStatus.CANCELLING:
+                task.status = BackgroundTaskStatus.CANCELLED
+                task.cancel_reason = str(current["cancel_reason"] or "cancelled")
+                task.error = None
+                task.summary = None
+                task.result_payload = {}
+                task.updated_at = task.finished_at = time.time()
+                event = BackgroundTaskEvent.transition(
+                    task_id=task.task_id, attempt_index=task.attempt_index,
+                    from_status=current_status, to_status=task.status, message=task.cancel_reason,
                 )
             await self._update_task_row(db, task)
             await self._insert_event_row(

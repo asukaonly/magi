@@ -161,7 +161,7 @@ class BackgroundTaskExecutor:
         task.updated_at = now
         task.error = None
         task.cancel_reason = None
-        return await self._store.persist_running_transition(
+        return await self._store.persist_attempt_transition(
             task,
             BackgroundTaskEvent.transition(
                 task_id=task.task_id,

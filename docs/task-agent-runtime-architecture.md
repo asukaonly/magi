@@ -1364,6 +1364,14 @@ is a distinct terminal state in storage, notifications and the task view.
 Preserve structured findings and gaps on partial or reported failure. Only a
 successful business result can satisfy the parent as a completed child.
 
+All child actions require the same user, session and parent run. A handle is
+an identifier, never a grant. The parent can request cancellation through the
+background manager. A later run can query task summaries via the scoped task
+query tool. All group responses use `children` and keep accessible results even
+when another handle is missing, failed or cancelled. Waiting for input returns
+control immediately. Only pending, running or cancelling children need a wait.
+A durable cancellation request takes precedence over a late terminal result.
+
 Presets are capability policies, not semantic task classes:
 
 - `read_only` — read-only tools, low baseline reasoning;

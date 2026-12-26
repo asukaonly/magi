@@ -289,8 +289,6 @@ class FunctionCallingToolBatchJournal:
         if state.journal is None or record.tool_call.name != "agent":
             return
         result = record.result
-        if not result.success:
-            return
         action = str((record.tool_call.arguments or {}).get("action") or "launch")
         for payload in _child_payloads(result.data):
             child_run_id = str(payload.get("child_run_id") or "").strip()
@@ -303,7 +301,7 @@ class FunctionCallingToolBatchJournal:
                 "preset": payload.get("preset"),
                 "status": status,
                 "ownership": payload.get("ownership"),
-                "evidence": payload.get("evidence"),
+                "evidence_id": f"child:{child_run_id}" if payload.get("evidence") else None,
             }
             if action == "launch":
                 await state.journal.append(
@@ -311,7 +309,7 @@ class FunctionCallingToolBatchJournal:
                     step_index=iteration,
                     payload=event_payload,
                 )
-            if status in {"completed", "failed"}:
+            if status in {"completed", "partial", "failed"}:
                 await state.journal.append(
                     AgentRunEventType.CHILD_COMPLETED,
                     step_index=iteration,
@@ -374,10 +372,9 @@ def _tool_execution_was_admitted(result: ToolCallResult) -> bool:
 def _child_payloads(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, dict):
         return []
-    for key in ("children", "workers"):
-        children = value.get(key)
-        if isinstance(children, list):
-            return [item for item in children if isinstance(item, dict)]
+    children = value.get("children")
+    if isinstance(children, list):
+        return [item for item in children if isinstance(item, dict)]
     return [value]
 
 

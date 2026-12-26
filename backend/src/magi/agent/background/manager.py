@@ -399,49 +399,24 @@ class BackgroundTaskManager:
         ``False`` if the task is unknown or already terminal.
         """
         self._require_started()
-        terminal_task: BackgroundTask | None = None
         async with self._lock:
+            task = await self._store.persist_cancellation_request(
+                task_id=task_id, reason=reason,
+                updated_at=self._clock() if self._clock is not None else time.time(),
+            )
+            if task is None:
+                return False
             entry = self._running.get(task_id)
             if entry is not None:
                 token, _ = entry
-                task = await self._store.persist_cancellation_request(
-                    task_id=task_id,
-                    reason=reason,
-                    updated_at=(self._clock() if self._clock is not None else time.time()),
-                )
-                if task is None:
-                    return False
                 token.cancel(reason=reason)
-                return True
-
-            task = await self._store.get_task(task_id)
-            if task is None:
-                return False
-            if task.status != BackgroundTaskStatus.PENDING:
-                return False
-            # Pending task has not been dispatched yet; flip straight to
-            # cancelled. The dispatcher loop observes the new status when
-            # it finally pulls the task off the queue and skips it.
-            previous = task.status
-            task.status = BackgroundTaskStatus.CANCELLED
-            task.cancel_reason = reason
-            task.finished_at = self._clock() if self._clock is not None else time.time()
-            task.updated_at = task.finished_at
-            await self._store.persist_terminal_transition(
-                task,
-                BackgroundTaskEvent.transition(
-                    task_id=task.task_id,
-                    attempt_index=task.attempt_index,
-                    from_status=previous,
-                    to_status=BackgroundTaskStatus.CANCELLED,
-                    message=reason,
-                ),
-            )
-            self._dispatch_checks.pop(task_id, None)
-            terminal_task = task
-        if terminal_task is not None:
-            self._schedule_terminal_notification(terminal_task)
-        return terminal_task is not None
+            if task.status is BackgroundTaskStatus.CANCELLED:
+                self._dispatch_checks.pop(task_id, None)
+                # A registered attempt owns its own terminal notification, including
+                # the race before its first transition to running.
+                if entry is None:
+                    self._schedule_terminal_notification(task)
+            return True
 
     async def get_task(self, task_id: str) -> BackgroundTask | None:
         """Read one durable task for child status and await projections."""
@@ -454,14 +429,17 @@ class BackgroundTaskManager:
         task_id: str,
         *,
         timeout_seconds: float,
+        return_on_input: bool = False,
     ) -> BackgroundTask | None:
-        """Wait for one durable background task without taking ownership."""
+        """Wait until the task finishes or the caller must supply user input."""
 
         loop = asyncio.get_running_loop()
         deadline = loop.time() + max(0.0, timeout_seconds)
         while True:
             task = await self.get_task(task_id)
-            if task is None or task.status.is_terminal:
+            if task is None or task.status.is_terminal or (
+                return_on_input and task.status is BackgroundTaskStatus.SUSPENDED_WAITING_USER
+            ):
                 return task
             remaining = deadline - loop.time()
             if remaining <= 0:
@@ -683,56 +661,29 @@ class BackgroundTaskManager:
         expected to continue awaiting their broker/response signal and
         then call :meth:`resume_from_wait` once the user has replied.
         """
-        self._require_started()
-        task = await self._store.get_task(task_id)
-        if task is None:
-            return False
-        if task.status != BackgroundTaskStatus.RUNNING:
-            return False
-        previous = task.status
-        task.status = BackgroundTaskStatus.SUSPENDED_WAITING_USER
-        now = self._clock() if self._clock is not None else task.created_at
-        task.updated_at = now
-        await self._store.update_task(task)
-        await self._store.append_event(
-            BackgroundTaskEvent.transition(
-                task_id=task.task_id,
-                attempt_index=task.attempt_index,
-                from_status=previous,
-                to_status=BackgroundTaskStatus.SUSPENDED_WAITING_USER,
-                message=reason,
-            )
-        )
-        return True
+        return await self._set_waiting(task_id, waiting=True, reason=reason)
 
     async def resume_from_wait(self, task_id: str) -> bool:
-        """Transition a suspended task back to ``RUNNING``.
+        """Resume only while the same attempt is still waiting for input."""
+        return await self._set_waiting(task_id, waiting=False, reason="resumed_from_wait")
 
-        Symmetric to :meth:`suspend_waiting_user`. Returns ``True`` on
-        a successful transition, ``False`` when the task is unknown or
-        not in ``SUSPENDED_WAITING_USER``.
-        """
+    async def _set_waiting(self, task_id: str, *, waiting: bool, reason: str) -> bool:
         self._require_started()
         task = await self._store.get_task(task_id)
-        if task is None:
+        running = BackgroundTaskStatus.RUNNING
+        suspended = BackgroundTaskStatus.SUSPENDED_WAITING_USER
+        previous, target = (running, suspended) if waiting else (suspended, running)
+        if task is None or task.status is not previous:
             return False
-        if task.status != BackgroundTaskStatus.SUSPENDED_WAITING_USER:
-            return False
-        previous = task.status
-        task.status = BackgroundTaskStatus.RUNNING
-        now = self._clock() if self._clock is not None else task.created_at
-        task.updated_at = now
-        await self._store.update_task(task)
-        await self._store.append_event(
+        task.status = target
+        task.updated_at = self._clock() if self._clock is not None else time.time()
+        return await self._store.persist_attempt_transition(
+            task,
             BackgroundTaskEvent.transition(
-                task_id=task.task_id,
-                attempt_index=task.attempt_index,
-                from_status=previous,
-                to_status=BackgroundTaskStatus.RUNNING,
-                message="resumed_from_wait",
-            )
+                task_id=task_id, attempt_index=task.attempt_index,
+                from_status=previous, to_status=target, message=reason,
+            ),
         )
-        return True
 
     async def retry(self, task_id: str) -> BackgroundTask | None:
         """Re-queue a terminal task as a new attempt.
@@ -764,17 +715,18 @@ class BackgroundTaskManager:
             task.result_payload = {}
             task.started_at = None
             task.finished_at = None
-            task.updated_at = self._clock() if self._clock is not None else task.created_at
-            await self._store.update_task(task)
-            await self._store.append_event(
+            task.updated_at = self._clock() if self._clock is not None else time.time()
+            if not await self._store.persist_attempt_transition(
+                task,
                 BackgroundTaskEvent.transition(
                     task_id=task.task_id,
                     attempt_index=task.attempt_index,
                     from_status=previous,
                     to_status=BackgroundTaskStatus.PENDING,
                     message="retry",
-                )
-            )
+                ),
+            ):
+                return None
             assert self._queue is not None
             self._queue.put_nowait(task.task_id)
         return task

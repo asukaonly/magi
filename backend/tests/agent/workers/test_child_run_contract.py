@@ -101,7 +101,7 @@ def _context(*, run_id: str = "run-parent", session_id: str = "session-1"):
     return ToolExecutionContext(
         agent_id="chat:user-1",
         workspace="/workspace",
-        env_vars={"run_id": run_id, "session_id": session_id},
+        env_vars={"user_id": "user-1", "run_id": run_id, "session_id": session_id},
     )
 
 
@@ -203,19 +203,20 @@ async def test_targeted_cancel_requires_parent_ownership_and_lineage() -> None:
     running.task = asyncio.create_task(asyncio.sleep(60))
     coordinator._runs[running.worker_id] = running
 
-    wrong_parent = await coordinator._cancel_worker(
-        running.worker_id,
+    request = {"action": "cancel", "worker_id": running.worker_id}
+    wrong_parent = await coordinator.execute(
+        request,
         _context(run_id="other-run"),
     )
     assert not wrong_parent.success
     assert running.status == "running"
 
-    cancelled = await coordinator._cancel_worker(running.worker_id, _context())
+    cancelled = await coordinator.execute(request, _context())
     assert cancelled.success
     assert running.status == "cancelled"
     assert cancelled.data["evidence"]["evidence_id"] == "child:child-1"
 
-    repeated = await coordinator._cancel_worker(running.worker_id, _context())
+    repeated = await coordinator.execute(request, _context())
     assert repeated.success
     assert repeated.data["status"] == "cancelled"
 
