@@ -36,9 +36,7 @@ class BatchCreateTool(Tool):
                 "classify videos by title, propose new names, batch-verify a "
                 "list. Workers can inspect workspace files, perform public lookups, "
                 "and report findings or proposed changes for review. They cannot run "
-                "commands or change files. Provide either handler_prompt (an inline "
-                "instruction — easiest) OR `handler_ref` (a skill name). Seeds a manifest "
-                "from `seed_spec` and drives each item through that handler. "
+                "commands or change files. Supply a handler_prompt for each seed item. "
                 "Returns job_id + total_items."
             ),
             category="automation",
@@ -49,31 +47,19 @@ class BatchCreateTool(Tool):
                     description="Enumeration intent, e.g. {source:'fs', root, patterns:['*.mkv','*.mp4'], recursive}.",
                 ),
                 ToolParameter(
-                    name="handler_prompt", type=ParameterType.STRING, required=False,
-                    description=(
-                        "Inline instruction for processing ONE item (use this for quick/"
-                        "one-off jobs instead of writing a skill). e.g. 'Look up the movie "
-                        "for this file via web search, suggest the name \"Title (Year) - Genre "
-                        "- Cast\"; if unsure, mark needs_review.'"
-                    ),
+                    name="handler_prompt", type=ParameterType.STRING, required=True,
+                    description="Instruction per item, e.g. suggest a file name and mark uncertain ones needs_review.",
                 ),
                 ToolParameter(
-                    name="handler_ref", type=ParameterType.STRING, required=False, default="inline",
-                    description="Skill name to process one item. Defaults to 'inline' when handler_prompt is given.",
-                ),
-                ToolParameter(
-                    name="handler_config", type=ParameterType.OBJECT, required=False, default={},
-                    description=(
-                        "Handler options, e.g. {dry_run:true}. An optional `tools` array "
-                        "selects approved reads. The reporting tool is always included."
-                    ),
+                    name="tools", type=ParameterType.ARRAY, array_item_type=ParameterType.STRING,
+                    description="Approved reads to expose. Omit for the default set or use [] for reporting only.",
                 ),
                 ToolParameter(
                     name="title", type=ParameterType.STRING, required=False, default="Batch job",
                     description="Human-readable job title.",
                 ),
                 ToolParameter(
-                    name="concurrency", type=ParameterType.INTEGER, required=False, default=3,
+                    name="concurrency", type=ParameterType.INTEGER, required=False, default=3, min_value=1,
                     description=(
                         "How many items to process in parallel (independent background "
                         "runs). Default 3; capped by the global background concurrency, "
@@ -94,21 +80,18 @@ class BatchCreateTool(Tool):
             return unavailable()
         seed_spec = parameters.get("seed_spec") or {}
         handler_prompt = parameters.get("handler_prompt")
-        handler_ref = parameters.get("handler_ref") or "inline"
-        if not handler_prompt and handler_ref == "inline":
+        concurrency = parameters.get("concurrency", 3)
+        if (
+            not isinstance(handler_prompt, str) or not handler_prompt.strip()
+            or type(concurrency) is not int or concurrency < 1
+            or set(parameters) - {parameter.name for parameter in self.schema.parameters}
+        ):
             return ToolResult(
-                success=False,
-                error="provide handler_prompt (inline instruction) or handler_ref (skill name)",
+                success=False, error="Use a handler_prompt, positive concurrency and declared parameters only",
                 error_code=ToolErrorCode.INVALID_PARAMETERS.value,
             )
-
-        handler_config = dict(parameters.get("handler_config") or {})
-        registry = getattr(self, "_tool_registry_ref", None)
         try:
-            handler_config["tools"] = resolve_batch_tool_names(
-                handler_config.get("tools"),
-                registry=registry,
-            )
+            tools = resolve_batch_tool_names(parameters.get("tools"), registry=self._tool_registry_ref)
         except BatchToolSelectionError as exc:
             return ToolResult(
                 success=False,
@@ -125,18 +108,14 @@ class BatchCreateTool(Tool):
                 error_code=ToolErrorCode.INVALID_PARAMETERS.value,
             )
 
-        if handler_prompt:
-            handler_config["prompt"] = handler_prompt  # inline handler; no skill needed
-
         job = await store.create_job(
             title=parameters.get("title") or "Batch job",
             owner=context.caller_user_id,
             origin_session_id=context.caller_session_id,
             origin_turn_id=context.env_vars.get("turn_id") or "",
-            handler_ref=handler_ref,
-            handler_config=handler_config,
+            handler_config={"prompt": handler_prompt, "tools": tools},
             seed_spec=seed_spec,
-            concurrency=int(parameters.get("concurrency") or 3),
+            concurrency=concurrency,
         )
         try:
             total_items = await store.add_items(job.job_id, inputs)

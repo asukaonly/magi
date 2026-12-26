@@ -390,6 +390,14 @@ prompt or metadata text. Schedule read revisions use the definition's
 `updated_at` value. Runtime job binding changes leave that revision unchanged;
 conditional definition writes compare it inside an immediate SQLite transaction.
 
+Batch migration v3 removes the timer that could conflict with durable task
+ownership. It retains item evidence, attempts and decisions. In-flight items
+without reported outcomes move to review. Completed manifests remain closed.
+A resumable manifest requires a scoped owner, session, root and inline prompt.
+Those manifests pause for explicit resume. Incomplete plans and unsupported
+handlers fail closed. Former skill names remain historical metadata only.
+Downgrade restores columns without reviving leases or granting approval.
+
 ### Versioned startup work
 
 The shared-memory revision `v50_profile_fact_descriptions` removes only the exact
@@ -934,7 +942,7 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 |-------------|------|------------------------|
 | `chat` | `v21_outbound_redaction` | per-target delivery intents and content-scrubbing receipt retention |
 | `background_tasks` | `v4` | tool-effect intent/completion ledger with explicit uncertain crash recovery |
-| `batch` | `v2` | remove the unused inline-driver reconciliation limit while preserving job and item manifests |
+| `batch` | `v3` | retire handler aliases and item lease clocks, fence unfinished pre-upgrade work |
 | `channels` | `v3` | connection and thread scoped session bindings |
 | `runtime_trace` | `v12` | durable questions, atomic answer arbitration and frozen notification intents |
 | `message_queue` | `v7` | pending service full-clear transaction adopted before command recovery; success returns to an empty idle row |

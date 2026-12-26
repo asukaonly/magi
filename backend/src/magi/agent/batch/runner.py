@@ -16,8 +16,6 @@ from .store import BatchStore, _now_ms
 # Seam: enqueue ONE bounded background agent run for this batch of items.
 EnqueueRun = Callable[[BatchJob, "list[BatchItem]"], Awaitable[None]]
 
-_LEASE_TTL_MS = 30 * 60 * 1000  # matches the background-run timeout
-
 
 def build_batch_goal(handler_prompt: str, job: BatchJob, items: "list[BatchItem]") -> str:
     """Compose model instructions; runtime ownership lives on the run trigger."""
@@ -60,7 +58,6 @@ async def kickoff_next_batch(
         limit=job.batch_size,
         lease_owner=BackgroundTask.allocate_id(),
         max_active=max_active,
-        lease_ttl_ms=_LEASE_TTL_MS,
         now_ms=now,
     )
     if leased:

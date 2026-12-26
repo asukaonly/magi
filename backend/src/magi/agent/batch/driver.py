@@ -4,7 +4,7 @@ Binds the runner's enqueue and completion operations to
 real bounded background agent runs. ``on_terminal`` is registered as a
 ``BackgroundTaskManager`` terminal listener at bootstrap; ``kickoff`` is called by
 ``batch_create`` to fire the first batch. task-agnostic — it only reads
-``job.handler_ref`` / ``job.handler_config`` and the opaque item inputs.
+``job.handler_config`` and the opaque item inputs.
 
 The manager is injected (not imported) so this stays unit-testable with a fake.
 """
@@ -57,7 +57,7 @@ class BatchDriver:
         self._store_factory = store_factory
 
     async def _enqueue_run(self, job: Any, items: Any, *, tools: list[str]) -> None:
-        prompt = job.handler_config.get("prompt") or f"Use skill '{job.handler_ref}' to process each item."
+        prompt = job.handler_config["prompt"]
         spec = BackgroundTaskSpec(
             user_id=job.owner,
             session_id=job.origin_session_id,

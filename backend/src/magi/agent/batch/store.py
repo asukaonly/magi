@@ -60,7 +60,6 @@ def _row_to_job(row: aiosqlite.Row) -> BatchJob:
         owner=row["owner"],
         origin_session_id=row["origin_session_id"],
         origin_turn_id=row["origin_turn_id"],
-        handler_ref=row["handler_ref"],
         handler_config=json.loads(row["handler_config"]),
         seed_spec=json.loads(row["seed_spec"]),
         status=BatchJobStatus(row["status"]),
@@ -84,7 +83,6 @@ def _row_to_item(row: aiosqlite.Row) -> BatchItem:
         review_reason=row["review_reason"],
         review_decision=_loads(row["review_decision"]),
         lease_owner=row["lease_owner"],
-        lease_expires_at_ms=row["lease_expires_at_ms"],
         updated_at_ms=row["updated_at_ms"],
     )
 
@@ -121,13 +119,17 @@ class BatchStore:
         owner: str,
         origin_session_id: str,
         origin_turn_id: str,
-        handler_ref: str,
         handler_config: dict[str, Any],
         seed_spec: dict[str, Any],
         batch_size: int = 15,
         concurrency: int = 1,
         max_attempts: int = 3,
     ) -> BatchJob:
+        prompt = handler_config.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError("A batch handler prompt is required")
+        if batch_size <= 0 or concurrency <= 0 or max_attempts <= 0:
+            raise ValueError("Batch limits must be positive")
         now = _now_ms()
         job = BatchJob(
             job_id=uuid.uuid4().hex,
@@ -135,7 +137,6 @@ class BatchStore:
             owner=owner,
             origin_session_id=origin_session_id,
             origin_turn_id=origin_turn_id,
-            handler_ref=handler_ref,
             handler_config=handler_config,
             seed_spec=seed_spec,
             status=BatchJobStatus.PLANNING,
@@ -150,14 +151,14 @@ class BatchStore:
                 """
                 INSERT INTO batch_job (
                     job_id, title, owner, origin_session_id, origin_turn_id,
-                    handler_ref, handler_config, seed_spec, status, batch_size,
+                    handler_config, seed_spec, status, batch_size,
                     concurrency, max_attempts,
                     created_at_ms, updated_at_ms
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     job.job_id, job.title, job.owner, job.origin_session_id,
-                    job.origin_turn_id, job.handler_ref,
+                    job.origin_turn_id,
                     json.dumps(job.handler_config), json.dumps(job.seed_spec),
                     job.status.value, job.batch_size, job.concurrency,
                     job.max_attempts,
@@ -214,8 +215,8 @@ class BatchStore:
                 INSERT INTO batch_item (
                     job_id, item_id, input, status, attempts, result, error,
                     review_reason, review_decision, lease_owner,
-                    lease_expires_at_ms, updated_at_ms
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                    updated_at_ms
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 chunk,
             )
@@ -228,7 +229,7 @@ class BatchStore:
                 chunk.append((
                     job_id, uuid.uuid4().hex, json.dumps(inp),
                     BatchItemStatus.PENDING.value, 0, None, None, None, None,
-                    None, None, now,
+                    None, now,
                 ))
                 if len(chunk) >= chunk_size:
                     await _flush(db)
@@ -264,7 +265,6 @@ class BatchStore:
         *,
         limit: int,
         lease_owner: str,
-        lease_ttl_ms: int,
         max_active: int | None = None,
         now_ms: int | None = None,
     ) -> list[BatchItem]:
@@ -274,7 +274,6 @@ class BatchStore:
         SELECT exactly what this call claimed. Idempotent across crashes.
         """
         now = now_ms if now_ms is not None else _now_ms()
-        expires = now + lease_ttl_ms
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
@@ -294,7 +293,7 @@ class BatchStore:
             await db.execute(
                 """
                 UPDATE batch_item
-                SET status = 'running', lease_owner = ?, lease_expires_at_ms = ?,
+                SET status = 'running', lease_owner = ?,
                     updated_at_ms = MAX(updated_at_ms + 1, ?)
                 WHERE (job_id, item_id) IN (
                     SELECT job_id, item_id FROM batch_item
@@ -302,7 +301,7 @@ class BatchStore:
                     ORDER BY item_id LIMIT ?
                 )
                 """,
-                (lease_owner, expires, now, job_id, limit),
+                (lease_owner, now, job_id, limit),
             )
             cur = await db.execute(
                 """
@@ -526,7 +525,7 @@ class BatchStore:
                 )
             cur = await db.execute(
                 """
-                UPDATE batch_item SET lease_owner = NULL, lease_expires_at_ms = NULL,
+                UPDATE batch_item SET lease_owner = NULL,
                     updated_at_ms = MAX(updated_at_ms + 1, ?)
                 WHERE job_id = ? AND lease_owner = ?
                 """, (now, job_id, lease_owner),
@@ -560,7 +559,7 @@ class BatchStore:
         async with self._connect() as db:
             cur = await db.execute(
                 "UPDATE batch_item SET status = 'pending', lease_owner = NULL, "
-                "lease_expires_at_ms = NULL, updated_at_ms = ? "
+                "updated_at_ms = ? "
                 "WHERE job_id = ? AND status = 'failed' AND attempts < ? AND lease_owner IS NULL",
                 (now, job_id, max_attempts),
             )

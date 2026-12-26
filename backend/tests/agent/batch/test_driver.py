@@ -1,4 +1,4 @@
-import sqlite3
+from magi.db.runner import run_upgrade_database
 import time
 from types import SimpleNamespace
 
@@ -13,33 +13,11 @@ from magi.agent.batch.tool_selection import (
     default_batch_tool_names,
 )
 
-_SCHEMA = """
-CREATE TABLE batch_job (
-    job_id TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL,
-    origin_session_id TEXT NOT NULL DEFAULT '', origin_turn_id TEXT NOT NULL DEFAULT '',
-    handler_ref TEXT NOT NULL, handler_config TEXT NOT NULL DEFAULT '{}',
-    seed_spec TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL,
-    batch_size INTEGER NOT NULL DEFAULT 15, concurrency INTEGER NOT NULL DEFAULT 1,
-    max_attempts INTEGER NOT NULL DEFAULT 3,
-    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
-);
-CREATE TABLE batch_item (
-    job_id TEXT NOT NULL, item_id TEXT NOT NULL, input TEXT NOT NULL DEFAULT '{}',
-    status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT,
-    review_reason TEXT, review_decision TEXT, lease_owner TEXT, lease_expires_at_ms INTEGER,
-    updated_at_ms INTEGER NOT NULL, PRIMARY KEY (job_id, item_id)
-);
-CREATE INDEX idx_batch_item_job_status ON batch_item(job_id, status);
-"""
-
 
 @pytest.fixture
 def store(tmp_path):
     db = tmp_path / "batch.db"
-    conn = sqlite3.connect(db)
-    conn.executescript(_SCHEMA)
-    conn.commit()
-    conn.close()
+    run_upgrade_database("batch", db)
     return BatchStore(db_path=str(db))
 
 
@@ -47,7 +25,7 @@ async def _job(store, n, **over):
     handler_config = over.pop("handler_config", {"prompt": "PROMPT-X"})
     job = await store.create_job(
         title="movies", owner="alice", origin_session_id="s", origin_turn_id="u",
-        handler_ref="inline", handler_config=handler_config, seed_spec=over.pop("seed_spec", {}), **over,
+        handler_config=handler_config, seed_spec=over.pop("seed_spec", {}), **over,
     )
     await store.add_items(job.job_id, [{"path": f"/{i}.mkv"} for i in range(n)])
     await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
@@ -206,8 +184,7 @@ async def test_resume_running_jobs_refills(store):
     # the real wall-clock now with the full TTL so the expiry is genuinely in the
     # FUTURE relative to resume's _now_ms() — i.e. reconcile_scan would NOT reclaim
     # it. Only a missing durable owner permits re-dispatch.
-    await store.lease_next_batch(job.job_id, limit=2, lease_owner="dead",
-                                 lease_ttl_ms=30*60*1000, now_ms=int(time.time()*1000))
+    await store.lease_next_batch(job.job_id, limit=2, lease_owner="dead", now_ms=int(time.time()*1000))
     mgr = _Mgr(max_concurrent=4)
     d = _driver(mgr, store)
     n = await d.resume_running_jobs()

@@ -1,4 +1,4 @@
-import sqlite3
+from magi.db.runner import run_upgrade_database
 
 import pytest
 
@@ -10,40 +10,18 @@ from magi.agent.batch.runner import (
 )
 from magi.agent.batch.store import BatchStore
 
-_SCHEMA = """
-CREATE TABLE batch_job (
-    job_id TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL,
-    origin_session_id TEXT NOT NULL DEFAULT '', origin_turn_id TEXT NOT NULL DEFAULT '',
-    handler_ref TEXT NOT NULL, handler_config TEXT NOT NULL DEFAULT '{}',
-    seed_spec TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL,
-    batch_size INTEGER NOT NULL DEFAULT 15, concurrency INTEGER NOT NULL DEFAULT 1,
-    max_attempts INTEGER NOT NULL DEFAULT 3,
-    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
-);
-CREATE TABLE batch_item (
-    job_id TEXT NOT NULL, item_id TEXT NOT NULL, input TEXT NOT NULL DEFAULT '{}',
-    status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT,
-    review_reason TEXT, review_decision TEXT, lease_owner TEXT, lease_expires_at_ms INTEGER,
-    updated_at_ms INTEGER NOT NULL, PRIMARY KEY (job_id, item_id)
-);
-CREATE INDEX idx_batch_item_job_status ON batch_item(job_id, status);
-"""
-
 
 @pytest.fixture
 def store(tmp_path):
     db = tmp_path / "batch.db"
-    conn = sqlite3.connect(db)
-    conn.executescript(_SCHEMA)
-    conn.commit()
-    conn.close()
+    run_upgrade_database("batch", db)
     return BatchStore(db_path=str(db))
 
 
 async def _job(store, n, **over):
     job = await store.create_job(
         title="t", owner="u", origin_session_id="", origin_turn_id="",
-        handler_ref="movie-rename", handler_config={}, seed_spec={}, **over,
+        handler_config={"prompt": "Review titles"}, seed_spec={}, **over,
     )
     await store.add_items(job.job_id, [{"path": f"/{i}"} for i in range(n)])
     await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
@@ -137,7 +115,7 @@ async def test_fill_stops_when_pending_exhausted(store):
 async def test_on_done_finalizes_when_all_done(store):
     job = await _job(store, 2, batch_size=2)
     leased = await store.lease_next_batch(
-        job.job_id, limit=2, lease_owner="A", lease_ttl_ms=1000, now_ms=1
+        job.job_id, limit=2, lease_owner="A", now_ms=1
     )
     await store.update_items(job.job_id, [
         ItemOutcome(item_id=i.item_id, status=BatchItemStatus.DONE) for i in leased

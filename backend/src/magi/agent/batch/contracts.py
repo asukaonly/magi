@@ -64,7 +64,6 @@ class BatchJob:
     owner: str
     origin_session_id: str
     origin_turn_id: str
-    handler_ref: str
     handler_config: dict[str, Any]
     seed_spec: dict[str, Any]
     status: BatchJobStatus
@@ -87,7 +86,6 @@ class BatchItem:
     review_reason: str | None
     review_decision: dict[str, Any] | None
     lease_owner: str | None
-    lease_expires_at_ms: int | None
     updated_at_ms: int
 
 

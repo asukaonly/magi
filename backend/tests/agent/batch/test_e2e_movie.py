@@ -4,7 +4,7 @@ The per-batch handler uses a fixed catalog in place of the model. Scheduling
 and completion pass through BatchDriver and its production runner.
 """
 import os
-import sqlite3
+from magi.db.runner import run_upgrade_database
 import time
 from types import SimpleNamespace
 
@@ -15,25 +15,6 @@ from magi.agent.batch.driver import BatchDriver
 from magi.agent.batch.tool_selection import default_batch_tool_names
 from magi.agent.batch.enumerator import enumerate_seed
 from magi.agent.batch.store import BatchStore
-
-_SCHEMA = """
-CREATE TABLE batch_job (
-    job_id TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL,
-    origin_session_id TEXT NOT NULL DEFAULT '', origin_turn_id TEXT NOT NULL DEFAULT '',
-    handler_ref TEXT NOT NULL, handler_config TEXT NOT NULL DEFAULT '{}',
-    seed_spec TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL,
-    batch_size INTEGER NOT NULL DEFAULT 15, concurrency INTEGER NOT NULL DEFAULT 1,
-    max_attempts INTEGER NOT NULL DEFAULT 3,
-    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
-);
-CREATE TABLE batch_item (
-    job_id TEXT NOT NULL, item_id TEXT NOT NULL, input TEXT NOT NULL DEFAULT '{}',
-    status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT,
-    review_reason TEXT, review_decision TEXT, lease_owner TEXT, lease_expires_at_ms INTEGER,
-    updated_at_ms INTEGER NOT NULL, PRIMARY KEY (job_id, item_id)
-);
-CREATE INDEX idx_batch_item_job_status ON batch_item(job_id, status);
-"""
 
 # What a real handler would resolve from websearch — here a fixed table.
 _CATALOG = {
@@ -90,10 +71,7 @@ async def _drive_job(store, job, *, run_batch):
 @pytest.fixture
 def store(tmp_path):
     db = tmp_path / "batch.db"
-    conn = sqlite3.connect(db)
-    conn.executescript(_SCHEMA)
-    conn.commit()
-    conn.close()
+    run_upgrade_database("batch", db)
     return BatchStore(db_path=str(db))
 
 
@@ -111,7 +89,7 @@ async def test_e2e_movie_rename_drives_to_completion(store, tmp_path):
     assert len(inputs) == 3
     job = await store.create_job(
         title="movies", owner="local_user", origin_session_id="s", origin_turn_id="u",
-        handler_ref="movie-rename", handler_config={"dry_run": False}, seed_spec=seed,
+        handler_config={"prompt": "Suggest names"}, seed_spec=seed,
         batch_size=2,
     )
     await store.add_items(job.job_id, inputs)
@@ -161,7 +139,7 @@ async def test_e2e_review_then_resume(store, tmp_path):
     seed = {"source": "fs", "root": str(movies), "patterns": ["*.mkv"]}
     job = await store.create_job(
         title="m", owner="u", origin_session_id="", origin_turn_id="",
-        handler_ref="movie-rename", handler_config={}, seed_spec=seed,
+        handler_config={"prompt": "Review titles"}, seed_spec=seed,
     )
     await store.add_items(job.job_id, enumerate_seed(seed))
     job = await store.get_job(job.job_id)

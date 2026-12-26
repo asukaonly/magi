@@ -20,8 +20,8 @@ def store(tmp_path):
 async def _make_job(store, *, running=True, **over):
     kwargs = dict(
         title="t", owner="local_user", origin_session_id="s1",
-        origin_turn_id="u1", handler_ref="movie-rename",
-        handler_config={"dry_run": False}, seed_spec={"source": "fs"},
+        origin_turn_id="u1",
+        handler_config={"prompt": "Suggest names"}, seed_spec={"source": "fs"},
     )
     kwargs.update(over)
     kwargs.setdefault("concurrency", 5)
@@ -39,7 +39,7 @@ async def test_create_job_then_get_round_trip(store):
     job = await _make_job(store, running=False)
     assert job.job_id
     assert job.status == BatchJobStatus.PLANNING
-    assert job.handler_config == {"dry_run": False}
+    assert job.handler_config == {"prompt": "Suggest names"}
     assert job.batch_size == 15
 
     fetched = await store.get_job(job.job_id)
@@ -93,12 +93,11 @@ async def test_lease_marks_running_and_returns_items(store):
     await store.add_items(job.job_id, [{"path": f"/{i}.mkv"} for i in range(5)])
 
     leased = await store.lease_next_batch(
-        job.job_id, limit=3, lease_owner="run-A", lease_ttl_ms=60_000, now_ms=1_000
+        job.job_id, limit=3, lease_owner="run-A", now_ms=1_000
     )
     assert len(leased) == 3
     assert all(i.status == BatchItemStatus.RUNNING for i in leased)
     assert all(i.lease_owner == "run-A" for i in leased)
-    assert all(i.lease_expires_at_ms == 61_000 for i in leased)
     assert len(await store.list_by_status(job.job_id, BatchItemStatus.PENDING)) == 2
 
 
@@ -107,15 +106,15 @@ async def test_lease_does_not_double_claim(store):
     job = await _make_job(store)
     await store.add_items(job.job_id, [{"path": f"/{i}.mkv"} for i in range(3)])
 
-    a = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", lease_ttl_ms=1, now_ms=1)
-    b = await store.lease_next_batch(job.job_id, limit=2, lease_owner="B", lease_ttl_ms=1, now_ms=1)
+    a = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", now_ms=1)
+    b = await store.lease_next_batch(job.job_id, limit=2, lease_owner="B", now_ms=1)
     a_ids = {i.item_id for i in a}
     b_ids = {i.item_id for i in b}
     assert a_ids.isdisjoint(b_ids)
     assert len(a) == 2 and len(b) == 1
 
     assert (
-        await store.lease_next_batch(job.job_id, limit=2, lease_owner="C", lease_ttl_ms=1, now_ms=1)
+        await store.lease_next_batch(job.job_id, limit=2, lease_owner="C", now_ms=1)
         == []
     )
     running = await store.list_by_status(job.job_id, BatchItemStatus.RUNNING)
@@ -129,7 +128,7 @@ async def test_lease_does_not_double_claim(store):
 async def test_update_items_writes_outcomes(store):
     job = await _make_job(store)
     await store.add_items(job.job_id, [{"path": "/a.mkv"}, {"path": "/b.mkv"}])
-    leased = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", lease_ttl_ms=1, now_ms=1)
+    leased = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", now_ms=1)
     a, b = leased[0], leased[1]
 
     updated = await store.update_items(job.job_id, [
@@ -149,7 +148,7 @@ async def test_update_items_writes_outcomes(store):
 async def test_update_items_only_touches_running(store):
     job = await _make_job(store)
     await store.add_items(job.job_id, [{"path": "/a.mkv"}])
-    leased = await store.lease_next_batch(job.job_id, limit=1, lease_owner="A", lease_ttl_ms=1, now_ms=1)
+    leased = await store.lease_next_batch(job.job_id, limit=1, lease_owner="A", now_ms=1)
     iid = leased[0].item_id
 
     await store.update_items(job.job_id, [ItemOutcome(item_id=iid, status=BatchItemStatus.DONE)], lease_owner="A")
@@ -166,13 +165,13 @@ async def test_elapsed_time_cannot_steal_a_live_lease(store):
     job = await _make_job(store)
     await store.add_items(job.job_id, [{"path": "one"}])
     first, = await store.lease_next_batch(
-        job.job_id, limit=1, lease_owner="expired", lease_ttl_ms=1, now_ms=1,
+        job.job_id, limit=1, lease_owner="expired", now_ms=1,
     )
     await store.reconcile_scan(job.job_id)
     assert await store.get_item(job.job_id, first.item_id) == first
     assert await store.settle_lease(job.job_id, "expired", orphaned=True)
     second, = await store.lease_next_batch(
-        job.job_id, limit=1, lease_owner="new", lease_ttl_ms=1, now_ms=1000,
+        job.job_id, limit=1, lease_owner="new", now_ms=1000,
     )
     update = ItemOutcome(item_id=first.item_id, status=BatchItemStatus.DONE)
     assert await store.update_items(job.job_id, [update], lease_owner="expired") == 0
@@ -190,7 +189,7 @@ async def test_reclaim_owner_running_requeues_unreported(store):
     job = await _make_job(store)
     await store.add_items(job.job_id, [{"path": "/a"}, {"path": "/b"}])
     leased = await store.lease_next_batch(
-        job.job_id, limit=2, lease_owner="A", lease_ttl_ms=30 * 60 * 1000, now_ms=1
+        job.job_id, limit=2, lease_owner="A", now_ms=1
     )
     await store.update_items(
         job.job_id, [ItemOutcome(item_id=leased[0].item_id, status=BatchItemStatus.DONE)], lease_owner="A")
@@ -209,8 +208,8 @@ async def test_reclaim_owner_running_scoped_to_owner(store):
     # NOT touch run B's still-live item.
     job = await _make_job(store)
     await store.add_items(job.job_id, [{"path": "/a"}, {"path": "/b"}])
-    await store.lease_next_batch(job.job_id, limit=1, lease_owner="A", lease_ttl_ms=10**7, now_ms=1)
-    b = await store.lease_next_batch(job.job_id, limit=1, lease_owner="B", lease_ttl_ms=10**7, now_ms=1)
+    await store.lease_next_batch(job.job_id, limit=1, lease_owner="A", now_ms=1)
+    b = await store.lease_next_batch(job.job_id, limit=1, lease_owner="B", now_ms=1)
 
     assert await store.settle_lease(job.job_id, "A", now_ms=2)
     assert not await store.settle_lease(job.job_id, "A", now_ms=3)
@@ -225,7 +224,7 @@ async def test_reclaim_owner_running_dead_letters_when_exhausted(store):
     # 'failed' instead of looping pending -> running -> cap forever.
     job = await _make_job(store, max_attempts=1)
     await store.add_items(job.job_id, [{"path": "/a"}])
-    await store.lease_next_batch(job.job_id, limit=1, lease_owner="A", lease_ttl_ms=10**7, now_ms=1)
+    await store.lease_next_batch(job.job_id, limit=1, lease_owner="A", now_ms=1)
 
     assert await store.settle_lease(job.job_id, "A", now_ms=2)
     assert not await store.settle_lease(job.job_id, "A", now_ms=3)
@@ -242,7 +241,7 @@ async def test_reconcile_scan_complete_and_conflicts(store):
     initial = await store.reconcile_scan(job.job_id)
     assert initial.counts == {"pending": 2} and initial.complete is False
     leased = await store.lease_next_batch(
-        job.job_id, limit=2, lease_owner="A", lease_ttl_ms=1, now_ms=1
+        job.job_id, limit=2, lease_owner="A", now_ms=1
     )
     await store.update_items(
         job.job_id,
@@ -276,7 +275,7 @@ async def test_result_normalized_when_agent_sends_string(store):
     """
     job = await _make_job(store)
     await store.add_items(job.job_id, [{"path": "/a.mkv"}, {"path": "/b.mkv"}])
-    leased = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", lease_ttl_ms=1, now_ms=1)
+    leased = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", now_ms=1)
     await store.update_items(job.job_id, [
         ItemOutcome(item_id=leased[0].item_id, status=BatchItemStatus.DONE, result='{"new_name": "X.mkv"}'),
         ItemOutcome(item_id=leased[1].item_id, status=BatchItemStatus.DONE, result="cannot identify"),
@@ -328,7 +327,7 @@ async def test_reclaim_missing_owner_without_charging_attempt(store):
     job = await _make_job(store)
     await store.add_items(job.job_id, [{"path": "/a.mkv"}, {"path": "/b.mkv"}])
     # lease with a FAR-FUTURE expiry (NOT expired) — simulates a fresh lease at crash time
-    await store.lease_next_batch(job.job_id, limit=2, lease_owner="dead", lease_ttl_ms=30*60*1000, now_ms=10**12)
+    await store.lease_next_batch(job.job_id, limit=2, lease_owner="dead", now_ms=10**12)
     assert len(await store.list_by_status(job.job_id, BatchItemStatus.RUNNING)) == 2
     assert await store.settle_lease(job.job_id, "dead", orphaned=True)
     assert all(i.attempts == 0 for i in await store.list_by_status(job.job_id, BatchItemStatus.PENDING))
@@ -352,7 +351,7 @@ async def test_reconcile_mixed_done_and_each_state(store, status, complete):
     await store.add_items(job.job_id, [{"index": i} for i in range(2)])
     done = (
         await store.lease_next_batch(
-            job.job_id, limit=1, lease_owner="done", lease_ttl_ms=100, now_ms=0
+            job.job_id, limit=1, lease_owner="done", now_ms=0
         )
     )[0]
     await store.update_items(
@@ -360,7 +359,7 @@ async def test_reconcile_mixed_done_and_each_state(store, status, complete):
     if status != BatchItemStatus.PENDING:
         second = (
             await store.lease_next_batch(
-                job.job_id, limit=1, lease_owner="second", lease_ttl_ms=100, now_ms=0
+                job.job_id, limit=1, lease_owner="second", now_ms=0
             )
         )[0]
         if status != BatchItemStatus.RUNNING:

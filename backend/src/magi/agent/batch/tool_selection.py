@@ -40,18 +40,18 @@ def resolve_batch_tool_names(
     if registry is None:
         raise BatchToolSelectionError("batch tool selection requires the live tool registry")
 
-    if raw_tools is None or raw_tools == []:
+    if raw_tools is None:
         requested: list[object] = list(default_batch_tool_names())
     elif isinstance(raw_tools, list):
         requested = raw_tools
     else:
-        raise BatchToolSelectionError("handler_config.tools must be an array of tool names")
+        raise BatchToolSelectionError("tools must be an array of tool names")
 
     resolved: list[str] = []
     for index, raw_name in enumerate(requested):
         if not isinstance(raw_name, str) or not raw_name.strip():
             raise BatchToolSelectionError(
-                f"handler_config.tools[{index}] must be a non-empty string"
+                f"tools[{index}] must be a non-empty string"
             )
         requested_name = raw_name.strip()
         canonical_name = registry.resolve_tool_name(requested_name)

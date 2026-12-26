@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from magi.config.models import BackgroundTasksSettings
 import asyncio
-import sqlite3
+from magi.db.runner import run_upgrade_database
 
 import pytest
 
@@ -28,25 +28,6 @@ from magi.agent.batch.driver import BatchDriver
 from magi.agent.batch.store import BatchStore
 from magi.agent.batch.tool_selection import default_batch_tool_names
 from magi.agent.cancel import CancelToken
-
-_BATCH_SCHEMA = """
-CREATE TABLE batch_job (
-    job_id TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL,
-    origin_session_id TEXT NOT NULL DEFAULT '', origin_turn_id TEXT NOT NULL DEFAULT '',
-    handler_ref TEXT NOT NULL, handler_config TEXT NOT NULL DEFAULT '{}',
-    seed_spec TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL,
-    batch_size INTEGER NOT NULL DEFAULT 15, concurrency INTEGER NOT NULL DEFAULT 1,
-    max_attempts INTEGER NOT NULL DEFAULT 3,
-    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
-);
-CREATE TABLE batch_item (
-    job_id TEXT NOT NULL, item_id TEXT NOT NULL, input TEXT NOT NULL DEFAULT '{}',
-    status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT,
-    review_reason TEXT, review_decision TEXT, lease_owner TEXT, lease_expires_at_ms INTEGER,
-    updated_at_ms INTEGER NOT NULL, PRIMARY KEY (job_id, item_id)
-);
-CREATE INDEX idx_batch_item_job_status ON batch_item(job_id, status);
-"""
 
 
 class _FakeToolRegistry:
@@ -76,12 +57,9 @@ async def _wait_until(predicate, *, timeout: float = 3.0) -> None:
 
 
 def _build_batch_store(tmp_path) -> BatchStore:
-    """Real BatchStore on a self-built table (independent of the runtime fixture)."""
+    """Real BatchStore on a migrated database (independent of the runtime fixture)."""
     batch_db = tmp_path / "batch.db"
-    conn = sqlite3.connect(batch_db)
-    conn.executescript(_BATCH_SCHEMA)
-    conn.commit()
-    conn.close()
+    run_upgrade_database("batch", batch_db)
     return BatchStore(db_path=str(batch_db))
 
 
@@ -107,13 +85,13 @@ def _make_batch_run_fn(batch_store: BatchStore):
 
 @pytest.mark.asyncio
 async def test_batch_self_enqueues_through_real_manager(runtime_paths_with_schema, tmp_path):
-    # --- batch store (self-built table; independent of fixture) ---
+    # --- batch store (migrated database; independent of fixture) ---
     batch_store = _build_batch_store(tmp_path)
 
     # 5 items, batch_size=2 -> needs 3 chained background runs
     job = await batch_store.create_job(
         title="movies", owner="alice", origin_session_id="s", origin_turn_id="t",
-        handler_ref="inline", handler_config={"prompt": "rename each file"},
+        handler_config={"prompt": "rename each file"},
         seed_spec={}, batch_size=2,
     )
     await batch_store.add_items(job.job_id, [{"path": f"/m/{i}.mkv"} for i in range(5)])
@@ -162,7 +140,7 @@ async def test_resume_running_jobs_drives_to_done_after_restart(
     # 5 items, batch_size=2 -> 3 chained runs once resume kicks the first one(s).
     job = await batch_store.create_job(
         title="movies", owner="alice", origin_session_id="s", origin_turn_id="t",
-        handler_ref="inline", handler_config={"prompt": "rename each file"},
+        handler_config={"prompt": "rename each file"},
         seed_spec={}, batch_size=2,
     )
     await batch_store.add_items(job.job_id, [{"path": f"/m/{i}.mkv"} for i in range(5)])
@@ -235,7 +213,7 @@ async def test_restart_joins_pending_owner_and_cancel_requires_review(runtime_pa
         await asyncio.wait_for(blocked.wait(), 2)
         job = await batch.create_job(
             title="items", owner="u", origin_session_id="s", origin_turn_id="t",
-            handler_ref="inline", handler_config={"prompt": "read"}, seed_spec={}, batch_size=1,
+            handler_config={"prompt": "read"}, seed_spec={}, batch_size=1,
         )
         await batch.add_items(job.job_id, [{"name": "one"}])
         await batch.set_job_status(job.job_id, BatchJobStatus.RUNNING)

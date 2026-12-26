@@ -1,4 +1,4 @@
-import sqlite3
+from magi.db.runner import run_upgrade_database
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -16,33 +16,11 @@ from magi.agent.batch.tools import (
 )
 from magi.tools.schema import ToolExecutionContext
 
-_SCHEMA = """
-CREATE TABLE batch_job (
-    job_id TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL,
-    origin_session_id TEXT NOT NULL DEFAULT '', origin_turn_id TEXT NOT NULL DEFAULT '',
-    handler_ref TEXT NOT NULL, handler_config TEXT NOT NULL DEFAULT '{}',
-    seed_spec TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL,
-    batch_size INTEGER NOT NULL DEFAULT 15, concurrency INTEGER NOT NULL DEFAULT 1,
-    max_attempts INTEGER NOT NULL DEFAULT 3,
-    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
-);
-CREATE TABLE batch_item (
-    job_id TEXT NOT NULL, item_id TEXT NOT NULL, input TEXT NOT NULL DEFAULT '{}',
-    status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT,
-    review_reason TEXT, review_decision TEXT, lease_owner TEXT, lease_expires_at_ms INTEGER,
-    updated_at_ms INTEGER NOT NULL, PRIMARY KEY (job_id, item_id)
-);
-CREATE INDEX idx_batch_item_job_status ON batch_item(job_id, status);
-"""
-
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     db = tmp_path / "batch.db"
-    conn = sqlite3.connect(db)
-    conn.executescript(_SCHEMA)
-    conn.commit()
-    conn.close()
+    run_upgrade_database("batch", db)
     s = BatchStore(db_path=str(db))
     for mod in (batch_control_tool, batch_create_tool, batch_item_update_tool, batch_review_tool):
         monkeypatch.setattr(mod, "default_batch_store", lambda: s)
@@ -86,7 +64,7 @@ def _batch_create_tool(*extra_tools: str) -> batch_create_tool.BatchCreateTool:
 async def _seed_job(store, n_inputs):
     job = await store.create_job(
         title="t", owner="local_user", origin_session_id="s1", origin_turn_id="",
-        handler_ref="h", handler_config={}, seed_spec={},
+        handler_config={"prompt": "Review titles"}, seed_spec={},
     )
     await store.add_items(job.job_id, [{"path": f"/{i}"} for i in range(n_inputs)])
     await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
@@ -102,7 +80,7 @@ async def test_batch_create_persists_matching_seeds_and_admits_runs(store, tmp_p
     tool = _batch_create_tool()
     res = await tool.execute(
         {
-            "handler_ref": "movie-rename",
+            "handler_prompt": "Suggest names",
             "seed_spec": {"source": "fs", "root": str(tmp_path), "patterns": ["*.mkv"]},
         },
         _ctx(workspace=tmp_path, user_id="local_user", session_id="s1", turn_id="u1"),
@@ -126,7 +104,7 @@ async def test_batch_create_persists_matching_seeds_and_admits_runs(store, tmp_p
 async def test_batch_create_bad_seed(store):
     tool = _batch_create_tool()
     res = await tool.execute(
-        {"handler_ref": "h", "seed_spec": {"source": "prompt"}}, _ctx()
+        {"handler_prompt": "Check files", "seed_spec": {"source": "prompt"}}, _ctx()
     )
     assert not res.success
     assert res.error_code == "INVALID_PARAMETERS"
@@ -135,7 +113,7 @@ async def test_batch_create_bad_seed(store):
 @pytest.mark.asyncio
 async def test_batch_item_update_writes_back(store):
     job = await _seed_job(store, 2)
-    leased = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", lease_ttl_ms=1, now_ms=1)
+    leased = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", now_ms=1)
     tool = batch_item_update_tool.BatchItemUpdateTool()
     res = await tool.execute(
         {"job_id": job.job_id, "updates": [
@@ -162,7 +140,7 @@ async def test_batch_item_update_bad_status(store):
 @pytest.mark.asyncio
 async def test_batch_review_approve_and_skip(store, monkeypatch):
     job = await _seed_job(store, 2)
-    leased = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", lease_ttl_ms=1, now_ms=1)
+    leased = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", now_ms=1)
     await store.update_items(job.job_id, [
         ItemOutcome(item_id=leased[0].item_id, status=BatchItemStatus.NEEDS_REVIEW, review_reason="?"),
         ItemOutcome(item_id=leased[1].item_id, status=BatchItemStatus.NEEDS_REVIEW, review_reason="?"),
@@ -199,7 +177,6 @@ async def test_batch_create_inline_handler_prompt(store, tmp_path):
     )
     assert res.success
     job = await store.get_job(res.data["job_id"])
-    assert job.handler_ref == "inline"
     assert job.handler_config.get("prompt") == "Rename each file to 'Title (Year)'."
 
 
@@ -248,7 +225,7 @@ async def test_batch_create_rejects_unavailable_tool_override_before_persisting(
     result = await tool.execute(
         {
             "handler_prompt": "Process each file.",
-            "handler_config": {"tools": [requested_tool]},
+            "tools": [requested_tool],
             "seed_spec": {
                 "source": "fs",
                 "root": str(tmp_path),
@@ -273,7 +250,7 @@ async def test_batch_create_persists_canonical_valid_tool_override(store, tmp_pa
     result = await tool.execute(
         {
             "handler_prompt": "Read each file.",
-            "handler_config": {"tools": ["file_read", "file_read"]},
+            "tools": ["file_read", "file_read"],
             "seed_spec": {
                 "source": "fs",
                 "root": str(tmp_path),
@@ -294,7 +271,7 @@ async def test_batch_create_persists_canonical_valid_tool_override(store, tmp_pa
 ])
 async def test_update_does_not_trust_supplied_lease_or_job(context, store):
     job = await _seed_job(store, 1)
-    item, = await store.lease_next_batch(job.job_id, limit=1, lease_owner="A", lease_ttl_ms=1000)
+    item, = await store.lease_next_batch(job.job_id, limit=1, lease_owner="A")
     result = await batch_item_update_tool.BatchItemUpdateTool().execute(
         {"job_id": job.job_id, "lease_owner": "A", "updates": [{"item_id": item.item_id, "status": "done"}]},
         context,
@@ -310,7 +287,7 @@ async def test_versioned_review_wakes_or_closes_job(store, monkeypatch, decision
     from magi.agent.batch.driver import BatchDriver
 
     job = await _seed_job(store, 1)
-    item, = await store.lease_next_batch(job.job_id, limit=1, lease_owner="first", lease_ttl_ms=1000)
+    item, = await store.lease_next_batch(job.job_id, limit=1, lease_owner="first")
     await store.settle_lease(job.job_id, "first", cancelled=True)
     await store.set_job_status(job.job_id, BatchJobStatus.RECONCILING)
     manager = SimpleNamespace(max_concurrent=2, accepting_work=True, enqueue=AsyncMock())
@@ -395,7 +372,7 @@ async def test_disabled_background_preserves_status_without_admitting_any_comman
     for status in BatchJobStatus:
         assert await store.list_jobs_by_status(status) == []
     job = await _seed_job(store, 1)
-    await store.lease_next_batch(job.job_id, limit=1, lease_owner="first", lease_ttl_ms=1000)
+    await store.lease_next_batch(job.job_id, limit=1, lease_owner="first")
     await store.settle_lease(job.job_id, "first", cancelled=True)
     await store.set_paused(job.job_id, paused=True)
     control = batch_control_tool.BatchControlTool()
@@ -444,3 +421,23 @@ async def test_batch_creation_requires_a_foreground_owner(store, tmp_path):
         assert not result.success and result.error_code == "PERMISSION_DENIED"
     for status in BatchJobStatus:
         assert await store.list_jobs_by_status(status) == []
+
+
+@pytest.mark.asyncio
+async def test_only_declared_handlers_and_explicit_tool_selection_are_supported(store, tmp_path):
+    tool = _batch_create_tool()
+    params = {
+        "handler_prompt": "Review file names", "tools": [],
+        "seed_spec": {"source": "fs", "root": str(tmp_path), "patterns": ["*.txt"]},
+    }
+    (tmp_path / "a.txt").write_text("input")
+    for invalid in ({"handler_ref": "skill"}, {"handler_config": {"dry_run": True}},
+                    {"handler_prompt": "   "}, {"concurrency": 0}):
+        result = await tool.execute({**params, **invalid}, _ctx(workspace=tmp_path))
+        assert not result.success and result.error_code == "INVALID_PARAMETERS"
+    for status in BatchJobStatus:
+        assert await store.list_jobs_by_status(status) == []
+    assert (await tool.execute(params, _ctx(workspace=tmp_path))).success
+    task = _runtime.get_optional_background_task_manager().enqueue.await_args.args[0]
+    assert task.selected_tools == ["batch_item_update"]
+    assert task.goal.startswith("Review file names")

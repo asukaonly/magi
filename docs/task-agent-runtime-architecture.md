@@ -1976,11 +1976,15 @@ and tool execution. Successful user-facing results are projected back to the
 originating chat as ordinary assistant outcomes while background rows remain
 available for audit.
 
+Batch work has one explicit per-item prompt. The optional tools list selects
+approved reads, with an empty list allowing only item reporting. The driver
+does not invoke skills. Each launch uses the background deadline and the
+durable task identity for ownership.
+
 Batch runs persist the job ID in the trigger's single correlation entry. The
 host allocates a background task ID before claiming items and uses that same ID
 as the lease owner. The manager rehydrates its pending queue, reconciles claims,
-then starts its dispatcher. A pending owner keeps its slot even after the
-estimated lease duration. Missing owners can be reclaimed. A terminal owner can
+then starts its dispatcher. A pending owner keeps its slot until its durable task is settled. Missing owners can be reclaimed. A terminal owner can
 settle only its own lease once. Inspection is read-only.
 
 The driver validates owner, session, origin turn and current lease before
