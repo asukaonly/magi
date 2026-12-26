@@ -9,8 +9,6 @@ from typing import Any, cast
 
 from ....config.models import ThinkingDepth
 from ....core.logger import get_logger
-from ..action_claims import requires_claim_review
-from ..action_receipts import receipt_gap
 from ....core.memory_lookup_policy import declines_record_lookup
 from ....llm.streaming_events import (
     LLMStreamEvent,
@@ -87,7 +85,7 @@ class FunctionCallingLoopRunner:
                 outcome = self._host._build_retracted_outcome(state, control.retract_signal)
             else:
                 outcome = ExecutionOutcome(status="cancelled", content="", iterations=state.iteration)
-        outcome.streaming_held = requires_claim_review(state.owner_input)
+        outcome.streaming_held = state.hold_answer
         return await self._record_terminal_outcome(state, outcome)
 
     async def _run_active(
@@ -172,7 +170,7 @@ class FunctionCallingLoopRunner:
                 requested_reasoning_depth=requested_depth.value,
                 effective_reasoning_depth=effective_depth.value,
             )
-            async with stream_scope(None) if requires_claim_review(state.owner_input) else nullcontext():
+            async with stream_scope(None) if state.hold_answer else nullcontext():
                 step_outcome = await self._execute_step(
                     state=state,
                     run_input=run_input,
@@ -617,14 +615,6 @@ class FunctionCallingLoopRunner:
     ) -> ExecutionOutcome:
         if outcome.status != "completed":
             return outcome
-        # The no-tools fallback appends its proposal before the gate sees it.
-        if (
-            state.messages
-            and state.messages[-1].get("role") == "assistant"
-            and state.messages[-1].get("content") == outcome.content
-            and receipt_gap(state.owner_input or run_input.turn.text, outcome.content, state.tool_evidence)
-        ):
-            state.messages.pop()
         gated = await self._evaluate_proposed_final(
             state=state,
             step_outcome=FunctionCallingStepOutcome(
@@ -730,7 +720,7 @@ class FunctionCallingLoopRunner:
         if context_failure is not None:
             return cast(ExecutionOutcome, context_failure)
         await self._sync_model_context(state)
-        async with stream_scope(None) if requires_claim_review(state.owner_input) else nullcontext():
+        async with stream_scope(None) if state.hold_answer else nullcontext():
             return cast(
                 ExecutionOutcome,
                 await self._host._execute_fallback_final_response(

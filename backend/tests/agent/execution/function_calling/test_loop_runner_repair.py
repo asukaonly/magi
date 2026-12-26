@@ -238,3 +238,17 @@ async def test_text_only_plan_can_complete_through_loop_without_tool_evidence() 
     )
     assert result.status == "completed"
     assert result.content == "The explanation."
+
+
+@pytest.mark.parametrize(
+    "effect,code,held",
+    [("read_only", None, False), ("read_only", "TOOL_EFFECT_UNCERTAIN", True),
+     ("external_write", None, True), ("unknown", None, True)],
+)
+def test_evidence_controls_streaming_even_when_action_was_not_predicted(effect, code, held):
+    state = FunctionCallingStepState(
+        owner_input="How is it going?", messages=[], effective_system_prompt="", tools=[],
+    )
+    assert not state.hold_answer
+    state.tool_evidence.append(ToolExecutionEvidence("probe", not code, effect, "opaque", error_code=code))
+    assert state.hold_answer is held

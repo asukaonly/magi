@@ -77,7 +77,7 @@ async def test_tool_call_draft_visibility_is_explained_after_results(monkeypatch
         tool_call_id=call.id, tool_name=call.name, success=True, data={"saved": True},
     )))
     for name in ("_start_iteration_trace", "_complete_iteration_trace", "_emit_loop_event",
-                 "_emit_tool_result", "_persist_llm_trace", "_persist_tool_trace"):
+                 "_emit_tool_result", "_persist_tool_trace"):
         monkeypatch.setattr(orchestrator, name, AsyncMock())
     outcome = await orchestrator.step_executor.execute_step(
         state=state, user_message="Prepare an agenda", user_id="user", session_id="session",
@@ -651,7 +651,6 @@ async def test_execute_with_tools_drops_ephemeral_context_after_first_tool_loop(
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await run_agent(orchestrator,
@@ -778,7 +777,6 @@ async def test_step_executor_executes_one_llm_decision_and_one_tool_batch(monkey
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -872,7 +870,6 @@ async def test_step_executor_injects_tool_recovery_guidance_once_on_tool_failure
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -950,7 +947,6 @@ async def test_step_executor_serializes_tool_messages_without_ascii_escaping(mon
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -1043,7 +1039,6 @@ async def test_step_executor_appends_tools_recommended_by_find_relevant_tools(mo
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -1127,7 +1122,6 @@ async def test_step_executor_collects_attachments_and_conditionally_adds_groundi
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -1211,7 +1205,6 @@ async def test_step_executor_collects_assistant_message_payload_from_tool_result
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -1297,7 +1290,6 @@ async def test_step_executor_collects_historical_recall_asset_refs_into_message_
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -1379,7 +1371,6 @@ async def test_step_executor_returns_control_after_one_step_until_called_again(m
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     first_outcome = await orchestrator.step_executor.execute_step(

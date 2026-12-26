@@ -44,7 +44,6 @@ def _patch_trace_and_event_helpers(monkeypatch, orchestrator: FunctionCallingOrc
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
 

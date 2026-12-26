@@ -162,31 +162,6 @@ class FunctionCallingTracingMixin:
             )
         ))
 
-    async def _persist_llm_trace(
-        self,
-        *,
-        turn_id: str | None,
-        iteration: int,
-        stage: str,
-        execution_agent_id: str,
-        llm_trace: Any,
-        response_preview: str | None = None,
-        request_preview: str | None = None,
-    ) -> None:
-        # llm_call span + llm_usage row are now published by provider_bridge
-        # (see llm/provider_bridge/responses.py:_emit_usage_event). The B-era
-        # after-the-fact projection that wrote trace_spans + trace_llm_calls
-        # here was a duplicate and has been removed (D phase 4).
-        _ = (
-            turn_id,
-            iteration,
-            stage,
-            execution_agent_id,
-            llm_trace,
-            response_preview,
-            request_preview,
-        )
-
     async def _persist_tool_trace(
         self,
         *,

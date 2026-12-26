@@ -240,3 +240,36 @@ async def test_decline_and_steering_are_checkpointed_separately_from_repair_mess
     ))
     assert not resumed.allow_memory_lookup and "memory_query" in resumed.suppressed_tool_names
     assert resumed.instruction_version == 1 and resumed.owner_input == "读取 A.txt\n改为 B.txt。先别查我的记录。"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize("requested", [False, True])
+async def test_answer_candidates_stay_out_of_working_history_and_progress(fallback, requested):
+    draft = "I read notes.md, candidate-741." if requested else "candidate-741"
+    events, commits = [], []
+    registry = ToolRegistry()
+    registry.register(FileReadTool)
+    host = FunctionCallingOrchestrator(
+        registry, llm_adapter=SimpleNamespace(model_name="test", provider_name="test"),
+        permission_gateway=AllowAllPermissionGateway(), loop_event_callback=events.append,
+    )
+
+    async def commit(**kwargs):
+        commits.append(str(kwargs["messages"]))
+
+    async def propose(**kwargs):
+        return {"content": draft, "assistant_message": {"role": "assistant", "content": draft}}
+
+    host._call_llm_with_tools = propose
+    host._call_llm_without_tools = propose
+    result = await host.run(AgentRunRequest(
+        turn=UserTurnInput(text="Read notes.md" if requested else "Say hello"),
+        selected_tools=["file_read"], user_id="owner", session_id="s", turn_id="t1",
+        system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT, max_iterations=0 if fallback else 2,
+        model_context_port=SimpleNamespace(commit=commit),
+    ))
+    assert result.status == ("blocked" if requested else "completed")
+    assert (draft in result.content) is not requested
+    assert commits and "candidate-741" not in str(commits)
+    assert "candidate-741" not in str(events)

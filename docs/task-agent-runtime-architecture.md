@@ -850,6 +850,12 @@ memory-lookup grant travel in private checkpoints. Runtime repair instructions
 remain in working context but cannot become user-authored proof. An opt-out is
 inherited by following children. The current instruction revision determines
 claim checks and streaming holds even when the initial turn needed neither.
+After any stateful or uncertain tool attempt, final tokens wait for completion
+review. Ordinary and no-tools steps return answer candidates to the same gate.
+Neither writes a standalone assistant draft to a Working Surface or publishes
+its text on a loop progress event. Native tool calls still require their
+assistant envelope. Only the visible-outcome transaction promotes the accepted
+answer. The provider owns session-scoped model diagnostics.
 
 The runtime owns maximum iterations, model/worker reservations, timeouts,
 permission waits, effect identities, repair bounds, context compaction, and

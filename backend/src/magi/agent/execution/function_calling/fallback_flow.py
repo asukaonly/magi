@@ -66,8 +66,6 @@ class FallbackHostProtocol(Protocol):
 
     def _classify_exception_failure(self, exc: Exception) -> str: ...
 
-    async def _persist_llm_trace(self, **kwargs: Any) -> None: ...
-
     def _classify_final_failure(
         self,
         tool_failures: list[dict[str, Any]],
@@ -296,7 +294,6 @@ async def _completed_fallback_outcome(
         execution_agent_id=context.execution_agent_id,
         started_at_ms=None,
         status="completed",
-        result_preview=final_content[:240],
     )
     return ExecutionOutcome(
         status="completed",
@@ -380,17 +377,8 @@ async def _complete_fallback_response(
         _fallback_event_payload(
             context,
             stage="fallback_final_response",
-            response_preview=str(final_response.get("content", ""))[:500],
             llm_trace=final_response.get("llm_trace"),
         )
-    )
-    await host._persist_llm_trace(
-        turn_id=context.turn_id,
-        iteration=state.iteration,
-        stage="fallback_final_response",
-        execution_agent_id=context.execution_agent_id,
-        llm_trace=final_response.get("llm_trace"),
-        response_preview=str(final_response.get("content", "")),
     )
 
     if context.control and not context.control.input_queue.is_empty():
@@ -400,12 +388,6 @@ async def _complete_fallback_response(
         )
     final_content = str(final_response.get("content", ""))
     if final_content.strip():
-        assistant_message = final_response.get("assistant_message")
-        state.messages.append(
-            dict(assistant_message)
-            if isinstance(assistant_message, dict)
-            else {"role": "assistant", "content": final_content}
-        )
         return await _completed_fallback_outcome(
             host,
             state,

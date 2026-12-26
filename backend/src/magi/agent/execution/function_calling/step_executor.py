@@ -10,7 +10,6 @@ from ....config.models import ThinkingDepth
 from ....llm.cancellable_client import CancellationRaised, RetractRaised
 from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
 from magi.control.cancel import CancelToken, null_cancel_token
-from ..action_receipts import receipt_gap
 from ..model_context_port import ModelContextRunClosedError
 from magi.control.run_control import RunControl
 from magi.skills.allowed_tools_rules import ToolRule
@@ -138,12 +137,6 @@ class FunctionCallingStepExecutor:
 
         if ctx.execution_preset == "chat":
             await guard_printed_lookup(response)
-        # Keep a rejected assertion out of model history. The completion gate
-        # still sees the original candidate and records a blocked outcome.
-        if not response.get("tool_calls") and receipt_gap(
-            ctx.user_message, str(response.get("content") or ""), state.tool_evidence
-        ):
-            return FunctionCallingStepOutcome(status="completed", iteration=iteration, content=response["content"])
         assistant_message = response.get("assistant_message")
         if state.journal is not None:
             await state.journal.append(
@@ -155,7 +148,9 @@ class FunctionCallingStepExecutor:
                     "llm_trace": dict(response.get("llm_trace") or {}),
                 },
             )
-        if assistant_message:
+        # Only a native tool request belongs to an unfinished Working Surface.
+        # The outcome owner admits the final answer together with visible delivery.
+        if response.get("tool_calls") and assistant_message:
             state.messages.append(assistant_message)
             if state.model_context_port is not None:
                 await state.model_context_port.commit(
@@ -308,7 +303,6 @@ class FunctionCallingStepExecutor:
             )
         await self._record_final_response(
             response=response,
-            final_content=final_content,
             ctx=ctx,
             iteration=iteration,
             iteration_started_at_ms=iteration_started_at_ms,
@@ -323,24 +317,14 @@ class FunctionCallingStepExecutor:
         self,
         *,
         response: dict[str, Any],
-        final_content: str,
         ctx: StepExecutionContext,
         iteration: int,
         iteration_started_at_ms: int | None,
     ) -> None:
-        await self._driver._persist_llm_trace(
-            turn_id=ctx.turn_id,
-            iteration=iteration,
-            stage="final_response",
-            execution_agent_id=ctx.execution_agent_id,
-            llm_trace=response.get("llm_trace"),
-            response_preview=final_content,
-        )
         await self._driver._emit_loop_event(
             {
                 "stage": "final_response",
                 "iteration": iteration,
-                "response_preview": final_content[:500],
                 "llm_trace": response.get("llm_trace"),
                 "context_usage": response.get("context_usage"),
                 "user_id": ctx.user_id,
@@ -356,7 +340,6 @@ class FunctionCallingStepExecutor:
             execution_agent_id=ctx.execution_agent_id,
             started_at_ms=iteration_started_at_ms,
             status="completed",
-            result_preview=final_content[:240],
         )
 
     async def _handle_unexpected_response(

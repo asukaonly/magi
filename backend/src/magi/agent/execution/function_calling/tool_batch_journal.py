@@ -118,15 +118,6 @@ class FunctionCallingToolBatchJournal:
                 "execution_agent_id": ctx.execution_agent_id,
             }
         )
-        await self._driver._persist_llm_trace(
-            turn_id=ctx.turn_id,
-            iteration=iteration,
-            stage="llm_requested_tools",
-            execution_agent_id=ctx.execution_agent_id,
-            llm_trace=response.get("llm_trace"),
-            response_preview=f"Requested tools: {', '.join(tc.name for tc in tool_calls)}",
-            request_preview=(ctx.user_message or "")[:240],
-        )
 
     async def record_execution(
         self,

@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..action_claims import requires_claim_review
+from ..tool_metadata import ToolEffectClass
 from ..evidence import ToolExecutionEvidence
 from ..journal import AgentRunJournal
 from ..model_attempt import ModelDecision
@@ -59,6 +61,14 @@ class FunctionCallingStepState:
     model_context_port: ModelContextPort | None = None
     model_context_turn_id: str | None = None
     verify_personal_fact: bool = False
+
+    @property
+    def hold_answer(self) -> bool:
+        """A stateful call needs review even if the initial wording did not predict it."""
+        return requires_claim_review(self.owner_input) or any(
+            item.uncertain or item.effect_class != ToolEffectClass.READ_ONLY.value
+            for item in self.tool_evidence
+        )
 
     def decision(self, reason: str) -> ModelDecision:
         """Capture the active instruction revision before any provider attempt."""
