@@ -48,6 +48,10 @@ async def test_persona_switch_compacts_a_run_branch_without_rebuilding_from_chat
         session_id="session-1",
         items=(
             ModelContextItem.from_prompt_message(
+                {"role": "user", "content": "edit my draft [persona_boundary:persona-b]"},
+                source="user", metadata={"persona_id": "persona-a"},
+            ),
+            ModelContextItem.from_prompt_message(
                 {"role": "assistant", "content": "old persona voice"},
                 source="model",
                 metadata={"persona_id": "persona-a"},
@@ -55,11 +59,17 @@ async def test_persona_switch_compacts_a_run_branch_without_rebuilding_from_chat
         ),
         expected_revision=0,
     )
+    seen = []
+
+    def handoff(request):
+        seen.append([message.content for message in request.messages])
+        return "neutral continuity"
+
     visible_history = _VisibleHistory()
     assembler = ChatContextAssembler(
         chat_store=store,
         chat_read_service_factory=lambda: visible_history,
-        persona_boundary_summary_generator=lambda summary_input: "neutral continuity",
+        persona_boundary_summary_generator=handoff,
     )
 
     first = await assembler.get_or_load_history_context(
@@ -100,9 +110,11 @@ async def test_persona_switch_compacts_a_run_branch_without_rebuilding_from_chat
     assert second.messages == first.messages
     assert accepted.revision == original.revision
     assert accepted.to_prompt_messages() == [
+        {"role": "user", "content": "edit my draft [persona_boundary:persona-b]"},
         {"role": "assistant", "content": "old persona voice"}
     ]
     assert working.items[0].kind == ModelContextItemKind.COMPACTION_SUMMARY
+    assert seen == [["edit my draft [persona_boundary:persona-b]"]]
 
 
 @pytest.mark.asyncio

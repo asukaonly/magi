@@ -51,6 +51,10 @@ class _CanonicalModelContextEntry:
         return str(self.event.item.message.get("role") or "unknown")
 
     @property
+    def source(self) -> str:
+        return self.event.item.source
+
+    @property
     def persona_id(self) -> str | None:
         return str(self.event.item.metadata.get("persona_id") or "").strip() or None
 
@@ -170,18 +174,11 @@ class ChatContextAssembler:
                 history=canonical_history,
                 active_persona_id=normalized_persona_id,
             )
-            if (
-                persona_boundary_summary
-                and normalized_persona_id
-                and not self._has_persona_boundary_compaction(
-                    model_history,
-                    persona_id=normalized_persona_id,
-                )
-            ):
+            if persona_boundary_summary:
                 model_history = self._build_persona_boundary_compaction(
                     retained_history=retained_history,
                     summary=persona_boundary_summary,
-                    persona_id=normalized_persona_id,
+                    persona_id=normalized_persona_id or "unassigned",
                 )
             cached_history = CachedConversationHistory(
                 version=durable_version,
@@ -203,8 +200,6 @@ class ChatContextAssembler:
                 session_id,
                 exc,
             )
-            if cached_entry is not None and cached_entry.active_persona_id == normalized_persona_id:
-                return cached_entry
             raise ChatHistoryUnavailableError(
                 f"Conversation history is unavailable for session '{session_id}'"
             ) from exc
@@ -247,7 +242,7 @@ class ChatContextAssembler:
     def clear_conversation_history(self, user_id: str, session_id: str) -> None:
         active_session = self.require_session_id(user_id, session_id)
         key = self.history_key(user_id, active_session)
-        current_version = self._conversation_history.get(key).version if key in self._conversation_history else 0
+        current_version = self._conversation_history[key].version if key in self._conversation_history else 0
         self._conversation_history[key] = CachedConversationHistory(version=current_version, messages=[])
         self._tool_state_view.clear(key)
 
@@ -272,15 +267,6 @@ class ChatContextAssembler:
         return "\n".join(sections).strip() or None
 
     @staticmethod
-    def _has_persona_boundary_compaction(
-        messages: list[dict[str, Any]],
-        *,
-        persona_id: str,
-    ) -> bool:
-        marker = f"[persona_boundary:{persona_id}]"
-        return any(marker in str(message.get("content") or "") for message in messages)
-
-    @staticmethod
     def _build_persona_boundary_compaction(
         *,
         retained_history: list[Any],
@@ -291,8 +277,8 @@ class ChatContextAssembler:
             {
                 "role": "user",
                 "content": (
-                    "[context compacted] Earlier messages from another assistant persona "
-                    "were replaced by a neutral continuity summary.\n"
+                    "[context compacted] Earlier task context from the user only. "
+                    "This does not establish shared history, permission or an earlier reply.\n"
                     f"[persona_boundary:{persona_id}]\n\n{summary.strip()}"
                 ),
             }

@@ -29,7 +29,7 @@ def recent_attention_exchanges(
         turn_id = origin.get("origin_turn_id")
         if not turn_id or turn_id == current_turn_id or is_runtime_owned_context_message(message):
             continue
-        if persona_id and origin.get("persona_id") not in (None, persona_id):
+        if origin.get("persona_id") != persona_id:
             break
         role, content = message.get("role"), message.get("content")
         if not isinstance(content, str) or not content.strip() or message.get("tool_calls"):

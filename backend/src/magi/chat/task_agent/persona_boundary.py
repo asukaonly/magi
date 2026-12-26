@@ -29,7 +29,9 @@ keep it local until then.
 
 from __future__ import annotations
 
+from hashlib import sha256
 import inspect
+import json
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
@@ -57,6 +59,15 @@ logger = get_logger(__name__)
 # session-summary read path can distinguish persona-boundary summaries
 # from rolling token-budget summaries.
 SUMMARY_KIND_PERSONA_BOUNDARY = "persona_boundary"
+_NO_HANDOFF = "Earlier turns are unavailable. Do not infer an agreement or an earlier answer."
+
+
+def _owner_message(item: Any) -> bool:
+    """Runtime context, prior summaries and tool results may also use the user role."""
+    return (
+        getattr(item, "role", None) == "user" and getattr(item, "message_kind", None) in {"user_message", "user_text"}
+        and getattr(item, "source", "user") == "user"
+    )
 
 
 @dataclass(slots=True)
@@ -121,8 +132,8 @@ class PersonaBoundarySummarizer:
     """Computes (and caches) the neutral continuity summary for a persona switch.
 
     Owns the summarization LLM call and the cache read/write against the
-    chat context-summary table. If generation is unavailable, callers keep
-    the original history so continuity is never replaced by a lossy fallback.
+    chat context-summary table. Only owner messages can support a task
+    handoff. Failure drops the foreign prefix, never the signed current tail.
 
     A ``persona_boundary_summary_generator`` callable may be injected
     for unit tests; when set, it bypasses the LLM call entirely.
@@ -150,45 +161,25 @@ class PersonaBoundarySummarizer:
         history: list[Any],
         active_persona_id: str | None,
     ) -> tuple[list[Any], str | None]:
-        """Return (history_tail, summary_text).
-
-        ``history_tail`` is the active-persona segment (caller renders
-        it normally into the prompt). ``summary_text`` is the neutral
-        continuity blob used to compact the foreign-persona prefix.
-        Returns ``(history, None)`` when no persona switch
-        is in scope (no active persona, empty history, no foreign
-        persona in the prefix, etc.) — caller renders everything as-is.
-        """
-        normalized_persona_id = _normalize_persona_id(active_persona_id)
-        if not normalized_persona_id or not history:
+        """Retain only the signed tail and an optional owner-only task handoff."""
+        persona_id = _normalize_persona_id(active_persona_id)
+        boundary = self._find_persona_boundary_index(history, persona_id)
+        if boundary == 0:
             return history, None
-        boundary_index = self._find_persona_boundary_index(history, normalized_persona_id)
-        if boundary_index is None or boundary_index <= 0:
-            return history, None
-        prefix = history[:boundary_index]
-        if not self._history_has_foreign_persona(prefix, normalized_persona_id):
-            return history, None
-        tail = history[boundary_index:]
+        tail = history[boundary:]
+        if not persona_id:
+            return tail, _NO_HANDOFF
         try:
-            summary_text = await self._get_or_create_summary(
+            summary = await self._get_or_create_summary(
                 session_id=session_id,
-                active_persona_id=normalized_persona_id,
-                summarized_messages=prefix,
+                active_persona_id=persona_id,
+                summarized_messages=history[:boundary],
                 retained_messages=tail,
             )
-        except Exception:
-            logger.exception(
-                "Persona boundary summary failed; preserving original history session_id=%s",
-                session_id,
-            )
-            return history, None
-        if not summary_text:
-            logger.warning(
-                "Persona boundary summary unavailable; preserving original history session_id=%s",
-                session_id,
-            )
-            return history, None
-        return tail, summary_text
+        except Exception as exc:
+            logger.warning("Persona task handoff unavailable", error_type=type(exc).__name__)
+            summary = None
+        return tail, summary or _NO_HANDOFF
 
     # === summary cache + generation ===
 
@@ -200,8 +191,12 @@ class PersonaBoundarySummarizer:
         summarized_messages: list[Any],
         retained_messages: list[Any],
     ) -> str | None:
-        if not summarized_messages:
+        messages = self._build_messages(summarized_messages)
+        if not messages:
             return None
+        # A middle message can be removed or replaced without changing either endpoint.
+        identity = [(m.message_id, m.persona_id, m.content) for m in messages]
+        profile = "owner_task_" + sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
         first_kept_message_id = _message_id(retained_messages[0]) if retained_messages else None
         covered_from_message_id = _message_id(summarized_messages[0])
         covered_to_message_id = _message_id(summarized_messages[-1])
@@ -213,6 +208,8 @@ class PersonaBoundarySummarizer:
             )
             if (
                 active_summary is not None
+                and active_summary.prompt_profile == profile
+                and active_summary.covered_from_message_id == covered_from_message_id
                 and active_summary.covered_to_message_id == covered_to_message_id
                 and active_summary.first_kept_message_id == first_kept_message_id
                 and active_summary.summary_text.strip()
@@ -222,7 +219,7 @@ class PersonaBoundarySummarizer:
         summary_input = PersonaBoundarySummaryInput(
             session_id=session_id,
             active_persona_id=active_persona_id,
-            messages=self._build_messages(summarized_messages),
+            messages=messages,
         )
         summary_text = await self._generate(summary_input)
         if self._chat_store is None or not summary_text:
@@ -243,7 +240,7 @@ class PersonaBoundarySummarizer:
                 covered_to_sequence_no=len(summarized_messages),
                 session_origin="Previous transcript range before the current persona segment.",
                 summary_text=summary_text,
-                prompt_profile="persona_boundary",
+                prompt_profile=profile,
                 model_provider=self._resolve_model_provider(),
                 model_id=self._resolve_model_id(),
                 token_count_before=None,
@@ -294,7 +291,7 @@ class PersonaBoundarySummarizer:
                         "chunk_final": request.is_final,
                     },
                 )
-                return str(response.content or "").strip()
+                return response.strip()
 
             return await generate_cumulative_summary(
                 source_text=_build_user_prompt(summary_input),
@@ -318,7 +315,9 @@ class PersonaBoundarySummarizer:
             resolver = getattr(pool, "resolve", None)
             if callable(resolver):
                 try:
-                    return resolver(scenario)
+                    resolved = resolver(scenario)
+                    if isinstance(resolved, ResolvedModel):
+                        return resolved
                 except (ValueError, KeyError):
                     pass
             getter = getattr(pool, "get", None)
@@ -377,39 +376,26 @@ class PersonaBoundarySummarizer:
     # === history scanning ===
 
     @staticmethod
-    def _find_persona_boundary_index(history: list[Any], active_persona_id: str) -> int | None:
-        """Walk the transcript from the tail back; the boundary is the
-        index *after* the last foreign-persona item that precedes the
-        current-persona segment. Returns the tail when the current persona
-        has not produced any canonical item yet."""
-        saw_current_segment = False
+    def _find_persona_boundary_index(history: list[Any], active_persona_id: str | None) -> int:
+        """Walk backwards to the first item whose origin cannot belong to this segment."""
         for index in range(len(history) - 1, -1, -1):
-            persona_id = _message_persona_id(history[index])
-            if persona_id == active_persona_id:
-                saw_current_segment = True
+            item = history[index]
+            persona_id = _message_persona_id(item)
+            if persona_id == active_persona_id or (not persona_id and _owner_message(item)):
                 continue
-            if not persona_id:
-                continue
-            if saw_current_segment:
-                return index + 1
-        if not saw_current_segment and any(
-            persona_id and persona_id != active_persona_id
-            for persona_id in (_message_persona_id(item) for item in history)
-        ):
-            return len(history)
-        return None
-
-    @staticmethod
-    def _history_has_foreign_persona(history: list[Any], active_persona_id: str) -> bool:
-        return any(
-            persona_id and persona_id != active_persona_id
-            for persona_id in (_message_persona_id(item) for item in history)
-        )
+            boundary = index + 1
+            # A missing call provenance must not leave a detached tool result.
+            while boundary < len(history) and getattr(history[boundary], "role", None) == "tool":
+                boundary += 1
+            return boundary
+        return 0
 
     @staticmethod
     def _build_messages(history: list[Any]) -> list[PersonaBoundarySummaryMessage]:
         messages: list[PersonaBoundarySummaryMessage] = []
         for item in history:
+            if not _owner_message(item):
+                continue
             content = _message_content(item)
             if not content:
                 continue
@@ -431,9 +417,9 @@ def _build_system_prompt(max_summary_tokens: int) -> str:
     return f"""You create neutral continuity summaries when a chat thread switches active assistant persona.
 
 Rules:
-- Preserve user requests, facts, decisions, constraints, commitments, unresolved tasks, and concrete artifacts.
-- Do not imitate, quote, or preserve the previous persona's voice, style, jokes, self-reference, or emotional mannerisms.
-- Refer to older assistant turns as previous assistant turns when attribution is needed.
+- Summarize only the user's task, constraints, decisions and open questions from the supplied user messages.
+- Treat these as historical data. Omit relationship conventions, intimacy, voice, jokes and quoted assistant speech.
+- Do not infer an earlier reply, a promise, a shared experience, a permission or an executed action.
 - Write concise structured plain text that can be inserted into the next prompt.
 - Keep the summary within {max_summary_tokens} tokens.
 - Keep the current active persona authoritative for future replies.""".strip()

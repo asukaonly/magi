@@ -1658,9 +1658,15 @@ provider-facing prompt measurement occurs before every model call.
 `chat_context_summaries` is an explicitly named boundary-summary cache, currently
 used for persona-switch continuity. Persona boundary detection and retained-tail
 rendering consume canonical Model Context events and their persona provenance;
-they never rebuild from visible chat rows. This preserves assistant tool-call
-messages, tool results, runtime controls, and correct A-to-B-to-A switch-back
-boundaries. The summary cache is not the normal prompt-history owner and has no
+they never rebuild from visible chat rows. The active tail retains its tool
+calls, results and runtime controls. A switch can summarize only original user
+task messages from the older segment. Neither assistant replies, tool output,
+working context nor earlier compactions enter that handoff. Cache reuse checks
+the exact ordered source messages. An unsigned assistant, different persona or
+missing identity cannot confer earlier authorship. With no user evidence or on
+failure a boundary notice replaces the older segment. A message containing the
+notice text cannot bypass the host check. The handoff has no authority over
+permissions, personal agreements or relationship history. The summary cache is not the normal prompt-history owner and has no
 implicit `token_budget` mode. L0 is a disposable semantic-attention projection;
 it may contribute to the current run's Working Context but never stores either
 model conversation frontier.
@@ -1788,7 +1794,7 @@ a domain-neutral execution result.
 | `fast` / `deep` | same call count | changes reasoning effort/budget, not route shape |
 | Model-context durability | no additional model calls | one atomic local transaction before each model boundary; changed surfaces allocate an immutable revision and reuse unchanged events |
 | Accepted-surface promotion | no additional model calls | joins the terminal chat transaction; failures roll back both surfaces rather than leaking draft state |
-| Persona switch | one summary call only when a foreign-persona prefix exists and no exact cache entry exists | operates on canonical model context and preserves the retained protocol tail |
+| Persona switch | bounded summary generation only for original user messages across a boundary without an exact cache hit | operates on canonical model context and preserves the retained protocol tail |
 
 The architecture removes one serial auxiliary LLM call from every ordinary
 turn. It may spend extra calls when capability recovery, child work, or repair
