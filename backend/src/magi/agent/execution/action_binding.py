@@ -162,18 +162,21 @@ def _schedule(
     op = _text(args.get("action"))
     if op not in {"add", "update", "remove"}:
         return ()
-    spec = _object(args.get("schedule" if op == "add" else "patch")) or args
+    spec = _object(args.get("schedule" if op == "add" else "patch"))
     record = _object(data.get("schedule"))
     target = _text(record.get("schedule_id") if op == "add" else args.get("schedule_id"))
     rejected = (ActionReceipt("reminder", target, op, False),)
     if not success or not target or op == "remove" or record.get("enabled") is not True:
         return rejected
     trigger, actual = _object(spec.get("trigger")), _object(record.get("trigger"))
-    at = _object(trigger.get("config")).get("run_at") or trigger.get("run_at") or spec.get("run_at")
+    at = _object(trigger.get("config")).get("run_at")
     payload, requested = _object(record.get("target_payload")), _object(spec.get("target"))
-    title = _text(payload.get("title"))
-    prompt = _text(spec.get("prompt") or requested.get("prompt"))
-    if not at or not (
+    prompt = _text(requested.get("prompt"))
+    requested_id = _text(args.get("schedule_id"))
+    if op == "add" and requested_id and not requested_id.startswith("agent-task:"):
+        requested_id = f"agent-task:{requested_id}"
+    if at is None or not (
+        trigger.get("trigger_type") == "once" and (not requested_id or requested_id == target) and
         owner and session and payload.get("user_id") == owner and payload.get("session_id") == session
         and payload.get("kind") == "agent_task" and record.get("schedule_id") == target
         and prompt and prompt == payload.get("prompt") and actual.get("trigger_type") == "once"
@@ -182,7 +185,7 @@ def _schedule(
     date = _timestamp(at)
     valid = _object(actual.get("config")).get("run_at") == date.timestamp()
     return (ActionReceipt(
-        "reminder", target, op, valid, title or prompt, instant=date.timestamp(), zone=date.strftime("%z"),
+        "reminder", target, op, valid, prompt, instant=date.timestamp(), zone=date.strftime("%z"),
     ),)
 
 

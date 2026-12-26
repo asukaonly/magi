@@ -36,7 +36,10 @@ def _context() -> ScheduledExecutionContext:
             "timeout_seconds": 900,
             "max_iterations": 12,
         },
-        metadata={"display_name": "Project summary"},
+        metadata={
+            "display_name": "Project summary", "owner_kind": "agent_created",
+            "user_id": "user-1", "session_id": "session-1",
+        },
     )
     return ScheduledExecutionContext(
         schedule=schedule,
@@ -137,6 +140,7 @@ async def test_disabled_background_gates_agent_schedules_without_blocking_remind
     await previous.start(paused=True)
     try:
         definition = _context().schedule
+        definition.target_payload["workspace_path"] = str(tmp_path.resolve())
         await previous.schedule(definition)
     finally:
         await previous.stop()

@@ -201,7 +201,9 @@ class ScheduleRepository(
                 now = max(now, math.nextafter(float(current[0]), math.inf))
             if create_only:
                 receipt = await db.execute(
-                    "SELECT 1 FROM schedule_creation_receipts WHERE schedule_id = ?", (definition.schedule_id,),
+                    "SELECT 1 FROM schedule_creation_receipts WHERE schedule_id = ? "
+                    "UNION ALL SELECT 1 FROM schedule_executions WHERE schedule_id = ? LIMIT 1",
+                    (definition.schedule_id, definition.schedule_id),
                 )
                 if await receipt.fetchone() is not None:
                     raise ScheduleConflictError("Schedule creation was already accepted")

@@ -40,7 +40,10 @@ def _receipt(tool="personal_task_update", *, ok=True, effect="external_write", a
         args = args or dict(request_id="create", action="create", fields=fields)
         result.setdefault("reminders_pending", False)
     if tool == "schedule":
-        args = args or dict(action="add", schedule={"prompt": ITEM["title"], "run_at": ITEM["remind_at"]})
+        args = args or dict(action="add", schedule={
+            "target": {"prompt": ITEM["title"]},
+            "trigger": {"trigger_type": "once", "config": {"run_at": ITEM["remind_at"]}},
+        })
     actions = bind_actions(tool, args or {}, success=ok, result=result,
                            user_id="owner", session_id="s", workspace="/work")
     return ToolExecutionEvidence(tool_name=tool, success=ok, effect_class=effect,

@@ -444,6 +444,7 @@ class SchedulerService:
         *,
         manual: bool = False,
         override_payload: dict[str, Any] | None = None,
+        expected_revision: float | None = None,
     ) -> ScheduledExecutionResult:
         """Run a schedule once and block until it completes.
 
@@ -465,6 +466,7 @@ class SchedulerService:
                 schedule_id,
                 manual=manual,
                 override_payload=override_payload,
+                expected_revision=expected_revision,
             )
             tracks_user_execution = bool(
                 prep.early_result is None
@@ -614,6 +616,7 @@ class SchedulerService:
         *,
         manual: bool,
         override_payload: dict[str, Any] | None,
+        expected_revision: float | None = None,
     ) -> "_ExecutionPrep":
         """Prepare an execution while the data-clear admission lock is held."""
         if not self._running or self._stopping:
@@ -625,6 +628,8 @@ class SchedulerService:
         if early_result is not None:
             return early_result
         assert schedule is not None
+        if expected_revision is not None and schedule.revision != expected_revision:
+            raise ScheduleConflictError("Schedule changed on the center")
         if self._data_clear_active:
             return self._early_execution_prep("data_clear_in_progress")
         if not self._target_ready(schedule.target_type):
@@ -639,9 +644,12 @@ class SchedulerService:
                 started_at=started_at,
             )
 
-        admission = await self._repository.begin_handler_execution(
-            schedule, manual=effective_manual, started_at=started_at,
-        )
+        try:
+            admission = await self._repository.begin_handler_execution(
+                schedule, manual=effective_manual, started_at=started_at,
+            )
+        except ScheduleConflictError:
+            return self._early_execution_prep("schedule_changed")
         if admission is None:
             return self._early_execution_prep("target_busy")
         execution_id, state = admission
@@ -663,6 +671,11 @@ class SchedulerService:
         schedule = await self._repository.get_schedule(schedule_id)
         if schedule is None:
             return None, self._early_execution_prep("schedule_not_found")
+        if schedule.target_type is ScheduledTargetType.USER_AGENT_TASK:
+            if not schedule.enabled:
+                return None, self._early_execution_prep("schedule_disabled")
+            if override_payload:
+                return None, self._early_execution_prep("agent_task_override_forbidden")
         if override_payload:
             schedule = dataclasses.replace(
                 schedule,

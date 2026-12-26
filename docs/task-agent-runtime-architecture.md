@@ -1971,6 +1971,14 @@ Startup restores every pending task ID in FIFO order without a row-count cap.
 The in-memory queue holds IDs only; dispatch rereads durable state and still
 respects the configured concurrency limit.
 
+The model-facing schedule tool derives owner, session and resolved workspace
+from the host. The same scope restricts discovery, execution history, updates,
+manual runs and removal. Other conversations, system jobs and desktop-created
+definitions remain outside this tool. Creation uses a durable identifier
+receipt. Mutations compare revisions and handler admission checks the active
+revision inside the transaction. A manual run cannot override a user agent
+payload. A one-time ISO datetime must specify its offset.
+
 Scheduler availability for user agent tasks includes live background
 admission. While unavailable, existing timing and definitions survive in a
 paused job, new enabled definitions are refused, and manual execution cannot
