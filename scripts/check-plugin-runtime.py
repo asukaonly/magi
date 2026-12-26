@@ -109,7 +109,6 @@ from magi.plugins.storage_registry import PluginStorageRegistry
 from magi.skills.plugin_registry import PluginSkillRegistry
 from magi.hooks.registry import HookRegistry
 from magi.skills.indexer import SkillIndexer
-from magi.skills.loader import SkillLoader
 from magi.tools.registry import ToolRegistry
 from magi_plugin_sdk import PluginManifest
 from magi_plugin_sdk.context import PluginContext
@@ -355,8 +354,7 @@ async def main() -> int:
             HistoryImporterRegistry(),
         )
         indexer = SkillIndexer(skill_locations=[root / "empty-skills"])
-        loader = SkillLoader(indexer)
-        skills = PluginSkillRegistry(tools, indexer, loader)
+        skills = PluginSkillRegistry(tools, indexer)
         operations = PluginOperationRegistry(
             tools, get_connection=connections.get, authorize=lambda *_: False
         )
