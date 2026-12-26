@@ -1209,7 +1209,10 @@ rejection emits a repair observation for the next model step. If the repair or
 task budget is exhausted, the journal emits `REPAIR_EXHAUSTED` and the run ends
 with the real blocked/unverified state; it does not disappear as a generic
 finalization failure. Any partial explanation is retained with an explicit
-unverified-completion marker rather than discarded.
+unverified-completion marker. A pending foreground command instead yields a
+localized pending notice without the proposed answer, internal job IDs or
+repair instructions. Finalization checks the same gate, but cannot start a
+repair, advance its counter or inject an instruction for an unfunded step.
 
 Gate rejection is not a hidden fixed workflow such as “always plan, then act,
 then validate.” Simple conversation skips plans, tools, and validation. The

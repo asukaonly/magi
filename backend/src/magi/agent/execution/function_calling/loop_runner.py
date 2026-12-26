@@ -33,7 +33,7 @@ from ..model_context_port import ModelContextRunClosedError
 from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
 from .required_recall import execute_required_recall, failed_lookup_step
-from .responses import blocked_outcome_message, partial_outcome_message
+from .responses import blocked_outcome_message
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -458,6 +458,7 @@ class FunctionCallingLoopRunner:
         state: FunctionCallingStepState,
         step_outcome: FunctionCallingStepOutcome,
         run_input: AgentRunRequest,
+        allow_repair: bool = True,
     ) -> ExecutionOutcome | None:
         if state.journal is not None:
             await state.journal.append(
@@ -520,7 +521,8 @@ class FunctionCallingLoopRunner:
                 step_index=step_outcome.iteration,
                 payload=decision.to_dict(),
             )
-        if decision.outcome is CompletionOutcome.CONTINUE:
+        needs_repair = decision.outcome is CompletionOutcome.CONTINUE
+        if needs_repair and allow_repair:
             state.repair_iterations += 1
             if decision.reasoning_helpful and state.reasoning_state is not None:
                 previous = state.reasoning_state.effective_depth
@@ -584,7 +586,7 @@ class FunctionCallingLoopRunner:
                 )
             )
             return None
-        if self._repair_budget_exhausted(
+        if needs_repair or self._repair_budget_exhausted(
             decision=decision,
             state=state,
             run_input=run_input,
@@ -597,11 +599,12 @@ class FunctionCallingLoopRunner:
                 max_repair_iterations=run_input.completion_policy.max_repair_iterations,
             )
         return ExecutionOutcome(
-            status="blocked",
+            status="failed" if needs_repair else "blocked",
             content=blocked_outcome_message(
-                decision, step_outcome.content, user_input=state.owner_input or run_input.turn.text, evidence=state.tool_evidence,
+                decision, step_outcome.content,
+                user_input=state.owner_input or run_input.turn.text, evidence=state.tool_evidence,
             ),
-            failure_reason=decision.reason_code,
+            failure_reason="repair_budget_unavailable" if needs_repair else decision.reason_code,
             error_text=" ".join(decision.observations),
             tool_failures=list(state.tool_failures),
             iterations=step_outcome.iteration,
@@ -623,28 +626,10 @@ class FunctionCallingLoopRunner:
                 content=outcome.content,
             ),
             run_input=run_input,
+            allow_repair=False,
         )
         if gated is None:
-            await self._record_repair_exhausted(
-                state=state,
-                step_index=outcome.iterations,
-                reason_code="task_budget_finalization",
-                observations=(
-                    "The task budget ended before the required completion repair could run.",
-                ),
-                max_repair_iterations=run_input.completion_policy.max_repair_iterations,
-            )
-            return ExecutionOutcome(
-                status="failed",
-                content=partial_outcome_message(
-                    "The task budget ended before required completion repair.",
-                    outcome.content,
-                ),
-                failure_reason="repair_budget_unavailable",
-                error_text="The task budget ended before required completion repair.",
-                tool_failures=list(state.tool_failures),
-                iterations=outcome.iterations,
-            )
+            raise RuntimeError("Budget finalization cannot request another model call.")
         return gated
 
     @staticmethod

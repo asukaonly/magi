@@ -252,3 +252,42 @@ def test_evidence_controls_streaming_even_when_action_was_not_predicted(effect, 
     assert not state.hold_answer
     state.tool_evidence.append(ToolExecutionEvidence("probe", not code, effect, "opaque", error_code=code))
     assert state.hold_answer is held
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finalization", [False, True])
+async def test_pending_job_cannot_publish_a_false_final_or_start_unfunded_repair(finalization: bool) -> None:
+    from magi.agent.execution.function_calling.types import ExecutionOutcome
+
+    state = FunctionCallingStepState(
+        messages=[], effective_system_prompt="system", tools=[],
+        tool_evidence=[ToolExecutionEvidence(
+            tool_name="bash", success=True, effect_class="unknown", replay_policy="unknown",
+            result={"job_id": "job-private", "shell_tool": "bash", "status": "running",
+                    "background_requested": False, "risk_level": "mutating"},
+        )],
+    )
+    state.journal = AgentRunJournal(run_id="r", turn_id="t", session_id="s", user_id="u")
+    run_input = AgentRunRequest(
+        turn=UserTurnInput(text="运行检查"), system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
+        selected_tools=[], user_id="u",
+        completion_policy=CompletionPolicy(max_repair_iterations=1),
+    )
+    runner = FunctionCallingLoopRunner(object())
+    claim = "检查完整通过！"
+    if finalization:
+        result = await runner._gate_fallback_outcome(
+            state, run_input, ExecutionOutcome(status="completed", content=claim, iterations=2)
+        )
+        assert state.repair_iterations == 0 and not state.messages
+    else:
+        state.repair_iterations = 1
+        result = await runner._evaluate_proposed_final(
+            state=state, run_input=run_input,
+            step_outcome=FunctionCallingStepOutcome(status="completed", iteration=2, content=claim),
+        )
+    assert result is not None and not result.succeeded
+    assert "命令" in result.content and "job-private" not in result.content and claim not in result.content
+    events = [event.event_type for event in state.journal.events]
+    assert AgentRunEventType.REPAIR_EXHAUSTED in events
+    assert AgentRunEventType.REPAIR_STARTED not in events

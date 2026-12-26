@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from magi.i18n import catalog_reply_locale, get_current_language, t
+
 from ....utils.model_context_messages import build_working_context_message
 from ...asset_refs import normalize_asset_ref_payload
 from ..action_claims import unconfirmed_message
@@ -25,16 +27,12 @@ def blocked_outcome_message(
         return action_coverage(user_input, evidence, reply=content).partial_message(user_input)
     if gap:
         return unconfirmed_message(user_input, key=gap)
-    detail = " ".join(item.strip() for item in decision.observations if item.strip())
-    return partial_outcome_message(
-        detail or f"The runtime blocked completion: {decision.reason_code}.", content
-    )
-
-
-def partial_outcome_message(reason: str, content: str) -> str:
+    language = get_current_language(default="") or catalog_reply_locale(user_input)
+    if decision.reason_code == "shell_job_pending":
+        return t("chat.action.command_pending", language=language)
     if not content.strip():
-        return reason
-    return f"{reason}\n\nPartial result (completion not verified):\n{content}"
+        return t("chat.action.unconfirmed", language=language)
+    return t("chat.action.unverified_result", language=language, content=content)
 
 
 class FunctionCallingResponseMixin:

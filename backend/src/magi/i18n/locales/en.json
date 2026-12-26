@@ -11,6 +11,8 @@
   },
   "chat": {
     "action": {
+      "command_pending": "The command has no final result yet. Check its status before running it again.",
+      "unverified_result": "Partial result (completion not verified)\n\n{content}",
       "uncertain": "I couldn’t verify the effect of this operation. Check the destination before retrying.",
       "kind_file": "file read",
       "kind_save": "file saved",

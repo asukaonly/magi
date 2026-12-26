@@ -11,6 +11,8 @@
   },
   "chat": {
     "action": {
+      "command_pending": "命令还没有返回最终结果。请先检查运行状态，避免重复执行。",
+      "unverified_result": "还有内容未能核实。以下是目前的部分结果。\n\n{content}",
       "uncertain": "我无法确认这次操作的结果，请先核对目标状态，以免重复执行。",
       "kind_file": "读文件",
       "kind_save": "保存文件",
