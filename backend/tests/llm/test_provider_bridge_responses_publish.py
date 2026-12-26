@@ -124,3 +124,19 @@ async def test_inherits_trace_context_from_parent_span(fake_bus):
     payload: SpanCompleted = llm_events[0].data
     assert payload.trace_id == parent_trace_id
     assert payload.parent_span_id == parent_span_id
+
+
+def test_attempt_attribution_does_not_copy_unowned_fields() -> None:
+    handler = _build_handler()
+    fields = {
+        "root_id": "root", "branch_id": "run", "decision_id": "decision", "step_index": 3,
+        "call_reason": "repair", "attempt": 2, "retry_reason": "blank_chat_retry",
+        "instruction_version": 5, "request_id": "request",
+    }
+    result = handler._usage_event_attributes(
+        context={**fields, "prompt": "private", "arguments": "private"}, usage=None,
+    )
+    assert fields.items() <= result.items()
+    assert "private" not in str(result) and not result["usage_available"]
+    reported_zero = handler._usage_event_attributes(context=fields, usage={"total_tokens": 0})
+    assert reported_zero["usage_available"] and reported_zero["total_tokens"] == 0

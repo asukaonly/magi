@@ -10,6 +10,7 @@ from typing import Any, Protocol, TypeVar
 from ....config.models import ThinkingDepth
 from ...cancel import CancelToken, null_cancel_token
 from magi.control.run_control import RunControl
+from ..model_attempt import ModelDecision
 from magi.runtime_trace.run_events import AgentRunEventType
 from ..context_fingerprint import effective_context_fingerprint
 from ..model_context_port import ModelContextRunClosedError
@@ -45,6 +46,7 @@ class FallbackHostProtocol(Protocol):
         execution_agent_id: str = "chat_agent",
         iteration: int | None = None,
         control: RunControl | None = None,
+        decision: ModelDecision | None = None,
     ) -> dict[str, Any]: ...
 
     def _format_exception_trace_text(self, exc: Exception, *, max_length: int = 600) -> str: ...
@@ -212,28 +214,18 @@ async def _call_fallback_llm(
         execution_agent_id=context.execution_agent_id,
         iteration=state.iteration,
         control=context.control,
+        decision=state.decision(context.final_response_reason),
     )
     if context.execution_preset == "chat" and not context.final_response_json_mode:
         await guard_printed_lookup(response)
     if state.journal is not None:
-        assistant_message = response.get("assistant_message")
         await state.journal.append(
             AgentRunEventType.MODEL_OUTPUT,
             step_index=state.iteration,
             payload={
                 "mode": "fallback_finalization",
-                "assistant_message": (
-                    dict(assistant_message) if isinstance(assistant_message, dict) else None
-                ),
-                "content": response.get("content"),
-                "tool_calls": [
-                    {
-                        "id": getattr(tool_call, "id", None),
-                        "name": getattr(tool_call, "name", None),
-                        "arguments": getattr(tool_call, "arguments", None),
-                    }
-                    for tool_call in (response.get("tool_calls") or [])
-                ],
+                "content_chars": len(str(response.get("content") or "")),
+                "tool_call_count": len(response.get("tool_calls") or []),
                 "llm_trace": dict(response.get("llm_trace") or {}),
             },
         )

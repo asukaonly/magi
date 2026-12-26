@@ -144,18 +144,8 @@ class FunctionCallingStepExecutor:
                 AgentRunEventType.MODEL_OUTPUT,
                 step_index=iteration,
                 payload={
-                    "assistant_message": (
-                        dict(assistant_message) if isinstance(assistant_message, dict) else None
-                    ),
-                    "content": response.get("content"),
-                    "tool_calls": [
-                        {
-                            "id": getattr(tool_call, "id", None),
-                            "name": getattr(tool_call, "name", None),
-                            "arguments": getattr(tool_call, "arguments", None),
-                        }
-                        for tool_call in (response.get("tool_calls") or [])
-                    ],
+                    "content_chars": len(str(response.get("content") or "")),
+                    "tool_call_count": len(response.get("tool_calls") or []),
                     "llm_trace": dict(response.get("llm_trace") or {}),
                 },
             )
@@ -244,6 +234,7 @@ class FunctionCallingStepExecutor:
                 execution_agent_id=ctx.execution_agent_id,
                 iteration=iteration,
                 control=control,
+                decision=state.decision("repair" if state.repair_iterations else "tool_decision"),
             )
         except ModelContextRunClosedError:
             raise

@@ -179,7 +179,8 @@ def _project_event_nodes(events: list[AgentRunEvent]) -> list[ExecutionTraceNode
                 metadata={
                     "model": trace.get("model"),
                     "provider": trace.get("provider"),
-                    "tool_call_count": len(payload.get("tool_calls") or []),
+                    "tool_call_count": _int_value(payload.get("tool_call_count")),
+                    "usage_available": trace.get("usage_available"),
                     "duration_ms": duration_ms,
                     "input_tokens": _int_value(
                         trace.get("input_tokens") or trace.get("prompt_tokens")
@@ -211,7 +212,6 @@ def _project_event_nodes(events: list[AgentRunEvent]) -> list[ExecutionTraceNode
                     metadata={
                         "tool_call_id": call_id,
                         "tool_name": raw.get("name"),
-                        "arguments": raw.get("arguments"),
                     },
                 )
                 tool_nodes[call_id] = node
@@ -360,7 +360,7 @@ def _project_metrics(
     ended_at_ms: int | None,
 ) -> dict[str, Any]:
     event_types = [event.event_type for event in events]
-    model_events = [event for event in events if event.event_type is AgentRunEventType.MODEL_OUTPUT]
+    attempts = [event for event in events if event.event_type is AgentRunEventType.MODEL_ATTEMPT]
     tool_results = [event for event in events if event.event_type is AgentRunEventType.TOOL_RESULT]
     validations = [
         event for event in events if event.event_type is AgentRunEventType.VALIDATION_COMPLETED
@@ -380,9 +380,9 @@ def _project_metrics(
         None,
     )
     input_tokens = output_tokens = reasoning_tokens = 0
-    for event in model_events:
-        trace = event.payload.get("llm_trace")
-        if not isinstance(trace, dict):
+    for event in attempts:
+        trace = event.payload
+        if not trace.get("usage_available"):
             continue
         input_tokens += _int_value(trace.get("input_tokens") or trace.get("prompt_tokens"))
         output_tokens += _int_value(trace.get("output_tokens") or trace.get("completion_tokens"))
@@ -395,7 +395,8 @@ def _project_metrics(
         "first_action_latency_ms": (
             max(0, first_action.created_at_ms - started_at_ms) if first_action is not None else None
         ),
-        "model_calls": len(model_events),
+        "model_calls": len(attempts),
+        "model_calls_without_usage": sum(not event.payload.get("usage_available") for event in attempts),
         "tool_calls": sum(
             len(event.payload.get("tool_calls") or [])
             for event in events

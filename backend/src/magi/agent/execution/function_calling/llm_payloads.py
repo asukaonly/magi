@@ -23,6 +23,9 @@ def build_llm_trace(
     provider_name: str,
 ) -> dict[str, Any]:
     trace_metrics = dict((metadata or {}).get("trace_metrics") or {})
+    trace_metrics.setdefault(
+        "usage_available", any(key in trace_metrics for key in ("input_tokens", "output_tokens", "total_tokens"))
+    )
     trace_metrics.setdefault("provider", provider_name)
     trace_metrics.setdefault("model", model_name)
     trace_metrics.setdefault("input_tokens", 0)
@@ -59,8 +62,10 @@ def build_llm_response_payload(
         model_name=model_name,
         provider_name=provider_name,
     )
-    context_compactor.record_input_tokens(int(result["llm_trace"].get("input_tokens") or 0))
-    context_usage = context_compactor.get_usage()
+    context_usage = None
+    if result["llm_trace"]["usage_available"]:
+        context_compactor.record_input_tokens(int(result["llm_trace"].get("input_tokens") or 0))
+        context_usage = context_compactor.get_usage()
     if context_usage is not None:
         result["context_usage"] = {
             **context_usage,

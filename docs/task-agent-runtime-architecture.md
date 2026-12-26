@@ -853,7 +853,7 @@ it in model-context item metadata and restores it only for runtime reuse;
 provider requests exclude it. Historical tool-block compaction reads this
 record instead of parsing externally sourced observation text as JSON. Missing
 status remains unknown and cannot be promoted to success or failure by text
-inside a web page. The exact model observation is still journaled for replay.
+inside a web page. The chat Model Context Log owns the exact observation for replay. The run journal keeps a scoped digest and size.
 
 An `INVALID_PARAMETERS` result rejects that invocation, not the tool for the
 whole run. Corrected arguments remain eligible even when several calls in one
@@ -1417,6 +1417,23 @@ terminal chat transactions; those remain required for consistent execution.
 - `run_plans` — versioned plan snapshots;
 - normalized spans/tool/model rows for lower-level tracing;
 - runtime notifications and plugin ingress records.
+
+Each model attempt has a request ID shared with its usage span. Generation
+retries share a decision ID and step index, with a distinct attempt number and
+reason. A root budget can serve concurrent branches. Its charge includes
+prepayments, while branch reservations describe only the active frame.
+Count attempts from MODEL_ATTEMPT events, never from the root charge. The
+attempt is a host invocation, not proof of network delivery or billing.
+Usage can be unknown. Token totals cover reported calls only, with
+`model_calls_without_usage` counting the remainder. Terminal events record
+unused releases, instruction version, stop reason, resumability and delivery
+independently. A resource-limited answer may end the loop with partial
+delivery. An execution result does not prove external delivery.
+
+The run journal keeps call IDs, run-scoped digests, counts and evidence
+references. It omits tool arguments, model text, tool observations, steer
+content and checkpoint notes. Conversation and turn deletion remove events
+through the owning manifest. Operational GC expires these events with it.
 
 Important run events include model output, tool request/result/effect admission,
 capability expansion, plan version notification, child lifecycle, validation,

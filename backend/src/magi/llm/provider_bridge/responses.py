@@ -543,6 +543,7 @@ class ProviderBridgeResponseMixin:
         thinking_depth = self.resolve_effective_reasoning_depth(thinking_depth)
         metadata = dict(provider_response.metadata or {})
         metadata["trace_metrics"] = {
+            "usage_available": usage is not None,
             "provider": self._provider_name() or type(self.llm).__name__,
             "provider_plan": getattr(self.llm, "provider_plan", None),
             "model": str(getattr(self.llm, "model_name", "unknown")),
@@ -662,6 +663,12 @@ class ProviderBridgeResponseMixin:
             "provider_plan": provider_plan,
             "model": self._usage_event_model(),
             "request_kind": str(context.get("request_kind") or "chat"),
+            **{
+                key: context[key] for key in (
+                    "root_id", "branch_id", "decision_id", "step_index", "instruction_version",
+                    "call_reason", "attempt", "retry_reason", "root_charged", "branch_reserved",
+                ) if key in context
+            },
         }
 
     def _usage_token_attributes(

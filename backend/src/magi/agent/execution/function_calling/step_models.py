@@ -7,6 +7,7 @@ from typing import Any
 
 from ..evidence import ToolExecutionEvidence
 from ..journal import AgentRunJournal
+from ..model_attempt import ModelDecision
 from ..reasoning import ReasoningPolicy, ReasoningState
 from ..run_plan_port import RunPlanReader
 from ..model_context_port import ModelContextPort
@@ -23,6 +24,8 @@ class FunctionCallingStepState:
     tools: list[dict[str, Any]]
     selected_tool_names: list[str] = field(default_factory=list)
     iteration: int = 0
+    instruction_version: int = 0
+    stop_reason: str | None = None
     tool_failures: list[dict[str, Any]] = field(default_factory=list)
     chat_attachments: list[dict[str, Any]] = field(default_factory=list)
     message_payload: dict[str, Any] = field(default_factory=dict)
@@ -48,6 +51,10 @@ class FunctionCallingStepState:
     model_context_port: ModelContextPort | None = None
     model_context_turn_id: str | None = None
     verify_personal_fact: bool = False
+
+    def decision(self, reason: str) -> ModelDecision:
+        """Capture the active instruction revision before any provider attempt."""
+        return ModelDecision(self.journal, self.iteration, self.instruction_version, reason)
 
 
 @dataclass(slots=True)

@@ -24,6 +24,7 @@ class AgentRunCheckpoint:
     reasoning_state: ReasoningState
     run_plan_id: str | None = None
     run_plan_version: int = 0
+    instruction_version: int = 0
     selected_tool_names: list[str] = field(default_factory=list)
     repair_iterations: int = 0
     tool_evidence: list[ToolExecutionEvidence] = field(default_factory=list)
@@ -51,6 +52,7 @@ class AgentRunCheckpoint:
             "reasoning_state": self.reasoning_state.to_dict(),
             "run_plan_id": self.run_plan_id,
             "run_plan_version": self.run_plan_version,
+            "instruction_version": self.instruction_version,
             "selected_tool_names": list(self.selected_tool_names),
             "repair_iterations": self.repair_iterations,
             "tool_evidence": [item.to_dict() for item in self.tool_evidence],
@@ -82,6 +84,7 @@ class AgentRunCheckpoint:
                 str(value["run_plan_id"]) if value.get("run_plan_id") is not None else None
             ),
             run_plan_version=int(value.get("run_plan_version") or 0),
+            instruction_version=int(value["instruction_version"]),
             selected_tool_names=[str(item) for item in value["selected_tool_names"]],
             repair_iterations=int(value["repair_iterations"]),
             tool_evidence=[

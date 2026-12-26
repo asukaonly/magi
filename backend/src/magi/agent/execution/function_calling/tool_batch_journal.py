@@ -8,6 +8,7 @@ from typing import Any
 from ....core.logger import get_logger
 from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
 from magi.runtime_trace.run_events import AgentRunEventType
+from ..context_fingerprint import stable_hash
 from ..evidence import ToolExecutionEvidence
 from ..tool_metadata import resolve_tool_capability_metadata
 from .step_models import FunctionCallingStepState, StepExecutionContext
@@ -87,7 +88,6 @@ class FunctionCallingToolBatchJournal:
                         {
                             "id": tool_call.id,
                             "name": tool_call.name,
-                            "arguments": tool_call.arguments,
                         }
                         for tool_call in tool_calls
                     ]
@@ -189,7 +189,8 @@ class FunctionCallingToolBatchJournal:
                 step_index=iteration,
                 payload={
                     **evidence.to_ref().to_dict(),
-                    "model_observation": dict(state.messages[-1]),
+                    "call_digest": stable_hash([state.run_id, record.fingerprint]),
+                    "observation_chars": len(str(state.messages[-1].get("content") or "")),
                 },
             )
             if (

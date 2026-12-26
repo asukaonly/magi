@@ -58,6 +58,12 @@ class ExecutionOutcome:
     context_usage: dict[str, Any] | None = None
     iterations: int = 0
     snapshot: "AgentRunCheckpoint | None" = None
+    stop_reason: str | None = None
+    delivery_status: str = "unknown"
+
+    @property
+    def resumable(self) -> bool:
+        return self.snapshot is not None and self.status in {"suspended", "detached"}
 
     @property
     def succeeded(self) -> bool:
@@ -70,6 +76,9 @@ class ExecutionOutcome:
     def to_dict(self) -> dict[str, Any]:
         return {
             "status": self.status,
+            "stop_reason": self.stop_reason,
+            "delivery_status": self.delivery_status,
+            "resumable": self.resumable,
             "content": self.content,
             "failure_reason": self.failure_reason,
             "error_text": self.error_text,

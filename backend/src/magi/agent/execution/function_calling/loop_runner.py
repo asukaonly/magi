@@ -26,7 +26,7 @@ from ..contracts import (
 )
 from ..reasoning import ReasoningState
 from ..model_context_port import ModelContextRunClosedError
-from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls
+from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
 from .required_recall import execute_required_recall, failed_lookup_step
 from .responses import blocked_outcome_message, partial_outcome_message
@@ -251,6 +251,7 @@ class FunctionCallingLoopRunner:
             ),
         )
         state.run_id = run_input.run_id
+        state.instruction_version = max(run_input.run_revision, checkpoint.instruction_version if checkpoint else 0)
         state.model_capabilities = run_input.model_capabilities
         state.reasoning_policy = run_input.reasoning_policy
         if checkpoint is not None:
@@ -344,7 +345,7 @@ class FunctionCallingLoopRunner:
             await state.journal.append(
                 AgentRunEventType.CONTROL_RECEIVED,
                 step_index=state.iteration,
-                payload={"inputs": injected_inputs},
+                payload={"input_count": len(injected_inputs), "instruction_version": state.instruction_version},
             )
         if injected_inputs and run_input.execution_preset == "chat":
             # The original question is no longer the complete owner request.
@@ -709,7 +710,8 @@ class FunctionCallingLoopRunner:
     ) -> ExecutionOutcome:
         if outcome.status != "cancelled":
             await self._sync_model_context(state)
-        return await self._journal.record_terminal(state, outcome)
+        released = await release_prepaid_task_llm_calls()
+        return await self._journal.record_terminal(state, outcome, released=released)
 
     async def _run_fallback_final_response(
         self,
@@ -720,6 +722,7 @@ class FunctionCallingLoopRunner:
         control: RunControl,
         final_response_reason: str = "max_iterations_reached",
     ) -> ExecutionOutcome:
+        state.stop_reason = final_response_reason
         context_failure = await self._host._prepare_context_for_model(
             state,
             include_tools=False,

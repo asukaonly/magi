@@ -38,6 +38,7 @@ class FunctionCallingLlmRequest:
     execution_preset: str
     iteration: int | None
     max_tokens: int | None = None
+    attribution: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +56,7 @@ class FinalProviderCallResult:
 
 def build_llm_event_context(request: FunctionCallingLlmRequest) -> dict[str, Any]:
     context = {
+        **(request.attribution or {}),
         "request_id": request.request_id,
         "request_kind": request.request_kind,
         "session_id": request.session_id,

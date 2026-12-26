@@ -223,6 +223,8 @@ async def test_cancelled_terminal_does_not_recommit_sealed_model_context(
     async def _record_terminal(
         _state: FunctionCallingStepState,
         terminal: ExecutionOutcome,
+        *,
+        released: int,
     ) -> ExecutionOutcome:
         return terminal
 

@@ -36,7 +36,6 @@ from magi.control.run_control import (
 from ..context_compactor import ContextCompactor
 from ..checkpoint import AgentRunCheckpoint
 from ..task_budget import (
-    release_prepaid_task_llm_calls,
     task_execution_budget_scope,
 )
 from .failures import FunctionCallingFailureMixin
@@ -387,12 +386,9 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         ))
         try:
             async with task_execution_budget_scope():
-                try:
-                    effective = request.control or null_run_control()
-                    with bind_detach_signal(effective.detach_signal):
-                        return await self._loop_runner.run(request, control=effective)
-                finally:
-                    await release_prepaid_task_llm_calls()
+                effective = request.control or null_run_control()
+                with bind_detach_signal(effective.detach_signal):
+                    return await self._loop_runner.run(request, control=effective)
         finally:
             self._model_resources.reset(model_token)
 
@@ -556,6 +552,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
                 origin_turn_id=str(message.metadata.get("turn_id") or "").strip() or None,
             )
             state.messages.append(model_message)
+            state.instruction_version += 1
             injected.append(
                 {
                     "reason": message.reason,
@@ -670,6 +667,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             reasoning_state=state.reasoning_state,
             run_plan_id=plan.plan_id if plan is not None else None,
             run_plan_version=plan.version if plan is not None else 0,
+            instruction_version=state.instruction_version,
             selected_tool_names=list(state.selected_tool_names),
             repair_iterations=state.repair_iterations,
             tool_evidence=list(state.tool_evidence),

@@ -177,6 +177,7 @@ class FunctionCallingModelCapabilityFlow:
                     execution_agent_id=run_input.execution_agent_id,
                     iteration=0,
                     control=control,
+                    decision=state.decision("attachment_grounding"),
                 )
         except Exception as exc:
             return ExecutionOutcome(

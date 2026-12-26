@@ -36,6 +36,7 @@ from ....runtime_trace.context_sent import (
     get_context_sent_store,
 )
 from ..context_compactor import ContextCompactor
+from ..model_attempt import ModelDecision
 from ..task_budget import consume_task_llm_calls, reserve_task_llm_calls
 from magi.control.run_control import RunControl
 from .llm_invocation import (
@@ -92,6 +93,7 @@ class _ToolsLlmCallParams:
     execution_agent_id: str
     iteration: int | None
     control: RunControl | None
+    decision: ModelDecision | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +109,7 @@ class _FinalLlmCallParams:
     execution_agent_id: str
     iteration: int | None
     control: RunControl | None
+    decision: ModelDecision | None
 
 
 class FunctionCallingLlmMixin:
@@ -125,6 +128,7 @@ class FunctionCallingLlmMixin:
         execution_agent_id: str = "chat_agent",
         iteration: int | None = None,
         control: RunControl | None = None,
+        decision: ModelDecision | None = None,
     ) -> Dict[str, Any]:
         """Call the provider with the current tool surface."""
         params = _ToolsLlmCallParams(
@@ -139,6 +143,7 @@ class FunctionCallingLlmMixin:
             execution_agent_id=execution_agent_id,
             iteration=iteration,
             control=control,
+            decision=decision,
         )
         return await _call_llm_with_tools_params(self, params)
 
@@ -155,6 +160,7 @@ class FunctionCallingLlmMixin:
         execution_agent_id: str = "chat_agent",
         iteration: int | None = None,
         control: RunControl | None = None,
+        decision: ModelDecision | None = None,
     ) -> Dict[str, Any]:
         """Call the provider for the final assistant response."""
         params = _FinalLlmCallParams(
@@ -169,6 +175,7 @@ class FunctionCallingLlmMixin:
             execution_agent_id=execution_agent_id,
             iteration=iteration,
             control=control,
+            decision=decision,
         )
         return await _call_llm_without_tools_params(self, params)
 
@@ -209,7 +216,7 @@ async def _prepare_llm_call(
     await consume_task_llm_calls()
     return _PreparedLlmCall(
         host=host,
-        request_id=str(uuid.uuid4())[:8],
+        request_id=uuid.uuid4().hex,
         start_time=time.time(),
         llm=llm,
     )
@@ -309,7 +316,7 @@ async def _call_llm_with_tools_params(
 
     try:
         call_result = await _call_with_generation_recovery(
-            prepared, request, control=params.control, tools=params.tools,
+            prepared, request, control=params.control, decision=params.decision, tools=params.tools,
             invoke=lambda attempt: call_provider_with_tools(
                 cast(LlmInvocationHostProtocol, prepared.host), attempt, tools=params.tools,
             ),
@@ -359,7 +366,7 @@ async def _call_llm_without_tools_params(
 
     try:
         call_result = await _call_with_generation_recovery(
-            prepared, request, control=params.control, tools=[],
+            prepared, request, control=params.control, decision=params.decision, tools=[],
             invoke=lambda attempt: call_provider_without_tools(
                 cast(LlmInvocationHostProtocol, prepared.host), attempt,
                 json_mode=params.json_mode, control=params.control,
@@ -411,15 +418,27 @@ async def _call_with_generation_recovery(
     control: RunControl | None,
     tools: list[dict[str, Any]],
     invoke: Callable[[FunctionCallingLlmRequest], Awaitable[_Result]],
+    decision: ModelDecision | None = None,
 ) -> _Result:
     profile = getattr(prepared.host, "_active_model_context", None) or unknown_model_context(prepared.llm)
     budget = build_context_window_budget(profile)
     delays = getattr(prepared.host, "_RATE_LIMIT_BACKOFF_SECONDS", (1.0, 2.0, 4.0, 8.0))
+    decision = decision or ModelDecision(None, request.iteration or 0, 0, request.request_kind)
+    retry_reason = None
     for attempt in range(max(2, len(delays)) + 1):
         next_limit = request.max_tokens
         delay = 0.0
         try:
-            result = await invoke(request)
+            async with decision.attempt(
+                request_id=request.request_id, number=attempt + 1, retry_reason=retry_reason,
+            ) as fields:
+                result = await invoke(replace(request, attribution=fields))
+                usage = getattr(getattr(result, "provider_response", None), "usage", None)
+                if usage is not None:
+                    fields.update(
+                        usage_available=True, input_tokens=usage.prompt_tokens,
+                        output_tokens=usage.completion_tokens, reasoning_tokens=usage.reasoning_tokens,
+                    )
         except Exception as exc:
             if isinstance(exc, OutputLimitReached):
                 if attempt >= 2:
@@ -473,7 +492,7 @@ async def _call_with_generation_recovery(
         )
         # Regenerate only this model step; no partial tool call enters execution/history.
         await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label=retry_reason))
-        request = replace(request, request_id=str(uuid.uuid4())[:8], max_tokens=next_limit)
+        request = replace(request, request_id=uuid.uuid4().hex, max_tokens=next_limit)
     raise AssertionError("Generation recovery loop exited without a result")
 
 
