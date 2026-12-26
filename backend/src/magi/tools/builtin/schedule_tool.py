@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from magi.scheduler.contracts import ScheduleConflictError
 from magi.scheduler.provider import require_scheduler_service
 from ...scheduler.management import (
     ScheduleActorContext,
@@ -201,6 +202,9 @@ class ScheduleTool(Tool):
             )
         except SchedulePermissionError as exc:
             return ToolResult(success=False, error=str(exc), error_code=ToolErrorCode.PERMISSION_DENIED.value)
+        except ScheduleConflictError as exc:
+            return ToolResult(success=False, error=str(exc), error_code="SCHEDULE_CONFLICT",
+                              metadata={"effect_state": "none"})
         except ScheduleManagementError as exc:
             return ToolResult(success=False, error=str(exc), error_code=ToolErrorCode.INVALID_PARAMETERS.value)
         except Exception as exc:
@@ -269,6 +273,11 @@ class ScheduleTool(Tool):
         service: ScheduleManagementService,
     ) -> ToolResult:
         result = await service.run_user_schedule(self._required_schedule_id(parameters))
+        if not result["result"]["success"]:
+            return ToolResult(
+                success=False, data=result, error=result["result"]["message"] or "Schedule execution failed",
+                error_code="SCHEDULE_NOT_RUN",
+            )
         return ToolResult(success=True, data=result)
 
     async def _execute_activity(

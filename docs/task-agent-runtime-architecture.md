@@ -1971,6 +1971,11 @@ Startup restores every pending task ID in FIFO order without a row-count cap.
 The in-memory queue holds IDs only; dispatch rereads durable state and still
 respects the configured concurrency limit.
 
+Scheduler availability for user agent tasks includes live background
+admission. While unavailable, existing timing and definitions survive in a
+paused job, new enabled definitions are refused, and manual execution cannot
+report success. System reminders have their own readiness.
+
 Scheduler targets own timing and enqueueing. The background runtime owns model
 and tool execution. Successful user-facing results are projected back to the
 originating chat as ordinary assistant outcomes while background rows remain

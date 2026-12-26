@@ -122,7 +122,6 @@ class SchedulerService:
         self._executor: RuntimeLoopExecutor | None = None
         self._scheduler = ResilientBackgroundScheduler(
             jobstores={"default": SQLAlchemyJobStore(engine=self._jobstore_engine)},
-            job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 120},
             timezone=ZoneInfo("UTC"),
         )
         self._interval_deadlines: dict[str, float] = {}
@@ -265,6 +264,11 @@ class SchedulerService:
                 if existing.enabled and (await self._scheduler_call(self._scheduler.get_job, job_id)) is None:
                     await self._upsert_job(existing)
                 return existing
+            if (
+                definition.enabled and definition.target_type is ScheduledTargetType.USER_AGENT_TASK
+                and not self._target_ready(definition.target_type)
+            ):
+                raise ScheduleConflictError("Scheduled agent tasks are unavailable")
             self._build_trigger(definition.trigger)
             await self._repository.upsert_schedule(definition, expected_revision=expected_revision, create_only=create_only)
             if existing is not None and (not definition.enabled or existing.trigger != definition.trigger):

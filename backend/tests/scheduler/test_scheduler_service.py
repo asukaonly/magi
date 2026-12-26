@@ -959,7 +959,7 @@ async def test_failed_result_preserves_stats_without_marking_success(tmp_path):
 
 @pytest.mark.asyncio
 async def test_unavailable_capability_preserves_once_job_until_resume(tmp_path):
-    ready = False
+    ready = True
     service = SchedulerService(
         db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path,
         target_ready=lambda _target: ready,
@@ -972,6 +972,8 @@ async def test_unavailable_capability_preserves_once_job_until_resume(tmp_path):
             schedule_id="waiting-agent", target_type=ScheduledTargetType.USER_AGENT_TASK,
             target_key="task", trigger=TriggerDefinition(TriggerType.ONCE, {"run_at": time.time() - 1}),
         ))
+        ready = False
+        await service.refresh_availability()
         assert await service.get_schedule_availability(schedule) == "unavailable"
         assert service._scheduler.get_job(schedule.job_id).next_run_time is None
         result = await service.execute_schedule(schedule.schedule_id, manual=True)

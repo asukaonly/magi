@@ -12,6 +12,7 @@ from ..scheduler.contracts import (
 from ..scheduler.service import SchedulerService
 from magi_plugin_sdk.run_trigger import RunTrigger
 
+from .background import BackgroundTaskAdmissionBlockedError
 from .background.contracts import BackgroundTaskSpec, BackgroundTaskTriggerSource
 
 
@@ -86,10 +87,10 @@ class UserAgentTaskScheduleContributor:
         async def enqueue() -> Any:
             return await self._background_task_manager.enqueue(spec)
 
-        task = await scheduler.run_user_agent_effect(
-            context.data_generation,
-            enqueue,
-        )
+        try:
+            task = await scheduler.run_user_agent_effect(context.data_generation, enqueue)
+        except BackgroundTaskAdmissionBlockedError:
+            return ScheduledExecutionResult(success=False, message="background_task_unavailable")
         return ScheduledExecutionResult(
             success=True,
             message="background_task_enqueued",

@@ -314,7 +314,7 @@ def _build_processing_modules(context: RuntimeBootstrapContext) -> list[Lifecycl
             global_clear_pending=_is_global_conversation_clear_pending,
         ),
         TimelineModule(context),
-        SchedulerModule(context, target_ready=schedule_target_ready),
+        SchedulerModule(context, target_ready=lambda target: schedule_target_ready(context, target)),
         AgentScheduleRegistrationModule(context),
         SourceScheduleRegistrationModule(context),
     ]
