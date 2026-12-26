@@ -27,7 +27,7 @@ from magi.agent.batch.contracts import BatchItemStatus, BatchJobStatus, BatchRun
 from magi.agent.batch.driver import BatchDriver
 from magi.agent.batch.store import BatchStore
 from magi.agent.batch.tool_selection import default_batch_tool_names
-from magi.agent.cancel import CancelToken
+from magi.control.cancel import CancelToken
 
 
 class _FakeToolRegistry:

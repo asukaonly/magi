@@ -21,7 +21,7 @@ from magi.agent.background.launch import (
 )
 from magi_plugin_sdk.run_trigger import RunTrigger
 
-from magi.agent.cancel import CancelToken, EventCancelToken, null_cancel_token
+from magi.control.cancel import CancelToken, EventCancelToken, null_cancel_token
 from magi.agent.execution.function_calling import ExecutionOutcome
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
 from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningState

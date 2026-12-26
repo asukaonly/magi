@@ -7,7 +7,7 @@ from typing import AsyncIterator, Iterable
 
 import pytest
 
-from magi.agent.cancel import EventCancelToken
+from magi.control.cancel import EventCancelToken
 from magi.control.run_control import (
     RetractRequested,
     RetractSignal,

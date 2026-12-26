@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, AsyncIterator, Callable
 
 import structlog
 
-from ..cancel import CancelToken
+from magi.control.cancel import CancelToken
 from ...control.run_control import null_run_control
 from ...context.runtime_world_state import build_runtime_world_state
 from ..turn_input import UserTurnInput

@@ -36,7 +36,7 @@ from magi.agent.background import (
     BackgroundTaskTriggerSource,
 )
 from magi.agent.background.executor import BackgroundTaskRunResult
-from magi.agent.cancel import CancelToken
+from magi.control.cancel import CancelToken
 from magi.channels.chat_sse_channel import ChatSseChannel
 from magi.channels.lifecycle import ChannelsModule
 from magi.channels.session_mapper import ChannelSessionMapper

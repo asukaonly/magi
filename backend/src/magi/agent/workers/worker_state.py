@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..cancel import EventCancelToken
+from magi.control.cancel import EventCancelToken
 from ..execution.reasoning import ReasoningPolicy
 from ..execution.child_preset import ChildRunPreset
 

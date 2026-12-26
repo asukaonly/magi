@@ -1559,7 +1559,8 @@ not encoded as an in-flight run signal.
 Structured interactions that must start a new root turn remain separate from
 in-flight text injection. They are not flattened into arbitrary user prose.
 
-Cancellation has two explicit paths:
+The control plane owns [cancellation tokens](../backend/src/magi/control/cancel.py).
+All runtime consumers import them directly. Two inputs can request cancellation.
 
 - structured `/cancel` or UI cancellation;
 - a narrow exact-phrase fallback checked by `cancel_protocol.py` against the

@@ -19,7 +19,7 @@ from magi.agent.background.manager import (
     BackgroundTaskAdmissionBlockedError,
     BackgroundTaskManager,
 )
-from magi.agent.cancel import CancelToken
+from magi.control.cancel import CancelToken
 
 
 def _make_spec(

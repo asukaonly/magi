@@ -9,7 +9,7 @@ import time
 from typing import Any, cast
 
 from ..plan_evidence import PlanEvidence
-from ...cancel import CancelToken, null_cancel_token
+from magi.control.cancel import CancelToken, null_cancel_token
 from ._registered_tool_execution import _RegisteredToolExecutor
 from ._skill_tool_execution import _SkillToolExecutor
 from ._tool_execution_contracts import (

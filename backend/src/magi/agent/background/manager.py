@@ -35,8 +35,7 @@ from typing import Awaitable, Callable
 
 import structlog
 
-from ..cancel import EventCancelToken
-from magi.control.cancel import CancelToken
+from magi.control.cancel import CancelToken, EventCancelToken
 from magi.core.async_cleanup import finish_cleanup
 from magi.config.models import BackgroundTasksSettings
 from ..execution.context_fingerprint import stable_hash

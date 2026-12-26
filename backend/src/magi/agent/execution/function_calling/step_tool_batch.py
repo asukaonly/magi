@@ -9,7 +9,7 @@ from typing import Any, Coroutine
 
 from ....core.logger import get_logger
 from ....utils.model_context_messages import build_working_context_message
-from ...cancel import CancelToken
+from magi.control.cancel import CancelToken
 from ..plan_evidence import PlanEvidence
 from ..tool_effects import ToolEffectReplayPolicy
 from ..tool_metadata import ToolEffectClass

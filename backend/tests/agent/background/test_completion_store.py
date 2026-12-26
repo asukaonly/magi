@@ -15,7 +15,7 @@ from magi.agent.background.executor import (
     BackgroundTaskExecutor,
     BackgroundTaskRunResult,
 )
-from magi.agent.cancel import EventCancelToken
+from magi.control.cancel import EventCancelToken
 
 
 def _spec() -> BackgroundTaskSpec:

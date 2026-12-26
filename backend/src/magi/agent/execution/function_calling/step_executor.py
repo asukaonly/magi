@@ -9,7 +9,7 @@ from magi.runtime_trace.run_events import AgentRunEventType
 from ....config.models import ThinkingDepth
 from ....llm.cancellable_client import CancellationRaised, RetractRaised
 from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
-from ...cancel import CancelToken, null_cancel_token
+from magi.control.cancel import CancelToken, null_cancel_token
 from ..action_receipts import receipt_gap
 from ..model_context_port import ModelContextRunClosedError
 from magi.control.run_control import RunControl

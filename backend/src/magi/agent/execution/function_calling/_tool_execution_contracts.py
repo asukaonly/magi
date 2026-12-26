@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from ...cancel import CancelToken
+from magi.control.cancel import CancelToken
 from ..reasoning import ReasoningPolicy, ReasoningState
 from .types import ToolCall, ToolCallResult
 from magi.core.tool_context import ToolExecutionContext

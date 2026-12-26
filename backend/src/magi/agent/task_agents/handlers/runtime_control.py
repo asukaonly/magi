@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from ....agent.background.contracts import BackgroundTaskTriggerSource
-from ....agent.cancel import CancelToken, SessionRunCancelToken, null_cancel_token
+from magi.control.cancel import CancelToken, SessionRunCancelToken, null_cancel_token
 from magi.control.run_control import (
     DetachSignal,
 )

@@ -13,7 +13,7 @@ from ...core.logger import get_logger
 from ...tools.schema import ToolErrorCode, ToolExecutionContext, ToolResult
 from ..background.manager import BackgroundTaskAdmissionBlockedError
 from ..background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource
-from ..cancel import EventCancelToken
+from magi.control.cancel import EventCancelToken
 from ...core.async_cleanup import finish_cleanup
 from ..execution.task_budget import current_task_budget, reserve_task_worker_launches
 from ..execution.child_preset import (

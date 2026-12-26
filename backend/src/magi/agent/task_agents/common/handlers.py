@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable, Optional, Protocol
 
-from ....agent.cancel import CancelToken
+from magi.control.cancel import CancelToken
 from .contracts import (
     ExecutionMode,
     ExecutionRequest,

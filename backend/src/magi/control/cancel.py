@@ -1,11 +1,7 @@
 """Async cancellation signal for long-running agent runs.
 
-This module defines :class:`CancelToken`, the single cooperative abort
-protocol used across the agent runtime. Historically the chat path
-threaded a ``Callable[[], bool]`` ``cancel_checker`` through
-``FunctionCallingOrchestrator``; the background-task runtime needs a
-richer signal (asyncio.Event + observable reason), so both surfaces now
-agree on this protocol.
+The control plane owns the cooperative cancellation protocol for chat,
+background tasks and child runs. Consumers import it directly.
 
 Design notes:
 

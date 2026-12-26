@@ -27,7 +27,7 @@ from magi.agent.background import (
 from magi.agent.background import notifications as notifications_module
 from magi.agent.background.executor import BackgroundTaskRunResult
 from magi.agent.background.manager import BackgroundTaskManager
-from magi.agent.cancel import CancelToken
+from magi.control.cancel import CancelToken
 
 
 class _RecordingTraceStore:

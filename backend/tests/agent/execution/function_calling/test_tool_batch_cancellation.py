@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from magi.agent.cancel import EventCancelToken
+from magi.control.cancel import EventCancelToken
 from magi.agent.execution.function_calling.step_models import (
     FunctionCallingStepState,
     StepExecutionContext,

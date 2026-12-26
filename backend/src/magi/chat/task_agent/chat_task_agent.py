@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, cast
 
-from magi.agent.cancel import SessionRunCancelToken
+from magi.control.cancel import SessionRunCancelToken
 from magi.agent.execution.task_budget import (
     TaskExecutionBudgetStore,
     fresh_task_execution_budget_context,

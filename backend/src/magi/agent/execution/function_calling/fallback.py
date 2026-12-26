@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import cast
 
 from ....config.models import ThinkingDepth
-from ...cancel import CancelToken
+from magi.control.cancel import CancelToken
 from magi.control.run_control import RunControl
 from .fallback_flow import (
     FallbackExecutionContext,

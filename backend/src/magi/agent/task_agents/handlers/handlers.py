@@ -8,7 +8,7 @@ from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any, Callable
 
-from ....agent.cancel import CancelToken, SessionRunCancelToken, null_cancel_token
+from magi.control.cancel import CancelToken, SessionRunCancelToken, null_cancel_token
 from ....utils.message_images import with_image_references
 from ....utils.model_context_messages import runtime_message_provenance
 from ....core.logger import get_logger

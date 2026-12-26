@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
 from ....config.models import ThinkingDepth
-from ...cancel import CancelToken, null_cancel_token
+from magi.control.cancel import CancelToken, null_cancel_token
 from magi.control.run_control import RunControl
 from magi.llm.cancellable_client import CancellationRaised, RetractRaised, pre_poll_run_control
 from ..model_attempt import ModelDecision
