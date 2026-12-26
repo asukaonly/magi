@@ -21,6 +21,7 @@ from ..agent.background import (
     build_background_run_fn,
 )
 from ..agent.execution.function_calling import FunctionCallingOrchestrator
+from ..agent.scheduled_agent_task import verify_scheduled_scope
 from ..tools import tool_registry
 
 
@@ -78,6 +79,7 @@ def build_background_task_wiring(
         run_fn=run_fn,
         settings=settings,
     )
+    manager.register_trigger_guard("scheduled", verify_scheduled_scope)
     launch_service = BackgroundLaunchService(manager=manager)
     retention_schedule = BackgroundTaskRetentionScheduleContrib(
         store=store,

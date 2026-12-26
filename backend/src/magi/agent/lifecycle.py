@@ -24,7 +24,7 @@ from .post_turn_understanding import (
 )
 from ..utils.runtime import get_runtime_paths
 from .runtime import AgentRuntime, RouterAgent, TaskAgentManager
-from .scheduled_agent_task import UserAgentTaskScheduleContributor, verify_scheduled_scope
+from .scheduled_agent_task import UserAgentTaskScheduleContributor
 from .task_agents.factory import create_default_agent_factory
 from ..config.models import LLMScenario
 
@@ -120,7 +120,6 @@ class AgentRuntimeModule(LifecycleModule):
         )
         self._publish_background_wiring(background_wiring)
         tool_registry.bind_tool_effect_ledger(background_wiring.store, required=True)
-        background_wiring.manager.register_trigger_guard("scheduled", verify_scheduled_scope)
         self._register_batch_driver(background_wiring)
 
         task_agent_manager = self._build_task_agent_manager(

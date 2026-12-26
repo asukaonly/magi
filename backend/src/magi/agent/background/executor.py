@@ -109,9 +109,10 @@ class BackgroundTaskExecutor:
             )
 
         async def run() -> BackgroundTaskRunResult:
+            await task.spec.verify_access()
             if self._on_attempt_started is not None:
                 await self._on_attempt_started(task)
-            await task.spec.verify_access()
+                await task.spec.verify_access()
             result = await self._run_fn(task, cancel_token)
             await task.spec.verify_access()
             return result

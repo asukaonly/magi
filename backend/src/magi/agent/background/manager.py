@@ -1,26 +1,8 @@
-"""Runtime-singleton scheduler for background tasks.
+"""Schedule background attempts under one concurrency cap.
 
-The manager owns the in-memory concurrency primitives (semaphore, pending
-queue, task table) and drives :class:`BackgroundTaskExecutor` instances.
-It is the single external entry-point used by chat handlers, the REST
-router, and the periodic recovery hook.
-
-Lifecycle:
-
-1. Call :meth:`start` once at bootstrap. It runs restart recovery
-   (``running`` / ``cancelling`` / ``suspended_waiting_user`` rows become
-   ``failed(reason="backend_restart")``), rehydrates any leftover
-   ``pending`` rows into the in-memory queue, and spawns the dispatcher
-   loop.
-2. During normal operation callers use :meth:`enqueue`, :meth:`cancel`,
-   :meth:`retry`, :meth:`list_active`.
-3. On shutdown call :meth:`stop`: the dispatcher loop exits, all
-   in-flight asyncio tasks are cancelled, and the manager waits for
-   them to unwind gracefully.
-
-The executor is pluggable so phase 3 can swap in the concrete
-``FunctionCallingOrchestrator``-backed run function without changing
-this module.
+Startup settles interrupted attempts and lost grants, then reconciles trigger
+owners before dispatching any pending rows. Shutdown stops admission and
+joins all live attempts, including their terminal notifications.
 """
 
 from __future__ import annotations
@@ -30,7 +12,7 @@ import time
 from collections.abc import AsyncIterator
 from copy import deepcopy
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Awaitable, Callable
 
 import structlog
@@ -38,7 +20,8 @@ import structlog
 from magi.control.cancel import CancelToken, EventCancelToken
 from magi.core.async_cleanup import finish_cleanup
 from magi.config.models import BackgroundTasksSettings
-from ..execution.context_fingerprint import stable_hash
+from .admission import ConversationScope
+from .authorization import DispatchAuthority, LiveGrant
 from .contracts import (
     BackgroundTask,
     BackgroundTaskEvent,
@@ -74,46 +57,6 @@ class BackgroundTaskAdmissionBlockedError(RuntimeError):
     """Raised when runtime or conversation policy prevents task admission."""
 
 
-@dataclass(frozen=True, slots=True)
-class _BackgroundTaskAdmissionScope:
-    user_id: str | None
-    session_id: str | None
-    origin_turn_ids: frozenset[str] | None
-    task_ids: frozenset[str] | None
-    pending_message_ids: frozenset[str] | None
-
-    @property
-    def is_global(self) -> bool:
-        return (
-            self.user_id is None
-            and self.session_id is None
-            and self.origin_turn_ids is None
-            and self.task_ids is None
-            and self.pending_message_ids is None
-        )
-
-    def matches(self, *, task_id: str | None, spec: BackgroundTaskSpec) -> bool:
-        if self.user_id is not None and spec.user_id != self.user_id:
-            return False
-        if self.session_id is not None and spec.session_id != self.session_id:
-            return False
-        identifiers = (
-            self.origin_turn_ids,
-            self.task_ids,
-            self.pending_message_ids,
-        )
-        if all(values is None for values in identifiers):
-            return True
-        return bool(
-            (self.origin_turn_ids is not None and spec.origin_turn_id in self.origin_turn_ids)
-            or (self.task_ids is not None and task_id is not None and task_id in self.task_ids)
-            or (
-                self.pending_message_ids is not None
-                and str(spec.pending_message_id or "").strip() in self.pending_message_ids
-            )
-        )
-
-
 class BackgroundTaskManager:
     """Schedules :class:`BackgroundTask` runs under a concurrency cap."""
 
@@ -128,8 +71,8 @@ class BackgroundTaskManager:
         self._settings = (settings or BackgroundTasksSettings()).model_copy()
         self._store = store
         self._run_fn = run_fn
-        self._trigger_guards: dict[str, Callable[[BackgroundTask], Awaitable[None]]] = {}
-        self._dispatch_checks: dict[str, tuple[str, Callable[[], Awaitable[None]]]] = {}
+        self._authority = DispatchAuthority()
+        self._dispatch_checks: dict[str, LiveGrant] = {}
         self._clock = clock
         self._executor: BackgroundTaskExecutor | None = None
         self._queue: asyncio.Queue[str] | None = None
@@ -151,7 +94,7 @@ class BackgroundTaskManager:
         self._stopping = False
         self._lock = asyncio.Lock()
         self._admission_lock = asyncio.Lock()
-        self._admission_scopes: dict[object, _BackgroundTaskAdmissionScope] = {}
+        self._admission_scopes: dict[object, ConversationScope] = {}
 
     # ------------------------------------------------------------------
     # Accessors
@@ -189,9 +132,7 @@ class BackgroundTaskManager:
         self, trigger_type: str, guard: Callable[[BackgroundTask], Awaitable[None]],
     ) -> None:
         """Give the durable trigger owner control of admission and retries."""
-        if trigger_type in self._trigger_guards:
-            raise ValueError("A trigger guard is already registered for this type")
-        self._trigger_guards[trigger_type] = guard
+        self._authority.register(trigger_type, guard)
 
     async def start(
         self, *, reconcile: Callable[[], Awaitable[None]] | None = None,
@@ -326,12 +267,12 @@ class BackgroundTaskManager:
     ) -> None:
         async with self._admission_lock:
             self._require_accepting_work()
-            grants: dict[str, tuple[str, Callable[[], Awaitable[None]]]] = {}
+            grants: dict[str, LiveGrant] = {}
             for task in tasks:
                 self._assert_admitted(task_id=task.task_id, spec=task.spec)
-                await task.spec.verify_access()
-                if task.spec.before_dispatch:
-                    grants[task.task_id] = (stable_hash(task.spec.to_dict()), task.spec.before_dispatch)
+                grant = await self._authority.admit(task)
+                if grant is not None:
+                    grants[task.task_id] = grant
             if cancel_token and await cancel_token.is_cancelled():
                 raise asyncio.CancelledError
             self._require_accepting_work()
@@ -369,7 +310,7 @@ class BackgroundTaskManager:
         """Seal one scope against enqueue, then drain all existing work."""
 
         self._require_started()
-        scope = self._normalized_admission_scope(
+        scope = ConversationScope.from_selectors(
             user_id=user_id,
             session_id=session_id,
             origin_turn_ids=origin_turn_ids,
@@ -725,7 +666,7 @@ class BackgroundTaskManager:
             task = await self._store.get_task(task_id)
             if task is None or task.spec.requires_authorization:
                 return None
-            if task.spec.trigger and task.spec.trigger.trigger_type in self._trigger_guards:
+            if self._authority.is_managed(task.spec):
                 return None
             if task.status not in (
                 BackgroundTaskStatus.FAILED,
@@ -770,30 +711,6 @@ class BackgroundTaskManager:
             raise BackgroundTaskAdmissionBlockedError(
                 "Background task belongs to a conversation being deleted"
             )
-
-    @staticmethod
-    def _normalized_admission_scope(
-        *,
-        user_id: str | None,
-        session_id: str | None,
-        origin_turn_ids: set[str] | None,
-        task_ids: set[str] | None,
-        pending_message_ids: set[str] | None,
-    ) -> _BackgroundTaskAdmissionScope:
-        def normalized(values: set[str] | None) -> frozenset[str] | None:
-            if values is None:
-                return None
-            return frozenset(
-                value for raw_value in values if (value := str(raw_value or "").strip())
-            )
-
-        return _BackgroundTaskAdmissionScope(
-            user_id=str(user_id or "").strip() or None,
-            session_id=str(session_id or "").strip() or None,
-            origin_turn_ids=normalized(origin_turn_ids),
-            task_ids=normalized(task_ids),
-            pending_message_ids=normalized(pending_message_ids),
-        )
 
     def list_active(self) -> list[str]:
         """Return task ids currently occupying a concurrency slot."""
@@ -854,26 +771,7 @@ class BackgroundTaskManager:
         assert self._executor is not None
         assert self._semaphore is not None
         try:
-            grant = self._dispatch_checks.pop(task.task_id, None)
-            if grant:
-                # A grant belongs to the exact admitted request, including delivery and origin.
-                digest, check = grant
-                task.spec.requires_authorization = True
-                if stable_hash(task.spec.to_dict()) == digest:
-                    task.spec.before_dispatch = check
-            trigger = task.spec.trigger
-            guard = self._trigger_guards.get(trigger.trigger_type) if trigger else None
-            if guard is not None:
-                original = task.spec.before_dispatch
-
-                async def check_trigger() -> None:
-                    if original is not None:
-                        await original()
-                    elif task.spec.requires_authorization:
-                        raise PermissionError("Background authorization expired")
-                    await guard(task)
-
-                task.spec.before_dispatch = check_trigger
+            self._authority.bind(task, grant=self._dispatch_checks.pop(task.task_id, None))
             finished = await self._executor.execute(task, cancel_token)
             if finished.status in TERMINAL_BACKGROUND_TASK_STATUSES:
                 await self._notify_listeners(finished)

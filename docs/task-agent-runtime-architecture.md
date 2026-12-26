@@ -1970,6 +1970,10 @@ transaction as recovery of lost attempts. It reconciles and pauses batch
 manifests without starting a dispatcher. History and cleanup remain available.
 Admission, grouped launches and retry all require an accepting manager.
 A protected run cannot be retried with only a persisted grant marker.
+Restart cancels queued attempts whose in-process grant has expired before
+notifying any attempt listeners. Batch and scheduled runs require a matching
+trigger, origin, preset and live authority at admission and dispatch. An
+absent authority blocks the attempt and never enables manual task retry.
 A forked skill publishes one pending chat record with the durable task ID
 between admission and queue dispatch. A blocked admission cannot produce a
 placeholder. Publication failure cancels the admitted task before execution.
