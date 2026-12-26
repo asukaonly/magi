@@ -442,20 +442,16 @@ export interface PrivacyFilterTestRequest {
 
 export type PrivacyFilterTestResult = components['schemas']['PrivacyFilterTestDataModel'];
 
-export interface MemoryConfig {
+export interface MemoryConfig extends Pick<components['schemas']['MemoryConfigModel'],
+  'external_memory_use' | 'owner_channel_refs' | 'history_performance' | 'retention_days' | 'entity_semantic_edges'> {
   db_path?: string;
-  retention_days: number;
-  external_memory_use: 'query_only' | 'chat_association';
-  owner_channel_refs: string[];
   history_behavior: 'delete' | 'archive';
-  history_performance: components['schemas']['HistoryPerformanceSettings'];
   archive_path?: string | null;
   background_llm_daily_token_budget?: number;
   embedding: EmbeddingConfig;
   reranker: MemoryRerankerConfig;
   query_expansion: QueryExpansionConfig;
   graph_spreading: GraphSpreadingConfig;
-  entity_semantic_edges: components['schemas']['EntitySemanticEdgeConfigModel'];
   privacy_filter?: PrivacyFilterConfig;
   l0: MemoryL0Config;
   l1: MemoryL1Config;
