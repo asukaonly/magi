@@ -90,7 +90,6 @@ def client(monkeypatch):
                     user_invocable=True,
                 ),
                 prompt_template="Please review PR #$0 carefully.",
-                supporting_data={},
                 source_file=Path("/tmp/pr-review/SKILL.md"),
             )
         if name == "internal-only":
@@ -102,7 +101,6 @@ def client(monkeypatch):
                     user_invocable=False,
                 ),
                 prompt_template="hidden body",
-                supporting_data={},
                 source_file=Path("/tmp/internal-only/SKILL.md"),
             )
         if name == "deep-scan":
@@ -116,7 +114,6 @@ def client(monkeypatch):
                     allowed_tools=["read_file", "list_files", "bash(git diff *)"],
                 ),
                 prompt_template="Scan workspace ${PWD} for security issues.",
-                supporting_data={},
                 source_file=Path("/tmp/deep-scan/SKILL.md"),
             )
         return None

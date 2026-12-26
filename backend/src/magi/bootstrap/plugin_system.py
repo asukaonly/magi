@@ -122,7 +122,7 @@ class PluginSystemModule(LifecycleModule):
         loader = SkillLoader(indexer)
         self._context.skills.skill_indexer = indexer
         self._context.skills.skill_loader = loader
-        skills = PluginSkillRegistry(self._tool_registry, indexer, loader)
+        skills = PluginSkillRegistry(self._tool_registry, indexer)
         if self._context.hooks.registry is None:
             self._context.hooks.registry = HookRegistry()
 

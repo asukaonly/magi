@@ -553,6 +553,13 @@ Slash recognition is owned before the model-facing run:
   text. The model may interpret its meaning, but cannot turn it into a privileged
   command.
 
+Skill indexing and loading share one validated frontmatter parser. A missing or
+malformed policy invalidates the document. Loading a skill cannot execute a
+shell command. Shell examples remain literal text. Only explicit file links
+within the skill directory are expanded, within one 256 KiB UTF-8 budget.
+Each invocation reads the current document without caching authorization or
+scanning unrelated resource folders.
+
 Every command invocation/result written to chat uses the chat-owned surface
 writer. Commands do not assemble transcript rows directly.
 

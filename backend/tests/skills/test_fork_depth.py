@@ -14,7 +14,6 @@ def _make_skill() -> SkillContent:
         name="deep",
         frontmatter=SkillFrontmatter(name="deep", description="d", context="fork"),
         prompt_template="body",
-        supporting_data={},
         source_file=None,
     )
 

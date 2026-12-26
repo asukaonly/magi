@@ -7,20 +7,16 @@ from pathlib import Path
 from typing import Any
 
 from ..skills.indexer import SkillIndexer
-from ..skills.loader import SkillLoader
 
 
 class PluginSkillRegistry:
     """Register packaged skills for the existing discovery and execution flow."""
 
     def __init__(
-        self, tool_registry: Any, indexer: SkillIndexer, loader: SkillLoader
+        self, tool_registry: Any, indexer: SkillIndexer
     ) -> None:
-        if loader.indexer is not indexer:
-            raise ValueError("Plugin skills must use the shared skill loader index")
         self._tool_registry = tool_registry
         self._indexer = indexer
-        self._loader = loader
 
     def register(
         self,
@@ -53,11 +49,8 @@ class PluginSkillRegistry:
         except BaseException:
             dispose_index()
             raise
-        self._loader.clear_cache(name)
 
         def dispose() -> None:
-            if self._indexer.get_metadata(name) is metadata:
-                self._loader.clear_cache(name)
             dispose_tool()
             dispose_index()
 

@@ -265,7 +265,6 @@ class SkillRunner:
             metadata={
                 "mode": "direct",
                 "skill_name": skill.name,
-                "supporting_data": skill.supporting_data,
             },
         )
 

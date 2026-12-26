@@ -174,11 +174,11 @@ class SkillIndexer:
 
         # Look for SKILL.md files in subdirectories
         for skill_dir in directory.iterdir():
-            if not skill_dir.is_dir():
+            if skill_dir.is_symlink() or not skill_dir.is_dir():
                 continue
 
             skill_file = skill_dir / "SKILL.md"
-            if not skill_file.exists():
+            if skill_file.is_symlink() or not skill_file.is_file():
                 continue
 
             try:
@@ -203,24 +203,10 @@ class SkillIndexer:
         Returns:
             SkillMetadata or None if parsing fails
         """
-        try:
-            content = skill_file.read_text(encoding="utf-8")
-        except Exception as e:
-            logger.warning(f"Failed to read skill file {skill_file}: {e}")
+        source = self.read_skill(skill_file)
+        if source is None:
             return None
-
-        # Extract YAML frontmatter
-        frontmatter_match = re.match(r"^---\s*\n(.*?)\n---\s*\n", content, re.DOTALL)
-        if not frontmatter_match:
-            logger.warning(f"No frontmatter found in {skill_file}")
-            return None
-
-        yaml_content = frontmatter_match.group(1)
-        frontmatter = self._parse_yaml_frontmatter(yaml_content, skill_file)
-
-        if not frontmatter:
-            return None
-
+        frontmatter, _ = source
         return SkillMetadata(
             name=frontmatter.name,
             description=frontmatter.description,
@@ -237,6 +223,24 @@ class SkillIndexer:
             compatibility=frontmatter.compatibility,
             allowed_tools=frontmatter.allowed_tools,
         )
+
+    def read_skill(self, skill_file: Path) -> tuple[SkillFrontmatter, str] | None:
+        """Read and validate the same document for indexing and execution."""
+        try:
+            if skill_file.is_symlink() or skill_file.parent.is_symlink() or not skill_file.is_file():
+                return None
+            content = skill_file.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            logger.warning("Cannot read skill document at %s", skill_file)
+            return None
+        match = re.match(r"^---[ \t]*\n(.*?)\n---[ \t]*(?:\n|$)", content, re.DOTALL)
+        if not match:
+            logger.warning("No frontmatter found in %s", skill_file)
+            return None
+        frontmatter = self._parse_yaml_frontmatter(match[1], skill_file)
+        if frontmatter is None:
+            return None
+        return frontmatter, content[match.end():]
 
     def _parse_yaml_frontmatter(
         self, yaml_content: str, source_file: Path
@@ -340,7 +344,13 @@ def _load_frontmatter_mapping(
     if not isinstance(data, dict):
         logger.warning(f"Invalid frontmatter in {source_file}: not a dict")
         return None
-    return data
+    fields = {str(key).replace("-", "_"): value for key, value in data.items()}
+    if len(fields) != len(data) or any(
+        key in fields and type(fields[key]) is not bool for key in ("disable_model_invocation", "user_invocable")
+    ):
+        logger.warning("Invalid skill field names or invocation flags in %s", source_file)
+        return None
+    return fields
 
 
 def _normalized_description(data: dict[str, Any], name: Any, source_file: Path) -> Any:
@@ -368,7 +378,7 @@ def _normalized_compatibility(data: dict[str, Any], source_file: Path) -> Any:
 def _normalized_allowed_tools(
     data: dict[str, Any], source_file: Path
 ) -> list[str] | None:
-    allowed_tools_raw = data.get("allowed-tools")
+    allowed_tools_raw = data.get("allowed_tools")
     parsed_rules = parse_allowed_tools(allowed_tools_raw)
     if allowed_tools_raw is not None and not parsed_rules:
         logger.warning(

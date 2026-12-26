@@ -15,7 +15,6 @@ def _fake_skill(prompt: str, **fm_overrides) -> SkillContent:
         name=fm.name,
         frontmatter=fm,
         prompt_template=prompt,
-        supporting_data={},
         source_file=Path("/tmp/skill.md"),
     )
 

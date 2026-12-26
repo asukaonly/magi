@@ -25,7 +25,6 @@ async def test_inline_skill_prompt_renders_trusted_expansion_and_template_digest
         name="review",
         frontmatter=SkillFrontmatter(name="review", description="Review changes"),
         prompt_template=template,
-        supporting_data={},
         source_file=tmp_path / "SKILL.md",
     )
     loader = SimpleNamespace(load_skill=lambda name: skill if name == "review" else None)

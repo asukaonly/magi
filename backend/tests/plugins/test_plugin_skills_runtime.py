@@ -19,7 +19,7 @@ def test_packaged_skill_load_refresh_unload_and_owner_isolation(tmp_path):
     indexer = SkillIndexer(skill_locations=[tmp_path / "empty"])
     loader = SkillLoader(indexer)
     tools = ToolRegistry(skill_indexer=indexer)
-    registry = PluginSkillRegistry(tools, indexer, loader)
+    registry = PluginSkillRegistry(tools, indexer)
     old = registry.register(
         "package",
         "summarize",
