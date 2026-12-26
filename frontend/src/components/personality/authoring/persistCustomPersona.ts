@@ -1,3 +1,5 @@
+import type { ApiResponse } from '@/api/client';
+import { getRuntimeGeneration } from '@/runtime/config';
 import type { LanguageCode } from '@/api/modules/config';
 import { personasApi, personalityConfigSchema, type PersonaDetail, type PersonaReferenceDossier, type PersonalityConfig } from '@/api/modules/personas';
 
@@ -41,53 +43,91 @@ function storedConfig(config: PersonalityConfig): string {
   });
 }
 
-export function matchesStoredConfig(receipt: PersonalityConfig, submitted: PersonalityConfig): boolean {
-  return storedConfig(receipt) === storedConfig(submitted);
+type PersonaSnapshot = Omit<PersonaDetail, 'config'> & { config: PersonalityConfig };
+
+export function requirePersonaSnapshot(response: ApiResponse<PersonaDetail>, id: string): PersonaSnapshot {
+  const detail = response.data;
+  if (response.success !== true || !detail || detail.persona_id !== id || detail.deleted_at != null ||
+      !Number.isFinite(detail.updated_at) || detail.updated_at < 0) {
+    throw new Error('Invalid persona snapshot');
+  }
+  return { ...detail, config: personalityConfigSchema.parse(detail.config) };
 }
 
-function matches(snapshot: PersonaDetail | null | undefined, draft: CustomPersonaWrite): snapshot is PersonaDetail {
-  const parsed = personalityConfigSchema.safeParse(snapshot?.config);
-  return Boolean(snapshot && snapshot.persona_id === draft.personaId && !snapshot.is_builtin &&
-    !snapshot.deleted_at && Number.isFinite(snapshot.updated_at) && snapshot.updated_at >= 0 &&
-    snapshot.locale === draft.locale && parsed.success &&
-    matchesStoredConfig(parsed.data, draft.config) &&
-    canonical(snapshot.reference_dossier ?? null) === canonical(draft.referenceDossier ?? null));
+interface PersonaSubmission {
+  personaId: string;
+  config: PersonalityConfig;
+  expectedUpdatedAt?: number;
+  custom?: CustomPersonaWrite;
+}
+
+function checkedReceipt(response: ApiResponse<PersonaDetail>, submission: PersonaSubmission) {
+  const { personaId, config, expectedUpdatedAt, custom } = submission;
+  const detail = requirePersonaSnapshot(response, personaId);
+  if ((expectedUpdatedAt !== undefined && detail.updated_at <= expectedUpdatedAt) ||
+      storedConfig(detail.config) !== storedConfig(config) ||
+      (custom && (detail.is_builtin !== false || detail.locale !== custom.locale ||
+        canonical(detail.reference_dossier ?? null) !== canonical(custom.referenceDossier ?? null)))) {
+    throw Object.assign(new Error('The stored persona differs from the submitted draft'), { status: 409 });
+  }
+  return detail;
+}
+
+async function commitDraft(
+  submission: PersonaSubmission,
+  write: () => Promise<ApiResponse<PersonaDetail>>,
+): Promise<PersonaSnapshot> {
+  const owner = getRuntimeGeneration();
+  let response: ApiResponse<PersonaDetail>;
+  try {
+    response = await write();
+  } catch (error) {
+    const lostResponse = typeof error === 'object' && error !== null && 'kind' in error && error.kind === 'network';
+    const retryConflict = submission.expectedUpdatedAt !== undefined && isPersonaConflict(error);
+    if (owner !== getRuntimeGeneration() || (!lostResponse && !retryConflict)) throw error;
+    // A disconnected write might have committed. Re-read once without repeating the write.
+    try {
+      const latest = await personasApi.get(submission.personaId);
+      return checkedReceipt(latest, submission);
+    } catch {
+      throw error;
+    }
+  }
+  return checkedReceipt(response, submission);
+}
+
+export function persistPersonaEdit(personaId: string, config: PersonalityConfig, expectedUpdatedAt: number) {
+  return commitDraft({ personaId, config, expectedUpdatedAt }, () => personasApi.update(personaId, {
+    expected_updated_at: expectedUpdatedAt,
+    name: config.name,
+    config_json: JSON.stringify(config),
+  }));
 }
 
 /** Save exactly this revision, even when a previous acknowledgement was lost. */
-export async function persistCustomPersona(draft: CustomPersonaWrite): Promise<PersonaDetail> {
+export async function persistCustomPersona(draft: CustomPersonaWrite): Promise<PersonaSnapshot> {
   const { saved, personaId } = draft;
   const config_json = JSON.stringify(draft.config);
   if (saved && (!Number.isFinite(saved.updatedAt) || saved.updatedAt < 0 ||
       !Number.isSafeInteger(saved.revision) || saved.revision < 1 || saved.revision > draft.revision)) {
     throw new Error('Invalid persona save point');
   }
-  const write = () => {
-    if (!saved) {
-      return personasApi.create({
-        persona_id: personaId,
-        slug: draft.slug,
-        config_json,
-        locale: draft.locale,
-        reference_dossier: draft.referenceDossier,
-      });
-    }
-    if (saved.revision === draft.revision) return personasApi.get(personaId);
-    return personasApi.update(personaId, {
-      expected_updated_at: saved.updatedAt,
+  const submission = { personaId, config: draft.config, custom: draft };
+  if (!saved) {
+    return commitDraft(submission, () => personasApi.create({
+      persona_id: personaId,
+      slug: draft.slug,
       config_json,
-      reference_dossier: draft.referenceDossier ?? null,
-    });
-  };
-  const result = await write().catch(async (error: unknown) => {
-    // A lost PUT acknowledgement is safe to recover only for the exact same content.
-    if (!saved || saved.revision === draft.revision || !isPersonaConflict(error)) throw error;
-    const latest = await personasApi.get(personaId);
-    if (!matches(latest.data, draft)) throw error;
-    return latest;
-  });
-  if (!result.success || !matches(result.data, draft)) {
-    throw Object.assign(new Error('The stored persona differs from the submitted draft'), { status: 409 });
+      locale: draft.locale,
+      reference_dossier: draft.referenceDossier,
+    }));
   }
-  return result.data;
+  if (saved.revision === draft.revision) {
+    return checkedReceipt(await personasApi.get(personaId), submission);
+  }
+  return commitDraft({ ...submission, expectedUpdatedAt: saved.updatedAt }, () => personasApi.update(personaId, {
+    expected_updated_at: saved.updatedAt,
+    config_json,
+    reference_dossier: draft.referenceDossier ?? null,
+  }));
 }

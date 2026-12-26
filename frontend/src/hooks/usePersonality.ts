@@ -16,15 +16,12 @@ import { useTranslation } from 'react-i18next';
 import {
   personasApi,
   DEFAULT_PERSONALITY_CONFIG,
-  personalityConfigSchema,
   type PersonalityConfig,
   type PersonaSummary,
-  type PersonaDetail,
 } from '@/api/modules/personas';
 import { createPersonaDraftStore, editDraftSchema } from '@/components/personality/authoring/personaDraftStore';
-import type { ApiResponse } from '@/api/client';
 import type { LanguageCode } from '@/api/modules/config';
-import { isPersonaConflict, matchesStoredConfig, persistCustomPersona } from '@/components/personality/authoring/persistCustomPersona';
+import { isPersonaConflict, persistCustomPersona, persistPersonaEdit, requirePersonaSnapshot } from '@/components/personality/authoring/persistCustomPersona';
 import { useSettingsPersonaDraft, type SettingsPersonaCreation } from '@/components/personality/authoring/useSettingsPersonaDraft';
 import { handleError } from '@/utils/error-handler';
 import { formatPersonaValidationIssues, validatePersonalityConfig } from '@/utils/personaValidation';
@@ -108,15 +105,6 @@ const getInitials = (name: string): string => {
   if (words.length === 1) return words[0].charAt(0).toUpperCase();
   return (words[0].charAt(0) + words[words.length - 1].charAt(0)).toUpperCase();
 };
-
-function requirePersonaSnapshot(response: ApiResponse<PersonaDetail>, id: string) {
-  const detail = response.data;
-  if (response.success !== true || !detail || detail.persona_id !== id || detail.deleted_at != null ||
-      !Number.isFinite(detail.updated_at) || detail.updated_at < 0) {
-    throw new Error('Invalid persona snapshot');
-  }
-  return { revision: detail.updated_at, config: personalityConfigSchema.parse(detail.config) };
-}
 
 // ============================================================================
 // Hook Implementation
@@ -267,7 +255,7 @@ export function usePersonality(
       if (!silent || !saved) setLoading(true);
       try {
         const result = await personasApi.get(id);
-        const { revision, config: next } = requirePersonaSnapshot(result, id);
+        const { updated_at: revision, config: next } = requirePersonaSnapshot(result, id);
         if (!isCurrent() || view.current !== selected || baseline.current !== saved || configRef.current !== draft) return;
         const local = discardDraft ? null : edits.read(id);
         if (discardDraft) edits.write(id, null);
@@ -372,7 +360,7 @@ export function usePersonality(
         });
         if (!isCurrent() || view.current !== selected) return;
         const newerDraft = configRef.current !== submitted;
-        const next = personalityConfigSchema.parse(detail.config);
+        const next = detail.config;
         setSelectedId(detail.persona_id);
         baseline.current = { id: detail.persona_id, revision: detail.updated_at, config: next };
         if (!newerDraft) setConfig(next);
@@ -381,17 +369,9 @@ export function usePersonality(
         toast.success(t('personality.createSuccess'));
         await loadList();
       } else {
-        const result = await personasApi.update(selected.id, {
-          expected_updated_at: saved!.revision,
-          name: submitted.name,
-          config_json: JSON.stringify(submitted),
-        });
+        if (!saved) return;
+        const { updated_at: revision, config: next } = await persistPersonaEdit(selected.id, submitted, saved.revision);
         if (!isCurrent() || view.current !== selected) return;
-        const { revision, config: next } = requirePersonaSnapshot(result, selected.id);
-        if (revision <= saved!.revision || !matchesStoredConfig(next, submitted)) {
-          setConflict(true);
-          return;
-        }
         beginRequest('detail');
         baseline.current = { id: selected.id, revision, config: next };
         if (configRef.current === submitted) setConfig(next);
@@ -405,6 +385,7 @@ export function usePersonality(
       if (!isCurrent() || view.current !== selected) return;
       if (isPersonaConflict(error)) {
         setConflict(true);
+        if (creation) await loadList();
       } else handleError(error, 'Save personality');
     } finally {
       savePending.current = false;

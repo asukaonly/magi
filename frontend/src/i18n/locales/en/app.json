@@ -6298,6 +6298,7 @@
     "switching": "Switching...",
     "switch": "Switch",
     "reload": "Reload",
+    "createConflict": "The center has a different version of this persona. Your draft is still here. Select the saved persona in the list to review it.",
     "conflict": "This persona changed on the center. Your draft is preserved. Reload to discard this draft and use the current version.",
     "create": "Create",
     "cancel": "Cancel",

@@ -159,7 +159,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
 
       <div className={cn('flex-1 overflow-y-auto', embedded ? 'px-5 py-4' : 'p-6')}>
         <div className={cn('w-full space-y-3', embedded ? 'max-w-none' : 'mx-auto max-w-[1080px]')}>
-          {conflict ? <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">{t('personality.conflict')}</p> : null}
+          {conflict ? <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">{t(isNewMode ? 'personality.createConflict' : 'personality.conflict')}</p> : null}
           {loadError ? <InlineLoadError message={t('personality.loadFailed')} onRetry={asEventHandler(retryLoad)} retrying={retrying} /> : null}
           <section className="space-y-3">
             <div className="flex gap-2 overflow-x-auto pb-1">

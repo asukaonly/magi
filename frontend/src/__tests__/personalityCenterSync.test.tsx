@@ -189,6 +189,19 @@ it('does not let an earlier read replace a confirmed receipt', async () => {
   expect(result.current.config.name).toBe('Saved');
 });
 
+it('recognizes a committed update when a retry sees the changed revision', async () => {
+  const { result } = renderHook(() => usePersonality());
+  await waitFor(() => expect(result.current.config.name).toBe('a'));
+  act(() => result.current.patch(draft => { draft.name = 'My change'; }));
+  mocks.update.mockRejectedValueOnce({ status: 409 });
+  mocks.get.mockResolvedValueOnce(snapshot('a', 2, 'My change'));
+  await act(() => result.current.save());
+  expect(result.current.canSavePersona).toBe(false);
+  expect(result.current.conflict).toBe(false);
+  expect(result.current.config.name).toBe('My change');
+  expect(mocks.update).toHaveBeenCalledTimes(1);
+});
+
 it('keeps the create identity after a lost response', async () => {
   const { result } = renderHook(() => usePersonality({ authoringLocale: 'en' }));
   await waitFor(() => expect(result.current.config.name).toBe('a'));

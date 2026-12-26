@@ -32,6 +32,34 @@ describe('custom persona save points', () => {
     expect(get).toHaveBeenCalledWith('p1');
   });
 
+  it('recovers a committed create after a dropped acknowledgement without a second write', async () => {
+    const create = vi.spyOn(personasApi, 'create').mockRejectedValueOnce({ kind: 'network' });
+    const get = vi.spyOn(personasApi, 'get').mockResolvedValueOnce(response);
+    await expect(persistCustomPersona({ ...draft, saved: undefined })).resolves.toEqual(snapshot);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith('p1');
+  });
+
+  it('does not recover with a stale revision, a changed language or a missing acknowledgement', async () => {
+    const lost = { kind: 'network' };
+    vi.spyOn(personasApi, 'update').mockRejectedValue(lost);
+    const get = vi.spyOn(personasApi, 'get');
+    for (const changes of [{ locale: 'zh' }, { updated_at: 10 }, { is_builtin: true }]) {
+      get.mockResolvedValueOnce({ ...response, data: { ...snapshot, ...changes } });
+      await expect(persistCustomPersona(draft)).rejects.toBe(lost);
+    }
+    get.mockRejectedValueOnce(new Error('Still offline'));
+    await expect(persistCustomPersona(draft)).rejects.toBe(lost);
+  });
+
+  it('leaves a cancelled center request alone', async () => {
+    const cancelled = { kind: 'cancelled' };
+    vi.spyOn(personasApi, 'update').mockRejectedValueOnce(cancelled);
+    const get = vi.spyOn(personasApi, 'get');
+    await expect(persistCustomPersona(draft)).rejects.toBe(cancelled);
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it('rejects an old create response even if it carries the expected id', async () => {
     vi.spyOn(personasApi, 'create').mockResolvedValue({
       ...response, data: { ...snapshot, config: { ...config, name: 'Previous' } },
