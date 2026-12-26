@@ -7,6 +7,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from magi.config.memory_models import MemoryL4Settings, MemorySettings
+
 from magi.memory.l4.strategy_extraction import (
     ExtractedStrategy,
     _build_extraction_prompt,
@@ -222,7 +224,7 @@ class TestStrategyExtractionIntegration:
             db_path=str(tmp_path / "memory.db"),
             vector_enabled=False,
             scenario_llm_pool=mock_pool,
-            strategy_extraction_threshold=threshold,
+            memory_config_getter=lambda: MemorySettings(l4=MemoryL4Settings(strategy_extraction_threshold=threshold)),
         )
         await store.initialize()
 
@@ -292,7 +294,7 @@ class TestStrategyExtractionIntegration:
         store = L4ProceduralMemoryStore(
             db_path=str(tmp_path / "memory.db"),
             vector_enabled=False,
-            strategy_extraction_threshold=2,
+            memory_config_getter=lambda: MemorySettings(l4=MemoryL4Settings(strategy_extraction_threshold=2)),
         )
         await store.initialize()
 
@@ -307,6 +309,106 @@ class TestStrategyExtractionIntegration:
 
         extractor.assert_not_awaited()
         assert skill["pending_trace_count"] == 5
-        assert json.loads(skill["optimized_prompt"]) == {"action_type": "tool_x", "success": True}
+        assert skill["optimized_prompt"] is None
         traces = await store.get_recent_traces(skill["skill_id"])
         assert {trace["event_id"] for trace in traces} == {event.event_id for event in events}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interrupt", ["none", "before_dispatch", "before_publish"])
+async def test_live_policy_controls_initial_threshold_and_sdk_dispatch(tmp_path, interrupt):
+    import httpx
+    from openai import AsyncOpenAI
+    from magi.llm.openai import OpenAIAdapter
+    from magi.memory.unified_store import MemoryStoreTuning, UnifiedMemoryStore
+
+    calls = []
+    settings = MemorySettings(l4=MemoryL4Settings(strategy_extraction_threshold=1))
+
+    def handle(request):
+        calls.append(json.loads(request.content))
+        if interrupt == "before_publish":
+            settings.l4.skill_extraction_enabled = False
+        message = {"role": "assistant", "content": json.dumps({
+            "recommended_approach": "Read status before retrying", "confidence": 0.8,
+        })}
+        return httpx.Response(200, json={
+            "id": "test", "model": "test", "created": 1,
+            "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+        })
+
+    async with AsyncOpenAI(
+        api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle), trust_env=False),
+    ) as client:
+        adapter = OpenAIAdapter.__new__(OpenAIAdapter)
+        adapter._client = client
+        adapter._provider = "openai"
+        adapter._model = "gpt-4o-mini"
+        adapter._provider_instance_id = None
+        adapter._provider_plan = None
+        adapter._base_url = str(client.base_url)
+
+        def select_model(scenario):
+            if interrupt == "before_dispatch":
+                settings.l4.skill_extraction_enabled = False
+            return adapter
+
+        pool = MagicMock()
+        pool.get.side_effect = select_model
+        memory = UnifiedMemoryStore(
+            persist_dir=str(tmp_path), enable_l0=False, enable_l1=False, enable_l2=False,
+            enable_l3=False, enable_l4=True, vector_index_factory=MagicMock(), asset_references=MagicMock(),
+            daily_mood=MagicMock(), archive_repository=MagicMock(), memory_config_getter=lambda: settings,
+            tuning=MemoryStoreTuning(enable_l4_vectors=False), scenario_llm_pool=pool,
+        )
+        store = memory.l4
+        await store.initialize()
+        try:
+            await store.record_memory_event(_make_action_event("api_tool"))
+            pool.get.assert_called_once()
+            assert len(calls) == (0 if interrupt == "before_dispatch" else 1)
+            skill = await store.get_skill(skill_name="api_tool", skill_category="tool")
+            assert skill["pending_trace_count"] == (0 if interrupt == "none" else 1)
+            assert ("Read status before retrying" in (skill["optimized_prompt"] or "")) == (interrupt == "none")
+            settings.l4.skill_extraction_enabled = False
+            for _ in range(3):
+                await store.record_memory_event(_make_action_event("api_tool", success=False))
+            pool.get.assert_called_once()
+            after = await store.get_skill(skill_name="api_tool", skill_category="tool")
+            assert after["total_attempts"] == 4
+            assert after["circuit_breaker_state"] == "open"
+            assert after["pending_trace_count"] == skill["pending_trace_count"] + 3
+            assert after["optimized_prompt"] == skill["optimized_prompt"]
+            settings.l4.enabled = False
+            assert await store.record_memory_event(_make_action_event("api_tool")) is None
+            pool.get.assert_called_once()
+            if interrupt == "none":
+                settings.l4.enabled = True
+                settings.l4.skill_extraction_enabled = True
+                await store.record_memory_event(_make_action_event("api_tool"))
+                assert len(calls) == 2
+                resumed = await store.get_skill(skill_name="api_tool", skill_category="tool")
+                assert resumed["total_attempts"] == 5
+                assert resumed["pending_trace_count"] == 0
+        finally:
+            await store.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_extraction_config_failure_does_not_fall_back_to_an_allow(tmp_path):
+    def unresolved():
+        raise RuntimeError("unavailable")
+
+    pool = MagicMock()
+    store = L4ProceduralMemoryStore(
+        db_path=str(tmp_path / "memory.db"), vector_enabled=False,
+        scenario_llm_pool=pool, memory_config_getter=unresolved,
+    )
+    assert await store.record_memory_event(_make_action_event("test")) is None
+    pool.get.assert_not_called()
+
+
+@pytest.mark.parametrize("invalid", [True, 0, -1, 51, 2.5])
+def test_unreachable_extraction_threshold_is_rejected(invalid):
+    with pytest.raises(ValueError):
+        MemoryL4Settings(strategy_extraction_threshold=invalid)

@@ -21,6 +21,11 @@ class NewSkillRecordState:
     breaker_opened_at: float | None
     failure_streak: int
     recovery_count: int
+    pending_trace_count: int = 1
+
+    @property
+    def breaker_just_opened(self) -> bool:
+        return self.breaker_state == "open"
 
 
 @dataclass(frozen=True)

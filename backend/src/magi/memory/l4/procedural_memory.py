@@ -16,11 +16,6 @@ from .lifecycle import L4ProceduralLifecycleMixin
 from .recording import L4ProceduralRecordingMixin
 from .retrieval.operations import L4ProceduralRetrievalMixin
 from .source_event_governance import L4SourceEventGovernanceMixin
-from .storage.schema import (
-    DEFAULT_STRATEGY_EXTRACTION_THRESHOLD,
-    MAX_TRACES_PER_SKILL,
-    _ADAPTIVE_MAX_THRESHOLD,
-)
 from .strategy_extraction import L4StrategyExtractor
 from .task_preferences import L4TaskPreferenceMixin
 
@@ -47,7 +42,6 @@ class L4ProceduralMemoryStore(
         async_embeddings: bool = True,
         breaker_failure_threshold: int = 3,
         breaker_recovery_successes: int = 2,
-        strategy_extraction_threshold: int = DEFAULT_STRATEGY_EXTRACTION_THRESHOLD,
     ) -> None:
         self.db_path = str(Path(db_path).expanduser())
         self._vector_indexes = vector_index_factory or SqliteVectorIndexFactory(
@@ -58,7 +52,6 @@ class L4ProceduralMemoryStore(
         self._strategy_extractor: L4StrategyExtractor | None = (
             L4StrategyExtractor(scenario_llm_pool) if scenario_llm_pool is not None else None
         )
-        self._strategy_extraction_threshold = max(1, int(strategy_extraction_threshold))
         self._default_vector_enabled = bool(vector_enabled and embedding_service is not None)
         self._default_async_embeddings = bool(async_embeddings)
         self._vector_index: VectorIndex | None = (
@@ -84,9 +77,4 @@ class L4ProceduralMemoryStore(
             yield
 
 
-__all__ = [
-    "DEFAULT_STRATEGY_EXTRACTION_THRESHOLD",
-    "L4ProceduralMemoryStore",
-    "MAX_TRACES_PER_SKILL",
-    "_ADAPTIVE_MAX_THRESHOLD",
-]
+__all__ = ["L4ProceduralMemoryStore"]

@@ -6,7 +6,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from ...config.models import LLMScenario
 
@@ -158,6 +158,7 @@ class L4StrategyExtractor:
     async def extract_strategy(
         self,
         *,
+        permitted: Callable[[], bool],
         skill_name: str,
         skill_category: str,
         total_attempts: int,
@@ -172,7 +173,7 @@ class L4StrategyExtractor:
         if not traces:
             return None
 
-        adapter, bridge = self._resolve_llm()
+        adapter, bridge = self._resolve_llm(permitted)
         if adapter is None or bridge is None:
             logger.debug("L4 strategy extraction skipped: no LLM available")
             return None
@@ -218,7 +219,7 @@ class L4StrategyExtractor:
             logger.warning("L4 strategy extraction failed for %s: %s", skill_name, exc)
             return None
 
-    def _resolve_llm(self) -> tuple[Any, Any]:
+    def _resolve_llm(self, permitted: Callable[[], bool]) -> tuple[Any, Any]:
         """Resolve LLM adapter and bridge for extraction."""
         if self._scenario_llm_pool is None:
             return None, None
@@ -228,7 +229,11 @@ class L4StrategyExtractor:
             adapter = self._scenario_llm_pool.get(LLMScenario.CONTEXT_COMPACT)
             if adapter is None:
                 return None, None
-            bridge = LLMProviderBridge(adapter)
+            async def check_policy() -> None:
+                if not permitted():
+                    raise PermissionError("L4 strategy extraction is no longer permitted")
+
+            bridge = LLMProviderBridge(adapter, before_dispatch=check_policy)
             return adapter, bridge
         except Exception as exc:
             logger.debug("Failed to resolve LLM for L4 extraction: %s", exc)

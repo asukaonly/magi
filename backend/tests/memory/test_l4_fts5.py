@@ -6,6 +6,7 @@ import time
 import pytest
 
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
+from magi.memory.l4.strategy_extraction import ExtractedStrategy
 from magi.memory.event_contracts import (
     IngestTarget,
     MemoryDomain,
@@ -78,16 +79,32 @@ class TestL4FTS5WriteSync:
         assert rows[0][0] == skill_id
 
     @pytest.mark.asyncio
+    async def test_missing_action_identity_cannot_index_the_body(self, store):
+        event = _make_action_event()
+        event.source_item_id = None
+        event.content = "untrustedbodycanary"
+        assert await store.record_memory_event(event) is None
+        assert await store.bm25_search("untrustedbodycanary") == []
+
+    @pytest.mark.asyncio
     async def test_updated_skill_replaces_old_search_terms(self, store):
         import aiosqlite
 
         first = _make_action_event(action_type="file.read")
-        first.content = "obsoletecanary"
+        first.content = "untrustedbodycanary"
         skill_id = await store.record_memory_event(first)
-        assert [row[0] for row in await store.bm25_search("obsoletecanary")] == [skill_id]
+        assert await store.bm25_search("untrustedbodycanary") == []
+        await store._persist_strategy(
+            skill_id=skill_id, strategy=ExtractedStrategy(recommended_approach="obsoletecanary", confidence=0.7),
+        )
         second = _make_action_event(action_type="file.read")
-        second.content = "currentcanary"
+        second.content = "untrustedbodycanary"
         assert await store.record_memory_event(second) == skill_id
+        assert await store.bm25_search("untrustedbodycanary") == []
+        assert [row[0] for row in await store.bm25_search("obsoletecanary")] == [skill_id]
+        await store._persist_strategy(
+            skill_id=skill_id, strategy=ExtractedStrategy(recommended_approach="currentcanary", confidence=0.9),
+        )
         assert [row[0] for row in await store.bm25_search("currentcanary")] == [skill_id]
         assert await store.bm25_search("obsoletecanary") == []
         async with aiosqlite.connect(store.db_path) as db:

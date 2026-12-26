@@ -14,9 +14,6 @@ EMBEDDING_TEXT_BUILDER_VERSION = "l4_skill_v1"
 EMBEDDING_STATUS_READY = "ready"
 EMBEDDING_STATUS_DISABLED = "disabled"
 
-MAX_TRACES_PER_SKILL = 50
-DEFAULT_STRATEGY_EXTRACTION_THRESHOLD = 5
-_ADAPTIVE_MAX_THRESHOLD = 100
 
 
 async def ensure_procedural_memory_schema(db: aiosqlite.Connection) -> None:

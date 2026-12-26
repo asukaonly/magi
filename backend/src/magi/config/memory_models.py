@@ -494,15 +494,20 @@ class MemoryL3Settings(BaseModel):
     )
 
 
+MAX_TRACES_PER_SKILL = 50
+
+
 class MemoryL4Settings(BaseModel):
     """L4 procedural-memory settings."""
 
     enabled: bool = Field(default=True)
     vectors_enabled: bool = Field(default=True)
-    skill_extraction_enabled: bool = Field(default=True)
+    skill_extraction_enabled: bool = Field(
+        default=True, description="Allow a model to extract strategies from recorded attempts.",
+    )
     strategy_extraction_threshold: int = Field(
-        default=5,
-        description="Number of new traces before triggering LLM strategy extraction.",
+        default=5, ge=1, le=MAX_TRACES_PER_SKILL, strict=True,
+        description="Base number of pending traces for adaptive strategy extraction.",
     )
     maintenance_enabled: bool = Field(
         default=True, description="Run periodic L4 maintenance loops."

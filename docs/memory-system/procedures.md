@@ -15,6 +15,28 @@ It answers:
 
 Authoritative tool execution truth lives in `runtime_trace.trace_tools`. Exact tool attempts, provider challenges, errors, latency, and success counts should be read from runtime trace when a surface needs auditable execution facts. The current L4 store also maintains denormalized procedural rollups such as `total_attempts`, `success_rate`, bounded `l4_execution_traces`, circuit-breaker state, strategy hints, and context affinity for skill learning and fast advisory reads. Treat those L4 fields as cached procedural overlays that must be reconcilable with runtime trace, not as the canonical source for execution-history inspection.
 
+### Recording and learning
+
+The runtime reads the live `agent.memory.l4` policy. With L4 disabled or
+the runtime policy unavailable, new execution events do not enter L4.
+Disabling `skill_extraction_enabled` keeps the bounded trace history, counters
+and breaker updates. It prevents strategy model requests and publication,
+including when a breaker opens. The provider checks again after queueing
+and the writer rechecks inside the publication transaction. A result that
+loses permission leaves its pending traces available for a later attempt.
+
+The base `strategy_extraction_threshold` defaults to 5 and accepts integers
+1–50. At each accepted event, the required pending count is the integer
+square root of the base times the greater of the base and total attempts,
+capped at 50 retained traces. A newly opened breaker can trigger an earlier
+sample. The first event counts. Re-enabling extraction evaluates pending
+work on the next event. Only covered traces are marked as processed.
+
+Tool results and task output belong to traces. Recording an attempt never
+writes a strategy or changes its revision. A successful strategy publication
+updates search and embedding projections. Explicit task preferences have
+their own writer. Tool hints require structured strategy data.
+
 Every source-backed L4 update records an unbounded skill-to-event link in
 addition to the bounded source list on the visible skill row. Because a learned
 aggregate cannot safely subtract one contributor after the fact, forgetting any

@@ -10,6 +10,7 @@ from magi.events.events import Event, EventLevel, EventTypes
 from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.event_contracts import normalize_runtime_event
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
+from magi.memory.l4.strategy_extraction import ExtractedStrategy
 
 
 def _task_event(
@@ -79,6 +80,10 @@ async def test_forget_general_skill_removes_all_visible_derivatives(tmp_path) ->
             _task_event(event_id="event-old", content=original_text)
         )
         assert skill_id is not None
+        assert await store.bm25_search("private recovery") == []
+        await store._persist_strategy(
+            skill_id=skill_id, strategy=ExtractedStrategy(recommended_approach=original_text, confidence=0.8),
+        )
         assert await store.bm25_search("private recovery")
         assert await store.keyword_search("private recovery") == [skill_id]
 
@@ -491,7 +496,9 @@ async def test_new_evidence_rebuilds_general_and_preference_skills_from_zero(tmp
     assert general is not None
     assert general["total_attempts"] == 1
     assert general["source_event_ids"] == ["event-general-new"]
-    assert general["optimized_prompt"] == "fresh workflow guidance"
+    assert general["optimized_prompt"] is None
+    traces = await store.get_recent_traces(new_general_id)
+    assert [trace["output_summary"] for trace in traces] == ["fresh workflow guidance"]
     preference = await store.get_task_preferences(
         user_id="user-1",
         task_category="coding",

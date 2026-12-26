@@ -265,3 +265,24 @@ async def test_maintenance_registration_owns_exact_handler_schedule_and_interval
             target_key="memory_l4_maintenance",
         )
         scheduler.schedule_interval.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_maintenance_skips_disabled_extraction_and_respects_adaptive_threshold(tmp_db):
+    await _seed_skill(tmp_db, "pending", "pending", total_attempts=20, pending_trace_count=12)
+    unified = MagicMock()
+    unified.l4 = MagicMock(db_path=tmp_db)
+    with patch("magi.memory.l4.maintenance_schedule.get_config") as config, patch(
+        "magi.memory.l4.maintenance_schedule.get_unified_memory", return_value=unified,
+    ):
+        cfg = _apply_cfg(config)
+        result = await handle_l4_maintenance(_ctx())
+        assert result.stats["pending_warnings"] == 0
+        cfg.strategy_extraction_threshold = 1
+        result = await handle_l4_maintenance(_ctx())
+        assert result.stats["pending_warnings"] == 1
+        cfg.skill_extraction_enabled = False
+        result = await handle_l4_maintenance(_ctx())
+        assert result.stats["pending_warnings"] == 0
+        cfg.enabled = False
+        assert (await handle_l4_maintenance(_ctx())).message == "l4_maintenance_disabled_skip"

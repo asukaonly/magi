@@ -170,7 +170,9 @@ class TestAdaptiveExtractionThreshold:
     def test_extraction_threshold_scales_from_base_and_respects_retention_cap(
         self, base, attempts, expected
     ):
-        assert L4ProceduralMemoryStore._adaptive_extraction_threshold(base, attempts) == expected
+        from magi.memory.l4.learning.extraction import adaptive_extraction_threshold
+
+        assert adaptive_extraction_threshold(base, attempts) == expected
 
 
 class TestStratifiedTraces:
