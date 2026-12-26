@@ -233,3 +233,16 @@ async def test_bash_timeout_keeps_partial_output_and_bounded_metadata(
     assert kwargs["shell"] is False
     assert kwargs["timeout"] is None
     assert kwargs["max_spill_bytes"] == 0
+
+
+def test_shell_environment_excludes_parent_secrets_and_proxy_credentials(monkeypatch):
+    monkeypatch.setattr(
+        "magi.config.get_config",
+        lambda: SimpleNamespace(network=SimpleNamespace(proxy_url=lambda: "http://name:password@proxy:8080")),
+    )
+    private = ["MAGI_HOME", "SERVICE_TOKEN", "UNRELATED_CUSTOM_VALUE", "BASH_ENV", "PYTHONPATH", "HTTP_PROXY"]
+    for name in private:
+        monkeypatch.setenv(name, "parent-only")
+    env = _build_subprocess_env()
+    assert set(private).isdisjoint(env)
+    assert not any("password" in value for value in env.values())

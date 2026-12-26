@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from magi.utils.packaged_paths import get_repo_root
-from magi_plugin_sdk.subprocess import hidden_process_kwargs
+from magi_plugin_sdk.subprocess import hidden_process_kwargs, minimal_process_env
 
 from ..schema import (
     Tool,
@@ -549,6 +549,7 @@ class GrepTool(Tool):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=plan.run_cwd,
+                env=minimal_process_env(),
                 **hidden_process_kwargs(),
             )
         except (FileNotFoundError, OSError):

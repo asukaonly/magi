@@ -822,6 +822,25 @@ async def _collect_bounded_subprocess(
             spill_directory.remove_if_empty()
 
 
+def minimal_process_env() -> dict[str, str]:
+    """Build a fresh baseline for child processes, without parent credentials or hooks."""
+    keys = {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TMP", "TEMP"}
+    if os.name == "nt":
+        keys.update({
+            "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE",
+            "PROGRAMDATA", "PROGRAMFILES", "LOCALAPPDATA", "APPDATA",
+        })
+    env = {key: os.environ[key] for key in keys if os.environ.get(key)}
+    env["PATH"] = os.pathsep.join(
+        entry for entry in os.get_exec_path() if os.path.isabs(entry)
+    ) or os.defpath
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    if os.name != "nt" and not (env.get("LC_ALL") or env.get("LANG")):
+        env.update(LC_ALL="C.UTF-8", LANG="C.UTF-8")
+    return env
+
+
 async def run_bounded_subprocess(
     command: str | Sequence[str],
     *,
@@ -862,7 +881,7 @@ async def run_bounded_subprocess(
         "stdout": asyncio.subprocess.PIPE,
         "stderr": asyncio.subprocess.PIPE,
         "cwd": cwd,
-        "env": dict(env) if env is not None else None,
+        "env": dict(env) if env is not None else minimal_process_env(),
         **hidden_process_kwargs(),
     }
     if os.name == "nt":
@@ -1142,7 +1161,7 @@ class ManagedSubprocess:
             stdin=stdin,
             stdout=stdout,
             stderr=stderr,
-            env=env,
+            env=env if env is not None else minimal_process_env(),
             cwd=cwd,
             **hidden_process_kwargs(),
         )
@@ -1404,5 +1423,6 @@ __all__ = [
     "ManagedSubprocess",
     "RegistryEntry",
     "hidden_process_kwargs",
+    "minimal_process_env",
     "run_bounded_subprocess",
 ]

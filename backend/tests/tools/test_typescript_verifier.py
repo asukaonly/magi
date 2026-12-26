@@ -182,7 +182,12 @@ async def test_changed_project_input_invalidates_evidence(project: Path, monkeyp
         f"if (!changed && String(file) === {json.dumps(str(project / relative))}) {{ "
         "changed = true; fs.appendFileSync(file, '\\n'); } return result; };\n"
     )
-    monkeypatch.setenv("NODE_OPTIONS", f"--require={hook}")
+    run = _verifiers._run_subprocess
+
+    async def mutate_input(label, argv, **kwargs):
+        return await run(label, [argv[0], "--require", str(hook), *argv[1:]], **kwargs)
+
+    monkeypatch.setattr(_verifiers, "_run_subprocess", mutate_input)
     result = await check(project, target)
     assert result["summary"]["skipped"] == 1, result
     assert "inputs changed" in result["results"][0]["reason"]

@@ -12,6 +12,7 @@ from typing import Dict, Any
 from magi_plugin_sdk.subprocess import (
     BoundedStreamOutput,
     BoundedSubprocessResult,
+    minimal_process_env,
     run_bounded_subprocess,
 )
 from ..schema import (
@@ -25,17 +26,6 @@ from ..schema import (
 )
 from ._bash_grading import classify_command
 from ._shell_jobs import ShellJobs
-
-_PROXY_ENV_KEYS = (
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "all_proxy",
-    "no_proxy",
-)
 
 # The bounded runner can spend up to 18 seconds terminating the process tree
 # and settling stream readers. Keep two additional seconds for bounded result
@@ -102,17 +92,8 @@ def _decode_process_output_with_encoding(output: bytes) -> tuple[str, str]:
 
 
 def _build_subprocess_env() -> dict[str, str]:
-    """Return an env dict that nudges child processes toward UTF-8 output.
-
-    These hints are best-effort: ``cmd.exe`` builtins (``dir``, ``type``)
-    will still emit OEM-CP bytes regardless. For reliable file-system
-    introspection prefer the structured ``file_list`` / ``file_info``
-    tools.
-    """
-    env = os.environ.copy()
-    for key in _PROXY_ENV_KEYS:
-        env.pop(key, None)
-
+    """Only expose an explicitly configured credential-free proxy to a shell."""
+    env = minimal_process_env()
     try:
         from ...config import get_config
 
@@ -120,7 +101,7 @@ def _build_subprocess_env() -> dict[str, str]:
     except Exception:
         proxy_url = None
 
-    if proxy_url:
+    if proxy_url and "@" not in proxy_url:
         for key in (
             "HTTP_PROXY",
             "HTTPS_PROXY",
@@ -131,13 +112,6 @@ def _build_subprocess_env() -> dict[str, str]:
         ):
             env[key] = proxy_url
 
-    env.setdefault("PYTHONIOENCODING", "utf-8")
-    env.setdefault("PYTHONUTF8", "1")
-    if os.name != "nt":
-        # Avoid clobbering an explicit non-UTF-8 locale if the operator set one.
-        if not any(env.get(key) for key in ("LC_ALL", "LANG")):
-            env["LC_ALL"] = "C.UTF-8"
-            env["LANG"] = "C.UTF-8"
     return env
 
 

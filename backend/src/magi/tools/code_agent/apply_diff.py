@@ -24,7 +24,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 
-from magi_plugin_sdk.subprocess import hidden_process_kwargs
+from magi_plugin_sdk.subprocess import hidden_process_kwargs, minimal_process_env
 from pathlib import Path
 from typing import Optional
 
@@ -96,6 +96,7 @@ def _files_in_patch(
         cwd=workspace_root,
         capture_output=True,
         check=False,
+        env=minimal_process_env(),
         **hidden_process_kwargs(),
     )
     if proc.returncode != 0:
@@ -316,6 +317,7 @@ def _run_git_apply(workspace_root: Path, patch_path: Path) -> subprocess.Complet
         cwd=workspace_root,
         capture_output=True,
         text=True,
+        env=minimal_process_env(),
         **hidden_process_kwargs(),
     )
 
@@ -325,6 +327,7 @@ def _reset_mixed(workspace_root: Path, files: list[str]) -> None:
         ["git", "reset", "--mixed", "--", *files],
         cwd=workspace_root,
         capture_output=True,
+        env=minimal_process_env(),
         **hidden_process_kwargs(),
     )
 

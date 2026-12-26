@@ -18,6 +18,8 @@ for line in sys.stdin:
     msg = json.loads(line)
     if msg.get("method") == "echo":
         write({"jsonrpc":"2.0","id":msg["id"],"result":msg["params"]})
+    elif msg.get("method") == "environment":
+        write({"jsonrpc":"2.0","id":msg["id"],"result":[os.getenv("MCP_EXPLICIT"), os.getenv("MAGI_TEST_TOKEN")]})
     elif msg.get("method") == "boom":
         write({"jsonrpc":"2.0","id":msg["id"],"error":{"code":-1,"message":"boom"}})
     elif msg.get("method") == "log_then_echo":
@@ -39,15 +41,17 @@ def fake_server_script(tmp_path: Path) -> Path:
 
 
 @pytest.mark.asyncio
-async def test_stdio_round_trip(fake_server_script: Path):
+async def test_stdio_round_trip(fake_server_script: Path, monkeypatch):
+    monkeypatch.setenv("MAGI_TEST_TOKEN", "private")
     transport = StdioTransport(
-        command=sys.executable, args=[str(fake_server_script)]
+        command=sys.executable, args=[str(fake_server_script)], env={"MCP_EXPLICIT": "connected"}
     )
     conn = StdioConnection(transport)
     await conn.start()
     try:
         result = await conn.request("echo", {"hello": "world"}, timeout=3.0)
         assert result == {"hello": "world"}
+        assert await conn.request("environment", {}, timeout=3.0) == ["connected", None]
     finally:
         await conn.stop()
 

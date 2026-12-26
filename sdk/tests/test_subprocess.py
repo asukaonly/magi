@@ -662,3 +662,16 @@ def test_posix_orphan_termination_only_signals_owned_group(monkeypatch, group_le
         "group" if group_leader else "pid", 42,
         managed_subprocess.signal.SIGKILL if force else managed_subprocess.signal.SIGTERM,
     )]
+
+
+@pytest.mark.asyncio
+async def test_default_environment_for_bounded_children_is_minimal(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAGI_PRIVATE_CANARY", "private")
+    monkeypatch.setenv("PATH", os.pathsep.join([".", "", str(tmp_path), "relative"]))
+    assert managed_subprocess.minimal_process_env()["PATH"] == str(tmp_path)
+    result = await managed_subprocess.run_bounded_subprocess(
+        [sys.executable, "-c", "import os; print(os.getenv('MAGI_PRIVATE_CANARY', 'absent'))"],
+        shell=False, timeout=5,
+    )
+    assert result.returncode == 0
+    assert result.stdout.tail.strip() == b"absent"

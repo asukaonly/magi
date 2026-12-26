@@ -26,8 +26,8 @@ from typing import Awaitable, Callable, Literal, Optional
 
 import yaml
 
-from magi_plugin_sdk.subprocess import hidden_process_kwargs
-from .bash_tool import _build_subprocess_env, _decode_process_output_with_encoding
+from magi_plugin_sdk.subprocess import hidden_process_kwargs, minimal_process_env
+from .bash_tool import _decode_process_output_with_encoding
 
 
 VerifyStatus = Literal["pass", "fail", "skipped", "timeout"]
@@ -73,7 +73,7 @@ async def _run_subprocess(
             stdin=asyncio.subprocess.PIPE if input_text is not None else None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            env=_build_subprocess_env(),
+            env=minimal_process_env(),
             cwd=cwd,
             **hidden_process_kwargs(),
         )
@@ -160,7 +160,7 @@ async def verify_typescript_projects(
     """Check project-owned files once per project using local TypeScript."""
     from dataclasses import replace
 
-    node = shutil.which("node", path=_build_subprocess_env().get("PATH"))
+    node = shutil.which("node", path=minimal_process_env().get("PATH"))
     if node is None:
         return [VerifyOutcome(
             path=str(path), verifier="(none)", status="skipped", exit_code=-1,

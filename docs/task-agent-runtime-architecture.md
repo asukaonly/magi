@@ -928,6 +928,11 @@ Plan mode evaluates the final operation's declared effect, including mixed-actio
 tools' read actions, rather than maintaining a second tool-name read allowlist.
 Hard shell denials inspect destructive targets and copy/link write destinations,
 without treating every absolute path or read source as a protected destination.
+Tool subprocesses start with a minimal environment for executable lookup,
+home, temporary files, platform services and locale. Shell commands may inherit
+a configured credential-free proxy. Authenticated proxy values are confined to
+the network transport. MCP stdio servers receive only their explicit connection
+settings on top of the same baseline. Environment filtering is not an OS sandbox.
 Child scan defaults
 skip large dependency trees and lockfiles only for broad scans; explicit targets
 and explicit exclusion lists take precedence while result limits remain bounded.

@@ -152,7 +152,8 @@ async def test_grep_uses_ripgrep_json_output_when_available(
     fake_script.write_text(
         "import json\n"
         "import os\n"
-        "path = os.environ['MAGI_FAKE_RG_FILE']\n"
+        "assert 'MAGI_FAKE_RG_FILE' not in os.environ\n"
+        f"path = {str(source_file)!r}\n"
         "messages = [\n"
         "    {'type': 'begin', 'data': {'path': {'text': path}}},\n"
         "    {\n"
