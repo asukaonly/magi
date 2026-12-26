@@ -1028,7 +1028,11 @@ It enforces these current invariants:
   while potentially mutating execution failure remains an uncertain effect.
   Explicit background startup or stop proves only the requested process-control
   state, not successful command completion;
-- other local-write and unknown-effect work retains its validation requirements;
+- local writes require declared targets. An unknown effect without a trusted
+  terminal contract blocks delivery directly, even if the tool returns a
+  purported file target. A subsequent filesystem check cannot settle an
+  unrelated effect. Entering and leaving plan mode and updating the run plan
+  are reconcilable control-store writes, with no file verification obligation;
 - repair cannot exceed the configured budget.
 
 The invocation service binds authorized arguments after hooks and permission

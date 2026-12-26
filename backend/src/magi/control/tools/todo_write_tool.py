@@ -39,6 +39,7 @@ class TodoWriteTool(Tool):
             ),
             category="control",
             effect_class="external_write",
+            effect_replay_policy="reconcilable",
             parameters=[
                 ToolParameter(
                     name="plan_id",

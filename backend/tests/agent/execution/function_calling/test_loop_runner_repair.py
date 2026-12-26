@@ -93,7 +93,10 @@ async def test_validation_timeout_alone_requires_repair_without_escalation(
         effective_system_prompt="system",
         tools=[],
         iteration=1,
-        tool_evidence=[ToolExecutionEvidence(tool_name="file_write", success=True, effect_class="local_write", replay_policy="reconcilable"), _verify_evidence(validation_status)],
+        tool_evidence=[ToolExecutionEvidence(
+            tool_name="file_write", success=True, effect_class="local_write", replay_policy="reconcilable",
+            result={"validation_targets": [{"path": "src/a.py", "content_sha256": "a" * 64}]},
+        ), _verify_evidence(validation_status)],
         reasoning_policy=policy,
         reasoning_state=ReasoningState.start(policy),
     )

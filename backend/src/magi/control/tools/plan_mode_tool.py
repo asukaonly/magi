@@ -63,6 +63,8 @@ class EnterPlanModeTool(Tool):
                 "exit_plan_mode once the plan is ready to present."
             ),
             category="control",
+            effect_class="external_write",
+            effect_replay_policy="reconcilable",
             parameters=[],
             tags=["control", "plan"],
             timeout=5,
@@ -116,6 +118,8 @@ class ExitPlanModeTool(Tool):
                 "tools become available again."
             ),
             category="control",
+            effect_class="external_write",
+            effect_replay_policy="reconcilable",
             parameters=[
                 ToolParameter(
                     name="plan",

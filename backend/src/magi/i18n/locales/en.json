@@ -11,6 +11,7 @@
   },
   "chat": {
     "action": {
+      "uncertain": "I couldn’t verify the effect of this operation. Check the destination before retrying.",
       "kind_file": "file read",
       "kind_save": "file saved",
       "kind_task": "task change",

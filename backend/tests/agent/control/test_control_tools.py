@@ -315,6 +315,19 @@ async def test_plan_mode_journey_persists_state_and_publishes_events():
     store = ControlSessionStore()
     bus = _RecordingBus()
     with _override(control_session_store=store, message_bus=bus):
+        from magi.agent.execution.completion_gate import CompletionGate
+        from magi.agent.execution.completion_policy import CompletionPolicy
+        from magi.agent.execution.evidence import ToolExecutionEvidence
+        from magi.agent.execution.tool_metadata import resolve_tool_capability_metadata
+
+        proof = []
+        for name in ("enter_plan_mode", "exit_plan_mode"):
+            metadata = resolve_tool_capability_metadata(registry, name)
+            assert metadata.effect_class.value == "external_write"
+            assert metadata.replay_policy.value == "reconcilable"
+            proof.append(ToolExecutionEvidence(name, True, metadata.effect_class.value, metadata.replay_policy.value))
+        assert CompletionGate().evaluate(policy=CompletionPolicy(), evidence=proof, repair_iterations=0).complete
+
         entered = await registry.get_tool("enter_plan_mode").execute({}, _ctx("sid-A"))
         assert entered.success
         assert entered.data["active"] is True

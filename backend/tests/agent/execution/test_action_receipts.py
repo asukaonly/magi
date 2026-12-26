@@ -313,3 +313,16 @@ def test_quoted_mutation_must_bind_the_destination_and_the_written_text(tmp_path
                        validation_targets=[{"path": path, "content_sha256": hashlib.sha256(b"Hello").hexdigest()}])
     assert not receipt_gap("请将“Hello”保存到 report.md。", "已保存。", [receipt])
     assert receipt_gap("请将“Bye”保存到 report.md。", "已保存。", [receipt])
+
+
+@pytest.mark.parametrize("uncertain", [True, False])
+def test_effect_without_a_trusted_outcome_cannot_echo_a_success_claim(uncertain):
+    from magi.agent.execution.function_calling.responses import blocked_outcome_message
+
+    evidence = [ToolExecutionEvidence(
+        "mcp__demo__submit", True, "unknown", "unknown",
+        error_code="TOOL_EFFECT_UNCERTAIN" if uncertain else None,
+    )]
+    decision = CompletionGate().evaluate(policy=CompletionPolicy(), evidence=evidence, repair_iterations=0)
+    text = blocked_outcome_message(decision, "All done!", user_input="Submit the report", evidence=evidence)
+    assert "All done" not in text and "retrying" in text

@@ -11,6 +11,7 @@
   },
   "chat": {
     "action": {
+      "uncertain": "我无法确认这次操作的结果，请先核对目标状态，以免重复执行。",
       "kind_file": "读文件",
       "kind_save": "保存文件",
       "kind_task": "更新任务",

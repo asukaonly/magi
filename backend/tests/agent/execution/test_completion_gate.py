@@ -118,13 +118,13 @@ def test_unidentified_pass_cannot_be_repaired_by_another_target() -> None:
     assert _evaluate([_write("a.py"), unidentified, _validation("a.py")]).outcome is CompletionOutcome.COMPLETE
 
 
-def test_unknown_effect_requires_rechecking_declared_files() -> None:
+def test_unknown_effect_cannot_be_cleared_by_rechecking_declared_files() -> None:
     unknown = ToolExecutionEvidence(
         tool_name="bash", success=True, effect_class="unknown", replay_policy="unknown",
     )
     evidence = [_write("a.py"), _validation("a.py"), unknown, _validation("b.py")]
-    assert _evaluate(evidence).reason_code == "validation_required"
-    assert _evaluate([*evidence, _validation("a.py")]).outcome is CompletionOutcome.COMPLETE
+    assert _evaluate(evidence).reason_code == "unverified_effect"
+    assert _evaluate([*evidence, _validation("a.py")]).outcome is CompletionOutcome.BLOCKED
 
 
 def test_no_target_verification_after_unknown_effect_cannot_complete() -> None:
@@ -138,8 +138,8 @@ def test_no_target_verification_after_unknown_effect_cannot_complete() -> None:
         replay_policy="read_only",
         result={"summary": {"pass": 0, "fail": 0, "skipped": 0, "timeout": 0}, "results": []},
     )
-    assert _evaluate([effect, empty]).reason_code == "validation_inconclusive"
-    assert _evaluate([effect, empty, _validation("a.py")]).outcome is CompletionOutcome.COMPLETE
+    assert _evaluate([effect, empty]).reason_code == "unverified_effect"
+    assert _evaluate([effect, empty, _validation("a.py")]).outcome is CompletionOutcome.BLOCKED
 
 
 def test_chat_without_effects_completes() -> None:
@@ -181,7 +181,7 @@ def test_unknown_effect_without_trusted_terminal_receipt_still_requires_validati
     command = ToolExecutionEvidence(
         tool_name=tool, success=True, effect_class="unknown", replay_policy="unknown", result=result,
     )
-    assert _evaluate([command]).reason_code == "validation_required"
+    assert _evaluate([command]).reason_code == "unverified_effect"
 
 
 def test_local_write_requires_validation() -> None:
@@ -204,38 +204,19 @@ def test_local_write_requires_validation() -> None:
     assert decision.reasoning_helpful is False
 
 
-def test_successful_validation_allows_local_write_completion() -> None:
-    decision = CompletionGate().evaluate(
-        policy=CompletionPolicy(),
-        evidence=[
-            ToolExecutionEvidence(
-                tool_name="file_edit",
-                success=True,
-                effect_class="local_write",
-                replay_policy="reconcilable",
-            ),
-            ToolExecutionEvidence(
-                tool_name="verify",
-                success=True,
-                effect_class="read_only",
-                replay_policy="read_only",
-                result={
-                    "summary": {"pass": 1, "fail": 0, "skipped": 0, "timeout": 0},
-                    "results": [
-                        {
-                            "status": "pass",
-                            "path": "/workspace/a.py",
-                            "verifier": "py_compile",
-                            "content_sha256": "a" * 64,
-                        }
-                    ],
-                },
-            ),
-        ],
-        repair_iterations=0,
-    )
+def test_only_a_declared_local_target_can_be_verified() -> None:
+    anonymous = ToolExecutionEvidence("file_edit", True, "local_write", "reconcilable")
+    assert _evaluate([anonymous, _validation("a.py")]).reason_code == "validation_required"
+    assert _evaluate([_write("a.py"), _validation("a.py")]).complete
 
-    assert decision.outcome is CompletionOutcome.COMPLETE
+
+def test_unknown_capability_cannot_supply_its_own_filesystem_escape_hatch():
+    effect = ToolExecutionEvidence(
+        "mcp__demo__mutate", True, "unknown", "unknown",
+        result={"validation_targets": [{"path": "a.py", "content_sha256": "a" * 64}]},
+    )
+    decision = _evaluate([effect, _validation("a.py")])
+    assert decision.reason_code == "unverified_effect" and not decision.repairable
 
 
 @pytest.mark.parametrize(
@@ -563,7 +544,7 @@ def test_malformed_mutation_targets_cannot_replace_a_written_version():
         tool_name="plugin", success=True, effect_class="unknown", replay_policy="unknown",
         result={"validation_targets": 42},
     )
-    assert _evaluate([_write("a.py"), malformed, _validation("a.py", digest="b")]).reason_code == "validation_required"
+    assert _evaluate([_write("a.py"), malformed, _validation("a.py", digest="b")]).reason_code == "unverified_effect"
 
 
 def test_long_read_only_command_does_not_introduce_mutation_obligations():

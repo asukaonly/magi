@@ -144,6 +144,7 @@ async def test_terminal_job_reader_failure_is_not_reported_as_still_running(tmp_
                 validation_only = CompletionGate().evaluate(
                     policy=CompletionPolicy(require_effect_terminal_state=False), evidence=evidence, repair_iterations=0
                 )
-                assert validation_only.reason_code == "validation_required"
+                assert validation_only.reason_code == "unverified_effect"
+                assert not validation_only.repairable
     finally:
         await manager.close()

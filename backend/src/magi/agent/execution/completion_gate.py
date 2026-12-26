@@ -124,6 +124,15 @@ class CompletionGate:
                 )
             )
         ]
+        if any(item.effect_class == "unknown" for item in guarded_effects):
+            return CompletionDecision(
+                outcome=CompletionOutcome.BLOCKED,
+                reason_code="unverified_effect",
+                observations=(
+                    "This operation has no trusted outcome contract. Reconcile its effect at its source before retrying.",
+                ),
+                evidence_refs=refs,
+            )
         # A command exit needs no invented file check, but an actual failed check
         # after a mutation remains actionable evidence.
         validation_scopes = _validation_scopes(evidence)
@@ -364,14 +373,12 @@ def _effects_have_current_validation(
     successful_validation: list[ToolExecutionEvidence],
 ) -> bool:
     targets: dict[str, tuple[int, dict]] = {}
-    unscoped_effects: list[int] = []
     for index, item in enumerate(evidence):
         if item not in guarded_effects:
             continue
         declared = item.result.get("validation_targets") if isinstance(item.result, dict) else None
         if not isinstance(declared, list) or not declared:
-            unscoped_effects.append(index)
-            continue
+            return False
         for target in declared:
             if not isinstance(target, dict) or not target.get("path"):
                 return False
@@ -384,20 +391,15 @@ def _effects_have_current_validation(
         if validation_check_passed(row)
     ]
     # A completed command may still alter a file declared by an earlier write.
-    last_unscoped_effect = max(
-        [*unscoped_effects, *(
+    last_command = max(
+        (
             index for index, item in enumerate(evidence)
             if _mutating_effect(item, evidence)
             and (_completed_command(item) or _confirmed_shell_control(item))
-        )],
+        ),
         default=-1,
     )
     return all(
-        any(
-            index > effect_index and not has_inline_validation(evidence[index])
-            for index, _ in checks
-        ) for effect_index in unscoped_effects
-    ) and all(
         any(
             row.get("path") == path
             and (
@@ -415,7 +417,7 @@ def _effects_have_current_validation(
                         row.get("content_sha256") == target["content_sha256"]
                         or _has_later_mutation(evidence, effect_index, index, path)
                     )
-                    and index > last_unscoped_effect
+                    and index > last_command
                     and (
                         index > effect_index
                         or (index == effect_index and evidence[index].tool_name == "file_rollback")
@@ -423,7 +425,7 @@ def _effects_have_current_validation(
                 )
                 or (
                     row.get("check_kind") == "absence"
-                    and index > max(effect_index, last_unscoped_effect)
+                    and index > max(effect_index, last_command)
                     and _has_later_mutation(evidence, effect_index, index, path)
                 )
             )

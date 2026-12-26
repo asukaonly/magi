@@ -18,6 +18,8 @@ def blocked_outcome_message(
     decision: CompletionDecision, content: str, *, user_input: str, evidence: list[ToolExecutionEvidence],
 ) -> str:
     """Never append an unsupported claim as a partial result, even on other failures."""
+    if decision.reason_code in {"uncertain_effect", "unverified_effect"}:
+        return unconfirmed_message(user_input, key="uncertain")
     gap = receipt_gap(user_input, content, evidence)
     if gap == "partial":
         return action_coverage(user_input, evidence, reply=content).partial_message(user_input)
