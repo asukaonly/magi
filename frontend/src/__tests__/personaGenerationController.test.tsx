@@ -268,6 +268,7 @@ describe("persona generation failure identity", () => {
     messages: {
       compatibilityRequired: "compatibility",
       timedOut: "timed out",
+      unavailable: "unavailable",
       unknownFailure: "unknown",
       incomplete: "incomplete",
     },

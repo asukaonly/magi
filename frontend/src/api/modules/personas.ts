@@ -261,11 +261,12 @@ export const PERSONA_GENERATION_STAGE_IDS = [
 
 export type PersonaGenerationStageId = (typeof PERSONA_GENERATION_STAGE_IDS)[number];
 
-export interface PersonaGenerationStage {
-  stage_id: PersonaGenerationStageId | string;
-  label?: string;
-  status: 'pending' | 'running' | 'completed' | 'failed' | string;
-}
+const generationStageSchema = z.object({
+  stage_id: z.string().min(1),
+  label: z.string().optional(),
+  status: z.string().min(1),
+});
+export type PersonaGenerationStage = z.infer<typeof generationStageSchema>;
 
 export interface PersonalityGenerateResponse {
   success: boolean;
@@ -275,26 +276,30 @@ export interface PersonalityGenerateResponse {
   reference_dossier?: PersonaReferenceDossier;
 }
 
-export interface PersonalityGenerationJobSnapshot {
-  job_id: string;
-  draft_id?: string;
-  request_id?: string;
-  status: 'pending' | 'running' | 'completed' | 'failed' | string;
-  stages: PersonaGenerationStage[];
-  created_at?: number;
-  updated_at?: number;
-  data?: PersonalityConfig;
-  error?: string;
-  error_code?: string;
-  reference_dossier?: PersonaReferenceDossier;
-}
+const generationJobSchema = z.object({
+  job_id: z.string().min(1),
+  draft_id: z.string().min(1).optional(),
+  request_id: z.string().min(1).optional(),
+  status: z.enum(['pending', 'running', 'completed', 'failed']),
+  stages: z.array(generationStageSchema),
+  created_at: z.number().optional(),
+  updated_at: z.number().optional(),
+  data: personalityConfigSchema.optional(),
+  error: z.string().optional(),
+  error_code: z.string().optional(),
+  reference_dossier: personaReferenceDossierSchema.optional(),
+});
 
-export interface PersonalityGenerationJobResponse {
-  success: boolean;
-  message: string;
-  data?: PersonalityGenerationJobSnapshot;
-  stages?: PersonaGenerationStage[];
-}
+export type PersonalityGenerationJobSnapshot = z.infer<typeof generationJobSchema>;
+
+const generationJobResponseSchema = z.object({
+  success: z.literal(true),
+  message: z.string(),
+  data: generationJobSchema,
+  stages: z.array(generationStageSchema).nullish(),
+});
+
+export type PersonalityGenerationJobResponse = z.infer<typeof generationJobResponseSchema>;
 
 export type PersonalityGenerationProgressCallback = (snapshot: PersonalityGenerationJobSnapshot) => void;
 
@@ -302,6 +307,42 @@ export interface PersonalityGenerationJobError extends Error {
   code?: string;
   generationJobId?: string;
   terminal: boolean;
+}
+
+function expiredGenerationJob(): PersonalityGenerationJobError {
+  const failure = generationJobError(new Error('The submitted persona generation job is no longer available'), true);
+  failure.code = 'PERSONA_JOB_UNAVAILABLE';
+  return failure;
+}
+
+function parseGenerationJob(response: unknown): PersonalityGenerationJobResponse {
+  const parsed = generationJobResponseSchema.safeParse(response);
+  if (!parsed.success) throw expiredGenerationJob();
+  return parsed.data;
+}
+
+async function readGenerationJob(
+  request: AIGenerateRequest,
+  jobId?: string,
+): Promise<PersonalityGenerationJobSnapshot> {
+  let result: PersonalityGenerationJobResponse;
+  try {
+    result = jobId
+      ? await personasApi.getGenerationJob(jobId)
+      : await personasApi.startGenerationJob(request);
+  } catch (error) {
+    const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined;
+    if ((jobId && status === 404) || status === 409) throw expiredGenerationJob();
+    if (error instanceof Error && 'terminal' in error && error.terminal === true) throw error;
+    throw generationJobError(error, false, jobId);
+  }
+  const job = result.data;
+  if ((jobId && jobId !== job.job_id) ||
+      (request.request_id && request.request_id !== job.request_id) ||
+      (request.draft_id && request.draft_id !== job.draft_id)) {
+    throw expiredGenerationJob();
+  }
+  return job;
 }
 
 const GENERATION_JOB_POLL_MS = 1000;
@@ -616,15 +657,15 @@ export const personasApi = {
 
   /** Start AI personality generation as a background job. */
   startGenerationJob: (request: AIGenerateRequest) =>
-    api.post<PersonalityGenerationJobSnapshot>('/personality/generation-jobs', request, {
+    api.post<unknown>('/personality/generation-jobs', request, {
       timeout: 20000,
-    }) as Promise<PersonalityGenerationJobResponse>,
+    }).then(parseGenerationJob),
 
   /** Poll AI personality generation status. */
   getGenerationJob: (jobId: string) =>
-    api.get<PersonalityGenerationJobSnapshot>(`/personality/generation-jobs/${jobId}`, {
+    api.get<unknown>(`/personality/generation-jobs/${encodeURIComponent(jobId)}`, {
       timeout: 20000,
-    }) as Promise<PersonalityGenerationJobResponse>,
+    }).then(parseGenerationJob),
 
   /** AI-generate a personality config with real backend stage progress. */
   generateWithProgress: async (
@@ -632,25 +673,7 @@ export const personasApi = {
     onProgress?: PersonalityGenerationProgressCallback,
     existingJobId?: string,
   ): Promise<PersonalityGenerateResponse> => {
-    let snapshot: PersonalityGenerationJobSnapshot | undefined;
-    try {
-      if (existingJobId) {
-        const existing = await personasApi.getGenerationJob(existingJobId);
-        snapshot = existing.data;
-      } else {
-        const started = await personasApi.startGenerationJob(request);
-        snapshot = started.data;
-      }
-    } catch (error) {
-      throw generationJobError(error, false, existingJobId);
-    }
-    if (!snapshot?.job_id) {
-      throw generationJobError(
-        new Error('Personality generation job did not start'),
-        false,
-        existingJobId,
-      );
-    }
+    let snapshot = await readGenerationJob(request, existingJobId);
     onProgress?.(snapshot);
 
     const startedAt = Date.now();
@@ -663,20 +686,7 @@ export const personasApi = {
         );
       }
       await wait(GENERATION_JOB_POLL_MS);
-      let polled: PersonalityGenerationJobResponse;
-      try {
-        polled = await personasApi.getGenerationJob(snapshot.job_id);
-      } catch (error) {
-        throw generationJobError(error, false, snapshot.job_id);
-      }
-      if (!polled.data) {
-        throw generationJobError(
-          new Error('Personality generation job status is unavailable'),
-          false,
-          snapshot.job_id,
-        );
-      }
-      snapshot = polled.data;
+      snapshot = await readGenerationJob(request, snapshot.job_id);
       onProgress?.(snapshot);
     }
 

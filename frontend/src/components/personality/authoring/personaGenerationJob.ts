@@ -18,6 +18,7 @@ import {
 interface PersonaGenerationMessages {
   compatibilityRequired: string;
   timedOut: string;
+  unavailable: string;
   incomplete: string;
   unknownFailure: string;
 }
@@ -155,7 +156,9 @@ export async function runPersonaGenerationJob({
         ? undefined
         : failure.jobId || workingDraft.generationJobId,
     };
-    if (errorCode(error) === "PERSONA_INCOMPLETE_DRAFT") {
+    if (errorCode(error) === "PERSONA_JOB_UNAVAILABLE") {
+      setError(messages.unavailable);
+    } else if (errorCode(error) === "PERSONA_INCOMPLETE_DRAFT") {
       setError(messages.incomplete);
     } else if (errorCode(error) === FAKE_IP_COMPATIBILITY_REQUIRED) {
       setError(messages.compatibilityRequired);

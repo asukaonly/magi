@@ -88,7 +88,7 @@ describe('personasApi generation jobs', () => {
     vi.spyOn(personasApi, 'startGenerationJob').mockResolvedValue({
       success: true,
       message: 'started',
-      data: { job_id: 'job-poll', status: 'running', stages: [] },
+      data: { job_id: 'job-poll', request_id: 'request-poll', status: 'running', stages: [] },
     });
     vi.spyOn(personasApi, 'getGenerationJob').mockRejectedValue(
       new Error('poll network unavailable'),
@@ -114,6 +114,7 @@ describe('personasApi generation jobs', () => {
       message: 'failed',
       data: {
         job_id: 'job-failed',
+        request_id: 'request-failed',
         status: 'failed',
         stages: [],
         error: 'generation rejected',
@@ -132,6 +133,66 @@ describe('personasApi generation jobs', () => {
       terminal: true,
       generationJobId: 'job-failed',
     });
+  });
+
+  it.each([
+    { request_id: 'another-request' }, { draft_id: 'another-draft' }, { job_id: 'another-job' },
+  ])('refuses to deliver a restored result with a different owner %o', async (mismatch) => {
+    const request = { request_id: 'r', draft_id: 'draft', description: 'Mine' };
+    const progress = vi.fn();
+    vi.spyOn(personasApi, 'getGenerationJob').mockResolvedValue({
+      success: true, message: 'ok', data: {
+        job_id: 'job', request_id: 'r', draft_id: 'draft', status: 'completed',
+        data: makeGeneratedConfig(), stages: [], ...mismatch,
+      },
+    });
+    await expect(personasApi.generateWithProgress(request, progress, 'job')).rejects.toMatchObject({
+      terminal: true, code: 'PERSONA_JOB_UNAVAILABLE',
+    });
+    expect(progress).not.toHaveBeenCalled();
+  });
+
+  it('rejects a poll that changes jobs before delivering a result', async () => {
+    vi.useFakeTimers();
+    const progress = vi.fn();
+    vi.spyOn(personasApi, 'startGenerationJob').mockResolvedValue({
+      success: true, message: 'ok', data: { job_id: 'expected', status: 'running', stages: [] },
+    });
+    vi.spyOn(personasApi, 'getGenerationJob').mockResolvedValue({
+      success: true, message: 'ok',
+      data: { job_id: 'unexpected', status: 'completed', stages: [], data: makeGeneratedConfig() },
+    });
+    const check = expect(personasApi.generateWithProgress({ description: 'mine' }, progress))
+      .rejects.toMatchObject({ terminal: true, code: 'PERSONA_JOB_UNAVAILABLE' });
+    await vi.advanceTimersByTimeAsync(1000);
+    await check;
+    expect(progress).toHaveBeenCalledOnce();
+  });
+
+  it('leaves expired jobs for explicit regeneration without automatically starting over', async () => {
+    const start = vi.spyOn(personasApi, 'startGenerationJob');
+    vi.spyOn(personasApi, 'getGenerationJob').mockRejectedValue({ status: 404 });
+    await expect(personasApi.generateWithProgress({ description: 'mine' }, undefined, 'old')).rejects.toMatchObject({
+      terminal: true, code: 'PERSONA_JOB_UNAVAILABLE',
+    });
+    expect(start).not.toHaveBeenCalled();
+    start.mockRejectedValueOnce({ status: 409 });
+    await expect(personasApi.generateWithProgress({ description: 'mismatch' })).rejects.toMatchObject({
+      terminal: true, code: 'PERSONA_JOB_UNAVAILABLE',
+    });
+  });
+
+  it('rejects malformed results before displaying the progress or the dossier', async () => {
+    const progress = vi.fn();
+    vi.spyOn(api, 'post').mockResolvedValue({
+      success: true, message: 'ok',
+      data: { job_id: 'job', status: 'completed', data: makeGeneratedConfig(), stages: [],
+        reference_dossier: { sources: [{ url: 'invalid' }] } },
+    });
+    await expect(personasApi.generateWithProgress({ description: 'mine' }, progress)).rejects.toMatchObject({
+      terminal: true, code: 'PERSONA_JOB_UNAVAILABLE',
+    });
+    expect(progress).not.toHaveBeenCalled();
   });
 
   it('keeps a failed start request retryable without inventing a job id', async () => {

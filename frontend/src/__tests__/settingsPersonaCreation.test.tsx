@@ -207,6 +207,38 @@ describe('settings persona creation', () => {
     expect(JSON.parse(create.mock.calls[0][0].config_json)).toMatchObject({ name: 'My name', description: 'A new draft' });
   });
 
+  it('keeps a conflicting submission editable and regenerates only after a new click', async () => {
+    const { generate, resolve } = setupApis();
+    generate.mockRestore();
+    const start = vi.spyOn(personasApi, 'startGenerationJob').mockImplementation(async (request) => ({
+      success: true, message: 'ok',
+      data: {
+        job_id: 'replacement', draft_id: request.draft_id, request_id: request.request_id,
+        status: 'completed', stages: [], data: config,
+      },
+    }));
+    start.mockRejectedValueOnce(new Error('Acknowledgement lost'));
+    render(<PersonalityModern embedded authoringLocale="en" />);
+    await openCreation();
+    fireEvent.change(nameField(), { target: { value: 'Handwritten' } });
+    describeDraft('Enjoys rail travel');
+    await screen.findByText('Acknowledgement lost');
+    expect(start).toHaveBeenCalledOnce();
+    start.mockRejectedValueOnce({ status: 409 });
+    fireEvent.click(screen.getByTestId('persona-custom-generate'));
+    await screen.findByText('personaPreview.generationUnavailable');
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(start.mock.calls[1][0]).toEqual(start.mock.calls[0][0]);
+    expect(nameField()).toHaveValue('Handwritten');
+    fireEvent.click(screen.getByTestId('persona-custom-generate'));
+    await waitFor(() => expect(save()).toBeEnabled());
+    expect(start).toHaveBeenCalledTimes(3);
+    expect(start.mock.calls[2][0].request_id).not.toEqual(start.mock.calls[0][0].request_id);
+    expect(start.mock.calls[2][0].draft_id).toEqual(start.mock.calls[0][0].draft_id);
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(nameField()).toHaveValue('Handwritten');
+  });
+
   it('shows real progress, resumes the same job after switching and ignores late results after discard', async () => {
     const { generate, resolve } = setupApis();
     let finish: (response: PersonalityGenerateResponse) => void = () => {};
