@@ -119,7 +119,6 @@ class WorkerStatusMixin:
             "result_preview": run_state.result_preview,
             "error": run_state.error,
             "failure_reason": run_state.failure_reason,
-            "retry_count": run_state.retry_count,
             "evidence": _child_evidence(run_state),
         }
 

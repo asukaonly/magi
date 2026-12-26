@@ -58,7 +58,7 @@ def _configured_registry() -> tuple[ToolRegistry, AgentTool]:
 
 
 async def _add_tombstone(tool: AgentTool) -> None:
-    await tool._manager.cancel_run_workers(
+    await tool.coordinator.cancel_run_workers(
         session_id="test-session",
         run_id="cancelled-run",
         run_revision=7,
@@ -67,9 +67,12 @@ async def _add_tombstone(tool: AgentTool) -> None:
 
 
 @pytest.mark.asyncio
-async def test_registry_returns_cancelled_result_for_late_worker_start() -> None:
+async def test_registry_returns_cancelled_result_for_late_worker_start(monkeypatch) -> None:
+    from magi.chat.task_agent.session_control import _cancel_child_runs
+
     registry, tool = _configured_registry()
-    await _add_tombstone(tool)
+    monkeypatch.setattr("magi.tools.registry.tool_registry", registry)
+    await _cancel_child_runs(session_id="test-session", run_id="cancelled-run", run_revision=7, strict=True)
 
     async with task_execution_budget_scope(max_worker_launches=1) as budget:
         result = await registry.execute(
@@ -81,8 +84,8 @@ async def test_registry_returns_cancelled_result_for_late_worker_start() -> None
     assert result.success is False
     assert result.error_code == "CANCELLED"
     assert result.data == {"reason": "run_cancelled_before_worker_start"}
-    assert tool._manager._runs == {}
-    assert tool._manager._pending_runs == {}
+    assert tool.coordinator._runs == {}
+    assert tool.coordinator._pending_runs == {}
     assert budget.worker_launches == 0
 
 

@@ -252,7 +252,7 @@ async def test_background_child_launch_transfers_to_durable_runtime() -> None:
         },
     )
 
-    result = await coordinator._launch_worker(
+    result = await coordinator.execute(
         {
             "preset": "read_only",
             "description": "inspect runtime",
@@ -353,3 +353,40 @@ async def test_foreground_child_delivery(status, expected):
     assert delivered.success == (expected == "completed")
     assert delivered.data["status"] == expected
     assert delivered.data["result"]["records"] == [{"id": 1}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("params", [
+    {"workers": []},
+    {"workers": [{"prompt": "Check", "description": "Check", "retry_count": 1}]},
+    {"workers": [{"prompt": "Check", "description": "Check", "run_in_background": True}]},
+    {"workers": [{"prompt": "Check", "description": "Check", "max_iterations": False}]},
+    {"workers": [{"prompt": "Check", "description": "Check", "preset": "retired"}]},
+    {"action": "status", "worker_ids": ["one", " "]},
+    {"action": "cancel", "worker_id": "a", "worker_ids": ["b"]},
+    {"action": "await", "worker_ids": ["a"], "timeout_seconds": True},
+    {"action": "await", "worker_ids": ["a"], "timeout_seconds": 301},
+])
+async def test_worker_validation_and_execution_reject_the_same_invalid_inputs(params):
+    tool = AgentTool()
+    valid, error = await tool.validate_parameters(params)
+    result = await tool.execute(params, _context())
+    assert valid is False and result.error == error
+    assert result.error_code == "INVALID_PARAMETERS"
+    assert not tool.coordinator._runs and not tool.coordinator._pending_runs
+
+
+def test_group_defaults_do_not_override_explicit_child_options():
+    from magi.agent.workers.worker_launch_options import parse_worker_request
+
+    request = parse_worker_request({
+        "preset": "read_only", "max_iterations": 7, "inherit_context": True, "parallel": False,
+        "workers": [
+            {"description": "Inspect", "prompt": "First"},
+            {"description": "Review", "prompt": "Second", "max_iterations": 2,
+             "preset": "review", "inherit_context": False},
+        ],
+    })
+    assert [(item.max_iterations, item.preset, item.inherit_context) for item in request.assignments()] == [
+        (7, ChildRunPreset.READ_ONLY, True), (2, ChildRunPreset.REVIEW, False),
+    ]

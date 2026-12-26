@@ -49,7 +49,7 @@ async def children(runtime_paths_with_schema):
         settings=BackgroundTasksSettings(max_concurrent=2),
     )
     tool = AgentTool()
-    tool._manager._background_task_manager = manager
+    tool.coordinator._background_task_manager = manager
     await manager.start()
     try:
         yield tool, manager, loop

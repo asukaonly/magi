@@ -4,41 +4,28 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Optional
 
-from ..workers import (
-    ChildRunCoordinator,
-    WorkerRunState,
-)
+from pydantic import ValidationError
+
+from ..workers import ChildRunCoordinator
+from ..workers.worker_launch_options import parse_worker_request, request_error
 from ..workers.worker_state import WORKER_TOOL_TIMEOUT_SECONDS
 from ..workers.worker_schema import (
     AGENT_TOOL_DESCRIPTION,
     build_worker_schema_examples,
     build_worker_schema_parameters,
 )
-from ..execution.child_preset import ChildRunPreset
-
-# L12 -> L8 downward (legal): the agent tool still hands its sub-agents a
-# reference to the host tool registry so they can resolve their own tool set.
 from magi.tools.registry import ToolRegistry
 
 # Use the SDK contracts directly (SDK-consistent) rather than re-importing the
 # host's magi.tools.schema re-exports.
-from magi_plugin_sdk import Tool, ToolExecutionContext, ToolParameter, ToolResult, ToolSchema
+from magi_plugin_sdk import Tool, ToolExecutionContext, ToolResult, ToolSchema
 
 
 class AgentTool(Tool):
     """Thin tool facade that delegates lifecycle governance to ChildRunCoordinator."""
 
-    ACTION_LAUNCH = "launch"
-    ACTION_STATUS = "status"
-    ACTION_AWAIT = "await"
-    ACTION_CANCEL = "cancel"
-    PRESET_DEFAULT = ChildRunPreset.DEFAULT.value
-    PRESET_READ_ONLY = ChildRunPreset.READ_ONLY.value
-    PRESET_WORKSPACE_WRITE = ChildRunPreset.WORKSPACE_WRITE.value
-    PRESET_REVIEW = ChildRunPreset.REVIEW.value
-
     def __init__(self) -> None:
-        self._manager = ChildRunCoordinator()
+        self.coordinator = ChildRunCoordinator()
         super().__init__()
 
     def _init_schema(self) -> None:
@@ -48,8 +35,8 @@ class AgentTool(Tool):
             category="agent",
             version="1.0.0",
             author="Magi Team",
-            parameters=_agent_tool_schema_parameters(self),
-            examples=_agent_tool_schema_examples(),
+            parameters=build_worker_schema_parameters(),
+            examples=build_worker_schema_examples(),
             timeout=WORKER_TOOL_TIMEOUT_SECONDS,
             dangerous=False,
             effect_class="external_write",
@@ -71,7 +58,7 @@ class AgentTool(Tool):
         background_task_manager: Any | None = None,
     ) -> None:
         """Inject runtime dependencies after bootstrap."""
-        self._manager.configure(
+        self.coordinator.configure(
             llm_adapter=llm_adapter,
             tool_registry_instance=tool_registry_instance,
             task_agent_manager=task_agent_manager,
@@ -85,52 +72,24 @@ class AgentTool(Tool):
 
     async def clear_user_content(self) -> None:
         """Drain child work and discard retained assignments during a registry clear."""
-        await self._manager.clear_user_content()
+        await self.coordinator.clear_user_content()
 
     async def validate_parameters(
         self,
         parameters: Dict[str, Any],
     ) -> tuple[bool, Optional[str]]:
-        valid, error = await super().validate_parameters(parameters)
-        if not valid:
-            return valid, error
-        return await self._manager.validate_parameters(parameters)
+        try:
+            parse_worker_request(parameters)
+        except ValidationError as exc:
+            return False, request_error(exc)
+        return True, None
 
     async def execute(
         self,
         parameters: Dict[str, Any],
         context: ToolExecutionContext,
     ) -> ToolResult:
-        return await self._manager.execute(parameters=parameters, context=context)
-
-    @property
-    def _runs(self):
-        return self._manager._runs
-
-    def _resolve_tools_for_preset(self, preset: str):
-        return self._manager._resolve_tools_for_preset(preset)
-
-    def _build_worker_prompt_layers(
-        self,
-        worker_id: str,
-        preset: str,
-        description: str,
-        selected_tools,
-    ):
-        return self._manager._build_worker_prompt_layers(
-            worker_id=worker_id,
-            preset=preset,
-            description=description,
-            selected_tools=selected_tools,
-        )
-
-
-def _agent_tool_schema_parameters(tool: AgentTool) -> list[ToolParameter]:
-    return build_worker_schema_parameters(tool)
-
-
-def _agent_tool_schema_examples() -> list[dict[str, object]]:
-    return build_worker_schema_examples()
+        return await self.coordinator.execute(parameters=parameters, context=context)
 
 
 def _agent_tool_schema_metadata() -> dict[str, object]:
@@ -146,5 +105,4 @@ def _agent_tool_schema_metadata() -> dict[str, object]:
 
 __all__ = [
     "AgentTool",
-    "WorkerRunState",
 ]

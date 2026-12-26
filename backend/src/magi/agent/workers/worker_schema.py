@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Protocol, cast
+from typing import get_args
 
-from ...tools.schema import ParameterType, ToolParameter, ToolSchema
+from ...tools.schema import ParameterType, ToolParameter
+from ..execution.child_preset import ChildRunPreset
+from .worker_launch_options import ManagementAction
 from .worker_state import (
     DEFAULT_WORKER_AWAIT_TIMEOUT_SECONDS,
     DEFAULT_WORKER_MAX_ITERATIONS,
     MAX_WORKER_MAX_ITERATIONS,
     MAX_WORKER_AWAIT_TIMEOUT_SECONDS,
-    WORKER_TOOL_TIMEOUT_SECONDS,
 )
 
 
@@ -30,62 +31,24 @@ AGENT_TOOL_DESCRIPTION = (
 )
 
 
-class _WorkerSchemaHostProtocol(Protocol):
-    ACTION_LAUNCH: str
-    ACTION_STATUS: str
-    ACTION_AWAIT: str
-    ACTION_CANCEL: str
-    PRESET_DEFAULT: str
-    PRESET_READ_ONLY: str
-    PRESET_WORKSPACE_WRITE: str
-    PRESET_REVIEW: str
-    schema: ToolSchema
-
-
-class WorkerSchemaMixin:
-    """Build the public tool schema for launching and awaiting worker agents."""
-
-    def _init_schema(self) -> None:
-        host = cast(_WorkerSchemaHostProtocol, self)
-        host.schema = ToolSchema(
-            name="agent",
-            description=AGENT_TOOL_DESCRIPTION,
-            category="agent",
-            version="1.0.0",
-            author="Magi Team",
-            parameters=build_worker_schema_parameters(host),
-            examples=build_worker_schema_examples(),
-            timeout=WORKER_TOOL_TIMEOUT_SECONDS,
-            dangerous=False,
-            tags=["agent", "worker", "planning", "exploration"],
-        )
-
-
-def build_worker_schema_parameters(
-    host: _WorkerSchemaHostProtocol,
-) -> list[ToolParameter]:
+def build_worker_schema_parameters() -> list[ToolParameter]:
     return [
-        *_action_parameters(host),
-        *_launch_parameters(host),
+        *_action_parameters(),
+        *_launch_parameters(),
         *_execution_parameters(),
         *_context_parameters(),
     ]
 
 
-def _action_parameters(host: _WorkerSchemaHostProtocol) -> list[ToolParameter]:
+def _action_parameters() -> list[ToolParameter]:
     return [
         ToolParameter(
             name="action",
             type=ParameterType.STRING,
             description="Action: launch, status, await, or cancel",
             required=False,
-            default=host.ACTION_LAUNCH,
-            enum=[
-                host.ACTION_LAUNCH,
-                host.ACTION_STATUS,
-                host.ACTION_AWAIT,
-                host.ACTION_CANCEL,
-            ],
+            default="launch",
+            enum=["launch", *get_args(ManagementAction)],
         ),
         ToolParameter(
             name="worker_id",
@@ -103,7 +66,7 @@ def _action_parameters(host: _WorkerSchemaHostProtocol) -> list[ToolParameter]:
     ]
 
 
-def _launch_parameters(host: _WorkerSchemaHostProtocol) -> list[ToolParameter]:
+def _launch_parameters() -> list[ToolParameter]:
     return [
         ToolParameter(
             name="preset",
@@ -115,13 +78,8 @@ def _launch_parameters(host: _WorkerSchemaHostProtocol) -> list[ToolParameter]:
                 "baseline reasoning depth). Put the task itself in prompt."
             ),
             required=False,
-            default=host.PRESET_DEFAULT,
-            enum=[
-                host.PRESET_DEFAULT,
-                host.PRESET_READ_ONLY,
-                host.PRESET_WORKSPACE_WRITE,
-                host.PRESET_REVIEW,
-            ],
+            default=ChildRunPreset.DEFAULT.value,
+            enum=[preset.value for preset in ChildRunPreset],
         ),
         ToolParameter(
             name="description",
@@ -145,7 +103,8 @@ def _launch_parameters(host: _WorkerSchemaHostProtocol) -> list[ToolParameter]:
             array_item_type=ParameterType.OBJECT,
             description=(
                 "Batch worker definitions. Each item: "
-                "{preset, description, prompt, max_iterations?}. Use the same "
+                "{description, prompt, preset?, max_iterations?, inherit_context?}. "
+                "Items inherit group defaults unless overridden. Use the same "
                 "allowed preset values and self-contained prompt requirements "
                 "as a single launch. Give each child a distinct scope."
             ),
@@ -227,6 +186,6 @@ def build_worker_schema_examples() -> list[dict[str, object]]:
                 ),
                 "run_in_background": True,
             },
-            "output": "Returns child IDs and status for later status, await, or cancel",
+            "output": "Returns a child ID for status, await, or cancel by this parent run.",
         }
     ]

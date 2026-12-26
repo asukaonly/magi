@@ -29,10 +29,6 @@ class WorkerPromptLayers:
 class WorkerPromptMixin:
     """Build child prompts and resolve preset capability scopes."""
 
-    def _normalize_preset(self, value: str) -> str:
-        preset = parse_child_preset(value)
-        return preset.value if preset is not None else ""
-
     def _resolve_tools_for_preset(self, value: str) -> list[str]:
         host = cast(_WorkerPromptHostProtocol, self)
         preset = parse_child_preset(value)

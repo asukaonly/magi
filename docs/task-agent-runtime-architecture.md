@@ -1471,7 +1471,13 @@ no executable subset. Serial groups carry their ordered task IDs in the stored
 spec. Only the earliest unfinished member may start, including after a restart
 or cancellation of a queued member. Foreground starts use per-run gates.
 
-For batched launches, [worker launch options](../backend/src/magi/agent/workers/worker_launch_options.py) resolve per-worker overrides and validate iteration and retry limits before dispatch.
+The agent tool owns one public schema. The coordinator accepts validated
+[single, group and management requests](../backend/src/magi/agent/workers/worker_launch_options.py).
+A group may supply a preset, iteration bound and context opt-in as defaults.
+Children can override those fields within the parent capability ceiling.
+Background ownership and serial ordering belong to the group. A caller
+cannot set a retry count or an attempt number. An individual child launch
+has one attempt. Provider attempts are metered within its run.
 
 The parent model decides whether decomposition is useful by calling the `agent`
 tool. Its model-facing description recommends delegation for a concrete,

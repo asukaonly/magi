@@ -1,82 +1,95 @@
-"""Validate and normalize child worker launch options."""
+"""Validated launch and management requests for the public agent tool."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Dict, List
+from typing import Annotated, Any, Literal
 
-from ...tools.schema import ToolErrorCode, ToolResult
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from ..execution.child_preset import ChildRunPreset
 from .worker_state import (
+    DEFAULT_WORKER_AWAIT_TIMEOUT_SECONDS,
     DEFAULT_WORKER_MAX_ITERATIONS,
+    MAX_WORKER_AWAIT_TIMEOUT_SECONDS,
     MAX_WORKER_MAX_ITERATIONS,
 )
 
 
-@dataclass(frozen=True, slots=True)
-class _WorkerBatchOptions:
-    run_in_background: bool
-    parallel: bool
-    default_max_iterations: Any
+class _Request(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True, frozen=True)
 
 
-def _validated_batch_workers(parameters: Dict[str, Any]) -> List[Any] | ToolResult:
-    workers = parameters.get("workers")
-    if isinstance(workers, list) and workers:
-        return workers
-    return ToolResult(
-        success=False,
-        error="workers must be a non-empty array",
-        error_code=ToolErrorCode.INVALID_PARAMETERS.value,
+class _LaunchDefaults(_Request):
+    preset: ChildRunPreset = Field(default=ChildRunPreset.DEFAULT, strict=False)
+    max_iterations: int = Field(default=DEFAULT_WORKER_MAX_ITERATIONS, ge=1, le=MAX_WORKER_MAX_ITERATIONS)
+    inherit_context: bool = False
+
+
+class WorkerAssignment(_LaunchDefaults):
+    description: str = Field(min_length=1)
+    prompt: str = Field(min_length=1)
+
+
+class LaunchWorker(WorkerAssignment):
+    action: Literal["launch"] = "launch"
+    run_in_background: bool = False
+
+
+class LaunchGroup(_LaunchDefaults):
+    action: Literal["launch"] = "launch"
+    run_in_background: bool = False
+    parallel: bool = True
+    workers: list[WorkerAssignment] = Field(min_length=1)
+
+    def assignments(self) -> list[WorkerAssignment]:
+        """Apply group defaults only when the child left a field unspecified."""
+        return [
+            worker.model_copy(update={
+                key: getattr(self, key)
+                for key in _LaunchDefaults.model_fields
+                if key not in worker.model_fields_set
+            })
+            for worker in self.workers
+        ]
+
+
+ManagementAction = Literal["status", "await", "cancel"]
+_WorkerId = Annotated[str, Field(min_length=1)]
+
+
+class ManageWorkers(_Request):
+    action: ManagementAction
+    worker_id: _WorkerId | None = None
+    worker_ids: list[_WorkerId] | None = Field(default=None, min_length=1)
+    timeout_seconds: int = Field(
+        default=DEFAULT_WORKER_AWAIT_TIMEOUT_SECONDS, ge=1, le=MAX_WORKER_AWAIT_TIMEOUT_SECONDS,
     )
 
+    @model_validator(mode="after")
+    def _require_target(self) -> "ManageWorkers":
+        if (self.worker_id is None) == (self.worker_ids is None):
+            raise ValueError("Supply either worker_id or worker_ids")
+        if self.action != "await" and "timeout_seconds" in self.model_fields_set:
+            raise ValueError("Only the await action accepts timeout_seconds")
+        return self
 
-def _resolve_batch_options(parameters: Dict[str, Any]) -> _WorkerBatchOptions:
-    return _WorkerBatchOptions(
-        run_in_background=bool(parameters.get("run_in_background", False)),
-        parallel=bool(parameters.get("parallel", True)),
-        default_max_iterations=parameters.get("max_iterations"),
-    )
-
-
-def _build_batch_worker_params(
-    worker: Any,
-    parameters: Dict[str, Any],
-    options: _WorkerBatchOptions,
-) -> Dict[str, Any]:
-    worker_params = dict(parameters)
-    worker_params.update(worker)
-    if isinstance(worker, dict) and "max_iterations" in worker:
-        worker_params["max_iterations"] = worker["max_iterations"]
-    elif options.default_max_iterations is not None:
-        worker_params["max_iterations"] = options.default_max_iterations
-    return worker_params
+    def targets(self) -> list[str]:
+        if self.worker_id is not None:
+            return [self.worker_id]
+        return list(dict.fromkeys(self.worker_ids or ()))
 
 
-def _resolve_max_iterations(value: Any) -> int | ToolResult:
-    if value is None:
-        return DEFAULT_WORKER_MAX_ITERATIONS
-    if isinstance(value, bool) or not isinstance(value, int):
-        return _invalid_start_spec("max_iterations must be an integer")
-    if not 1 <= value <= MAX_WORKER_MAX_ITERATIONS:
-        return _invalid_start_spec(
-            f"max_iterations must be between 1 and {MAX_WORKER_MAX_ITERATIONS}"
-        )
-    return value
+def parse_worker_request(parameters: dict[str, Any]) -> LaunchWorker | LaunchGroup | ManageWorkers:
+    """Use the same contract during validation and after invocation hooks."""
+    if parameters.get("action", "launch") != "launch":
+        return ManageWorkers(**parameters)
+    if "workers" in parameters:
+        return LaunchGroup(**parameters)
+    return LaunchWorker(**parameters)
 
 
-def _resolve_retry_count(value: Any) -> int | ToolResult:
-    if value is None:
-        return 0
-    if isinstance(value, bool) or not isinstance(value, int):
-        return _invalid_start_spec("retry_count must be an integer")
-    if not 0 <= value <= 3:
-        return _invalid_start_spec("retry_count must be between 0 and 3")
-    return value
-
-
-def _invalid_start_spec(message: str) -> ToolResult:
-    return ToolResult(
-        success=False,
-        error=message,
-        error_code=ToolErrorCode.INVALID_PARAMETERS.value,
-    )
+def request_error(exc: ValidationError) -> str:
+    """Describe the failed constraint without reflecting assignment text."""
+    first = exc.errors(include_input=False, include_context=False, include_url=False)[0]
+    field = ".".join(str(item) for item in first["loc"]) or "action"
+    return f"Invalid worker request ({field}): {first['msg']}"

@@ -1,11 +1,11 @@
 """Tests for the host-owned, per-call worker dialogue snapshot."""
 
-from types import SimpleNamespace
-
 import pytest
 
 from magi.agent.execution.function_calling.tool_execution import _parent_dialogue
-from magi.agent.workers.worker_launch import _resolve_worker_start_spec
+from magi.agent.runtime_tools import AgentTool
+from magi.agent.workers.worker_launch import _bind_worker
+from magi.agent.workers.worker_launch_options import WorkerAssignment
 from magi.tools.schema import ToolExecutionContext
 
 
@@ -58,15 +58,31 @@ class TestParentDialogue:
         assert snapshot == "user: request"
 
 
-@pytest.mark.parametrize("inherit", [False, True, "false", None])
+@pytest.mark.parametrize("inherit", [False, True])
 def test_worker_only_inherits_the_host_snapshot_by_explicit_request(inherit) -> None:
     context = ToolExecutionContext(agent_id="main", parent_dialogue="user: trusted", env_vars={
         "user_id": "owner", "session_id": "session", "run_id": "run",
     })
     assert "trusted" not in str(context.model_dump()) and "trusted" not in repr(context)
-    spec = _resolve_worker_start_spec(
-        SimpleNamespace(),
-        {"description": "Inspect", "prompt": "Inspect", "inherit_context": inherit, "parent_context_summary": "forged"},
+    spec = _bind_worker(
+        WorkerAssignment(description="Inspect", prompt="Inspect", inherit_context=inherit),
         context,
+        background=False,
     )
     assert spec.parent_context_summary == ("user: trusted" if inherit is True else "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra", [
+    {"parent_context_summary": "forged"}, {"inherit_context": "false"}, {"inherit_context": None},
+    {"retry_count": 3}, {"max_iterations": True}, {"max_iterations": 51}, {"max_iterations": 0},
+    {"run_in_background": 1}, {"action": "cancel"}, {"timeout_seconds": 4},
+])
+async def test_invalid_request_cannot_reach_a_child(extra):
+    tool = AgentTool()
+    params = {"description": "Inspect", "prompt": "private assignment", **extra}
+    valid, error = await tool.validate_parameters(params)
+    assert not valid and "private assignment" not in error
+    result = await tool.execute(params, ToolExecutionContext(agent_id="main"))
+    assert result.error_code == "INVALID_PARAMETERS"
+    assert not tool.coordinator._runs and not tool.coordinator._pending_runs

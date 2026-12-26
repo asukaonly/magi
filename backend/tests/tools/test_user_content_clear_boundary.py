@@ -237,7 +237,7 @@ async def test_worker_manager_clear_cancels_runs_and_erases_retained_content() -
     registry.register(AgentTool)
     tool = registry.get_tool("agent")
     assert isinstance(tool, AgentTool)
-    manager = tool._manager
+    manager = tool.coordinator
     teardown_started = asyncio.Event()
     release_teardown = asyncio.Event()
 

@@ -924,7 +924,7 @@ async def _cancel_child_runs(
         from magi.tools.registry import tool_registry
 
         agent_tool = tool_registry.get_tool("agent")
-        coordinator = getattr(agent_tool, "_manager", None)
+        coordinator = getattr(agent_tool, "coordinator", None)
         cancel_children = getattr(coordinator, "cancel_run_workers", None)
         if not callable(cancel_children):
             return []

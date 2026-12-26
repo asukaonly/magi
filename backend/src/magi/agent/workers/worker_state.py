@@ -48,7 +48,6 @@ class WorkerRunState:
     result_preview: str | None = None
     error: str | None = None
     failure_reason: str | None = None
-    retry_count: int = 0
     task: asyncio.Task | None = None
     cancel_token: EventCancelToken | None = None
     selected_tools: list[str] = field(default_factory=list)

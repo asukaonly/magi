@@ -18,7 +18,7 @@ from magi.tools.schema import ToolExecutionContext
 
 def _pair(manager, *, parallel=False):
     tool = AgentTool()
-    tool._manager._background_task_manager = manager
+    tool.coordinator._background_task_manager = manager
     return tool.execute(
         {
             "action": "launch", "run_in_background": True, "parallel": parallel,
