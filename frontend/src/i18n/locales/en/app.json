@@ -2873,6 +2873,14 @@
           "label": "Review summary retention (days)",
           "description": "Ordinary review summaries older than this are eligible for cleanup; user-confirmed, pending, or experience-related summaries are kept."
         },
+        "l4_skill_extraction_enabled": {
+          "label": "Learn strategies from execution history",
+          "description": "When off, Magi still records attempts and keeps learned strategies. When you turn it back on, the next attempt can use retained history."
+        },
+        "l4_strategy_extraction_threshold": {
+          "label": "Attempts before the first summary",
+          "description": "Choose 1–50. Frequent use can increase the interval. Repeated failures can trigger an earlier summary."
+        },
         "l4_inactive_skill_retention_days": {
           "label": "Low-activity skill retention (days)",
           "description": "Skills that have not been used recently and stay below the activity threshold below are cleaned up after this many days."

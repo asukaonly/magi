@@ -14,6 +14,7 @@ from ...config.memory_models import (
     DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS,
     DEFAULT_PRIVACY_BLOCKED_PATH_PATTERNS,
     HistoryPerformanceSettings,
+    MemoryL4LearningSettings,
     ExternalMemoryUse,
     OwnerChannelRef,
 )
@@ -168,7 +169,9 @@ class MemoryL3ConfigModel(BaseModel):
     temporal_llm_min_event_count: int = Field(default=2, ge=1)
 
 
-class MemoryL4ConfigModel(BaseModel):
+class MemoryL4ConfigModel(MemoryL4LearningSettings):
+    model_config = ConfigDict(extra="forbid")
+
     enabled: bool = Field(default=True)
     vectors_enabled: bool = Field(default=True)
     inactive_skill_retention_days: int = Field(default=30, ge=1)

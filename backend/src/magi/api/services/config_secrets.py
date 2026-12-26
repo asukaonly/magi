@@ -94,7 +94,7 @@ def normalize_masked_llm_settings_secrets(
 
 
 def normalize_masked_secrets(config: SystemConfigModel, runtime_config: Any) -> SystemConfigModel:
-    normalized = SystemConfigModel.model_validate(config.model_dump())
+    normalized = config.model_copy(deep=True)
 
     for provider_id, provider in normalized.llm.providers.items():
         normalized.llm.providers[provider_id] = normalize_masked_llm_provider_secrets(

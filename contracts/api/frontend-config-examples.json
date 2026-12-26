@@ -349,6 +349,8 @@
           "enabled": true,
           "inactive_skill_min_attempts": 5,
           "inactive_skill_retention_days": 30,
+          "skill_extraction_enabled": true,
+          "strategy_extraction_threshold": 5,
           "vectors_enabled": true
         },
         "owner_channel_refs": [],
@@ -847,6 +849,8 @@
             "enabled": true,
             "inactive_skill_min_attempts": 5,
             "inactive_skill_retention_days": 30,
+            "skill_extraction_enabled": true,
+            "strategy_extraction_threshold": 5,
             "vectors_enabled": true
           },
           "owner_channel_refs": [],

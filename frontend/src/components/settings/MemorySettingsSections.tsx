@@ -771,6 +771,33 @@ export function MemorySkillsSettingsSection({
           disabled={!draftConfig.memory.l1.enabled}
           onCheckedChange={(checked) => updateMemoryToggle('l4', checked)}
         />
+        <MemorySwitchRow
+          label={t('settings.memory.fields.l4_skill_extraction_enabled.label')}
+          description={t('settings.memory.fields.l4_skill_extraction_enabled.description')}
+          checked={draftConfig.memory.l4.skill_extraction_enabled}
+          disabled={!draftConfig.memory.l1.enabled || !draftConfig.memory.l4.enabled}
+          onCheckedChange={(checked) => patchDraftConfig((draft) => {
+            draft.memory.l4.skill_extraction_enabled = checked;
+          })}
+        />
+        <fieldset
+          className="py-3"
+          disabled={!draftConfig.memory.l1.enabled || !draftConfig.memory.l4.enabled || !draftConfig.memory.l4.skill_extraction_enabled}
+        >
+          <NumberField
+            label={t('settings.memory.fields.l4_strategy_extraction_threshold.label')}
+            value={draftConfig.memory.l4.strategy_extraction_threshold}
+            min={1}
+            max={50}
+            step={1}
+            onChange={(value) => patchDraftConfig((draft) => {
+              draft.memory.l4.strategy_extraction_threshold = value;
+            })}
+          />
+          <p className="mt-2 text-xs leading-6 text-muted-foreground">
+            {t('settings.memory.fields.l4_strategy_extraction_threshold.description')}
+          </p>
+        </fieldset>
         <div className="grid gap-6 py-3 lg:grid-cols-2">
           <div>
             <NumberField

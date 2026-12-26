@@ -287,6 +287,45 @@ def test_public_configuration_defaults_preserve_policy_and_ownership(tmp_path, m
     assert "DISLIKES" not in config.timeline.sources.photo_library.edge_whitelist
 
 
+@pytest.mark.parametrize("field,value", [
+    ("strategy_extraction_threshold", 0), ("strategy_extraction_threshold", 51),
+    ("strategy_extraction_threshold", True), ("strategy_extraction_threshold", 2.5),
+    ("skill_extraction_enabled", "false"), ("maintenance_enabled", False),
+])
+def test_public_configuration_rejects_invalid_l4_learning_policy(field, value):
+    payload = SystemConfigModel().model_dump(mode="json")
+    payload["memory"]["l4"][field] = value
+    response = _config_client().put("/config/", json=payload)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "memory", "l4", field]
+
+
+def test_public_l4_policy_controls_runtime_across_unrelated_saves_and_restart(monkeypatch):
+    import magi.config.loader as loader
+
+    async def skip_refresh(**kwargs):
+        return None
+
+    monkeypatch.setattr(config_module, "_refresh_or_initialize_runtime_after_config_update", skip_refresh)
+    monkeypatch.setattr(config_module, "_enqueue_runtime_channels_refresh_command", skip_refresh)
+    with _config_client() as client:
+        current = client.get("/config/").json()["data"]
+        policy = current["memory"]["l4"]
+        assert policy["skill_extraction_enabled"] is True
+        assert policy["strategy_extraction_threshold"] == 5
+        policy.update(skill_extraction_enabled=False, strategy_extraction_threshold=50)
+        assert client.put("/config/", json=current).status_code == 200
+        assert get_config().agent.memory.l4.skill_extraction_enabled is False
+        changed = client.get("/config/").json()["data"]
+        changed["memory"]["l4"] = {"inactive_skill_min_attempts": 8}
+        assert client.put("/config/", json=changed).status_code == 200
+        monkeypatch.setattr(loader, "_loader", loader.ConfigLoader())
+        saved = client.get("/config/").json()["data"]["memory"]["l4"]
+        assert saved == {**policy, "inactive_skill_min_attempts": 8}
+        assert get_config().agent.memory.l4.strategy_extraction_threshold == 50
+        assert get_config().agent.memory.l4.skill_extraction_enabled is False
+
+
 def test_history_performance_settings_round_trip_without_changing_retention():
     from magi.api.routers.config_response_builders import build_memory_config
 

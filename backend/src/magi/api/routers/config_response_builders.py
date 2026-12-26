@@ -165,6 +165,8 @@ def _build_memory_l4_config(memory_cfg: Any) -> MemoryL4ConfigModel:
     return MemoryL4ConfigModel(
         enabled=memory_cfg.l4.enabled,
         vectors_enabled=memory_cfg.l4.vectors_enabled,
+        skill_extraction_enabled=memory_cfg.l4.skill_extraction_enabled,
+        strategy_extraction_threshold=memory_cfg.l4.strategy_extraction_threshold,
         inactive_skill_retention_days=memory_cfg.l4.inactive_skill_retention_days,
         inactive_skill_min_attempts=memory_cfg.l4.inactive_skill_min_attempts,
     )
