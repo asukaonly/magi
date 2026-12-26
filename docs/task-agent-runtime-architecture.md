@@ -2076,6 +2076,9 @@ status. The transaction both records the decision and marks the job runnable,
 unless explicitly paused. The driver immediately replenishes or closes the job
 and recovers a missed wake from durable status on startup. The next handler
 receives the reviewed decision in the item payload.
+Item reports use one nested schema for model export and admission. They carry
+a native result object. Strings, control states and caller-provided lease
+owners invalidate the whole report before storage.
 Finalization checks that all owners have settled and retryable work is
 exhausted in the same transaction that decides the manifest status.
 Conflicting result keys identify items for versioned review with their

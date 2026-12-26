@@ -30,7 +30,7 @@ def build_batch_goal(handler_prompt: str, job: BatchJob, items: "list[BatchItem]
         f'outcome by calling batch_item_update(job_id="{job.job_id}", updates=[...]). '
         f"Each update is {{item_id, status, result?, review_reason?, error?}}.\n"
         f"`status` MUST be exactly one of:\n"
-        f"  done         — you completed it confidently (put your output in result).\n"
+        f"  done         — you completed it confidently (put your output in the result object).\n"
         f"  needs_review — you are NOT confident (ambiguous, can't find it, doesn't "
         f"look like a valid target). IMPORTANT: needs_review is a STATUS you REPORT — "
         f"do NOT rename/relabel/alter the item itself and do NOT guess; leave the "

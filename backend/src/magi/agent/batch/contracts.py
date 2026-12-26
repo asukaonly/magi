@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from magi_plugin_sdk.run_trigger import RunTrigger
 
@@ -90,15 +92,25 @@ class BatchItem:
     updated_at_ms: int
 
 
-@dataclass(frozen=True, slots=True)
-class ItemOutcome:
-    """An agent-reported result for one item, consumed by update_items."""
+class ItemOutcome(BaseModel):
+    """A typed item report. Lease control and scheduling state belong to the host."""
 
-    item_id: str
-    status: BatchItemStatus
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    item_id: str = Field(min_length=1)
+    status: Literal[BatchItemStatus.DONE, BatchItemStatus.FAILED, BatchItemStatus.SKIPPED, BatchItemStatus.NEEDS_REVIEW]
     result: dict[str, Any] | None = None
     review_reason: str | None = None
     error: str | None = None
+
+    @field_validator("result")
+    @classmethod
+    def _valid_key(cls, result: dict[str, Any] | None) -> dict[str, Any] | None:
+        if result and "dedup_key" in result and (
+            not isinstance(result["dedup_key"], str) or not result["dedup_key"].strip()
+        ):
+            raise ValueError("A deduplication key must be a non-empty string")
+        return result
 
 
 @dataclass(frozen=True, slots=True)

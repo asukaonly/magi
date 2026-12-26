@@ -455,3 +455,22 @@ async def test_invalid_dedup_key_fails_before_reporting(store, key):
     )
     assert result.error_code == "INVALID_PARAMETERS"
     assert await store.status_counts(job.job_id) == {"running": 1}
+
+
+@pytest.mark.asyncio
+async def test_report_schema_rejects_invalid_nested_updates_before_any_write(store):
+    from jsonschema import Draft202012Validator
+    tool = batch_item_update_tool.BatchItemUpdateTool()
+    schema = Draft202012Validator(tool.schema.json_input_schema())
+    job = await _seed_job(store, 2)
+    first, second = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", now_ms=1)
+    for extra in ({"status": "pending"}, {"result": "not an object"}, {"lease_owner": "A"}, {"error": [1]}):
+        params = {"job_id": job.job_id, "updates": [
+            {"item_id": first.item_id, "status": "done"},
+            {"item_id": second.item_id, "status": "done", **extra},
+        ]}
+        assert not schema.is_valid(params)
+        assert not (await tool.validate_parameters(params))[0]
+        result = await tool.execute(params, _ctx(task_id="A"))
+        assert result.error_code == "INVALID_PARAMETERS"
+        assert await store.status_counts(job.job_id) == {"running": 2}

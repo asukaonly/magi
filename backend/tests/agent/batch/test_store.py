@@ -152,7 +152,9 @@ async def test_update_items_only_touches_running(store):
     iid = leased[0].item_id
 
     await store.update_items(job.job_id, [ItemOutcome(item_id=iid, status=BatchItemStatus.DONE)], lease_owner="A")
-    n = await store.update_items(job.job_id, [ItemOutcome(item_id=iid, status=BatchItemStatus.PENDING)], lease_owner="A")
+    with pytest.raises(ValueError):
+        ItemOutcome(item_id=iid, status=BatchItemStatus.PENDING)
+    n = await store.update_items(job.job_id, [ItemOutcome(item_id=iid, status=BatchItemStatus.FAILED)], lease_owner="A")
     assert n == 0
     assert (await store.get_item(job.job_id, iid)).status == BatchItemStatus.DONE
 
@@ -266,27 +268,10 @@ async def test_reconcile_scan_complete_and_conflicts(store):
     }
 
 
-@pytest.mark.asyncio
-async def test_result_normalized_when_agent_sends_string(store):
-    """Regression: the agent fills ``result`` freeform via batch_item_update and
-    isn't always consistent — a JSON-encoded string or plain text must be stored
-    as a dict, never a double-encoded blob that crashes reconcile_scan's dedup
-    scan (AttributeError: 'str' object has no attribute 'get').
-    """
-    job = await _make_job(store)
-    await store.add_items(job.job_id, [{"path": "/a.mkv"}, {"path": "/b.mkv"}])
-    leased = await store.lease_next_batch(job.job_id, limit=2, lease_owner="A", now_ms=1)
-    await store.update_items(job.job_id, [
-        ItemOutcome(item_id=leased[0].item_id, status=BatchItemStatus.DONE, result='{"new_name": "X.mkv"}'),
-        ItemOutcome(item_id=leased[1].item_id, status=BatchItemStatus.DONE, result="cannot identify"),
-    ], lease_owner="A")
-    a = await store.get_item(job.job_id, leased[0].item_id)
-    b = await store.get_item(job.job_id, leased[1].item_id)
-    assert a.result == {"new_name": "X.mkv"}          # JSON string parsed into a dict
-    assert b.result == {"value": "cannot identify"}   # plain scalar wrapped
-    rep = await store.reconcile_scan(job.job_id)  # must not raise
-    assert rep.complete is True
-    assert rep.counts.get("done") == 2
+@pytest.mark.parametrize("result", ['{"new_name": "X.mkv"}', "cannot identify", [], 42])
+def test_report_requires_a_native_result_object(result):
+    with pytest.raises(ValueError):
+        ItemOutcome(item_id="item", status=BatchItemStatus.DONE, result=result)
 
 
 @pytest.mark.asyncio

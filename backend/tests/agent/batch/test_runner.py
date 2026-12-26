@@ -162,7 +162,7 @@ async def test_conflict_is_reviewable_and_cannot_settle_before_lease_end(store):
     job = await _job(store, 2)
     items = await store.lease_next_batch(job.job_id, limit=2, lease_owner="first", now_ms=1)
     await store.update_items(job.job_id, [
-        ItemOutcome(item.item_id, BatchItemStatus.DONE, result={"dedup_key": "shared"}) for item in items
+        ItemOutcome(item_id=item.item_id, status=BatchItemStatus.DONE, result={"dedup_key": "shared"}) for item in items
     ], lease_owner="first")
     assert not await store.finish_if_drained(job.job_id)
     assert await store.review_page(job.job_id, after="", limit=5) == []
@@ -179,7 +179,7 @@ async def test_conflict_is_reviewable_and_cannot_settle_before_lease_end(store):
     [updated] = await store.lease_next_batch(job.job_id, limit=2, lease_owner="next", now_ms=2)
     assert updated.item_id == second.item_id
     await store.update_items(job.job_id, [
-        ItemOutcome(updated.item_id, BatchItemStatus.DONE, result={"dedup_key": "shared"})
+        ItemOutcome(item_id=updated.item_id, status=BatchItemStatus.DONE, result={"dedup_key": "shared"})
     ], lease_owner="next")
     assert await store.settle_lease(job.job_id, "next")
     assert await store.finish_if_drained(job.job_id)
@@ -194,7 +194,7 @@ async def test_exhausted_failure_is_not_success(store, include_success, expected
     job = await _job(store, 1 + int(include_success), max_attempts=1)
     items = await store.lease_next_batch(job.job_id, limit=2, lease_owner="first", now_ms=1)
     await store.update_items(job.job_id, [
-        ItemOutcome(item.item_id, BatchItemStatus.DONE if i else BatchItemStatus.FAILED)
+        ItemOutcome(item_id=item.item_id, status=BatchItemStatus.DONE if i else BatchItemStatus.FAILED)
         for i, item in enumerate(items)
     ], lease_owner="first")
     assert await store.settle_lease(job.job_id, "first")

@@ -35,24 +35,6 @@ def _loads(blob: str | None) -> Any:
     return json.loads(blob) if blob else None
 
 
-def _normalize_result(result: Any) -> "dict[str, Any] | None":
-    """Persist ``result`` as a dict so downstream readers (dedup, reporting) can
-    rely on ``.get()``. The agent fills this freeform via batch_item_update and
-    isn't always consistent: usually a dict, but sometimes a JSON-encoded string
-    or plain text. Parse a JSON object when we got one; otherwise wrap the scalar
-    so a stray string never becomes a double-encoded blob that breaks readers."""
-    if result is None or isinstance(result, dict):
-        return result
-    if isinstance(result, str):
-        try:
-            parsed = json.loads(result)
-        except (ValueError, TypeError):
-            parsed = None
-        if isinstance(parsed, dict):
-            return parsed
-    return {"value": result}
-
-
 def _row_to_job(row: aiosqlite.Row) -> BatchJob:
     return BatchJob(
         job_id=row["job_id"],
@@ -327,9 +309,7 @@ class BatchStore:
         now = now_ms if now_ms is not None else _now_ms()
         if not lease_owner or not outcomes:
             return 0
-        if len({oc.item_id for oc in outcomes}) != len(outcomes) or any(
-            oc.status in {BatchItemStatus.PENDING, BatchItemStatus.RUNNING} for oc in outcomes
-        ):
+        if len({oc.item_id for oc in outcomes}) != len(outcomes):
             return 0
         applied = 0
         async with self._connect() as db:
@@ -345,7 +325,7 @@ class BatchStore:
                     """,
                     (
                         oc.status.value,
-                        json.dumps(_normalize_result(oc.result)) if oc.result is not None else None,
+                        json.dumps(oc.result, allow_nan=False) if oc.result is not None else None,
                         oc.review_reason,
                         oc.error,
                         now,
