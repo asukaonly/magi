@@ -281,3 +281,99 @@ it('prevents a late adjustment from starting another model call after cancellati
   expect(call).toHaveBeenCalledTimes(1);
   expect(screen.getByTestId('personality-save')).toBeDisabled();
 });
+
+function identity(key: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'personality.identity.' + key }));
+}
+
+it('starts an independent copy from the visible version while preserving the original draft and trial boundary', async () => {
+  const seven = {
+    ...config, name: 'Seven', identity_core: { ...config.identity_core, identity_statement: 'Seven likes Seven Mile Beach.' },
+    bootstrap: { opening_line: "I'm Seven.", style_instruction: 'Easy', max_rounds: 1 },
+  };
+  vi.mocked(personasApi.get).mockResolvedValue({ success: true, message: 'ok', data: {
+    ...record, name: 'Seven', config: seven, is_builtin: true, has_translations: true, default_name: 'Seven', locale: 'en',
+  } });
+  const call = vi.spyOn(preview, 'previewDraft').mockResolvedValueOnce(answer('source reply'))
+    .mockResolvedValueOnce(answer('fresh reply'));
+  vi.mocked(personasApi.create).mockImplementation(async request => ({ success: true, message: 'ok', data: {
+    ...record, locale: 'en', persona_id: request.persona_id!, updated_at: 3,
+    config: JSON.parse(request.config_json), name: 'June', default_name: 'June',
+  } }));
+  render(<PersonalityModern embedded authoringLocale="zh" />);
+  await screen.findByRole('heading', { name: 'Seven' });
+  change('description', 'Unpublished description');
+  click('try');
+  send('private trial');
+  await screen.findByText('source reply');
+  identity('copy');
+  fireEvent.change(screen.getByRole('textbox', { name: 'personality.identity.newName' }), { target: { value: 'May' } });
+  identity('copyConfirm');
+  await screen.findByRole('heading', { name: 'May' });
+  expect(screen.getByText(/personality[.]identity[.]fresh/)).toBeVisible();
+  expect(screen.queryByTestId('persona-custom-description')).toBeNull();
+  change('name', 'June');
+  click('try');
+  send('new trial');
+  await screen.findByText('fresh reply');
+  expect(call.mock.calls[1][0]).toMatchObject({ history: [], trial: { mode: 'initial' }, persona_override: {
+    name: 'June', description: 'Unpublished description', bootstrap: { opening_line: "I'm June." },
+    identity_core: { identity_statement: 'June likes Seven Mile Beach.' },
+  } });
+  expect(screen.queryByText('source reply')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Aster/ }));
+  await screen.findByRole('heading', { name: 'Seven' });
+  expect(screen.getByRole('textbox', { name: 'personality.fields.description' })).toHaveValue('Unpublished description');
+  expect(screen.getByRole('button', { name: 'personality.identity.copy' })).toBeDisabled();
+  fireEvent.click(screen.getByTestId('personality-create-card'));
+  await screen.findByRole('heading', { name: 'June' });
+  expect(personasApi.create).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByTestId('personality-save'));
+  await waitFor(() => expect(personasApi.create).toHaveBeenCalledTimes(1));
+  const created = vi.mocked(personasApi.create).mock.calls[0][0];
+  expect(created.persona_id).not.toBe(record.persona_id);
+  expect(created.locale).toBe('en');
+  expect(created.reference_dossier).toBeUndefined();
+  expect(created.config_json).not.toContain('private trial');
+  expect(created.config_json).not.toContain('new trial');
+  expect(personasApi.setActive).not.toHaveBeenCalled();
+  expect(personasApi.update).not.toHaveBeenCalled();
+});
+
+it('distinguishes presentation, expression and core. Only a confirmed core edit updates the original person', async () => {
+  vi.mocked(personasApi.update).mockImplementation(async (id, request) => ({ success: true, message: 'ok',
+    data: { ...record, persona_id: id, updated_at: 3, config: JSON.parse(request.config_json!) } }));
+  await open();
+  change('name', 'Nova');
+  expect(screen.getByText('personality.identity.presentation')).toBeVisible();
+  fireEvent.click(screen.getByText('personality.sections.idiolect'));
+  change('sentenceStyle', 'Friendly');
+  expect(screen.getByText('personality.identity.expression')).toBeVisible();
+  fireEvent.click(screen.getByText('personality.sections.identityCore'));
+  change('identityStatement', 'A different outlook');
+  expect(screen.getByText('personality.identity.core')).toBeVisible();
+  fireEvent.click(screen.getByTestId('personality-save'));
+  await screen.findByRole('dialog');
+  expect(personasApi.update).not.toHaveBeenCalled();
+  identity('saveConfirm');
+  await waitFor(() => expect(personasApi.update).toHaveBeenCalledWith('active', expect.objectContaining({
+    expected_updated_at: 2, presentation_locale: 'zh', name: 'Nova',
+  })));
+  expect(personasApi.create).not.toHaveBeenCalled();
+});
+
+it('confirms explicit discard, resetting answers, unsaved changes and undo', async () => {
+  vi.spyOn(preview, 'previewDraft').mockResolvedValueOnce(answer('trial message'));
+  await open();
+  change('name', 'Nova');
+  click('try');
+  send('try');
+  await screen.findByText('trial message');
+  identity('discard');
+  identity('discardConfirm');
+  await screen.findByRole('heading', { name: 'Aster' });
+  click('try');
+  expect(screen.queryByText('trial message')).toBeNull();
+  expect(screen.queryByText('personality.trial.undo')).toBeNull();
+  expect(personasApi.update).not.toHaveBeenCalled();
+});

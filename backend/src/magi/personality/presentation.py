@@ -10,7 +10,7 @@ from .loader import PersonalityConfig
 
 
 def with_name(config: PersonalityConfig, name: str, *, builtin: bool) -> PersonalityConfig:
-    """Bind only the preset's leading subject and an explicit self-introduction.
+    """Bind a leading subject in presets or paired self-introductions.
 
     Never substitute a name in examples, quotes, preferences or free-form stories.
     The returned config describes a single authored locale.
@@ -20,15 +20,19 @@ def with_name(config: PersonalityConfig, name: str, *, builtin: bool) -> Persona
     statement = core.identity_statement
     bootstrap = config.bootstrap
     if old and old != name:
-        if builtin and statement.startswith(old):
-            core = replace(core, identity_statement=name + statement[len(old):])
+        paired = False
         if bootstrap:
             text = bootstrap.opening_line
             for prefix in ("我是", "我叫", "I'm ", "I am "):
                 start = prefix + old
                 if text.startswith(start) and (text == start or text[len(start)] in "。，！？、,.!? "):
                     bootstrap = replace(bootstrap, opening_line=prefix + name + text[len(start):])
+                    paired = True
                     break
+        if (builtin or paired) and statement.startswith(old):
+            tail = statement[len(old):]
+            if not (old[-1].isascii() and tail and tail[0].isascii() and tail[0].isalnum()):
+                core = replace(core, identity_statement=name + tail)
     return replace(config, name=name, identity_core=core, bootstrap=bootstrap)
 
 

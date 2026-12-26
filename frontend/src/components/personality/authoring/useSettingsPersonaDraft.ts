@@ -35,6 +35,13 @@ export function useSettingsPersonaDraft(applyForm: (config: PersonalityConfig) =
     applyForm(next.config);
   }, [applyForm, publish, store]);
 
+  const beginCopy = useCallback((next: SettingsPersonaDraft) => {
+    if (active.current || store.read('current')) return false;
+    publish(next);
+    applyForm(next.config);
+    return true;
+  }, [applyForm, publish, store]);
+
   const pause = useCallback(() => {
     active.current = null;
     setDraft(null);
@@ -73,5 +80,5 @@ export function useSettingsPersonaDraft(applyForm: (config: PersonalityConfig) =
   const creation: SettingsPersonaCreation | null = draft
     ? { draft, onCreationDraftChange, onGenerated, clearDescription }
     : null;
-  return { creation, resumable, begin, pause, discard, edit };
+  return { creation, resumable, begin, beginCopy, pause, discard, edit };
 }

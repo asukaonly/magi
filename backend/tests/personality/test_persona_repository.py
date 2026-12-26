@@ -549,3 +549,30 @@ async def test_new_sichen_preserves_same_name_but_distinct_active_identity(repo)
     assert current.persona_id != previous
     assert (await repo.get(previous)).config.description == "My settings"
     assert await _ensure_active_persona(repo, "司辰") == previous
+
+
+@pytest.mark.asyncio
+async def test_custom_copy_gets_new_identity_and_rebinds_only_paired_names(repo):
+    config = persona_seed.load_preset("qihao", "en").to_dict()
+    config["identity_core"]["identity_statement"] = "Seven likes Seven Mile Beach."
+    config["bootstrap"]["opening_line"] = "I'm Seven."
+    data = json.dumps(config)
+    first = await repo.create(data)
+    await repo.set_active(first)
+    duplicate = await repo.create(data)
+    original = await repo.get(first)
+    copied = await repo.get(duplicate)
+    assert first != duplicate
+    assert await repo.get_active_id() == first
+    assert copied.slug != original.slug and not copied.is_builtin
+    await repo.update(duplicate, name="June", expected_updated_at=copied.updated_at)
+    renamed = await repo.get(duplicate)
+    assert renamed.identity_revision == copied.identity_revision
+    assert renamed.config.bootstrap.opening_line == "I'm June."
+    assert renamed.config.identity_core.identity_statement == "June likes Seven Mile Beach."
+    assert (await repo.get(first)).name == "Seven"
+
+    config["identity_core"]["identity_statement"] = "Seventeen small things."
+    custom = await repo.create(json.dumps(config))
+    await repo.update(custom, name="June", expected_updated_at=(await repo.get(custom)).updated_at)
+    assert (await repo.get(custom)).config.identity_core.identity_statement == "Seventeen small things."

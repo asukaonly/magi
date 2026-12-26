@@ -6271,6 +6271,26 @@
     }
   },
   "personality": {
+    "identity": {
+      "presentation": "Only the presentation changes. Shared history, agreements and thoughts stay intact.",
+      "expression": "The same person keeps shared history, relationship progress, agreements and existing thoughts.",
+      "core": "Shared history, relationship progress and agreements stay. Earlier perspectives stop informing replies, even if you restore the old wording.",
+      "ownZh": "Saving uses this Chinese version and stops updates from the built-in language pair.",
+      "ownEn": "Saving uses this English version and stops updates from the built-in language pair.",
+      "copy": "Copy as new",
+      "discard": "Discard edits",
+      "saveTitle": "Save as the same person?",
+      "saveConfirm": "Keep relationship and save",
+      "copyTitle": "Create a separate draft",
+      "copyHint": "Copy the current settings and avatar, including unsaved edits. The new person starts fresh, without shared experiences, agreements or thoughts. Boundaries you set for everyone still apply.",
+      "newName": "New name",
+      "copyConfirm": "Create draft",
+      "fresh": "This is a new person. Saving adds a separate entry and keeps your active chat partner.",
+      "occupied": "Resume or discard the existing new-persona draft before making another copy.",
+      "discardTitle": "Discard these edits?",
+      "discardHint": "Reload saved settings and clear this trial and its undo history.",
+      "discardConfirm": "Discard and reload"
+    },
     "tuning": {
       "title": "Fine-tune this reply",
       "hint": "Use this trial to adjust expression. Applying edits only changes the draft. Save to use it in real chats.",

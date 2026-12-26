@@ -105,6 +105,7 @@ const buildHookState = (overrides: Partial<Record<string, unknown>> = {}) => ({
   patch: vi.fn(), undo: vi.fn(), restoreDraft: vi.fn(), canUndo: false,
   selectPersonality: vi.fn(),
   startNewPersonality: vi.fn(),
+  copyPersonality: vi.fn(),
   cancelNewPersonality: vi.fn(),
   save: vi.fn(),
   switchPersonality: vi.fn(),

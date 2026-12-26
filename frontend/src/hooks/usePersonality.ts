@@ -25,6 +25,7 @@ import type { LanguageCode } from '@/api/modules/config';
 import { isPersonaConflict, persistCustomPersona, persistPersonaEdit, requirePersonaSnapshot } from '@/components/personality/authoring/persistCustomPersona';
 import { useSettingsPersonaDraft, type SettingsPersonaCreation } from '@/components/personality/authoring/useSettingsPersonaDraft';
 import { useDraftUndo, type DraftCheckpoint } from '@/components/personality/authoring/useDraftUndo';
+import { copyPersonaDraft } from '@/components/personality/authoring/settingsPersonaDraft';
 import { handleError } from '@/utils/error-handler';
 import { formatPersonaValidationIssues, validatePersonalityConfig } from '@/utils/personaValidation';
 
@@ -81,6 +82,7 @@ export interface UsePersonalityReturn {
   undo: () => void;
   selectPersonality: (id: string) => void;
   startNewPersonality: () => void;
+  copyPersonality: (name: string) => void;
   cancelNewPersonality: () => void;
   save: () => Promise<void>;
   switchPersonality: () => Promise<void>;
@@ -175,7 +177,7 @@ export function usePersonality(
   // ============================================================================
 
   const {
-    creation, resumable: hasNewDraft, begin: beginDraft, pause: pauseDraft,
+    creation, resumable: hasNewDraft, begin: beginDraft, beginCopy, pause: pauseDraft,
     discard: discardDraft, edit: editDraft,
   } = useSettingsPersonaDraft(setConfig);
   const isNewMode = creation !== null;
@@ -187,6 +189,7 @@ export function usePersonality(
     view.current.generation, baseline.current?.revision, creation?.draft.creation.draftId,
   ]));
   const authoredFields = creation?.draft.authoredFields;
+  const copy = creation?.draft.copy;
 
   const retainEdit = useCallback((next: PersonalityConfig) => {
     const saved = baseline.current;
@@ -220,14 +223,15 @@ export function usePersonality(
     fn(next);
     if (!personaChanged(next, configRef.current)) return;
     const saved = baseline.current;
-    if (saved && next.name !== configRef.current.name) {
+    if ((saved || copy) && next.name !== configRef.current.name) {
       // While an input is empty keep a stable binding for the next keystroke.
-      bindDisplayName(next, configRef.current.name || saved.config.name,
-        next.name || saved.config.name, saved.presentation.is_builtin);
+      const fallback = saved?.config.name ?? copy?.initialName ?? '';
+      bindDisplayName(next, configRef.current.name || fallback,
+        next.name || fallback, saved?.presentation.is_builtin ?? Boolean(copy?.bindSubject));
     }
     remember({ config: configRef.current, authoredFields }, next);
     applyDraft({ config: next });
-  }, [applyDraft, authoredFields, remember]);
+  }, [applyDraft, authoredFields, copy, remember]);
 
   // ============================================================================
   // Data Loading (registry-backed)
@@ -349,6 +353,14 @@ export function usePersonality(
     setSelectedId('__new__');
     beginDraft();
   }, [beginDraft, setSelectedId]);
+
+  const copyPersonality = useCallback((name: string) => {
+    const saved = baseline.current;
+    if (savePending.current || !saved || saved.id !== view.current.id ||
+        !name.trim() || !validatePersonalityConfig(configRef.current).isMinimumReady) return;
+    if (beginCopy(copyPersonaDraft(saved, configRef.current, name.trim()))) setSelectedId('__new__');
+    else toast.warning(t('personality.identity.occupied'));
+  }, [beginCopy, setSelectedId, t]);
 
   const cancelNewPersonality = useCallback(() => {
     if (savePending.current) return;
@@ -554,6 +566,7 @@ export function usePersonality(
     undo,
     selectPersonality,
     startNewPersonality,
+    copyPersonality,
     cancelNewPersonality,
     save,
     switchPersonality,

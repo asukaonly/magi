@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { DEFAULT_PERSONALITY_CONFIG, personalityConfigSchema, type PersonalityConfig } from '@/api/modules/personas';
 import type { LanguageCode } from '@/api/modules/config';
 import { isRecord } from '@/utils/value-guards';
+import { bindDisplayName, type PersonaBaseline } from './personaPresentation';
 import {
   createEmptyCreationDraft, creationDraftSchema, customPersonaDraftSchema,
   type GeneratedPersonaDraft,
@@ -13,6 +14,7 @@ export const settingsPersonaDraftSchema = z.object({
   creation: creationDraftSchema,
   config: personalityConfigSchema,
   authoredFields: z.array(z.string()),
+  copy: z.object({ originalName: z.string(), initialName: z.string(), bindSubject: z.boolean() }).optional(),
   origin: customPersonaDraftSchema.pick({
     originalDescription: true, intent: true, referenceDossier: true,
   }).optional(),
@@ -22,6 +24,18 @@ export type SettingsPersonaDraft = z.infer<typeof settingsPersonaDraftSchema>;
 
 export function newSettingsPersonaDraft(): SettingsPersonaDraft {
   return { creation: createEmptyCreationDraft(), config: structuredClone(blank), authoredFields: [] };
+}
+
+/** Start a separate person from visible authored fields only. No source key, relationship or evidence. */
+export function copyPersonaDraft(baseline: PersonaBaseline, source: PersonalityConfig, name: string): SettingsPersonaDraft {
+  const config = structuredClone(source);
+  const bindSubject = baseline.presentation.is_builtin;
+  bindDisplayName(config, config.name, name, bindSubject);
+  config.name = name;
+  return {
+    creation: { ...createEmptyCreationDraft(), authoringLocale: baseline.presentation.locale },
+    config, authoredFields: [], copy: { originalName: source.name, initialName: name, bindSubject },
+  };
 }
 
 // Lists are edited as one field. Editing one register must leave its siblings generatable.

@@ -59,11 +59,27 @@ refresh while the original voice and translations keep receiving updates. The
 name field offers a reset to the authored name. The editor flags other
 mentions of the previous name so the user can review them. A pending draft
 retains its original presentation and optimistic version across selection changes. The opening introduction
-and the preset's leading self-reference use the current name. Other mentions,
+and the preset's leading self-reference use the current name. A custom
+persona can have the same paired opening and leading subject. Other mentions,
 historical message text and evidence keep their original wording. Editing
 personality content takes ownership of the selected version. Reordering keeps
 both presentations. Display changes preserve ID, journal eligibility and first
 contact progress.
+
+The editor explains changes before saving. Changes to expression, scenario
+behavior and relationship guidance keep the same identity and grounded
+perspectives. A core edit keeps the relationship and shared events but starts
+a new revision of the person's perspectives. Require explicit confirmation
+for this change or for taking ownership of a translated preset. Reverting
+the text later cannot resurrect earlier perspectives.
+
+**Copy as new** starts an independent draft from the displayed version,
+including unsaved fields and the avatar. It creates a new ID without
+activating it or copying reference verification, trial messages, relationship
+state, personal agreements, experiences, or thoughts. The original draft
+remains available. Resolve a pending new draft before making another copy.
+Shared owner knowledge remains subject to its own permissions and protections
+for all personas still apply.
 
 May is first and recommended by default. The knowledge-partner quick setup
 selects Iris. Explicit choices take precedence. The older `sichen` preset

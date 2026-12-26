@@ -22,17 +22,19 @@ export interface PersonaBaseline {
 export function bindDisplayName(config: PersonalityConfig, old: string, name: string, builtin: boolean) {
   if (!old || old === name) return;
   const core = config.identity_core;
-  if (builtin && core.identity_statement.startsWith(old)) {
-    core.identity_statement = name + core.identity_statement.slice(old.length);
-  }
-  if (!config.bootstrap) return;
-  const text = config.bootstrap.opening_line;
+  let paired = false;
+  const text = config.bootstrap?.opening_line ?? '';
   for (const prefix of ['我是', '我叫', "I'm ", 'I am ']) {
     const start = prefix + old;
-    if (text.startsWith(start) && (text === start || '。，！？、,.!? '.includes(text[start.length]))) {
+    if (config.bootstrap && text.startsWith(start) && (text === start || '。，！？、,.!? '.includes(text[start.length]))) {
       config.bootstrap.opening_line = prefix + name + text.slice(start.length);
-      return;
+      paired = true;
+      break;
     }
+  }
+  if ((builtin || paired) && core.identity_statement.startsWith(old)) {
+    const tail = core.identity_statement.slice(old.length);
+    if (!(old.charCodeAt(old.length - 1) <= 127 && /^[A-Za-z0-9]/.test(tail))) core.identity_statement = name + tail;
   }
 }
 
@@ -41,6 +43,16 @@ export function renamedBaseline(baseline: PersonaBaseline, name: string): Person
   bindDisplayName(updated, updated.name, name, baseline.presentation.is_builtin);
   updated.name = name;
   return updated;
+}
+
+export type PersonaEditImpact = 'presentation' | 'expression' | 'core';
+
+export function editImpact(baseline: PersonaBaseline, next: PersonalityConfig): PersonaEditImpact {
+  const expected = renamedBaseline(baseline, next.name);
+  expected.description = next.description;
+  expected.avatar = next.avatar;
+  if (JSON.stringify(expected.identity_core) !== JSON.stringify(next.identity_core)) return 'core';
+  return JSON.stringify(expected) === JSON.stringify(next) ? 'presentation' : 'expression';
 }
 
 export function mentionsPreviousName(config: PersonalityConfig, old: string) {

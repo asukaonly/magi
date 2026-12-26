@@ -5,7 +5,6 @@ import {
   Check,
   Loader2,
   Plus,
-  RefreshCw,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -14,7 +13,8 @@ import { Button } from '@/components/ui/button';
 import { InlineLoadError } from '@/components/ui/inline-load-error';
 import { ProtectedImage } from '@/components/media/ProtectedImage';
 import type { LanguageCode } from '@/api/modules/config';
-import { mentionsPreviousName } from './authoring/personaPresentation';
+import { IdentityImpact, PersonaSaveActions } from './authoring/PersonaSaveActions';
+import { editImpact, mentionsPreviousName } from './authoring/personaPresentation';
 import { PersonaWorkbench } from './trial/PersonaWorkbench';
 import { SettingsPersonaCreator } from './authoring/SettingsPersonaCreator';
 import {
@@ -74,7 +74,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
     // Actions
     patch, restoreDraft, canUndo, undo,
     selectPersonality,
-    startNewPersonality,
+    startNewPersonality, copyPersonality,
     cancelNewPersonality,
     save,
     switchPersonality,
@@ -98,6 +98,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
   }, [selectedId, avatarValue]);
 
   const busy = generating || uploadingAvatar || saving || loading;
+  const impact = baseline && canSavePersona ? editImpact(baseline, config) : undefined;
   const detailHeader = React.useRef<HTMLDivElement>(null);
   const acceptedRevision = creation?.draft.origin ? creation.draft.creation.revision : null;
   React.useEffect(() => {
@@ -341,29 +342,12 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
                   >
                     {t('personality.discardDraft')}
                   </Button>
-                ) : (
-                  <Button
-                    variant="ghost"
-                    aria-label={t('personality.reload')}
-                    title={t('personality.reload')}
-                    onClick={asEventHandler(reload)}
-                    disabled={saving || uploadingAvatar || loading}
-                    size="sm"
-                    className="h-8 w-8 px-0 text-muted-foreground"
-                  >
-                    <RefreshCw size={15} />
-                  </Button>
-                )}
-                <Button
-                  data-testid="personality-save"
-                  onClick={asEventHandler(save)}
-                  disabled={!canSavePersona || saving || uploadingAvatar || generating || loading || conflict}
-                  size="sm"
-                  className="rounded-md"
-                >
-                  <Check className="mr-2 h-4 w-4" />
-                  {saving ? t('personality.saving') : t('personality.save')}
-                </Button>
+                ) : null}
+                <PersonaSaveActions key={selectedId + '/' + baseline?.revision}
+                  baseline={baseline} busy={busy} saving={saving} impact={impact}
+                  disabled={!canSavePersona || busy || conflict} save={save} reload={reload}
+                  canCopy={!missingFields.length} occupied={hasNewDraft} onCopy={copyPersonality}
+                />
                 {!isNewMode && (
                   <Button
                     variant="ghost"
@@ -379,6 +363,16 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
                 )}
               </div>
             </div> : null}
+            {baseline && impact && <p role="status" className="text-xs leading-5 text-muted-foreground">
+              <IdentityImpact baseline={baseline} impact={impact} />
+            </p>}
+            {creation?.draft.copy && <p role="status" className="text-xs leading-5 text-muted-foreground">
+              {t('personality.identity.fresh')}
+              {mentionsPreviousName(config, creation.draft.copy.originalName) && (
+                <> {t('personality.checkName', { name: creation.draft.copy.originalName })}</>
+              )}
+            </p>}
+            {baseline && hasNewDraft && <p className="text-xs text-muted-foreground">{t('personality.identity.occupied')}</p>}
           </section>
           {loading ? (
             <div className="flex min-h-[360px] items-center justify-center rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.42)]">
@@ -391,7 +385,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
               draft={{ config, authoredFields: creation?.draft.authoredFields }} baseline={baseline}
               blocked={busy || conflict || Boolean(missingFields.length || creation?.draft.creation.description.trim())}
               missingFields={missingFields} busy={busy} undo={undo} canUndo={canUndo} restoreDraft={restoreDraft}>
-              {creation && (
+              {creation && !creation.draft.copy && (
                 <SettingsPersonaCreator
                   key={creation.draft.creation.draftId}
                   session={creation}
