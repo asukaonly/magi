@@ -342,7 +342,7 @@ async def test_protected_derivation_rechecks_original_authority(change):
 async def test_handoff_binds_the_original_private_sender_even_between_two_approved_accounts(monkeypatch):
     from dataclasses import replace
 
-    from magi.agent.background.contracts import BackgroundTaskSpec, BackgroundTaskTriggerSource
+    from magi.agent.background.contracts import BackgroundTaskSpec
     from magi.agent.background.launch import build_spec_from_request
     from magi.agent.execution.checkpoint import AgentRunCheckpoint
     from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningState
@@ -371,6 +371,8 @@ async def test_handoff_binds_the_original_private_sender_even_between_two_approv
         source=origin.registry_key, requester="local_user", content="hello", turn_id="t", ingress=ingress,
     )
     context.active_run.trigger = trigger
+    context.active_run.root_turn_id = "t"
+    context.session_run_id = "run"
     use = await coordinator.memory_use(context)
     assert use.permits_private("local_user")
     policy = ReasoningPolicy()
@@ -379,14 +381,13 @@ async def test_handoff_binds_the_original_private_sender_even_between_two_approv
             context=context, capabilities=SimpleNamespace(tools=[]),
             prompt_context=SimpleNamespace(self_memory=SimpleNamespace(before_dispatch=use.recheck)),
         ),
-        trigger_source=BackgroundTaskTriggerSource.USER,
         trigger=trigger,
-        agent_run_checkpoint=AgentRunCheckpoint(
+        checkpoint=AgentRunCheckpoint(
             run_id="run", user_id="local_user", session_id="s", turn_id="t",
             requires_authorization=True, allow_memory_lookup=True,
             messages=[{"role": "user", "content": "hello"}], effective_system_prompt="system",
             iteration=1, reasoning_policy=policy, reasoning_state=ReasoningState.start(policy),
-        ).to_dict(),
+        ),
     )
     await spec.verify_access()
     restored = BackgroundTaskSpec.from_dict(spec.to_dict())

@@ -240,11 +240,12 @@ class BackgroundTaskManager:
         spec: BackgroundTaskSpec,
         *,
         task_id: str | None = None,
+        cancel_token: CancelToken | None = None,
         on_admitted: Callable[[str], Awaitable[None]] | None = None,
     ) -> BackgroundTask:
         """Publish a durable handle before allowing the dispatcher to run."""
         task = BackgroundTask.new(spec, task_id=task_id)
-        await self._admit_tasks([task], cancel_token=None, on_admitted=on_admitted)
+        await self._admit_tasks([task], cancel_token=cancel_token, on_admitted=on_admitted)
         return task
 
     async def enqueue_group(

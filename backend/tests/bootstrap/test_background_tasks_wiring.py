@@ -21,7 +21,9 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
     import asyncio
     from types import SimpleNamespace
     import magi.bootstrap.background_tasks as bootstrap
-    from magi.agent.background import BackgroundTaskTriggerSource
+    from magi.agent.run_triggers import build_user_message_trigger
+    from magi.agent.task_agents.handlers.run_contracts import AgentRun
+    from magi.control.cancel import null_cancel_token
     from magi.agent.background.executor import BackgroundTaskRunResult
     from magi.agent.execution.checkpoint import AgentRunCheckpoint
     from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningState
@@ -67,12 +69,17 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
                 iteration=1,
                 reasoning_policy=policy,
                 reasoning_state=ReasoningState.start(policy),
-            ).to_dict()
+            )
+            trigger = build_user_message_trigger(
+                source="api", requester="owner", content=f"goal-{index}", turn_id=f"turn-{index}",
+            )
             request = SimpleNamespace(
                 mode=None,
                 admission=None,
                 capabilities=SimpleNamespace(tools=[]),
                 context=SimpleNamespace(
+                    active_run=AgentRun("session", checkpoint.run_id, root_turn_id=checkpoint.turn_id, trigger=trigger),
+                    session_run_id=checkpoint.run_id, session_run_revision=0,
                     user_id="owner",
                     session_id="session",
                     latest_user_message=f"goal-{index}",
@@ -81,8 +88,7 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
             )
             result = await wiring.launch_service.enqueue_from_request(
                 request,
-                trigger_source=BackgroundTaskTriggerSource.RULE,
-                agent_run_checkpoint=checkpoint,
+                trigger=trigger, checkpoint=checkpoint, cancel_token=null_cancel_token(),
             )
             ids.append(result.message_payload["background_task_id"])
         await asyncio.wait_for(three_started.wait(), 2)

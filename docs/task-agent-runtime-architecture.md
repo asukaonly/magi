@@ -1402,6 +1402,10 @@ Manual detach resolves the registered control by session and run ID, checks
 the original requester and any supplied root turn, and acknowledges the
 actual root. The client clears pending state for a rejected or mismatched
 acknowledgement. A later run cannot consume an earlier turn's button click.
+The handler captures the admitted trigger before execution. Handoff checks
+the speaker, session, root turn, run ID, revision and trigger against the
+admission snapshot and forwards the live abort token through the pending
+task transaction. It never looks up a new recipient by session after running.
 Its launch service requires the complete `AgentRunCheckpoint`; it never rebuilds
 a chat prompt from a goal string or silently falls back to a generic headless
 prompt. Scheduled, batch, and other standalone background work construct their

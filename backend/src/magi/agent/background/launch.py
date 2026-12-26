@@ -97,9 +97,8 @@ def _derive_title(user_message: str) -> str:
 def build_spec_from_request(
     request: "ExecutionRequest",
     *,
-    trigger_source: BackgroundTaskTriggerSource,
-    agent_run_checkpoint: dict[str, Any],
-    trigger: "RunTrigger | None" = None,
+    trigger: "RunTrigger",
+    checkpoint: AgentRunCheckpoint,
     timeout_seconds: int | None = None,
     max_iterations: int = 50,
 ) -> BackgroundTaskSpec:
@@ -110,26 +109,24 @@ def build_spec_from_request(
     unified-loop checkpoint is validated here so retries resume governance state,
     model context, tools, and reasoning policy together.
     """
-    checkpoint = AgentRunCheckpoint.from_dict(agent_run_checkpoint)
     context = request.context
     latest_payload = getattr(context, "latest_payload", None)
     turn_id = getattr(latest_payload, "turn_id", None) or ""
-    active_run = getattr(context, "active_run", None)
-    task_budget_root_turn_id = (
-        str(getattr(active_run, "root_turn_id", "") or "").strip()
-        or str(getattr(latest_payload, "root_turn_id", "") or "").strip()
-        or str(turn_id).strip()
-        or None
-    )
+    active_run = context.active_run
+    if (
+        active_run is None or active_run.session_id != context.session_id
+        or active_run.run_id != checkpoint.run_id or active_run.run_id != context.session_run_id
+        or active_run.revision != context.session_run_revision
+        or not turn_id or active_run.root_turn_id != turn_id
+    ):
+        raise PermissionError("Chat handoff does not match the admitted root run")
+    if trigger.requester != context.user_id or trigger != active_run.trigger:
+        raise PermissionError("Chat handoff origin changed during execution")
     workspace_path = str(getattr(latest_payload, "workspace_path", "") or "").strip() or None
     user_message = context.latest_user_message or ""
     memory = getattr(getattr(request, "prompt_context", None), "self_memory", None)
     check = getattr(memory, "before_dispatch", None)
     checkpoint.verify_origin(context.user_id, context.session_id, turn_id or None, authorized=check is not None)
-    if trigger is not None and trigger.requester != context.user_id:
-        raise PermissionError("Background requester does not match the original speaker")
-    if check and trigger != getattr(active_run, "trigger", None):
-        raise PermissionError("Background recipients must match the authorized run")
     return BackgroundTaskSpec(
         user_id=context.user_id,
         session_id=context.session_id or "",
@@ -142,16 +139,16 @@ def build_spec_from_request(
             rules_to_strings(getattr(request, "skill_preapproval_rules", ()))
         ),
         workspace_path=workspace_path,
-        trigger_source=trigger_source,
+        trigger_source=BackgroundTaskTriggerSource.from_trigger(trigger),
         trigger=trigger,
         timeout_seconds=timeout_seconds,
         max_iterations=max_iterations,
-        task_budget_root_turn_id=task_budget_root_turn_id,
+        task_budget_root_turn_id=turn_id,
         agent_run_checkpoint=checkpoint.to_dict(),
         before_dispatch=check,
         origin_owner_ref=(
             getattr(context, "origin_owner_ref", None)
-            if check and trigger and trigger.trigger_type == "external_inbound" else None
+            if check and trigger.trigger_type == "external_inbound" else None
         ),
         allow_memory_lookup=checkpoint.allow_memory_lookup,
     )
@@ -163,14 +160,7 @@ def build_spec_from_request(
 
 
 class BackgroundLaunchService:
-    """Enqueue-a-background-task service for the chat runtime.
-
-    The service is deliberately handler-agnostic: it returns a plain
-    :class:`ExecutionResult` that any caller (phase 3d will wire the
-    coordinator / AgentRunHandler) can forward as the turn's
-    final result. The ack text is built via an injectable callback so
-    product surfaces can localise it without touching runtime code.
-    """
+    """Admit a checkpoint for the exact foreground run and return its durable handle."""
 
     def __init__(
         self,
@@ -185,9 +175,9 @@ class BackgroundLaunchService:
         self,
         request: "ExecutionRequest",
         *,
-        trigger_source: BackgroundTaskTriggerSource,
-        agent_run_checkpoint: dict[str, Any],
-        trigger: "RunTrigger | None" = None,
+        trigger: "RunTrigger",
+        checkpoint: AgentRunCheckpoint,
+        cancel_token: CancelToken,
         timeout_seconds: int | None = None,
         max_iterations: int = 50,
     ) -> "ExecutionResult":
@@ -198,21 +188,19 @@ class BackgroundLaunchService:
 
         spec = build_spec_from_request(
             request,
-            trigger_source=trigger_source,
             trigger=trigger,
             timeout_seconds=timeout_seconds,
             max_iterations=max_iterations,
-            agent_run_checkpoint=agent_run_checkpoint,
+            checkpoint=checkpoint,
         )
-        task = await self._manager.enqueue(spec)
+        task = await self._manager.enqueue(spec, cancel_token=cancel_token)
         ack = self._ack_builder(spec, task)
         logger.info(
             "background task enqueued",
             task_id=task.task_id,
             user_id=spec.user_id,
             session_id=spec.session_id,
-            trigger_source=trigger_source.value,
-            title=spec.title,
+            trigger_source=spec.trigger_source.value,
         )
         turn_id = getattr(getattr(request.context, "latest_payload", None), "turn_id", None)
         return ExecutionResult(

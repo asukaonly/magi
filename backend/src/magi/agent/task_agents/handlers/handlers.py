@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import nullcontext
+from copy import deepcopy
 
 from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any, Callable
@@ -17,7 +19,8 @@ from ....agent.background.launch import BackgroundLaunchService
 from magi.control.run_control import DetachSignal, RunControl
 from ....agent.turn_input import UserTurnInput
 from ....agent.execution.action_claims import requires_claim_review
-from ....agent.execution.function_calling import AgentRunRequest
+from ....agent.execution.function_calling import AgentRunRequest, ExecutionOutcome
+from ....llm.cancellable_client import pre_poll_run_control
 from ....llm.streaming_events import stream_scope
 from ....agent.execution.reasoning import ReasoningPolicy
 from ....agent.execution.run_plan_port import BoundRunPlanReader
@@ -45,7 +48,6 @@ from ..common import (
 from ..common.service_protocols import (
     PromptServiceProtocol,
 )
-from .runtime_control import FunctionCallingRuntimeControlMixin
 from .handler_helpers import (
     MEMORY_QUERY_GUIDANCE_BLOCK,
     MEMORY_CHANGE_GUIDANCE,
@@ -295,7 +297,7 @@ def _build_common_cancel_token(
     )
 
 
-class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
+class AgentRunHandler(BaseExecutionHandler):
     """Prepare and execute every ordinary user turn through the unified loop."""
 
     mode = None
@@ -526,29 +528,39 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
                 ),
             )
         control: RunControl = request.context.control
-        if self._deps.background_launch_service is not None:
-            control.detach_signal = DetachSignal()
+        launch = self._deps.background_launch_service
+        active = request.context.active_run
+        trigger = deepcopy(active.trigger) if launch is not None and active is not None else None
+        control.detach_signal = DetachSignal() if trigger is not None else None
         try:
             async with stream_scope(None) if guarded else nullcontext():
-                execution_outcome = await self._execute_orchestrator_run(
-                    request,
-                    execution_workspace=execution_workspace,
-                    turn_id=turn_id,
-                    control=control,
+                outcome = await self._execute_orchestrator_run(
+                    request, execution_workspace=execution_workspace, turn_id=turn_id, control=control,
                 )
-
-            fc_result = self._build_execution_result(
-                request=request,
-                execution_outcome=execution_outcome,
-                turn_id=turn_id,
-                streamed=streaming_enabled and execution_outcome.status == "completed" and not execution_outcome.streaming_held,
-            )
-            handoff = await self._maybe_handoff_detached_outcome(request, fc_result)
-            if handoff is not None:
-                return handoff
-            return fc_result
         finally:
             control.detach_signal = None
+
+        if outcome.detached:
+            if launch is not None and trigger is not None and outcome.snapshot is not None:
+                try:
+                    return await launch.enqueue_from_request(
+                        request, checkpoint=outcome.snapshot, trigger=trigger, cancel_token=control.abort_token,
+                    )
+                except asyncio.CancelledError:
+                    await pre_poll_run_control(control)
+                    raise
+                except Exception as exc:
+                    logger.warning("Chat handoff failed", error_type=type(exc).__name__)
+            await pre_poll_run_control(control)
+            outcome = ExecutionOutcome(
+                status="failed", content="", failure_reason="handoff_failed", iterations=outcome.iterations,
+            )
+        return self._build_execution_result(
+            request=request,
+            execution_outcome=outcome,
+            turn_id=turn_id,
+            streamed=streaming_enabled and outcome.succeeded and not outcome.streaming_held,
+        )
 
     async def _execute_orchestrator_run(
         self,
@@ -557,7 +569,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         execution_workspace: str | None,
         turn_id: str | None,
         control: RunControl,
-    ) -> Any:
+    ) -> ExecutionOutcome:
         return await self._deps.function_calling_orchestrator.run(
             self._build_agent_run_request(
                 request,
