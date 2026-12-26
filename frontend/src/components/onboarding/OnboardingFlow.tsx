@@ -366,11 +366,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   const invalidatePersonaConfirmation = personaConfirmation.invalidate;
   const confirmPersonaSelection = (): Promise<boolean> =>
-    personaConfirmation.confirm(() => {
+    personaConfirmation.confirm((saved) => {
+      const current = onboardingProgressRef.current;
       saveProgress(
         readConfig(),
-        seedSlug,
-        onboardingProgressRef.current.customPersonas,
+        current.seedSlug,
+        current.customPersonas.map((draft) => draft.personaId === selectedCustomPersona?.personaId
+          ? { ...draft, saved }
+          : draft),
       );
     });
 
@@ -690,7 +693,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
 
     const next = Math.min(steps.length - 1, current + 1);
-    saveProgress(readConfig(), seedSlug, customPersonas, next);
+    saveProgress(readConfig(), seedSlug, undefined, next);
   };
 
   const handlePrev = () => {
@@ -855,7 +858,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
             saveProgress(
               readConfig(),
               saved.seedSlug,
-              drafts,
+              drafts.map((draft) => ({
+                ...draft,
+                saved: saved.customPersonas.find((item) => item.personaId === draft.personaId)?.saved,
+              })),
             );
           }}
           onCreationDraftChange={(draft) => {

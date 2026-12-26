@@ -1,0 +1,47 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_PERSONALITY_CONFIG, personasApi } from '@/api/modules/personas';
+import { persistCustomPersona } from '@/components/personality/authoring/persistCustomPersona';
+
+const config = { ...DEFAULT_PERSONALITY_CONFIG, name: 'Aster' };
+const saved = { updatedAt: 10, revision: 1 };
+const draft = { personaId: 'p1', config, revision: 2, locale: 'en' as const, saved };
+const snapshot = {
+  persona_id: 'p1', locale: 'en', is_builtin: false, name: 'Aster', avatar_path: '',
+  slug: 'aster', group_name: '', sort_order: 1, seed_slug: null,
+  config, updated_at: 11, created_at: 10,
+};
+const response = { success: true, data: snapshot, message: '' };
+
+describe('custom persona save points', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('does not overwrite a concurrent edit or accept an earlier version', async () => {
+    const conflict = { status: 409 };
+    const update = vi.spyOn(personasApi, 'update').mockRejectedValue(conflict);
+    vi.spyOn(personasApi, 'get').mockResolvedValue({
+      ...response, data: { ...snapshot, config: { ...config, description: 'edited elsewhere' } },
+    });
+    await expect(persistCustomPersona(draft)).rejects.toBe(conflict);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('acknowledges only the exact draft on retry after losing the response', async () => {
+    vi.spyOn(personasApi, 'update').mockRejectedValue({ status: 409 });
+    const get = vi.spyOn(personasApi, 'get').mockResolvedValue(response);
+    await expect(persistCustomPersona(draft)).resolves.toEqual(snapshot);
+    expect(get).toHaveBeenCalledWith('p1');
+  });
+
+  it('rejects an old create response even if it carries the expected id', async () => {
+    vi.spyOn(personasApi, 'create').mockResolvedValue({
+      ...response, data: { ...snapshot, config: { ...config, name: 'Previous' } },
+    });
+    await expect(persistCustomPersona({ ...draft, saved: undefined })).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('rejects a malformed saved revision before writing', async () => {
+    const update = vi.spyOn(personasApi, 'update');
+    await expect(persistCustomPersona({ ...draft, saved: { ...saved, updatedAt: NaN } })).rejects.toThrow('save point');
+    expect(update).not.toHaveBeenCalled();
+  });
+});

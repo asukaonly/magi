@@ -41,6 +41,7 @@
     "personaSetupTimedOut": "人格启用暂时没有返回，请留在这里重试。",
     "personaSelectionRequired": "请先选择一个人格再继续。",
     "personaUnavailable": "选中的人格暂时不可用，请重新选择或重试。",
+    "personaSaveConflict": "中心已保存了另一版人格。已保留当前草稿，未覆盖中心的修改。",
     "personaActivationFailed": "选中的人格没有成功启用，请重试。",
     "requiredFieldMissing": "请先补全必填项再继续。",
     "chooseModeFirst": "请先选择模式再继续。",

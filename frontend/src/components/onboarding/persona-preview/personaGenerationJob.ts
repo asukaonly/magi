@@ -138,6 +138,7 @@ export async function runPersonaGenerationJob({
       intent,
       referenceDossier: response.reference_dossier,
       revision: workingDraft.revision,
+      authoringLocale: targetLanguage === "Chinese" ? "zh" : "en",
     };
     if (workingDraft.editingPersonaSlug) {
       clearTranscript(slug);

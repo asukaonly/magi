@@ -1,3 +1,5 @@
+import type { LanguageCode } from "@/api/modules/config";
+import type { PersonaSavePoint } from "@/components/personality/authoring/persistCustomPersona";
 import type { PreviewTurn } from "../../../api/modules/chatPreview";
 import type {
   PersonaFidelityLevel,
@@ -31,6 +33,8 @@ export interface CustomPersonaDraft {
   intent?: PersonaGenerationIntent;
   referenceDossier?: PersonaReferenceDossier;
   revision?: number;
+  authoringLocale?: LanguageCode;
+  saved?: PersonaSavePoint;
 }
 
 export interface PersonaCreationDraft {

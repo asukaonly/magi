@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { personasApi } from "../../api/modules/personas";
+import type { LanguageCode } from "@/api/modules/config";
+import {
+  isPersonaConflict,
+  persistCustomPersona,
+  type PersonaSavePoint,
+} from "@/components/personality/authoring/persistCustomPersona";
 import type { CustomPersonaDraft } from "./PersonaPreviewChat";
 
 const PERSONA_SETUP_TIMEOUT_MS = 15_000;
@@ -39,7 +45,7 @@ function withTimeout<T>(
 
 interface UsePersonaConfirmationOptions {
   seedSlug: string | null;
-  seedLocale: string;
+  seedLocale: LanguageCode;
   selectedCustomPersona: CustomPersonaDraft | null;
 }
 
@@ -63,6 +69,8 @@ export function usePersonaConfirmation({
             seedSlug,
             selectedCustomPersona?.personaId ?? null,
             selectedCustomPersona?.config ?? null,
+            selectedCustomPersona?.referenceDossier ?? null,
+            selectedCustomPersona?.revision ?? null,
           ])
         : null,
     [seedSlug, selectedCustomPersona],
@@ -87,7 +95,7 @@ export function usePersonaConfirmation({
   }, []);
 
   const confirm = useCallback(
-    async (persistSelection?: () => void): Promise<boolean> => {
+    async (persistSelection: (saved: PersonaSavePoint) => void): Promise<boolean> => {
       const selectedFingerprint = fingerprint;
       const selectedSlug = seedSlug;
       const customDraft = selectedCustomPersona;
@@ -125,20 +133,14 @@ export function usePersonaConfirmation({
       const runConfirmation = async () => {
         let personaId: string;
         if (customDraft) {
-          persistSelection?.();
-          const created = await personasApi.create({
-            persona_id: customDraft.personaId,
-            slug: customDraft.slug,
-            config_json: JSON.stringify(customDraft.config),
-            locale: seedLocale,
-            reference_dossier: customDraft.referenceDossier,
+          const revision = customDraft.revision ?? 1;
+          const snapshot = await persistCustomPersona({
+            ...customDraft,
+            locale: customDraft.authoringLocale ?? seedLocale,
+            revision,
           });
           assertCurrentRequest();
-          if (created?.data?.persona_id !== customDraft.personaId) {
-            throw new PersonaConfirmationError(
-              t("messages.personaActivationFailed"),
-            );
-          }
+          persistSelection({ revision, updatedAt: snapshot.updated_at });
           personaId = customDraft.personaId;
         } else {
           await personasApi.seed(seedLocale);
@@ -194,7 +196,9 @@ export function usePersonaConfirmation({
         setError(
           caught instanceof PersonaConfirmationError
             ? caught.message
-            : t("messages.personaActivationFailed"),
+            : isPersonaConflict(caught)
+              ? t("messages.personaSaveConflict")
+              : t("messages.personaActivationFailed"),
         );
         return false;
       }

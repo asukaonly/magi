@@ -41,6 +41,7 @@
     "personaSetupTimedOut": "Persona setup did not return in time. Stay here and try again.",
     "personaSelectionRequired": "Choose a persona before continuing.",
     "personaUnavailable": "The selected persona is unavailable. Choose another persona or try again.",
+    "personaSaveConflict": "The center has a different version. Your draft is still here and the saved version was left untouched.",
     "personaActivationFailed": "Magi could not activate the selected persona. Try again.",
     "requiredFieldMissing": "Please complete required fields before continuing.",
     "chooseModeFirst": "Please select a mode before continuing.",

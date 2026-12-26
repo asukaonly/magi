@@ -286,6 +286,25 @@ function deferred<T>(): {
   return { promise, resolve };
 }
 
+const generatedPersonaDetail = (config: ReturnType<typeof generatedPersonaConfig>, updatedAt = 14) => ({
+  success: true,
+  message: "ok",
+  data: {
+    persona_id: CUSTOM_PERSONA_ID,
+    slug: `onboarding-custom-${CUSTOM_PERSONA_ID}`,
+    locale: "zh",
+    is_builtin: false,
+    seed_slug: null,
+    name: config.name,
+    config,
+    avatar_path: "",
+    group_name: "general",
+    sort_order: 0,
+    created_at: 12,
+    updated_at: updatedAt,
+  },
+});
+
 const generatedPersonaConfig = () => ({
   name: "Sage",
   avatar: "",
@@ -2701,14 +2720,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
       data: generated,
       stages: [],
     } as any);
-    const createSpy = vi.spyOn(personasApi, "create").mockResolvedValue({
-      success: true,
-      data: {
-        persona_id: CUSTOM_PERSONA_ID,
-        name: "Sage",
-        slug: `onboarding-custom-${CUSTOM_PERSONA_ID}`,
-      },
-    } as any);
+    const createSpy = vi.spyOn(personasApi, "create").mockResolvedValue(generatedPersonaDetail(generated));
 
     render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) }} />);
 
@@ -2766,6 +2778,44 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await waitFor(() => expect(completeOnboarding).toHaveBeenCalledTimes(1));
     expect(createSpy).toHaveBeenCalledTimes(1);
     expect(personasApi.setActive).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates the stored version when returning to adjust a custom persona", async () => {
+    const user = userEvent.setup();
+    localStorageMock.getItem.mockReturnValue(null);
+    vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(CUSTOM_PERSONA_ID);
+    const initial = generatedPersonaConfig();
+    const revised = { ...initial, idiolect: { ...initial.idiolect, sentence_style: "shorter and more direct" } };
+    vi.spyOn(personasApi, "generateWithProgress").mockResolvedValue({
+      success: true, message: "ok", data: initial, stages: [],
+    });
+    const created = vi.spyOn(personasApi, "create").mockResolvedValue(generatedPersonaDetail(initial));
+    const updated = vi.spyOn(personasApi, "update").mockResolvedValue(generatedPersonaDetail(revised, 15));
+    vi.spyOn(personasApi, "adjust").mockResolvedValue({ success: true, message: "ok", data: revised });
+
+    render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) }} />);
+    await enterPersonaStep(user);
+    await user.click(screen.getByTestId("persona-create-custom"));
+    await user.type(screen.getByTestId("persona-custom-description"), "a wise mentor");
+    await user.click(screen.getByTestId("persona-custom-generate"));
+    await screen.findByTestId("persona-adjustment-input");
+    await user.click(screen.getByRole("button", { name: "actions.next" }));
+    await screen.findByText("firstContext.title");
+    await user.click(screen.getByRole("button", { name: "actions.previous" }));
+    await user.type(await screen.findByTestId("persona-adjustment-input"), "Speak more directly");
+    await user.click(screen.getByTestId("persona-adjustment-submit"));
+    await waitFor(() => expect(personasApi.adjust).toHaveBeenCalled());
+    await user.click(screen.getByRole("button", { name: "actions.next" }));
+    await screen.findByText("firstContext.title");
+    expect(created).toHaveBeenCalledTimes(1);
+    expect(updated).toHaveBeenCalledWith(CUSTOM_PERSONA_ID, {
+      expected_updated_at: 14, config_json: JSON.stringify(revised), reference_dossier: null,
+    });
+    expect(personasApi.setActive).toHaveBeenCalledTimes(2);
+    const lastWrite = localStorageMock.setItem.mock.calls.filter(
+      ([key]) => key === centerStorageKey("magi_onboarding_state"),
+    ).at(-1);
+    expect(JSON.parse(lastWrite![1]).customPersonas[0].saved).toEqual({ revision: 2, updatedAt: 15 });
   });
 
   it("persists an unfinished custom persona description before generation", async () => {
@@ -2877,10 +2927,8 @@ describe("OnboardingFlow (linear 5-step)", () => {
       stages: [],
     } as any);
     const slug = `onboarding-custom-${CUSTOM_PERSONA_ID}`;
-    const createSpy = vi.spyOn(personasApi, "create").mockResolvedValue({
-      success: true,
-      data: { persona_id: CUSTOM_PERSONA_ID, name: "Sage", slug },
-    } as any);
+    const createSpy = vi.spyOn(personasApi, "create").mockResolvedValue(generatedPersonaDetail(generated));
+    const readSpy = vi.spyOn(personasApi, "get").mockResolvedValue(generatedPersonaDetail(generated));
     vi.mocked(personasApi.setActive)
       .mockRejectedValueOnce(new Error("activation unavailable"))
       .mockResolvedValueOnce({ success: true, persona_id: CUSTOM_PERSONA_ID });
@@ -2906,14 +2954,9 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await user.click(screen.getByRole("button", { name: "actions.next" }));
     await screen.findByText("firstContext.title");
 
-    expect(createSpy).toHaveBeenCalledTimes(2);
-    expect(createSpy.mock.calls.map(([payload]) => payload.persona_id)).toEqual(
-      [CUSTOM_PERSONA_ID, CUSTOM_PERSONA_ID],
-    );
-    expect(createSpy.mock.calls.map(([payload]) => payload.slug)).toEqual([
-      slug,
-      slug,
-    ]);
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ persona_id: CUSTOM_PERSONA_ID, slug }));
+    expect(readSpy).toHaveBeenCalledWith(CUSTOM_PERSONA_ID);
     expect(personasApi.setActive).toHaveBeenCalledTimes(2);
     expect(configApi.updateOnboardingDraft).toHaveBeenCalledTimes(1);
   });
@@ -2940,10 +2983,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
         ],
       });
     });
-    const createSpy = vi.spyOn(personasApi, "create").mockResolvedValue({
-      success: true,
-      data: { persona_id: CUSTOM_PERSONA_ID, name: "Sage", slug },
-    } as any);
+    const createSpy = vi.spyOn(personasApi, "create").mockResolvedValue(generatedPersonaDetail(restoredConfig));
 
     render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) }} />);
     await user.click(await screen.findByTestId("llm-setup-provider-openai"));
