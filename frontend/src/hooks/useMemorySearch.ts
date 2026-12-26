@@ -25,6 +25,16 @@ interface SearchSnapshot {
   results: MemorySearchResultPayload;
 }
 
+function shouldRecheckOriginals(result: MemorySearchResultPayload): boolean {
+  const { archive_coverage, grounding_filter, model_budget, recall_issues } = result.trace;
+  // An applied relevance check can legitimately reject every literal hit.
+  if (grounding_filter?.applied || (archive_coverage && archive_coverage.status !== 'complete')) return false;
+  // An outer plan deadline or malformed model response can leave the transport budget healthy.
+  const incomplete = model_budget?.degraded || recall_issues?.some(issue =>
+    issue === 'expansion_incomplete' || issue === 'retrieval_incomplete');
+  return Boolean(incomplete) && !Object.values(result).some(value => Array.isArray(value) && value.length);
+}
+
 export function useMemorySearch(progressive = false) {
   const [searchQuery, updateQuery] = useState('');
   const [includeConversation, updateConversation] = useState(false);
@@ -116,10 +126,7 @@ export function useMemorySearch(progressive = false) {
         archive_cursor: archiveCursor,
       });
       if (controller.signal.aborted) return;
-      // An applied relevance check can legitimately reject every literal hit.
-      if (previewIds.size && result.trace.model_budget?.degraded && !result.trace.grounding_filter?.applied
-        && (!result.trace.archive_coverage || result.trace.archive_coverage.status === 'complete')
-        && !Object.values(result).some(value => Array.isArray(value) && value.length)) {
+      if (previewIds.size && shouldRecheckOriginals(result)) {
         result = { ...result, l1_events: await recheckOriginals() };
       }
       if (!controller.signal.aborted) setSnapshot({ phase: 'result', results: result });

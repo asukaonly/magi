@@ -168,12 +168,43 @@ describe('progressive recall', () => {
     expect(screen.queryByText('memory.recall.expansionIncomplete')).toBeNull();
   });
 
-  it('does not restore an original ruled out by the relevance check even when expansion failed', async () => {
+  it.each(['expansion_incomplete', 'retrieval_incomplete'] as const)(
+    'freshly authorizes only preview hits after %s with a healthy transport', async issue => {
+      const { finish } = await searchWithPreview();
+      vi.mocked(memoryApi.previewSearch).mockResolvedValueOnce({ l1_events: [
+        { ...selected, content: 'Rechecked' }, { event_id: 'another', content: 'Unrelated' },
+      ] });
+      await act(async () => finish({
+        ...empty, trace: { model_budget: { degraded: false }, recall_issues: [issue] },
+      }));
+      expect(memoryApi.previewSearch).toHaveBeenCalledTimes(2);
+      const results = screen.getByTestId('memory-recall-results');
+      expect(results).toHaveAttribute('data-search-stage', 'partial');
+      expect(results).toHaveTextContent('Rechecked');
+      expect(results).not.toHaveTextContent('Unrelated');
+      expect(results).not.toHaveTextContent('桥西旧书摊');
+    },
+  );
+
+  it('drops the preview if the original is no longer returned after an outer timeout', async () => {
     const { finish } = await searchWithPreview();
     await act(async () => finish({
       ...empty,
       trace: {
-        model_budget: { degraded: true }, recall_issues: ['expansion_incomplete'],
+        model_budget: { degraded: false }, recall_issues: ['expansion_incomplete'], query_expansion_status: 'timeout',
+      },
+    }));
+    expect(memoryApi.previewSearch).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('memory-recall-results')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('memory.recall.expansionNoHits');
+  });
+
+  it.each([true, false])('keeps a verified empty result after an expansion failure (transport degraded %s)', async degraded => {
+    const { finish } = await searchWithPreview();
+    await act(async () => finish({
+      ...empty,
+      trace: {
+        model_budget: { degraded }, recall_issues: ['expansion_incomplete'],
         grounding_filter: { applied: true },
       },
     }));
