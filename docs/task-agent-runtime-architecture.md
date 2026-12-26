@@ -951,6 +951,11 @@ a successful mutation changes the execution state. The
 failed-iteration and task budgets still bound read retries; execution guidance
 uses the same distinction.
 
+Native shell execution requires the user's opt-in in the host dialect's tool
+settings. The live registry checks enablement for discovery, direct selection
+and execution. Job control remains separate so disabling new work never
+prevents a user from stopping an existing job.
+
 Native shell commands with a normal exit return a successful tool observation
 containing `return_code` and `command_succeeded`, including nonzero exits. Test
 failures are therefore available for diagnosis and a new invocation after repair,

@@ -20,6 +20,8 @@ from magi.tools.registry import ToolRegistry
 async def test_main_loop_observes_and_finishes_a_continued_shell_job(tmp_path, monkeypatch):
     monkeypatch.setenv("MAGI_CHILD_PROCESS_REGISTRY", str(tmp_path / "children.json"))
     registry = ToolRegistry()
+    from magi.config import get_config
+    monkeypatch.setattr(get_config().tools.bash, "enabled", True)
     registry.register(BashTool)
     registry.register(ShellJobTool)
     shell = registry.get_tool("bash")

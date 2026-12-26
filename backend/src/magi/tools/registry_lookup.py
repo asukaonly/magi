@@ -24,26 +24,9 @@ class ToolRegistryLookupMixin:
 
     def _is_tool_enabled(self, tool_name: str) -> bool:
         """Return False when a built-in tool is disabled in product config."""
-        if tool_name == "delegate_to_external_coder":
-            from .code_agent.settings import load_settings
+        from .availability import tool_enabled
 
-            try:
-                return load_settings().enabled
-            except (OSError, ValueError):
-                return False
-        try:
-            from ..config import get_config
-
-            config = get_config()
-        except Exception:
-            return True
-
-        enabled_by_tool = {
-            "weather": getattr(config.tools.weather, "enabled", True),
-            "web-search": getattr(config.tools.web_search, "enabled", True),
-            "web-fetch": getattr(config.tools.web_fetch, "enabled", True),
-        }
-        return bool(enabled_by_tool.get(tool_name, True))
+        return tool_enabled(tool_name)
 
     def resolve_tool_name(self, tool_name: str) -> str:
         """Return the canonical tool name for direct names and supported aliases."""

@@ -187,14 +187,14 @@ class CommandRunner:
                 error=f"Tool {tool_name!r} is not user-invocable.",
                 error_code=ToolErrorCode.PERMISSION_DENIED.value,
             )
-        if self._registry.get_tool(tool_name) is None:
+        if self._registry.get_tool_info(tool_name) is None:
             return await self._record_failure(
                 user_id=user_id,
                 session_id=session_id,
                 tool_name=tool_name,
                 arguments=arguments,
                 invocation_text=invocation_text,
-                error=f"Tool {tool_name!r} not found.",
+                error=f"Tool {tool_name!r} is unavailable.",
                 error_code=ToolErrorCode.TOOL_NOT_FOUND.value,
             )
         return None
@@ -223,7 +223,10 @@ class CommandRunner:
             agent_id=call.agent_id,
             task_id=call.turn_id,
             workspace=call.workspace or "",
-            env_vars={"role": "user"},
+            env_vars={
+                "role": "user", "user_id": call.user_id,
+                "session_id": call.session_id, "turn_id": call.turn_id,
+            },
             permissions=["authenticated", "dangerous_tools"],
             enabled_features=[],
             capabilities=build_tool_capabilities(),

@@ -2522,7 +2522,15 @@ describe('settings page draft saving', () => {
     expect(await screen.findByText('browser')).toBeInTheDocument();
   });
 
-  it('filters tools by whether they expose configurable fields', async () => {
+  it('includes switch-only tools in the configurable tools filter', async () => {
+    const tools = structuredClone(toolsFixture);
+    const base = tools.tools[1];
+    tools.tools.push(
+      { ...base, name: 'bash', display_name: 'Bash', enabled: false, current_values: {} },
+      { ...base, name: 'file_read', display_name: 'File Read', configurable: false, current_values: {} },
+    );
+    tools.total = tools.tools.length;
+    vi.mocked(toolsApi.listWithConfig).mockResolvedValue(tools);
     const user = userEvent.setup();
     vi.mocked(configApi.get).mockResolvedValue({
       success: true,
@@ -2546,12 +2554,15 @@ describe('settings page draft saving', () => {
     await user.click(screen.getByRole('button', { name: 'settings.toolsFilter.withConfig' }));
 
     expect(screen.getByText('Weather')).toBeInTheDocument();
-    expect(screen.queryByText('Web Search')).not.toBeInTheDocument();
+    expect(screen.getByText('Web Search')).toBeInTheDocument();
+    expect(screen.getByText('Bash')).toBeInTheDocument();
+    expect(screen.queryByText('File Read')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'settings.toolsFilter.withoutConfig' }));
 
     expect(screen.queryByText('Weather')).not.toBeInTheDocument();
-    expect(screen.getByText('Web Search')).toBeInTheDocument();
+    expect(screen.queryByText('Bash')).not.toBeInTheDocument();
+    expect(screen.getByText('File Read')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'settings.toolsFilter.all' }));
 

@@ -228,3 +228,41 @@ def test_empty_tool_update_returns_identical_snapshot_without_writing_or_reloadi
     assert response.json() == before.json()
     save.assert_not_called()
     reload.assert_not_called()
+
+
+@pytest.mark.parametrize("name", ["bash", "powershell"])
+def test_native_shell_opt_in_controls_live_export_and_dispatch(client, monkeypatch, name):
+    import asyncio
+    from magi.agent.execution.function_calling.tools import build_tools_parameter
+    from magi.tools.registry import ToolRegistry
+    from magi.tools.builtin.bash_tool import BashTool
+    from magi.tools.builtin.powershell_tool import PowerShellTool
+    from magi.tools.schema import ToolExecutionContext, ToolResult
+
+    registry = ToolRegistry()
+    registry.register(BashTool if name == "bash" else PowerShellTool)
+    shell = registry.get_tool(name)
+    execute = AsyncMock(return_value=ToolResult(success=True, data={}))
+    monkeypatch.setattr(shell, "execute", execute)
+    monkeypatch.setattr("magi.tools.tool_registry", registry)
+    endpoint = f"/api/tools/{name}/config"
+    initial = client.get(endpoint).json()
+    assert initial["configurable"] and not initial["enabled"]
+    context = ToolExecutionContext(agent_id="user", permissions=["dangerous_tools"])
+
+    def attempt():
+        return asyncio.run(registry.execute(name, {"command": "echo test"}, context))
+
+    assert name not in registry.list_tools()
+    assert not build_tools_parameter(registry, [name])
+    assert not attempt().success
+    execute.assert_not_awaited()
+    enabled = client.put(endpoint, json={"revision": initial["revision"], "updates": {}, "enabled": True})
+    assert enabled.status_code == 200 and enabled.json()["enabled"]
+    assert enabled.json()["revision"] != initial["revision"]
+    assert name in registry.list_tools()
+    assert build_tools_parameter(registry, [name])[0]["function"]["name"] == name
+    assert attempt().success
+    disabled = client.put(endpoint, json={"revision": enabled.json()["revision"], "updates": {}, "enabled": False})
+    assert not disabled.json()["enabled"] and not attempt().success
+    execute.assert_awaited_once()

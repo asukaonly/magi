@@ -81,11 +81,13 @@ def ledger(runtime_paths_with_schema) -> BackgroundTaskStore:
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name == "nt", reason="Bash runs on POSIX hosts")
-async def test_failed_command_can_be_reissued_after_repair_without_replaying_call(ledger, tmp_path):
+async def test_failed_command_can_be_reissued_after_repair_without_replaying_call(ledger, tmp_path, monkeypatch):
     from magi.tools.builtin.bash_tool import BashTool
     from magi.tools.registry import ToolRegistry
 
     registry = ToolRegistry()
+    from magi.config import get_config
+    monkeypatch.setattr(get_config().tools.bash, "enabled", True)
     registry.register(BashTool)
     service = ToolInvocationService(registry, effect_ledger=ledger, require_effect_ledger=True)
     ctx = _context()

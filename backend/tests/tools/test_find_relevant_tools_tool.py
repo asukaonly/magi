@@ -216,13 +216,15 @@ class TestFindRelevantToolsTool:
         assert winner["l4_advisory"]["context_fit"] == 0.92
 
     @pytest.mark.asyncio
-    async def test_tool_discovery_filters_tools_not_allowed_by_context_permissions(self) -> None:
+    async def test_tool_discovery_filters_tools_not_allowed_by_context_permissions(self, monkeypatch) -> None:
         from magi.tools.builtin.bash_tool import BashTool
         from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool
         from magi.tools.registry import ToolRegistry
 
         registry = ToolRegistry()
         registry.register(FindRelevantToolsTool)
+        from magi.config import get_config
+        monkeypatch.setattr(get_config().tools.bash, "enabled", True)
         registry.register(BashTool)
         tool = registry.get_tool("find-relevant-tools")
 

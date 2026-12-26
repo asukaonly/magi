@@ -178,6 +178,10 @@ features:
 # Tools Configuration
 # =============================================================================
 tools:
+  bash:
+    enabled: false
+  powershell:
+    enabled: false
   weather:
     enabled: true
     default_provider: "openmeteo"

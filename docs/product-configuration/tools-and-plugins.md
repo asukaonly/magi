@@ -175,7 +175,11 @@ Tool-specific expectations:
 - file read should stay low-friction inside the active conversation workspace; reads outside that workspace are allowed only through the existing permission flow, with sensitive user paths such as SSH, cloud, CLI credential, and netrc files classified as higher risk
 - file permission checks share path expansion with the file tools (whitespace, home directory, and environment variables); workspace and sensitive-path checks also resolve symbolic links before classifying access
 - model observations for file reads, directory listings, glob/grep matches, file diffs, command output, and text attachments use bounded readable text. They preserve resource identities, match line numbers, command status, and truncation/continuation signals. Programmatic tool results, write receipts, validation reports, settings, and task or asset handles remain structured.
-- normal shell exits, including failed tests, remain available as execution results for repair and a new invocation. Long commands return a job handle instead of being killed at the foreground wait limit; the assistant can inspect or stop the job, and explicit background startup is distinct from command completion. No new user configuration is required.
+- Native Bash or PowerShell starts disabled. Enable the registered dialect in
+  built-in tool settings. The switch applies to discovery, exported schemas,
+  slash commands and each dispatch. A command still requires its own permission
+  decision. Disabling new commands leaves existing jobs observable and stoppable.
+- normal shell exits, including failed tests, remain available as execution results for repair and a new invocation. Long commands return a job handle instead of being killed at the foreground wait limit; the assistant can inspect or stop the job, and explicit background startup is distinct from command completion.
 - completion follows the operation: document saves require complete content checks, settings require saved-value readback, deletion requires absence, and rollback requires matching the restored snapshot. A read-only diagnostic may report problems without being forced to modify the target. Empty files can be read successfully before an authorized overwrite.
 - external skills are discoverable from the backend rather than hardcoded
 - Settings and operator tooling expose more of this surface than first-run onboarding

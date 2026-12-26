@@ -572,9 +572,17 @@ class WebFetchToolSettings(BaseModel):
         return self.providers.get(provider_name, ProviderConfig())
 
 
+class NativeShellSettings(BaseModel):
+    """Host command execution requires an explicit user opt-in."""
+
+    enabled: bool = False
+
+
 class ToolsSettings(BaseModel):
     """Tools configuration."""
 
+    bash: NativeShellSettings = Field(default_factory=NativeShellSettings)
+    powershell: NativeShellSettings = Field(default_factory=NativeShellSettings)
     weather: WeatherToolSettings = Field(default_factory=WeatherToolSettings)
     web_search: WebSearchToolSettings = Field(default_factory=WebSearchToolSettings)
     web_fetch: WebFetchToolSettings = Field(default_factory=WebFetchToolSettings)
