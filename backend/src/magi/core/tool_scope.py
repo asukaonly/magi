@@ -15,7 +15,7 @@ _PERSONAL_READS = frozenset({"memory_query", "read_chat_attachment"})
 
 def run_allows_tool(preset: str, name: str, *, memory: bool = True) -> bool:
     """Narrow the selected catalog. A positive result never grants permission."""
-    if name == "memory_query" and not memory:
+    if name in {"memory_query", "trace_query"} and not memory:
         return False
     if preset == "chat":
         return True

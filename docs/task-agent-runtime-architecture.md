@@ -852,6 +852,13 @@ and serialized detach checkpoints carry text references only. The generic
 execution loop and provider adapters receive the resulting inputs and never
 consult chat preferences.
 
+Host invocation identity owns the caller and session. Model arguments cannot
+override either identifier for attachment, trace or memory queries. Memory
+retrieval across conversations is governed by the active owner and audience
+grant. A lookup opt-out excludes historical traces, older attachments and
+cross-conversation task queries while retaining the current upload and the
+current session's task handles.
+
 Tool execution results and model observations are separate projections.
 `ToolCallResult` and journal evidence retain structured results for permissions,
 completion checks, trace UI, and replay. `FunctionCallingPostprocessor` renders

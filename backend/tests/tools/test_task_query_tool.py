@@ -115,3 +115,13 @@ async def test_missing_identity_never_lists_all_users(task_context):
     result = await TaskQueryTool().execute({"scope": "user"}, context)
     assert not result.success
     assert result.error_code == "TASK_SCOPE_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_no_cross_session_task_read_when_private_lookup_is_disabled(task_context):
+    store, context = task_context
+    await _task(store, session="session-b")
+    limited = context.model_copy(update={"allow_memory_lookup": False})
+    denied = await TaskQueryTool().execute({"scope": "user"}, limited)
+    assert not denied.success and denied.error_code == "TASK_SCOPE_UNAVAILABLE"
+    assert (await TaskQueryTool().execute({}, limited)).success

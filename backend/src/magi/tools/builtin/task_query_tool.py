@@ -60,9 +60,11 @@ class TaskQueryTool(Tool):
             request = _TaskQuery.model_validate(parameters)
         except ValidationError:
             return ToolResult(success=False, error="Invalid task query parameters", error_code="INVALID_PARAMETERS")
-        user_id = context.env_vars.get("user_id", "").strip()
-        session_id = context.env_vars.get("session_id", "").strip()
-        if not user_id or (request.scope == "session" and not session_id):
+        user_id = context.caller_user_id
+        session_id = context.caller_session_id
+        if not user_id or (request.scope == "session" and not session_id) or (
+            request.scope == "user" and not context.allow_memory_lookup
+        ):
             return ToolResult(success=False, error="Task query requires an active user and requested conversation scope",
                               error_code="TASK_SCOPE_UNAVAILABLE")
         port = context.capabilities.task_query if context.capabilities else None

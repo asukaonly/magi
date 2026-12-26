@@ -33,6 +33,20 @@ class ToolExecutionContext(PublicToolExecutionContext):
     _confirmation: tuple[str, str, str] | None = PrivateAttr(default=None)
     _approved_target: object | None = PrivateAttr(default=None)
 
+    @property
+    def caller_user_id(self) -> str:
+        """Resolve the principal from the host invocation or built-in run context."""
+        if self.invocation is not None:
+            return self.invocation.principal_id.strip()
+        return (self.env_vars.get("user_id") or "").strip()
+
+    @property
+    def caller_session_id(self) -> str:
+        """Never supplement a sessionless invocation from a different context."""
+        if self.invocation is not None:
+            return (self.invocation.session_id or "").strip()
+        return (self.env_vars.get("session_id") or "").strip()
+
     def _approval_key(self, name: str, arguments: dict[str, Any]) -> tuple[str, str, str]:
         return name, self.workspace, json.dumps(arguments, sort_keys=True, allow_nan=False)
 
