@@ -7,7 +7,7 @@ import re
 from typing import Any, Mapping
 
 from .reflection_models import PersonaReflection
-from .reflection_situation import ReflectionSituation
+from .reflection_situation import ReflectionSituation, partial_pairs
 
 _PLACEHOLDER = re.compile(r"(?:high|medium|low|n/?a|none|always|高|中|低|无|通用|任何时候)", re.I)
 _LATIN = re.compile(r"[a-z0-9_]{2,}")
@@ -117,6 +117,14 @@ def _admit(
     applicable_view = min(scope, body) >= 0.45 and (scope + body) / 2 >= 0.51
     subject = match.topic | match.evidence
     corroborated = bool(subject & (match.scope | match.perspective | match.supported))
+    # A short substring in a quote may cut across a different word. Never
+    # treat that accidental match as an event or a reason to fall back to analogy.
+    if (len(subject) == 1 and not (match.topic or corroborated or match.previous)
+            and not (match.scope or match.perspective)):
+        term = next(iter(subject))
+        if (re.fullmatch(r"[\u3400-\u9fff]{2}", term)
+                and all(term in partial_pairs(quote) for quote in item.user_quotes if term in quote)):
+            return "none", "partial_quote"
     if subject and (corroborated or len(subject) > 1 or similarity.semantic is None
                     or max(body, topic) >= 0.40):
         return "episode", "current_subject"
@@ -127,6 +135,17 @@ def _admit(
         return "none", "unanchored_question"
     if match.previous and (match.perspective or body >= 0.32 or similarity.semantic is None):
         return "continuation", "previous_subject"
+    # A repeated word in two fields of the same interpretation is one clue.
+    # Without a subject or continuation, require independent situation support.
+    if not subject and not match.previous:
+        focus = match.scope | match.perspective
+        if (len(focus) == 1 and match.scope == match.perspective
+                and not (scope >= 0.55 and body >= 0.55 and topic >= 0.40)):
+            return "none", "single_repeated_cue"
+        if not focus and item.scope and any(
+            pair in item.scope and pair in item.thought.content for pair in cues.fragments
+        ):
+            return "none", "partial_situation"
     if match.scope and (match.perspective or len(match.scope) > 1 or body >= 0.44):
         return "application", "applicable_cue"
     if match.perspective and (body >= 0.50 or len(match.perspective) > 1 or applicable_view):

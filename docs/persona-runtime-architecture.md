@@ -644,7 +644,12 @@ stored thoughts nor the input to the background reviewer.
 
 Chat admits an episode, a locally supported continuation, an applicable
 view or an analogy. The selector may abstain. A second slot needs additional
-grounding. An unresolved question cannot transfer by analogy. Lexical
+grounding. An unresolved question cannot transfer by analogy. A repeated
+word shared by applicability and interpretation counts once. When it is the
+sole cue, require additional local semantic support across the topic, situation
+and perspective. A two-character fragment cutting through a longer Chinese
+word cannot anchor an episode alone or rescue an otherwise unsupported
+analogy. Word boundaries are evaluated on device. Lexical
 support works without an embedding service. Native local encoding compares
 the current message with content, topic and useful applicability separately,
 in one cached document batch. Remote encoding retains one document per thought.

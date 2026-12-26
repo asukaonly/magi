@@ -53,6 +53,24 @@ def _local_terms(text: str, segmented: set[str]) -> frozenset[str]:
     return content_terms(segmented | supplemental)
 
 
+def partial_pairs(text: str) -> set[str]:
+    """Distinguish complete two-character cues from cuts inside longer words."""
+    import jieba  # type: ignore[import-untyped]  # No published type stubs.
+
+    pairs: set[str] = set()
+    whole: set[str] = set()
+    for segment in re.findall(r"[\u3400-\u9fff]{2,}", text[:1024]):
+        tokens = list(jieba.tokenize(segment, mode="search"))
+        starts = {start for _, start, _ in tokens}
+        ends = {end for _, _, end in tokens}
+        for i in range(len(segment) - 1):
+            pair = segment[i:i + 2]
+            pairs.add(pair)
+            if i in starts and i + 2 in ends:
+                whole.add(pair)
+    return pairs - whole
+
+
 def terms_for(text: str) -> frozenset[str]:
     return _local_terms(text, AttentionQuery.prepare(text, ()).terms)
 
@@ -89,6 +107,7 @@ class ReflectionSituation:
     previous: frozenset[str]
     supported: frozenset[str]
     mentioned: frozenset[str]
+    fragments: frozenset[str]
 
     @classmethod
     def prepare(cls, query: str, hints: ReflectionHints) -> ReflectionSituation:
@@ -111,4 +130,7 @@ class ReflectionSituation:
             terms = terms_for(source)
             if terms & (current | previous):
                 support.update(terms)
-        return cls(current, previous, frozenset(support), content_terms(cues.mentioned))
+        # A two-character cut across a word boundary can explain high vector
+        # similarity. Keep it as a collision check only, never a positive cue.
+        fragments = frozenset(partial_pairs(text) - _GENERIC - current)
+        return cls(current, previous, frozenset(support), content_terms(cues.mentioned), fragments)

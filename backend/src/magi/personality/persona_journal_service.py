@@ -368,7 +368,7 @@ class PersonaJournalService:
         self, query: str, items: list[ReflectionCandidate], situation: ReflectionSituation,
     ) -> ReflectionSelection:
         scores = await self._compute_semantic_scores(query, items) if situation.current else {}
-        return select_reflections(items, situation, scores)
+        return await asyncio.to_thread(select_reflections, items, situation, scores)
 
     async def reflect(self, user_id: str, persona_id: str) -> str:
         settings = get_config().agent.personality

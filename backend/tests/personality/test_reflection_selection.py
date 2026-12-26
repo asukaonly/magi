@@ -167,3 +167,33 @@ def test_shared_referent_prefers_what_the_thought_is_about_over_a_passing_mentio
         "1": Similarity(.38, .32, .47), "2": Similarity(.34, .31, .32),
     })
     assert result.selected == (focus.thought,)
+
+
+def test_same_word_in_application_and_view_is_not_independent_support():
+    item = candidate("留点时间", content="卡住也没关系。", scope="卡住时等人说完", quote="慢慢讲")
+    for query, scores in [
+        ("电脑卡住了。", Similarity(.57, .38, .51)),
+        ("我今天没卡住，大家很快就把会开完了。", Similarity(.67, .41, .48)),
+        ("机器卡住了。", Similarity(.83)),
+        ("卡住了。", Similarity()),
+        ("跟姐姐说搬家的事，电话卡住了，等了半天才接通。", Similarity(.66, .48, .62)),
+    ]:
+        result = select_reflections([item], situation(query), {"1": scores})
+        assert not result.selected
+        assert result.decisions[0].reason in {"single_repeated_cue", "partial_situation"}
+    for query, scores in [
+        ("今天演讲的时候，我又卡住了。", Similarity(.60, .47, .60)),
+        ("我说着说着卡住了，她就等我慢慢说完。", Similarity()),
+    ]:
+        assert select_reflections([item], situation(query), {"1": scores}).selected == (item.thought,)
+
+
+def test_partial_substring_cannot_turn_a_new_task_into_an_old_quotation():
+    item = candidate(topic="发言", quote="小周没替我接话")
+    result = select_reflections([item], situation("快帮我接一句"), {"1": Similarity(.49, .41, .46)})
+    assert not result.selected and result.decisions[0].reason == "partial_quote"
+    item = candidate(topic="拜访", quote="以后我跟你聊我爸的事，别替他猜心思。")
+    assert select_reflections([item], situation("修车铺只来了一个人，我爸倒是坐那儿跟他聊到快天黑。"), {}).selected
+    repeated = candidate(topic="problem", content="I can wait when blocked.", scope="When blocked")
+    assert not select_reflections([repeated], situation("The road is blocked"), {}).selected
+    assert select_reflections([repeated], situation("I am blocked on that problem"), {}).selected
