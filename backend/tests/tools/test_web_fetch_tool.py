@@ -494,3 +494,43 @@ async def test_unattended_fetch_does_not_inherit_private_network_or_browser(monk
     config.network.proxy_url = lambda: "http://localhost:3000"
     result = await tool.execute({"url": "https://1.1.1.1"}, context)
     assert not result.success and direct.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_fetch_shares_one_declared_timeout_between_all_providers(monkeypatch):
+    from magi.core.deadline import Deadline
+
+    _allow_tool_network_safety(monkeypatch)
+    tool = WebFetchTool()
+    assert tool.get_schema().timeout == 120
+    attempts = []
+
+    async def fail(mode, parameters):
+        attempts.append((mode, parameters["timeout_ms"]))
+        await asyncio.sleep(0.01)
+        return ToolResult(success=False, error="unavailable")
+
+    monkeypatch.setattr(tool, "execute_with_provider", fail)
+    await Deadline.after(2, source="attempt").run(
+        lambda: tool.execute({"url": "https://example.invalid/1", "timeout_ms": 120000}, _context()),
+    )
+    assert [name for name, _ in attempts] == ["http", "browser", "curl"]
+    assert 0 < attempts[2][1] < attempts[1][1] < attempts[0][1] <= 2000
+
+
+@pytest.mark.asyncio
+async def test_fetch_deadline_stops_before_next_provider(monkeypatch):
+    _allow_tool_network_safety(monkeypatch)
+    tool = WebFetchTool()
+    attempts = []
+
+    async def hang(mode, parameters):
+        attempts.append(mode)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(tool, "execute_with_provider", hang)
+    result = await asyncio.wait_for(
+        tool.execute({"url": "https://example.invalid/2", "timeout_ms": 1000}, _context()), 3,
+    )
+    assert not result.success and result.error_code == ToolErrorCode.TIMEOUT.value
+    assert attempts == ["http"]

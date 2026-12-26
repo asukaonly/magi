@@ -5,6 +5,7 @@ Fallback fetch provider using curl command.
 """
 from typing import Any, Dict
 
+from magi.core.deadline import remaining_seconds
 from magi_plugin_sdk.subprocess import minimal_process_env, run_bounded_subprocess
 
 from ...utils.network_safety import WebFetchTargetPolicy, resolve_web_fetch_target
@@ -33,7 +34,7 @@ class CurlFetchProvider(Provider):
         url = str(params["url"]).strip()
         target = await resolve_web_fetch_target(url, WebFetchTargetPolicy.from_params(params))
         timeout_ms = int(params.get("timeout_ms", 15000))
-        timeout_sec = max(1, timeout_ms // 1000)
+        timeout_sec = remaining_seconds(timeout_ms / 1000)
         proxy_url = str(params.get("proxy_url") or "").strip()
         user_agent = str(
             params.get(

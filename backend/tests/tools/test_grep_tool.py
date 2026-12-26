@@ -201,3 +201,48 @@ async def test_grep_uses_ripgrep_json_output_when_available(
     assert match["content"] == "TARGET_TOKEN"
     assert match["context_before"] == [{"line_number": 1, "content": "alpha"}]
     assert match["context_after"] == [{"line_number": 3, "content": "omega"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("expire", [True, False])
+async def test_search_stop_reaps_the_process_before_any_fallback(monkeypatch, tmp_path, expire):
+    import asyncio
+
+    spawned = asyncio.Event()
+    blocked = asyncio.Event()
+    collected = []
+    create = asyncio.create_subprocess_exec
+
+    async def spawn(*args, **kwargs):
+        process = await create(sys.executable, "-c", "import time; time.sleep(30)", **kwargs)
+        collected.append(process)
+        spawned.set()
+        return process
+
+    monkeypatch.setattr(grep_module, "_resolve_ripgrep_executable", lambda: "rg")
+    monkeypatch.setattr(grep_module.asyncio, "create_subprocess_exec", spawn)
+    if expire:
+        monkeypatch.setattr(grep_module, "_RIPGREP_TIMEOUT_SECONDS", 0.15)
+
+    async def wait(self, **kwargs):
+        blocked.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(GrepTool, "_collect_ripgrep_matches", wait)
+    running = asyncio.create_task(GrepTool().execute({"path": ".", "pattern": "needle"}, _context(str(tmp_path))))
+    try:
+        await asyncio.wait_for(spawned.wait(), 2)
+        if expire:
+            result = await asyncio.wait_for(running, 2)
+            assert result.error_code == "TIMEOUT"
+        else:
+            await asyncio.wait_for(blocked.wait(), 2)
+            running.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await running
+        assert collected[0].returncode is not None
+    finally:
+        for process in collected:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()

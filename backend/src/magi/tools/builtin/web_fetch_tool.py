@@ -2,6 +2,7 @@
 Web Fetch Tool - Fetch and extract web page content
 """
 
+import asyncio
 import copy
 import hashlib
 import ipaddress
@@ -12,6 +13,7 @@ from html import unescape
 from typing import Any, Dict, List
 from urllib.parse import urlparse
 
+from ...core.deadline import Deadline, remaining_seconds
 from ..providers.base import ProviderConfig
 from ..providers.web_fetch import CurlFetchProvider, HttpFetchProvider, PlaywrightFetchProvider
 from ..schema import (
@@ -97,7 +99,7 @@ class WebFetchTool(MultiProviderTool):
             ToolParameter(
                 name="timeout_ms",
                 type=ParameterType.INTEGER,
-                description="Timeout in milliseconds",
+                description="Total milliseconds across DNS, redirects and all fetch providers (1000 to 120000)",
                 required=False,
                 default=15000,
                 min_value=1000,
@@ -166,7 +168,7 @@ class WebFetchTool(MultiProviderTool):
             author="Magi Team",
             parameters=self._parameters(),
             examples=self._examples(),
-            timeout=60,
+            timeout=120,
             retry_on_failure=False,
             dangerous=False,
             effect_replay_policy="read_only",
@@ -190,7 +192,18 @@ class WebFetchTool(MultiProviderTool):
     async def execute(
         self, parameters: Dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
-        return await self._handle_fetch(parameters, interactive=context.execution_preset == "chat")
+        timeout_ms = int(parameters.get("timeout_ms", 15000))
+        deadline = Deadline.after(timeout_ms / 1000, source="web_fetch")
+        try:
+            return await deadline.run(
+                lambda: self._handle_fetch(parameters, interactive=context.execution_preset == "chat"),
+            )
+        except asyncio.TimeoutError:
+            return ToolResult(
+                success=False, error_code=ToolErrorCode.TIMEOUT.value,
+                error=f"Web fetch timed out ({deadline.source} limit)",
+                metadata={"timeout_source": deadline.source, "requested_timeout_ms": timeout_ms},
+            )
 
     async def clear_user_content(self) -> None:
         """Discard cached URLs and fetched page content."""
@@ -384,12 +397,17 @@ class WebFetchTool(MultiProviderTool):
             "private_network_allowlist": list(request.private_network_allowlist),
         }
 
+    async def _attempt_fetch(self, mode: str, parameters: dict[str, Any]) -> ToolResult:
+        # DNS and every fallback use the same remaining duration.
+        left = remaining_seconds(parameters["timeout_ms"] / 1000)
+        return await self.execute_with_provider(mode, {**parameters, "timeout_ms": max(1, int(left * 1000))})
+
     async def _handle_direct_fetch(
         self,
         request: _FetchRequest,
         fetch_params: dict[str, Any],
     ) -> ToolResult:
-        provider_result = await self.execute_with_provider(request.mode, fetch_params)
+        provider_result = await self._attempt_fetch(request.mode, fetch_params)
         if not provider_result.success:
             return provider_result
         output = self._build_and_record_output(
@@ -407,7 +425,7 @@ class WebFetchTool(MultiProviderTool):
     ) -> ToolResult:
         attempts: List[str] = []
 
-        http_result = await self.execute_with_provider("http", fetch_params)
+        http_result = await self._attempt_fetch("http", fetch_params)
         attempts.append("http")
         if http_result.error_code == ToolErrorCode.POLICY_BLOCKED.value:
             return http_result
@@ -422,7 +440,7 @@ class WebFetchTool(MultiProviderTool):
                     attempts=attempts,
                 )
 
-        browser_result = await self.execute_with_provider("browser", fetch_params)
+        browser_result = await self._attempt_fetch("browser", fetch_params)
         attempts.append("browser")
         if browser_result.error_code == ToolErrorCode.POLICY_BLOCKED.value:
             return browser_result
@@ -434,7 +452,7 @@ class WebFetchTool(MultiProviderTool):
                 attempts=attempts,
             )
 
-        curl_result = await self.execute_with_provider("curl", fetch_params)
+        curl_result = await self._attempt_fetch("curl", fetch_params)
         attempts.append("curl")
         if curl_result.error_code == ToolErrorCode.POLICY_BLOCKED.value:
             return curl_result

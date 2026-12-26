@@ -152,6 +152,10 @@ Expected product behavior:
 Tool-specific expectations:
 
 - users can enable or disable supported builtin or plugin-provided tools
+- A web fetch gets one `timeout_ms` for address checks and all provider attempts
+  (1,000–120,000 ms, default 15,000). Each fallback receives the remaining time.
+  Verification subprocesses and file searches also respect outer limits. Shell
+  foreground waits are distinct from stopping or verifying a live shell job.
 - MCP initialization has one positive `init_timeout_ms` limit covering transport
   startup, handshake and initial discovery. `call_timeout_ms` sets the registered
   tool limit, including fractional seconds. Sending and receiving a request share

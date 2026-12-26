@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict
 
+from magi.core.deadline import Deadline
 from magi.utils.packaged_paths import get_repo_root
 from magi.utils.workspace_access import is_outside_workspace, is_sensitive_user_path, scan_exclusions
 from magi_plugin_sdk.subprocess import hidden_process_kwargs, minimal_process_env
@@ -457,6 +458,8 @@ class GrepTool(Tool):
                 data=result_data,
             )
 
+        except asyncio.TimeoutError:
+            return ToolResult(success=False, error="Search deadline expired", error_code=ToolErrorCode.TIMEOUT.value)
         except PermissionError:
             return ToolResult(
                 success=False,
@@ -530,6 +533,8 @@ class GrepTool(Tool):
             return None
 
         plan = await asyncio.to_thread(self._build_ripgrep_plan, executable, request)
+        deadline = Deadline.after(_RIPGREP_TIMEOUT_SECONDS, source="search")
+        deadline.remaining()
 
         try:
             process = await asyncio.create_subprocess_exec(
@@ -548,28 +553,34 @@ class GrepTool(Tool):
             process.stderr.read() if process.stderr else _empty_bytes()
         )
 
-        try:
+        async def collect() -> dict[str, Any] | None:
             state = await self._collect_ripgrep_matches(
                 process=process,
-                stderr_task=stderr_task,
                 run_cwd=plan.run_cwd,
                 max_results=request.max_results,
             )
-            if state is None:
-                return None
-
-            await self._wait_for_ripgrep_exit(process)
+            await Deadline.after(2, source="search_exit").run(process.wait)
             stderr = await stderr_task
             if self._ripgrep_failed(process, stderr, state.truncated):
                 return None
-
             return self._build_ripgrep_result(request, state)
-        except Exception:  # noqa: BLE001 - fall back to Python search on rg surprises
-            if process.returncode is None:
-                process.kill()
-                await process.wait()
-            await _drain_bytes_task(stderr_task)
+
+        try:
+            return await deadline.run(collect)
+        except asyncio.TimeoutError:
+            raise
+        except (OSError, ValueError):
             return None
+        finally:
+            if process.returncode is None:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+                # Drain stdout as well as stderr; wait() alone can block on a full pipe.
+                await process.stdout.read()
+                await process.wait()
+            await asyncio.gather(stderr_task, return_exceptions=True)
 
     @staticmethod
     def _build_ripgrep_plan(executable: str, request: _GrepRequest) -> _RipgrepPlan:
@@ -603,15 +614,12 @@ class GrepTool(Tool):
         self,
         *,
         process: Any,
-        stderr_task: asyncio.Task[bytes],
         run_cwd: str | None,
         max_results: int,
-    ) -> _RipgrepMatchState | None:
+    ) -> _RipgrepMatchState:
         state = _RipgrepMatchState()
         while True:
-            raw_line = await self._read_ripgrep_line(process, stderr_task)
-            if raw_line is None:
-                return None
+            raw_line = await process.stdout.readline()
             if not raw_line:
                 return state
 
@@ -627,22 +635,6 @@ class GrepTool(Tool):
             if should_stop:
                 process.terminate()
                 return state
-
-    @staticmethod
-    async def _read_ripgrep_line(
-        process: Any,
-        stderr_task: asyncio.Task[bytes],
-    ) -> bytes | None:
-        try:
-            return await asyncio.wait_for(
-                process.stdout.readline(),
-                timeout=_RIPGREP_TIMEOUT_SECONDS,
-            )
-        except asyncio.TimeoutError:
-            process.kill()
-            await process.wait()
-            await _drain_bytes_task(stderr_task)
-            return None
 
     @staticmethod
     def _decode_ripgrep_message(raw_line: bytes) -> dict[str, Any] | None:
@@ -702,14 +694,6 @@ class GrepTool(Tool):
             "context_before": [],
             "context_after": [],
         }
-
-    @staticmethod
-    async def _wait_for_ripgrep_exit(process: Any) -> None:
-        try:
-            await asyncio.wait_for(process.wait(), timeout=2)
-        except asyncio.TimeoutError:
-            process.kill()
-            await process.wait()
 
     @staticmethod
     def _ripgrep_failed(process: Any, stderr: bytes, truncated: bool) -> bool:
@@ -850,10 +834,3 @@ class GrepTool(Tool):
 
 async def _empty_bytes() -> bytes:
     return b""
-
-
-async def _drain_bytes_task(task: asyncio.Task[bytes]) -> bytes:
-    try:
-        return await task
-    except Exception:  # noqa: BLE001 - best-effort cleanup before fallback
-        return b""

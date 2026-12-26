@@ -26,6 +26,7 @@ from typing import Awaitable, Callable, Literal, Optional
 
 import yaml
 
+from magi.core.deadline import Deadline
 from magi_plugin_sdk.subprocess import hidden_process_kwargs, minimal_process_env
 from .bash_tool import _decode_process_output_with_encoding
 
@@ -67,6 +68,8 @@ async def _run_subprocess(
     input_text: str | None = None,
 ) -> VerifyOutcome:
     start = time.monotonic()
+    deadline = Deadline.after(timeout_s, source="verification")
+    deadline.remaining()
     try:
         process = await asyncio.create_subprocess_exec(
             *argv,
@@ -90,9 +93,8 @@ async def _run_subprocess(
         )
 
     try:
-        stdout, stderr = await asyncio.wait_for(
-            process.communicate(input_text.encode() if input_text is not None else None),
-            timeout=timeout_s,
+        stdout, stderr = await deadline.run(
+            lambda: process.communicate(input_text.encode() if input_text is not None else None),
         )
     except asyncio.CancelledError:
         if process.returncode is None:
@@ -100,7 +102,8 @@ async def _run_subprocess(
         await process.wait()
         raise
     except asyncio.TimeoutError:
-        process.kill()
+        if process.returncode is None:
+            process.kill()
         await process.wait()
         return VerifyOutcome(
             path=rel_path,
@@ -109,7 +112,7 @@ async def _run_subprocess(
             exit_code=-1,
             stdout="",
             stderr="",
-            reason=f"timeout after {timeout_s}s",
+            reason=f"{deadline.source} deadline expired",
             duration_ms=int((time.monotonic() - start) * 1000),
         )
 
