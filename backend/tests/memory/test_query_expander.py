@@ -37,8 +37,22 @@ async def test_same_object_contract_for_both_expansion_paths(
     assert request["messages"] == [{"role": "user", "content": "what food do I like"}]
     assert request["json_mode"] is True
     assert request["max_tokens"] == 256
-    assert '{"queries":[]}' in request["system_prompt"]
+    if missing_field:
+        assert 'JSON object {"queries":' in request["system_prompt"]
+        assert "as it might appear in a record" in request["system_prompt"]
+        assert "Never guess the answer" in request["system_prompt"]
+    else:
+        assert '{"queries":[]}' in request["system_prompt"]
     assert "JSON array" not in request["system_prompt"]
+
+
+async def test_single_missing_fact_variant_asks_only_for_record_wording():
+    bridge = SimpleNamespace(chat=AsyncMock(return_value='{"queries":[]}'))
+    result = await QueryExpander(bridge, max_expansions=1).expand("Where?", missing_field="place")
+    prompt = bridge.chat.await_args.kwargs["system_prompt"]
+    assert result.status == "empty"
+    assert '{"queries":["..."]}' in prompt
+    assert "First restate" not in prompt
 
 
 @pytest.mark.parametrize(

@@ -51,15 +51,23 @@ Examples:
 
 
 def _system_prompt(limit: int, missing_field: str | None) -> str:
-    task = _DISCOVERY
     if missing_field:
-        task = (
-            f"Seek evidence of the original {missing_field}. Generate equivalent search "
-            "phrases for the same subject and activity. Keep existing constraints. "
-            "Never guess the answer or add names, dates, numbers or locations."
+        strategy = (
+            "First restate the question naturally. Then describe"
+            if limit > 1 else "Describe"
+        )
+        example = '{"queries":["...","..."]}' if limit > 1 else '{"queries":["..."]}'
+        return (
+            f"Generate up to {limit} equivalent searches for evidence of the original {missing_field}. "
+            f"Use the same language and script as the user. {strategy} "
+            "the same activity as it might appear in a record, using different "
+            "words for the objects and actions. Preserve the subject and constraints. "
+            "Never guess the answer or add names, dates, numbers or locations. "
+            f"Return only a JSON object {example}. Use an empty list only if "
+            "no equivalent search is possible."
         )
     return (
-        f'{task}\nReturn only a JSON object with one key, "queries", containing up to '
+        f'{_DISCOVERY}\nReturn only a JSON object with one key, "queries", containing up to '
         f"{limit} short, distinct search phrases in the original language and script. "
         'Never translate or repeat the question. If none are useful return {"queries":[]}.'
     )

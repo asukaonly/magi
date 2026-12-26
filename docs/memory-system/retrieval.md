@@ -866,7 +866,10 @@ An attempted intent failure records `intent_degraded_reason` and uses the
 rule plan. A policy skip does not manufacture an intent failure.
 
 Standalone expansion requests and validates a single JSON object
-`{"queries":["..."]}`. An explicit empty array is valid. The trace records
+`{"queries":["..."]}`. An explicit empty array is valid. For missing facts,
+ask for natural record wording alongside a restatement when capacity allows.
+Keep the same subject and constraints, discard query duplicates, and never
+use a generated phrase as evidence. The trace records
 `query_expansion_source`, `query_expansion_count` (usable phrases) and
 `query_expansion_added` (distinct additional candidate originals, before
 fusion, with missing-fact candidates counted after their separate governance).
