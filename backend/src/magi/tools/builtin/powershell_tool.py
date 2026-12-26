@@ -225,7 +225,7 @@ class PowerShellTool(Tool):
         request = _powershell_request(parameters, context)
         risk_data = _risk_data(request.command)
         if risk_data["risk_level"] == "destructive" and not context.consume_confirmation(
-            "powershell", request.command, request.cwd
+            "powershell", parameters
         ):
             return _destructive_block_result(risk_data)
 

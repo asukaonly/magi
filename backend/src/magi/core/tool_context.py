@@ -1,6 +1,7 @@
 """Host-only tool context shared by operation admission and bundled tools."""
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -8,7 +9,6 @@ from pydantic import Field, InstanceOf, PrivateAttr
 from magi_plugin_sdk.capabilities import HostMethod
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
 
-from ..utils.path_utils import resolve_path_from_workspace
 from .tool_capabilities import ToolCapabilities
 
 
@@ -28,20 +28,19 @@ class ToolExecutionContext(PublicToolExecutionContext):
     host_service_grants: frozenset[HostMethod] = Field(default_factory=frozenset, exclude=True)
     host_service_authorize: Callable[[HostMethod], bool] | None = Field(default=None, exclude=True)
 
-    _confirmed_command: tuple[str, str, str] | None = PrivateAttr(default=None)
+    _confirmation: tuple[str, str, str] | None = PrivateAttr(default=None)
 
-    def confirm_command(self, name: str, arguments: dict[str, Any]) -> None:
-        """Bind the user's one-shot approval to the final command and directory."""
-        if name in {"bash", "powershell"}:
-            self._confirmed_command = (
-                name, arguments.get("command", ""),
-                resolve_path_from_workspace(arguments.get("cwd"), workspace=self.workspace),
-            )
+    def _approval_key(self, name: str, arguments: dict[str, Any]) -> tuple[str, str, str]:
+        return name, self.workspace, json.dumps(arguments, sort_keys=True, allow_nan=False)
 
-    def consume_confirmation(self, name: str, command: str, cwd: str) -> bool:
-        """Reject missing, changed and reused command approvals."""
-        confirmed, self._confirmed_command = self._confirmed_command, None
-        return confirmed == (name, command, cwd)
+    def confirm_invocation(self, name: str, arguments: dict[str, Any]) -> None:
+        """Bind fresh user approval to a snapshot of this invocation only."""
+        self._confirmation = self._approval_key(name, arguments)
+
+    def consume_confirmation(self, name: str, arguments: dict[str, Any]) -> bool:
+        """Reject missing, changed and reused approvals."""
+        confirmed, self._confirmation = self._confirmation, None
+        return confirmed == self._approval_key(name, arguments)
 
     async def is_cancelled(self) -> bool:
         """Poll the host stop signal before an operation crosses an effect boundary."""

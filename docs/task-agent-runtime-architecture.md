@@ -1047,12 +1047,12 @@ It enforces these current invariants:
   byte readback matched to the written content version. Document readback proves
   persistence and integrity, not syntax or semantic correctness; it can satisfy
   a document-save task without a code syntax checker;
-- `verify` explicitly declares read-only effect and replay metadata, so the
-  validation call itself does not introduce another effect requiring validation;
-- TypeScript and JSX verification uses the installed project compiler, its
-  actual configuration and source project references. A batch checks each
-  selected project once without emitting build outputs or running package
-  scripts; a successful result must include the target in the compiler program.
+- Static checks in `verify` do not execute workspace code. `mode=project`
+  requires explicit paths and a fresh, one-shot user approval in an interactive
+  run. Its effect ledger treats local compiler execution as non-idempotent.
+  TypeScript and JSX use the installed project compiler and actual source
+  references. Without approval, a static check returns an inconclusive result
+  for these files. A successful result must include the target in the program.
   The packaged sidecar carries the checker, but Node and TypeScript belong to
   the user's development environment and missing dependencies are inconclusive.
   Read inputs and project membership are checked for changes before producing

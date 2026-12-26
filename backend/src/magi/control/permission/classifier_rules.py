@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from magi.core.tool_scope import runs_project_code
 from magi.utils.workspace_access import is_outside_workspace, is_sensitive_user_path
 
 from .classifier_models import ClassificationResult, RiskSignal
@@ -180,6 +181,18 @@ def _classify_file_read(
     )
 
 
+def _classify_verify(
+    arguments: dict[str, Any], *, workspace: str | None = None,
+) -> ClassificationResult:
+    if not runs_project_code("verify", arguments):
+        return ClassificationResult(level=RiskLevel.LOW, signals=[], preview=None)
+    return ClassificationResult(
+        level=RiskLevel.DESTRUCTIVE,
+        signals=[RiskSignal(key="project_code", description="loads executable project dependencies")],
+        preview=f"Execute the workspace TypeScript compiler with host access in {workspace}",
+    )
+
+
 EXTERNAL_SEND_NAMES = frozenset({
     "send_message", "send_email", "telegram_send", "email_send", "post_message",
     "publish_message", "notify_user", "notification_send", "sms_send", "send_sms", "send_notification",
@@ -192,6 +205,7 @@ RULES: dict[str, Callable[..., ClassificationResult]] = {
     "shell": _classify_shell,
     "execute_command": _classify_shell,
     "run_command": _classify_shell,
+    "verify": _classify_verify,
     "file_write": _classify_file_write,
     "write_file": _classify_file_write,
     "file_edit": _classify_file_edit,

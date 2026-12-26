@@ -167,7 +167,7 @@ class CommandRunner:
 
         ctx = self._execution_context(call)
         if gateway_decision.source == "user":
-            ctx.confirm_command(call.tool_name, call.arguments)
+            ctx.confirm_invocation(call.tool_name, call.arguments)
         return await self._execute_and_record(call, ctx)
 
     async def _preflight_tool_command(

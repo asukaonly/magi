@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from magi.core.tool_scope import runs_project_code
+
 import json
 import os
 from typing import Any
@@ -51,6 +53,8 @@ class FunctionCallingGuardrailsMixin:
         execution_workspace: str | None = None,
     ) -> tuple[dict[str, Any], str | None]:
         """Apply workspace scope and bounded child-scan rules."""
+        if execution_preset != "chat" and runs_project_code(tool_name, arguments):
+            return {}, "Project compiler execution requires an interactive run."
         safe_args = dict(arguments)
         if tool_name in SCOPED_TOOLS:
             workspace_root = self._resolve_execution_workspace(execution_workspace)

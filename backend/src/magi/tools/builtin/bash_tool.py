@@ -327,7 +327,7 @@ class BashTool(Tool):
         request = _bash_request(parameters, context)
         risk_data = _risk_data(request.command)
         if risk_data["risk_level"] == "destructive" and not context.consume_confirmation(
-            "bash", request.command, request.cwd
+            "bash", parameters
         ):
             return _destructive_block_result(risk_data)
 

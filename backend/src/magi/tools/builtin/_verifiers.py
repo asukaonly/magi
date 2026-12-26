@@ -149,15 +149,10 @@ def _check_python(path: Path, timeout_s: int) -> VerifyOutcome:
     )
 
 
-async def _verify_typescript(path: Path, timeout_s: int) -> VerifyOutcome:
-    outcomes = await verify_typescript_projects([path], workspace_root=Path(path.anchor), timeout_s=timeout_s)
-    return outcomes[0]
-
-
 async def verify_typescript_projects(
     paths: list[Path], *, workspace_root: Path, timeout_s: int,
 ) -> list[VerifyOutcome]:
-    """Check project-owned files once per project using local TypeScript."""
+    """Run the explicitly approved workspace compiler once per project."""
     from dataclasses import replace
 
     node = shutil.which("node", path=minimal_process_env().get("PATH"))
@@ -313,10 +308,7 @@ def _check_document(path: Path, timeout_s: int) -> VerifyOutcome:
 
 _DISPATCH: dict[str, VerifierFn] = {
     ".py": _verify_python,
-    ".ts": _verify_typescript,
-    ".tsx": _verify_typescript,
     ".js": _verify_javascript,
-    ".jsx": _verify_typescript,
     ".mjs": _verify_javascript,
     ".cjs": _verify_javascript,
     ".json": _verify_json,

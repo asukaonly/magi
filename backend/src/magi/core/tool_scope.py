@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 _READS = frozenset({
     "current_time", "file_read", "file_list", "file_info", "file_diff", "verify", "grep", "glob",
@@ -34,3 +35,8 @@ def run_allows_tool(preset: str, name: str, *, memory: bool = True) -> bool:
 def scoped_tools(preset: str, names: Iterable[str], *, memory: bool = True) -> list[str]:
     """Apply the same ceiling to initial, resumed, and expanded selections."""
     return [name for name in names if run_allows_tool(preset, name, memory=memory)]
+
+
+def runs_project_code(name: str, arguments: Mapping[str, Any] | None) -> bool:
+    """The project verifier loads executable code from the requested workspace."""
+    return name == "verify" and arguments is not None and arguments.get("mode") == "project"

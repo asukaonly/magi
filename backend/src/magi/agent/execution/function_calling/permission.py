@@ -113,7 +113,7 @@ class FunctionCallingPermissionMixin:
 
         if decision.allowed:
             if execution_context is not None and decision.source == "user":
-                execution_context.confirm_command(tool_name, arguments)
+                execution_context.confirm_invocation(tool_name, arguments)
             return None
         return _blocked_tool_result(request, decision)
 

@@ -43,10 +43,10 @@ async def test_destructive_allowed_with_confirm(tmp_path: Path) -> None:
     args = {"command": f"rm -rf {target}"}
     ctx = _ctx(tmp_path)
     assert not (await BashTool().execute({**args, "confirm_destructive": True}, ctx)).success
-    ctx.confirm_command("bash", args)
+    ctx.confirm_invocation("bash", args)
     assert "confirm_destructive" not in {p.name for p in BashTool().schema.parameters}
     res = await BashTool().execute(args, ctx)
-    assert not ctx.consume_confirmation("bash", args["command"], str(tmp_path))
+    assert not ctx.consume_confirmation("bash", args)
     assert res.success, res.error
     assert not target.exists()
     assert res.data["risk_level"] == "destructive"
@@ -94,7 +94,7 @@ def test_approval_is_private_and_bound_to_exact_command_name_and_directory(tmp_p
         ("powershell", "first", str(tmp_path)), ("bash", "second", str(tmp_path)),
         ("bash", "first", str(tmp_path / "other")),
     ]:
-        ctx.confirm_command("bash", {"command": "first"})
+        ctx.confirm_invocation("bash", {"command": "first", "cwd": str(tmp_path)})
         assert "first" not in ctx.model_dump_json()
-        assert not ctx.consume_confirmation(name, command, cwd)
-        assert not ctx.consume_confirmation("bash", "first", str(tmp_path))
+        assert not ctx.consume_confirmation(name, {"command": command, "cwd": cwd})
+        assert not ctx.consume_confirmation("bash", {"command": "first", "cwd": str(tmp_path)})
