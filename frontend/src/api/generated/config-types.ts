@@ -1042,6 +1042,8 @@ export interface components {
             l2: components["schemas"]["MemoryL2ConfigModel"];
             l3: components["schemas"]["MemoryL3ConfigModel"];
             l4: components["schemas"]["MemoryL4ConfigModel"];
+            /** Owner Channel Refs */
+            owner_channel_refs: string[];
             privacy_filter: components["schemas"]["PrivacyFilterConfigModel"];
             query_expansion: components["schemas"]["QueryExpansionConfigModel"];
             reranker: components["schemas"]["MemoryRerankerConfigModel"];

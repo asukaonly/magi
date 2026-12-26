@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from magi_plugin_sdk.runtime_paths import get_magi_home
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -682,11 +682,15 @@ class HistoryPerformanceSettings(BaseModel):
     prewarm: bool | None = None
 
 
+OwnerChannelRef = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
 class MemorySettings(BaseModel):
     """Memory configuration."""
 
     db_path: str = Field(default_factory=lambda: str(get_magi_home() / "data/memory"))
     retention_days: int = Field(default=90, ge=1)
+    owner_channel_refs: list[OwnerChannelRef] = Field(default_factory=list, max_length=64)
     history_behavior: MemoryHistoryBehavior = Field(default=MemoryHistoryBehavior.ARCHIVE)
     history_performance: HistoryPerformanceSettings = Field(default_factory=HistoryPerformanceSettings)
     archive_path: str = Field(default_factory=lambda: str(get_magi_home() / "data/memory/archive"))

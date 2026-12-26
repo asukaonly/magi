@@ -249,7 +249,8 @@ BOUNDARY_TARGETS=(
   magi/bootstrap/storage_selection.py magi/bootstrap/storage_transfer.py
   magi/bootstrap/tool_capabilities.py magi/bootstrap/user_projections.py
   # channels
-  magi/channels/persistence
+  magi/channels/persistence magi/channels/private_access.py magi/channels/attachment_store.py
+  magi/channels/endpoints.py magi/channels/session_mapper.py
   # chat
   magi/chat/asset_validation.py magi/chat/assistant_memory_projection.py
   magi/chat/attachment_ingestion.py magi/chat/attachment_payloads.py

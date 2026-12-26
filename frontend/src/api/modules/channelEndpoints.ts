@@ -25,7 +25,22 @@ export const deliveryStatusSchema = z.object({deliveries: z.array(z.strictObject
 }))});
 export type DeliveryStatus = z.infer<typeof deliveryStatusSchema>['deliveries'][number];
 
+export const channelBindingsSchema = z.object({
+  private_bindings: z.array(z.object({
+    channel_type: identifier,
+    external_user_id: identifier,
+    display_name: z.string(),
+    external_chat_id: identifier,
+    external_thread_id: identifier.nullable(),
+    owner_ref: z.string().regex(/^[a-f0-9]{64}$/),
+  })),
+});
+export type ChannelBinding = z.infer<typeof channelBindingsSchema>['private_bindings'][number];
+
 export const channelEndpointsApi = {
+  bindings: async (signal?: AbortSignal): Promise<ChannelBinding[]> => channelBindingsSchema.parse(
+    unwrapGatewayPayload(await api.get<unknown>('/channels/bindings', {signal})),
+  ).private_bindings,
   status: async (signal?: AbortSignal): Promise<DeliveryStatus[]> => deliveryStatusSchema.parse(
     unwrapGatewayPayload(await api.get<unknown>('/channels/delivery-status', {signal})),
   ).deliveries,

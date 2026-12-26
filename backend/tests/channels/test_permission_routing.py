@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from magi_plugin_sdk.channels import ChannelSessionMapping
 
 from magi.channels.lifecycle import _permission_fanout_callback
 from magi.control.permission.contracts import PermissionRequest, RiskLevel, ToolOrigin
@@ -11,11 +12,15 @@ from magi.control.permission.contracts import PermissionRequest, RiskLevel, Tool
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bound", [True, False])
-async def test_permission_only_targets_bound_connection_and_thread(bound: bool) -> None:
-    mapping = SimpleNamespace(
-        channel_type="account-2:telegram", external_chat_id="group-1",
-        external_thread_id="topic-3", magi_user_id="u1",
+async def test_permission_only_targets_bound_connection_and_thread(bound: bool, approve_private_binding) -> None:
+    mapping = ChannelSessionMapping(
+        magi_session_id="s1",
+        channel_type="account-2:telegram", external_chat_id="private-1",
+        external_thread_id="topic-3", magi_user_id="local_user", is_group=False,
+        metadata_json='{"external_user_id":"me"}',
     ) if bound else None
+    if mapping:
+        approve_private_binding(mapping)
     registry = Mock()
     registry.get.return_value = SimpleNamespace(supports_control_requests=True)
     router = SimpleNamespace(fanout_control_request=AsyncMock())
@@ -34,5 +39,5 @@ async def test_permission_only_targets_bound_connection_and_thread(bound: bool) 
         return
     target, = router.fanout_control_request.await_args.kwargs["targets"]
     assert (target.channel_type, target.external_chat_id, target.external_thread_id) == (
-        "account-2:telegram", "group-1", "topic-3",
+        "account-2:telegram", "private-1", "topic-3",
     )

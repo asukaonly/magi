@@ -26,6 +26,8 @@ from magi.channels.session_commands import (
 from magi_plugin_sdk.channels import (
     ChannelInboundClearStrategy,
     ChannelInboundContext,
+    ChannelInboundRejectedError,
+    ChannelSessionMapping,
     ChannelProviderTimeEvidence,
 )
 
@@ -37,7 +39,7 @@ class _AllowingBoundary:
 
 
 _INBOUND_CONTEXT = ChannelInboundContext(
-    channel_type="telegram",
+    channel_type="weixin",
     stream_id="account-1",
     admission_evidence=ChannelProviderTimeEvidence(provider_occurred_at_ms=1),
     clear_generation=0,
@@ -110,7 +112,7 @@ async def test_handler_no_mapper_is_passthrough() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("has_mapping", [False, True])
-async def test_dispatcher_short_circuits_new_session(has_mapping) -> None:
+async def test_dispatcher_short_circuits_new_session(has_mapping, approve_private_binding) -> None:
     """A matched command must NOT reach the LLM dispatch; returns the ack."""
     from magi.channels import dispatcher as dispatcher_mod
 
@@ -120,7 +122,7 @@ async def test_dispatcher_short_circuits_new_session(has_mapping) -> None:
         called.append(kwargs.get("message", ""))
         return SimpleNamespace(
             success=True,
-            user_id="u",
+            user_id="local_user",
             session_id="chsess_x",
             turn_id="t",
             message_id="m",
@@ -129,7 +131,10 @@ async def test_dispatcher_short_circuits_new_session(has_mapping) -> None:
             queue_size=0,
         )
 
-    mapper = _FakeMapper(_FakeMapping("weixin", "chat-abc@im.wechat") if has_mapping else None)
+    mapping = ChannelSessionMapping("weixin", "chat-abc@im.wechat", "chsess_x", "local_user",
+                                    metadata_json='{"external_user_id":"me"}')
+    approve_private_binding(mapping)
+    mapper = _FakeMapper(mapping if has_mapping else None)
     disp = dispatcher_mod.ChannelMessageDispatcher(
         channel_type="weixin",
         inbound_clear_strategy=ChannelInboundClearStrategy.PROVIDER_TIME,
@@ -137,10 +142,18 @@ async def test_dispatcher_short_circuits_new_session(has_mapping) -> None:
         session_mapper=mapper,
         message_dispatcher=_spy_dispatch,
     )
+    if not has_mapping:
+        with pytest.raises(ChannelInboundRejectedError):
+            await disp.dispatch_user_message(inbound_context=_INBOUND_CONTEXT, source="weixin",
+                user_id="local_user", message="/新会话", session_id="chsess_x",
+                metadata={"external_user_id":"me", "external_chat_id":mapping.external_chat_id})
+        assert not called and not mapper.deleted
+        return
     outcome = await disp.dispatch_user_message(
+        metadata={"external_user_id":"me", "external_chat_id":mapping.external_chat_id},
         inbound_context=_INBOUND_CONTEXT,
         source="weixin",
-        user_id="u",
+        user_id="local_user",
         message="/新会话",
         session_id="chsess_x",
     )
@@ -153,7 +166,7 @@ async def test_dispatcher_short_circuits_new_session(has_mapping) -> None:
 
 
 @pytest.mark.asyncio
-async def test_dispatcher_dispatches_normal_message(monkeypatch) -> None:
+async def test_dispatcher_dispatches_normal_message(monkeypatch, approve_private_binding) -> None:
     from magi.channels import dispatcher as dispatcher_mod
 
     called: list[str] = []
@@ -161,11 +174,14 @@ async def test_dispatcher_dispatches_normal_message(monkeypatch) -> None:
     async def _spy_dispatch(**kwargs):  # noqa: ANN003
         called.append(kwargs.get("message", ""))
         return SimpleNamespace(
-            success=True, user_id="u", session_id="chsess_x", turn_id="t",
+            success=True, user_id="local_user", session_id="chsess_x", turn_id="t",
             message_id="m", error_code=None, error_message=None, queue_size=0,
         )
 
-    mapper = _FakeMapper(_FakeMapping("weixin", "c"))
+    mapping = ChannelSessionMapping("weixin", "c", "chsess_x", "local_user",
+                                    metadata_json='{"external_user_id":"me"}')
+    approve_private_binding(mapping)
+    mapper = _FakeMapper(mapping)
     disp = dispatcher_mod.ChannelMessageDispatcher(
         channel_type="weixin",
         inbound_clear_strategy=ChannelInboundClearStrategy.PROVIDER_TIME,
@@ -174,8 +190,9 @@ async def test_dispatcher_dispatches_normal_message(monkeypatch) -> None:
         message_dispatcher=_spy_dispatch,
     )
     outcome = await disp.dispatch_user_message(
+        metadata={"external_user_id":"me", "external_chat_id":mapping.external_chat_id},
         inbound_context=_INBOUND_CONTEXT,
-        source="weixin", user_id="u", message="今天天气怎么样", session_id="chsess_x",
+        source="weixin", user_id="local_user", message="今天天气怎么样", session_id="chsess_x",
     )
 
     assert called == ["今天天气怎么样"]  # normal dispatch happened

@@ -8,6 +8,7 @@ from typing import Any
 from magi_plugin_sdk.endpoints import EndpointRef
 
 from ..delivery.outbox import DeliveryOutbox, DeliveryStatus
+from .private_access import is_owner_binding
 
 from ..config import get_user_preference, save_config
 
@@ -29,6 +30,8 @@ class EndpointCatalog:
         result = []
         unavailable: set[str] = set()
         for mapping in await self._mapper.list_all():
+            if not is_owner_binding(mapping):
+                continue
             connection, separator, contribution = mapping.channel_type.partition(":")
             endpoint = EndpointRef(
                 connection if separator else None, contribution if separator else connection,

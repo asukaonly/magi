@@ -22,7 +22,7 @@ class _AllowingBoundary:
 
 
 _INBOUND_CONTEXT = ChannelInboundContext(
-    channel_type="telegram",
+    channel_type="weixin",
     stream_id="account-1",
     admission_evidence=ChannelProviderTimeEvidence(provider_occurred_at_ms=1),
     clear_generation=0,
@@ -62,8 +62,13 @@ def _port(*, mapper=None, registry=None, broker=None) -> HostControlPort:
     )
 
 
-def _mapping() -> ChannelSessionMapping:
-    return ChannelSessionMapping("weixin", "chat-1", "sess-1", "local_user")
+def _mapping(session="sess-1") -> ChannelSessionMapping:
+    return ChannelSessionMapping("weixin", "chat-1", session, "local_user", metadata_json='{"external_user_id":"u"}')
+
+
+@pytest.fixture(autouse=True)
+def _grant(approve_private_binding):
+    approve_private_binding(_mapping())
 
 
 @pytest.mark.asyncio
@@ -114,12 +119,12 @@ async def test_permission_command_resolves_the_waiting_request_for_its_session(c
             current.request_id,
             other.request_id,
         }
-        result = await _port(registry=registry, broker=broker).handle_command(
+        result = await _port(mapper=_FakeMapper(_mapping("s1")), registry=registry, broker=broker).handle_command(
             inbound_context=_INBOUND_CONTEXT,
             message=command,
             session_id="s1",
             channel_type="weixin",
-            external_chat_id="c",
+            external_chat_id="chat-1",
             external_user_id="u",
         )
         assert result is not None and result.kind == "permission" and result.ack
@@ -140,11 +145,11 @@ async def test_permission_command_resolves_the_waiting_request_for_its_session(c
 
 @pytest.mark.asyncio
 async def test_help_returns_help_result() -> None:
-    port = _port()
+    port = _port(mapper=_FakeMapper(_mapping("s1")))
     r = await port.handle_command(
         inbound_context=_INBOUND_CONTEXT,
         message="/help", session_id="s1",
-        channel_type="weixin", external_chat_id="c", external_user_id="u",
+        channel_type="weixin", external_chat_id="chat-1", external_user_id="u",
     )
     assert r is not None and r.kind == "help" and "/new" in r.ack
 
@@ -158,7 +163,7 @@ async def test_non_command_returns_none() -> None:
     r = await port.handle_command(
         inbound_context=_INBOUND_CONTEXT,
         message="今天天气怎么样", session_id="sess-1",
-        channel_type="weixin", external_chat_id="c", external_user_id="u",
+        channel_type="weixin", external_chat_id="chat-1", external_user_id="u",
     )
     assert r is None
     assert mapper.deleted == []
@@ -180,7 +185,7 @@ async def test_localized_help_and_reset_outcomes(language, help_text, success_te
     async def send(message):
         result = await port.handle_command(
             inbound_context=_INBOUND_CONTEXT, message=message, session_id="sess-1",
-            channel_type="weixin", external_chat_id="c", external_user_id="u",
+            channel_type="weixin", external_chat_id="chat-1", external_user_id="u",
         )
         assert result is not None
         return result.ack
@@ -191,4 +196,5 @@ async def test_localized_help_and_reset_outcomes(language, help_text, success_te
         mapper.delete_mapping = AsyncMock(side_effect=OSError("storage unavailable"))
         assert failure_text in await send("/reset")
         mapper.lookup_by_session = AsyncMock(side_effect=OSError("storage unavailable"))
-        assert failure_text in await send("/reset")
+        with pytest.raises(OSError, match="storage unavailable"):
+            await send("/reset")

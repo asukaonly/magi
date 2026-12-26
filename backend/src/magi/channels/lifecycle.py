@@ -22,6 +22,7 @@ from typing import Any, Awaitable, Callable
 from ..bootstrap.context import RuntimeBootstrapContext, require_initialized
 from ..bootstrap.lifecycle import LifecycleModule
 from ..core.logger import get_logger
+from .private_access import OwnerMessageSender, is_owner_binding
 from magi.channels.provider import require_chat_read_service
 from magi_plugin_sdk.audio import AudioClip
 
@@ -64,7 +65,7 @@ def _binding_origin_resolver(
         if not session_id:
             return None
         mapping = await session_mapper.lookup_by_session(session_id)
-        if mapping is None:
+        if not is_owner_binding(mapping):
             return None
         try:
             meta = json.loads(mapping.metadata_json) if mapping.metadata_json else {}
@@ -105,7 +106,7 @@ def _permission_fanout_callback(
         if not request.session_id:
             return
         mapping = await session_mapper.lookup_by_session(request.session_id)
-        if mapping is None:
+        if not is_owner_binding(mapping):
             return
         channel = registry.get(mapping.channel_type)
         if channel is None or not channel.supports_control_requests:
@@ -494,6 +495,7 @@ class ChannelsModule(LifecycleModule):
             ingress_boundary=ingress_boundary,
             attachment_store=self._guarded_attachment_store(
                 attachment_store=deps.attachment_store,
+                session_mapper=session_mapper,
                 ingress_boundary=ingress_boundary,
             ),
             control_port=self._control_port(
@@ -651,12 +653,14 @@ class ChannelsModule(LifecycleModule):
     def _guarded_attachment_store(
         *,
         attachment_store: Any,
+        session_mapper: Any,
         ingress_boundary: Any,
     ):
         from .attachment_store import GuardedChannelAttachmentStore
 
         return GuardedChannelAttachmentStore(
             delegate=attachment_store,
+            session_mapper=session_mapper,
             ingress_boundary=ingress_boundary,
         )
 
@@ -717,12 +721,11 @@ class ChannelsModule(LifecycleModule):
         current_registry = CurrentChannelRegistry(lambda: self._registry)
         from .audio_delivery import AudioDeliveryRouter
         from .speech_delivery import SpeechDeliverySender
-        from ..delivery.senders import MessageDeliverySender
 
         speech_sender = SpeechDeliverySender(AudioDeliveryRouter(current_registry), self._synthesize)
         def resolve_sender(channel_type: str):
             channel = current_registry.get(channel_type)
-            return MessageDeliverySender(channel) if channel is not None else (
+            return OwnerMessageSender(channel, self._session_mapper) if channel is not None else (
                 speech_sender if current_registry.get_audio(channel_type) is not None else None
             )
         self._delivery_worker = DeliveryWorker(outbox=outbox, resolve=resolve_sender)

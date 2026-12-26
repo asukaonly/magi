@@ -86,6 +86,12 @@ and resets after the submitted draft is cleared or the conversation changes.
 An active task retains its original destinations; its control replies, recall
 feedback, and first-context onboarding do not change that route.
 
+An external message destination must be an
+[approved private account](memory-settings.md#private-channel-accounts).
+The catalog excludes unconfirmed and group recipients. Removing owner approval
+also blocks a queued private message at the next send check, even if an old
+destination preference remains. Audio output has its own device selection.
+
 Settings → Channels lists known recipient/thread bindings separately from installed
 channel packages. Users can select additional messaging or audio destinations for completed
 replies; the originating conversation still receives its reply. Connection and

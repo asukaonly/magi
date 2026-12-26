@@ -18,13 +18,15 @@ from magi.core.sqlite import sqlite_connection_async
 
 
 @pytest.fixture
-async def setup_delivery(tmp_path, ensure_db_schema):
+async def setup_delivery(tmp_path, ensure_db_schema, approve_private_binding):
     path = tmp_path / "runtime.db"
     ensure_db_schema("runtime_trace", path)
     store = ControlSessionStore(db_path=path)
     await store.initialize()
-    mapping = ChannelSessionMapping("account:telegram", "room", "session", "local_user", external_thread_id="topic")
-    mapper = SimpleNamespace(lookup_by_session=AsyncMock(return_value=mapping))
+    mapping = ChannelSessionMapping("account:telegram", "room", "session", "local_user", external_thread_id="topic",
+                                    metadata_json='{"external_user_id":"me"}')
+    approve_private_binding(mapping)
+    mapper = SimpleNamespace(lookup_by_session=AsyncMock(return_value=mapping), lookup=AsyncMock(return_value=mapping))
     sent = []
 
     async def deliver(target, content):
@@ -142,7 +144,7 @@ async def test_clear_boundary_waits_for_inflight_question(setup_delivery):
     env.sender.deliver = send
     await env.store.open_ask("session", question="q", request_id="r")
     work = asyncio.create_task(env.subscriber.run_once())
-    await started.wait()
+    await asyncio.wait_for(started.wait(), timeout=5)
 
     async def clear():
         async with env.subscriber.conversation_clear_boundary():

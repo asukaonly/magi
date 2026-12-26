@@ -54,6 +54,7 @@ def build_memory_config(raw: Dict[str, Any], runtime_config: Any) -> MemoryConfi
     return MemoryConfigModel(
         db_path=memory_cfg.db_path,
         retention_days=memory_cfg.retention_days,
+        owner_channel_refs=memory_cfg.owner_channel_refs,
         history_behavior=getattr(
             memory_cfg.history_behavior, "value", str(memory_cfg.history_behavior)
         ),

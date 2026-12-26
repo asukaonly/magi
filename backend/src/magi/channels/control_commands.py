@@ -28,6 +28,7 @@ from magi_plugin_sdk.channels import (
 
 from ..core.logger import get_logger
 from ..i18n import t
+from .private_access import require_owner_binding
 from .ingress_boundary import ChannelIngressBoundary
 
 logger = get_logger(__name__)
@@ -74,25 +75,18 @@ class HostControlPort:
             inbound_context,
             expected_channel_type=channel_type,
         ):
-            return await self._handle_admitted_command(
-                message=message,
-                session_id=session_id,
-                channel_type=channel_type,
-                external_chat_id=external_chat_id,
-                external_user_id=external_user_id,
+            await require_owner_binding(
+                self._session_mapper, channel_type=channel_type, session_id=session_id,
+                external_chat_id=external_chat_id, external_user_id=external_user_id,
             )
+            return await self._handle_admitted_command(message=message, session_id=session_id)
 
     async def _handle_admitted_command(
         self,
         *,
         message: str,
         session_id: str | None,
-        channel_type: str,
-        external_chat_id: str,
-        external_user_id: str,
     ) -> ChannelControlCommandResult | None:
-        _ = channel_type, external_chat_id, external_user_id  # reserved for future commands
-
         # 1) Permission (/approve|/deny + gated NL). Verbs are disjoint from
         #    session verbs, so order is safe.
         if self._permission_registry is not None and self._broker is not None:

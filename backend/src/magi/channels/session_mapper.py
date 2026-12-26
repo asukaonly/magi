@@ -7,13 +7,14 @@ import json
 import time
 from typing import Protocol
 
-from magi_plugin_sdk.channels import ChannelInboundContext
+from magi_plugin_sdk.channels import ChannelInboundContext, ChannelInboundRejectedError, ChannelInboundRejectionReason
 
 from ..core.logger import get_logger
 from ..identity import CANONICAL_LOCAL_USER, ExternalIdentity, IdentityResolver
 from .contracts import ChannelSessionMapping
 from .ingress_boundary import ChannelIngressBoundary
 from .ports import ChannelSessionRepository
+from .private_access import owner_reference, sender_id
 
 logger = get_logger(__name__)
 
@@ -97,6 +98,10 @@ class ChannelSessionMapper:
             async with self._resolve_lock:
                 existing = await self.lookup(channel_type, external_chat_id, external_thread_id=external_thread_id)
                 if existing is not None:
+                    if existing.is_group != is_group or (not is_group and sender_id(existing) != external_user_id):
+                        raise ChannelInboundRejectedError(
+                            ChannelInboundRejectionReason.INVALID_METADATA, "Channel recipient changed",
+                        )
                     available = (
                         await self._session_provisioner.is_channel_session_available(
                             magi_user_id=existing.magi_user_id,
@@ -212,6 +217,10 @@ class ChannelSessionMapper:
 
     async def lookup_by_session(self, magi_session_id: str) -> ChannelSessionMapping | None:
         return await self._repository.lookup_by_session(magi_session_id)
+
+    async def list_verification_candidates(self) -> list[tuple[ChannelSessionMapping, str | None]]:
+        """Pair each binding with its host-owned verification key when eligible."""
+        return [(row, owner_reference(row)) for row in await self.list_all()]
 
     async def list_all(self) -> list[ChannelSessionMapping]:
         return await self._repository.list_all()

@@ -301,6 +301,26 @@ After Phase 2, no other layer should be the first to see an
 external identifier. Memory, chat, runtime_trace, tools — all see
 already-canonical `MagiUserID` values.
 
+### 6.6 Owner verification for external messages
+
+The canonical local ID chooses the data partition. It cannot authenticate an
+external speaker. A provider-authenticated direct message first registers a
+candidate through the host's channel mapper. The owner explicitly approves that
+candidate in [Memory settings](product-configuration/memory-settings.md#private-channel-accounts).
+The grant names the canonical owner, full connection and channel identity, chat,
+thread and persisted sender ID. The stored digest identifies this tuple and has
+no authority unless present in the host configuration. Session reset can preserve
+the recipient. A changed sender, thread or connection requires its own grant.
+
+Before chat submission or control parsing, compare the sender, chat and current
+host mapping. Reject mismatches, group mappings and unconfirmed senders. Apply
+the same check to attachment storage via the current private session. Only a
+verified binding can originate automatic approvals or receive private prompts.
+Recheck queued message destinations at preparation and send. Grant removal
+does not recall data already sent to a provider. Plugin adapters are trusted to
+authenticate provider sender IDs and group status. Group conversation support
+requires a separate scoped ingress and remains closed.
+
 ## 7. Cleanup Inventory
 
 When the resolver is wired at all four ingress sites, the following

@@ -197,6 +197,22 @@ The current settings surface should support at least:
 - configure how long L2 waits before refreshing the About You portrait after assertion changes, so repeated updates can be merged
 - enable or disable L3 LLM reflection
 
+### Private channel accounts
+
+To use an external messaging account, start a direct message from that account,
+then open Memory settings in the authenticated app. Compare the channel, account,
+chat and thread IDs with your provider, enable only your own binding and save.
+The first unconfirmed message registers a destination candidate. Send it again
+after approval. Group chats are ineligible. The nickname alone cannot establish
+identity. Existing installations start with no approved external accounts.
+
+Approved accounts can use private memory, run control commands and receive private
+messages. Disable one binding or revoke all, including disconnected accounts,
+and save. The separate tool auto-approval setting cannot grant owner access.
+The host stores the approved recipient fingerprints in
+`agent.memory.owner_channel_refs`. The authenticated channel bindings response
+lists direct message candidates separately from sender-level approval settings.
+
 ### History search performance
 
 Settings → Memory → General configures `agent.memory.history_performance` on

@@ -41,7 +41,17 @@ class _BindingView(BaseModel):
     updated_at_ms: int = 0
 
 
+class _PrivateBinding(BaseModel):
+    channel_type: str
+    external_user_id: str
+    display_name: str
+    external_chat_id: str
+    external_thread_id: str | None
+    owner_ref: str
+
+
 class _BindingsListResponse(BaseModel):
+    private_bindings: list[_PrivateBinding] = Field(default_factory=list)
     bindings: list[_BindingView] = Field(default_factory=list)
 
 
@@ -66,6 +76,8 @@ def _extract_external_user_id(metadata_json: str) -> str:
         meta = json.loads(metadata_json) if metadata_json else {}
     except (json.JSONDecodeError, TypeError):
         return ""
+    if not isinstance(meta, dict):
+        return ""
     raw = meta.get("external_user_id") or ""
     return str(raw)
 
@@ -74,6 +86,8 @@ def _extract_display_name(metadata_json: str) -> str:
     try:
         meta = json.loads(metadata_json) if metadata_json else {}
     except (json.JSONDecodeError, TypeError):
+        return ""
+    if not isinstance(meta, dict):
         return ""
     raw = meta.get("display_name") or ""
     return str(raw)
@@ -95,16 +109,21 @@ async def list_bindings() -> _BindingsListResponse:
     if session_mapper is None or settings_store is None:
         return _BindingsListResponse(bindings=[])
 
-    mappings = await session_mapper.list_all()
-    # Dedup by (channel_type, external_user_id). Keep the most
-    # recently active row (mappings come back ORDER BY last_active DESC,
-    # so the first occurrence wins).
+    mappings = await session_mapper.list_verification_candidates()
+    # Owner verification is per recipient and thread. Auto-approval remains per sender.
+    candidates: list[_PrivateBinding] = []
     seen: dict[tuple[str, str], dict] = {}
-    for m in mappings:
+    for m, owner_ref in mappings:
         external_user_id = _extract_external_user_id(m.metadata_json)
         if not external_user_id:
             continue
         key = (m.channel_type, external_user_id)
+        if owner_ref:
+            candidates.append(_PrivateBinding(
+                channel_type=m.channel_type, external_user_id=external_user_id,
+                display_name=_extract_display_name(m.metadata_json), external_chat_id=m.external_chat_id,
+                external_thread_id=m.external_thread_id, owner_ref=owner_ref,
+            ))
         if key in seen:
             continue
         seen[key] = {
@@ -131,7 +150,7 @@ async def list_bindings() -> _BindingsListResponse:
             last_active_at_ms=entry["last_active_at_ms"],
             updated_at_ms=settings.updated_at_ms,
         ))
-    return _BindingsListResponse(bindings=views)
+    return _BindingsListResponse(bindings=views, private_bindings=candidates)
 
 
 @channels_bindings_router.put(

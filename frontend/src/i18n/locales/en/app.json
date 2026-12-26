@@ -2864,6 +2864,14 @@
           "label": "Minimum uses to keep a skill",
           "description": "Skills that reach this many uses are kept even if they have not been used recently."
         },
+        "private_channels": {
+          "label": "My direct message accounts",
+          "description": "Only select accounts you control. Once saved, they can access private memories, run control commands and receive private messages. Verify the channel and account ID. Display names can be misleading.",
+          "failed": "Could not load direct message accounts.",
+          "retry": "Retry",
+          "clear": "Revoke all direct message access",
+          "unavailable": "Some approved accounts are unavailable. Revoking all access will also remove those accounts."
+        },
         "history_behavior": {
           "label": "Historical memory behavior",
           "description": "Delete removes expired active history immediately. Archive writes it to a separate archive database before removing it from the active memory store."

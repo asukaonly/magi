@@ -8,6 +8,7 @@ import { DEFAULT_SYSTEM_CONFIG } from '@/api/modules/config';
 import { clearAllMemory } from '@/hooks/clearAllMemory';
 import { summarizeMemoryClear } from '@/hooks/memoryClearFeedback';
 import { ClearMemoryDialog } from '@/components/memory/ClearMemoryDialog';
+import { PrivateChannelSettings } from './PrivateChannelSettings';
 import { HistoryPerformanceSection } from './HistoryPerformanceSection';
 import { VectorMaintenancePanel } from '@/components/settings/memory-data/VectorMaintenancePanel';
 import { StorageUsageSection } from '@/components/settings/memory-data/StorageUsageSection';
@@ -215,6 +216,13 @@ export function MemoryGeneralSettingsSection({
           ) : null}
         </div>
       </MemoryGroup>
+
+      <PrivateChannelSettings
+        selected={draftConfig.memory.owner_channel_refs}
+        onChange={(refs) => patchDraftConfig((draft) => {
+          draft.memory.owner_channel_refs = refs;
+        })}
+      />
 
       <HistoryPerformanceSection
         value={draftConfig.memory.history_performance}

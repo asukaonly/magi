@@ -51,22 +51,24 @@ class _RecordingDispatch:
 
 
 async def _forwarded_turn_id(
-    recorder: _RecordingDispatch,
+    recorder: _RecordingDispatch, approve_private_binding,
     *,
     source: str = "telegram",
     client_turn_id: str | None = None,
     metadata: dict[str, object] | None = None,
 ) -> object:
+    metadata = {"external_chat_id": "owned-chat", **(metadata or {}), "external_user_id": "me"}
+    mapping = ChannelSessionMapping(
+        channel_type=source, external_chat_id=str(metadata["external_chat_id"]),
+        magi_session_id="session-1", magi_user_id="local_user", metadata_json='{"external_user_id":"me"}',
+        external_thread_id=metadata.get("external_thread_id"),
+    )
+    approve_private_binding(mapping)
     dispatcher = ChannelMessageDispatcher(
         channel_type=source,
         inbound_clear_strategy=ChannelInboundClearStrategy.PROVIDER_TIME,
-        ingress_boundary=_AllowingBoundary(),  # type: ignore[arg-type]
-        message_dispatcher=recorder,
-        session_mapper=SimpleNamespace(lookup_by_session=AsyncMock(return_value=ChannelSessionMapping(
-            channel_type=source, external_chat_id=str((metadata or {}).get("external_chat_id", "owned-chat")),
-            magi_session_id="session-1", magi_user_id="local_user",
-            external_thread_id=(metadata or {}).get("external_thread_id"),
-        ))),
+        ingress_boundary=_AllowingBoundary(), message_dispatcher=recorder,
+        session_mapper=SimpleNamespace(lookup_by_session=AsyncMock(return_value=mapping)),
     )
     await dispatcher.dispatch_user_message(
         inbound_context=_INBOUND_CONTEXT,
@@ -92,13 +94,13 @@ async def _forwarded_turn_id(
         {"account_id": 7, "external_chat_id": -100123, "external_message_id": 42},
     ],
 )
-async def test_derives_stable_safe_turn_id_from_external_message_identity(identity) -> None:
+async def test_derives_stable_safe_turn_id_from_external_message_identity(identity, approve_private_binding) -> None:
     recorder = _RecordingDispatch()
     metadata = {**identity, "transport_timestamp": 12345}
 
-    first = await _forwarded_turn_id(recorder, metadata=metadata)
+    first = await _forwarded_turn_id(recorder, approve_private_binding, metadata=metadata)
     second = await _forwarded_turn_id(
-        recorder,
+        recorder, approve_private_binding,
         metadata={
             **{key: str(value) for key, value in identity.items()},
             "transport_timestamp": 99999,
@@ -125,7 +127,7 @@ async def test_derives_stable_safe_turn_id_from_external_message_identity(identi
     ],
 )
 async def test_external_turn_id_is_scoped_to_channel_account_chat_thread_and_message(
-    changed_source: str,
+    approve_private_binding, changed_source: str,
     changed_metadata: dict[str, object],
 ) -> None:
     recorder = _RecordingDispatch()
@@ -135,12 +137,12 @@ async def test_external_turn_id_is_scoped_to_channel_account_chat_thread_and_mes
         "external_message_id": "message-1",
     }
     baseline = await _forwarded_turn_id(
-        recorder,
+        recorder, approve_private_binding,
         source="telegram",
         metadata=base_metadata,
     )
     changed = await _forwarded_turn_id(
-        recorder,
+        recorder, approve_private_binding,
         source=changed_source,
         metadata={**base_metadata, **changed_metadata},
     )
@@ -149,11 +151,11 @@ async def test_external_turn_id_is_scoped_to_channel_account_chat_thread_and_mes
 
 
 @pytest.mark.asyncio
-async def test_explicit_client_turn_id_takes_priority() -> None:
+async def test_explicit_client_turn_id_takes_priority(approve_private_binding) -> None:
     recorder = _RecordingDispatch()
 
     forwarded = await _forwarded_turn_id(
-        recorder,
+        recorder, approve_private_binding,
         client_turn_id="turn_plugin_supplied",
         metadata={
             "account_id": "bot-account-1",
@@ -178,11 +180,11 @@ async def test_explicit_client_turn_id_takes_priority() -> None:
     ],
 )
 async def test_does_not_invent_provider_identity_for_unidentified_messages(
-    metadata: dict[str, object] | None,
+    metadata: dict[str, object] | None, approve_private_binding,
 ) -> None:
     recorder = _RecordingDispatch()
 
-    forwarded = await _forwarded_turn_id(recorder, metadata=metadata)
+    forwarded = await _forwarded_turn_id(recorder, approve_private_binding, metadata=metadata)
 
     assert forwarded is None
 

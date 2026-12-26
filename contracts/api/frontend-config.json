@@ -2488,6 +2488,15 @@
           "l4": {
             "$ref": "#/components/schemas/MemoryL4ConfigModel"
           },
+          "owner_channel_refs": {
+            "items": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Owner Channel Refs",
+            "type": "array"
+          },
           "privacy_filter": {
             "$ref": "#/components/schemas/PrivacyFilterConfigModel"
           },
@@ -2507,6 +2516,7 @@
         "required": [
           "db_path",
           "retention_days",
+          "owner_channel_refs",
           "history_behavior",
           "history_performance",
           "archive_path",

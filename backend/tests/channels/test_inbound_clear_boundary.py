@@ -109,6 +109,7 @@ async def test_stale_context_cannot_create_mapping_attachment_or_message(
     raw_attachment_store = _RecordingAttachmentStore()
     attachment_store = GuardedChannelAttachmentStore(
         delegate=raw_attachment_store,
+        session_mapper=mapper,
         ingress_boundary=boundary,
     )
     raw_dispatch = _RecordingDispatch()
@@ -279,7 +280,7 @@ async def test_host_boundary_rejects_forged_or_missing_context(
 
 @pytest.mark.asyncio
 async def test_dispatcher_persists_host_controlled_clear_metadata(
-    runtime_paths_with_schema,
+    runtime_paths_with_schema, approve_private_binding,
 ) -> None:
     queue = SQLiteRuntimeCommandQueue(
         db_path=str(runtime_paths_with_schema.message_queue_db_path)
@@ -296,10 +297,11 @@ async def test_dispatcher_persists_host_controlled_clear_metadata(
         session_provisioner=_SessionProvisioner(), ingress_boundary=boundary,
     )
     await mapper.initialize()
-    await mapper.resolve_or_create(
+    mapping = await mapper.resolve_or_create(
         inbound_context=context, channel_type="telegram", external_chat_id="chat-1",
         external_user_id="user-1",
     )
+    approve_private_binding(mapping)
     raw_dispatch = _RecordingDispatch()
     dispatcher = ChannelMessageDispatcher(
         channel_type="telegram",
@@ -321,7 +323,7 @@ async def test_dispatcher_persists_host_controlled_clear_metadata(
                 "channel_type": "spoofed",
                 "channel_stream_id": "spoofed",
                 "channel_clear_generation": 999,
-                "external_chat_id": "chat-1",
+                "external_chat_id": "chat-1", "external_user_id": "user-1",
                 "external_message_id": "message-1",
             },
         )
@@ -340,7 +342,7 @@ async def test_dispatcher_persists_host_controlled_clear_metadata(
 
 @pytest.mark.asyncio
 async def test_cursor_proof_flows_through_every_host_mutation(
-    runtime_paths_with_schema,
+    runtime_paths_with_schema, approve_private_binding,
 ) -> None:
     queue = SQLiteRuntimeCommandQueue(
         db_path=str(runtime_paths_with_schema.message_queue_db_path)
@@ -357,6 +359,7 @@ async def test_cursor_proof_flows_through_every_host_mutation(
     raw_attachment_store = _RecordingAttachmentStore()
     attachment_store = GuardedChannelAttachmentStore(
         delegate=raw_attachment_store,
+        session_mapper=mapper,
         ingress_boundary=boundary,
     )
     raw_dispatch = _RecordingDispatch()
@@ -367,7 +370,7 @@ async def test_cursor_proof_flows_through_every_host_mutation(
         message_dispatcher=raw_dispatch,
         session_mapper=mapper,
     )
-    control_port = HostControlPort(ingress_boundary=boundary)
+    control_port = HostControlPort(ingress_boundary=boundary, session_mapper=mapper)
     try:
         async with queue.user_message_global_clear_boundary():
             generation, _ = await queue.advance_user_message_generation_and_purge()
@@ -382,6 +385,18 @@ async def test_cursor_proof_flows_through_every_host_mutation(
             external_chat_id="chat-1",
             external_user_id="user-1",
         )
+        with pytest.raises(ChannelInboundRejectedError):
+            await attachment_store.store_attachment(
+                inbound_context=context, session_id=mapping.magi_session_id, turn_id="turn-1",
+                kind="file", original_name="secret.txt", content=b"private", mime_type="text/plain",
+            )
+        assert not raw_attachment_store.calls
+        with pytest.raises(ChannelInboundRejectedError):
+            await mapper.resolve_or_create(
+                inbound_context=context, channel_type="weixin", external_chat_id="chat-1",
+                external_user_id="stranger",
+            )
+        approve_private_binding(mapping)
         await attachment_store.store_attachment(
             inbound_context=context,
             session_id=mapping.magi_session_id,
@@ -405,7 +420,7 @@ async def test_cursor_proof_flows_through_every_host_mutation(
             user_id="local_user",
             message="hello",
             session_id=mapping.magi_session_id,
-            metadata={"external_chat_id": "chat-1", "external_message_id": "1"},
+            metadata={"external_chat_id": "chat-1", "external_user_id": "user-1", "external_message_id": "1"},
         )
 
         assert control is not None

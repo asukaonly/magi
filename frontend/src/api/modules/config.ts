@@ -445,6 +445,7 @@ export type PrivacyFilterTestResult = components['schemas']['PrivacyFilterTestDa
 export interface MemoryConfig {
   db_path?: string;
   retention_days: number;
+  owner_channel_refs: string[];
   history_behavior: 'delete' | 'archive';
   history_performance: components['schemas']['HistoryPerformanceSettings'];
   archive_path?: string | null;
@@ -693,6 +694,7 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
       enabled: true,
     },
     retention_days: 90,
+    owner_channel_refs: [],
     history_behavior: 'archive',
     history_performance: { mode: 'auto', cache_mib: null, prewarm: null },
     background_llm_daily_token_budget: 0,

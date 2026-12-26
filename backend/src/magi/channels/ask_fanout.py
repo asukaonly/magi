@@ -13,7 +13,7 @@ from magi_plugin_sdk.endpoints import EndpointRef
 from ..control.ask_delivery import AskDeliveryIntent
 from ..control.session_store import ControlSessionStore
 from ..delivery.worker import DeliveryWorker
-from ..delivery.senders import MessageDeliverySender
+from .private_access import OwnerMessageSender, is_owner_binding
 from ..events.events import EventTypes
 from .ask_outbox import AskDeliveryQueue
 
@@ -52,7 +52,7 @@ class AskFanoutSubscriber:
         self._delivery_allowed = delivery_allowed
         def resolve(channel_id: str):
             channel = channel_registry.get(channel_id)
-            return MessageDeliverySender(channel) if channel is not None else None
+            return OwnerMessageSender(channel, self._mapper) if channel is not None else None
         self._worker = DeliveryWorker(outbox=AskDeliveryQueue(repository), resolve=resolve)
         self._boundary = asyncio.Lock()
         self._wake = asyncio.Event()
@@ -62,7 +62,7 @@ class AskFanoutSubscriber:
 
     async def _plan(self, session_id: str, question: str, options: tuple[str, ...]) -> AskDeliveryIntent | None:
         mapping = await self._mapper.lookup_by_session(session_id)
-        if mapping is None:
+        if not is_owner_binding(mapping):
             return None
         connection, separator, contribution = mapping.channel_type.partition(":")
         endpoint = EndpointRef(connection if separator else None,

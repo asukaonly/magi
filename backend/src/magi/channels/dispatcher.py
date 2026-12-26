@@ -29,6 +29,7 @@ from magi_plugin_sdk.channels import (
 from magi.channels.provider import require_user_message_dispatcher
 from ..control.permission.slash_commands import try_handle_control_command
 from .ingress_boundary import ChannelIngressBoundary
+from .private_access import require_owner_binding
 from .session_commands import try_handle_session_command
 
 
@@ -135,6 +136,15 @@ class ChannelMessageDispatcher(ChannelMessageDispatcherProtocol):
             inbound_context,
             expected_channel_type=source,
         ):
+            metadata = metadata or {}
+            if source != self._channel_type or metadata.get("is_group", False) is not False:
+                raise _invalid_inbound_metadata("Private channel dispatch requires an owned direct message")
+            mapping = await require_owner_binding(
+                self._session_mapper, channel_type=source, session_id=session_id, owner_id=user_id,
+                external_chat_id=metadata.get("external_chat_id"), external_user_id=metadata.get("external_user_id"),
+            )
+            if metadata.get("external_thread_id") != mapping.external_thread_id:
+                raise _invalid_inbound_metadata("Channel message thread does not match the binding")
             command_outcome = await self._try_handle_channel_command(
                 user_id=user_id,
                 session_id=session_id,
@@ -150,11 +160,6 @@ class ChannelMessageDispatcher(ChannelMessageDispatcherProtocol):
             if dispatcher_error is not None:
                 return dispatcher_error
 
-            if self._session_mapper is None or not session_id:
-                raise _invalid_inbound_metadata("Channel dispatch requires an owned session binding")
-            mapping = await self._session_mapper.lookup_by_session(session_id)
-            if mapping is None or mapping.channel_type != source or mapping.magi_user_id != user_id:
-                raise _invalid_inbound_metadata("Channel origin does not own the requested session")
             connection_id, separator, contribution_id = source.partition(":")
             origin = EndpointRef(
                 connection_id=connection_id if separator else None,
@@ -163,7 +168,10 @@ class ChannelMessageDispatcher(ChannelMessageDispatcherProtocol):
                 thread_id=mapping.external_thread_id,
             )
             controlled_metadata = dict(metadata or {})
-            controlled_metadata.pop("ingress", None)
+            for key in ("ingress", "visibility_scope", "owner_id", "author_ref", "sender_ref",
+                        "policy_revision", "delivery_targets", "use_context"):
+                controlled_metadata.pop(key, None)
+            controlled_metadata["external_user_id"] = str(metadata["external_user_id"])
             controlled_metadata["external_chat_id"] = mapping.external_chat_id
             controlled_metadata["external_thread_id"] = mapping.external_thread_id
             controlled_metadata.pop("provider_occurred_at_ms", None)
