@@ -153,7 +153,8 @@ async def test_exhausting_one_concurrent_root_does_not_consume_another_roots_bud
 
 
 @pytest.mark.asyncio
-async def test_unconfigured_launch_does_not_consume_worker_budget() -> None:
+@pytest.mark.parametrize(("parent", "code"), [("", "INVALID_PARAMETERS"), ("parent", "EXECUTION_ERROR")])
+async def test_unconfigured_launch_does_not_consume_worker_budget(parent: str, code: str) -> None:
     from magi.agent.runtime_tools import AgentTool
     from magi.tools.schema import ToolExecutionContext
 
@@ -161,7 +162,7 @@ async def test_unconfigured_launch_does_not_consume_worker_budget() -> None:
     context = ToolExecutionContext(
         agent_id="chat:u-chat",
         workspace="/tmp",
-        env_vars={"user_id": "u-chat", "session_id": "s-chat"},
+        env_vars={"user_id": "u-chat", "session_id": "s-chat", "run_id": parent},
         permissions=["authenticated"],
     )
 
@@ -179,7 +180,7 @@ async def test_unconfigured_launch_does_not_consume_worker_budget() -> None:
         await budget.reserve_worker_launches()
 
     assert result.success is False
-    assert result.error_code == "EXECUTION_ERROR"
+    assert result.error_code == code
     assert budget.worker_launches == 1
 
 
