@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { cn } from '@/lib/utils';
 import { personasApi } from '@/api/modules/personas';
 import PersonalityDetailEditor from '@/components/PersonalityDetailEditor';
@@ -90,6 +91,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
   // Reset broken state whenever the selected persona or its avatar changes.
   // Watching the config avatar handles the race condition where the old
   // persona's broken avatar fires onError before the new config loads.
+  const beginRequest = useRequestOwner(selectedId);
   const avatarValue = config.avatar || '';
   React.useEffect(() => {
     setAvatarBroken(false);
@@ -107,9 +109,11 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
     const file = event.target.files?.[0];
     if (!file) return;
 
+    const isCurrent = beginRequest('avatar');
     setUploadingAvatar(true);
     try {
       const response = await personasApi.uploadAvatar(file);
+      if (!isCurrent()) return;
       const nextAvatar = response.data?.url || response.data?.filename;
       if (!nextAvatar) {
         return;
@@ -120,10 +124,12 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
       });
       setAvatarBroken(false);
     } catch (error) {
-      toast.error((error as Error)?.message || t('personality.avatarUploadFailed'));
+      if (isCurrent()) toast.error((error as Error)?.message || t('personality.avatarUploadFailed'));
     } finally {
-      setUploadingAvatar(false);
-      event.target.value = '';
+      if (isCurrent()) {
+        setUploadingAvatar(false);
+        event.target.value = '';
+      }
     }
   };
 
@@ -152,6 +158,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
               <button
                 type="button"
                 data-testid="personality-create-card"
+                disabled={saving || uploadingAvatar}
                 onClick={startNewPersonality}
                 className={cn(
                   'group flex h-[78px] w-[76px] shrink-0 flex-col items-center justify-center gap-2 rounded-lg text-xs font-medium transition',
@@ -188,6 +195,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                   <button
                     key={item.id}
                     type="button"
+                    disabled={saving || uploadingAvatar}
                     onClick={() => selectPersonality(item.id)}
                     className={cn(
                       'group flex h-[78px] w-[76px] shrink-0 flex-col items-center justify-center gap-2 rounded-lg text-xs font-medium transition',
@@ -243,7 +251,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                   onMouseLeave={() => setAvatarHover(false)}
                   onFocus={() => setAvatarHover(true)}
                   onBlur={() => setAvatarHover(false)}
-                  disabled={uploadingAvatar}
+                  disabled={uploadingAvatar || saving || generating}
                   className={cn(
                     'relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-background/80 text-lg font-semibold text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border)/0.24)] transition hover:bg-background hover:shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.22)] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-70'
                   )}
@@ -314,6 +322,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                 {isNewMode ? (
                   <Button
                     variant="outline"
+                    disabled={saving || uploadingAvatar}
                     onClick={cancelNewPersonality}
                     size="sm"
                     className="rounded-md"
@@ -326,7 +335,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                     aria-label={t('personality.reload')}
                     title={t('personality.reload')}
                     onClick={asEventHandler(reload)}
-                    disabled={saving || loading}
+                    disabled={saving || uploadingAvatar || loading}
                     size="sm"
                     className="h-8 w-8 px-0 text-muted-foreground"
                   >
@@ -335,7 +344,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                 )}
                 <Button
                   onClick={asEventHandler(save)}
-                  disabled={!canSavePersona || saving || loading || conflict}
+                  disabled={!canSavePersona || saving || uploadingAvatar || generating || loading || conflict}
                   size="sm"
                   className="rounded-md"
                 >
@@ -350,7 +359,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                     aria-label={t('personality.delete')}
                     title={t('personality.delete')}
                     onClick={requestDeletePersonality}
-                    disabled={selectedId === currentId}
+                    disabled={selectedId === currentId || saving || uploadingAvatar}
                     size="sm"
                     className="h-8 w-8 px-0 text-muted-foreground hover:text-destructive"
                   >

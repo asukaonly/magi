@@ -13,59 +13,67 @@ import { getRuntimeConfig } from '@/runtime/config';
 // Personality config types (schema of a persona's `config` field)
 // ---------------------------------------------------------------------------
 
-export interface IdentityCore {
-  identity_statement: string;
-  values_loved: string[];
-  values_rejected: string[];
-  attention_biases: string[];
-}
+const identityCoreSchema = z.object({
+  identity_statement: z.string(),
+  values_loved: z.array(z.string()),
+  values_rejected: z.array(z.string()),
+  attention_biases: z.array(z.string()),
+});
 
-export interface Idiolect {
-  sentence_style: string;
-  vocab_available: string[];
-  vocab_avoided: string[];
-  structural_quirks: string[];
-  chattiness?: number;
-}
+const idiolectSchema = z.object({
+  sentence_style: z.string(),
+  vocab_available: z.array(z.string()),
+  vocab_avoided: z.array(z.string()),
+  structural_quirks: z.array(z.string()),
+  chattiness: z.number().min(0).max(1).optional(),
+});
 
-export interface PersonaRegister {
-  description: string;
-  behavior: string;
-  examples: string[];
-}
+const registerSchema = z.object({
+  description: z.string(),
+  behavior: z.string(),
+  examples: z.array(z.string()),
+});
 
-export interface SituationalShift {
-  when: string;
-  shift: string;
-  serious_clamp: boolean;
-}
+const shiftSchema = z.object({
+  when: z.string(),
+  shift: z.string(),
+  serious_clamp: z.boolean(),
+});
 
-export interface ClosenessGrowth {
-  familiar: string;
-  close: string;
-  turning_point: string;
-}
+const growthSchema = z.object({
+  familiar: z.string(),
+  close: z.string(),
+  turning_point: z.string(),
+});
 
-export interface BootstrapConfig {
-  style_instruction: string;
-  opening_line: string;
-  max_rounds: number;
-  opening_examples?: string[];
-}
+const bootstrapSchema = z.object({
+  style_instruction: z.string(),
+  opening_line: z.string(),
+  max_rounds: z.number(),
+  opening_examples: z.array(z.string()).optional(),
+});
 
-export interface PersonalityConfig {
-  name: string;
-  avatar: string;
-  description: string;
-  appearance_prompt: string;
-  identity_core: IdentityCore;
-  idiolect: Idiolect;
-  registers: Record<string, PersonaRegister>;
-  situational_shifts: SituationalShift[];
-  closeness_growth: ClosenessGrowth;
-  interim_lines: Record<string, string[]>;
-  bootstrap: BootstrapConfig | null;
-}
+export const personalityConfigSchema = z.object({
+  name: z.string(),
+  avatar: z.string(),
+  description: z.string(),
+  appearance_prompt: z.string(),
+  identity_core: identityCoreSchema,
+  idiolect: idiolectSchema,
+  registers: z.record(z.string(), registerSchema),
+  situational_shifts: z.array(shiftSchema),
+  closeness_growth: growthSchema,
+  interim_lines: z.record(z.string(), z.array(z.string())),
+  bootstrap: bootstrapSchema.nullable(),
+});
+
+export type IdentityCore = z.infer<typeof identityCoreSchema>;
+export type Idiolect = z.infer<typeof idiolectSchema>;
+export type PersonaRegister = z.infer<typeof registerSchema>;
+export type SituationalShift = z.infer<typeof shiftSchema>;
+export type ClosenessGrowth = z.infer<typeof growthSchema>;
+export type BootstrapConfig = z.infer<typeof bootstrapSchema>;
+export type PersonalityConfig = z.infer<typeof personalityConfigSchema>;
 
 export const relationshipNormSchema = z.object({
   norm_id: z.string(),

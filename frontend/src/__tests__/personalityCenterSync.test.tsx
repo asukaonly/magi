@@ -29,6 +29,7 @@ function snapshot(id: string, revision: number, name = id) {
 async function refresh() { await act(async () => { await Promise.all([...mocks.refresh].map(read => read())); }); }
 
 beforeEach(() => {
+  sessionStorage.clear();
   vi.resetAllMocks();
   mocks.refresh.clear();
   mocks.getActive.mockResolvedValue({ persona_id: 'a' });
@@ -64,6 +65,50 @@ it('preserves a dirty editor and its original revision until explicit reload', a
   await act(() => result.current.reload());
   expect(result.current.conflict).toBe(false);
   expect(result.current.config.name).toBe('Other device');
+});
+
+it('keeps separate unsaved edits and versions across selection and remount', async () => {
+  const first = renderHook(usePersonality);
+  await waitFor(() => expect(first.result.current.config.name).toBe('a'));
+  act(() => first.result.current.patch(draft => { draft.description = '留给 A'; }));
+  act(() => first.result.current.selectPersonality('b'));
+  await waitFor(() => expect(first.result.current.config.name).toBe('b'));
+  expect(first.result.current.config.description).not.toBe('留给 A');
+  act(() => first.result.current.patch(draft => { draft.description = 'Only B'; }));
+  act(() => first.result.current.selectPersonality('a'));
+  await waitFor(() => expect(first.result.current.config.description).toBe('留给 A'));
+  first.unmount();
+
+  mocks.get.mockImplementation(async (id: string) => snapshot(id, 2));
+  const next = renderHook(usePersonality);
+  await waitFor(() => expect(next.result.current.config.description).toBe('留给 A'));
+  expect(next.result.current.conflict).toBe(true);
+  await act(() => next.result.current.save());
+  expect(mocks.update).not.toHaveBeenCalled();
+  await act(() => next.result.current.reload());
+  expect(next.result.current.conflict).toBe(false);
+  expect(next.result.current.config.description).not.toBe('留给 A');
+  act(() => next.result.current.selectPersonality('b'));
+  await waitFor(() => expect(next.result.current.config.description).toBe('Only B'));
+  expect(next.result.current.conflict).toBe(true);
+});
+
+it('clears a saved edit and an explicitly abandoned new description', async () => {
+  const { result, unmount } = renderHook(usePersonality);
+  await waitFor(() => expect(result.current.config.name).toBe('a'));
+  act(() => result.current.patch(draft => { draft.name = 'Saved change'; }));
+  mocks.update.mockResolvedValue(snapshot('a', 2, 'Saved change'));
+  await act(() => result.current.save());
+  act(() => result.current.startNewPersonality());
+  act(() => result.current.setPrompt('Unrelated draft'));
+  act(() => result.current.cancelNewPersonality());
+  await waitFor(() => expect(result.current.config.name).toBe('a'));
+  act(() => result.current.startNewPersonality());
+  expect(result.current.prompt).toBe('');
+  unmount();
+  const restored = renderHook(usePersonality);
+  await waitFor(() => expect(restored.result.current.config.name).toBe('a'));
+  expect(restored.result.current.canSavePersona).toBe(false);
 });
 
 it('advances only its own receipt while preserving edits made during save', async () => {

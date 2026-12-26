@@ -25,6 +25,7 @@ import {
   type SituationalShift,
   type PersonaGenerationStageId,
 } from '@/api/modules/personas';
+import { createPersonaDraftStore, editDraftSchema } from '@/components/personality/authoring/personaDraftStore';
 import { handleError } from '@/utils/error-handler';
 import { formatPersonaValidationIssues, validatePersonalityConfig } from '@/utils/personaValidation';
 
@@ -199,6 +200,7 @@ export function usePersonality(
   const beginRequest = useRequestOwner();
   const view = useRef({ id: initialPersonalityId || '', generation: 0 });
   const baseline = useRef<{ id: string; revision: number; config: PersonalityConfig } | null>(null);
+  const [edits] = useState(() => createPersonaDraftStore(editDraftSchema, 'edit'));
   const createId = useRef('');
   const savePending = useRef(false);
   const generationPending = useRef(false);
@@ -253,11 +255,20 @@ export function usePersonality(
   // Patch Function
   // ============================================================================
 
+  const retainEdit = useCallback((next: PersonalityConfig) => {
+    const saved = baseline.current;
+    if (!saved || saved.id !== view.current.id) return;
+    edits.write(saved.id, personaChanged(next, saved.config)
+      ? { revision: saved.revision, original: saved.config, config: next }
+      : null);
+  }, [edits]);
+
   const patch = useCallback((fn: (draft: PersonalityConfig) => void) => {
     const next = structuredClone(configRef.current);
     fn(next);
+    retainEdit(next);
     setConfig(next);
-  }, [setConfig]);
+  }, [retainEdit, setConfig]);
 
   // ============================================================================
   // Data Loading (registry-backed)
@@ -303,7 +314,7 @@ export function usePersonality(
   }, [beginRequest]);
 
   const loadOne = useCallback(
-    async (id: string, silent = false) => {
+    async (id: string, silent = false, discardDraft = false) => {
       if (!id) return;
       const selected = view.current;
       if (selected.id !== id) return;
@@ -317,9 +328,13 @@ export function usePersonality(
         const detail = requirePersonaSnapshot(result.data, id);
         if (!isCurrent() || view.current !== selected || baseline.current !== saved || configRef.current !== draft) return;
         const next = mergeConfig(detail.config as Partial<PersonalityConfig>);
-        baseline.current = { id, revision: detail.updated_at, config: next };
-        setConfig(next);
-        setConflict(false);
+        const local = discardDraft ? null : edits.read(id);
+        if (discardDraft) edits.write(id, null);
+        baseline.current = local
+          ? { id, revision: local.revision, config: local.original }
+          : { id, revision: detail.updated_at, config: next };
+        setConfig(local?.config ?? next);
+        setConflict(local !== null && local.revision !== detail.updated_at);
         setDetailError(false);
       } catch {
         if (isCurrent() && view.current === selected && baseline.current === saved) setDetailError(true);
@@ -327,7 +342,7 @@ export function usePersonality(
         if (isCurrent()) setLoading(false);
       }
     },
-    [beginRequest, setConfig]
+    [beginRequest, edits, setConfig]
   );
 
   const retryLoad = useCallback(async () => {
@@ -355,6 +370,11 @@ export function usePersonality(
 
   const selectPersonality = useCallback(
     (id: string) => {
+      if (savePending.current) return;
+      if (view.current.id === id) {
+        void loadOne(id, true);
+        return;
+      }
       if (isNewMode) {
         setIsNewMode(false);
       }
@@ -365,6 +385,7 @@ export function usePersonality(
   );
 
   const startNewPersonality = useCallback(() => {
+    if (savePending.current || view.current.id === '__new__') return;
     createId.current = crypto.randomUUID();
     setIsNewMode(true);
     setSelectedId('__new__');
@@ -372,6 +393,8 @@ export function usePersonality(
   }, [setConfig, setSelectedId]);
 
   const cancelNewPersonality = useCallback(() => {
+    if (savePending.current) return;
+    setPrompt('');
     setIsNewMode(false);
     setSelectedId(currentId);
     void loadOne(currentId);
@@ -383,7 +406,7 @@ export function usePersonality(
   );
 
   const save = useCallback(async () => {
-    if (savePending.current || loading) return;
+    if (savePending.current || loading || conflict) return;
     const selected = view.current;
     const submitted = configRef.current;
     const saved = baseline.current;
@@ -418,6 +441,8 @@ export function usePersonality(
         setSelectedId(detail.persona_id);
         baseline.current = { id: detail.persona_id, revision: detail.updated_at, config: next };
         if (!newerDraft) setConfig(next);
+        else retainEdit(configRef.current);
+        setPrompt('');
         toast.success(t('personality.createSuccess'));
         setIsNewMode(false);
         await loadList();
@@ -433,6 +458,7 @@ export function usePersonality(
         const next = mergeConfig(detail.config as Partial<PersonalityConfig>);
         baseline.current = { id: selected.id, revision: detail.updated_at, config: next };
         if (configRef.current === submitted) setConfig(next);
+        retainEdit(configRef.current);
         setConflict(false);
         setDetailError(false);
         toast.success(t('personality.saveSuccess'));
@@ -447,7 +473,7 @@ export function usePersonality(
       savePending.current = false;
       if (isCurrent()) setSaving(false);
     }
-  }, [config, isNewMode, loadList, loading, t, beginRequest, setConfig, setSelectedId]);
+  }, [config, conflict, isNewMode, loadList, loading, t, beginRequest, retainEdit, setConfig, setSelectedId]);
 
   const generate = useCallback(async () => {
     if (!prompt.trim()) {
@@ -546,6 +572,7 @@ export function usePersonality(
     const isCurrent = beginRequest('delete');
     try {
       await personasApi.delete(target.id, target.revision);
+      edits.write(target.id, null);
       if (!isCurrent()) return;
       await loadList();
       const activeId = await loadCurrent();
@@ -558,7 +585,7 @@ export function usePersonality(
       if (typeof error === 'object' && error !== null && 'status' in error && (error.status === 409 || error.status === 428)) setConflict(true);
       else handleError(error, 'Delete personality');
     }
-  }, [loadList, loadCurrent, loadOne, beginRequest, setSelectedId]);
+  }, [edits, loadList, loadCurrent, loadOne, beginRequest, setSelectedId]);
 
   const cancelDeletePersonality = useCallback(() => {
     setDeleteConfirmOpen(false);
@@ -567,7 +594,7 @@ export function usePersonality(
   const deletePersonality = confirmDeletePersonality;
 
   const reload = useCallback(async () => {
-    await loadOne(selectedId);
+    await loadOne(selectedId, false, true);
   }, [loadOne, selectedId]);
 
   const generationStageKey = getGenerationStageKey(generationStages);
