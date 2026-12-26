@@ -1388,6 +1388,13 @@ not semantically classify normal text. Durable turn cancellation and active-run
 cancellation share the same ownership boundary, so cancellation can win before
 admission or stop the exact already-created run. Tools, child launches, model
 steps, and final delivery recheck the cancel token at side-effect boundaries.
+Provider dispatch, streaming, backoff, summary and final-answer calls race
+cancellation and withdrawal through the same run control. The owner drains the
+interrupted operation and closes open streams before returning. Withdrawal wins
+over concurrent cancellation. Suspend and detach remain graceful step boundaries.
+The run owner records one terminal outcome, releases reservations and discards
+late output. Stopped turns do not commit a response or enqueue post-turn learning.
+A withdrawal keeps an internal rollback snapshot and is never resumable.
 The chat projection exposes at most one execution placeholder per turn. A
 running, cancelling, or detaching placeholder may stay at the visible timeline
 tail while work is active; once terminal, the same placeholder returns to its

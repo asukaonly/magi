@@ -21,7 +21,7 @@ from magi.control.run_control import null_run_control
 
 def prepared(window=1_000_000, limit=384_000):
     profile = ModelContextProfile("deepseek", "deepseek-flash", window, limit)
-    return llm._PreparedLlmCall(SimpleNamespace(_active_model_context=profile), "initial", 0, None)
+    return llm._PreparedLlmCall(SimpleNamespace(_active_model_context=profile, dispatch_check=None), "initial", 0, None)
 
 
 def request():

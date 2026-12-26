@@ -1,5 +1,6 @@
 """SDK-backed stream completion and refusal boundaries without network calls."""
 
+import asyncio
 import json
 from unittest.mock import AsyncMock
 
@@ -202,3 +203,45 @@ async def test_anthropic_adapter_sends_single_versioned_messages_path(monkeypatc
         assert paths == [path]
     finally:
         await adapter._client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("tools", [False, True])
+async def test_stop_closes_inflight_sdk_stream(provider, tools):
+    from magi.control.cancel import EventCancelToken
+    from magi.control.run_control import null_run_control
+    from magi.llm.cancellable_client import RetractRaised, run_interruptible
+
+    opened, closed = asyncio.Event(), asyncio.Event()
+
+    class HeldStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            opened.set()
+            await asyncio.Event().wait()
+            yield b""
+
+        async def aclose(self):
+            closed.set()
+
+    def handle(request):
+        return httpx.Response(200, stream=HeldStream(), headers={"content-type": "text/event-stream"})
+
+    client_type = AsyncAnthropic if provider == "anthropic" else AsyncOpenAI
+    control = null_run_control()
+    control.cancel_token = EventCancelToken()
+    async with client_type(
+        api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    ) as client:
+        bridge = _bridge(client, provider)
+        pending = asyncio.create_task(run_interruptible(control, lambda: _invoke(bridge, tools=tools)))
+        try:
+            await asyncio.wait_for(opened.wait(), 3)
+            control.cancel_token.cancel()
+            control.retract_signal.request()
+            with pytest.raises(RetractRaised):
+                await asyncio.wait_for(pending, 1)
+            assert closed.is_set()
+        finally:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)

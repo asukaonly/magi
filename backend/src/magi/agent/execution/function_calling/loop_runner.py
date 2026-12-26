@@ -15,6 +15,7 @@ from ....llm.streaming_events import (
 )
 from ...turn_input import UserTurnInput
 from magi.control.run_control import RunControl
+from magi.llm.cancellable_client import CancellationRaised, RetractRaised, pre_poll_run_control
 from ..completion_gate import CompletionGate
 from ..context_fingerprint import stable_hash
 from magi.runtime_trace.run_events import AgentRunEventType
@@ -58,23 +59,30 @@ class FunctionCallingLoopRunner:
     ) -> ExecutionOutcome:
         state = self._build_initial_state(run_input)
         try:
-            return await self._run_active(state, run_input=run_input, control=control)
-        except ModelContextRunClosedError:
-            if not await control.cancel_token.is_cancelled():
+            outcome = await self._run_active(state, run_input=run_input, control=control)
+            if outcome.status not in {"retracted", "cancelled"}:
+                await pre_poll_run_control(control)
+                if state.requires_authorization:
+                    try:
+                        await self._host.dispatch_check()
+                    except Exception:
+                        outcome = ExecutionOutcome(
+                            status="blocked", content="", failure_reason="authorization_changed",
+                            iterations=state.iteration,
+                        )
+                        state.message_payload.clear()
+                if outcome.failure_reason != "authorization_changed":
+                    await self._sync_model_context(state)
+            await pre_poll_run_control(control)
+        except (CancellationRaised, RetractRaised, ModelContextRunClosedError) as exc:
+            if isinstance(exc, ModelContextRunClosedError) and not await control.abort_token.is_cancelled():
                 raise
-            logger.info(
-                "agent_run.model_context_closed_after_cancel",
-                run_id=run_input.run_id,
-                step_index=state.iteration,
-            )
-            return await self._record_terminal_outcome(
-                state,
-                ExecutionOutcome(
-                    status="cancelled",
-                    content="",
-                    iterations=state.iteration,
-                ),
-            )
+            state.message_payload.clear()
+            if control.retract_signal.is_requested() or isinstance(exc, RetractRaised):
+                outcome = self._host._build_retracted_outcome(state, control.retract_signal)
+            else:
+                outcome = ExecutionOutcome(status="cancelled", content="", iterations=state.iteration)
+        return await self._record_terminal_outcome(state, outcome)
 
     async def _run_active(
         self,
@@ -100,19 +108,16 @@ class FunctionCallingLoopRunner:
         if run_input.required_memory_query is not None:
             boundary = await self._poll_control_boundary(state, control, run_input)
             if boundary is not None:
-                return await self._record_terminal_outcome(state, boundary)
+                return boundary
             step = await execute_required_recall(self._host, state, run_input, control)
-            # Discard late results on cancellation, withdrawal or replacement.
-            if await control.cancel_token.is_cancelled() or control.retract_signal.is_requested():
-                state.message_payload.clear()
-                return await self._record_terminal_outcome(state, _build_cancelled_outcome(state, step))
+            await pre_poll_run_control(control)
             resolved = await self._handle_step_outcome(state=state, step_outcome=step, run_input=run_input)
             if resolved is None:
                 resolved = ExecutionOutcome(
                     status="blocked", content="", iterations=state.iteration,
                     failure_reason="lookup_completion_blocked",
                 )
-            return await self._record_terminal_outcome(state, resolved)
+            return resolved
         capability_outcome = await self._model_capability_flow.prepare(
             state=state,
             run_input=run_input,
@@ -120,11 +125,11 @@ class FunctionCallingLoopRunner:
             thinking_depth=self._resolve_effective_reasoning_depth(state),
         )
         if capability_outcome is not None:
-            return await self._record_terminal_outcome(state, capability_outcome)
+            return capability_outcome
         while state.iteration < run_input.max_iterations:
             boundary_outcome = await self._poll_control_boundary(state, control, run_input)
             if boundary_outcome is not None:
-                return await self._record_terminal_outcome(state, boundary_outcome)
+                return boundary_outcome
             changed = await refresh_contextual_tools(
                 self._host, state=state, run_input=run_input
             )
@@ -136,13 +141,10 @@ class FunctionCallingLoopRunner:
                     thinking_depth=self._resolve_effective_reasoning_depth(state),
                 )
                 if capability_outcome is not None:
-                    return await self._record_terminal_outcome(state, capability_outcome)
+                    return capability_outcome
             context_failure = await self._host._prepare_context_for_model(state)
             if context_failure is not None:
-                return await self._record_terminal_outcome(
-                    state,
-                    cast(ExecutionOutcome, context_failure),
-                )
+                return cast(ExecutionOutcome, context_failure)
             self._repair_model_message_protocol(state, phase="model_boundary")
             await self._sync_model_context(state)
             await self._journal.record_effective_context(
@@ -182,7 +184,8 @@ class FunctionCallingLoopRunner:
                 thinking_depth=effective_depth,
                 control=control,
             )
-            if run_input.execution_preset == "chat" and not await control.cancel_token.is_cancelled():
+            await pre_poll_run_control(control)
+            if run_input.execution_preset == "chat":
                 step_outcome = await failed_lookup_step(state, step_outcome)
             if step_outcome.failure_reason == "TASK_BUDGET_EXCEEDED":
                 await emit_stream_event(
@@ -202,7 +205,7 @@ class FunctionCallingLoopRunner:
                 run_input=run_input,
             )
             if loop_outcome is not None:
-                return await self._record_terminal_outcome(state, loop_outcome)
+                return loop_outcome
 
         outcome = await self._run_fallback_final_response(
             state=state,
@@ -325,17 +328,7 @@ class FunctionCallingLoopRunner:
         control: RunControl,
         run_input: AgentRunRequest,
     ) -> ExecutionOutcome | None:
-        if await control.cancel_token.is_cancelled():
-            return ExecutionOutcome(
-                status="cancelled",
-                content="",
-                iterations=state.iteration,
-            )
-        if control.retract_signal.is_requested():
-            return cast(
-                ExecutionOutcome,
-                self._host._build_retracted_outcome(state, control.retract_signal),
-            )
+        await pre_poll_run_control(control)
         if control.suspend_signal.is_requested():
             return cast(
                 ExecutionOutcome,
@@ -403,7 +396,7 @@ class FunctionCallingLoopRunner:
                 execution_agent_id=run_input.execution_agent_id,
                 execution_workspace=run_input.execution_workspace,
                 llm_timeout_seconds=run_input.llm_timeout_seconds,
-                cancel_token=control.cancel_token,
+                cancel_token=control.abort_token,
                 control=control,
                 skill_preapproval_rules=run_input.skill_preapproval_rules,
             ),
@@ -621,7 +614,7 @@ class FunctionCallingLoopRunner:
         outcome: ExecutionOutcome,
     ) -> ExecutionOutcome:
         if outcome.status != "completed":
-            return await self._record_terminal_outcome(state, outcome)
+            return outcome
         # The no-tools fallback appends its proposal before the gate sees it.
         if (
             state.messages
@@ -649,21 +642,18 @@ class FunctionCallingLoopRunner:
                 ),
                 max_repair_iterations=run_input.completion_policy.max_repair_iterations,
             )
-            return await self._record_terminal_outcome(
-                state,
-                ExecutionOutcome(
-                    status="failed",
-                    content=partial_outcome_message(
-                        "The task budget ended before required completion repair.",
-                        outcome.content,
-                    ),
-                    failure_reason="repair_budget_unavailable",
-                    error_text="The task budget ended before required completion repair.",
-                    tool_failures=list(state.tool_failures),
-                    iterations=outcome.iterations,
+            return ExecutionOutcome(
+                status="failed",
+                content=partial_outcome_message(
+                    "The task budget ended before required completion repair.",
+                    outcome.content,
                 ),
+                failure_reason="repair_budget_unavailable",
+                error_text="The task budget ended before required completion repair.",
+                tool_failures=list(state.tool_failures),
+                iterations=outcome.iterations,
             )
-        return await self._record_terminal_outcome(state, gated)
+        return gated
 
     @staticmethod
     def _repair_budget_exhausted(
@@ -713,17 +703,6 @@ class FunctionCallingLoopRunner:
         state: FunctionCallingStepState,
         outcome: ExecutionOutcome,
     ) -> ExecutionOutcome:
-        if outcome.status != "cancelled" and state.requires_authorization:
-            try:
-                await self._host.dispatch_check()
-            except Exception:
-                outcome = ExecutionOutcome(
-                    status="blocked", content="", failure_reason="authorization_changed",
-                    iterations=state.iteration,
-                )
-                state.message_payload.clear()
-        if outcome.status != "cancelled" and outcome.failure_reason != "authorization_changed":
-            await self._sync_model_context(state)
         released = await release_prepaid_task_llm_calls()
         return await self._journal.record_terminal(state, outcome, released=released)
 
@@ -736,6 +715,7 @@ class FunctionCallingLoopRunner:
         control: RunControl,
         final_response_reason: str = "max_iterations_reached",
     ) -> ExecutionOutcome:
+        await pre_poll_run_control(control)
         state.stop_reason = final_response_reason
         context_failure = await self._host._prepare_context_for_model(
             state,
@@ -760,7 +740,7 @@ class FunctionCallingLoopRunner:
                 llm_timeout_seconds=run_input.llm_timeout_seconds,
                 final_response_json_mode=run_input.final_response_json_mode,
                 final_response_reason=final_response_reason,
-                cancel_token=control.cancel_token,
+                cancel_token=control.abort_token,
                 control=control,
             ),
         )

@@ -2651,10 +2651,12 @@ async def test_handle_strips_sentinel_from_history_and_events() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("response_text", "skip_emit"),
+    ("response_text", "skip_emit", "stop_status"),
     [
-        ("this should be suppressed", False),
-        ("", True),
+        ("this should be suppressed", False, None),
+        ("", True, None),
+        ("late response", False, "cancelled"),
+        ("retracted response", False, "retracted"),
     ],
 )
 async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
@@ -2662,6 +2664,7 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
     chat_store: ChatStore,
     response_text: str,
     skip_emit: bool,
+    stop_status: str | None,
 ) -> None:
     event_emitter = _FakeEventEmitter()
     completed_runs: list[tuple[str, str, int]] = []
@@ -2676,7 +2679,7 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
         complete_session_run=lambda session_id, run_id, revision: completed_runs.append(
             (session_id, run_id, revision)
         ),
-        resolve_session_run_status=lambda session_id, run_id, revision: "cancelling",
+        resolve_session_run_status=lambda session_id, run_id, revision: "running" if stop_status else "cancelling",
         max_fact_memory=10,
     )
     latest_fact = FactRecord(
@@ -2724,7 +2727,11 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
         message_text="hello",
         created_at_ms=1710000000000,
     )
-    result = ExecutionResult(
+    from unittest.mock import AsyncMock
+
+    service._notify_memory_session_end = AsyncMock()
+    result = AgentRunExecutionResult(
+        execution_outcome={"status": stop_status or "completed"},
         mode=None,
         response_text=response_text,
         skip_emit=skip_emit,
@@ -2746,6 +2753,8 @@ async def test_handle_suppresses_final_response_when_session_run_is_cancelling(
     messages = await chat_store.list_messages(session_id="session-1")
     notifications = await runtime_trace_store.list_notifications(after_id=0)
 
+    service._notify_memory_session_end.assert_not_awaited()
+    assert await chat_store.list_ready_post_turn_outcomes() == []
     assert outcome.emitted is False
     assert delivery is not None
     assert delivery.delivery_state == CHAT_DELIVERY_STATE_TERMINAL

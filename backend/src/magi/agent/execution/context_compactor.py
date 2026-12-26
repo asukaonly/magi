@@ -42,6 +42,8 @@ from ...utils.model_context_messages import (
     is_runtime_world_state_message,
     is_working_context_message,
 )
+from magi.control.run_control import RunControl
+from magi.llm.cancellable_client import CancellationRaised, RetractRaised, run_interruptible
 from .model_attempt import ModelDecision, attach_usage
 from .task_budget import (
     TaskBudgetExceeded,
@@ -298,12 +300,14 @@ class ContextCompactor:
         budget_provider: Callable[[], ContextWindowBudget] | None = None,
         on_event: Any | None = None,
         before_dispatch: Callable[[], Awaitable[None]] | None = None,
+        control: RunControl | None = None,
     ) -> None:
         self._scenario_llm_pool = scenario_llm_pool
         self._static_context_window = context_window
         self._budget_provider = budget_provider
         self._on_event = on_event
         self._before_dispatch = before_dispatch
+        self._control = control
         self._consecutive_failures = 0
         self._circuit_opened_at: float | None = None
         # Track the last provider-reported input token count so that
@@ -454,6 +458,8 @@ class ContextCompactor:
                 preserve_user_turns=preserve_user_turns,
                 active_instruction_count=active_instruction_count,
             )
+        except (CancellationRaised, RetractRaised):
+            raise
         except TaskBudgetExceeded:
             logger.warning(
                 "[ContextCompactor] Task budget exhausted during summarization; using rule fallback"
@@ -612,7 +618,7 @@ class ContextCompactor:
             logical = decision or ModelDecision(None, 0, 0, "context_compaction")
             async with logical.attempt(request_id=uuid4().hex, number=1) as fields:
                 fields["chunk_index"] = request.index
-                response = await bridge.chat_response(
+                response = await run_interruptible(self._control, lambda: bridge.chat_response(
                     system_prompt=system_prompt,
                     messages=[{"role": "user", "content": request.prompt}],
                     max_tokens=summary_output_tokens,
@@ -624,7 +630,7 @@ class ContextCompactor:
                         "agent_id": "context_compactor",
                         "chunk_final": request.is_final,
                     },
-                )
+                ))
                 if self._before_dispatch:
                     await self._before_dispatch()
                 attach_usage(fields, response.usage)

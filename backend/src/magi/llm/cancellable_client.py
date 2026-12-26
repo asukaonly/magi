@@ -1,36 +1,23 @@
-"""Cancellable LLM client wrapping LLMProviderBridge with RunControl polling.
+"""Interrupt provider I/O on cancellation or withdrawal; leave graceful controls at step boundaries."""
 
-This is the cancellable LLM entry point used by the unified agent loop and
-domain orchestration planners. It wraps
-:class:`~magi.llm.provider_bridge.LLMProviderBridge` and polls the
-caller-supplied :class:`~magi.control.run_control.RunControl` between
-stream chunks, raising :class:`CancellationRaised` or
-:class:`RetractRaised` so the caller can project the corresponding run state.
-
-Design notes
-------------
-* Suspend and detach are *not* raised here — those are graceful
-  boundaries observed by the calling node, not transport aborts.
-* Run inputs are not drained here either — they are consumed at
-  agent-step boundaries, not mid-LLM-call.
-* Non-streaming :meth:`call` cannot poll mid-flight, so it only checks
-  cancel/retract once before dispatch. Streaming :meth:`stream` checks
-  before every yielded chunk.
-"""
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, TypeVar
 
 from ..control.run_control import (
     RetractRequested,
     RunControl,
 )
 from .provider_bridge import LLMProviderBridge, _coerce_thinking_depth
-from .streaming_events import LLMStreamEvent
+from .streaming_events import LLMStreamEvent, get_stream_sink, stream_scope
 
 
 __all__ = [
+    "pre_poll_run_control",
+    "run_interruptible",
     "CancellableLLMClient",
     "CancellationRaised",
     "RetractRaised",
@@ -64,6 +51,52 @@ class RetractRaised(Exception):
         self.payload = payload
 
 
+_T = TypeVar("_T")
+
+
+async def pre_poll_run_control(control: RunControl | None) -> None:
+    """Withdrawal wins even when both signals arrive during the same poll."""
+    if control is None:
+        return
+    cancelled = not control.retract_signal.is_requested() and await control.cancel_token.is_cancelled()
+    if control.retract_signal.is_requested():
+        raise RetractRaised(control.retract_signal.payload)
+    if cancelled:
+        raise CancellationRaised(control.cancel_token.reason)
+
+
+async def run_interruptible(control: RunControl | None, operation: Callable[[], Awaitable[_T]]) -> _T:
+    """Own and drain provider I/O, including waits before the first byte."""
+    if control is None:
+        return await operation()
+
+    async def dispatch() -> _T:
+        await pre_poll_run_control(control)
+        sink = get_stream_sink()
+        if sink is None:
+            return await operation()
+
+        async def guarded_sink(event: LLMStreamEvent) -> None:
+            await pre_poll_run_control(control)
+            await sink(event)
+
+        async with stream_scope(guarded_sink):
+            return await operation()
+
+    call = asyncio.create_task(dispatch())
+    stopped = asyncio.create_task(control.abort_token.wait())
+    try:
+        await asyncio.wait((call, stopped), return_when=asyncio.FIRST_COMPLETED)
+        if stopped.done():
+            stopped.result()
+        await pre_poll_run_control(control)
+        return await call
+    finally:
+        for task in (call, stopped):
+            task.cancel()
+        await asyncio.gather(call, stopped, return_exceptions=True)
+
+
 class CancellableLLMClient:
     """Thin wrapper over LLMProviderBridge that respects RunControl.
 
@@ -90,8 +123,7 @@ class CancellableLLMClient:
         event_context: dict[str, Any] | None = None,
         **extra: Any,
     ) -> LLMCallResult:
-        """Non-streaming call. Polls cancel/retract once before dispatch."""
-        await self._raise_if_signaled(control)
+        """Run a non-streaming call under the caller’s control."""
 
         kwargs: dict[str, Any] = {
             "system_prompt": system_prompt,
@@ -111,7 +143,7 @@ class CancellableLLMClient:
             kwargs["event_context"] = event_context
         kwargs.update(extra)
 
-        provider_response = await self._bridge.chat_response(**kwargs)
+        provider_response = await run_interruptible(control, lambda: self._bridge.chat_response(**kwargs))
         return LLMCallResult(
             content=getattr(provider_response, "content", "") or "",
             metadata=dict(getattr(provider_response, "metadata", {}) or {}),
@@ -132,14 +164,7 @@ class CancellableLLMClient:
         event_context: dict[str, Any] | None = None,
         **extra: Any,
     ) -> AsyncIterator[LLMStreamEvent]:
-        """Streaming call. Polls cancel/retract before every yielded chunk.
-
-        Raises :class:`CancellationRaised` or :class:`RetractRaised` on
-        signal. Detach/suspend are *not* raised — those are observed by
-        the calling node at iteration boundaries.
-        """
-        await self._raise_if_signaled(control)
-
+        """Keep the stream in one task so its context managers also close in that task."""
         # chat_response_stream does NOT accept disable_thinking; resolve to
         # thinking_depth here so we never forward an unknown kwarg.
         resolved_thinking = _coerce_thinking_depth(thinking_depth, disable_thinking)
@@ -160,22 +185,28 @@ class CancellableLLMClient:
             kwargs["event_context"] = event_context
         kwargs.update(extra)
 
-        async for event in self._bridge.chat_response_stream(**kwargs):
-            await self._raise_if_signaled(control)
-            yield event
+        events: asyncio.Queue[LLMStreamEvent] = asyncio.Queue(maxsize=1)
 
-    async def _raise_if_signaled(self, control: RunControl) -> None:
-        """Check RunControl signals and raise if either retract or cancel is set.
+        async def produce() -> None:
+            async for event in self._bridge.chat_response_stream(**kwargs):
+                await events.put(event)
 
-        Retract is checked before cancel because it is the stronger signal —
-        cancel preserves partial output while retract rolls it back. Suspend
-        and detach are not raised here; those are graceful boundaries observed
-        at node iteration boundaries by the calling orchestrator loop.
-        """
-        # Instance method (not @staticmethod) so subclasses can override
-        # to add tracing/telemetry around the signal checks without
-        # changing the call sites in call()/stream().
-        if control.retract_signal.is_requested():
-            raise RetractRaised(control.retract_signal.payload)
-        if await control.cancel_token.is_cancelled():
-            raise CancellationRaised(control.cancel_token.reason)
+        producer = asyncio.create_task(run_interruptible(control, produce))
+        read: asyncio.Task[LLMStreamEvent] | None = None
+        try:
+            while True:
+                read = asyncio.create_task(events.get())
+                await asyncio.wait((read, producer), return_when=asyncio.FIRST_COMPLETED)
+                await pre_poll_run_control(control)
+                if read.done():
+                    yield read.result()
+                else:
+                    await producer
+                    if events.empty():
+                        break
+                    yield await read
+        finally:
+            tasks = [producer] if read is None else [producer, read]
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)

@@ -9,6 +9,8 @@ from typing import Any, AsyncIterator
 from uuid import uuid4
 
 from magi.runtime_trace.run_events import AgentRunEventType
+from magi.llm.cancellable_client import CancellationRaised, RetractRaised
+from magi.llm.output_limit import OutputLimitReached
 from magi.llm.provider_bridge.models import ProviderUsage
 
 from .journal import AgentRunJournal
@@ -55,7 +57,19 @@ class ModelDecision:
         try:
             yield fields
             status = "returned"
-        except asyncio.CancelledError:
+        except RetractRaised:
+            status = "retracted"
+            raise
+        except OutputLimitReached as exc:
+            status = "output_limit"
+            if exc.usage is not None:
+                fields.update(
+                    usage_available=True, input_tokens=exc.token_count("prompt_tokens"),
+                    output_tokens=exc.token_count("completion_tokens"),
+                    reasoning_tokens=exc.token_count("reasoning_tokens"),
+                )
+            raise
+        except (asyncio.CancelledError, CancellationRaised):
             status = "cancelled"
             raise
         except Exception:

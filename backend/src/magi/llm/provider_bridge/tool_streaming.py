@@ -147,9 +147,10 @@ class ProviderBridgeToolStreamingMixin:
         state = _AnthropicToolStreamState()
         raw_logger = RawProviderResponseLogger(host.llm, event_context)
 
-        async for event in stream:
-            raw_logger.log_chunk(event)
-            await self._handle_anthropic_tool_stream_event(event, state)
+        async with stream:
+            async for event in stream:
+                raw_logger.log_chunk(event)
+                await self._handle_anthropic_tool_stream_event(event, state)
 
         return await self._build_anthropic_tool_stream_result(host, stream, state)
 

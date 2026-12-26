@@ -313,6 +313,39 @@ class RunControl:
     suspend_signal: SuspendSignal
     input_queue: RunInputInbox
 
+    @property
+    def abort_token(self) -> CancelToken:
+        """Expose both immediate stop signals to actions accepting a CancelToken."""
+        return _RunAbortToken(self)
+
+
+@dataclass(frozen=True, slots=True)
+class _RunAbortToken:
+    control: RunControl
+
+    async def is_cancelled(self) -> bool:
+        return self.control.retract_signal.is_requested() or await self.control.cancel_token.is_cancelled()
+
+    @property
+    def reason(self) -> str | None:
+        if self.control.retract_signal.is_requested():
+            return "retracted"
+        return self.control.cancel_token.reason
+
+    async def wait(self) -> None:
+        waits = (
+            asyncio.create_task(self.control.cancel_token.wait()),
+            asyncio.create_task(self.control.retract_signal.wait()),
+        )
+        try:
+            done, _ = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            for task in waits:
+                task.cancel()
+            await asyncio.gather(*waits, return_exceptions=True)
+
 
 def null_run_control() -> RunControl:
     """Return a RunControl whose every signal is a no-op.

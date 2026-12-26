@@ -3,19 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from types import SimpleNamespace
 from typing import Any, Protocol, cast
 
 from ....config.models import ThinkingDepth
-from ....llm.cancellable_client import (
-    CancellableLLMClient,
-    CancellationRaised,
-    RetractRaised,
-)
-from ....llm.provider_bridge import LLMProviderBridge, ToolStreamResult
+from ....llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderUsage, ToolStreamResult
 from ....llm.streaming_events import get_stream_sink
 from ....runtime_trace import enrich_event_context_with_turn_trace
-from magi.control.run_control import RunControl
 
 THINKING_LLM_TIMEOUT_SECONDS = 180.0
 
@@ -50,7 +43,7 @@ class ToolsProviderCallResult:
 @dataclass(frozen=True, slots=True)
 class FinalProviderCallResult:
     content: str
-    provider_response: Any | None
+    provider_response: ProviderResponse
     streamed: bool
 
 
@@ -89,15 +82,6 @@ def resolve_llm_timeout(
     if thinking_depth not in (ThinkingDepth.NONE, ThinkingDepth.LOW):
         return THINKING_LLM_TIMEOUT_SECONDS
     return None
-
-
-async def pre_poll_run_control(control: RunControl | None) -> None:
-    if control is None:
-        return
-    if control.retract_signal.is_requested():
-        raise RetractRaised(control.retract_signal.payload)
-    if await control.cancel_token.is_cancelled():
-        raise CancellationRaised(control.cancel_token.reason)
 
 
 async def call_provider_with_tools(
@@ -149,120 +133,36 @@ async def call_provider_without_tools(
     request: FunctionCallingLlmRequest,
     *,
     json_mode: bool,
-    control: RunControl | None,
 ) -> FinalProviderCallResult:
-    if get_stream_sink() is not None and not json_mode:
-        content = await _stream_final_response(host, request, control=control)
-        return FinalProviderCallResult(content=content, provider_response=None, streamed=True)
-
-    if control is not None:
-        provider_response = await _call_final_response_with_control(
-            host,
-            request,
-            json_mode=json_mode,
-            control=control,
-        )
-    else:
-        provider_response = await _call_final_response(host, request, json_mode=json_mode)
-    return FinalProviderCallResult(
-        content=provider_response.content,
-        provider_response=provider_response,
-        streamed=False,
-    )
-
-
-async def _stream_final_response(
-    host: LlmInvocationHostProtocol,
-    request: FunctionCallingLlmRequest,
-    *,
-    control: RunControl | None,
-) -> str:
-    chunks: list[str] = []
-    if control is not None:
-        cancellable = CancellableLLMClient(bridge=host.provider_bridge)
-        async for event in cancellable.stream(
-            system_prompt=request.system_prompt,
-            messages=request.messages,
-            control=control,
-            max_tokens=request.max_tokens,
-            temperature=0.7,
-            thinking_depth=request.thinking_depth,
-            timeout_seconds=resolve_llm_timeout(
-                request.timeout_seconds,
-                thinking_depth=request.thinking_depth,
-            ),
-            event_context=build_llm_event_context(request),
-        ):
+    kwargs: dict[str, Any] = {
+        "system_prompt": request.system_prompt,
+        "messages": request.messages,
+        "max_tokens": request.max_tokens,
+        "temperature": 0.7,
+        "thinking_depth": request.thinking_depth,
+        "timeout_seconds": resolve_llm_timeout(
+            request.timeout_seconds, thinking_depth=request.thinking_depth,
+        ),
+        "event_context": build_llm_event_context(request),
+    }
+    streamed = get_stream_sink() is not None and not json_mode
+    if streamed:
+        chunks: list[str] = []
+        usage = None
+        async for event in host.provider_bridge.chat_response_stream(**kwargs):
             if event.kind == "text_delta" and event.text:
                 chunks.append(event.text)
-        return "".join(chunks)
-
-    async for event in host.provider_bridge.chat_response_stream(
-        system_prompt=request.system_prompt,
-        messages=request.messages,
-        max_tokens=request.max_tokens,
-        temperature=0.7,
-        thinking_depth=request.thinking_depth,
-        timeout_seconds=resolve_llm_timeout(
-            request.timeout_seconds,
-            thinking_depth=request.thinking_depth,
-        ),
-        event_context=build_llm_event_context(request),
-    ):
-        if event.kind == "text_delta" and event.text:
-            chunks.append(event.text)
-    return "".join(chunks)
-
-
-async def _call_final_response_with_control(
-    host: LlmInvocationHostProtocol,
-    request: FunctionCallingLlmRequest,
-    *,
-    json_mode: bool,
-    control: RunControl,
-) -> Any:
-    cancellable = CancellableLLMClient(bridge=host.provider_bridge)
-    llm_result = await cancellable.call(
-        system_prompt=request.system_prompt,
-        messages=request.messages,
-        control=control,
-        max_tokens=request.max_tokens,
-        temperature=0.7,
-        thinking_depth=request.thinking_depth,
-        json_mode=json_mode,
-        timeout_seconds=resolve_llm_timeout(
-            request.timeout_seconds,
-            thinking_depth=request.thinking_depth,
-        ),
-        event_context=build_llm_event_context(request),
-    )
-    return SimpleNamespace(
-        content=llm_result.content,
-        metadata=llm_result.metadata,
-        assistant_message=None,
-        tool_calls=None,
-    )
-
-
-async def _call_final_response(
-    host: LlmInvocationHostProtocol,
-    request: FunctionCallingLlmRequest,
-    *,
-    json_mode: bool,
-) -> Any:
-    return await host.provider_bridge.chat_response(
-        system_prompt=request.system_prompt,
-        messages=request.messages,
-        max_tokens=request.max_tokens,
-        temperature=0.7,
-        thinking_depth=request.thinking_depth,
-        json_mode=json_mode,
-        timeout_seconds=resolve_llm_timeout(
-            request.timeout_seconds,
-            thinking_depth=request.thinking_depth,
-        ),
-        event_context=build_llm_event_context(request),
-    )
+            elif event.kind == "usage" and event.usage:
+                usage = ProviderUsage(
+                    prompt_tokens=event.usage.get("prompt_tokens", 0),
+                    completion_tokens=event.usage.get("completion_tokens", 0),
+                    total_tokens=event.usage.get("total_tokens", 0),
+                    reasoning_tokens=event.usage.get("reasoning_tokens", 0),
+                )
+        response = ProviderResponse(content="".join(chunks), usage=usage)
+    else:
+        response = await host.provider_bridge.chat_response(**kwargs, json_mode=json_mode)
+    return FinalProviderCallResult(content=response.content, provider_response=response, streamed=streamed)
 
 
 __all__ = [
@@ -273,7 +173,6 @@ __all__ = [
     "ToolsProviderCallResult",
     "call_provider_with_tools",
     "call_provider_without_tools",
-    "pre_poll_run_control",
     "resolve_llm_timeout",
     "resolve_tools_request_kind",
 ]

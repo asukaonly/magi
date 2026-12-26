@@ -468,13 +468,14 @@ class ChatPostProcessService:
         if context.incoming_fact_kind is not IncomingFactKind.USER_MESSAGE:
             return ChatParseOutcome(False, False, False, False)
         ux_plan = result.ux_plan if isinstance(result.ux_plan, dict) else {}
-        if await self._session_run_status(context) in {
-            "cancelling",
-            "cancelled",
-        }:
-            await self._finalize_session_run(context)
+        execution_status = (
+            result.execution_outcome.get("status", "completed")
+            if isinstance(result, AgentRunExecutionResult) else "completed"
+        )
+        stopped = execution_status in {"cancelled", "retracted"}
+        if stopped or await self._session_run_status(context) in {"cancelling", "cancelled"}:
+            await self._finalize_session_run(context, stopped=stopped)
             return ChatParseOutcome(False, False, False, False)
-        execution_status = (getattr(result, "execution_outcome", None) or {}).get("status", "completed")
         if execution_status == "completed":
             expression = parse_chat_expression(result.response_text or "")
             if expression is not None and expression.sticker_id is not None:

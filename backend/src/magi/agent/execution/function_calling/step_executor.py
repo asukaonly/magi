@@ -236,10 +236,8 @@ class FunctionCallingStepExecutor:
                 control=control,
                 decision=state.decision("repair" if state.repair_iterations else "tool_decision"),
             )
-        except ModelContextRunClosedError:
+        except (ModelContextRunClosedError, CancellationRaised, RetractRaised):
             raise
-        except (CancellationRaised, RetractRaised):
-            return None, FunctionCallingStepOutcome(status="aborted", iteration=iteration)
         except Exception as exc:
             failure_reason = self._driver._classify_exception_failure(exc)
             error_text = self._driver._format_exception_trace_text(exc)

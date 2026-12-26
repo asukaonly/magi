@@ -266,7 +266,7 @@ async def _attempt(
         return await asyncio.wait_for(
             FunctionCallingToolBatchExecutor._execute_tool_call_until_cancelled(
                 tool_call=call,
-                cancel_token=control.cancel_token,
+                cancel_token=control.abort_token,
                 invocation=host._execute_tool_call(
                     tool_call=call,
                     user_message=request.turn.text,
@@ -281,7 +281,7 @@ async def _attempt(
                     execution_agent_id=request.execution_agent_id,
                     iteration=state.iteration,
                     execution_workspace=request.execution_workspace,
-                    cancel_token=control.cancel_token,
+                    cancel_token=control.abort_token,
                     recent_messages=state.messages,
                 ),
             ),
@@ -348,7 +348,7 @@ async def execute_required_recall(
 
     deadline = time.monotonic() + _LOOKUP_BUDGET_SECONDS
     for attempt in range(2):
-        if await control.cancel_token.is_cancelled():
+        if await control.abort_token.is_cancelled():
             return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
         call = ToolCall(uuid4().hex, "memory_query", {"query": query, "retrieval_policy": "memory_only"})
         if state.journal:
@@ -364,7 +364,7 @@ async def execute_required_recall(
             return complete(_message("timeout"))
         result = await _attempt(host, state, request, control, call, deadline - started)
         finished = time.monotonic()
-        if await control.cancel_token.is_cancelled() or result.error_code == "CANCELLED":
+        if await control.abort_token.is_cancelled() or result.error_code == "CANCELLED":
             return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
         if finished >= deadline:
             result = ToolCallResult(call.id, call.name, False, error_code="TIMEOUT")

@@ -22,7 +22,7 @@ def _request():
 
 
 def _prepared(delays=(1.0, 2.0, 4.0)):
-    return llm._PreparedLlmCall(SimpleNamespace(_RATE_LIMIT_BACKOFF_SECONDS=delays), "initial", 0, None)
+    return llm._PreparedLlmCall(SimpleNamespace(_RATE_LIMIT_BACKOFF_SECONDS=delays, dispatch_check=None), "initial", 0, None)
 
 
 @pytest.mark.asyncio

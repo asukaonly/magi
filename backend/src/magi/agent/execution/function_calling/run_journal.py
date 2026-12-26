@@ -184,7 +184,10 @@ class FunctionCallingRunJournal:
         *,
         released: int = 0,
     ) -> ExecutionOutcome:
-        outcome.stop_reason = state.stop_reason or outcome.failure_reason or outcome.status
+        if outcome.status in {"retracted", "cancelled"}:
+            outcome.stop_reason = outcome.status
+        else:
+            outcome.stop_reason = state.stop_reason or outcome.failure_reason or outcome.status
         if any(item.uncertain for item in state.tool_evidence):
             outcome.delivery_status = "uncertain"
         elif outcome.status in {"detached", "suspended"}:
@@ -235,6 +238,7 @@ class FunctionCallingRunJournal:
         event_type = {
             "completed": AgentRunEventType.RUN_COMPLETED,
             "cancelled": AgentRunEventType.RUN_CANCELLED,
+            "retracted": AgentRunEventType.RUN_CANCELLED,
             "suspended": AgentRunEventType.RUN_SUSPENDED,
             "detached": AgentRunEventType.RUN_SUSPENDED,
             "blocked": AgentRunEventType.RUN_BLOCKED,

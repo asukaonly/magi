@@ -28,6 +28,7 @@ from ...turn_input import UserTurnInput
 from magi.control.run_control import (
     DetachSignal,
     RetractSignal,
+    RunControl,
     RunInputInbox,
     SuspendSignal,
     bind_detach_signal,
@@ -190,12 +191,15 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             self._model_resources.set(resources)
         return resources
 
-    def _new_context_compactor(self, before_dispatch: Callable[[], Awaitable[None]] | None = None) -> ContextCompactor:
+    def _new_context_compactor(
+        self, before_dispatch: Callable[[], Awaitable[None]] | None = None,
+        control: RunControl | None = None,
+    ) -> ContextCompactor:
         return ContextCompactor(
             scenario_llm_pool=self._scenario_llm_pool,
             budget_provider=lambda: build_context_window_budget(self._active_model_context),
             on_event=self.loop_event_callback,
-            before_dispatch=before_dispatch,
+            before_dispatch=before_dispatch, control=control,
         )
 
     @property
@@ -373,7 +377,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         if current.adapter is not None and request.before_dispatch is not current.before_dispatch:
             bridge = LLMProviderBridge(current.adapter, before_dispatch=request.before_dispatch)
         model_token = self._model_resources.set(replace(
-            current, compactor=self._new_context_compactor(request.before_dispatch),
+            current, compactor=self._new_context_compactor(request.before_dispatch, request.control),
             bridge=bridge, before_dispatch=request.before_dispatch,
             allow_memory_lookup=request.allow_memory_lookup,
         ))

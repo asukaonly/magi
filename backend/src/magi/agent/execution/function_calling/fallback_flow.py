@@ -10,6 +10,7 @@ from typing import Any, Protocol, TypeVar
 from ....config.models import ThinkingDepth
 from ...cancel import CancelToken, null_cancel_token
 from magi.control.run_control import RunControl
+from magi.llm.cancellable_client import CancellationRaised, RetractRaised, pre_poll_run_control
 from ..model_attempt import ModelDecision
 from magi.runtime_trace.run_events import AgentRunEventType
 from ..context_fingerprint import effective_context_fingerprint
@@ -146,7 +147,7 @@ async def _run_fallback_step(
 ) -> tuple[_FallbackStepResult | None, ExecutionOutcome | None]:
     try:
         return await step(), None
-    except ModelContextRunClosedError:
+    except (ModelContextRunClosedError, CancellationRaised, RetractRaised):
         raise
     except Exception as exc:
         failure = await _record_fallback_call_failure(
@@ -216,6 +217,7 @@ async def _call_fallback_llm(
         control=context.control,
         decision=state.decision(context.final_response_reason),
     )
+    await pre_poll_run_control(context.control)
     if context.execution_preset == "chat" and not context.final_response_json_mode:
         await guard_printed_lookup(response)
     if state.journal is not None:
@@ -449,6 +451,7 @@ async def execute_fallback_response_flow(
     assert retry_response is not None
     final_response = retry_response
 
+    await pre_poll_run_control(context.control)
     return await _complete_fallback_response(host, state, context, final_response)
 
 

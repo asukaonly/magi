@@ -24,6 +24,8 @@ from ....core.logger import get_logger
 from ....llm.cancellable_client import (
     CancellationRaised,
     RetractRaised,
+    pre_poll_run_control,
+    run_interruptible,
 )
 from ....llm.provider_bridge import LLMProviderBridge
 from ....memory.privacy_filter import (
@@ -46,7 +48,6 @@ from .llm_invocation import (
     ToolsProviderCallResult,
     call_provider_with_tools,
     call_provider_without_tools,
-    pre_poll_run_control,
     resolve_llm_timeout,
     resolve_tools_request_kind,
 )
@@ -337,6 +338,8 @@ async def _call_llm_with_tools_params(
             duration_ms=duration_ms,
         )
         return result
+    except (CancellationRaised, RetractRaised):
+        raise
     except Exception as exc:
         duration_ms = _elapsed_ms(prepared.start_time)
         log_tools_llm_failure(
@@ -372,7 +375,7 @@ async def _call_llm_without_tools_params(
             prepared, request, control=params.control, decision=params.decision, tools=[],
             invoke=lambda attempt: call_provider_without_tools(
                 cast(LlmInvocationHostProtocol, prepared.host), attempt,
-                json_mode=params.json_mode, control=params.control,
+                json_mode=params.json_mode,
             ),
         )
         duration_ms = _elapsed_ms(prepared.start_time)
@@ -435,10 +438,14 @@ async def _call_with_generation_recovery(
             async with decision.attempt(
                 request_id=request.request_id, number=attempt + 1, retry_reason=retry_reason,
             ) as fields:
-                result = await invoke(replace(request, attribution=fields))
-                if decision.journal is not None and prepared.host.dispatch_check:
-                    await prepared.host.dispatch_check()
+                attempt_request = replace(request, attribution=fields)
+                result = await run_interruptible(control, lambda req=attempt_request: invoke(req))
                 attach_usage(fields, getattr(getattr(result, "provider_response", None), "usage", None))
+                if prepared.host.dispatch_check:
+                    await prepared.host.dispatch_check()
+                await pre_poll_run_control(control)
+        except (CancellationRaised, RetractRaised):
+            raise
         except Exception as exc:
             if isinstance(exc, OutputLimitReached):
                 if attempt >= 2:
@@ -498,11 +505,8 @@ async def _call_with_generation_recovery(
 
 async def _wait_for_generation_retry(delay: float, control: RunControl | None) -> None:
     await pre_poll_run_control(control)
-    while delay > 0:
-        interval = min(delay, 0.1) if control is not None else delay
-        await asyncio.sleep(interval)
-        delay -= interval
-        await pre_poll_run_control(control)
+    if delay > 0:
+        await run_interruptible(control, lambda: asyncio.sleep(delay))
 
 
 def _build_tools_request(
