@@ -105,6 +105,13 @@ inside each borrow. New commits are visible to subsequent authorization reads.
 Nested borrows, writers and child tasks use independent handles. An interrupted
 read retires its handle and cancellation waits for all session readers to close.
 
+The persona editor reads existing relationship data under
+`sqlite_read_only_scope()`. This task-local constraint opens existing SQLite
+files in URI read-only mode with query-only enforcement even for default
+profiles and child tasks. It bypasses ambient pooled handles, cannot create
+a missing database and leaves concurrent chat writers outside the scope.
+Provider-owned non-SQLite reads still require their normal read-only ports.
+
 History-import progress, preview details, scheduler status and job-history queries
 use the shared `readonly` profile. Reads retain the database's existing journal mode and use
 the workload's busy timeout during a final WAL checkpoint. Write profiles own

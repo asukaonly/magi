@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
 import sqlite3
@@ -40,6 +41,17 @@ _JOURNAL_MODE_MAX_ATTEMPTS = 6
 _JOURNAL_MODE_RETRY_BASE_SECONDS = 0.01
 _JOURNAL_MODE_RETRY_BUDGET_SECONDS = 1.0
 _JOURNAL_MODE_BUSY_TIMEOUT_MS = 250
+_require_read_only = ContextVar("sqlite_require_read_only", default=False)
+
+
+@contextmanager
+def sqlite_read_only_scope() -> Iterator[None]:
+    """Require existing, read-only files for every shared SQLite open in this operation."""
+    token = _require_read_only.set(True)
+    try:
+        yield
+    finally:
+        _require_read_only.reset(token)
 
 
 def get_sqlite_profile(profile: str | SqliteProfile = "default") -> SqliteProfile:
@@ -215,6 +227,17 @@ def _open_database(db_path: str | Path, timeout_seconds: float) -> sqlite3.Conne
     return sqlite3.connect(str(path), timeout=timeout_seconds)
 
 
+def _open_reader(db_path: str | Path, timeout_seconds: float) -> sqlite3.Connection:
+    uri = Path(db_path).expanduser().absolute().as_uri() + "?mode=ro"
+    connection = sqlite3.connect(uri, timeout=timeout_seconds, uri=True)
+    try:
+        connection.execute("PRAGMA query_only=ON").close()
+    except BaseException:
+        connection.close()
+        raise
+    return connection
+
+
 def _existing_database_path(db_path: str | Path) -> Path | None:
     path = Path(db_path).expanduser()
     return path if path.exists() else None
@@ -228,13 +251,17 @@ async def connect_aiosqlite(
     use_row_factory: bool = True,
 ) -> aiosqlite.Connection:
     """Open an async SQLite connection with the shared policy applied."""
-    resolved = get_sqlite_profile(profile)
+    # aiosqlite opens on its own thread. Capture the constraint in the caller.
+    read_only = _require_read_only.get()
+    resolved = get_sqlite_profile("readonly" if read_only else profile)
     effective = resolved
     path = None
     stamp = None
 
     def open_with_profile() -> sqlite3.Connection:
         nonlocal effective, path, stamp
+        if read_only:
+            return _open_reader(db_path, timeout_seconds)
         connection = _open_database(db_path, timeout_seconds)
         if resolved.journal_mode == "WAL":
             path = Path(db_path).expanduser().resolve()
@@ -278,9 +305,10 @@ def connect_sqlite(
     use_row_factory: bool = True,
 ) -> sqlite3.Connection:
     """Open a sync SQLite connection with the shared policy applied."""
-    conn = _open_database(db_path, timeout_seconds)
+    read_only = _require_read_only.get()
+    conn = (_open_reader if read_only else _open_database)(db_path, timeout_seconds)
     try:
-        effective = get_sqlite_profile(profile)
+        effective = get_sqlite_profile("readonly" if read_only else profile)
         stamp = None
         if effective.journal_mode == "WAL":
             path = Path(db_path).expanduser().resolve()
@@ -354,7 +382,7 @@ async def sqlite_connection_async(
     use_row_factory: bool = True,
 ) -> AsyncIterator[aiosqlite.Connection]:
     """Borrow a request reader or close the standalone connection on exit."""
-    if profile == "readonly" and str(db_path) != ":memory:":
+    if profile == "readonly" and str(db_path) != ":memory:" and not _require_read_only.get():
         readers = session_readers(_SqliteReaders)
         if readers is not None:
             async with readers.borrow(db_path, timeout_seconds, use_row_factory) as db:

@@ -107,3 +107,49 @@ async def test_batch_uses_canonical_file_keys_and_keeps_memory_databases_private
         assert rows[0]["file"] == ""
     opened.assert_awaited_once_with(path.resolve(), profile="readonly")
     assert not (tmp_path / ":memory:").exists()
+
+
+@pytest.mark.asyncio
+async def test_read_only_scope_protects_sync_async_and_nested_tasks_without_blocking_other_writers(tmp_path):
+    from contextlib import closing
+
+    from magi.core.read_session import read_session
+    from magi.core.sqlite import connect_sqlite, sqlite_connection_async, sqlite_read_only_scope
+
+    path = tmp_path / "file with #.db"
+    with closing(connect_sqlite(path)) as db:
+        db.execute("CREATE TABLE items(value INTEGER)")
+
+    async def independent_write():
+        async with sqlite_connection_async(path) as db:
+            await db.execute("INSERT INTO items VALUES (1)")
+            await db.commit()
+
+    async def verify(profile):
+        async with sqlite_connection_async(path, profile=profile) as db:
+            assert (await db.execute_fetchall("PRAGMA query_only"))[0][0] == 1
+            with pytest.raises(sqlite3.OperationalError):
+                await db.execute("INSERT INTO items VALUES (2)")
+            await db.execute("PRAGMA query_only=OFF")
+            with pytest.raises(sqlite3.OperationalError):
+                await db.execute("UPDATE items SET value=3")
+
+    other = asyncio.create_task(independent_write())
+    async with read_session():
+        with sqlite_read_only_scope():
+            await other
+            with sqlite_read_only_scope():
+                await verify("readonly")
+            await asyncio.gather(verify("hot_write"), verify("default"))
+            with closing(connect_sqlite(path)) as db:
+                assert db.execute("SELECT value FROM items").fetchone()[0] == 1
+                with pytest.raises(sqlite3.OperationalError):
+                    db.execute("DELETE FROM items")
+            missing = tmp_path / "absent" / "db"
+            with pytest.raises(sqlite3.OperationalError):
+                async with sqlite_connection_async(missing):
+                    pytest.fail("Missing file opened")
+            assert not missing.parent.exists()
+    await independent_write()
+    with closing(connect_sqlite(path)) as db:
+        assert db.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 2
