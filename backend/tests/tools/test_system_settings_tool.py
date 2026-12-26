@@ -333,7 +333,9 @@ async def test_real_settings_save_readback_satisfies_only_its_own_completion(pat
     unknown = ToolExecutionEvidence(
         tool_name="unknown_plugin", success=True, effect_class="unknown", replay_policy="unknown"
     )
-    assert _gate_for_setting(result, [unknown]).reason_code == "validation_required"
+    decision = _gate_for_setting(result, [unknown])
+    assert decision.outcome is CompletionOutcome.BLOCKED
+    assert decision.reason_code == "unverified_effect"
     file_write = ToolExecutionEvidence(
         tool_name="file_write", success=True, effect_class="local_write", replay_policy="reconcilable",
         result={"validation_targets": [{"path": "/workspace/a.py", "content_sha256": "a" * 64}]},
