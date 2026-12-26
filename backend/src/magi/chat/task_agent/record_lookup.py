@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from magi.agent.task_agents.common import UserMessagePayload
+from magi.memory.evidence.recall import requests_prior_reply
 
 # Match the command at the start only. The rest of the user's question, including
 # all dates, subject names and qualifiers, goes to retrieval without rewriting.
@@ -114,17 +115,26 @@ _EXISTING_PLAN = re.compile(
 )
 
 
-def asks_personal_fact(payload: UserMessagePayload) -> bool:
-    """Require a first read only for a standalone owner question about a recorded detail."""
-    text = payload.content.strip()
+def _standalone_question(payload: UserMessagePayload, text: str) -> bool:
     return bool(
         _standalone_owner(payload)
         and payload.run_disposition == "message"
         and len(text) <= 320
         and not _OTHER_TASK.search(text)
         and not _EXCLUDE.search(text)
-        and (
-            (_DETAIL.search(text) and _PERSONAL.search(text))
-            or _EXISTING_PLAN.fullmatch(text.rstrip(_TRIM))
-        )
     )
+
+
+def asks_personal_fact(payload: UserMessagePayload) -> bool:
+    """Require a first read only for a standalone owner question about a recorded detail."""
+    text = payload.content.strip()
+    return _standalone_question(payload, text) and bool(
+        (_DETAIL.search(text) and _PERSONAL.search(text))
+        or _EXISTING_PLAN.fullmatch(text.rstrip(_TRIM))
+    )
+
+
+def asks_own_reply(payload: UserMessagePayload) -> bool:
+    """An anchored reply question can start a native read without authorizing external sources."""
+    text = payload.content.strip()
+    return _standalone_question(payload, text) and requests_prior_reply(text, personal_anchor=True)

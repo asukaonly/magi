@@ -98,10 +98,11 @@ async def test_external_scope_is_attached_to_the_authorized_operation_only(monke
     ]
     request = RetrievalQuery(user_id="u", query="old records")
     service = HybridRetrievalService.__new__(HybridRetrievalService)
+    prior = replace(request, query="When I lost my key, what did you reply?")
 
     async def search(q):
         scope = current_retained_scope()
-        if current_use().allows_external:
+        if current_use().allows_external and q.query != prior.query:
             assert scope is None
             assert not q.source_filters
         else:
@@ -136,6 +137,9 @@ async def test_external_scope_is_attached_to_the_authorized_operation_only(monke
     with bind_use(automatic):
         async with model_lookup("u"):
             await service.query(request)
+            await service.query(prior)
+            assert not (await service.query(replace(prior, source_filters=["diary"]))).l1_events
+    assert service._query.await_count == 6
 
 
 @pytest.mark.asyncio

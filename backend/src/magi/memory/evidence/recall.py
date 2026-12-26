@@ -21,11 +21,17 @@ def missing_reply_anchor(query: str) -> bool:
     return bool(_PAST_REPLY.fullmatch(query.strip().rstrip(" ?？!！。啊呢呀嘛吗")))
 
 
-def requests_prior_reply(query: str) -> bool:
+def requests_prior_reply(query: str, *, personal_anchor: bool = False) -> bool:
     """Recognize a request for the responder's words, excluding quoted or rejected requests."""
     from ..hybrid_retrieval.explicit_intent import visible_request
 
-    return bool(_PAST_REPLY.search(visible_request(query[:1024])))
+    active = visible_request(query[:1024])
+    match = _PAST_REPLY.search(active)
+    if not match or not personal_anchor:
+        return match is not None
+    # A possessive inside "how did you reply to me" does not identify an earlier topic.
+    context = active[:match.start()] + " " + active[match.end():]
+    return bool(re.search(r"我|\b(?:i|my|we|our)\b", context, re.I))
 
 
 _HISTORY = re.compile(

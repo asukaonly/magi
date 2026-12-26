@@ -51,7 +51,11 @@ A verified record of another persona carries the archive_only attribution.
 A missing or hidden original cannot fall back to that label. With relationship
 memory disabled, a lookup conveys no claim of shared history.
 
-When a question asks what the current persona said in reply, the tool may
+A standalone owner question about this persona's reply with an independent
+personal cue can initiate the existing first read before model generation.
+That question alone grants no additional external lookup authority. A request
+for the persona's own reply narrows the search to native chat even when
+other material is available for different purposes. The tool may
 attach the original answer for up to four ranked user hits. One bounded
 read selects unique same-turn pairs. Authorization, source scope, corrections,
 timestamps and privacy still apply to both halves. A neighboring answer

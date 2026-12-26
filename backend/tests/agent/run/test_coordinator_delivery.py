@@ -260,6 +260,21 @@ async def test_scope_precedes_retrieval_and_binds_private_reply_to_single_plan()
 
 
 @pytest.mark.asyncio
+async def test_own_reply_check_does_not_open_external_records():
+    from magi.memory.use_context import bind_use, model_lookup
+
+    dispatcher = ChatDeliveryDispatcher(delivery_router=SimpleNamespace(), user_prefs_provider=AsyncMock(return_value={}))
+    context = _owner_turn("我当场卡了好一会儿，你当时怎么回复我的？")
+    owner = _coordinator(dispatcher)
+    use = await owner.memory_use(context)
+    with bind_use(use):
+        assert not use.explicit_lookup
+        assert (await owner.admit_context(context)).verify_personal_fact
+        async with model_lookup("owner") as check:
+            assert check.purpose == "chat" and not check.allows_external
+
+
+@pytest.mark.asyncio
 async def test_additional_unverified_destination_blocks_even_an_explicit_query():
     from magi.memory.use_context import bind_use
     prefs = AsyncMock(return_value={"delivery_targets": [_EXTERNAL.to_dict()]})

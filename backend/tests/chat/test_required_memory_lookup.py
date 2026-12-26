@@ -455,6 +455,9 @@ def test_mentions_and_unrelated_negations_do_not_disable_memory(text):
     "想起上次听的那首歌，谁唱的？",
     "我相册里那张草原的照片是在哪拍的？",
     "我之前把图标改成了青色，是在哪个分支提交的？",
+    "你还记得我那次在早会当场卡住，你当时怎么回我的？",
+    "我当场卡了好一会儿，你当时怎么回复我的？",
+    "How did you respond to my bicycle story?",
     "What title did I give the draft last week?",
     "Which club was on the badge in my photos?",
     "Who was my first skating coach?",
@@ -467,6 +470,9 @@ def test_natural_question_requires_evidence_without_becoming_an_explicit_command
 
 
 @pytest.mark.parametrize("question", [
+    "你当时怎么回我的？", "你还记得你当时怎么回我的？", "What did you reply?",
+    "我想知道你是怎么回家的？", "把“我卡住时你怎么回我的”翻译成英文。",
+    "我那次当众卡住，你当时怎么回我的？然后帮我写封信。", "假如我当场卡住，你怎么回我？",
     "我小时候住过农村，你觉得适合写什么故事？",
     "我上次喝了咖啡，咖啡因有什么作用？", "我最近听歌，推荐几首吧。", "我上次去跑步，应该怎么拉伸？",
     "我日历里下次审核是几点？然后帮我叫车", "我上次去了哪？只查工作账号",

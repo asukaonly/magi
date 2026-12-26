@@ -8,7 +8,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from ...core.operation_timing import measure, timing_scope
 from ...config import AppConfig
-from ..use_context import current_use
+from ..use_context import current_use, native_chat
 from ..context_scope import (
     ContextScopeResolver,
     merge_context_scopes,
@@ -196,7 +196,7 @@ class HybridRetrievalService(
         return await self._timed_query(request, preview=True)
 
     async def _timed_query(self, request: RetrievalQuery, *, preview: bool) -> RetrievalPayload:
-        from ..evidence.recall import missing_reply_anchor
+        from ..evidence.recall import missing_reply_anchor, requests_prior_reply
 
         use = current_use()
         if use and not use.permits_private(request.user_id):
@@ -207,14 +207,14 @@ class HybridRetrievalService(
                     and missing_reply_anchor(request.query)):
                 return RetrievalPayload(trace={"missing_conversation_anchor": True})
         scope = current_retained_scope()
-        if use and not use.allows_external:
+        if use and (not use.allows_external or requests_prior_reply(request.query)):
             if request.source_filters and "chat" not in request.source_filters:
                 return RetrievalPayload()
             request = dc_replace(request, source_filters=["chat"])
             inherited = scope
             scope = RetainedSourceScope(
                 ("chat", use.cache_partition, *(inherited.key if inherited else ())),
-                lambda row: use.allows_event(row) and (inherited is None or inherited.allows(row)),
+                lambda row: native_chat(row) and use.allows_event(row) and (inherited is None or inherited.allows(row)),
             )
         with bind_retained_scope(scope), timing_scope() as durations, capture_lexical_gaps() as gaps:
             result = await measure("total", self._preview(request) if preview else self._query(request))
