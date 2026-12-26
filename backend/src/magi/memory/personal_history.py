@@ -17,6 +17,7 @@ from .archives.ports import ArchiveGovernanceUnavailable
 from .archives.progress import fingerprint
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .history_governance import governance_revision, governed_history
+from .use_context import current_use, private_original
 from .hybrid_retrieval.retained_scope import RetainedSourceScope, current_retained_scope
 from .privacy_filter import requires_local_device
 from .l1.ports import EventHistoryQuery
@@ -121,6 +122,9 @@ class PersonalHistory:
         )
 
     def _device_allowed(self, event: Event) -> bool:
+        use = current_use()
+        if not private_original(event, self.user_id) or (use and not use.allows_event(event)):
+            return False
         metadata = event.get("metadata_json") or {}
         projected = event.get("metadata") or {}
         if not isinstance(metadata, dict) or not isinstance(projected, dict):

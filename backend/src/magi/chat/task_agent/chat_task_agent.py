@@ -42,6 +42,7 @@ from magi.runtime_trace import RuntimeTraceStore
 from magi.user_profile.ports import UserProjectionRepositories
 from magi.utils.runtime import get_runtime_paths
 from magi.llm.streaming_events import stream_scope
+from magi.memory.use_context import bind_use, UseContext
 from magi.agent.task_agents.handlers import (
     TurnAdmissionDecision,
     ChatRuntimeContext,
@@ -697,7 +698,14 @@ class ChatTaskAgent(
         """Rehydrate the root turn's model and worker budget for this admission."""
         root_turn_id = await self._resolve_context_root_turn_id(context)
         async with self._task_budget_scope(root_turn_id):
-            yield
+            if getattr(context, "user_id", None):
+                use = await self._coordinator.memory_use(context)
+            else:
+                use = UseContext.capture(
+                    owner_id="", sender_ref="", persona_id=None, purpose="chat", visibility_scope="restricted",
+                )
+            with bind_use(use):
+                yield
 
     async def _resolve_context_root_turn_id(self, context: object) -> str:
         """Recover the durable budget identity even after the chat actor restarts."""

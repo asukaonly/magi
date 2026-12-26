@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from ..memory.chat_association import ChatAssociation
+from ..memory.use_context import OWNER_PRIVATE, current_use
 from ..memory.l0.contracts import AttentionExchange
 from ..personality.feature_flags import get_personality_feature_flags
 from ..personality.loader import PersonalityConfig
@@ -114,6 +115,10 @@ class PromptSelfMemoryMixin:
 
         checks = [check for check in (association.before_dispatch if association else None,
                                       state.before_dispatch) if check is not None]
+
+        use = current_use()
+        if use and use.visibility_scope == OWNER_PRIVATE:
+            checks.append(use.recheck)
 
         async def before_dispatch() -> None:
             for check in checks:

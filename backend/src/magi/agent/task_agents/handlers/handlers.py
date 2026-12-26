@@ -66,14 +66,17 @@ from .recall_feedback import (
 )
 from ...execution.attachment_resolver import AttachmentResolverPort, NullAttachmentResolver
 from ....llm.model_context import ModelContextProfile
+from ....memory.use_context import current_use
 from ....skills.allowed_tools_rules import ToolRule, parse_allowed_tools
 
 logger = get_logger(__name__)
 
 
 def _allows_memory_lookup(request: ExecutionRequest) -> bool:
+    use = current_use()
     return (
-        getattr(request.context, "recall_feedback", None) is None
+        (use is None or use.permits_private(request.context.user_id, getattr(request.context, "active_persona_id", None)))
+        and getattr(request.context, "recall_feedback", None) is None
         and getattr(request.admission, "allow_memory_lookup", True) is True
     )
 

@@ -732,7 +732,7 @@ class ChannelsModule(LifecycleModule):
 
         return ChatDeliveryDispatcher.from_registry(
             channel_registry=current_registry,
-            user_prefs_provider=read_configured_delivery_prefs,
+            user_prefs_provider=read_configured_delivery_prefs, session_mapper=self._session_mapper,
             receipts_store=self._receipts_store,
             outbox=outbox, notify_outbound=self._outbound_wake.set, delivery_boundary=self.external_delivery_boundary,
         )

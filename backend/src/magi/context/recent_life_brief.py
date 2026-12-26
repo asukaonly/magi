@@ -10,6 +10,8 @@ import re
 import time
 from typing import Any
 
+from ..memory.use_context import OWNER_PRIVATE, UseContext, current_use, private_original
+
 from ..core.logger import get_logger
 from ..core.sqlite import sqlite_connection_async
 from ..memory.evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
@@ -303,15 +305,14 @@ class RecentLifeBriefService:
         self._ttl_seconds = max(0.0, float(ttl_seconds))
         self._window_seconds = max(3600.0, float(window_seconds))
         self._max_tokens = max(80, int(max_tokens))
-        self._cache: dict[tuple[str, bool], _CacheEntry] = {}
+        self._cache: dict[tuple[str, bool, str], _CacheEntry] = {}
 
     def invalidate(self, user_id: str | None = None) -> None:
         """Clear cached briefs for one user or all users."""
         if user_id is None:
             self._cache.clear()
         else:
-            self._cache.pop((user_id, False), None)
-            self._cache.pop((user_id, True), None)
+            self._cache = {key: item for key, item in self._cache.items() if key[0] != user_id}
 
     def _invalidation_token(self) -> tuple[int, int, int, int]:
         if self._memory is None:
@@ -338,6 +339,12 @@ class RecentLifeBriefService:
         if l1 is None:
             return RecentLifeBrief()
 
+        use = current_use() or UseContext.capture(
+            owner_id=normalized_user_id, sender_ref=normalized_user_id, persona_id=None,
+            purpose="chat", visibility_scope=OWNER_PRIVATE,
+        )
+        if use.purpose != "chat" or not use.permits_private(normalized_user_id):
+            return RecentLifeBrief()
         effective_local = (
             bool(is_local_provider)
             if is_local_provider is not None
@@ -345,7 +352,7 @@ class RecentLifeBriefService:
         )
         current_time = float(now if now is not None else time.time())
         token = self._invalidation_token()
-        cache_key = (normalized_user_id, effective_local)
+        cache_key = (normalized_user_id, effective_local, use.cache_partition)
         cached = self._cache.get(cache_key)
         if (
             cached is not None
@@ -362,12 +369,11 @@ class RecentLifeBriefService:
         )
         # Re-read token so concurrent mutations during read don't poison cache.
         post_token = self._invalidation_token()
-        if post_token == token:
-            self._cache[cache_key] = _CacheEntry(
-                token=post_token,
-                created_at=current_time,
-                brief=brief,
-            )
+        if post_token != token or not use.current():
+            return RecentLifeBrief()
+        if len(self._cache) >= 64:
+            self._cache.pop(next(iter(self._cache)))
+        self._cache[cache_key] = _CacheEntry(token=post_token, created_at=current_time, brief=brief)
         return brief
 
     async def _compute_brief(
@@ -393,7 +399,7 @@ class RecentLifeBriefService:
             order_by="timestamp_desc",
         )
         events, excluded_local_only_count = await self._filter_governed_events(
-            raw_events,
+            [row for row in raw_events if row.get("user_id", user_id) == user_id and private_original(row, user_id)],
             is_local_provider=is_local_provider,
         )
 

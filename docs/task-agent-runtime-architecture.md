@@ -558,6 +558,17 @@ writer. Commands do not assemble transcript rows directly.
 
 ## Deterministic Turn Admission
 
+The chat execution scope pins the resolved reply plan before admission. It
+binds a host-owned memory use across admission, prompt assembly, the model loop
+and its tools. A direct message needs the verified sender on the original
+thread. Inherited preferences and explicit targets participate in the same
+recipient check. An unresolved audience, a group, or an additional unverified
+output (including an audio device) disables private memory lookup and automatic
+recall for that turn. It cannot activate the required personal fact check.
+The stricter native-only rule still applies to cross-session quotations and
+automatic fact verification. Private results reuse the pinned plan when the
+outcome is committed. External sends verify the recipient again.
+
 The generic `TaskAgent` pipeline names its stages after their actual runtime
 responsibilities: `admit_context`, `resolve_capabilities`,
 `build_execution_request`, `execute_request`, and `finalize_result`:

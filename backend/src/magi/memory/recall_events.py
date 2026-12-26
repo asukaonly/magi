@@ -8,6 +8,7 @@ from typing import Any
 
 from .archives.models import ArchiveEventFilter, ArchivedL1Evidence
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from .use_context import current_use, private_original
 from .evidence.policy import is_profile_audit_source
 from .evidence.recall import select_evidence
 from .hybrid_retrieval.correction_evidence_governance import decide_l1_correction_evidence
@@ -28,8 +29,11 @@ logger = logging.getLogger(__name__)
 def _matches_recall_scope(
     event: dict[str, Any], request: RetrievalQuery, scopes: Collection[str], retained: RetainedSourceScope | None,
 ) -> bool:
+    use = current_use()
     return bool(
-        event.get("event_id") and event.get("deleted_at") is None
+        (use is None or (use.permits_private(request.user_id) and use.allows_event(event)))
+        and private_original(event, event.get("user_id"))
+        and event.get("event_id") and event.get("deleted_at") is None
         and event.get("l1_retrieval_scope") in scopes
         and (not request.user_id or event.get("user_id") == request.user_id)
         and (not request.session_id or event.get("session_id") == request.session_id)
@@ -210,6 +214,9 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
 
     if not request.user_id or not request.read_event_id or request.read_offset < 0:
         raise ValueError("An event read requires a principal, a reference and a nonnegative offset")
+    use = current_use()
+    if use is not None and not use.permits_private(request.user_id):
+        return RetrievalPayload()
     mode = request.query_mode or "episode_recall"
     historical = mode in {"episode_recall", "experience_recall", "event_stream"}
     parsed = parse_raw_time_range(request.time_range)
@@ -250,6 +257,8 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
     if not rows:
         return payload
     event = rows[0]
+    if use is not None:
+        await use.recheck()
     content = str(event.get("content") or "")
     if request.read_offset > len(content):
         raise ValueError("Read offset exceeds the current record length")
@@ -276,6 +285,8 @@ async def read_recall_event(memory: Any, request: RetrievalQuery) -> RetrievalPa
     payload.l1_evidence_bundles = [bundle]
     payload.l1_timeline_summary = build_timeline_summary(question=request.query, evidence_bundles=[bundle])
     await attach_linked_chat_context(memory, payload, request)
+    if use is not None:
+        await use.recheck()
     privacy_cfg = resolve_privacy_filter_settings()
     if (not is_local) and privacy_cfg.enabled and privacy_cfg.redact_cloud_egress:
         payload.l1_events, redacted_events = redact_structured_for_cloud(payload.l1_events)

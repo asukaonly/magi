@@ -6,6 +6,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from ..memory.l0.contracts import AttentionExchange
+from ..memory.use_context import current_use
 from .schema import (
     IdentityConstraintContext,
     ProfileMemoryContext,
@@ -92,6 +93,10 @@ class PromptContextAssembler(PromptSelfMemoryMixin):
         allow_implicit_memory: bool = True,
         recent_exchanges: tuple[AttentionExchange, ...] = (),
     ) -> PromptAssemblyContext:
+        use = current_use()
+        if use and not use.permits_private(user_id, getattr(self_memory, "persona_id", None)):
+            allow_implicit_memory = False
+            recent_exchanges = ()
         self_mem = await self._build_self_memory_context(
             self_memory=self_memory,
             user_id=user_id,

@@ -2,6 +2,25 @@
 
 [Memory System Design](../memory-system-design.md)
 
+## Host-bound memory use
+
+The host captures owner, verified sender, active persona, purpose, audience,
+visibility scope and policy revision in a task-local use context. The model
+and plugins cannot supply this object. A private read requires the same
+verified owner and a private audience. A reference, a thread ID, a source
+filter or a cached result grants no authentication. A nested operation cannot
+promote an unverified sender to the owner. A denied query exits before planning,
+including exact-ID and archive lookups. Original, adjacent and linked records
+must stay inside the requested principal and the host's narrower restrictions.
+
+Recent activity, prompt profiles and the portrait rail partition cached values
+by owner and authority. Portrait single-flight jobs and stale reads also include
+the conversation, persona and evidence revision. An unavailable revision gives
+a cold result. A policy change during computation discards the obsolete result.
+Authorization is checked again before model dispatch. These checks complement
+source withdrawal, correction, archive and model egress checks. They cannot
+retract a previous provider call or erase text already seen by a recipient.
+
 ## L2 Query-Side: Unified Query Mode Pipeline
 
 L2 retrieval uses a unified `query_mode` system (replacing the legacy `recall_intent` + `query_mode` dual system).

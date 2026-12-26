@@ -4,7 +4,7 @@ Provides display-name and preference lookups that the prompt assembler
 injects into context.  Falls back to safe defaults when L2 is unavailable
 or the user entity does not exist yet.
 
-Results are cached per user_id with a configurable TTL to avoid redundant
+Results are cached per owner and use policy with a configurable TTL to avoid redundant
 SQLite round-trips during prompt assembly.
 """
 
@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict
 
 from ..core.logger import get_logger
+from ..memory.use_context import current_use
 from ..user_profile.ports import UserProjectionRepositories
 from ..user_profile.portrait_projection_builder import UserPortraitProjectionBuilder
 from ..user_profile.portrait_projection_freshness import (
@@ -69,7 +70,7 @@ class UserProfileService:
         self._repositories = repositories
         self._cache_ttl = cache_ttl
         self._empty_cache_ttl = max(0.0, float(empty_cache_ttl))
-        self._cache: Dict[str, _CacheEntry] = {}
+        self._cache: Dict[tuple[str, str], _CacheEntry] = {}
 
     # ------------------------------------------------------------------
     # Public API
@@ -95,7 +96,7 @@ class UserProfileService:
         if user_id is None:
             self._cache.clear()
         else:
-            self._cache.pop(user_id, None)
+            self._cache = {key: value for key, value in self._cache.items() if key[0] != user_id}
 
     # ------------------------------------------------------------------
     # Internals
@@ -103,16 +104,20 @@ class UserProfileService:
 
     async def _get_cached(self, user_id: str) -> _CacheEntry:
         """Return a cache entry, fetching from L2 if stale or missing."""
-        if not user_id:
+        use = current_use()
+        if not user_id or (use and not use.permits_private(user_id)):
             return _CacheEntry()
 
         now = time.monotonic()
-        entry = self._cache.get(user_id)
+        key = (user_id, use.cache_partition if use else "owner")
+        entry = self._cache.get(key)
         current_signal = (
             self._repositories.subject_change_signal(f"user:{user_id}")
             if self._repositories is not None else 0
         )
         revision_supported, current_revision = await self._current_source_revision(user_id)
+        if use and not use.current():
+            return _CacheEntry()
         if (
             entry is not None
             and entry.correction_signal == current_signal
@@ -146,7 +151,11 @@ class UserProfileService:
                 or completed_revision is None
                 or current_revision == completed_revision
             ):
-                self._cache[user_id] = entry
+                if use and not use.current():
+                    return _CacheEntry()
+                if len(self._cache) >= 128:
+                    self._cache.pop(next(iter(self._cache)))
+                self._cache[key] = entry
                 return entry
             if read_attempt == 0:
                 current_revision = completed_revision
@@ -197,7 +206,7 @@ class UserProfileService:
                 user_id=user_id,
                 projection_kind="profile",
                 stage="source_revision",
-                cached_kept=user_id in self._cache,
+                cached_kept=any(key[0] == user_id for key in self._cache),
                 error_type=type(exc).__name__,
             )
             return True, None

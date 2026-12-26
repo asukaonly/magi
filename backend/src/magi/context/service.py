@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 from ..core.logger import get_logger
 from ..memory.l0.contracts import AttentionExchange
+from ..memory.use_context import current_use
 from .assembler import PromptContextAssembler, PromptContextRenderer
 from .contracts import ChatAssociationRequest, PromptPackage
 from .policy import ContextPolicy
@@ -101,6 +102,11 @@ class ContextAssemblyService:
             user_message=user_message,
             task_category=task_category,
         )
+        use = current_use()
+        if use and not use.permits_private(user_id, persona_id):
+            allow_implicit_memory = False
+            recent_exchanges = ()
+            chat_association = None
         memory_available = self._is_retrieval_memory_available()
         memory_retrieval_status = "not_requested"
         resolved_workspace_path = await self._resolve_workspace_path(
@@ -113,6 +119,8 @@ class ContextAssemblyService:
             prompt_persona_name,
             resolved_persona_id,
         ) = await self._resolve_prompt_persona(persona_id)
+        if use and not use.permits_private(user_id, resolved_persona_id):
+            allow_implicit_memory = False
         if chat_association:
             chat_association = replace(chat_association, persona_id=resolved_persona_id)
         retrieved_memory_payload = self._empty_retrieval_payload()

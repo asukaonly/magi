@@ -6,7 +6,7 @@ milliseconds — either a cached payload or a cold-start indicating
 ``reason="computing"``. The frontend polls until the cache warms.
 
 Single-flight: at most one background task per
-``(session_id, conversation_hash, persona_id)`` key. Concurrent requests
+``(session_id, scoped_conversation_hash, persona_id)`` key. Concurrent requests
 during compute return cold-start; they do not spawn duplicate tasks.
 """
 
@@ -22,6 +22,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Awaitable, Callable
 
 from ...core.operation_barrier import AsyncOperationBarrier
+from ...memory.use_context import OWNER_PRIVATE, UseContext, bind_use, current_use
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from .cache import CacheKey, PortraitCache
 from .contracts import (
@@ -55,6 +56,7 @@ class PortraitService:
         cache: PortraitCache | None = None,
         message_window: int = 10,
         random_seed: int | None = None,
+        evidence_revision: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
         self._topic_extractor = topic_extractor
         self._renderer = renderer
@@ -63,6 +65,7 @@ class PortraitService:
         self._message_loader = message_loader
         self._active_persona_resolver = active_persona_resolver
         self._cache = cache or PortraitCache()
+        self._evidence_revision = evidence_revision
         self._message_window = int(message_window)
         self._rand = random.Random(random_seed)
         self._pending_jobs: dict[CacheKey, asyncio.Task] = {}
@@ -84,12 +87,15 @@ class PortraitService:
         cold-start again. When the task finishes successfully, cache is
         warm and the next poll returns the real payload.
         """
+        use = current_use() or UseContext.capture(
+            owner_id=user_id, sender_ref=user_id, persona_id=None, purpose="portrait", visibility_scope=OWNER_PRIVATE,
+        )
+        if use.purpose != "portrait" or not use.permits_private(user_id):
+            return self._cold_start_no_persona(session_id)
         async with self._request_barrier.operation():
-            return await self._get_portrait(
-                user_id=user_id,
-                session_id=session_id,
-                force=force,
-            )
+            with bind_use(use):
+                payload = await self._get_portrait(user_id=user_id, session_id=session_id, force=force, use=use)
+                return payload if use.current() else self._cold_start_no_persona(session_id)
 
     async def _get_portrait(
         self,
@@ -97,9 +103,10 @@ class PortraitService:
         user_id: str,
         session_id: str,
         force: bool,
+        use: UseContext,
     ) -> ChatPortraitPayload:
         persona_id = await self._active_persona_id()
-        if not persona_id:
+        if not persona_id or not use.permits_private(user_id, persona_id):
             return self._cold_start_no_persona(session_id)
 
         messages = await self._recent_messages(user_id, session_id)
@@ -109,7 +116,9 @@ class PortraitService:
         # Cache key uses a hash of recent user-message text, not the
         # LLM-extracted topic — otherwise we'd burn a topic-extraction LLM
         # call on every cache lookup, defeating the cache's purpose.
-        key = self._cache_key(session_id, persona_id, messages)
+        key = await self._cache_key(session_id, persona_id, messages)
+        if key is None:
+            return self._cold_start_no_persona(session_id)
 
         if not force:
             cached = self._cache.get(key)
@@ -155,13 +164,24 @@ class PortraitService:
             return messages[-self._message_window :]
         return messages
 
-    def _cache_key(
+    async def _cache_key(
         self,
         session_id: str,
         persona_id: str,
         messages: list[dict[str, str]],
-    ) -> CacheKey:
-        return (session_id, self._hash_conversation(messages), persona_id)
+    ) -> CacheKey | None:
+        use = current_use()
+        if use is None or not use.current():
+            return None
+        try:
+            evidence = await self._evidence_revision() if self._evidence_revision else ""
+        except Exception as exc:
+            logger.warning("Portrait authority unavailable (error_type=%s)", type(exc).__name__)
+            return None
+        if not use.current():
+            return None
+        namespace = f"{use.cache_partition}:{evidence}:{self._hash_conversation(messages)}"
+        return (session_id, hashlib.sha256(namespace.encode()).hexdigest(), persona_id)
 
     async def _ensure_compute_task(
         self,
@@ -232,8 +252,15 @@ class PortraitService:
         do nothing — the next poll (after TTL or new conversation) retries.
         """
         try:
+            async def still_current() -> bool:
+                return (clear_generation == self._clear_generation
+                        and await self._active_persona_id() == persona_id
+                        and await self._cache_key(session_id, persona_id, messages) == key)
+
+            if not await still_current():
+                return
             topic_result = await self._extract_portrait_topic(session_id, messages)
-            if topic_result is None:
+            if topic_result is None or not await still_current():
                 return
 
             snippets = await self._fetch_portrait_snippets(
@@ -244,17 +271,20 @@ class PortraitService:
             if snippets is None:
                 return
 
+            config = await self._persona_config(persona_id)
+            if not await still_current():
+                return
             observations = await self._render_portrait_observations(
                 session_id=session_id,
                 messages=messages,
                 topic_result=topic_result,
                 snippets=snippets,
-                persona_config=await self._persona_config(persona_id),
+                persona_config=config,
             )
             if observations is None:
                 return
 
-            if clear_generation != self._clear_generation:
+            if not await still_current():
                 return
             self._cache_portrait_payload(
                 session_id,

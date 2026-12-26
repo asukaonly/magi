@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from ...memory.portrait.snippet_fetcher import build_snippet_fetcher
+from ...memory.use_context import current_use
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,8 @@ class _BridgeJsonAdapter:
 
         t0 = _time.monotonic()
         try:
+            if use := current_use():
+                await use.recheck()
             text = await self._bridge.chat(**kwargs)
         except Exception:
             elapsed_ms = (_time.monotonic() - t0) * 1000
@@ -235,7 +238,16 @@ def build_chat_portrait_service(chat_read_service_factory=None):
         message_loader=_build_message_loader(chat_read_service_factory),
         active_persona_resolver=_build_active_persona_resolver(repo),
         cache=_build_portrait_cache(),
+        evidence_revision=_portrait_revision,
     )
+
+
+async def _portrait_revision() -> str:
+    from ...memory.history_governance import governance_revision
+    from ...memory.provider import get_unified_memory
+
+    memory = get_unified_memory()
+    return repr((await governance_revision(memory), memory.l1.mutation_version))
 
 
 def _build_portrait_cache():

@@ -29,6 +29,8 @@ from magi.agent.execution.attachment_resolver import (
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.delivery.routing import build_delivery_plan
 from .delivery_dispatch import ChatDeliveryDispatchPort
+from .memory_access import turn_memory_use
+from magi.memory.use_context import UseContext, current_use
 from .fact_classifier import ChatFactClassifier
 from .turn_admission_service import ChatTurnAdmissionService
 from magi.agent.response_rhythm import strip_segmentation_sentinel
@@ -71,8 +73,18 @@ class ChatExecutionCoordinator:
         self._turn_admission_service = ChatTurnAdmissionService()
         self._capability_resolver = CapabilityResolver(tool_registry)
 
+    async def memory_use(self, context: ChatRuntimeContext) -> UseContext:
+        """Resolve the host-owned authority for the complete model-facing run."""
+        return await turn_memory_use(context, self._delivery_dispatcher)
+
     async def admit_context(self, context: ChatRuntimeContext) -> TurnAdmissionDecision:
         admission = self._turn_admission_service.resolve(context)
+        use = current_use()
+        if use and not use.permits_private(context.user_id, context.active_persona_id):
+            admission.verify_personal_fact = False
+            admission.required_memory_query = None
+            admission.allow_memory_lookup = False
+            return admission
         if not admission.verify_personal_fact or self._delivery_dispatcher is None:
             return admission
 
@@ -86,7 +98,7 @@ class ChatExecutionCoordinator:
         # Omitted destinations inherit the user's defaults. The verified plan
         # must also be the plan used to commit the response.
         try:
-            plan = await self._delivery_dispatcher.resolve_delivery_plan(context)
+            plan = context.owner_recall_delivery_plan or await self._delivery_dispatcher.resolve_delivery_plan(context)
             native = build_delivery_plan(session_id=context.session_id, user_id=context.user_id)
         except (OSError, RuntimeError, TypeError, ValueError):
             logger.warning("chat.owner_recall_delivery_unresolved")

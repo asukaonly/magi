@@ -262,3 +262,49 @@ async def test_global_clear_cancels_compute_and_keeps_cache_empty(deps):
 
     assert service._pending_jobs == {}
     assert service._cache.get_stale(key) is None
+
+
+@pytest.mark.asyncio
+async def test_portrait_partitions_stale_and_fresh_payloads_and_cancels_revoked_writes(deps, monkeypatch):
+    from magi.config import get_config
+    from magi.memory.use_context import UseContext, bind_use
+    config = get_config().model_copy(deep=True)
+    monkeypatch.setattr("magi.memory.use_context.get_config", lambda: config)
+    deps["message_loader"].return_value = [{"role": "user", "content": "same"}]
+    deps["persona_loader"].return_value = _persona_detail()
+    deps["topic_extractor"].extract = AsyncMock(return_value=TopicResult(topic="topic", entities=["person"]))
+    deps["snippet_fetcher"].return_value = [RawMemorySnippet(id="m", kind="reflection", layer="L3", statement="a")]
+    observations = [ChatPortraitObservation(kind="reflection", text="private", basis_count=1, basis_summary="one", basis_refs=["m"])]
+    deps["renderer"].render = AsyncMock(return_value=observations)
+    evidence = AsyncMock(return_value="v1")
+    service = PortraitService(**deps, active_persona_resolver=_async_returning("p1"), evidence_revision=evidence)
+
+    async def fetch(owner="u1"):
+        return await service.get_portrait(user_id=owner, session_id="same-session")
+
+    assert (await fetch()).is_cold_start
+    await service.wait_for_pending()
+    assert (await fetch()).observations == observations
+    count = deps["message_loader"].await_count
+    with bind_use(UseContext.capture(
+        owner_id="u1", sender_ref="u1", persona_id="p1", visibility_scope="thread:meal", purpose="portrait",
+    )):
+        assert (await fetch()).is_cold_start
+    assert deps["message_loader"].await_count == count
+    assert (await fetch("u2")).is_cold_start
+    await service.wait_for_pending()
+    evidence.return_value = "withdrawn"
+    assert (await fetch()).is_cold_start
+    await service.wait_for_pending()
+
+    async def revoke(**kwargs):
+        config.agent.memory.owner_channel_refs.clear()
+        return observations
+
+    config.agent.memory.owner_channel_refs = ["1" * 64]
+    deps["renderer"].render = revoke
+    assert (await fetch()).is_cold_start
+    await service.wait_for_pending()
+    config.agent.memory.owner_channel_refs = ["1" * 64]
+    assert (await fetch()).is_cold_start
+    await service.wait_for_pending()

@@ -241,3 +241,58 @@ async def test_ineligible_messages_cannot_request_chat_associations(condition):
     handler = AgentRunHandler(SimpleNamespace(context_service=service, coordinator=coordinator))
     await handler._build_prompt_package(SimpleNamespace(context=context, admission=decision), ["memory_query"])
     assert service.build_prompt_package.await_args.kwargs["chat_association"] is None
+
+
+@pytest.mark.asyncio
+async def test_scope_precedes_retrieval_and_binds_private_reply_to_single_plan():
+    from magi.memory.use_context import bind_use
+    prefs = AsyncMock(side_effect=[{}, {"delivery_targets":[_EXTERNAL.to_dict()]}])
+    dispatcher = ChatDeliveryDispatcher(delivery_router=SimpleNamespace(), user_prefs_provider=prefs)
+    context = _owner_turn()
+    owner = _coordinator(dispatcher)
+    use = await owner.memory_use(context)
+    with bind_use(use):
+        assert use.permits_private("owner") and use.explicit_lookup
+        assert (await owner.admit_context(context)).verify_personal_fact
+        assert await owner.pin_owner_delivery(context)
+        assert context.owner_recall_delivery_plan == build_delivery_plan(session_id="s", user_id="owner")
+    prefs.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_additional_unverified_destination_blocks_even_an_explicit_query():
+    from magi.memory.use_context import bind_use
+    prefs = AsyncMock(return_value={"delivery_targets": [_EXTERNAL.to_dict()]})
+    owner = _coordinator(ChatDeliveryDispatcher(delivery_router=SimpleNamespace(), user_prefs_provider=prefs))
+    context = _owner_turn("查一下我的记录，昨晚去哪了")
+    with bind_use(await owner.memory_use(context)) as use:
+        assert not use.permits_private("owner")
+        decision = await owner.admit_context(context)
+        assert not decision.verify_personal_fact and not decision.allow_memory_lookup
+        assert decision.required_memory_query is None
+        assert context.owner_recall_delivery_plan is None
+
+
+@pytest.mark.asyncio
+async def test_additional_recipient_is_reverified_before_inference(monkeypatch):
+    from magi.channels.private_access import owner_reference
+    from magi.config import get_config
+    from magi_plugin_sdk.channels import ChannelSessionMapping
+    config = get_config().model_copy(deep=True)
+    monkeypatch.setattr("magi.channels.private_access.get_config", lambda: config)
+    monkeypatch.setattr("magi.memory.use_context.get_config", lambda: config)
+    mapping = ChannelSessionMapping("personal:tg", "dm", "s2", "local_user", metadata_json='{"external_user_id":"me"}')
+    config.agent.memory.owner_channel_refs = [owner_reference(mapping)]
+    prefs = AsyncMock(return_value={"delivery_targets": [EndpointRef("personal", "tg", "dm").to_dict()]})
+    mapper = SimpleNamespace(lookup=AsyncMock(return_value=mapping))
+    owner = _coordinator(ChatDeliveryDispatcher(delivery_router=SimpleNamespace(), user_prefs_provider=prefs, session_mapper=mapper))
+    context = _owner_turn("hello")
+    context.user_id = context.latest_payload.user_id = "local_user"
+    context.active_run.trigger = build_user_message_trigger(source="api",requester="local_user",content="hello",turn_id="t")
+    use = await owner.memory_use(context)
+    assert use.permits_private("local_user") and not use.explicit_lookup
+    assert not await owner.pin_owner_delivery(context)
+    await use.recheck()
+    mapper.lookup.return_value = None
+    with pytest.raises(RuntimeError, match="authorization"):
+        await use.recheck()

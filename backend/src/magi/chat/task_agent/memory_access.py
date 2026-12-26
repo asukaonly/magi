@@ -1,0 +1,89 @@
+"""Bind personal memory to the root speaker and the exact recipients of one chat run."""
+
+from __future__ import annotations
+
+from hashlib import sha256
+import json
+
+from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
+from magi.agent.task_agents.common import UserMessagePayload
+from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.delivery.routing import build_delivery_plan
+from magi.memory.use_context import OWNER_PRIVATE, UseContext
+
+from .delivery_dispatch import ChatDeliveryDispatchPort
+from .record_lookup import asks_personal_fact, explicit_record_query
+
+
+async def turn_memory_use(
+    context: ChatRuntimeContext, dispatcher: ChatDeliveryDispatchPort | None,
+) -> UseContext:
+    """Resolve inherited destinations once. Unverified recipients get no private recall."""
+    owner = context.user_id
+    persona = context.active_persona_id
+    payload = context.latest_payload if isinstance(context.latest_payload, UserMessagePayload) else None
+    trigger = getattr(context.active_run, "trigger", None)
+    ingress = getattr(trigger, "ingress", None)
+    denied = UseContext.capture(
+        owner_id=owner, sender_ref="", persona_id=persona, purpose="chat",
+        visibility_scope="restricted", audience="unverified",
+    )
+    if not owner or not context.session_id:
+        return denied
+    if payload and (payload.user_id != owner or payload.session_id != context.session_id
+                   or payload.ingress != ingress):
+        return denied
+    if payload and payload.delivery_targets and not trigger:
+        return denied
+    if trigger and trigger.requester != owner:
+        return denied
+    if payload:
+        external = payload.source not in MAGI_NATIVE_SOURCES
+    elif trigger and trigger.trigger_type in {"user_message", "external_inbound"}:
+        external = trigger.trigger_type == "external_inbound"
+    else:
+        return denied
+    origin = ingress.origin if external and ingress else None
+    if external:
+        if (not ingress or ingress.origin.registry_key == "chat_sse" or ingress.reply_to != ingress.origin
+                or (payload and payload.source != ingress.origin.registry_key)):
+            return denied
+    elif ingress and (ingress.origin.registry_key != "chat_sse" or ingress.origin.target_id != context.session_id
+                      or ingress.reply_to != ingress.origin):
+        return denied
+
+    native = build_delivery_plan(session_id=context.session_id, user_id=owner)
+    if dispatcher is None:
+        if external or (payload and payload.delivery_targets) or (trigger and trigger.payload.get("delivery_targets")):
+            return denied
+        plan = native
+    else:
+        try:
+            plan = await dispatcher.resolve_delivery_plan(context)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return denied
+    if (plan.session_id != context.session_id or plan.user_id != owner
+            or not plan.targets or plan.targets[0] != native.targets[0]
+            or (external and origin not in plan.targets)):
+        return denied
+
+    async def verify() -> bool:
+        return bool(dispatcher and await dispatcher.verify_private_targets(
+            plan, origin=origin,
+        ))
+
+    if plan != native and not await verify():
+        return denied
+    # The postprocessor commits the very same plan, including inherited defaults.
+    if dispatcher is not None:
+        context.owner_recall_delivery_plan = plan
+    recipients = [target.to_dict() for target in plan.targets[1:]]
+    audience = sha256(json.dumps(recipients, sort_keys=True).encode()).hexdigest() if recipients else "local"
+    return UseContext.capture(
+        owner_id=owner, sender_ref=owner, persona_id=persona, purpose="chat",
+        visibility_scope=OWNER_PRIVATE, audience=audience,
+        explicit_lookup=bool(payload and payload.content == context.latest_user_message and (
+            explicit_record_query(payload) is not None or asks_personal_fact(payload)
+        )),
+        verify_delivery=verify if plan != native else None,
+    )

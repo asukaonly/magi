@@ -1,6 +1,6 @@
 """LRU cache for persona portraits with TTL + optional disk persistence.
 
-Keyed by ``(session_id, conversation_hash, persona_id)``. The disk layer
+Keyed by ``(session_id, scoped_conversation_hash, persona_id)``. The disk layer
 persists the **latest successful** payload per key across process restarts
 so the chat shell rail reappears immediately on app reopen instead of
 flashing back to the cold-start placeholder.

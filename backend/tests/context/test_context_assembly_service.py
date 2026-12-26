@@ -708,3 +708,51 @@ async def test_dispatch_rechecks_both_exchange_and_relationship_state():
         await context.self_memory.before_dispatch()
     exchange_check.assert_awaited_once()
     state_check.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_host_audience_cannot_be_overridden_by_prompt_arguments_or_warm_brief(monkeypatch):
+    from magi.config import get_config
+    from magi.context.recent_life_brief import RecentLifeBrief, RecentLifeBriefService
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+
+    config = get_config().model_copy(deep=True)
+    monkeypatch.setattr("magi.memory.use_context.get_config", lambda: config)
+    brief = RecentLifeBriefService(SimpleNamespace(l1=SimpleNamespace(mutation_version=1)))
+    brief._compute_brief = AsyncMock(return_value=RecentLifeBrief(entries=("unpublished background",)))
+    retrieval = AsyncMock(return_value={})
+    service = ContextAssemblyService(
+        agent_id="chat-agent", agent_type="chat", retrieval_memory_provider=retrieval,
+        prompt_context_assembler=PromptContextAssembler(recent_life_brief_service=brief),
+        prompt_context_renderer=PromptContextRenderer(), memory=_FakeMemory(),
+    )
+
+    def use(scope=OWNER_PRIVATE, **kwargs):
+        return UseContext.capture(owner_id="u1", sender_ref="u1", persona_id="test-active-id",
+                                  visibility_scope=scope, purpose="chat", **kwargs)
+
+    async def build():
+        return await service.build_prompt_package(user_id="u1", session_id="s1", user_message="hello",
+                                                  task_category="general", tools=[], allow_implicit_memory=True)
+
+    with bind_use(use()):
+        old = await build()
+        assert old.prompt_context.self_memory.recent_life_brief == ["unpublished background"]
+        assert (await brief.build_brief(user_id="u1")).entries
+        assert not (await brief.build_brief(user_id="another")).entries
+    with bind_use(use("thread:meal")):
+        package = await build()
+        assert package.memory_retrieval_status == "bypassed"
+        assert not package.prompt_context.self_memory.recent_life_brief
+        assert not (await brief.build_brief(user_id="u1")).entries
+    retrieval.assert_awaited_once()
+    brief._compute_brief.assert_awaited_once()
+    with bind_use(use(audience="dm")):
+        assert (await brief.build_brief(user_id="u1")).entries
+    assert brief._compute_brief.await_count == 2
+    config.agent.memory.owner_channel_refs.append("1" * 64)
+    with pytest.raises(RuntimeError, match="authorization"):
+        await old.prompt_context.self_memory.before_dispatch()
+    with bind_use(use()):
+        assert (await brief.build_brief(user_id="u1")).entries
+    assert brief._compute_brief.await_count == 3

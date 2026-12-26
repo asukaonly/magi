@@ -15,6 +15,8 @@ from ..core.logger import get_logger
 from ..delivery.contracts import DeliveryFailure, DeliveryFanoutResult
 from ..delivery.outbox import DeliveryOutbox
 from magi_plugin_sdk.channels import ChannelTarget
+from magi_plugin_sdk.endpoints import EndpointRef
+from .private_access import is_owner_binding
 from ..delivery.routing import DeliveryPlan, build_delivery_plan
 from .delivery_router import (
     ChannelRegistryProtocol,
@@ -53,6 +55,7 @@ class ChatDeliveryDispatcher:
         *,
         delivery_router: DeliveryRouter,
         user_prefs_provider: UserPrefsProvider | None = None,
+        session_mapper: Any | None = None,
         receipts_store: Any | None = None,
         outbox: DeliveryOutbox | None = None,
         notify_outbound: Callable[[], None] | None = None,
@@ -60,6 +63,7 @@ class ChatDeliveryDispatcher:
     ) -> None:
         self._delivery_router = delivery_router
         self._user_prefs_provider = user_prefs_provider
+        self._session_mapper = session_mapper
         self._receipts_store = receipts_store
         self._outbox = outbox
         self._notify_outbound = notify_outbound
@@ -71,6 +75,7 @@ class ChatDeliveryDispatcher:
         *,
         channel_registry: ChannelRegistryProtocol,
         user_prefs_provider: UserPrefsProvider | None = None,
+        session_mapper: Any | None = None,
         receipts_store: Any | None = None,
         outbox: DeliveryOutbox | None = None,
         notify_outbound: Callable[[], None] | None = None,
@@ -78,10 +83,25 @@ class ChatDeliveryDispatcher:
     ) -> "ChatDeliveryDispatcher":
         return cls(
             delivery_router=DeliveryRouter(channel_registry=channel_registry),
-            user_prefs_provider=user_prefs_provider,
+            user_prefs_provider=user_prefs_provider, session_mapper=session_mapper,
             receipts_store=receipts_store,
             outbox=outbox, notify_outbound=notify_outbound, delivery_boundary=delivery_boundary,
         )
+
+    async def verify_private_targets(self, plan: DeliveryPlan, *, origin: EndpointRef | None) -> bool:
+        """Require an active private binding for each external recipient, including the sender."""
+        if not self._session_mapper or (origin is not None and origin not in plan.targets[1:]):
+            return False
+        for target in plan.targets[1:]:
+            row = await self._session_mapper.lookup(
+                target.registry_key, target.target_id, external_thread_id=target.thread_id,
+            )
+            if (not is_owner_binding(row) or row.magi_user_id != plan.user_id or target.device_id is not None
+                    or row.channel_type != target.registry_key or row.external_chat_id != target.target_id
+                    or row.external_thread_id != target.thread_id
+                    or (target == origin and row.magi_session_id != plan.session_id)):
+                return False
+        return True
 
     async def resolve_delivery_plan(self, context: Any) -> DeliveryPlan:
         user_prefs = await self._resolve_user_prefs(context.user_id)

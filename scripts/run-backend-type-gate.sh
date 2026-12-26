@@ -261,7 +261,7 @@ BOUNDARY_TARGETS=(
   magi/chat/ownership_ports.py magi/chat/pdf_attachment_parser.py magi/chat/portrait/contracts.py
   magi/chat/ports.py magi/chat/projector.py magi/chat/provider.py magi/chat/rhythm_completion.py
   magi/chat/runtime_forgetting.py magi/chat/session_mutations.py magi/chat/storage_snapshot.py
-  magi/chat/surface_writes.py magi/chat/task_agent/delivery_dispatch.py
+  magi/chat/surface_writes.py magi/chat/task_agent/delivery_dispatch.py magi/chat/task_agent/memory_access.py
   magi/chat/task_agent/execution_state_store.py magi/chat/task_agent/fact_classifier.py
   magi/chat/task_agent/record_lookup.py
   magi/chat/task_agent/factory.py magi/chat/task_agent/forget_handler.py
@@ -305,7 +305,7 @@ BOUNDARY_TARGETS=(
   magi/memory/answering magi/memory/context_scope magi/memory/eval_support/contracts.py
   magi/memory/evidence/models.py magi/memory/forgetting/models.py
   magi/memory/experience_evidence.py magi/memory/forgetting/cleanup.py
-  magi/memory/personal_history.py magi/memory/privacy_filter.py
+  magi/memory/personal_history.py magi/memory/privacy_filter.py magi/memory/use_context.py
   magi/memory/history_imports/models.py magi/memory/hybrid_retrieval/evidence
   magi/memory/history_discovery.py magi/memory/history_scan.py magi/memory/history_ranking.py
   magi/memory/history_anchor.py magi/memory/history_signals.py

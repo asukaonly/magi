@@ -8,6 +8,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from ...core.operation_timing import measure, timing_scope
 from ...config import AppConfig
+from ..use_context import current_use
 from ..context_scope import (
     ContextScopeResolver,
     merge_context_scopes,
@@ -201,8 +202,15 @@ class HybridRetrievalService(
         return await self._timed_query(request, preview=True)
 
     async def _timed_query(self, request: RetrievalQuery, *, preview: bool) -> RetrievalPayload:
+        use = current_use()
+        if use and not use.permits_private(request.user_id):
+            return RetrievalPayload()
+        if use:
+            await use.recheck()
         with timing_scope() as durations, capture_lexical_gaps() as gaps:
             result = await measure("total", self._preview(request) if preview else self._query(request))
+            if use:
+                await use.recheck()
             result.trace["timing_ms"] = dict(durations)
             if gaps:
                 result.trace["l1_lexical_coverage"] = {"status": "partial", "reasons": sorted(gaps)}

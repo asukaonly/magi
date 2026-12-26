@@ -10,6 +10,7 @@ from ..memory.chat_association import ChatAssociation, ExchangeVerifier, related
 from ..memory.hybrid_retrieval import build_query
 from ..memory.l0.contracts import AttentionExchange
 from ..memory.person_references import resolve_person_references
+from ..memory.use_context import current_use
 from ..utils.model_context_messages import is_runtime_owned_context_message, runtime_message_provenance
 from .contracts import ChatAssociationRequest
 
@@ -73,7 +74,8 @@ class ContextRetrievalService:
         chat_association: ChatAssociationRequest | None = None,
         recent_exchanges: tuple[AttentionExchange, ...] = (),
     ) -> dict[str, Any]:
-        if self._unified_memory is None:
+        use = current_use()
+        if self._unified_memory is None or (use and not use.permits_private(user_id)):
             return self._empty_payload()
 
         normalized_layers = self._normalize_allowed_layers(allowed_layers)
