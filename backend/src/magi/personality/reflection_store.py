@@ -37,13 +37,18 @@ class ReflectionStore:
         # A retry may follow a crash after commit but before physical cleanup.
         await secure_compact_sqlite(self.db_path)
 
-    async def rows(self, user_id: str, persona_id: str, *, limit: int = 100, active_only: bool = False) -> list[dict]:
+    async def rows(
+        self, user_id: str, persona_id: str, *, limit: int = 100, active_only: bool = False,
+        persona_revision: float | None = None,
+    ) -> list[dict]:
+        """Select the current identity before limiting results. Governance can still inspect every revision."""
         async with sqlite_connection_async(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             cursor = await db.execute(
                 "SELECT * FROM persona_reflections WHERE user_id=? AND persona_id=? AND (?=0 OR status='active') "
+                "AND (? IS NULL OR persona_revision=?) "
                 "ORDER BY created_at DESC, id DESC LIMIT ?",
-                (user_id, persona_id, active_only, limit),
+                (user_id, persona_id, active_only, persona_revision, persona_revision, limit),
             )
             return [dict(row) for row in await cursor.fetchall()]
 
@@ -123,8 +128,9 @@ class ReflectionStore:
                 if await cursor.fetchone():
                     continue
                 await db.execute(
-                    "UPDATE persona_reflections SET status='stale' WHERE user_id=? AND persona_id=? AND topic=? AND id!=? AND status='active'",
-                    (user_id, persona_id, topic, identity),
+                    "UPDATE persona_reflections SET status='stale' WHERE user_id=? AND persona_id=? AND topic=? "
+                    "AND id!=? AND status='active' AND persona_revision=?",
+                    (user_id, persona_id, topic, identity, persona_revision),
                 )
                 await db.execute(
                     "INSERT OR IGNORE INTO persona_reflections "

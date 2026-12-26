@@ -430,6 +430,14 @@ with that ID.
 
 Journal validity and reflection deduplication use a separate monotonic `identity_revision`. Only a change to the authored `identity_core` advances that version. Names, avatars, voice, and other presentation changes preserve previously grounded thoughts. A run already in flight still verifies the full editor snapshot before publication, in addition to the independent memory and policy fences.
 
+Select the current identity revision before the journal result limit or
+evidence lookup, including reads for display, sharing, and future reflections.
+Earlier perspectives stay attached to their original revision. Changing
+personality does not mark the underlying events invalid. Restoring old wording
+creates another revision. Source erasure and user dismissals continue to cover
+all revisions. Relationships and first-contact milestones follow the stable
+persona ID, including when two people have the same name.
+
 Persona configuration and its reference dossier share the registry row's monotonic `updated_at` version. Public update and delete require the displayed `expected_updated_at` (428 when absent, 409 when stale). SQLite transactions check that version and return configuration plus provenance from the same committed snapshot. The editor retains its original version while dirty, advances it only after its own confirmed write, and provides explicit reload after a conflict. Read-only center refreshes retain the selected persona and unsaved content; delayed reads cannot replace a confirmed save. Create retries reuse the same persona ID and do not rewrite an existing record or dossier, including after a later edit. Soft-deleted IDs remain unavailable for reuse.
 
 New user-facing copy must use i18n keys and keep Simplified Chinese and English resources aligned.

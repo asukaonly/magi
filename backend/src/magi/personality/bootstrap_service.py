@@ -347,8 +347,8 @@ async def _fetch_history_import_snippet() -> Optional[str]:
 
 def _milestone_matches_persona(milestone: Any, persona_name: str, persona_id: str) -> bool:
     metadata = getattr(milestone, "metadata", {}) or {}
-    if persona_id and metadata.get("persona_id") == persona_id:
-        return True
+    if persona_id:
+        return metadata.get("persona_id") == persona_id
     return metadata.get("persona_name") == persona_name
 
 

@@ -624,3 +624,25 @@ async def test_later_feedback_is_ordered_and_reviewed_separately_from_the_origin
     assert set(json.loads(row["evidence_json"])["events"]) == {f"e{i}" for i in range(6)}
     h.events.remove(messages[4])
     assert not (await h.service.page("u1", "p1")).items
+
+
+async def test_core_change_retires_past_views_without_invalidating_or_copying_evidence(harness):
+    h = harness
+    h.settings.reflection_daily_limit = 4
+    assert await h.service.reflect("u1", "p1") == "completed"
+    original, = await h.store.rows("u1", "p1")
+    h.persona.updated_at = h.persona.identity_revision = 2
+    assert not (await h.service.page("u1", "p1")).items
+    with pytest.raises(KeyError):
+        await h.service.detail("u1", "p1", original["id"])
+    assert not await h.service.relevant(user_id="u1", persona_id="p1", query="maintenance costs")
+    assert await h.store.rows("u1", "p1") == [original]
+
+    assert await h.service.reflect("u1", "p1") == "completed"
+    new, = await h.store.rows("u1", "p1", persona_revision=2)
+    assert new["id"] != original["id"]
+    assert await h.store.rows("u1", "p1", persona_revision=1) == [original]
+    h.persona.updated_at = h.persona.identity_revision = 3
+    assert not (await h.service.page("u1", "p1")).items
+    await h.store.forget_events(["e1"])
+    assert await h.store.rows("u1", "p1") == []

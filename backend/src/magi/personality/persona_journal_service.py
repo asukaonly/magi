@@ -151,7 +151,9 @@ class PersonaJournalService:
     ) -> list[dict]:
         """Validate complete generation inputs under the caller's memory guard."""
         persona = await self.personas.get(persona_id)
-        rows = await self.store.rows(user_id, persona_id, active_only=True)
+        rows = await self.store.rows(
+            user_id, persona_id, active_only=True, persona_revision=persona.identity_revision,
+        )
         if selected_ids is not None:
             rows = [row for row in rows if row["id"] in selected_ids]
         if not rows:
@@ -424,7 +426,9 @@ class PersonaJournalService:
                 current_persona = await self.personas.get(persona_id)
                 current = await self._current(user_id, persona_id, list(lineage.events))
                 if prior_ids:
-                    active = await self.store.rows(user_id, persona_id, active_only=True)
+                    active = await self.store.rows(
+                        user_id, persona_id, active_only=True, persona_revision=persona_revision,
+                    )
                     if not prior_ids.issubset(row["id"] for row in active):
                         return False
                 return bool(
