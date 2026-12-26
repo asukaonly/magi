@@ -46,6 +46,16 @@ def resolve_tool_capability_metadata(
 ) -> ToolCapabilityMetadata:
     """Resolve declared tool effects, narrowing only for explicit read actions."""
 
+    if tool_name.startswith("skill_"):
+        metadata = tool_registry.get_skill_metadata(tool_name.removeprefix("skill_"))
+        if metadata is not None:
+            fork = metadata.context == "fork"
+            return ToolCapabilityMetadata(
+                name=tool_name,
+                effect_class=ToolEffectClass.EXTERNAL_WRITE if fork else ToolEffectClass.READ_ONLY,
+                replay_policy=ToolEffectReplayPolicy.NON_IDEMPOTENT if fork else ToolEffectReplayPolicy.READ_ONLY,
+                permission_class="authenticated",
+            )
     tool = None
     getter = getattr(tool_registry, "get_tool", None)
     if callable(getter):

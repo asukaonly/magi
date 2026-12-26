@@ -26,7 +26,6 @@ from magi.tools.builtin.file_info_tool import FileInfoTool
 from magi.tools.builtin.file_list_tool import FileListTool
 from magi.tools.builtin.system_settings_tool import SystemSettingsTool
 from magi.tools.builtin.chat_stickers_tool import ChatStickersTool
-from magi.skills.active_restrictions import skill_preapproval
 from magi.skills.allowed_tools_rules import parse_allowed_tools
 from magi.hooks.contracts import HookDecision, HookOutcome
 
@@ -331,35 +330,37 @@ async def test_skill_preapproval_skips_prompt_but_not_kill_list() -> None:
     gateway = await _make_gateway(mode=PermissionMode.ALL)
     orch = _orchestrator(registry=registry, gateway=gateway)
 
-    with skill_preapproval(["bash"]):
-        safe = await orch._execute_tool_call(
-            tool_call=ToolCall(
-                id="safe",
-                name="bash",
-                arguments={"command": "npm install react"},
-            ),
-            user_id="u",
-            session_id="s",
-            turn_id="t",
-            execution_preset="chat",
-            execution_agent_id="a",
-            execution_workspace=None,
-            run_id="run-1",
-        )
-        blocked = await orch._execute_tool_call(
-            tool_call=ToolCall(
-                id="blocked",
-                name="bash",
-                arguments={"command": "rm -rf /"},
-            ),
-            user_id="u",
-            session_id="s",
-            turn_id="t",
-            execution_preset="chat",
-            execution_agent_id="a",
-            execution_workspace=None,
-            run_id="run-1",
-        )
+    rules = tuple(parse_allowed_tools(["bash"]))
+    safe = await orch._execute_tool_call(
+        tool_call=ToolCall(
+            id="safe",
+            name="bash",
+            arguments={"command": "npm install react"},
+        ),
+        skill_preapproval_rules=rules,
+        user_id="u",
+        session_id="s",
+        turn_id="t",
+        execution_preset="chat",
+        execution_agent_id="a",
+        execution_workspace=None,
+        run_id="run-1",
+    )
+    blocked = await orch._execute_tool_call(
+        tool_call=ToolCall(
+            id="blocked",
+            name="bash",
+            arguments={"command": "rm -rf /"},
+        ),
+        skill_preapproval_rules=rules,
+        user_id="u",
+        session_id="s",
+        turn_id="t",
+        execution_preset="chat",
+        execution_agent_id="a",
+        execution_workspace=None,
+        run_id="run-1",
+    )
 
     assert safe.success is True
     assert blocked.success is False

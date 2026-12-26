@@ -553,6 +553,13 @@ Slash recognition is owned before the model-facing run:
   text. The model may interpret its meaning, but cannot turn it into a privileged
   command.
 
+The command catalog checks enabled and user-invocable skills independently of
+the model registry. A model-disabled skill never appears in discovery, exported
+schemas or dispatch, including plugin contributions. Model skill calls pass
+through the permission gateway and revalidate the registered owner, source,
+invocation mode and current policy before use. A model selecting a skill cannot
+grant itself permissions. Only explicit user invocations supply run-scoped rules.
+
 Skill indexing and loading share one validated frontmatter parser. A missing or
 malformed policy invalidates the document. Loading a skill cannot execute a
 shell command. Shell examples remain literal text. Only explicit file links

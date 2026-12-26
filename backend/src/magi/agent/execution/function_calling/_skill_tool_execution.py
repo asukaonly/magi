@@ -12,7 +12,7 @@ from magi.utils.diagnostic_logging import full_content_logging_enabled
 
 from ._tool_execution_contracts import (
     _FunctionCallingToolExecutionHostProtocol,
-    _SkillExecutionRequest,
+    _RegisteredToolExecutionRequest,
     _SkillResultSnapshot,
     _SkillTraceContext,
 )
@@ -142,20 +142,38 @@ class _SkillToolExecutor:
         self._host = host
         self._event_publisher = event_publisher or _SkillInvocationEventPublisher()
 
-    async def execute(self, request: _SkillExecutionRequest) -> ToolCallResult:
-        if not self._host.skill_runner:
+    async def execute(self, request: _RegisteredToolExecutionRequest) -> ToolCallResult:
+        metadata = self._host.tool_registry.get_skill_metadata(request.skill_name)
+        if metadata is None or not self._host.skill_runner:
             return ToolCallResult(
-                tool_call_id="",
-                tool_name=request.skill_name,
-                success=False,
-                error="Skill runner not available",
+                tool_call_id=request.tool_call.id, tool_name=request.tool_name,
+                success=False, error_code="CAPABILITY_UNAVAILABLE",
+                error="Skill unavailable for model invocation",
             )
 
-        workspace_root = self._host._resolve_execution_workspace(request.execution_workspace)
+        workspace_root = request.workspace_root
         arguments_or_result = await self._apply_pre_hook(request, workspace_root)
         if isinstance(arguments_or_result, ToolCallResult):
             return arguments_or_result
 
+        denial = await self._host._gate_tool_call(
+            tool_call=request.tool_call, tool_name=request.tool_name, arguments=arguments_or_result,
+            agent_id=request.execution_agent_id, session_id=request.session_id, turn_id=request.turn_id,
+            workspace=workspace_root, execution_preset=request.execution_preset, start_time=request.start_time,
+            skill_preapproval_rules=(),
+        )
+        if denial is not None:
+            return denial
+        if self._host.dispatch_check is not None:
+            await self._host.dispatch_check()
+        if (
+            await request.token.is_cancelled() or not self._host.instruction_current()
+            or self._host.tool_registry.get_skill_metadata(request.skill_name) is not metadata
+        ):
+            return ToolCallResult(
+                tool_call_id=request.tool_call.id, tool_name=request.tool_name, success=False,
+                error_code="CAPABILITY_UNAVAILABLE", error="Skill authorization changed before dispatch",
+            )
         trace = self._build_trace_context(request, arguments_or_result)
         skill_context = self._build_skill_context(request, workspace_root)
         return await self._run_with_span(
@@ -168,7 +186,7 @@ class _SkillToolExecutor:
 
     async def _apply_pre_hook(
         self,
-        request: _SkillExecutionRequest,
+        request: _RegisteredToolExecutionRequest,
         workspace_root: str,
     ) -> dict[str, Any] | ToolCallResult:
         from ....hooks.contracts import HookEventType, HookOutcome
@@ -185,8 +203,8 @@ class _SkillToolExecutor:
         )
         if decision.outcome == HookOutcome.DENY:
             return ToolCallResult(
-                tool_call_id=request.tool_call_id or "",
-                tool_name=request.skill_name,
+                tool_call_id=request.tool_call.id or "",
+                tool_name=request.tool_name,
                 success=False,
                 error=decision.reason or "Skill call denied by hook",
                 error_code="HOOK_DENIED",
@@ -197,12 +215,15 @@ class _SkillToolExecutor:
 
     def _build_skill_context(
         self,
-        request: _SkillExecutionRequest,
+        request: _RegisteredToolExecutionRequest,
         workspace_root: str,
     ) -> dict[str, Any]:
         return {
             "user_id": request.user_id,
-            "session_id": f"session_{request.user_id}",
+            "session_id": request.session_id,
+            "turn_id": request.turn_id,
+            "allow_memory_lookup": request.allow_memory_lookup,
+            "before_dispatch": self._host.dispatch_check,
             "workspace": workspace_root,
             "env_vars": {
                 "user": getpass.getuser(),
@@ -213,7 +234,7 @@ class _SkillToolExecutor:
 
     def _build_trace_context(
         self,
-        request: _SkillExecutionRequest,
+        request: _RegisteredToolExecutionRequest,
         arguments: dict[str, Any],
     ) -> _SkillTraceContext:
         from ....events.tracing import current_trace_context
@@ -230,14 +251,14 @@ class _SkillToolExecutor:
             trace_id=trace_id,
             parent_span_id=parent_span_id,
             args_list=self._build_args_list(arguments),
-            args_summary=str(arguments)[:500] if arguments else None,
+            args_summary=f"{len(arguments)} arguments",
             started_at=time.time(),
             started_mono=time.monotonic(),
         )
 
     def _resolve_parent_span_id(
         self,
-        request: _SkillExecutionRequest,
+        request: _RegisteredToolExecutionRequest,
         normalized_turn_id: str | None,
         trace_id: str | None,
     ) -> str | None:
@@ -245,11 +266,11 @@ class _SkillToolExecutor:
             return None
         from ....runtime_trace import build_root_span_id
 
-        if request.iteration is not None and request.iteration > 0 and request.tool_call_id:
+        if request.iteration is not None and request.iteration > 0 and request.tool_call.id:
             return self._host._build_tool_span_id(
                 normalized_turn_id,
                 request.iteration,
-                request.tool_call_id,
+                request.tool_call.id,
             )
         return cast(str, build_root_span_id(normalized_turn_id))
 
@@ -266,7 +287,7 @@ class _SkillToolExecutor:
     async def _run_with_span(
         self,
         *,
-        request: _SkillExecutionRequest,
+        request: _RegisteredToolExecutionRequest,
         workspace_root: str,
         arguments: dict[str, Any],
         skill_context: dict[str, Any],
@@ -299,13 +320,13 @@ class _SkillToolExecutor:
     @staticmethod
     def _set_initial_span_attributes(
         span: Any,
-        request: _SkillExecutionRequest,
+        request: _RegisteredToolExecutionRequest,
         trace: _SkillTraceContext,
     ) -> None:
         span.set_attributes(
             {
                 "skill_name": request.skill_name,
-                "tool_call_id": request.tool_call_id,
+                "tool_call_id": request.tool_call.id,
                 "args_summary": trace.args_summary,
                 "started_at": trace.started_at,
                 "session_id": request.session_id,
@@ -360,7 +381,7 @@ class _SkillToolExecutor:
 
     async def _publish_skill_event(
         self,
-        request: _SkillExecutionRequest,
+        request: _RegisteredToolExecutionRequest,
         trace: _SkillTraceContext,
         snapshot: _SkillResultSnapshot,
     ) -> None:
@@ -384,7 +405,7 @@ class _SkillToolExecutor:
 
     async def _dispatch_post_hook(
         self,
-        request: _SkillExecutionRequest,
+        request: _RegisteredToolExecutionRequest,
         workspace_root: str,
         arguments: dict[str, Any],
         snapshot: _SkillResultSnapshot,
@@ -413,12 +434,12 @@ class _SkillToolExecutor:
 
     @staticmethod
     def _to_tool_call_result(
-        request: _SkillExecutionRequest,
+        request: _RegisteredToolExecutionRequest,
         snapshot: _SkillResultSnapshot,
     ) -> ToolCallResult:
         return ToolCallResult(
-            tool_call_id=request.tool_call_id or "",
-            tool_name=request.skill_name,
+            tool_call_id=request.tool_call.id or "",
+            tool_name=request.tool_name,
             success=snapshot.success,
             data=snapshot.content,
             error=snapshot.error,
@@ -427,7 +448,7 @@ class _SkillToolExecutor:
     async def _handle_exception(
         self,
         span: Any,
-        request: _SkillExecutionRequest,
+        request: _RegisteredToolExecutionRequest,
         trace: _SkillTraceContext,
         exc: Exception,
     ) -> ToolCallResult:
@@ -464,8 +485,8 @@ class _SkillToolExecutor:
             user_id=request.user_id,
         )
         return ToolCallResult(
-            tool_call_id=request.tool_call_id or "",
-            tool_name=request.skill_name,
+            tool_call_id=request.tool_call.id or "",
+            tool_name=request.tool_name,
             success=False,
             error=str(exc),
         )

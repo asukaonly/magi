@@ -13,7 +13,6 @@ from ._skill_tool_execution import _SkillToolExecutor
 from ._tool_execution_contracts import (
     _FunctionCallingToolExecutionHostProtocol,
     _RegisteredToolExecutionRequest,
-    _SkillExecutionRequest,
     _cancelled_tool_call_result,
     _failed_tool_call_result,
 )
@@ -159,7 +158,7 @@ def _prepare_registered_tool_execution_request(
     arguments = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
     arguments = _inject_memory_query_context(tool_name, arguments, recent_messages)
     return _RegisteredToolExecutionRequest(
-        allow_memory_lookup=allow_memory_lookup and tool_name == "agent",
+        allow_memory_lookup=allow_memory_lookup,
         verify_plan_item=plan_evidence if tool_name == "todo_write" else None,
         parent_dialogue=_parent_dialogue(recent_messages) if tool_name == "agent" else "",
         tool_call=tool_call,
@@ -236,9 +235,8 @@ class FunctionCallingToolExecutionMixin:
             return _cancelled_tool_call_result(request)
 
         try:
-            skill_result = await self._try_execute_skill_tool(request)
-            if skill_result is not None:
-                return skill_result
+            if request.tool_name.startswith("skill_"):
+                return await _SkillToolExecutor(host).execute(request)
 
             role_result = self._reject_worker_owned_tool(request)
             if role_result is not None:
@@ -249,24 +247,6 @@ class FunctionCallingToolExecutionMixin:
         except Exception as exc:
             logger.error("[FunctionCalling] Tool execution error: %s", exc)
             return _failed_tool_call_result(request, exc)
-
-    async def _try_execute_skill_tool(
-        self,
-        request: _RegisteredToolExecutionRequest,
-    ) -> ToolCallResult | None:
-        if not request.tool_name.startswith("skill_"):
-            return None
-        skill_name = request.tool_name.removeprefix("skill_")
-        return await self._execute_skill(
-            skill_name=skill_name,
-            arguments=request.arguments,
-            user_id=request.user_id,
-            execution_workspace=request.execution_workspace,
-            session_id=request.session_id,
-            turn_id=request.turn_id,
-            tool_call_id=request.tool_call.id,
-            iteration=request.iteration,
-        )
 
     def _reject_worker_owned_tool(
         self,
@@ -289,37 +269,6 @@ class FunctionCallingToolExecutionMixin:
             ),
             error_code="ROLE_NOT_ALLOWED",
             execution_time=time.time() - request.start_time,
-        )
-
-    async def _execute_skill(
-        self,
-        skill_name: str,
-        arguments: dict[str, Any],
-        user_id: str,
-        execution_workspace: str | None = None,
-        session_id: str | None = None,
-        turn_id: str | None = None,
-        tool_call_id: str | None = None,
-        iteration: int | None = None,
-    ) -> ToolCallResult:
-        """Execute a skill-backed tool call.
-
-        Wraps execution in a ``skill_call`` span so the call appears in the
-        trace chain alongside tool invocations, and publishes a
-        ``SkillInvocationCompleted`` event for memory ingestion.
-        """
-        host = cast(_FunctionCallingToolExecutionHostProtocol, self)
-        return await _SkillToolExecutor(host=host).execute(
-            _SkillExecutionRequest(
-                skill_name=skill_name,
-                arguments=arguments,
-                user_id=user_id,
-                execution_workspace=execution_workspace,
-                session_id=session_id,
-                turn_id=turn_id,
-                tool_call_id=tool_call_id,
-                iteration=iteration,
-            )
         )
 
 

@@ -14,6 +14,8 @@ from magi.skills.allowed_tools_rules import ToolRule
 
 
 class _ToolRegistryProtocol(Protocol):
+    def get_skill_metadata(self, name: str) -> Any | None: ...
+
     def get_tool_info(self, tool_name: str) -> dict[str, Any] | None: ...
 
     async def execute(self, tool_name: str, arguments: dict[str, Any], context: Any) -> Any: ...
@@ -91,17 +93,9 @@ class _RegisteredToolExecutionRequest:
     allow_memory_lookup: bool = False
     verify_plan_item: Callable[[str, tuple[str, ...]], bool] | None = None
 
-
-@dataclass(slots=True)
-class _SkillExecutionRequest:
-    skill_name: str
-    arguments: dict[str, Any]
-    user_id: str
-    execution_workspace: str | None
-    session_id: str | None
-    turn_id: str | None
-    tool_call_id: str | None
-    iteration: int | None
+    @property
+    def skill_name(self) -> str:
+        return self.tool_name.removeprefix("skill_")
 
 
 @dataclass(slots=True)

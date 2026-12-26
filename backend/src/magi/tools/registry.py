@@ -40,7 +40,7 @@ class ToolRegistry(
     Manages tool registration, lookup, execution, and statistics.
     """
 
-    def __init__(self, skill_indexer=None):
+    def __init__(self) -> None:
         self._registration_lock = threading.RLock()
         self._tool_owners: dict[str, object | None] = {}
         self._tool_registration_tokens: dict[str, object] = {}
@@ -53,7 +53,7 @@ class ToolRegistry(
         self._tag_index: dict[str, list[str]] = defaultdict(list)
         self._stats: dict[str, ToolExecutionStats] = defaultdict(ToolExecutionStats)
         self._skills: dict[str, "SkillMetadata"] = {}
-        self._skill_indexer = skill_indexer
+        self._owned_skills: dict[str, "SkillMetadata"] = {}
         self._user_content_clear_condition = asyncio.Condition()
         self._user_content_clear_active = False
         self._active_tool_invocations = 0

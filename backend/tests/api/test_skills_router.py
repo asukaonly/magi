@@ -36,7 +36,6 @@ def _write_skill(skill_root: Path, name: str, description: str) -> None:
 def isolated_skills_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     container = get_container()
     original_registry_skills = dict(tool_registry._skills)
-    original_registry_indexer = tool_registry._skill_indexer
     enabled_skills = ["enabled-skill"]
 
     skill_root = tmp_path / "skills"
@@ -56,7 +55,6 @@ def isolated_skills_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     )
 
     tool_registry._skills = {}
-    tool_registry._skill_indexer = None
     container.skill_indexer.reset_override()
     container.skill_loader.reset_override()
     container.skill_runner.reset_override()
@@ -64,7 +62,6 @@ def isolated_skills_state(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     yield enabled_skills, container
 
     tool_registry._skills = original_registry_skills
-    tool_registry._skill_indexer = original_registry_indexer
     container.skill_indexer.reset_override()
     container.skill_loader.reset_override()
     container.skill_runner.reset_override()

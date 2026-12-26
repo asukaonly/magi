@@ -100,6 +100,10 @@ async def test_fork_skill_passes_workspace_to_shared_agent_run(
     recorded: dict[str, object] = {}
 
     class _FakeRegistry:
+        def get_skill_metadata(self, name: str):
+            assert name == "demo-skill"
+            return SimpleNamespace(directory=workspace, context="fork")
+
         def list_tools(self) -> list[str]:
             return ["file_read"]
 
@@ -121,6 +125,7 @@ async def test_fork_skill_passes_workspace_to_shared_agent_run(
             allowed_tools=["file_read"],
         ),
         prompt_template="Prompt",
+        source_file=workspace / "SKILL.md",
     )
     class _SkillLoader:
         def load_skill(self, _name: str) -> SkillContent:

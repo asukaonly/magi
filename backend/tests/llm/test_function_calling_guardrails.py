@@ -383,17 +383,24 @@ async def test_execute_tool_call_marks_ambiguous_scope_for_workspace_escape(tmp_
 async def test_execute_skill_passes_execution_workspace_to_skill_runner(tmp_path) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
+    from agent.permission_helpers import AllowAllPermissionGateway
+    from magi.skills.schema import SkillMetadata
+    from magi.tools.registry import ToolRegistry
+
     skill_runner = _RecordingSkillRunner()
+    registry = ToolRegistry()
+    registry.register_skill_index({"demo": SkillMetadata(name="demo", description="Demo", directory=workspace)})
     executor = FunctionCallingOrchestrator(
         llm_adapter=_DummyLLMAdapter(),
-        tool_registry=_DummyToolRegistry(),  # type: ignore[arg-type]
+        tool_registry=registry,
         skill_runner=skill_runner,
+        permission_gateway=AllowAllPermissionGateway(),
     )
 
-    result = await executor._execute_skill(
-        skill_name="demo",
-        arguments={"path": "src"},
-        user_id="user-1",
+    result = await executor._execute_tool_call(
+        tool_call=ToolCall(id="demo-call", name="skill_demo", arguments={"path": "src"}),
+        user_message="demo", user_id="user-1", session_id="actual", turn_id="turn",
+        execution_preset="chat", execution_agent_id="agent", run_id="run",
         execution_workspace=str(workspace),
     )
 
@@ -403,7 +410,7 @@ async def test_execute_skill_passes_execution_workspace_to_skill_runner(tmp_path
     assert recorded_call["skill_name"] == "demo"
     assert recorded_call["arguments"] == ["src"]
     assert recorded_call["context"]["user_id"] == "user-1"
-    assert recorded_call["context"]["session_id"] == "session_user-1"
+    assert recorded_call["context"]["session_id"] == "actual"
     assert recorded_call["context"]["workspace"] == str(workspace.resolve())
     assert recorded_call["context"]["env_vars"] == {
         "user": getpass.getuser(),

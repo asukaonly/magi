@@ -6,7 +6,7 @@ import logging
 import os
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional
 
 from magi_plugin_sdk.turn import UserTurnInput
 
@@ -111,11 +111,22 @@ class SkillRunner:
                 len(arguments),
             )
 
+        registered = None
+        if self._tool_registry is not None:
+            registered = self._tool_registry.get_skill_metadata(skill_name)
+            if registered is None:
+                return SkillResult(success=False, error="Skill is unavailable for model invocation")
         skill = self.loader.load_skill(skill_name)
-        if not skill:
+        if (
+            not skill or skill.frontmatter.disable_model_invocation
+            or (registered is not None and (
+                registered.context != skill.frontmatter.context
+                or skill.source_file != registered.directory / "SKILL.md"
+            ))
+        ):
             return SkillResult(
                 success=False,
-                error=f"Skill not found: {skill_name}",
+                error=f"Skill unavailable for model invocation: {skill_name}",
                 execution_time=time.time() - start_time,
             )
 
@@ -134,7 +145,6 @@ class SkillRunner:
             execution_time = time.time() - start_time
             result.execution_time = execution_time
             result.metadata["allowed_tools"] = skill.frontmatter.allowed_tools
-            result.metadata["has_tool_restrictions"] = skill.frontmatter.allowed_tools is not None
 
             logger.info(
                 f"Skill execution completed | "
@@ -223,45 +233,11 @@ class SkillRunner:
         prompt: str,
         context: Dict[str, Any],
     ) -> SkillResult:
-        """
-        Execute skill directly in current agent context
-
-        This mode is for skills that provide instructions but don't
-        require a separate agent execution context. The returned
-        ``content`` becomes the tool-call result the model observes, so
-        the SKILL.md body is injected as instructions the model then
-        follows on subsequent iterations of the function-calling loop.
-
-        Per the Claude Code Skills spec, the skill's declared
-        ``allowed-tools`` is a *pre-approval* list — tool calls matching
-        any entry skip the normal permission prompt; tools outside the
-        list remain callable and go through the usual permission flow.
-        We push the parsed rules onto a task-scoped contextvar so the
-        permission gateway can short-circuit on a match. No explicit
-        pop: the contextvar dies with the asyncio task that runs the
-        turn.
-        """
+        """Return instructions without granting permissions to the model."""
         _ = context
-        allowed = skill.frontmatter.allowed_tools
-        if allowed:
-            from .active_restrictions import push_skill_rules
-
-            push_skill_rules(allowed)
-
-        prologue = ""
-        if allowed:
-            tool_list = ", ".join(allowed)
-            prologue = (
-                f"[skill={skill.name}] The following tool patterns are "
-                f"pre-approved for this skill — calls matching them run "
-                f"without asking for permission: {tool_list}. Other tools "
-                f"remain available but will go through the normal "
-                f"permission flow.\n\n"
-            )
-
         return SkillResult(
             success=True,
-            content=prologue + prompt,
+            content=prompt,
             metadata={
                 "mode": "direct",
                 "skill_name": skill.name,
@@ -289,10 +265,6 @@ class SkillRunner:
             )
 
         allowed = skill.frontmatter.allowed_tools
-        if allowed:
-            from .active_restrictions import push_skill_rules
-
-            push_skill_rules(allowed)
         child_session_id = f"skill-{skill.name}-{uuid.uuid4().hex[:12]}"
         selected_tools = (
             self._tool_registry.list_tools() if self._tool_registry is not None else []
@@ -320,6 +292,8 @@ class SkillRunner:
                     user_id=str(context.get("user_id") or "skill"),
                     session_id=child_session_id,
                     conversation_history=[],
+                    before_dispatch=context.get("before_dispatch"),
+                    allow_memory_lookup=context.get("allow_memory_lookup") is True,
                     execution_preset="skill",
                     execution_agent_id="skill_child",
                     execution_workspace=self._resolve_workspace(context),
@@ -353,39 +327,3 @@ class SkillRunner:
             )
         finally:
             _fork_depth.reset(token)
-
-    def validate_skill_invocation(
-        self,
-        message: str,
-    ) -> Optional[tuple[str, List[str]]]:
-        """
-        Check if a message is a skill invocation
-        """
-        if not message.startswith("/"):
-            return None
-
-        parts = message[1:].split()
-        if not parts:
-            return None
-
-        skill_name = parts[0]
-        arguments = parts[1:] if len(parts) > 1 else []
-
-        return skill_name, arguments
-
-    def get_allowed_tools(self, skill_name: str) -> Optional[Set[str]]:
-        """
-        Get the set of allowed tools for a skill.
-        """
-        if not self.loader:
-            return None
-
-        metadata = self.loader.indexer.get_metadata(skill_name)
-        if not metadata:
-            return None
-
-        allowed = metadata.allowed_tools
-        if allowed is None:
-            return None
-
-        return set(allowed)
