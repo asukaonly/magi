@@ -166,30 +166,36 @@ async def test_parent_context_survives_interleaved_shared_orchestrator(tmp_path,
 async def test_withdrawal_during_inference_discards_late_answer(monkeypatch):
     from magi.agent.execution.function_calling.run_input import AgentRunRequest
     from magi.agent.turn_input import UserTurnInput
-    from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse
+    import httpx
+    from magi.llm import OpenAIAdapter
 
     active = True
+    dispatched = []
 
     async def verify():
         if not active:
             raise PermissionError("Audience changed")
 
-    async def infer(bridge, **kwargs):
+    async def infer(_transport, request):
         nonlocal active
-        await bridge._operations.check_dispatch()
+        dispatched.append(request.url.host)
         active = False
-        return ProviderResponse(
-            content="withheld", assistant_message={"role": "assistant", "content": "withheld"},
-        )
+        return httpx.Response(200, json={
+            "id": "reply", "object": "chat.completion", "created": 1, "model": "test",
+            "choices": [{"index": 0, "finish_reason": "stop", "message": {
+                "role": "assistant", "content": "withheld",
+            }}],
+        })
 
-    monkeypatch.setattr(LLMProviderBridge, "chat_with_tools", infer)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", infer)
+    adapter = OpenAIAdapter(api_key="test", model="test", base_url="https://test.invalid")
     host = FunctionCallingOrchestrator(
-        tool_registry=ToolRegistry(), permission_gateway=AllowAllPermissionGateway(),
-        llm_adapter=SimpleNamespace(model_name="offline", provider_name="test"),
+        tool_registry=ToolRegistry(), permission_gateway=AllowAllPermissionGateway(), llm_adapter=adapter,
     )
-    outcome = await host.run(AgentRunRequest.headless(
-        turn=UserTurnInput(text="test"), selected_tools=[], user_id="owner", before_dispatch=verify,
-    ))
-    assert not active
+    async with adapter._client:
+        outcome = await host.run(AgentRunRequest.headless(
+            turn=UserTurnInput(text="test"), selected_tools=[], user_id="owner", before_dispatch=verify,
+        ))
+    assert dispatched == ["test.invalid"]
     assert outcome.status == "blocked" and outcome.failure_reason == "authorization_changed"
     assert "withheld" not in str(outcome.to_dict())

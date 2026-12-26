@@ -17,8 +17,7 @@ from magi.llm.background_budget import (
     is_background_request_kind,
     set_background_llm_budget_guard,
 )
-from magi.llm.provider_bridge.models import ProviderResponse
-from magi.llm.provider_bridge.requests import ProviderBridgeRequestMixin
+from magi.llm.provider_bridge import LLMProviderBridge
 from magi.llm.usage_store import LLMUsageStore
 from magi.memory.hybrid_retrieval.grounding_filter import GroundingFilter
 from magi.memory.hybrid_retrieval.models import (
@@ -337,37 +336,16 @@ async def test_daily_background_budget_blocks_background_allows_chat_and_resets_
         assert mock_prose.await_count == 0
 
         # ProviderBridge blocks background request_kind, allows foreground chat request_kind
-        class _FakeBridge(ProviderBridgeRequestMixin):
-            def __init__(self):
-                self.check_dispatch = AsyncMock()
-                self.llm = SimpleNamespace(is_plugin_provider=False, _client=None, model_name="fake", chat=AsyncMock(return_value="ok"))
-
-            def is_anthropic(self):
-                return False
-
-            def _convert_messages_to_openai(self, messages):
-                return list(messages)
-
-            def _mark_message_cache_breakpoints(self, _orig, api_messages):
-                return api_messages
-
-            def _cache_marked_system(self, system_prompt, *, cache_whole=False):
-                return system_prompt
-
-            def _apply_provider_options(self, kwargs, _thinking_depth):
-                return kwargs
-
-            def _apply_cache_routing(self, kwargs, _event_context):
-                return kwargs
-
-            def _build_content_response(self, content: str) -> ProviderResponse:
-                return ProviderResponse(content=content)
-
         from magi.config.models import ThinkingDepth
 
-        fake_bridge = _FakeBridge()
+        auth = AsyncMock()
+        adapter = SimpleNamespace(
+            is_plugin_provider=False, _client=None, model_name="fake", provider_name="test",
+            chat=AsyncMock(return_value="ok"),
+        )
+        bridge = LLMProviderBridge(adapter, before_dispatch=auth)
         with pytest.raises(BackgroundBudgetExceededError):
-            await fake_bridge._chat_response_impl(
+            await bridge.chat_response(
                 system_prompt="sys",
                 messages=[{"role": "user", "content": "bg"}],
                 max_tokens=100,
@@ -377,8 +355,9 @@ async def test_daily_background_budget_blocks_background_allows_chat_and_resets_
                 timeout_seconds=5.0,
                 event_context={"request_kind": "memory:l3_episodic_summary_prose"},
             )
-        fake_bridge.check_dispatch.assert_not_awaited()
-        chat_resp = await fake_bridge._chat_response_impl(
+        auth.assert_not_awaited()
+        adapter.chat.assert_not_awaited()
+        chat_resp = await bridge.chat_response(
             system_prompt="sys",
             messages=[{"role": "user", "content": "hi"}],
             max_tokens=100,
@@ -389,7 +368,8 @@ async def test_daily_background_budget_blocks_background_allows_chat_and_resets_
             event_context={"request_kind": "chat:response"},
         )
         assert chat_resp.content == "ok"
-        fake_bridge.check_dispatch.assert_awaited_once_with()
+        auth.assert_awaited_once_with()
+        adapter.chat.assert_awaited_once()
 
         # Next calendar day automatically resets daily usage to 0 -> background allowed again
         next_day_decision = await guard.check("memory:l2_extract", now=tomorrow_morning)
