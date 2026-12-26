@@ -245,8 +245,8 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
               })}
             </div>
 
-            {detailReady ? <div ref={detailHeader} className="flex flex-col gap-4 rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.58)] px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex min-w-0 flex-1 items-start gap-3">
+            {detailReady ? <div ref={detailHeader} className="flex flex-wrap items-center gap-3 rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.58)] px-4 py-3">
+              <div className="flex min-w-0 flex-[1_1_14rem] items-start gap-3">
                 <input
                   ref={avatarInputRef}
                   data-testid="personality-avatar-input"
@@ -320,7 +320,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
                 </div>
               </div>
 
-              <div className="flex flex-wrap justify-end gap-2">
+              <div className="ml-auto flex flex-wrap justify-end gap-2">
                 {!isNewMode && selectedId !== currentId && (
                   <Button
                     onClick={asEventHandler(switchPersonality)}
