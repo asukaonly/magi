@@ -765,8 +765,11 @@ loaded and suppressed names. Neither a prior success rate nor the privileges
 of the search invocation determine target permissions. No query or final
 recommendation cache survives the search, and a run without memory access
 does not consult L4. A recommendation is only a requestable candidate.
-A schema must still fit and each call passes the argument-specific permission
-gate and the registry's live execution checks.
+A model call must use an exact function name offered to that decision.
+A discovery result can only affect a later decision. Premature calls return
+`TOOL_NOT_OFFERED` without executing, requesting approval or poisoning a
+legitimate later attempt. Every admitted invocation still passes the
+argument-specific permission gate and the registry's live execution checks.
 
 Discovery defaults to two recommendations and accepts larger requests. The host
 accepts ranked recommendations from the finder and the fixed job-management

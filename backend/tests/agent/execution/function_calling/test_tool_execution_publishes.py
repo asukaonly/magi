@@ -186,7 +186,10 @@ async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_
     monkeypatch.setattr(ledger, "finish_tool_effect", finish)
     monkeypatch.setattr(tool, "execute", execute)
     monkeypatch.setattr(host, "_complete_iteration_trace", AsyncMock())
-    state = FunctionCallingStepState(messages=[], effective_system_prompt="system", tools=[])
+    state = FunctionCallingStepState(
+        messages=[], effective_system_prompt="system",
+        selected_tool_names=["echo"], tools=host._build_tools_parameter(["echo"]),
+    )
     state.journal = AgentRunJournal(run_id="run-1", user_id="user-1", session_id="session-1", turn_id="turn-1")
     batch = FunctionCallingToolBatchExecutor(host)
     execution = asyncio.create_task(batch._execute_tool_batch(

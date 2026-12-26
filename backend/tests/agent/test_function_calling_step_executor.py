@@ -30,8 +30,8 @@ class _FakeToolRegistry:
     def is_skill(self, _tool_name: str) -> bool:
         return False
 
-    def get_tool_info(self, _tool_name: str):  # type: ignore[no-untyped-def]
-        return None
+    def get_tool_info(self, name: str):  # type: ignore[no-untyped-def]
+        return {"name": name, "description": name, "parameters": []}
 
     def get_tool(self, tool_name: str):  # type: ignore[no-untyped-def]
         schema = SimpleNamespace(
@@ -213,7 +213,7 @@ async def test_transient_read_retries_remain_bounded(monkeypatch) -> None:
     host = _build_orchestrator()
     state = host.build_step_state(
         turn=UserTurnInput(text="Fetch", attachments=[], user_id=None, session_id=None),
-        system_prompt="system", selected_tools=[], conversation_history=[],
+        system_prompt="system", selected_tools=["web-fetch"], conversation_history=[],
     )
     invoke = AsyncMock(return_value=ToolCallResult(
         tool_call_id="call", tool_name="web-fetch", success=False, error="Timeout", error_code="TIMEOUT",

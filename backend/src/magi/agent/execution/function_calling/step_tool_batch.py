@@ -326,6 +326,23 @@ class FunctionCallingToolBatchExecutor:
                     error_code=("REPEATED_TOOL_BLOCKER" if repeated_blocker else "TOOL_SUPPRESSED"),
                 ),
             )
+        # Compare the provider name as sent, before resolving aliases. The
+        # registry may contain many more tools than this driver's surface.
+        if not any(tool["function"]["name"] == tool_call.name for tool in state.tools):
+            return ToolExecutionRecord(
+                tool_call=tool_call,
+                fingerprint=fingerprint,
+                result=ToolCallResult(
+                    tool_call_id=tool_call.id,
+                    tool_name=tool_call.name,
+                    success=False,
+                    error=(
+                        "This function was not offered for the current decision. "
+                        "Use a supplied function or request discovery first."
+                    ),
+                    error_code="TOOL_NOT_OFFERED",
+                ),
+            )
         if fingerprint in state.failed_tool_call_fingerprints:
             return ToolExecutionRecord(
                 tool_call=tool_call,
@@ -749,6 +766,11 @@ class FunctionCallingToolBatchExecutor:
         state: FunctionCallingStepState,
         record: ToolExecutionRecord,
     ) -> None:
+        if record.result.error_code == "TOOL_NOT_OFFERED":
+            # A later decision may legitimately request the same target and
+            # arguments after discovery. No execution has failed here.
+            state.tool_failures.append(build_tool_failure_summary(record.result))
+            return
         metadata = record.result.effect_metadata
         error_code = str(record.result.error_code or "").strip().upper()
         details = record.result.data if isinstance(record.result.data, dict) else {}

@@ -551,3 +551,62 @@ async def test_discover_then_request_and_verify_real_workspace_write(runtime, tm
         assert all(len(tools) <= 3 for tools in seen)
     finally:
         await rules.close()
+
+
+@pytest.mark.asyncio
+async def test_discovery_does_not_authorize_a_call_in_the_same_model_decision(runtime, tmp_path):
+    import json
+
+    class Gateway(AllowAllPermissionGateway):
+        def __init__(self):
+            self.seen = []
+
+        async def gate(self, **kwargs):
+            self.seen.append(kwargs["tool_name"])
+            return await super().gate(**kwargs)
+
+    gateway = Gateway()
+    runner = FunctionCallingOrchestrator(
+        tool_registry=runtime[0].tool_registry, permission_gateway=gateway,
+        llm_adapter=SimpleNamespace(model_name="offline", provider_name="test"),
+    )
+    source = tmp_path / "input.txt"
+    source.write_text("Example")
+    decisions = 0
+
+    async def reply(**kwargs):
+        nonlocal decisions
+        decisions += 1
+        names = {item["function"]["name"] for item in kwargs["tools"]}
+        if decisions == 1:
+            assert "file_read" not in names
+            calls = [
+                ToolCall("discover", "find-relevant-tools", {"query": "file_read", "limit": 1}),
+                ToolCall("premature", "file_read", {"path": str(source)}),
+            ]
+        elif decisions == 2:
+            assert gateway.seen == ["find-relevant-tools"]
+            assert "file_read" in names
+            assert "TOOL_NOT_OFFERED" in str(kwargs["messages"])
+            calls = [ToolCall("admitted", "file_read", {"path": str(source)})]
+        else:
+            assert "Example" in str(kwargs["messages"])
+            return {"content": "Example"}
+        return {
+            "assistant_message": {"role": "assistant", "content": "", "tool_calls": [
+                {"id": call.id, "type": "function",
+                 "function": {"name": call.name, "arguments": json.dumps(call.arguments)}}
+                for call in calls
+            ]},
+            "tool_calls": calls,
+        }
+
+    runner._call_llm_with_tools = reply
+    outcome = await run_agent(
+        runner, turn=UserTurnInput(text="Inspect the sample."), user_id="alice", session_id="session-a",
+        system_prompt="Test", selected_tools=["find-relevant-tools"],
+        execution_workspace=str(tmp_path), max_iterations=4,
+    )
+    assert outcome.status == "completed", outcome
+    assert gateway.seen == ["find-relevant-tools", "file_read"]
+    assert decisions == 3
