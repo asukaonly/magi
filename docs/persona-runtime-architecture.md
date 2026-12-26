@@ -526,7 +526,9 @@ A separate, explicit `current` setting is available for a saved persona.
 ID, saved revision and presentation language. Each request reads fresh
 relationship and milestone snapshots and uses normal authorized profile,
 norm, journal and original-exchange readers. The external brief requires
-the existing natural-association grant. The optional SQLite reads are
+the existing natural-association grant. Bootstrap supplies only the chat
+receipt and original-author verifiers to the trial. The API and preview
+layers cannot access the chat repository directly. The optional SQLite reads are
 read-only even when nested. No active persona switch, formal session,
 attention workbench, session tone, tool, post-turn hook or growth writer
 participates. A different active persona cannot lend its relationship.

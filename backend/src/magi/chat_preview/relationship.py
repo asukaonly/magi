@@ -6,7 +6,6 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import date
-from functools import partial
 import hmac
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -18,8 +17,9 @@ from magi.context.user_profile_service import UserProfileService
 from magi.core.sqlite import sqlite_read_only_scope
 from magi.identity.defaults import CANONICAL_LOCAL_USER
 from magi.memory.chat_association import ChatAssociation, related_user_quotes
+from magi.memory.chat_turn_links import ExchangeVerifier, OriginalVerifier
 from magi.memory.history_governance import governance_revision
-from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+from magi.memory.use_context import OWNER_PRIVATE, ChatReceipt, UseContext, bind_use
 from magi.personality.communication import ConversationLanguage
 from magi.personality.growth_memory import GrowthMemoryEngine
 from magi.personality.loader import PersonalityConfig
@@ -29,7 +29,6 @@ from magi.personality.reflection_policy import PersonaChatState
 from .comparison import model_key, trial_key
 
 if TYPE_CHECKING:
-    from magi.chat.ports import ChatRepository
     from magi.context.contracts import PromptPackage
     from magi.personality.persona_journal_service import PersonaJournalService
 
@@ -45,7 +44,9 @@ class TrialUnavailable(RuntimeError):
 @dataclass(frozen=True, slots=True)
 class TrialRuntime:
     journal: PersonaJournalService
-    store: ChatRepository
+    chat_receipt: ChatReceipt
+    verify_exchange: ExchangeVerifier
+    verify_original: OriginalVerifier
     available: Callable[[], bool]
 
 
@@ -65,8 +66,6 @@ class TrialRelationship:
         self, runtime: TrialRuntime, source: TrialSource, draft: PersonalityConfig,
         language: ConversationLanguage, category: str,
     ) -> None:
-        from magi.chat.task_agent.previous_exchange import original_participation
-
         self.runtime = runtime
         self.source = source
         self.persona_id = source.persona_id
@@ -77,7 +76,7 @@ class TrialRelationship:
         self.use = UseContext.capture(
             owner_id=self.user_id, sender_ref=self.user_id, persona_id=self.persona_id,
             purpose="chat", visibility_scope=OWNER_PRIVATE,
-            chat_receipt=partial(original_participation, runtime.store),
+            chat_receipt=runtime.chat_receipt,
         )
         self.config = draft
         self.revision = ""
@@ -209,15 +208,13 @@ class TrialRelationship:
         return {"chat_association": self._association}
 
     async def _associate(self, question: str) -> ChatAssociation | None:
-        from magi.chat.task_agent.previous_exchange import owns_exchange, verified_original
-
         if self.category != "chat":
             return None
         return await related_user_quotes(
             self.memory, user_id=self.user_id, excluded_turn_ids=frozenset({f"trial:{uuid4()}"}),
             query=question, persona_id=self.persona_id,
-            verify_exchange=partial(owns_exchange, self.runtime.store),
-            verify_original=partial(verified_original, self.runtime.store),
+            verify_exchange=self.runtime.verify_exchange,
+            verify_original=self.runtime.verify_original,
         )
 
     async def verify(self, package: PromptPackage) -> None:

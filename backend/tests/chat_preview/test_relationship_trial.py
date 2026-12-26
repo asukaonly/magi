@@ -15,12 +15,13 @@ from httpx import ASGITransport, AsyncClient
 import pytest
 
 from _shared.memory_stores import build_memory_store
-from magi.api.routers.chat_preview_routes import build_default_chat_preview_router
+from magi.api.routers.chat_preview_routes import build_default_chat_preview_router, _default_relationship_dep
 from magi.api.routes import _build_public_router, _PUBLIC_ROUTE_METHODS
 from magi.chat.projector import ChatProjector
 from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.task_agent.previous_exchange import verified_originals
-from magi.chat_preview.relationship import TrialRuntime
+from magi.api.runtime_dependencies import ApiRuntimeDependencies
+from magi.bootstrap.api_dependencies import build_relationship_trial
 from magi.config import get_config
 from magi.identity.defaults import CANONICAL_LOCAL_USER as OWNER
 from magi.memory.embedding.embedding_service import EmbeddingResult, MemoryEmbeddingService
@@ -147,9 +148,14 @@ async def editing(tmp_path, monkeypatch, ensure_db_schema):
             store=ReflectionStore(str(paths["growth_memory"])), evidence=JournalEvidenceReader(memory),
             personas=repo, allow_events=partial(verified_originals, chat),
         )
+        context = SimpleNamespace(chat=SimpleNamespace(store=chat),
+                                  runtime_commands=SimpleNamespace(full_clear_recovery_pending=False))
+        monkeypatch.setattr("magi.personality.persona_journal_service.get_persona_journal_service", lambda: journal)
+        dependencies = ApiRuntimeDependencies(relationship_trial=partial(build_relationship_trial, context))
+        monkeypatch.setattr("magi.api.runtime_dependencies.get_api_runtime_dependencies", lambda: dependencies)
         h = SimpleNamespace(
             repo=repo, growth=growth, memory=memory, journal=journal, chat=chat, paths=paths, seven=seven,
-            active=active, available=True, calls=[], body=_body(seven), reply="想好了。", queue=None, during=None,
+            active=active, context=context, calls=[], body=_body(seven), reply="想好了。", queue=None, during=None,
             snapshot=lambda: {key: _snapshot(path) for key, path in paths.items()},
         )
 
@@ -165,7 +171,7 @@ async def editing(tmp_path, monkeypatch, ensure_db_schema):
 
         router = build_default_chat_preview_router(
             persona_loader_dep=lambda: load_preset, llm_call_dep=lambda _: invoke, core_model_dep=lambda _: "model",
-            relationship_dep=lambda: TrialRuntime(journal, chat, lambda: h.available),
+            relationship_dep=_default_relationship_dep,
         )
         app = FastAPI()
         app.include_router(_build_public_router(router, _PUBLIC_ROUTE_METHODS["chat_preview"]), prefix="/api")
@@ -326,9 +332,12 @@ async def test_no_dispatch_or_delivery_after_permission_loss(editing, timing):
 
 async def test_failed_authority_never_falls_back_to_an_isolated_trial(editing, monkeypatch):
     h = editing
-    h.available = False
-    assert (await h.post()).status_code == 409
-    h.available = True
+    h.context.runtime_commands.full_clear_recovery_pending = True
+    assert (await h.post()).status_code == 503
+    h.context.runtime_commands.full_clear_recovery_pending = False
+    h.context.chat.store = None
+    assert (await h.post()).status_code == 503
+    h.context.chat.store = h.chat
     monkeypatch.setattr(h.journal, "chat_state", AsyncMock(side_effect=RuntimeError("Private evidence")))
     denied = await h.post()
     assert denied.status_code == 503 and "Private evidence" not in denied.text

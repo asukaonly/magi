@@ -402,22 +402,14 @@ def _default_core_model_dep(llm_override: "LLMSettings | None" = None) -> str:
 
 def _default_relationship_dep() -> TrialRuntime:
     from magi.api.runtime_dependencies import get_api_runtime_dependencies
-    from magi.chat.provider import get_chat_store
-    from magi.personality.persona_journal_service import get_persona_journal_service
 
-    journal = get_persona_journal_service()
-    if not journal or get_api_runtime_dependencies().full_clear_recovery_pending:
+    dependencies = get_api_runtime_dependencies()
+    if dependencies.full_clear_recovery_pending or not dependencies.relationship_trial:
         raise TrialUnavailable
-    try:
-        store = get_chat_store()
-    except (RuntimeError, KeyError) as exc:
-        raise TrialUnavailable from exc
-
-    def available() -> bool:
-        return (not get_api_runtime_dependencies().full_clear_recovery_pending
-                and journal is get_persona_journal_service() and store is get_chat_store())
-
-    return TrialRuntime(journal, store, available)
+    runtime = dependencies.relationship_trial()
+    if runtime is None:
+        raise TrialUnavailable
+    return runtime
 
 
 def _build_production_chat_preview_router() -> APIRouter:

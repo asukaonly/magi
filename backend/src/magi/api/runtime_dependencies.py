@@ -1,11 +1,13 @@
 """Explicit collaborators supplied by the composition root to product APIs."""
 from __future__ import annotations
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from magi.core.container import optional_binding, require_binding
 from magi.user_profile.ports import UserProjectionRepositories
 
 if TYPE_CHECKING:
+    from ..chat_preview.relationship import TrialRuntime
     from ..timeline.service import TimelineService
 
 
@@ -25,6 +27,7 @@ class ApiRuntimeDependencies:
     llm_usage_store: Any = None
     llm_adapter_ready: bool = False
     full_clear_recovery_pending: bool = False
+    relationship_trial: Callable[[], TrialRuntime | None] | None = None
 
 
 def get_api_runtime_dependencies() -> ApiRuntimeDependencies:
