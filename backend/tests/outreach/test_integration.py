@@ -67,7 +67,7 @@ class _Router:
                 DeliveryReceipt(
                     channel_id=targets[0].channel_type,
                     external_message_id="m",
-                    delivered_at_ms=1,
+                    delivered_at_ms=1, delivery_id=content.delivery_id, magi_session_id=targets[0].magi_session_id,
                 ),
             )
         )
@@ -262,3 +262,58 @@ async def test_receivers_rechecked_inside_delivery_boundary_and_after_restart(ru
     assert router.delivered == []
     with sqlite3.connect(runtime_paths_with_schema.channels_db_path) as db:
         assert db.execute("SELECT status, intent_json FROM outreach_outbox").fetchall() == [("dropped", "{}")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mismatch", ["magi_session_id", "delivery_id", "channel_id", "external_message_id", "delivered_at_ms"])
+async def test_unrelated_receipt_is_uncertain_and_never_delivered_again(runtime_paths_with_schema, mismatch):
+    from dataclasses import replace
+    import sqlite3
+    from magi.outreach.executor import ExternalChannelDeliveryError
+
+    class WrongReceipt(_Router):
+        async def fanout_deliver(self, *, content, targets):
+            assert content.delivery_id.startswith("outreach:")
+            result = await super().fanout_deliver(content=content, targets=targets)
+            wrong = {"external_message_id": " ", "delivered_at_ms": 0}.get(mismatch, "other")
+            return DeliveryFanoutResult(receipts=(replace(result.receipts[0], **{mismatch: wrong}),))
+
+    router = WrongReceipt()
+    service = _build(runtime_paths_with_schema, _Mapper("telegram"), router, hour=12)
+    intent = _intent(cid="wrong-receipt")
+    with pytest.raises(ExternalChannelDeliveryError):
+        await service.submit(intent)
+    await service.submit(intent)
+    await service.drain_due(now_ms=2_000_000_000_000)
+    assert len(router.delivered) == 1
+    with sqlite3.connect(runtime_paths_with_schema.channels_db_path) as db:
+        assert db.execute("SELECT status,intent_json FROM outreach_outbox").fetchall() == [("uncertain", "{}")]
+        assert db.execute("SELECT count(*) FROM outreach_delivery_log").fetchone() == (0,)
+
+
+@pytest.mark.asyncio
+async def test_slow_external_delivery_has_one_attempt_and_cleans_up(runtime_paths_with_schema, monkeypatch):
+    import sqlite3
+
+    calls = []
+    cleaned = asyncio.Event()
+
+    class SuspendedRouter(_Router):
+        async def fanout_deliver(self, *, content, targets):
+            calls.append(content.delivery_id)
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cleaned.set()
+
+    monkeypatch.setattr("magi.outreach.executor.SEND_TIMEOUT_SECONDS", 0.05)
+    service = _build(runtime_paths_with_schema, _Mapper("telegram"), SuspendedRouter(), hour=12)
+    intent = _intent(cid="unconfirmed")
+    with pytest.raises(asyncio.TimeoutError):
+        await service.submit(intent)
+    assert cleaned.is_set()
+    await service.submit(intent)
+    await service.drain_due(now_ms=2_000_000_000_000)
+    assert len(calls) == 1
+    with sqlite3.connect(runtime_paths_with_schema.channels_db_path) as db:
+        assert db.execute("SELECT status,intent_json FROM outreach_outbox").fetchall() == [("uncertain", "{}")]

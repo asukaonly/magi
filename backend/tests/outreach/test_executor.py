@@ -73,7 +73,7 @@ class _Router:
                 DeliveryReceipt(
                     channel_id=targets[0].channel_type,
                     external_message_id="m1",
-                    delivered_at_ms=1,
+                    delivered_at_ms=1, delivery_id=content.delivery_id, magi_session_id=targets[0].magi_session_id,
                 ),
             )
         )

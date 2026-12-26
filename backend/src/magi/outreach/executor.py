@@ -9,6 +9,8 @@ from magi_plugin_sdk.delivery import DeliveryContent, DeliveryReceipt
 
 from ..chat.errors import ChatMessageConflictError
 from ..chat.task_agent.postprocess.background import persist_completion_message
+from ..core.deadline import Deadline
+from ..core.delivery_policy import SEND_TIMEOUT_SECONDS
 from ..core.logger import get_logger
 from ..delivery.contracts import DeliveryFanoutResult
 from .contracts import (
@@ -39,7 +41,7 @@ class ExternalChannelDeliveryError(RuntimeError):
         )
         failure_details = "; ".join(str(failure.error) for failure in result.failures)
         detail = failure_details or (
-            f"expected one receipt, received {len(result.receipts)}"
+            "Expected one matching external delivery receipt"
         )
         super().__init__(
             f"Outreach delivery failed for channel {target.channel_type!r}: {detail}"
@@ -95,11 +97,21 @@ class ExternalChannelExecutor:
         self._receipts_store = receipts_store
 
     async def push(self, intent: OutreachIntent, body: str, *, target: ChannelTarget) -> list[DeliveryReceipt]:
-        content = DeliveryContent(text=body)
-        result = await self._router.fanout_deliver(content=content, targets=[target])
-        if result.failures or len(result.receipts) != 1:
+        delivery_id = f"outreach:{intent_fingerprint(intent)}"
+        content = DeliveryContent(text=body, delivery_id=delivery_id)
+        result = await Deadline.after(SEND_TIMEOUT_SECONDS, source="outreach_delivery").run(
+            lambda: self._router.fanout_deliver(content=content, targets=[target]),
+        )
+        receipt = result.receipts[0] if len(result.receipts) == 1 else None
+        if (
+            result.failures or result.pending or not isinstance(receipt, DeliveryReceipt)
+            or not receipt.confirms(
+                channel_id=target.channel_type, delivery_id=delivery_id, session_id=intent.origin_session_id or "",
+            )
+            or not isinstance(receipt.external_message_id, str) or not receipt.external_message_id.strip()
+        ):
             raise ExternalChannelDeliveryError(target=target, result=result)
-        receipts = list(result.receipts)
+        receipts = [receipt]
         if self._receipts_store is not None:
             try:
                 await self._receipts_store.save_receipts(

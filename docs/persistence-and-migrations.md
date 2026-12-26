@@ -806,6 +806,11 @@ the frozen intent fingerprint. Native tasks, failures and cancellations
 cannot acquire external recipients from a session lookup. A changed or
 revoked mapping drops the queued external delivery and scrubs its copy.
 Unbound pre-upgrade external rows cannot pass current identity validation.
+Each proactive send carries a deterministic delivery ID and uses the shared
+send timeout. The receipt must match the channel, delivery and session, carry
+a valid confirmation time and identify the provider message. A timeout or a
+mismatched receipt after dispatch leaves the attempt uncertain, with no
+automatic retry or delivery-log success.
 
 The relational reader delegates message and transcript deletion to
 [history cleanup](../chat-storage/src/magi_chat_storage/relational_read/history_cleanup.py)

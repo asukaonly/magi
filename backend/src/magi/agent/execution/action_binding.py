@@ -201,8 +201,8 @@ def _send(
     if success and session and recipient and channel and key and data.get("recipient") == recipient and payload:
         receipt = DeliveryReceipt.from_dict(dict(payload))
         valid = (
-            receipt.channel_id == channel and receipt.delivery_id == key
-            and receipt.magi_session_id == session and _positive(receipt.delivered_at_ms)
+            receipt.confirms(channel_id=channel, delivery_id=key, session_id=session)
+            and _positive(payload.get("delivered_at_ms"))
             and bool(_text(receipt.external_message_id))
         )
     body = args.get("text")
