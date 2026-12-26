@@ -111,7 +111,10 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
 @pytest.mark.asyncio
 async def test_attempt_deadline_covers_waits_and_overrides_the_default(runtime_paths_with_schema, monkeypatch):
     import asyncio
-    from types import SimpleNamespace
+    from magi.scheduler.contracts import (
+        ScheduleDefinition, ScheduledExecutionContext, ScheduledTargetState,
+        ScheduledTargetType, TriggerDefinition, TriggerType,
+    )
 
     import magi.bootstrap.background_tasks as bootstrap
     from magi.agent.background import BackgroundTaskSpec, BackgroundTaskStatus
@@ -144,11 +147,22 @@ async def test_attempt_deadline_covers_waits_and_overrides_the_default(runtime_p
     )
     await wiring.manager.start()
     try:
-        first, second = [
-            await wiring.manager.enqueue(build_background_spec_from_schedule(SimpleNamespace(
-                schedule=SimpleNamespace(schedule_id=key, target_payload={"prompt": key, **limits}, metadata={}),
-            ))) for key, limits in (("default", {}), ("scheduled", {"timeout_seconds": 1}))
-        ]
+        agent = ScheduledTargetType.USER_AGENT_TASK
+
+        def schedule(key, **limits):
+            return build_background_spec_from_schedule(ScheduledExecutionContext(
+                schedule=ScheduleDefinition(
+                    schedule_id=key, target_type=agent, target_key=key,
+                    trigger=TriggerDefinition(TriggerType.INTERVAL, {"seconds": 60}),
+                    target_payload={"prompt": key, **limits},
+                ),
+                target_state=ScheduledTargetState(agent, key),
+                runtime_dir=runtime_paths_with_schema.background_tasks_db_path.parent,
+                triggered_at=1.0,
+            ))
+
+        first = await wiring.manager.enqueue(schedule("default"))
+        second = await wiring.manager.enqueue(schedule("scheduled", timeout_seconds=1))
         last = await wiring.manager.enqueue(BackgroundTaskSpec(
             user_id="owner", session_id="session", origin_turn_id="queued", title="queued",
             goal="queued", timeout_seconds=1,
