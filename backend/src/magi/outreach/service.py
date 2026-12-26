@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from typing import Any, Awaitable, Callable
 
 from ..agent.trace import now_wall_ms
@@ -41,9 +41,11 @@ class OutreachService:
         outbox: OutreachOutboxRepository,
         delivery_log: OutreachDeliveryLogRepository,
         post_turn_understanding_service: Any | None = None,
+        delivery_boundary: Callable[[], AbstractAsyncContextManager[None]] = nullcontext,
     ) -> None:
         self._compose = compose
         self._resolver = target_resolver
+        self._delivery_boundary = delivery_boundary
         self._governor = governor
         self._desktop = desktop_executor
         self._external = external_executor
@@ -327,8 +329,20 @@ class OutreachService:
         target: Any,
         propagate_failure: bool,
     ) -> None:
-        """Claim one durable row, then invoke at most one external channel call."""
+        """Revalidate the original recipient after composition and any channel restart."""
+        async with self._delivery_boundary():
+            live = await self._resolver.resolve(intent)
+            if live.external is None or live.external != target:
+                await self._outbox.mark_status(row_id, "dropped")
+                return
+            await self._claim_and_push(
+                row_id=row_id, intent=intent, body=body, target=target, propagate_failure=propagate_failure,
+            )
 
+    async def _claim_and_push(
+        self, *, row_id: int, intent: OutreachIntent, body: str, target: Any, propagate_failure: bool,
+    ) -> None:
+        """Claim one durable row, then invoke at most one external channel call."""
         claimed = await self._outbox.begin_delivery_attempt(row_id)
         if not claimed:
             logger.info(

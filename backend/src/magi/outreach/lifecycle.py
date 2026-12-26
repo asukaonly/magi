@@ -156,8 +156,8 @@ class OutreachModule(LifecycleModule):
                     channel_registry=_LiveChannelRegistry(self._context)
                 ),
                 receipts_store=channel_deps.receipts_store,
-                delivery_boundary=channel_deps.module.external_delivery_boundary,
             ),
+            delivery_boundary=channel_deps.module.external_delivery_boundary,
             outbox=outbox,
             delivery_log=delivery_log,
             post_turn_understanding_service=require_initialized(

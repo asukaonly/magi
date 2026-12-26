@@ -799,7 +799,13 @@ body are frozen before delivery, and every attempt is claimed in the database.
 Pending rows are drained both after startup and by the bounded periodic
 outreach pass, so a live delivery failure does not require a process restart.
 Successful acknowledgement scrubs the private snapshot and removes it from
-pending work; retries retain the same task-attempt identity and wording.
+pending work. Retries retain the same task-attempt identity and wording.
+External background completion is limited to an accepted result or partial
+result of a verified external turn. Its private owner reference is part of
+the frozen intent fingerprint. Native tasks, failures and cancellations
+cannot acquire external recipients from a session lookup. A changed or
+revoked mapping drops the queued external delivery and scrubs its copy.
+Unbound pre-upgrade external rows cannot pass current identity validation.
 
 The relational reader delegates message and transcript deletion to
 [history cleanup](../chat-storage/src/magi_chat_storage/relational_read/history_cleanup.py)

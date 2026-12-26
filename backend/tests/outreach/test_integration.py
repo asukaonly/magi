@@ -25,6 +25,7 @@ from magi.outreach.contracts import (
 )
 from magi.outreach.governor import Governor
 from magi.outreach.target_resolver import TargetResolver
+from .owner import approve, mapping, owner_reference
 from magi.outreach.executor import DesktopTranscriptExecutor, ExternalChannelExecutor
 from magi.outreach.service import OutreachService
 from magi.outreach.stores import OutreachOutboxStore, OutreachDeliveryLogStore
@@ -43,15 +44,23 @@ class _ReadService:
         return SimpleNamespace(session_id=session_id)  # session valid
 
 
+@pytest.fixture(autouse=True)
+def verified_owner(monkeypatch):
+    return approve(monkeypatch)
+
+
 class _Mapper:
-    def __init__(self, channel_type): self._c = channel_type
+    def __init__(self, channel_type):
+        self.row = mapping(channel_type)
+
     async def lookup_by_session(self, sid):
-        return SimpleNamespace(channel_type=self._c, external_chat_id="X1", magi_user_id="u1")
+        return self.row
 
 
 class _Router:
     def __init__(self): self.delivered = []
     async def fanout_deliver(self, *, content, targets):
+        assert (targets[0].external_chat_id, targets[0].external_thread_id) == ("X1", "thread")
         self.delivered.append((content.text, targets[0].channel_type))
         return DeliveryFanoutResult(
             receipts=(
@@ -68,7 +77,7 @@ async def _say(intent): return f"[magi] {intent.facts}"
 
 
 def _intent(urgency=Urgency.NORMAL, cid="c1"):
-    return OutreachIntent(kind=OutreachKind.TASK_COMPLETED, user_id="u1", origin_session_id="s1",
+    return OutreachIntent(kind=OutreachKind.TASK_COMPLETED, user_id="local_user", origin_owner_ref=owner_reference(mapping()), origin_session_id="s1",
                           title="t", facts="3 flights found", correlation_id=cid,
                           completed_at_ms=1, urgency=urgency)
 
@@ -189,7 +198,7 @@ async def test_duplicate_external_identity_rejects_changed_content(
     await service.submit(_intent(cid="conflict-1"))
     conflicting = OutreachIntent(
         kind=OutreachKind.TASK_COMPLETED,
-        user_id="u1",
+        user_id="local_user", origin_owner_ref=owner_reference(mapping()),
         origin_session_id="s1",
         title="t",
         facts="different result",
@@ -207,7 +216,7 @@ async def test_duplicate_external_identity_rejects_changed_content(
 
 
 @pytest.mark.asyncio
-async def test_same_correlation_can_deliver_once_per_external_channel(
+async def test_new_mapping_cannot_move_a_completed_intent_to_another_channel(
     runtime_paths_with_schema,
 ):
     router = _Router()
@@ -226,5 +235,30 @@ async def test_same_correlation_can_deliver_once_per_external_channel(
 
     assert router.delivered == [
         ("[magi] 3 flights found", "telegram"),
-        ("[magi] 3 flights found", "weixin"),
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["before_claim", "deferred"])
+async def test_receivers_rechecked_inside_delivery_boundary_and_after_restart(runtime_paths_with_schema, change):
+    from contextlib import asynccontextmanager
+    import sqlite3
+
+    router, mapper = _Router(), _Mapper("telegram")
+    svc = _build(runtime_paths_with_schema, mapper, router, hour=12 if change == "before_claim" else 2)
+
+    @asynccontextmanager
+    async def replace_binding():
+        mapper.row = mapping(sender="second")
+        yield
+
+    if change == "before_claim":
+        svc._delivery_boundary = replace_binding
+    await svc.submit(_intent(cid="rebind"))
+    if change == "deferred":
+        mapper.row = mapping(sender="second")
+        svc = _build(runtime_paths_with_schema, mapper, router, hour=12)
+        await svc.drain_due(now_ms=2_000_000_000_000)
+    assert router.delivered == []
+    with sqlite3.connect(runtime_paths_with_schema.channels_db_path) as db:
+        assert db.execute("SELECT status, intent_json FROM outreach_outbox").fetchall() == [("dropped", "{}")]

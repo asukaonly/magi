@@ -58,6 +58,7 @@ class OutreachIntent:
     # terminal state — completion, failure, OR cancellation (not success-only).
     completed_at_ms: int
     origin_turn_id: str | None = None
+    origin_owner_ref: str | None = None
     pending_message_id: str | None = None
     urgency: Urgency = Urgency.NORMAL
     payload: dict[str, Any] = field(default_factory=dict)
@@ -72,6 +73,7 @@ class OutreachIntent:
             "correlation_id": self.correlation_id,
             "completed_at_ms": int(self.completed_at_ms),
             "origin_turn_id": self.origin_turn_id,
+            "origin_owner_ref": self.origin_owner_ref,
             "pending_message_id": self.pending_message_id,
             "urgency": self.urgency.value,
             "payload": dict(self.payload),
@@ -93,6 +95,7 @@ class OutreachIntent:
             correlation_id=str(data["correlation_id"]),
             completed_at_ms=int(data["completed_at_ms"]),
             origin_turn_id=data.get("origin_turn_id"),
+            origin_owner_ref=data["origin_owner_ref"],
             pending_message_id=data.get("pending_message_id"),
             urgency=Urgency(data.get("urgency") or Urgency.NORMAL.value),
             payload=dict(data.get("payload") or {}),

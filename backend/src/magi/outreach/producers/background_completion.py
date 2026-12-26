@@ -116,6 +116,13 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
 
     return OutreachIntent(
         kind=kind, user_id=user_id, origin_session_id=session_id, title=title,
+        origin_owner_ref=(
+            spec.origin_owner_ref
+            if spec.requires_authorization and spec.trigger and spec.trigger.trigger_type == "external_inbound"
+            and spec.trigger.requester == user_id
+            and task.status in {BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL}
+            else None
+        ),
         facts=facts,
         correlation_id=f"{task.task_id}:attempt:{attempt_index}",
         completed_at_ms=completed_at_ms,

@@ -2,8 +2,6 @@
 external channel (DeliveryRouter)."""
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
 from magi_plugin_sdk.channels import ChannelTarget
@@ -92,28 +90,13 @@ class ExternalChannelExecutor:
         *,
         delivery_router: Any,
         receipts_store: Any | None,
-        delivery_boundary: Callable[[], AbstractAsyncContextManager[None]]
-        | None = None,
     ) -> None:
         self._router = delivery_router
         self._receipts_store = receipts_store
-        self._delivery_boundary = delivery_boundary
-
-    @asynccontextmanager
-    async def _operation_boundary(self) -> AsyncIterator[None]:
-        if self._delivery_boundary is None:
-            yield
-            return
-        async with self._delivery_boundary():
-            yield
 
     async def push(self, intent: OutreachIntent, body: str, *, target: ChannelTarget) -> list[DeliveryReceipt]:
         content = DeliveryContent(text=body)
-        async with self._operation_boundary():
-            result = await self._router.fanout_deliver(
-                content=content,
-                targets=[target],
-            )
+        result = await self._router.fanout_deliver(content=content, targets=[target])
         if result.failures or len(result.receipts) != 1:
             raise ExternalChannelDeliveryError(target=target, result=result)
         receipts = list(result.receipts)

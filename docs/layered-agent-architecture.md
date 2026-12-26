@@ -520,7 +520,9 @@ Notes:
   native inference keeps its execution slot until it returns.
 - `outreach/` owns proactive intent identity, policy, durable pending work, and
   delivery convergence. It reads the current channel registry and session
-  mapper through injected live views, but it does not own channel adapters or
+  mapper through injected live views. The service verifies the fixed recipient
+  again inside the channel operation boundary before claiming an attempt.
+  Channel adapters receive explicit addresses and threads. Outreach does not own
   ordinary chat/`ask_user` delivery. The proactive outbox must not be reused as
   a shortcut for those paths: ordinary replies and asks need their own
   per-target recovery contract

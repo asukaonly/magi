@@ -554,3 +554,20 @@ async def test_delete_waits_for_in_progress_completion_then_discards_failure(
     )
     assert await recovery.drain_pending() == 0
     assert recovered_submissions == []
+
+
+@pytest.mark.parametrize("status", [
+    BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL,
+    BackgroundTaskStatus.FAILED, BackgroundTaskStatus.CANCELLED,
+])
+def test_private_route_only_follows_an_authenticated_origin_and_accepted_result(status):
+    task = _task(status)
+    task.spec.origin_owner_ref = "a" * 64
+    assert task_to_intent(task).origin_owner_ref is None
+    task.spec.trigger = RunTrigger(
+        trigger_type="external_inbound", source_channel="personal:tg", requester="u1", priority="foreground",
+    )
+    assert task_to_intent(task).origin_owner_ref is None
+    task.spec.requires_authorization = True
+    expected = "a" * 64 if status in {BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL} else None
+    assert task_to_intent(task).origin_owner_ref == expected
