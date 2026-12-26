@@ -305,7 +305,8 @@ BOUNDARY_TARGETS=(
   magi/memory/answering magi/memory/context_scope magi/memory/eval_support/contracts.py
   magi/memory/evidence/models.py magi/memory/forgetting/models.py
   magi/memory/experience_evidence.py magi/memory/forgetting/cleanup.py
-  magi/memory/personal_history.py magi/memory/privacy_filter.py magi/memory/use_context.py
+  magi/memory/personal_history.py magi/memory/privacy_filter.py magi/memory/use_context.py magi/memory/statements.py
+  magi/memory/hybrid_retrieval/statement_governance.py
   magi/memory/history_imports/models.py magi/memory/hybrid_retrieval/evidence
   magi/memory/history_discovery.py magi/memory/history_scan.py magi/memory/history_ranking.py
   magi/memory/history_anchor.py magi/memory/history_signals.py

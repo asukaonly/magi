@@ -128,6 +128,16 @@ Adapter speaker IDs are source-scoped by default before they become persisted
 host participant IDs. Export-global scope is accepted only as an explicit
 importer-format guarantee; host-reserved document identities are never accepted
 from platform adapters.
+
+Model recall preserves the imported speaker separately from the author of the
+current chat. The role and display label come from the governed record. A
+source- and session-scoped author reference distinguishes equal display names.
+Unknown authors remain unbound. An imported assistant never becomes the active
+persona. The body can quote another person, so the speaker alone does not
+identify the subject. Imported quotes remain historical evidence through
+search, exact-reference reads and conversation expansion. Re-import and
+withdrawal use the original identity and existing lifecycle.
+
 Deleting one job forgets an event only when no other active, selected membership
 with a committed authorship or participant scope references that source record;
 an unconfirmed preview may retain its own preview text but never retains L1 or

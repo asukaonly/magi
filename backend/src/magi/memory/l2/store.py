@@ -187,6 +187,7 @@ class L2CognitionStore:
         self.list_claim_entity_refs = self.claims.list_claim_entity_refs
         self.get_claim_quality_counts = self.claims.get_claim_quality_counts
         self.list_grounded_claims = self.claims.list_grounded_claims
+        self.reported_subjects = self.claims.reported_subjects
         self.append_claim_projection_outcome = self.claims.append_claim_projection_outcome
         self.list_claim_projection_outcomes = self.claims.list_claim_projection_outcomes
 

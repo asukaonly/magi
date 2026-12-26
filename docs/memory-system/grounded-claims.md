@@ -397,6 +397,29 @@ authorizes conflict side effects. `HAS_METRIC` remains explicitly unrouted with
 `typed_metric_contract_required` until the host can derive metric name, value,
 unit, and value identity without free-form model output.
 
+## Statement ownership
+
+The memory layer partitions statements at read time by owner, author, subject
+and visibility. Evidence basis describes what the original proves. A
+confidentiality hint can only narrow use. Message text cannot establish
+identity, membership or consent. This view stores no second copy of a private
+message and adds no support to a Claim, a semantic slot or a relationship.
+
+A report from the owner about another person retains the owner as speaker.
+A unique, active person binding can identify the subject of a single-original
+report. Ambiguous bindings, corrections and missing context do not qualify.
+A person assertion or relationship in chat also requires its governed reporter
+evidence or an explicit authoritative correction. Withdrawing a source or
+invalidating its entity link takes effect on the next governed read. Existing
+self keys, correction precedence and temporal bounds remain authoritative.
+
+The isolated thread projection accepts only host-supplied, currently visible
+messages. It filters by owner and exact audience before deduplication, time
+checks, ordering or limits. Unknown applicability stays historical. A retracted
+replacement cannot restore an older declaration while the withdrawal is
+retained. It consults no private profile or cross-thread index. This contract is
+tested with controlled snapshots. Live group admission remains disabled.
+
 ## Evidence Classification and Write Policy
 
 L2 ingestion uses shared evidence classification before LLM extraction. The implementation lives in the shared `magi.memory.evidence` package and is consumed by L1 retrieval annotation, fact-like retrieval scoping, and L2 write governance.

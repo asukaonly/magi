@@ -111,6 +111,8 @@ def _identity(
     *,
     user_id: str | None = None,
     supporting_event_ids: list[str],
+    subject_ref: str = "user:self",
+    subject_type: str = "user",
     antecedent_event_ids: list[str] | None = None,
     evidence_mode: str = "direct",
 ) -> str:
@@ -118,8 +120,8 @@ def _identity(
         extractor_contract_version=1,
         evidence_rule_version=1,
         user_id=user_id,
-        subject_ref="user:self",
-        subject_type="user",
+        subject_ref=subject_ref,
+        subject_type=subject_type,
         canonical_predicate="LIKES",
         fact_kind="explicit_fact",
         object_type="topic",
@@ -903,3 +905,54 @@ async def test_quality_counts_latest_routes_and_excludes_forgotten_claims(l2_sto
     await store.forget_source_events(['evt-quality'], reason='user_request')
     assert (await store.get_claim_quality_counts(user_id='local_user'))['grounded_claims'] == 0
     assert (await store.get_claim_quality_counts(user_id='local_user'))['route_by_reason'] == {}
+
+
+@pytest.mark.asyncio
+async def test_reported_subject_uses_unique_active_single_original_bindings(l2_store_with_schema):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from magi.memory.statements import annotate_statements
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+
+    store = l2_store_with_schema
+    leases = await _running_leases(store, ["own", "two", "three"])
+
+    async def report(ids, reference):
+        identity_key = _identity(
+            user_id="u", subject_ref=reference, subject_type="person", supporting_event_ids=ids,
+        )
+        item = replace(_claim_input(identity_key=identity_key, projection_leases=leases),
+                       user_id="u", subject_ref=reference, subject_type="person")
+        stored = await store.upsert_grounded_claim(
+            claim=item, evidence=[_evidence(event) for event in ids], projection_leases=leases,
+        )
+        await store.upsert_claim_entity_ref(ClaimEntityRefInput(
+            claim_id=stored["claim_id"], ref_role="subject", entity_id=reference, resolution_version=1,
+        ), projection_leases=leases)
+        return stored["claim_id"]
+
+    key = await report(["own"], "person:zhou")
+    await report(["two", "three"], "person:li")
+    assert await store.reported_subjects(user_id="u", event_ids=["own", "two", "three"]) == {
+        "own": ("person:zhou", None, None),
+    }
+    assert not await store.reported_subjects(user_id="other", event_ids=["own"])
+    source = dict(event_id="own", source="chat", user_id="u", author_type="user", content="小周爱听爵士")
+    with bind_use(UseContext.capture(
+        owner_id="u", sender_ref="u", purpose="chat", persona_id="q", visibility_scope=OWNER_PRIVATE,
+    )):
+        rows = [source.copy()]
+        await annotate_statements(SimpleNamespace(l2=store), rows, owner_id="u")
+        attribution = rows[0]["statement_attribution"]
+        assert attribution["basis"] == "reported" and attribution["author_ref"] == "owner"
+        assert "zhou" not in str(attribution) and attribution["subject_ref"] != "owner"
+        rows = [{**source, "correction_status": "later_corrected"}]
+        await annotate_statements(SimpleNamespace(l2=store), rows, owner_id="u")
+        assert "statement_attribution" not in rows[0]
+    async with aiosqlite.connect(store.db_path) as db:
+        await db.execute("UPDATE l2_claim_entity_refs SET invalidated_at = ? WHERE claim_id = ?", (time.time(), key))
+        await db.commit()
+    assert not await store.reported_subjects(user_id="u", event_ids=["own"])
+    await report(["two"], "person:zhou")
+    await report(["two"], "person:other")
+    assert not await store.reported_subjects(user_id="u", event_ids=["two"])

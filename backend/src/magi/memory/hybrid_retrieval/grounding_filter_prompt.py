@@ -8,6 +8,7 @@ from typing import Any
 
 from magi.memory.dialogue_transcripts import extract_dialogue_speaker
 from magi.memory.privacy_filter import redact_cloud_egress_text
+from magi.memory.statements import attribution_label
 
 CONTENT_CAP_CHARS = 4000
 
@@ -148,7 +149,7 @@ def build_unified_prompt_payload(
             "when": format_when(when_ts),
             "content": content,
         }
-        speaker = extract_dialogue_speaker(content)
+        speaker = attribution_label(event) or extract_dialogue_speaker(content)
         if speaker:
             candidate["speaker"] = speaker
         candidates.append(candidate)
@@ -171,6 +172,8 @@ def build_unified_prompt_payload(
             "predicate": str(rel.get("predicate") or ""),
             "statement": natural,
         }
+        if speaker := attribution_label(rel):
+            candidate["speaker"] = speaker
         for key in ("subject_id", "subject_name", "object_id", "object_name"):
             value = str(rel.get(key) or "").strip()
             if value:

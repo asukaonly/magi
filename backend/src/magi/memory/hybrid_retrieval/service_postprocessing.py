@@ -7,6 +7,8 @@ import logging
 from typing import Any, Dict, List, Protocol, cast
 
 from ...utils.diagnostic_logging import full_content_logging_enabled
+from ..statements import annotate_statements
+from ..use_context import current_use, private_original
 from ..privacy_filter import is_active_chat_llm_local, should_exclude_event_from_llm
 from .correction_evidence_governance import decide_l1_correction_evidence
 from .debug_detail import DETAIL_LIMIT, event_records, log_detail
@@ -143,7 +145,13 @@ class HybridRetrievalPostProcessingMixin:
         from ..source_event_projection import with_source_details
 
         host = cast(_HybridRetrievalPostProcessingHostProtocol, self)
-        originals = [event for event in payload.l1_events if not is_profile_audit_source(event.get("source"))]
+        use = current_use()
+        originals = [
+            dict(event) for event in payload.l1_events
+            if not is_profile_audit_source(event.get("source"))
+            and private_original(event, request.user_id or event.get("user_id"))
+            and (not use or use.allows_event(event))
+        ]
         payload.trace["profile_audit_excluded"] = len(payload.l1_events) - len(originals)
         payload.l1_events = select_evidence(
             [with_source_details(event) for event in originals], request.query,
@@ -162,6 +170,7 @@ class HybridRetrievalPostProcessingMixin:
             host=host,
         )
         self._apply_l1_egress_privacy_filter(payload, request=request)
+        await annotate_statements(host._memory, payload.l1_events, owner_id=request.user_id)
 
     async def _apply_post_processing(
         self,

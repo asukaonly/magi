@@ -525,6 +525,9 @@ class HybridRetrievalService(
         payload: RetrievalPayload,
         fact_subject: str | None = None,
     ) -> RetrievalPayload:
+        from .statement_governance import govern_reported_claims
+
+        await govern_reported_claims(self._memory, payload, request)
         if not payload.trace.get("planned_for_day"):
             payload = await measure("grounding", self._grounding_filter.apply(payload, request))
         from ..experience_evidence import authorize_experiences

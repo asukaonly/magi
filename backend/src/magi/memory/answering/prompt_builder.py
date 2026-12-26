@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
+from ..statements import attribution_label
 from ..recall_rendering import format_date as _shared_format_date
 from ..recall_rendering import format_time_range as _shared_format_time_range
 from ..recall_rendering import format_timestamp as _shared_format_ts
@@ -154,7 +155,9 @@ def _format_retrieved_evidence_blocks(
             continue
         session_id = str(hit.get("session_id") or "").strip() or "unknown-session"
         turn_id = str(hit.get("turn_id") or "").strip() or "unknown-turn"
-        evidence_blocks.append((f"[{index}] session={session_id} turn={turn_id}\n{content}", hit))
+        speaker = attribution_label(hit)
+        label = f" speaker={speaker}" if speaker else ""
+        evidence_blocks.append((f"[{index}] session={session_id} turn={turn_id}{label}\n{content}", hit))
     return evidence_blocks
 
 
@@ -200,7 +203,7 @@ def _format_evidence_bundles(
                 continue
             if author_type == "assistant":
                 content = _truncate_assistant_content(content)
-            lines.append(f"- role={author_type} turn={turn_id}: {content}")
+            lines.append(f"- role={attribution_label(event) or author_type} turn={turn_id}: {content}")
             bundle_turn_ids[turn_id] = bundle_index
         bundle_blocks.append("\n".join(lines))
     bundle_text = "\n\n".join(bundle_blocks) if bundle_blocks else "(no grouped evidence bundles)"

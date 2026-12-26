@@ -423,7 +423,7 @@ async def _filter_edges_by_l1_user_scope(
     edge_evidence: list[tuple[dict[str, Any], list[str]]] = []
     all_event_ids: list[str] = []
     for edge in edges:
-        evidence_ids = _parse_evidence_ids(edge.get("evidence_event_ids"))
+        evidence_ids = parse_evidence_ids(edge.get("evidence_event_ids"))
         edge_evidence.append((edge, evidence_ids))
         all_event_ids.extend(evidence_ids)
 
@@ -445,7 +445,7 @@ async def _filter_edges_by_l1_user_scope(
     return [
         edge
         for edge, evidence_ids in edge_evidence
-        if (not evidence_ids and _is_evidence_free_governed_user_correction(edge))
+        if (not evidence_ids and is_evidence_free_governed_user_correction(edge))
         or any(event_id in scoped for event_id in evidence_ids)
     ]
 
@@ -457,11 +457,11 @@ def _governed_evidence_free_corrections(
     return [
         edge
         for edge, evidence_ids in edge_evidence
-        if not evidence_ids and _is_evidence_free_governed_user_correction(edge)
+        if not evidence_ids and is_evidence_free_governed_user_correction(edge)
     ]
 
 
-def _is_evidence_free_governed_user_correction(edge: dict[str, Any]) -> bool:
+def is_evidence_free_governed_user_correction(edge: dict[str, Any]) -> bool:
     """Recognize authoritative local corrections that legitimately have no L1 event."""
     return (
         edge.get("_governed_valid_at") is not None
@@ -472,7 +472,7 @@ def _is_evidence_free_governed_user_correction(edge: dict[str, Any]) -> bool:
     )
 
 
-def _parse_evidence_ids(raw: Any) -> list[str]:
+def parse_evidence_ids(raw: Any) -> list[str]:
     if not raw:
         return []
     if isinstance(raw, (list, tuple, set)):

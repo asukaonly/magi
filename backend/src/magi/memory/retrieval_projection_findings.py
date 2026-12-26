@@ -542,6 +542,8 @@ def _project_relationships(
             "updated_at": item.get("updated_at"),
             "_retrieval_score": float(item.get("_fusion_score") or item.get("confidence") or 0.0),
         }
+        if item.get("statement_attribution"):
+            finding["attribution"] = item["statement_attribution"]
         feedback_ref = _feedback_ref("relationship", item, "triple_id", "id")
         if feedback_ref is not None:
             finding["feedback_ref"] = feedback_ref
@@ -656,6 +658,8 @@ def _assertion_finding(
             else item.get("confidence") or item.get("confidence_score") or 0.0
         ),
     }
+    if item.get("statement_attribution"):
+        finding["attribution"] = item["statement_attribution"]
     for field in (
         "natural_summary", "valid_from", "valid_to", "expires_at", "temporal_scope",
         "scope", "evidence_events", "source_domain", "inference_depth", "authority_ref",
@@ -845,6 +849,9 @@ def _project_events(
             "updated_at": item.get("timestamp") or item.get("created_at"),
             "_retrieval_score": float(item.get("score") or item.get("retrieval_score") or 0.0),
         }
+        attribution = item.get("statement_attribution")
+        if attribution:
+            finding["attribution"] = attribution
         for field in ("author_type", "evidence_class", "chat_relation", "chat_direction"):
             value = _normalized(item.get(field))
             if value:

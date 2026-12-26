@@ -101,16 +101,19 @@ _current: ContextVar[UseContext | None] = ContextVar("memory_use", default=None)
 
 
 def native_chat(event: Mapping[str, Any]) -> bool:
-    metadata = event.get("metadata_json") or {}
+    metadata = event.get("metadata_json") or event.get("metadata") or {}
     return (
         event.get("source") == "chat" and event.get("memory_domain") != "external_activity"
         and isinstance(metadata, Mapping) and "history_import" not in metadata
+        and "source_connection_id" not in metadata
     )
 
 
 def private_original(event: Mapping[str, Any], owner: str | None) -> bool:
     """A declared restriction can narrow the original row, never restore it."""
-    for layer in (event, event.get("metadata_json"), event.get("metadata")):
+    from .privacy_filter import parse_event_metadata
+
+    for layer in (event, parse_event_metadata(event.get("metadata_json")), parse_event_metadata(event.get("metadata"))):
         if not isinstance(layer, Mapping):
             continue
         if (layer.get("visibility_scope", OWNER_PRIVATE) != OWNER_PRIVATE

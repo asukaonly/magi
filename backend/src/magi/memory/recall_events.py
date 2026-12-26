@@ -8,6 +8,7 @@ from typing import Any
 
 from .archives.models import ArchiveEventFilter, ArchivedL1Evidence
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
+from .statements import annotate_statements
 from .use_context import current_use, private_original
 from .evidence.policy import is_profile_audit_source
 from .evidence.recall import select_evidence
@@ -118,12 +119,14 @@ async def govern_recall_events(
     decision = await decide_l1_correction_evidence(memory, [str(event["event_id"]) for event in selected])
     if decision.drop_all:
         return []
-    return [
+    governed = [
         {**event,
          **({"evidence_semantics": "historical_record"} if historical else {}),
          **({"correction_status": "later_corrected"} if event["event_id"] in decision.blocked_event_ids else {})}
         for event in selected if historical or event["event_id"] not in decision.blocked_event_ids
     ]
+    await annotate_statements(memory, governed, owner_id=request.user_id)
+    return governed
 
 
 async def attach_linked_chat_context(
