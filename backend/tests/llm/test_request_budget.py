@@ -2,42 +2,31 @@
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 from anthropic import APITimeoutError as AnthropicTimeout
-from anthropic import AsyncAnthropic
 from openai import APITimeoutError as OpenAITimeout
-from openai import AsyncOpenAI
 
 from magi.llm import AnthropicAdapter, LLMConcurrencyLimiter, LLMProviderBridge, OpenAIAdapter
 from magi.llm.request_budget import ModelWaitExpired, current_model_budget, interactive_model_budget
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
-async def test_budget_disables_sdk_retries_only_for_interactive_calls(provider: str) -> None:
+async def test_each_admission_sends_a_single_request(provider: str, monkeypatch) -> None:
     requests = []
 
-    async def fail(request: httpx.Request) -> httpx.Response:
+    async def fail(self, request: httpx.Request) -> httpx.Response:
         requests.append(request)
         raise httpx.ReadTimeout("Test timeout", request=request)
 
-    async with httpx.AsyncClient(transport=httpx.MockTransport(fail)) as http:
-        if provider == "openai":
-            adapter = Mock(spec=OpenAIAdapter)
-            adapter._client = AsyncOpenAI(api_key="test", http_client=http, max_retries=1)
-            error = OpenAITimeout
-        else:
-            adapter = Mock(spec=AnthropicAdapter)
-            adapter._client = AsyncAnthropic(api_key="test", http_client=http, max_retries=1)
-            error = AnthropicTimeout
-        adapter.provider_name = provider
-        adapter.model_name = "test-model"
-        adapter.model_context = None
-        adapter.base_url = "https://test.invalid"
-        adapter.provider_plan = None
-        adapter.provider_instance_id = None
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fail)
+    factory, error = (
+        (OpenAIAdapter, OpenAITimeout) if provider == "openai" else (AnthropicAdapter, AnthropicTimeout)
+    )
+    adapter = factory(api_key="test", model="test-model", base_url="https://test.invalid")
+    async with adapter._client:
         bridge = LLMProviderBridge(adapter, LLMConcurrencyLimiter())
         messages = [{"role": "user", "content": "test"}]
         with interactive_model_budget(seconds=5) as budget:
@@ -50,11 +39,11 @@ async def test_budget_disables_sdk_retries_only_for_interactive_calls(provider: 
             assert not budget.trace()["exhausted"]
             with pytest.raises(error):
                 await bridge.chat("system", messages, max_tokens=16, priority="low")
-            assert len(requests) == 3
+            assert len(requests) == 2
         assert current_model_budget() is None
         with pytest.raises(error):
             await bridge.chat("system", messages, max_tokens=16)
-        assert len(requests) == 5
+        assert len(requests) == 3
         assert budget.trace()["attempts"] == 1
 
 

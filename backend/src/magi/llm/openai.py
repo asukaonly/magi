@@ -73,6 +73,7 @@ class OpenAIAdapter(LLMAdapter):
         client_kwargs: Dict[str, Any] = {
             "api_key": api_key or "magi-keyless-custom",
             "timeout": timeout,
+            "max_retries": 0,
             "http_client": http_client,
         }
         if api_endpoint:

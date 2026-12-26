@@ -385,7 +385,6 @@ class LLMProviderBridge:
                 thinking_depth=thinking_depth,
                 json_mode=json_mode,
                 timeout_seconds=timeout,
-                single_attempt=budget is not None,
                 event_context=event_context,
                 cache_system=cache_system,
                 before_dispatch=before_dispatch,

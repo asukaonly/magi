@@ -224,3 +224,52 @@ async def test_tool_stream_retry_discards_partial_question_and_text(monkeypatch)
     assert not any(event.kind == "tool_call_end" for event in events)
     reset = next(index for index, event in enumerate(events) if event.kind == "text_reset")
     assert "".join(event.text or "" for event in events[reset + 1:] if event.kind == "text_delta") == "Recovered answer"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize(("failure", "delays"), [
+    (429, [1, 2, 4, 8]), (503, [1, 2]), ("timeout", [1, 2]), (401, []),
+])
+async def test_transport_count_matches_billed_attempts(monkeypatch, streaming, provider, failure, delays):
+    from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
+    from magi.agent.execution.task_budget import task_execution_budget_scope, prepay_task_llm_calls
+    from magi.llm import AnthropicAdapter, OpenAIAdapter
+    from magi.llm.error_classifier import classify_exception, LLMErrorKind
+    from magi.llm.streaming_events import stream_scope
+
+    requests = []
+    waits = []
+
+    async def wait(delay, control):
+        waits.append(delay)
+
+    async def serve(self, request):
+        requests.append(request)
+        if failure == "timeout":
+            raise httpx.ReadTimeout("First byte timed out", request=request)
+        return httpx.Response(failure, json={"type": "error", "error": {"message": "synthetic test"}})
+
+    monkeypatch.setattr(llm, "_wait_for_generation_retry", wait)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", serve)
+    factory = OpenAIAdapter if provider == "openai" else AnthropicAdapter
+    adapter = factory(api_key="test", model="test", base_url="https://test.invalid")
+    host = FunctionCallingOrchestrator(SimpleNamespace(), llm_adapter=adapter)
+    async with adapter._client, task_execution_budget_scope(max_llm_calls=8) as accounting:
+        await prepay_task_llm_calls(2)
+        async with stream_scope(AsyncMock() if streaming else None, source="chat"):
+            with pytest.raises(Exception) as caught:
+                await host._call_llm_with_tools(
+                    "system", [{"role": "user", "content": "hello"}],
+                    [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}],
+                    execution_preset="chat",
+                )
+        if failure == "timeout":
+            assert classify_exception(caught.value).kind == LLMErrorKind.TIMEOUT
+        else:
+            assert getattr(caught.value, "status_code", None) == failure
+        assert waits == delays
+        # The caller still holds one final-response reservation until scope exit.
+        assert accounting.llm_calls == len(requests) + 1
+    assert accounting.llm_calls == len(requests) == len(delays) + 1

@@ -1704,11 +1704,12 @@ stay in the unchanged request history. Truncated attempts retain usage in failed
 provider errors are not treated as output exhaustion, and exhausted recovery
 must not be accepted as a completed answer.
 
-Generation recovery also retries interrupted stream reads at most twice and
-rate limits with bounded 1/2/4/8-second backoff. All retries share task accounting,
-new request IDs and preview resets; backoff checks cancellation. Generic HTTP
-and connection failures already handled by SDK request retries are not retried
-again here. Tool-generation retries reserve additional capacity without spending
+Built-in SDK clients disable implicit retries. The generation loop owns bounded
+recovery for interrupted streams and transient transport failures (up to two
+retries), and rate limits (1/2/4/8-second backoff). All causes share the attempt
+index. Retries consume task capacity, carry a fresh request ID and reset the
+preview. Backoff checks cancellation. The host never retries an entire tool step
+or a local deadline as a network failure. Tool-generation retries reserve additional capacity without spending
 the prepaid final-answer call. If no retry capacity remains, the run uses that
 reserved call for a no-tools final response instead of executing another tool
 decision with no capacity left to explain its result. In the chat tool loop,

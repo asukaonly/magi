@@ -15,7 +15,7 @@ from ....config.models import ThinkingDepth
 from ....llm.base import LLMAdapter
 from ....llm.model_context import automatic_output_reserve, unknown_model_context
 from ....llm.output_limit import OutputLimitReached
-from ....llm.error_classifier import is_rate_limit_exception
+from ....llm.error_classifier import is_rate_limit_exception, is_transient_transport_exception
 from ....llm.stream_errors import IncompleteStreamError
 from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
 from ....llm.window_budget import build_context_window_budget, measure_provider_prompt_usage
@@ -470,15 +470,15 @@ async def _call_with_generation_recovery(
                     raise
                 delay = delays[attempt]
                 retry_reason = "rate_limit_retry"
-            elif isinstance(
-                exc,
-                (IncompleteStreamError, httpx.ReadError, httpx.ReadTimeout, httpx.RemoteProtocolError),
-            ):
-                # SDK request retries do not cover failures while consuming an open stream.
+            elif isinstance(exc, IncompleteStreamError) or is_transient_transport_exception(exc):
                 if attempt >= 2:
                     raise
                 delay = (1.0, 2.0)[attempt]
-                retry_reason = "stream_retry"
+                retry_reason = (
+                    "stream_retry" if isinstance(
+                        exc, (IncompleteStreamError, httpx.ReadError, httpx.ReadTimeout, httpx.RemoteProtocolError),
+                    ) else "transport_retry"
+                )
             else:
                 raise
         else:
