@@ -56,7 +56,9 @@ to the center language for ambiguous input. It never changes the saved preferenc
 The editor pins the language it loaded. A name or card description applies to
 that presentation. An avatar applies to both. These overrides survive a bundle
 refresh while the original voice and translations keep receiving updates. The
-detail response includes the authored name for reset. The opening introduction
+name field offers a reset to the authored name. The editor flags other
+mentions of the previous name so the user can review them. A pending draft
+retains its original presentation and optimistic version across selection changes. The opening introduction
 and the preset's leading self-reference use the current name. Other mentions,
 historical message text and evidence keep their original wording. Editing
 personality content takes ownership of the selected version. Reordering keeps

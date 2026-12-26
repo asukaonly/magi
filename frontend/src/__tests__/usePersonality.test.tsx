@@ -144,6 +144,7 @@ describe('usePersonality', () => {
         persona_id: id,
         name: id === 'uuid-seven' ? '七号' : '惣流·明日香·兰格雷',
         slug: id === 'uuid-seven' ? 'seven' : 'asuka',
+        default_name: id === 'uuid-seven' ? '七号' : '惣流·明日香·兰格雷', has_translations: false,
         locale: 'zh',
         config: id === 'uuid-seven'
           ? buildConfig('七号')

@@ -6271,6 +6271,10 @@
     }
   },
   "personality": {
+    "resetName": "Restore “{{name}}”",
+    "chineseName": "Chinese name only",
+    "englishName": "English name only",
+    "checkName": "“{{name}}” still appears in the profile. Check if it should change too.",
     "loadFailed": "Failed to load personality",
     "switchFailed": "Failed to switch personality",
     "switchSuccess": "Switched to {{name}}",

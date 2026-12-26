@@ -80,6 +80,7 @@ const buildConfig = (name = '七号', description = '嘴硬有梗，熟悉后会
 
 const buildHookState = (overrides: Partial<Record<string, unknown>> = {}) => ({
   config: buildConfig(),
+  baseline: null,
   list: [
     { id: 'uuid-seven', name: '七号', displayName: '七号', subtitle: '嘴硬有梗，熟悉后会开始护短', avatar: '/static/user-avatars/seven.png' },
     { id: 'uuid-asuka', name: '明日香', displayName: '明日香', subtitle: '傲娇驾驶员', avatar: '' },

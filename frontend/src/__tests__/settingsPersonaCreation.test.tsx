@@ -267,3 +267,21 @@ describe('settings persona creation', () => {
     expect(screen.getByTestId('persona-custom-description')).toHaveValue('');
   });
 });
+
+it('offers a reset for a renamed preset and flags remaining mentions without rewriting them', async () => {
+  sessionStorage.clear();
+  setupApis();
+  vi.spyOn(personasApi, 'get').mockResolvedValue({ success: true, message: 'ok', data: {
+    ...record, default_name: 'Seven', locale: 'en', is_builtin: true, has_translations: true,
+    config: { ...config, name: 'Seven', identity_core: { ...config.identity_core, identity_statement: 'Seven likes Seven Mile Beach.' } },
+  } });
+  render(<PersonalityModern embedded authoringLocale="zh" />);
+  await screen.findByRole('heading', { name: 'Seven' });
+  fireEvent.change(nameField(), { target: { value: 'Sev' } });
+  expect(screen.getByText('personality.englishName')).toBeVisible();
+  expect(screen.getByText('personality.checkName')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'personality.resetName' }));
+  expect(nameField()).toHaveValue('Seven');
+  expect(save()).toBeDisabled();
+  vi.restoreAllMocks();
+});

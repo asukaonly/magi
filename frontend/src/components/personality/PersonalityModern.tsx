@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { InlineLoadError } from '@/components/ui/inline-load-error';
 import { ProtectedImage } from '@/components/media/ProtectedImage';
 import type { LanguageCode } from '@/api/modules/config';
+import { mentionsPreviousName } from './authoring/personaPresentation';
 import { SettingsPersonaCreator } from './authoring/SettingsPersonaCreator';
 import {
   Dialog,
@@ -49,6 +50,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
   const {
     // State
     config,
+    baseline,
     list,
     currentId,
     selectedId,
@@ -401,6 +403,22 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
               <PersonalityDetailEditor
                 key={creation?.draft.creation.revision ?? selectedId}
                 config={config}
+                nameActions={baseline && (
+                  <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                    {config.name !== baseline.presentation.default_name && (
+                      <button type="button" className="text-primary hover:underline"
+                        onClick={() => patch(draft => { draft.name = baseline.presentation.default_name; })}>
+                        {t('personality.resetName', { name: baseline.presentation.default_name })}
+                      </button>
+                    )}
+                    {config.name !== baseline.config.name && baseline.presentation.has_translations && (
+                      <span>{t(baseline.presentation.locale === 'zh' ? 'personality.chineseName' : 'personality.englishName')}</span>
+                    )}
+                    {mentionsPreviousName(config, baseline.config.name) && (
+                      <span role="status">{t('personality.checkName', { name: baseline.config.name })}</span>
+                    )}
+                  </div>
+                )}
                 patch={patch}
                 t={t}
               />

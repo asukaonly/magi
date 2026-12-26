@@ -6269,6 +6269,10 @@
     }
   },
   "personality": {
+    "resetName": "恢复为「{{name}}」",
+    "chineseName": "仅修改中文名",
+    "englishName": "仅修改英文名",
+    "checkName": "设定里还有「{{name}}」，请检查是否需要一起修改。",
     "loadFailed": "加载人格失败",
     "switchFailed": "切换失败",
     "switchSuccess": "已切换到 {{name}}",

@@ -24,6 +24,7 @@ import type {
 
 interface PersonalityDetailEditorProps {
   config: PersonalityConfig;
+  nameActions?: React.ReactNode;
   patch: (fn: (draft: PersonalityConfig) => void) => void;
   t: (key: string, options?: Record<string, unknown>) => string;
   onAvatarUpload?: (event: React.ChangeEvent<HTMLInputElement>) => void;
@@ -205,6 +206,7 @@ const ListField: React.FC<StackedFieldProps & {
 
 const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
   config,
+  nameActions,
   patch,
   t,
   onAvatarUpload,
@@ -235,6 +237,7 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
         <div className="flex flex-col gap-1.5">
           <FieldLabel htmlFor={fieldId + '-name'} label={t('personality.fields.name')} help={t('personality.fieldHelp.name')} />
           <Input id={fieldId + '-name'} value={config.name} onChange={(event) => patch((draft) => { draft.name = event.target.value; })} />
+          {nameActions}
         </div>
         <div className="flex flex-col gap-1.5">
           <FieldLabel htmlFor={fieldId + '-description'} label={t('personality.fields.description')} help={t('personality.fieldHelp.description')} />

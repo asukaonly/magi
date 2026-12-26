@@ -1,3 +1,4 @@
+import { presentationSchema } from './personaPresentation';
 import type { ApiResponse } from '@/api/client';
 import { getRuntimeGeneration } from '@/runtime/config';
 import type { LanguageCode } from '@/api/modules/config';
@@ -51,13 +52,14 @@ export function requirePersonaSnapshot(response: ApiResponse<PersonaDetail>, id:
       !Number.isFinite(detail.updated_at) || detail.updated_at < 0) {
     throw new Error('Invalid persona snapshot');
   }
-  return { ...detail, config: personalityConfigSchema.parse(detail.config) };
+  return { ...detail, ...presentationSchema.parse(detail), config: personalityConfigSchema.parse(detail.config) };
 }
 
 interface PersonaSubmission {
   personaId: string;
   config: PersonalityConfig;
   expectedUpdatedAt?: number;
+  presentationLocale?: LanguageCode;
   custom?: CustomPersonaWrite;
 }
 
@@ -65,6 +67,7 @@ function checkedReceipt(response: ApiResponse<PersonaDetail>, submission: Person
   const { personaId, config, expectedUpdatedAt, custom } = submission;
   const detail = requirePersonaSnapshot(response, personaId);
   if ((expectedUpdatedAt !== undefined && detail.updated_at <= expectedUpdatedAt) ||
+      (submission.presentationLocale && detail.locale !== submission.presentationLocale) ||
       storedConfig(detail.config) !== storedConfig(config) ||
       (custom && (detail.is_builtin !== false || detail.locale !== custom.locale ||
         canonical(detail.reference_dossier ?? null) !== canonical(custom.referenceDossier ?? null)))) {
@@ -96,8 +99,11 @@ async function commitDraft(
   return checkedReceipt(response, submission);
 }
 
-export function persistPersonaEdit(personaId: string, config: PersonalityConfig, expectedUpdatedAt: number) {
-  return commitDraft({ personaId, config, expectedUpdatedAt }, () => personasApi.update(personaId, {
+export function persistPersonaEdit(
+  personaId: string, config: PersonalityConfig, expectedUpdatedAt: number, presentationLocale: LanguageCode,
+) {
+  return commitDraft({ personaId, config, expectedUpdatedAt, presentationLocale }, () => personasApi.update(personaId, {
+    presentation_locale: presentationLocale,
     expected_updated_at: expectedUpdatedAt,
     name: config.name,
     config_json: JSON.stringify(config),

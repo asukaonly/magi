@@ -19,6 +19,7 @@ import {
   type PersonalityConfig,
   type PersonaSummary,
 } from '@/api/modules/personas';
+import { bindDisplayName, presentationSchema, type PersonaBaseline } from '@/components/personality/authoring/personaPresentation';
 import { createPersonaDraftStore, editDraftSchema } from '@/components/personality/authoring/personaDraftStore';
 import type { LanguageCode } from '@/api/modules/config';
 import { isPersonaConflict, persistCustomPersona, persistPersonaEdit, requirePersonaSnapshot } from '@/components/personality/authoring/persistCustomPersona';
@@ -46,6 +47,7 @@ export interface UsePersonalityOptions {
 export interface UsePersonalityReturn {
   // State
   config: PersonalityConfig;
+  baseline: PersonaBaseline | null;
   list: PersonalityInfo[];
   currentId: string;
   selectedId: string;
@@ -121,7 +123,7 @@ export function usePersonality(
   const { t } = useTranslation('app');
   const beginRequest = useRequestOwner();
   const view = useRef({ id: initialPersonalityId || '', generation: 0 });
-  const baseline = useRef<{ id: string; revision: number; config: PersonalityConfig } | null>(null);
+  const baseline = useRef<PersonaBaseline | null>(null);
   const [edits] = useState(() => createPersonaDraftStore(editDraftSchema, 'edit'));
   const savePending = useRef(false);
   const [conflict, setConflict] = useState(false);
@@ -184,7 +186,7 @@ export function usePersonality(
     const saved = baseline.current;
     if (!saved || saved.id !== view.current.id) return;
     edits.write(saved.id, personaChanged(next, saved.config)
-      ? { revision: saved.revision, original: saved.config, config: next }
+      ? { revision: saved.revision, presentation: saved.presentation, original: saved.config, config: next }
       : null);
   }, [edits]);
 
@@ -195,6 +197,12 @@ export function usePersonality(
       if (!authoringLocale) return;
       editDraft(next, authoringLocale);
     } else {
+      const saved = baseline.current;
+      if (saved && next.name !== configRef.current.name) {
+        // While an input is empty keep a stable binding for the next keystroke.
+        bindDisplayName(next, configRef.current.name || saved.config.name,
+          next.name || saved.config.name, saved.presentation.is_builtin);
+      }
       retainEdit(next);
     }
     setConfig(next);
@@ -255,13 +263,14 @@ export function usePersonality(
       if (!silent || !saved) setLoading(true);
       try {
         const result = await personasApi.get(id);
-        const { updated_at: revision, config: next } = requirePersonaSnapshot(result, id);
+        const snapshot = requirePersonaSnapshot(result, id);
+        const { updated_at: revision, config: next } = snapshot;
         if (!isCurrent() || view.current !== selected || baseline.current !== saved || configRef.current !== draft) return;
         const local = discardDraft ? null : edits.read(id);
         if (discardDraft) edits.write(id, null);
         baseline.current = local
-          ? { id, revision: local.revision, config: local.original }
-          : { id, revision, config: next };
+          ? { id, revision: local.revision, config: local.original, presentation: local.presentation }
+          : { id, revision, config: next, presentation: presentationSchema.parse(snapshot) };
         setConfig(local?.config ?? next);
         setConflict(local !== null && local.revision !== revision);
         setDetailError(false);
@@ -362,7 +371,7 @@ export function usePersonality(
         const newerDraft = configRef.current !== submitted;
         const next = detail.config;
         setSelectedId(detail.persona_id);
-        baseline.current = { id: detail.persona_id, revision: detail.updated_at, config: next };
+        baseline.current = { id: detail.persona_id, revision: detail.updated_at, config: next, presentation: presentationSchema.parse(detail) };
         if (!newerDraft) setConfig(next);
         else retainEdit(configRef.current);
         discardDraft();
@@ -370,10 +379,13 @@ export function usePersonality(
         await loadList();
       } else {
         if (!saved) return;
-        const { updated_at: revision, config: next } = await persistPersonaEdit(selected.id, submitted, saved.revision);
+        const detail = await persistPersonaEdit(
+          selected.id, submitted, saved.revision, saved.presentation.locale,
+        );
         if (!isCurrent() || view.current !== selected) return;
         beginRequest('detail');
-        baseline.current = { id: selected.id, revision, config: next };
+        const { updated_at: revision, config: next } = detail;
+        baseline.current = { id: selected.id, revision, config: next, presentation: presentationSchema.parse(detail) };
         if (configRef.current === submitted) setConfig(next);
         retainEdit(configRef.current);
         setConflict(false);
@@ -489,6 +501,7 @@ export function usePersonality(
   return {
     // State
     config,
+    baseline: baseline.current,
     list,
     currentId,
     selectedId,

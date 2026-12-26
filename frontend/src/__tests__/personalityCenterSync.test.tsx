@@ -24,7 +24,8 @@ function snapshot(id: string, revision: number, name = id) {
   config.identity_core = { identity_statement: 'Identity', values_loved: ['Care'], values_rejected: ['Harm'], attention_biases: [] };
   config.idiolect.sentence_style = 'Brief';
   config.registers.chat = { behavior: 'Listen', description: 'Chat', examples: [] };
-  return { success: true, data: { persona_id: id, updated_at: revision, config } };
+  return { success: true, data: { persona_id: id, updated_at: revision, config,
+    default_name: id, is_builtin: false, locale: 'en', has_translations: false } };
 }
 async function refresh() { await act(async () => { await Promise.all([...mocks.refresh].map(read => read())); }); }
 
@@ -293,4 +294,37 @@ it('retries the same draft and revision after live refresh fails', async () => {
     expected_updated_at: 1, name: 'My edit',
   }));
   expect(result.current.config.name).toBe('My edit');
+});
+
+it('pins the edited presentation, rebinds only self names and verifies the returned locale', async () => {
+  const original = snapshot('a', 1, '七号');
+  Object.assign(original.data, { default_name: '七号', is_builtin: true, locale: 'zh', has_translations: true });
+  original.data.config.identity_core.identity_statement = '七号爱听七号乐队。';
+  original.data.config.bootstrap = { style_instruction: 'Casual', opening_line: '我是七号。', max_rounds: 1 };
+  mocks.get.mockResolvedValueOnce(original);
+  const first = renderHook(() => usePersonality({ authoringLocale: 'en' }));
+  await waitFor(() => expect(first.result.current.config.name).toBe('七号'));
+  for (const name of ['八', '', '小', '小七']) {
+    act(() => first.result.current.patch(draft => { draft.name = name; }));
+  }
+  const next = first.result.current.config;
+  expect(next.identity_core.identity_statement).toBe('小七爱听七号乐队。');
+  expect(next.bootstrap?.opening_line).toBe('我是小七。');
+  first.unmount();
+  const second = renderHook(() => usePersonality({ authoringLocale: 'en' }));
+  await waitFor(() => expect(second.result.current.config.name).toBe('小七'));
+  expect(second.result.current.baseline?.presentation.default_name).toBe('七号');
+  mocks.update.mockResolvedValueOnce({ success: true, data: { ...original.data, config: next, updated_at: 2, locale: 'en' } });
+  await act(() => second.result.current.save());
+  expect(mocks.update).toHaveBeenCalledWith('a', expect.objectContaining({ presentation_locale: 'zh' }));
+  expect(second.result.current.conflict).toBe(true);
+  expect(second.result.current.config).toEqual(next);
+});
+
+it('rejects malformed presentation metadata before exposing edit actions', async () => {
+  const original = snapshot('a', 1);
+  mocks.get.mockResolvedValueOnce({ success: true, data: { ...original.data, default_name: [], locale: 'bad' } });
+  const { result } = renderHook(() => usePersonality());
+  await waitFor(() => expect(result.current.loadError).toBe(true));
+  expect(result.current.detailReady).toBe(false);
 });
