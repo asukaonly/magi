@@ -442,6 +442,11 @@ const archiveCoverage = z.object({
 const searchTrace = z.object({
   archive_coverage: archiveCoverage.optional(),
   model_budget: z.object({ degraded: z.boolean() }).optional(),
+  assertion_semantic_incomplete: z.boolean().optional(),
+  grounding_filter: z.object({ applied: z.boolean() }).optional(),
+  recall_issues: z.array(z.enum([
+    'expansion_incomplete', 'relevance_unverified', 'vector_unavailable', 'retrieval_incomplete',
+  ])).optional(),
 });
 
 export interface MemorySearchResultPayload {

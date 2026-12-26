@@ -21,6 +21,7 @@ import { memoryEvidenceIds, parseMemoryRecordRef, searchEvidenceTarget } from '@
 import { EmptyStateAvailableSources } from '@/components/empty-state/EmptyStateAvailableSources';
 import { QuickEntrySheet } from '@/components/timeline/manual-entries/QuickEntrySheet';
 import { MemoryArchiveHistory } from './MemoryArchiveHistory';
+import { RecallCoverageNotice, recallIssues } from './RecallCoverageNotice';
 import { RecallResults } from './RecallResults';
 import MemoryPageFrame, {
   memoryToolbarItemClass,
@@ -363,8 +364,8 @@ function RecallView({ eventId }: { eventId: string | null }) {
   const showColdStartGuide = !recordDraft.status && !loading && hasLoadedMemoryTotal && memoryTotal === 0 && !hasSearched && noResults;
   const showSearching = hasSearched && searching;
   const preview = showSearching && !noResults;
-  const degraded = searchResults.trace?.model_budget?.degraded === true;
-  const partial = degraded || searchResults.trace?.assertion_semantic_incomplete === true;
+  const issues = recallIssues(searchResults.trace);
+  const partial = issues.length > 0;
   const archive = searchResults.trace?.archive_coverage;
   const continuation = archive?.next_cursor;
   const archiveIncomplete = archive && archive.status !== 'complete';
@@ -481,7 +482,7 @@ function RecallView({ eventId }: { eventId: string | null }) {
                   {t('memory.recall.continue')}
                 </Button>
               ) : null}
-              {archive.errors > 0 || archive.status === 'stale'
+              {!partial && (archive.errors > 0 || archive.status === 'stale')
                 ? <Button variant="outline" onClick={runSearch}>{t('common.retry')}</Button> : null}
               <Button variant="outline" onClick={() => changeTab('history')}>{t('memory.recall.browseArchive')}</Button>
             </div>
@@ -500,10 +501,9 @@ function RecallView({ eventId }: { eventId: string | null }) {
           <div className={MEMORY_EMPTY_PANEL_CLASS}>{t('memory.recall.noResults')}</div>
         ) : null}
 
-        {hasSearched && !searching && partial ? <div role="alert" className={MEMORY_EMPTY_PANEL_CLASS}>
-          <p>{t(degraded ? 'memory.recall.semanticIncomplete' : 'memory.recall.partial')}</p>
-          <Button variant="outline" onClick={runSearch}>{t('common.retry')}</Button>
-        </div> : null}
+        {hasSearched && !searching && !searchError && !searchInterrupted && partial ? (
+          <RecallCoverageNotice issues={issues} hasHits={!noResults} onRetry={runSearch} />
+        ) : null}
 
         {searchError ? (
           <div role="alert" className={MEMORY_EMPTY_PANEL_CLASS}>

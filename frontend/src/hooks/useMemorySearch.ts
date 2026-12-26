@@ -116,7 +116,8 @@ export function useMemorySearch(progressive = false) {
         archive_cursor: archiveCursor,
       });
       if (controller.signal.aborted) return;
-      if (previewIds.size && result.trace.model_budget?.degraded
+      // An applied relevance check can legitimately reject every literal hit.
+      if (previewIds.size && result.trace.model_budget?.degraded && !result.trace.grounding_filter?.applied
         && (!result.trace.archive_coverage || result.trace.archive_coverage.status === 'complete')
         && !Object.values(result).some(value => Array.isArray(value) && value.length)) {
         result = { ...result, l1_events: await recheckOriginals() };

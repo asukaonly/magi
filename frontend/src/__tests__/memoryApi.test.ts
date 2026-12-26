@@ -333,9 +333,25 @@ describe('memory fact display response boundaries', () => {
     })).rejects.toThrow();
   });
 
-  it('rejects an ambiguous model completion flag', async () => {
-    vi.spyOn(api, 'post').mockResolvedValue(response({ trace: { model_budget: { degraded: 'false' } } }));
+  it.each([
+    { model_budget: { degraded: 'false' } },
+    { recall_issues: ['skipped'] },
+    { recall_issues: 'expansion_incomplete' },
+    { grounding_filter: { applied: 0 } },
+    { assertion_semantic_incomplete: 'false' },
+  ])('rejects malformed search coverage: %j', async trace => {
+    vi.spyOn(api, 'post').mockResolvedValue(response({ trace }));
     await expect(memoryApi.search('ferry')).rejects.toThrow();
+  });
+
+  it('preserves typed coverage issues alongside the diagnostic trace', async () => {
+    const trace = {
+      recall_issues: ['expansion_incomplete', 'relevance_unverified', 'vector_unavailable', 'retrieval_incomplete'],
+      grounding_filter: { applied: false, degraded_reason: 'llm_timeout' },
+      model_budget: { degraded: true, attempts: 2 },
+    };
+    vi.spyOn(api, 'post').mockResolvedValue(response({ trace }));
+    await expect(memoryApi.search('ferry')).resolves.toEqual({ trace });
   });
 
   it('sends a continuation outside the URL and rejects invalid archive coverage', async () => {

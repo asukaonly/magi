@@ -151,6 +151,68 @@ describe('progressive recall', () => {
     expect(screen.queryByText('memory.recall.selectionMiss')).toBeNull();
   });
 
+  it('keeps expansion-only feedback quiet beside results and clears it after a full retry', async () => {
+    const { list, finish } = await searchWithPreview();
+    await act(async () => finish({
+      ...empty, l1_events: [selected],
+      trace: { model_budget: { degraded: false }, recall_issues: ['expansion_incomplete'] },
+    }));
+    expect(list).toHaveAttribute('data-search-stage', 'partial');
+    expect(screen.getByText('memory.recall.expansionIncomplete').closest('[role="status"]')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('memory.recall.vectorUnavailable')).toBeNull();
+    vi.mocked(memoryApi.search).mockResolvedValueOnce({ ...empty, l1_events: [selected] });
+    await userEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+    expect(memoryApi.search).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('memory-recall-results')).toHaveAttribute('data-search-stage', 'complete');
+    expect(screen.queryByText('memory.recall.expansionIncomplete')).toBeNull();
+  });
+
+  it('does not restore an original ruled out by the relevance check even when expansion failed', async () => {
+    const { finish } = await searchWithPreview();
+    await act(async () => finish({
+      ...empty,
+      trace: {
+        model_budget: { degraded: true }, recall_issues: ['expansion_incomplete'],
+        grounding_filter: { applied: true },
+      },
+    }));
+    expect(memoryApi.previewSearch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('memory-recall-results')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('memory.recall.expansionNoHits');
+    expect(screen.queryByText('memory.recall.selectionMiss')).toBeNull();
+    expect(screen.queryByText('memory.recall.noResults')).toBeNull();
+    expect(screen.getByRole('button', { name: 'common.retry' })).toBeEnabled();
+  });
+
+  it('reports distinct lookup and relevance problems once without repeating the budget warning', async () => {
+    const { list, finish } = await searchWithPreview();
+    await act(async () => finish({
+      ...empty, l1_events: [selected],
+      trace: { model_budget: { degraded: true }, recall_issues: ['vector_unavailable', 'relevance_unverified'] },
+    }));
+    expect(list).toHaveAttribute('data-search-stage', 'partial');
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('memory.recall.vectorUnavailable');
+    expect(alert).toHaveTextContent('memory.recall.relevanceUnverified');
+    expect(screen.queryByText('memory.recall.semanticIncomplete')).toBeNull();
+    expect(screen.getByRole('button', { name: 'common.retry' })).toBeEnabled();
+    fireEvent.change(inputField(), { target: { value: 'ferry' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByTestId('memory-recall-results')).toBeNull();
+  });
+
+  it.each(['empty', 'skipped', 'no_gain'])('keeps a healthy %s expansion quiet', async status => {
+    const { list, finish } = await searchWithPreview();
+    await act(async () => finish({
+      ...empty, l1_events: [selected],
+      trace: { recall_issues: [], query_expansion_status: status },
+    }));
+    expect(list).toHaveAttribute('data-search-stage', 'complete');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'common.retry' })).toBeNull();
+  });
+
   it('does not reuse stale originals if reauthorization returns nothing', async () => {
     const { finish } = await searchWithPreview();
     await act(async () => finish({ ...empty, trace: { model_budget: { degraded: true } } }));
