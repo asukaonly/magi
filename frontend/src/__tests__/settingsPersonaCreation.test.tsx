@@ -116,6 +116,9 @@ describe('settings persona creation', () => {
     fireEvent.click(screen.getByTestId('persona-reference-fidelity-traits'));
     expect(screen.getByTestId('persona-custom-generate')).toBeDisabled();
     fireEvent.click(screen.getByTestId('persona-reference-candidate-two'));
+    fireEvent.click(screen.getByTestId('persona-reference-advanced-toggle'));
+    fireEvent.change(screen.getByTestId('persona-reference-version'), { target: { value: 'Early years' } });
+    expect(screen.getByTestId('persona-reference-other')).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(screen.getByTestId('persona-reference-research-toggle'));
     first.unmount();
     const second = render(<PersonalityModern embedded authoringLocale="en" />);
@@ -127,9 +130,10 @@ describe('settings persona creation', () => {
     expect(screen.queryByTestId('persona-reference-refresh')).not.toBeInTheDocument();
     expect(generate.mock.calls[0][0]).toMatchObject({
       target_language: 'Chinese', current_config: { name: '我起的名字' },
-      intent: { reference: { work_title: 'two' }, research: { preference: 'disabled' } },
+      intent: { reference: { work_title: 'two', version: 'Early years' }, research: { preference: 'disabled' } },
     });
     expect(verify).not.toHaveBeenCalled();
+    expect(generate.mock.calls[0][0].intent?.reference).not.toHaveProperty('candidateId');
     expect(nameField()).toHaveValue('我起的名字');
     second.unmount();
     render(<PersonalityModern embedded authoringLocale="en" />);
