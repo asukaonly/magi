@@ -109,9 +109,9 @@ async def test_semantic_mode_and_shape_reach_service_without_new_provider_call()
     ("最小窗口", {"subject": "窗口", "property": "最小", "recency": "最"}, "search"),
     ("最小窗口", {"subject": "窗口", "property": "最小", "recency": "最近"}, "search"),
     ("查那篇《最新》", None, "search"),
-    ("东关站最近一次的气温？", None, "latest_observation"),
-    ("Quel était le dernier poids de Mira ?",
-     {"subject": "Mira", "property": "poids", "recency": "dernier"}, "latest_observation"),
+    ("东关站最近一次的气温", None, "latest_observation"),
+    ("Dernier poids de Mira",
+     {"subject": "Mira", "property": "poids", "recency": "Dernier"}, "latest_observation"),
 ])
 async def test_browsing_requires_an_observation_request_without_extra_calls(query, observation, expected):
     decider, bridge = _decider({
@@ -136,6 +136,7 @@ async def test_browsing_requires_an_observation_request_without_extra_calls(quer
     {},
     {"interactive_search": True, "query_mode": "exact_fact"},
     {"interactive_search": True, "for_finding_projection": True},
+    {"interactive_search": True, "include_conversation": True},
     {"interactive_search": True, "archive_cursor": "next"},
 ])
 async def test_browse_hint_does_not_change_explicit_or_answer_facing_requests(options):
@@ -161,3 +162,18 @@ async def test_intent_trace_distinguishes_malformed_responses_from_disabled_mode
     result = await service.query(RetrievalQuery(query="南山路", interactive_search=True))
     assert result.trace["intent_source"] == "rule_fallback"
     assert result.trace.get("intent_degraded_reason") == expected
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", ["Where did I get the umbrella?", "上次参观的博物馆叫什么？"])
+async def test_browsing_does_not_rewrite_explicit_fact_requests(question):
+    memory = SimpleNamespace(l0=None, l1=None, l2=None, l2_entity_catalog=None, l3=None, l4=None)
+    service = HybridRetrievalService(memory, config=RetrievalConfig(intent_decider_llm_enabled=False))
+    decider, bridge = _decider({"query_mode": "exact_fact", "content_query": question})
+    for interactive in (False, True):
+        request = RetrievalQuery(query=question, interactive_search=interactive)
+        inp = service._build_intent_input(request, service._resolve_query_mode_context(request))
+        assert inp.purpose == "general"
+        await decider.decide(inp)
+    first, second = bridge.chat.await_args_list
+    assert first.kwargs["messages"] == second.kwargs["messages"]
+    assert first.kwargs["system_prompt"] == second.kwargs["system_prompt"]

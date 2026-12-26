@@ -855,7 +855,7 @@ Paired reads never use the active-store coverage shortcut. For automatic
 no fact question, no failed primary plans and no incomplete assertion semantics.
 A unique hit among multiple eligible originals is insufficient.
 
-Automatic page searches supply the host-owned `browse_originals` purpose to
+Automatic page lookups outside the existing fact-question path supply the host-owned `browse_originals` purpose to
 the existing intent call. It is not a client-controlled grant. A latest reading
 requires an explicit request or distinct verbatim subject, property and
 recency spans. A bare term stays searchable even if the model classifies it

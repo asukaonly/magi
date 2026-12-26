@@ -8,6 +8,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from ...core.operation_timing import measure, timing_scope
 from ...config import AppConfig
+from ..answer_support import is_fact_question
 from ..event_retrieval import capture_search_coverage
 from ..use_context import current_use, native_chat
 from ..context_scope import (
@@ -460,7 +461,8 @@ class HybridRetrievalService(
             purpose=(
                 "browse_originals"
                 if request.interactive_search and not request.query_mode and not request.archive_cursor
-                and not request.for_finding_projection
+                and not request.for_finding_projection and not request.include_conversation
+                and not is_fact_question(request.query)
                 else "general"
             ),
         )
