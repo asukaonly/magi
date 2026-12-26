@@ -137,6 +137,7 @@ def test_explicit_and_continuity_web_pins_do_not_duplicate_defaults() -> None:
     assert resolution.initial_exposed_tools.count("web-search") == 1
     assert resolution.initial_exposed_tools.count("web-fetch") == 1
     assert resolution.required_tools == ("web-fetch",)
+    assert resolution.pinned_tools == ("web-search", "web-fetch")
     assert resolution.continuity_pinned_tools == ("web-search",)
 
 
@@ -155,6 +156,7 @@ def test_pinned_local_write_also_exposes_validation_tool() -> None:
         pinned_tools=["file_write"],
     )
 
+    assert resolution.pinned_tools == ("file_write", "verify")
     assert resolution.initial_exposed_tools == (
         "find-relevant-tools",
         "memory_query",

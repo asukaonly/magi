@@ -6,7 +6,6 @@ import json
 from typing import Any
 
 from ....config.models import ThinkingDepth
-from ....llm.window_budget import estimate_context_tokens
 from ....core.logger import get_logger
 from ....llm.streaming_events import stream_scope
 from ....tools.system_tools import resolve_runtime_fact_tools
@@ -20,6 +19,7 @@ from ..model_capabilities import ModelCapabilityProfile
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
 from .step_models import FunctionCallingStepState
+from .tool_surface import fit_tool_surface
 from .types import ExecutionOutcome
 
 logger = get_logger(__name__)
@@ -78,11 +78,7 @@ class FunctionCallingModelCapabilityFlow:
         profile = run_input.model_capabilities or ModelCapabilityProfile.from_model_context(
             getattr(self._host, "_active_model_context", None)
         )
-        required_tools = tuple(
-            str(name).strip()
-            for name in run_input.capability_resolution.get("required_tools", [])
-            if str(name).strip()
-        )
+        required_tools = state.required_tool_names
         has_images = _messages_contain_images(state.messages)
         if required_tools and not profile.supports_tool_calls:
             logger.warning(
@@ -95,11 +91,16 @@ class FunctionCallingModelCapabilityFlow:
             )
             return _unsupported_outcome(state, "tool_calls_unsupported")
 
-        issue = profile.validate_run(
-            has_images=has_images,
-            tool_count=len(state.selected_tool_names),
-            schema_tokens=(estimate_context_tokens(state.tools) if state.tools else 0),
-        )
+        surface = fit_tool_surface(self._host, state, profile=profile)
+        if surface.issue:
+            return _unsupported_outcome(state, surface.issue)
+        removed = surface.apply(state)
+        if removed:
+            logger.info(
+                "agent_run.schema_capacity_reduced", run_id=run_input.run_id, removed_tools=removed,
+                tool_count=len(state.selected_tool_names),
+            )
+        issue = profile.validate_run(has_images=has_images, tool_count=len(state.tools))
         if issue is None:
             return None
         if issue != "attachment_observation_required":
@@ -304,6 +305,9 @@ def _model_capability_error(reason_code: str) -> str:
         ),
         "tool_calls_unsupported": (
             "The selected model cannot execute the capabilities required by this run."
+        ),
+        "required_tool_unavailable": (
+            "A required tool or its verification capability is missing, disabled or disallowed."
         ),
         "tool_schema_limit_exceeded": (
             "The initial capability set exceeds the selected model's tool-schema limit."

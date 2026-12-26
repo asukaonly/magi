@@ -93,7 +93,7 @@ class _RecordingToolRegistry:
         return _read_only_tool(name)
 
     def get_tool_info(self, name: str) -> Dict[str, Any] | None:
-        if name in {"bash", "agent"}:
+        if name in {"bash", "agent", "grep"}:
             return {
                 "name": name,
                 "description": name,

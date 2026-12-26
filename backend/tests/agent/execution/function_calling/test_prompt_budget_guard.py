@@ -175,6 +175,7 @@ async def test_prepare_context_drops_lower_priority_optional_tools_until_fit() -
     selected = ["primary", "secondary", "find-relevant-tools"]
     state = FunctionCallingStepState(
         messages=[{"role": "user", "content": "use the primary capability"}],
+        required_tool_names={"primary"},
         effective_system_prompt="system",
         tools=orchestrator._build_tools_parameter(selected),
         selected_tool_names=list(selected),
@@ -220,7 +221,7 @@ async def test_prepare_context_keeps_tool_set_above_trigger_when_capacity_allows
 
 
 @pytest.mark.asyncio
-async def test_prepare_context_never_drops_only_capability_tool() -> None:
+async def test_prepare_context_never_drops_required_capability_tool() -> None:
     descriptions = {
         "primary": "p" * 5_000,
         "find-relevant-tools": "Discover another tool when needed.",
@@ -233,6 +234,7 @@ async def test_prepare_context_never_drops_only_capability_tool() -> None:
     selected = ["primary", "find-relevant-tools"]
     state = FunctionCallingStepState(
         messages=[{"role": "user", "content": "use the primary capability"}],
+        required_tool_names={"primary"},
         effective_system_prompt="system",
         tools=orchestrator._build_tools_parameter(selected),
         selected_tool_names=list(selected),
@@ -416,3 +418,25 @@ async def test_run_model_scope_restores_after_failure_or_cancellation(monkeypatc
     assert host.provider_bridge is None
     assert host._active_model_context == initial_context
     assert host._context_compactor is initial_compactor
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("required", ["read_chat_attachment", "file_write"])
+async def test_context_pressure_never_exchanges_pins_for_unrelated_residents(required):
+    names = ["web-search", "memory_query", "find-relevant-tools", required]
+    pins = {required}
+    if required == "file_write":
+        names.append("verify")
+        pins.add("verify")
+    descriptions = {name: "short" if name in pins else "x" * 12000 for name in names}
+    orchestrator = _orchestrator(descriptions, context_window=2_000, max_output_tokens=256)
+    state = FunctionCallingStepState(
+        messages=[{"role": "user", "content": "keep the selected object"}],
+        effective_system_prompt="system",
+        tools=orchestrator._build_tools_parameter(names),
+        selected_tool_names=names,
+        required_tool_names=pins,
+    )
+    assert await orchestrator._prepare_context_for_model(state) is None
+    assert {tool["function"]["name"] for tool in state.tools} == pins
+    assert set(state.selected_tool_names) == pins

@@ -403,3 +403,77 @@ async def test_unattended_scope_filters_resumed_and_expanded_names(runtime, pres
     state.selected_tool_names.extend(restricted + ["memory_query"])
     assert await refresh_contextual_tools(host, state=state, run_input=child)
     assert state.selected_tool_names == ["file_read"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [1, 2, 3])
+async def test_explicit_write_and_verifier_travel_together_at_the_provider(runtime, limit):
+    host, _, _ = runtime
+    registry = host.tool_registry
+    resolution = CapabilityResolver(registry).resolve(pinned_tools=["file_write"])
+    runner = FunctionCallingOrchestrator(
+        tool_registry=registry,
+        llm_adapter=SimpleNamespace(model_name="offline", provider_name="test"),
+        permission_gateway=AllowAllPermissionGateway(),
+    )
+    seen = []
+
+    async def reply(**kwargs):
+        seen.append({item["function"]["name"] for item in kwargs["tools"]})
+        return {"content": "The capabilities are ready."}
+
+    runner._call_llm_with_tools = reply
+    result = await run_agent(
+        runner, turn=UserTurnInput(text="Check your capabilities."), user_id="alice",
+        system_prompt="Test", session_id="session-a",
+        selected_tools=list(resolution.initial_exposed_tools),
+        capability_resolution=resolution.to_event_payload(),
+        model_capabilities=ModelCapabilityProfile(max_tool_schemas=limit),
+    )
+    if limit == 1:
+        assert result.failure_reason == "tool_schema_limit_exceeded"
+        assert seen == []
+    else:
+        assert result.status == "completed"
+        assert seen == [{"file_write", "verify"} | ({"find-relevant-tools"} if limit == 3 else set())]
+
+
+@pytest.mark.asyncio
+async def test_missing_attachment_and_disappearing_verifier_fail_closed(runtime):
+    from magi.agent.execution.checkpoint import AgentRunCheckpoint
+    from magi.agent.execution.function_calling.loop_runner import FunctionCallingLoopRunner
+
+    host, _, _ = runtime
+    registry = host.tool_registry
+    executor = FunctionCallingOrchestrator(
+        tool_registry=registry,
+        llm_adapter=SimpleNamespace(model_name="offline", provider_name="test"),
+        permission_gateway=AllowAllPermissionGateway(),
+    )
+
+    async def no_provider(**_kwargs):
+        pytest.fail("Missing pinned capabilities must fail before model dispatch")
+
+    executor._call_llm_with_tools = no_provider
+    missing = CapabilityResolver(registry).resolve(required_tools=["missing_asset_resolver"])
+    assert missing.required_tools == ("missing_asset_resolver",)
+    outcome = await run_agent(
+        executor, turn=UserTurnInput(text="Inspect this file."), user_id="alice", session_id="session-a",
+        selected_tools=list(missing.initial_exposed_tools), system_prompt="Test",
+        capability_resolution=missing.to_event_payload(),
+    )
+    assert outcome.failure_reason == "required_tool_unavailable"
+
+    resolution = CapabilityResolver(registry).resolve(pinned_tools=["file_edit"])
+    request = _request()
+    request.capability_resolution = resolution.to_event_payload()
+    request.selected_tools = list(resolution.initial_exposed_tools)
+    state = FunctionCallingLoopRunner(executor)._build_initial_state(request)
+    state.reasoning_state = ReasoningState.start(request.reasoning_policy)
+    checkpoint = executor._build_checkpoint(state, reason="suspend", note="")
+    request.checkpoint = AgentRunCheckpoint.from_dict(checkpoint.to_dict())
+    request.capability_resolution = {}
+    assert request.checkpoint.required_tool_names == {"file_edit", "verify"}
+    assert registry.unregister("verify")
+    outcome = await executor.run(request)
+    assert outcome.failure_reason == "required_tool_unavailable"

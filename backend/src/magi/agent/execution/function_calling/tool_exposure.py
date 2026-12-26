@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from magi.core.tool_scope import scoped_tools
-
 from dataclasses import replace
+from functools import partial
 from sqlite3 import Error as SQLiteError
 from typing import Any
 
 from magi.control.provider import resolve_control_session_store
 from magi.core.logger import get_logger
+from magi.core.tool_scope import scoped_tools
+from magi.core.tool_context import ToolExecutionContext
 from magi.tools.system_tools import STATE_MANAGED_TOOLS
 
 from ...background.contracts import BackgroundTaskStatus
@@ -37,7 +38,20 @@ async def refresh_contextual_tools(
     if not profile.supports_tool_calls:
         return False
 
-    registered = set(registry.list_tools())
+    lookup = getattr(registry, "requestable_names", None)
+    if callable(lookup):
+        gateway = getattr(host, "permission_gateway", None)
+        if gateway is None and getattr(host, "_permission_gateway_provider", None) is not None:
+            gateway = host._resolve_permission_gateway()
+        may_request = getattr(gateway, "may_request_tool", None)
+        registered = lookup(ToolExecutionContext(
+            agent_id=run_input.execution_agent_id,
+            execution_preset=run_input.execution_preset,
+            allow_memory_lookup=state.allow_memory_lookup,
+            may_request_tool=partial(may_request, session_id=run_input.session_id) if may_request else None,
+        ))
+    else:
+        registered = set(registry.list_tools())
     selected = set(state.selected_tool_names)
     root_chat = run_input.execution_preset == "chat" and run_input.parent_run_id is None
     contextual: set[str] = set()
@@ -62,11 +76,13 @@ async def refresh_contextual_tools(
     names = [
         name
         for name in state.selected_tool_names
-        if name not in state.suppressed_tool_names and (name not in STATE_MANAGED_TOOLS or name in contextual)
+        if name.lstrip("/") in registered and name not in state.suppressed_tool_names
+        and (name not in STATE_MANAGED_TOOLS or name in contextual)
     ]
     names.extend(sorted(contextual - set(names) - state.suppressed_tool_names))
     names = scoped_tools(run_input.execution_preset, names, memory=state.allow_memory_lookup)
-    if names == state.selected_tool_names:
+    tools = host._build_tools_parameter(names)
+    if names == state.selected_tool_names and tools == state.tools:
         return False
     logger.info(
         "agent_run.contextual_tools_changed",
@@ -75,7 +91,7 @@ async def refresh_contextual_tools(
         removed_tools=sorted(selected - set(names)),
     )
     state.selected_tool_names = names
-    state.tools = host._build_tools_parameter(names)
+    state.tools = tools
     return True
 
 

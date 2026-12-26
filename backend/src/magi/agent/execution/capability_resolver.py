@@ -83,7 +83,19 @@ class CapabilityResolver:
         pinned_requested = _dedupe(pinned_tools)
         required_requested = _dedupe(required_tools)
         requested = _dedupe([*pinned_requested, *required_requested, *continuity])
-        hard_required = [name for name in required_requested if name in registered]
+        # Keep explicit requirements even when their registration is missing.
+        # A skill's allowed-tools declares pins, never a grant or a demand to
+        # run every listed tool on a model that cannot call functions.
+        def with_dependencies(names: list[str]) -> list[str]:
+            dependencies = [
+                dep for name in names if name in registered
+                for dep in tool_dependencies(self._registry, name)
+            ]
+            return _dedupe([*names, *dependencies])
+
+        hard_required = with_dependencies(required_requested)
+        pinned = with_dependencies(_ordered_registered([*pinned_requested, *required_requested], registered))
+        requested = _dedupe([*requested, *pinned])
         if not model_supports_tool_calls:
             candidates = _dedupe([*resident, *defaults, *requested])
             return CapabilityResolution(
@@ -103,21 +115,8 @@ class CapabilityResolver:
             for name in requested
             if name not in registered
         )
-        pinned = [name for name in requested if name in registered and name not in resident]
-
-        validation_tools: list[str] = []
-        if "verify" in registered and any(
-            resolve_tool_capability_metadata(self._registry, name).effect_class
-            in {ToolEffectClass.LOCAL_WRITE, ToolEffectClass.UNKNOWN}
-            for name in pinned
-        ):
-            validation_tools.append("verify")
-        candidates = _dedupe([*resident, *defaults, *requested, *validation_tools])
-
-        # Keep the deterministic initial catalog intact here. The active model's
-        # schema limits make the final fail-closed decision instead of silently
-        # removing a capability to satisfy a soft tool-count target.
-        exposed = _dedupe([*resident, *defaults, *pinned, *validation_tools])
+        candidates = _dedupe([*resident, *defaults, *requested, *with_dependencies(continuity)])
+        exposed = _ordered_registered(candidates, registered)
         return CapabilityResolution(
             candidate_tools=tuple(candidates),
             initial_exposed_tools=tuple(exposed),
@@ -128,6 +127,19 @@ class CapabilityResolver:
             continuity_pinned_tools=tuple(name for name in continuity if name in exposed),
             rejected_tools=rejected,
         )
+
+
+def tool_dependencies(registry: Any, name: str) -> tuple[str, ...]:
+    """An editable or unknown effect needs a path to verify its result."""
+    is_skill = getattr(registry, "is_skill", None)
+    skill = name.lstrip("/")
+    canonical = f"skill_{skill}" if callable(is_skill) and is_skill(skill) else name
+    if canonical == "verify":
+        return ()
+    metadata = resolve_tool_capability_metadata(registry, canonical)
+    if metadata.effect_class in {ToolEffectClass.LOCAL_WRITE, ToolEffectClass.UNKNOWN}:
+        return ("verify",)
+    return ()
 
 
 def _continuity_tools(

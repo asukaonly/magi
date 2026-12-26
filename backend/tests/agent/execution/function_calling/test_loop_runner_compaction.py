@@ -26,6 +26,9 @@ async def test_required_capability_fails_before_model_call_when_tools_are_unsupp
     class _Host:
         step_executor = _StepExecutor()
 
+        async def apply_run_inputs(self, state: object, inbox: object) -> None:
+            return None
+
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
                 messages=[{"role": "user", "content": "inspect the attachment"}],
@@ -58,6 +61,9 @@ async def test_oversized_tool_schemas_fail_before_model_call() -> None:
 
     class _Host:
         step_executor = _StepExecutor()
+
+        async def apply_run_inputs(self, state: object, inbox: object) -> None:
+            return None
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -109,6 +115,7 @@ async def test_compacts_before_first_model_request() -> None:
                 messages=[{"role": "user", "content": "hello"}],
                 effective_system_prompt="system",
                 tools=[{"type": "function", "function": {"name": "demo"}}],
+                selected_tool_names=["demo"],
             )
 
         async def apply_run_inputs(self, state: object, inbox: object) -> None:

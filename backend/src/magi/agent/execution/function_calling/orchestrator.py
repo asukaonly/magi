@@ -22,7 +22,8 @@ from ....utils.model_context_messages import (
 from ...message_utils import append_latest_user_message
 from ....llm.window_budget import ContextWindowUsage, build_context_window_budget
 from ....llm.model_context import ModelContextProfile, ResolvedModel, unknown_model_context
-from ....tools.system_tools import resolve_resident_system_tools
+from ..model_capabilities import ModelCapabilityProfile
+from .tool_surface import fit_tool_surface
 from ..attachment_resolver import AttachmentResolverPort, NullAttachmentResolver
 from ...turn_input import UserTurnInput
 from magi.control.run_control import (
@@ -501,19 +502,18 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         self,
         state: FunctionCallingStepState,
     ) -> list[str]:
-        resident_tools = set(resolve_resident_system_tools(self.tool_registry))
-        resident_tools.update(state.contextual_resident_tools)
-        optional_tools = [name for name in state.selected_tool_names if name not in resident_tools]
-        removed: list[str] = []
-        while len(optional_tools) > 1:
-            tool_name = optional_tools.pop()
-            state.selected_tool_names.remove(tool_name)
-            removed.append(tool_name)
-            state.tools = self._build_tools_parameter(state.selected_tool_names)
-            self._context_compactor.invalidate_recorded_usage()
-            if self._measure_context_usage(state).fits_input_capacity:
-                break
-        return removed
+        if not state.selected_tool_names:
+            return []
+        self._context_compactor.invalidate_recorded_usage()
+        surface = fit_tool_surface(
+            self, state,
+            profile=state.model_capabilities or ModelCapabilityProfile.from_model_context(self._active_model_context),
+            fits_context=lambda tools: self._context_compactor.measure_usage(
+                state.messages,
+                prompt_overhead={"system_prompt": state.effective_system_prompt, "tools": tools},
+            ).fits_input_capacity,
+        )
+        return [] if surface.issue else surface.apply(state)
 
     async def _drop_ephemeral_context(self, state: FunctionCallingStepState) -> None:
         """Remove launch-only context after the first tool iteration."""
@@ -677,6 +677,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             active_instruction_count=state.active_instruction_count,
             owner_input=state.owner_input,
             selected_tool_names=list(state.selected_tool_names),
+            required_tool_names=set(state.required_tool_names),
             repair_iterations=state.repair_iterations,
             tool_evidence=list(state.tool_evidence),
             tool_failures=[dict(item) for item in state.tool_failures],

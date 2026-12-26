@@ -698,12 +698,10 @@ skill, current/replied-to attachments, bounded failed-tool continuity, model or
 feature availability, registry/configuration changes, or the authoritative state
 conditions described below.
 
-The stable chat core contains nine registered tools: `enter_plan_mode`,
-`todo_write`, `ask_user_question`, `detach_to_background`, `agent`,
-`find-relevant-tools`, `memory_query`, `current_time`, and `environment_query`.
-With both default web capabilities enabled, ordinary chat starts with eleven
-schemas before contextual additions or explicit pins. A new tool defaults to
-discovery even if its category is `control`; category does not grant residency.
+The stable chat core follows the [exposure table](../backend/src/magi/tools/system_tools.py).
+It includes plan controls, questions, delegation, discovery, memory, personal
+tasks, attention and runtime facts. The default web capabilities are added
+separately. A new tool defaults to discovery even if its category is `control`.
 `trace_query` and `batch_create` are deferred capabilities.
 
 At run start and subsequent model boundaries, the host refreshes three contextual
@@ -715,8 +713,10 @@ reasoning controls are host-managed and excluded from discovery; task history
 queries remain discoverable. Children retain their driver's selected capabilities
 and do not automatically gain root-chat controls. Resumed runs keep discovered
 capabilities and their expansion counter but recompute state-dependent controls.
-Contextual controls are protected during optional-schema compaction, and changed
-surfaces are revalidated against model limits before the next model request.
+At every boundary the host rechecks live registrations and authorization,
+rebuilds schemas, preserves the active plan exit and prioritizes contextual
+controls when fitting the prompt. If a declared model limit or the actual
+window cannot fit a minimal tool path, admission stops before the request.
 The run manifest and capability event record the effective initial catalog;
 subsequent model-context events record the actual schemas at each boundary.
 
@@ -733,12 +733,12 @@ or bypass provider configuration, permission checks, or fetch network policy.
 search is not a prerequisite. The model should fetch when page details,
 verification, or source text are needed.
 
-A local-write or unknown-effect pinned capability also causes `verify` to be
-exposed when available. It is a policy companion and cannot be silently removed
-to satisfy a soft count target; declared model schema limits fail closed instead.
-
-Pinned skill tools are optional capabilities, not hard run requirements. A model
-without tool calling may still execute the skill instructions without them.
+An enabled explicit skill pin on a tool-capable model stays in the catalog
+through compaction and checkpoint recovery. Local-write and unknown-effect pins
+travel with `verify`. Losing a required registration or its verification companion
+blocks the run. Historical continuity hints remain optional. A skill's
+`allowed-tools` list does not force a text-only model to use tools or grant
+permission to execute a call.
 Attachment resolver tools are hard requirements because the current message
 cannot be grounded without resolving its managed assets. Patterned rules such as
 `bash(git diff *)` pin only `bash`; the full pattern travels separately on the

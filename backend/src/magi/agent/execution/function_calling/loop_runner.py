@@ -124,30 +124,19 @@ class FunctionCallingLoopRunner:
                     failure_reason="lookup_completion_blocked",
                 )
             return resolved
-        capability_outcome = await self._model_capability_flow.prepare(
-            state=state,
-            run_input=run_input,
-            control=control,
-            thinking_depth=self._resolve_effective_reasoning_depth(state),
-        )
-        if capability_outcome is not None:
-            return capability_outcome
         while state.iteration < run_input.max_iterations:
             boundary_outcome = await self._poll_control_boundary(state, control, run_input)
             if boundary_outcome is not None:
                 return boundary_outcome
-            changed = await refresh_contextual_tools(
-                self._host, state=state, run_input=run_input
+            await refresh_contextual_tools(self._host, state=state, run_input=run_input)
+            capability_outcome = await self._model_capability_flow.prepare(
+                state=state,
+                run_input=run_input,
+                control=control,
+                thinking_depth=self._resolve_effective_reasoning_depth(state),
             )
-            if changed:
-                capability_outcome = await self._model_capability_flow.prepare(
-                    state=state,
-                    run_input=run_input,
-                    control=control,
-                    thinking_depth=self._resolve_effective_reasoning_depth(state),
-                )
-                if capability_outcome is not None:
-                    return capability_outcome
+            if capability_outcome is not None:
+                return capability_outcome
             context_failure = await self._host._prepare_context_for_model(state)
             if context_failure is not None:
                 return cast(ExecutionOutcome, context_failure)
@@ -267,6 +256,12 @@ class FunctionCallingLoopRunner:
         state.requires_authorization = run_input.before_dispatch is not None
         state.allow_memory_lookup = run_input.allow_memory_lookup
         state.instruction_version = max(run_input.run_revision, checkpoint.instruction_version if checkpoint else 0)
+        state.required_tool_names = {
+            name for key in ("required_tools", "pinned_tools")
+            for name in run_input.capability_resolution.get(key, ())
+        }
+        if checkpoint is not None:
+            state.required_tool_names.update(checkpoint.required_tool_names)
         state.model_capabilities = run_input.model_capabilities
         state.reasoning_policy = run_input.reasoning_policy
         if checkpoint is not None:
