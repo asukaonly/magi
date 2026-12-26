@@ -521,6 +521,25 @@ model input is identical, the API reports this and skips inference unless
 the user explicitly requests a new sample. Keys store no transcript and
 authorize no memory access.
 
+A separate, explicit `current` setting is available for a saved persona.
+`TrialRelationship` binds the canonical local owner, the selected persona
+ID, saved revision and presentation language. Each request reads fresh
+relationship and milestone snapshots and uses normal authorized profile,
+norm, journal and original-exchange readers. The external brief requires
+the existing natural-association grant. The optional SQLite reads are
+read-only even when nested. No active persona switch, formal session,
+attention workbench, session tone, tool, post-turn hook or growth writer
+participates. A different active persona cannot lend its relationship.
+
+The service signs the visible trial prefix (ten complete rounds maximum)
+and its evidence with process-local keys. Each continuation rechecks the
+originals even during projection lag. Authorization is checked during
+assembly, after provider queue admission and before releasing the buffered
+answer. A change in the saved revision, governing consent, corrections,
+forgetting, selected evidence, provider or relationship requires a fresh
+trial. An unavailable reader cannot silently switch to first contact.
+A trial receipt conveys no permission and stores no transcript on the host.
+
 Onboarding persona preview uses the same first-turn prompt assembly,
 `PersonaTurnPlanner`, universal chat voice rules, and conversation-rhythm
 validation as normal chat. It must not maintain a separate, reduced persona

@@ -1,6 +1,6 @@
 """HTTP API for /chat/preview — returns timed persona preview bubbles.
 
-Three production wiring concerns are deliberately deferred until the dependency
+Production wiring concerns are deliberately deferred until the dependency
 callables fire on first request:
 - ``persona_loader_dep`` resolves a ``(seed_slug, locale)`` pair to a complete
   persona config. The production implementation reads the bundled preset
@@ -13,12 +13,16 @@ callables fire on first request:
   ``(*, system_prompt, messages, model) -> AsyncIterator[str]`` shape.
 - ``core_model_dep`` returns the ``core`` scenario's currently-selected model
   id from the live config.
+- ``relationship_dep`` only resolves for explicit saved-persona trials.
 
 Tests inject their own callables for isolation.
 """
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
+from contextlib import nullcontext
+from functools import partial
 import time
 from typing import TYPE_CHECKING, Any, AsyncIterator, Callable, Optional
 
@@ -43,6 +47,9 @@ from magi.chat_preview import (
     run_preview,
 )
 from magi.chat_preview.comparison import TrialInputs
+from magi.chat_preview.relationship import (
+    TrialExpired, TrialRelationship, TrialRuntime, TrialSource, TrialUnavailable,
+)
 from magi.config import get_config
 from magi.core.chat_expression import parse_chat_expression
 from magi.core.logger import get_logger
@@ -84,6 +91,7 @@ def build_default_chat_preview_router(
     persona_loader_dep: PersonaLoaderDep,
     llm_call_dep: LLMCallDep,
     core_model_dep: CoreModelDep,
+    relationship_dep: Callable[[], TrialRuntime] | None = None,
 ) -> APIRouter:
     """Construct the router given dependency callables.
 
@@ -94,6 +102,14 @@ def build_default_chat_preview_router(
 
     @router.post("/chat/preview", response_model_exclude_none=True)
     async def chat_preview(request: PreviewMessageRequest) -> PreviewMessageResponse:
+        try:
+            return await preview(request)
+        except TrialExpired:
+            raise HTTPException(status_code=409, detail="Preview context changed") from None
+        except TrialUnavailable:
+            raise HTTPException(status_code=503, detail="Relationship preview unavailable") from None
+
+    async def preview(request: PreviewMessageRequest) -> PreviewMessageResponse:
         logger.info(
             "chat_preview.request",
             seed_slug=request.seed_slug,
@@ -127,13 +143,27 @@ def build_default_chat_preview_router(
                 # Raises ValueError → 400 if the seed is unknown.
                 persona_config = resolve_persona(request.seed_slug, language.locale)
 
-            prompt_package = await build_preview_prompt_package(
-                persona_config=persona_config,
-                user_message=request.message.content,
-                conversation_language=language,
-                task_category=trial.category if trial else "chat",
-                simulated_stage=trial.mode if trial and trial.mode in ("familiar", "close") else None,
-            )
+            history = [(turn.role, turn.content) for turn in request.history]
+            relationship = None
+            if trial and trial.mode == "current":
+                if (not relationship_dep or not trial.persona_id or trial.expected_updated_at is None
+                        or not trial.presentation_locale):
+                    raise TrialUnavailable
+                source = TrialSource(trial.persona_id, trial.expected_updated_at, trial.presentation_locale)
+                relationship = TrialRelationship(relationship_dep(), source, persona_config, language, trial.category)
+                await relationship.prepare(history, trial.history_key)
+
+            with relationship.reading() if relationship else nullcontext():
+                prompt_package = await build_preview_prompt_package(
+                    persona_config=persona_config,
+                    user_message=request.message.content,
+                    conversation_language=language,
+                    task_category=trial.category if trial else "chat",
+                    simulated_stage=trial.mode if trial and trial.mode in ("familiar", "close") else None,
+                    relationship=relationship,
+                )
+            if relationship:
+                await relationship.verify(prompt_package)
             llm_override = _normalize_llm_override(request.llm_override)
             core_model = core_model_dep(llm_override)
             receipt = None
@@ -141,7 +171,7 @@ def build_default_chat_preview_router(
                 inputs = TrialInputs.capture(
                     package=prompt_package, llm=get_config().llm, model=core_model, language=language,
                     mode=trial.mode, category=trial.category,
-                    history=[(turn.role, turn.content) for turn in request.history],
+                    history=history, context_revision=relationship.revision if relationship else "",
                     message=request.message.content,
                 )
                 prior = trial.compare_with
@@ -156,6 +186,8 @@ def build_default_chat_preview_router(
                 if receipt.unchanged:
                     return PreviewMessageResponse(segments=[], trial=receipt)
             llm_call = llm_call_dep(llm_override)
+            if relationship:
+                llm_call = partial(llm_call, before_dispatch=partial(relationship.verify, prompt_package))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -180,6 +212,10 @@ def build_default_chat_preview_router(
             chunks.append(chunk)
 
         delivery = await _build_preview_delivery("".join(chunks))
+        if relationship and receipt:
+            await relationship.verify(prompt_package)
+            answer = delivery.reaction_emoji or "\n".join(item.content for item in delivery.segments)
+            receipt.history_key = relationship.next_key(history, request.message.content, answer)
         delivery.trial = receipt
         return delivery
 
@@ -294,9 +330,12 @@ def _default_llm_call_dep(
     adapter = resolve_adapter_for_scenario(
         LLMScenario.CORE, llm_settings=llm_override
     )
-    bridge = LLMProviderBridge(adapter)
-
-    async def invoke(*, system_prompt: str, messages: list[dict], model: str):
+    async def invoke(
+        *, system_prompt: str, messages: list[dict], model: str,
+        before_dispatch: Callable[[], Awaitable[None]] | None = None,
+    ) -> AsyncIterator[str]:
+        bridge = (LLMProviderBridge(adapter, before_dispatch=before_dispatch)
+                  if before_dispatch else LLMProviderBridge(adapter))
         started = time.monotonic()
         first_token_at: float | None = None
         char_count = 0
@@ -352,12 +391,33 @@ def _default_core_model_dep(llm_override: "LLMSettings | None" = None) -> str:
     return str(selection.model).strip()
 
 
+def _default_relationship_dep() -> TrialRuntime:
+    from magi.api.runtime_dependencies import get_api_runtime_dependencies
+    from magi.chat.provider import get_chat_store
+    from magi.personality.persona_journal_service import get_persona_journal_service
+
+    journal = get_persona_journal_service()
+    if not journal or get_api_runtime_dependencies().full_clear_recovery_pending:
+        raise TrialUnavailable
+    try:
+        store = get_chat_store()
+    except (RuntimeError, KeyError) as exc:
+        raise TrialUnavailable from exc
+
+    def available() -> bool:
+        return (not get_api_runtime_dependencies().full_clear_recovery_pending
+                and journal is get_persona_journal_service() and store is get_chat_store())
+
+    return TrialRuntime(journal, store, available)
+
+
 def _build_production_chat_preview_router() -> APIRouter:
     """Construct the chat preview router wired to live deps."""
     return build_default_chat_preview_router(
         persona_loader_dep=_default_persona_loader_dep,
         llm_call_dep=_default_llm_call_dep,
         core_model_dep=_default_core_model_dep,
+        relationship_dep=_default_relationship_dep,
     )
 
 

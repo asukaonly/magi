@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, TYPE_CHECKING
 
 from magi.context.assembler import PromptContextAssembler
 from magi.context.contracts import PromptPackage
@@ -13,6 +13,9 @@ from magi.personality.communication import ConversationLanguage
 from magi.personality.loader import PersonalityConfig
 from magi.personality.turn_planner import PersonaTurnPlanner
 
+if TYPE_CHECKING:
+    from .relationship import TrialRelationship
+
 
 async def build_preview_prompt_package(
     *,
@@ -21,15 +24,14 @@ async def build_preview_prompt_package(
     conversation_language: ConversationLanguage | None = None,
     task_category: Literal["chat", "analysis", "task"] = "chat",
     simulated_stage: Literal["familiar", "close"] | None = None,
+    relationship: TrialRelationship | None = None,
 ) -> PromptPackage:
     """Return the same persona-aware prompt package used by a first chat turn.
 
-    The service is intentionally ephemeral: it has no chat session, memory
-    provider, journal service, profile service, or tool catalog. Those normal
-    first-turn inputs stay empty. Declare the missing action capability in
-    the working layer, without changing the persona or cached system prompt.
+    Only the explicit current-relationship mode can supply read ports. No
+    preview can open a session, request tools or run turn postprocessing.
     """
-    persona_id = "onboarding-preview"
+    persona_id = relationship.persona_id if relationship else "onboarding-preview"
 
     def resolve_persona(_persona_id: str) -> dict[str, Any]:
         return {
@@ -38,7 +40,7 @@ async def build_preview_prompt_package(
             "config": persona_config,
         }
 
-    assembler = PromptContextAssembler()
+    assembler = relationship.assembler() if relationship else PromptContextAssembler()
     if simulated_stage:
         assembler.persona_turn_planner = PersonaTurnPlanner(preview_stage=simulated_stage)
     service = ContextAssemblyService(
@@ -46,13 +48,13 @@ async def build_preview_prompt_package(
         agent_type="chat",
         prompt_context_assembler=assembler,
         prompt_context_renderer=PromptContextRenderer(),
-        retrieval_memory_provider=None,
-        memory=None,
+        retrieval_memory_provider=relationship.retrieve if relationship else None,
+        memory=relationship,
         session_workspace_provider=None,
         persona_lookup=resolve_persona,
     )
     package = await service.build_prompt_package(
-        user_id="default_user",
+        user_id=relationship.user_id if relationship else "default_user",
         user_message=user_message,
         task_category=task_category,
         tools=[],
