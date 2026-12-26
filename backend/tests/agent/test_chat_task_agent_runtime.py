@@ -821,7 +821,8 @@ async def test_strict_cancel_waits_for_run_admission_boundary(monkeypatch) -> No
             ),
             system_prompt="Inspect the repository",
             selected_tools=[],
-            user_id="u-chat",
+            user_id=context.user_id,
+            session_id=context.session_id,
             max_iterations=1,
             control=context.control,
         )
