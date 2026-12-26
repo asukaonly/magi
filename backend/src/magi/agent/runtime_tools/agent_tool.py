@@ -83,6 +83,10 @@ class AgentTool(Tool):
             background_task_manager=background_task_manager,
         )
 
+    async def clear_user_content(self) -> None:
+        """Drain child work and discard retained assignments during a registry clear."""
+        await self._manager.clear_user_content()
+
     async def validate_parameters(
         self,
         parameters: Dict[str, Any],

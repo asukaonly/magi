@@ -1511,6 +1511,11 @@ appropriate when the parent can continue useful independent work before using
 - bounded iteration/await timeouts;
 - cancellation propagation and structured result validation.
 
+A registry-wide user content clear reaches the coordinator through the
+registered agent tool. The clear drains live workers and discards both
+pending and published runs, including retained prompts and results, before
+the registry resumes admission.
+
 Foreground and background children use the same typed result validator in
 `agent/execution/child_result.py`. A completed model call still needs a valid
 business result. Invalid and reported failures end as failed. Partial delivery

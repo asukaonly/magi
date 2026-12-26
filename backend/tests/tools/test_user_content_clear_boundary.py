@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from magi.agent.execution.child_preset import ChildRunPreset
-from magi.agent.workers.worker_manager import ChildRunCoordinator
+from magi.agent.runtime_tools import AgentTool
 from magi.agent.workers.worker_state import WorkerRunState
 from magi.tools.builtin.web_fetch_tool import WebFetchTool
 from magi.tools.builtin.web_search_tool import WebSearchTool
@@ -233,7 +233,11 @@ async def test_clear_boundary_erases_builtin_tool_caches() -> None:
 
 @pytest.mark.asyncio
 async def test_worker_manager_clear_cancels_runs_and_erases_retained_content() -> None:
-    manager = ChildRunCoordinator()
+    registry = ToolRegistry()
+    registry.register(AgentTool)
+    tool = registry.get_tool("agent")
+    assert isinstance(tool, AgentTool)
+    manager = tool._manager
     teardown_started = asyncio.Event()
     release_teardown = asyncio.Event()
 
@@ -271,15 +275,26 @@ async def test_worker_manager_clear_cancels_runs_and_erases_retained_content() -
     new_key = ("session-2", "run-2", 2)
     manager._cancelled_run_keys[old_key] = 1.0
 
-    clear_task = asyncio.create_task(manager.clear_user_content())
-    await teardown_started.wait()
-    await manager.cancel_run_workers(
-        session_id=new_key[0],
-        run_id=new_key[1],
-        run_revision=new_key[2],
-    )
-    release_teardown.set()
-    await clear_task
+    async def clear_registered_tools() -> None:
+        async with registry.user_content_clear_boundary():
+            assert not manager._runs
+            assert not manager._pending_runs
+
+    clear_task = asyncio.create_task(clear_registered_tools())
+    try:
+        await asyncio.wait_for(teardown_started.wait(), timeout=2)
+        assert not clear_task.done()
+        await manager.cancel_run_workers(
+            session_id=new_key[0],
+            run_id=new_key[1],
+            run_revision=new_key[2],
+        )
+    finally:
+        release_teardown.set()
+        if not teardown_started.is_set():
+            worker_task.cancel()
+        await asyncio.gather(worker_task, return_exceptions=True)
+        await asyncio.wait_for(clear_task, timeout=2)
 
     assert manager._runs == {}
     assert old_key not in manager._cancelled_run_keys
