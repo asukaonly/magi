@@ -356,6 +356,24 @@ class BatchStore:
         async with self._connect() as db:
             return await self._counts(db, job_id)
 
+    async def settled_report(self, job_id: str) -> tuple[BatchJob, dict[str, int]] | None:
+        """Read the manifest owner, final version and counts from one settled snapshot."""
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            await db.execute("BEGIN")
+            row = await (await db.execute(
+                """
+                SELECT * FROM batch_job WHERE job_id = ?
+                  AND status IN ('reconciling', 'done', 'partial', 'failed') AND NOT EXISTS (
+                    SELECT 1 FROM batch_item WHERE job_id = ?
+                      AND (lease_owner IS NOT NULL OR status IN ('running', 'pending'))
+                  )
+                """, (job_id, job_id),
+            )).fetchone()
+            if row is None:
+                return None
+            return _row_to_job(row), await self._counts(db, job_id)
+
     async def lease_owners(self, job_id: str) -> set[str]:
         """Ownership ends when the background task settles, never solely by wall time."""
         async with self._connect() as db:

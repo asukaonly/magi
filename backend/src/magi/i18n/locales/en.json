@@ -354,6 +354,7 @@
       "cold": "{name} is still getting to know you."
     },
     "outreach": {
+      "batch": "{done} of {total} completed. Pending review {review}, failed {failed}, skipped {skipped}.",
       "partial": "Background task partially completed. {facts}",
       "failed": "Background task failed.",
       "cancelled": "Background task cancelled.",

@@ -44,7 +44,8 @@ async def test_completion_routing_uses_trigger_instead_of_goal(monkeypatch, is_b
     await build_background_completion_producer(service)(task)
 
     if is_batch:
-        batch_intent.assert_awaited_once_with(task, "real-job")
+        from magi.agent.batch.contracts import BatchRunIdentity
+        batch_intent.assert_awaited_once_with(task, BatchRunIdentity("real-job", "real-lease"))
     else:
         batch_intent.assert_not_awaited()
     service.submit.assert_awaited_once_with(intent)

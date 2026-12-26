@@ -22,7 +22,7 @@ from ..background import (
     BackgroundTask, BackgroundTaskAdmissionBlockedError, BackgroundTaskSpec, BackgroundTaskTriggerSource,
 )
 from ..background.contracts import BackgroundTaskStatus
-from .contracts import BatchJob, BatchJobStatus, BatchRunIdentity
+from .contracts import BatchJobStatus, BatchRunIdentity
 from .runner import (
     build_batch_goal,
     replenish_job,
@@ -122,17 +122,6 @@ class BatchDriver:
         self._manager.register_trigger_guard("batch", self.verify_lease)
         self._manager.add_listener(self.on_terminal)
 
-    @staticmethod
-    def _owns(task: BackgroundTask, job: BatchJob, identity: BatchRunIdentity) -> bool:
-        return (
-            task.task_id == identity.lease_owner
-            and identity.job_id == job.job_id
-            and task.spec.user_id == job.owner
-            and task.spec.session_id == job.origin_session_id
-            and task.spec.origin_turn_id == job.origin_turn_id
-            and task.spec.workspace_path == job.seed_spec.get("root")
-        )
-
     async def verify_lease(self, task: BackgroundTask) -> None:
         """Do not let pending, superseded, paused or cross-scope tasks execute."""
         identity = BatchRunIdentity.from_trigger(task.spec.trigger)
@@ -142,7 +131,7 @@ class BatchDriver:
         if root and not await asyncio.to_thread(_valid_workspace, root):
             raise PermissionError("Batch workspace has changed")
         if (
-            not job or not identity or not self._owns(task, job, identity)
+            not job or not identity or not identity.owns(task, job)
             or job.status is not BatchJobStatus.RUNNING
             or task.task_id not in await store.lease_owners(job.job_id)
         ):
@@ -174,7 +163,7 @@ class BatchDriver:
                     await store.settle_lease(job.job_id, owner, orphaned=True)
                     continue
                 identity = BatchRunIdentity.from_trigger(task.spec.trigger)
-                if identity is None or not self._owns(task, job, identity):
+                if identity is None or not identity.owns(task, job):
                     await store.settle_lease(job.job_id, owner, cancelled=True)
                 elif task.status in BackgroundTaskStatus.terminal():
                     await store.settle_lease(
@@ -203,7 +192,7 @@ class BatchDriver:
                 await store.settle_lease(job_id, owner, orphaned=True)
                 continue
             identity = BatchRunIdentity.from_trigger(task.spec.trigger)
-            if not identity or not self._owns(task, job, identity) or task.status.is_terminal:
+            if not identity or not identity.owns(task, job) or task.status.is_terminal:
                 await store.settle_lease(job_id, owner, cancelled=True)
             else:
                 await self._manager.cancel(owner, reason="batch_paused")
@@ -216,7 +205,7 @@ class BatchDriver:
             return
         store = self._store_factory()
         job = await store.get_job(identity.job_id)
-        if job is None or not self._owns(task, job, identity):
+        if job is None or not identity.owns(task, job):
             return
         settled = await store.settle_lease(
             job.job_id, identity.lease_owner, cancelled=task.status is BackgroundTaskStatus.CANCELLED,

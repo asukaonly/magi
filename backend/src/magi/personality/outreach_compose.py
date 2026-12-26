@@ -27,6 +27,15 @@ _GROUNDING_GUARD = (
     "character, end by offering the obvious next step. Output ONLY the message."
 )
 
+def render_batch_report(counts: dict[str, int]) -> str:
+    """Render settled counts without turning incomplete work into a success claim."""
+    return t(
+        "personality.outreach.batch", language=ConversationLanguage.configured().locale,
+        total=sum(counts.values()), done=counts.get("done", 0), failed=counts.get("failed", 0),
+        review=counts.get("needs_review", 0), skipped=counts.get("skipped", 0),
+    )
+
+
 def render_outreach_line(*, kind: str, facts: str) -> str:
     """Keep the accepted answer intact and render only controlled status reasons."""
     locale = ConversationLanguage.configured().locale

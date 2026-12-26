@@ -11,7 +11,7 @@ from ..bootstrap.lifecycle import LifecycleModule
 from ..channels.delivery_router import DeliveryRouter
 from ..chat import get_chat_read_service
 from ..core.logger import get_logger
-from ..personality.outreach_compose import compose_outreach_line
+from ..personality.outreach_compose import compose_outreach_line, render_batch_report
 from ..scheduler.contracts import ScheduledTargetType
 from .contracts import OutreachIntent
 from .executor import DesktopTranscriptExecutor, ExternalChannelExecutor
@@ -168,6 +168,8 @@ class OutreachModule(LifecycleModule):
 
     @staticmethod
     async def _compose(intent: OutreachIntent) -> str:
+        if intent.payload.get("batch_job_id"):
+            return render_batch_report(intent.payload["counts"])
         return await compose_outreach_line(
             kind=intent.kind.value,
             title=intent.title,

@@ -354,6 +354,7 @@
       "cold": "{name} 还在认识你 · 跟我多聊聊"
     },
     "outreach": {
+      "batch": "共 {total} 项，已完成 {done} 项，待复核 {review} 项，失败 {failed} 项，跳过 {skipped} 项。",
       "partial": "后台任务部分完成，{facts}",
       "failed": "后台任务未能完成。",
       "cancelled": "后台任务已取消。",

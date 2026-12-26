@@ -7,11 +7,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from magi_plugin_sdk.run_trigger import RunTrigger
+
+if TYPE_CHECKING:
+    from ..background.contracts import BackgroundTask
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +37,18 @@ class BatchRunIdentity:
         if not isinstance(lease_owner, str) or not lease_owner.strip():
             raise ValueError("Batch trigger must contain a lease owner")
         return cls(job_id=job_id, lease_owner=lease_owner)
+
+    def owns(self, task: BackgroundTask, job: BatchJob) -> bool:
+        """Use one origin check for dispatch, recovery, settlement and reporting."""
+        spec = task.spec
+        return (
+            task.task_id == self.lease_owner and self.job_id == job.job_id
+            and spec.user_id == job.owner and spec.session_id == job.origin_session_id
+            and spec.origin_turn_id == job.origin_turn_id
+            and spec.workspace_path == job.seed_spec.get("root")
+            and spec.execution_preset == "batch" and not spec.allow_memory_lookup
+            and spec.trigger is not None and spec.trigger.requester == job.owner
+        )
 
 
 class BatchJobStatus(str, Enum):

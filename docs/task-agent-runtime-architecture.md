@@ -2084,7 +2084,9 @@ exhausted in the same transaction that decides the manifest status.
 Conflicting result keys identify items for versioned review with their
 reported results retained. Unresolved reviews stay in reconciliation.
 Exhausted failures yield a partial or failed job according to whether
-other items succeeded.
+other items succeeded. A batch notification takes its version, owner and
+counts from one settled manifest snapshot. Reports awaiting review are
+partial. The local renderer shows the counts without invoking a model.
 
 `BatchDriver` and its event-driven runner are the only batch execution path.
 Each lease starts a bounded background run; the terminal listener replenishes
