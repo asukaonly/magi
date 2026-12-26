@@ -11,7 +11,8 @@ import pytest
 from magi_plugin_sdk.storage_models.chat_model_context import (
     ModelContextItemKind, infer_model_context_item_kind,
 )
-from magi.agent.execution.context_compactor import ContextCompactor, _render_content_for_summary
+from magi.agent.execution.context_compactor import ContextCompactor
+from magi.agent.execution.compaction_prompt import render_summary_transcript
 from magi.agent.execution.function_calling.required_recall import personal_fact_call
 from magi.agent.execution.function_calling.tools import build_tools_parameter
 from magi.llm.anthropic import AnthropicAdapter
@@ -119,7 +120,7 @@ async def test_native_blocks_survive_storage_compaction_and_parallel_results(str
         assert [call.id for call in result.tool_calls] == ["a", "b"]
         assert result.assistant_message["content"] == blocks
         assert infer_model_context_item_kind(result.assistant_message) is ModelContextItemKind.ASSISTANT_TOOL_CALL
-        assert "marker" not in _render_content_for_summary(blocks)
+        assert "marker" not in render_summary_transcript([result.assistant_message])
         group = [
             result.assistant_message,
             {"role": "tool", "tool_call_id": "b", "content": "two"},

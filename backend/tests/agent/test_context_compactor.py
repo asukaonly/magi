@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from magi.llm.provider_bridge import ProviderResponse
+from magi.agent.execution.compaction_prompt import render_summary_transcript
 from magi.agent.execution.context_compactor import (
     ContextCompactor,
     CompactionResult,
@@ -137,7 +138,7 @@ class TestGroupMessagesByUserTurn:
 
 def test_summary_renderer_replaces_inline_image_bytes_with_marker() -> None:
     image_data = "A" * 600_000
-    rendered = ContextCompactor._render_messages_for_summary(
+    rendered = render_summary_transcript(
         [
             {
                 "role": "user",
@@ -876,11 +877,28 @@ class TestLLMCompact:
 
 
 class TestRenderMessagesForSummary:
+    def test_native_replay_and_nested_media_are_excluded(self) -> None:
+        messages = [
+            {"role": "assistant", "content": [
+                {"type": "thinking", "thinking": "secret draft", "signature": "secret signature"},
+                {"type": "output_text", "text": "visible answer"},
+                {"type": "provider_extension", "opaque": "secret bytes"},
+            ], "responses_replay": [{"encrypted_content": "secret replay"}]},
+            {"role": "user", "content": [{"type": "tool_result", "content": [
+                {"type": "image", "source": {"data": "secret image"}},
+                {"type": "text", "text": "visible result"},
+            ]}]},
+        ]
+
+        rendered = render_summary_transcript(messages)
+        assert "secret" not in rendered
+        assert "visible answer" in rendered and "visible result" in rendered
+        assert "[image input]" in rendered
+
     def test_tool_result_is_not_truncated_again_before_summary(self) -> None:
         long_content = "result-start-" + ("x" * 3000) + "-result-end"
         msgs = [{"role": "tool", "tool_call_id": "t1", "content": long_content}]
-        c = ContextCompactor()
-        rendered = c._render_messages_for_summary(msgs)
+        rendered = render_summary_transcript(msgs)
         assert long_content in rendered
         assert "result-start" in rendered
         assert "result-end" in rendered
@@ -899,9 +917,7 @@ class TestRenderMessagesForSummary:
                 ],
             }
         ]
-        c = ContextCompactor()
-
-        rendered = c._render_messages_for_summary(msgs)
+        rendered = render_summary_transcript(msgs)
 
         assert long_query in rendered
         assert "query-start" in rendered
@@ -925,9 +941,7 @@ class TestRenderMessagesForSummary:
                 ],
             }
         ]
-        c = ContextCompactor()
-
-        rendered = c._render_messages_for_summary(msgs)
+        rendered = render_summary_transcript(msgs)
 
         assert "search" in rendered
         assert "call-1" in rendered
@@ -950,7 +964,7 @@ class TestRenderMessagesForSummary:
         ],
     )
     def test_summary_renderer_preserves_roles_text_and_tool_arguments(self, message, expected):
-        assert ContextCompactor._render_messages_for_summary([message]) == expected
+        assert render_summary_transcript([message]) == expected
 
 
 # ---------------------------------------------------------------------------

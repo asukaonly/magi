@@ -1937,7 +1937,10 @@ Display-history pagination never defines model context. Under pressure, the
 runtime compactor creates a new immutable Working Surface revision while the
 prior revision and its model-call boundary remain readable until governed
 deletion. Compaction keeps complete protocol groups and tool-call identifiers.
-It excludes runtime-owned context envelopes from summary input, retains only the
+The compaction prompt renderer includes visible text, tool calls and results.
+Native reasoning, signatures and opaque extension data stay out of summary
+requests. Inline images become markers, including inside native tool results.
+The runtime compactor owns retention and summary budgets. It excludes runtime-owned context envelopes from summary input, retains only the
 latest Runtime World State, current Working Context, and active launch-only
 context as raw typed messages, and places them after the new compaction boundary.
 Before each ordinary model boundary, a changed Runtime World State replaces all
