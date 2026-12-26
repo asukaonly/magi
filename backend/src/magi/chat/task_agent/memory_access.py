@@ -2,17 +2,39 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from hashlib import sha256
 import json
+from typing import TYPE_CHECKING
 
 from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.delivery.routing import build_delivery_plan
-from magi.memory.use_context import OWNER_PRIVATE, UseContext
+from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 
 from .delivery_dispatch import ChatDeliveryDispatchPort
 from .record_lookup import asks_personal_fact, explicit_record_query
+
+
+if TYPE_CHECKING:
+    from .coordinator import ChatExecutionCoordinator
+
+
+@asynccontextmanager
+async def run_memory_scope(
+    context: ChatRuntimeContext, coordinator: ChatExecutionCoordinator | None,
+) -> AsyncIterator[None]:
+    """Deny inherited access for actor recovery contexts without an authenticated owner."""
+    if coordinator is not None and getattr(context, "user_id", None):
+        use = await coordinator.memory_use(context)
+    else:
+        use = UseContext.capture(
+            owner_id="", sender_ref="", persona_id=None, purpose="chat", visibility_scope="restricted",
+        )
+    with bind_use(use):
+        yield
 
 
 async def turn_memory_use(
