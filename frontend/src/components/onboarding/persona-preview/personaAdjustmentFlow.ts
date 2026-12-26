@@ -48,7 +48,7 @@ export async function runPersonaAdjustment({
     current_config: customDraft.config,
     instruction,
     scope: "auto",
-    target_language: locale === "zh" ? "Chinese" : "English",
+    target_language: (customDraft.authoringLocale ?? locale) === "zh" ? "Chinese" : "English",
     intent: customDraft.intent,
     llm_override: llmConfig,
   });

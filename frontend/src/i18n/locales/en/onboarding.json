@@ -293,6 +293,10 @@
     "chatAction": "Chat with me",
     "profileAction": "View profile",
     "createCustomTitle": "Create your own persona",
+    "authoringLanguage": {
+      "zh": "Draft language · Chinese",
+      "en": "Draft language · English"
+    },
     "createCustomHint": "Describe the persona you want in one sentence. If you reference an existing person or character, you can confirm and edit the source first.",
     "customDescriptionPlaceholder": "e.g. a sharp-tongued but caring coding buddy…",
     "generate": "Generate",

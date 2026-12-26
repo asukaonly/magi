@@ -1338,6 +1338,7 @@ describe('PersonaPreviewChat', () => {
       description: 'wise mentor',
       originalDescription: 'a wise mentor',
       revision: 1,
+      authoringLocale: 'en',
       config: originalConfig,
     };
     const adjustSpy = vi.spyOn(personasApi, 'adjust').mockResolvedValue({
@@ -1382,8 +1383,10 @@ describe('PersonaPreviewChat', () => {
         current_config: originalConfig,
         instruction: '回复短一点',
         scope: 'auto',
+        target_language: 'English',
       }),
     );
+    expect(mockStream.mock.calls[1][0].locale).toBe('zh');
     const draftCalls = onCustomPersonasChange.mock.calls;
     const adjustedDrafts = draftCalls[draftCalls.length - 1][0] as CustomPersonaDraft[];
     expect(adjustedDrafts[0].revision).toBe(2);

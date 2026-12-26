@@ -335,7 +335,10 @@ export function PersonaCreationPanel({
         ) : null}
       </motion.div>
 
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <span className="mr-auto text-xs text-muted-foreground" data-testid="persona-authoring-language">
+          {t(`personaPreview.authoringLanguage.${controller.authoringLocale}`)}
+        </span>
         <button
           type="button"
           onClick={onCancel}

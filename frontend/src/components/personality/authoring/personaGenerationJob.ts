@@ -78,6 +78,7 @@ export async function runPersonaGenerationJob({
 
   let workingDraft: PersonaCreationDraft = {
     ...sourceDraft,
+    authoringLocale: targetLanguage === "Chinese" ? "zh" : "en",
     phase: "generating",
     generationRequestId: existingJobId
       ? sourceDraft.generationRequestId

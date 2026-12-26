@@ -69,6 +69,7 @@ import {
   type FirstContextProgress,
 } from "./onboardingProgress";
 import { useOnboardingLlmSetup } from "./useOnboardingLlmSetup";
+import { personaAuthoringLocale } from "@/components/personality/authoring/personaCreationModel";
 import { usePersonaConfirmation } from "./usePersonaConfirmation";
 import { useFirstContextSubmission } from "./useFirstContextSubmission";
 import { waitForRuntimeReadyAfterOnboarding } from "./firstContextSubmissionFlow";
@@ -267,7 +268,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     const { values } = onboardingProgressRef.current;
     return { ...values, preferences: { ...values.preferences } };
   };
-  const seedLocale = communicationLanguage === "auto" ? onboardingLanguage : communicationLanguage;
+  const seedLocale = personaAuthoringLocale(communicationLanguage, onboardingLanguage);
   const preview = usePersonaPreviews(seedLocale);
   const selectedCustomPersona = useMemo(
     () => customPersonas.find((draft) => draft.slug === seedSlug) ?? null,

@@ -48,11 +48,12 @@ export function usePersonaGenerationController({
   onEditRequested,
 }: UsePersonaGenerationControllerOptions) {
   const { t } = useTranslation("onboarding");
-  const targetLanguage = locale === "zh" ? "Chinese" : "English";
   const [state, dispatch] = useReducer(
     personaGenerationReducer,
     createPersonaGenerationState(initialCreationDraft),
   );
+  const authoringLocale = state.creationDraft?.authoringLocale ?? locale;
+  const targetLanguage = authoringLocale === "zh" ? "Chinese" : "English";
   const creationDraftRef = useRef<PersonaCreationDraft | null>(
     initialCreationDraft ?? null,
   );
@@ -132,7 +133,10 @@ export function usePersonaGenerationController({
     const restored = creationDraftRef.current;
     if (!restored) return;
     if (restored.phase === "resolving" || restored.phase === "verifying") {
-      publishCreationDraft({ ...restored, phase: "editing" });
+      publishCreationDraft({
+        ...restored,
+        phase: restored.phase === "verifying" && restored.resolution ? "reviewing" : "editing",
+      });
       return;
     }
     if (
@@ -262,6 +266,7 @@ export function usePersonaGenerationController({
         if (!canConfirmReference(sourceDraft)) return;
         const retryDraft: PersonaCreationDraft = {
           ...sourceDraft,
+          authoringLocale,
           generationRequestId:
             sourceDraft.generationRequestId || createStableId(),
           generationJobId: sourceDraft.generationJobId,
@@ -283,6 +288,7 @@ export function usePersonaGenerationController({
       const resolvingDraft: PersonaCreationDraft = {
         ...sourceDraft,
         phase: "resolving",
+        authoringLocale,
       };
       publishCreationDraft(resolvingDraft, operationId);
       dispatch({ type: "setError", error: null });
@@ -336,6 +342,7 @@ export function usePersonaGenerationController({
       }
     }
   }, [
+    authoringLocale,
     beginOperation,
     disabled,
     targetLanguage,
@@ -435,6 +442,7 @@ export function usePersonaGenerationController({
     creationDraft?.phase === "failed";
 
   return {
+    authoringLocale,
     creationDraft,
     creationDraftRef,
     descriptionExpanded: state.descriptionExpanded,

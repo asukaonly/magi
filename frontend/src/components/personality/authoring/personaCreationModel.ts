@@ -1,4 +1,4 @@
-import type { LanguageCode } from "@/api/modules/config";
+import type { CommunicationLanguage, LanguageCode } from "@/api/modules/config";
 import type { PersonaSavePoint } from "@/components/personality/authoring/persistCustomPersona";
 import type {
   PersonaFidelityLevel,
@@ -33,8 +33,16 @@ export type GeneratedPersonaDraft = Omit<CustomPersonaDraft, "slug" | "saved"> &
   authoringLocale: LanguageCode;
 };
 
+export function personaAuthoringLocale(
+  communicationLanguage: CommunicationLanguage,
+  centerDefault: LanguageCode,
+): LanguageCode {
+  return communicationLanguage === "auto" ? centerDefault : communicationLanguage;
+}
+
 export interface PersonaCreationDraft {
   draftId: string;
+  authoringLocale?: LanguageCode;
   personaId: string;
   phase:
     | "editing"
@@ -80,15 +88,7 @@ export function errorCode(error: unknown): string | undefined {
 }
 
 export function createStableId(): string {
-  if (
-    typeof crypto !== "undefined" &&
-    typeof crypto.randomUUID === "function"
-  ) {
-    return crypto.randomUUID();
-  }
-  return `${Date.now().toString(36)}-${Math.random()
-    .toString(36)
-    .slice(2, 10)}`;
+  return crypto.randomUUID();
 }
 
 export function createEmptyCreationDraft(): PersonaCreationDraft {
@@ -328,6 +328,7 @@ export function createReferenceEditDraft(
   return {
     draftId: createStableId(),
     personaId: customDraft.personaId,
+    authoringLocale: customDraft.authoringLocale,
     phase: "reviewing",
     description:
       customDraft.originalDescription || customDraft.description,

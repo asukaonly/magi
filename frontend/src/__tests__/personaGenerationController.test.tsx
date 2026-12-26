@@ -9,6 +9,7 @@ import {
 import { runPersonaGenerationJob } from "@/components/personality/authoring/personaGenerationJob";
 import {
   createEmptyCreationDraft,
+  personaAuthoringLocale,
   type PersonaCreationDraft,
 } from "@/components/personality/authoring/personaCreationModel";
 import { usePersonaGenerationController } from "@/components/personality/authoring/usePersonaGenerationController";
@@ -149,6 +150,39 @@ describe("persona generation operation ownership", () => {
     );
   });
 
+  it.each([
+    ["zh", "en", "zh"], ["en", "zh", "en"], ["auto", "zh", "zh"], ["auto", "en", "en"],
+  ] as const)("selects %s against center default %s", (preference, center, expected) => {
+    expect(personaAuthoringLocale(preference, center)).toBe(expected);
+  });
+
+  it("pins intent, verification and generation to the language used when the draft was submitted", async () => {
+    const identity = ambiguousResolution("Sage").data;
+    const resolve = vi.spyOn(personasApi, "resolveGenerationIntent").mockResolvedValue({
+      success: true, message: "ok", data: { ...identity, status: "resolved" },
+    });
+    const verify = vi.spyOn(personasApi, "verifyReferenceIdentity").mockResolvedValue({
+      success: true, message: "ok",
+      data: { status: "verified", confidence: 1, requires_confirmation: false, sources: [], alternatives: [] },
+    });
+    const generate = vi.spyOn(personasApi, "generateWithProgress").mockResolvedValue({
+      success: true, message: "ok", data: generatedConfig(),
+    });
+    const options = controllerOptions({ ...createEmptyCreationDraft(), description: "A mentor" });
+    const { result, rerender } = renderHook(
+      (locale: "en" | "zh") => usePersonaGenerationController({ ...options, locale }),
+      { initialProps: "en" as "en" | "zh" },
+    );
+    await act(() => result.current.handleResolveOrGenerate());
+    expect(resolve.mock.calls[0][0].target_language).toBe("English");
+    expect(result.current.creationDraft?.authoringLocale).toBe("en");
+    rerender("zh");
+    await act(() => result.current.handleResolveOrGenerate());
+    expect(verify.mock.calls[0][0].target_language).toBe("English");
+    expect(generate.mock.calls[0][0].target_language).toBe("English");
+    expect(options.onGenerated).toHaveBeenCalledWith(expect.objectContaining({ authoringLocale: "en" }), undefined);
+  });
+
   it("resumes a restored start request with the same request id", async () => {
     const generationSpy = vi
       .spyOn(personasApi, "generateWithProgress")
@@ -162,6 +196,7 @@ describe("persona generation operation ownership", () => {
       ...createEmptyCreationDraft(),
       phase: "generating",
       description: "restored request",
+      authoringLocale: "en",
       referenceConfirmed: true,
       generationRequestId: "request-stable",
     };
@@ -176,6 +211,7 @@ describe("persona generation operation ownership", () => {
       "request-stable",
     );
     expect(generationSpy.mock.calls[0][2]).toBeUndefined();
+    expect(generationSpy.mock.calls[0][0].target_language).toBe("English");
   });
 });
 
