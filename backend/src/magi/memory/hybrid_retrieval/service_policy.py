@@ -3,13 +3,27 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..answer_support import is_fact_question
 from .answerability import (
     extract_comparison_spans,
     extract_query_tokens,
     extract_quoted_spans,
     has_temporal_anchor,
 )
-from .models import RetrievalPayload
+from .models import RetrievalPayload, RetrievalQuery
+
+
+def is_original_browse(request: RetrievalQuery) -> bool:
+    """Use the same boundary for browsing hints and optional expansion shortcuts."""
+    return (
+        request.interactive_search
+        and not request.query_mode
+        and not request.archive_cursor
+        and not request.for_finding_projection
+        and not request.include_conversation
+        and not is_fact_question(request.query)
+    )
+
 
 def plan_signature(plan: Any) -> tuple[str, str, bool]:
     content_query = getattr(getattr(plan, "conditions", None), "content_query", "") or ""

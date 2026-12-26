@@ -7,7 +7,7 @@ from typing import Any, Optional, Protocol, cast
 
 from ...core.operation_timing import measure
 from ...utils.diagnostic_logging import full_content_logging_enabled
-from ..answer_support import is_fact_question, requested_fact
+from ..answer_support import requested_fact
 from .evidence_selection import is_single_fact
 from .handlers import L1Handler, L2Handler, L3Handler, L4Handler
 from .grounding_filter import GroundingFilter
@@ -18,7 +18,7 @@ from .models import (
 from .service_backstops import HybridRetrievalBackstopMixin
 from .service_plan_augmentation import HybridRetrievalPlanAugmentationMixin
 from .service_plan_execution import execute_layer_plan
-from .service_policy import count_payload_results, rule_backstop_reason
+from .service_policy import count_payload_results, is_original_browse, rule_backstop_reason
 from .service_query_expansion import HybridRetrievalQueryExpansionMixin
 
 logger = logging.getLogger(__name__)
@@ -30,14 +30,14 @@ def _can_omit_redundant_expansion(
     request: RetrievalQuery, decision: IntentDecision, payload: RetrievalPayload, config: RetrievalConfig,
 ) -> bool:
     """Limit coverage checks to automatic, ordinary original-record browsing."""
-    if not request.interactive_search or request.query_mode or request.archive_cursor or request.include_conversation:
+    if not is_original_browse(request):
         return False
     mode = payload.trace.get("resolved_query_mode")
     shape = decision.recall_shape
     if mode == "exact_fact":
         # A mode alone cannot distinguish a search term from a request for proof.
         if (decision.source != "llm" or shape.desired_coverage != "sample"
-                or is_fact_question(request.query) or payload.trace.get("assertion_semantic_incomplete")
+                or payload.trace.get("assertion_semantic_incomplete")
                 or any(plan.get("status") != "ok" for plan in payload.trace.get("plan_executions", []))):
             return False
     elif mode != "event_stream":

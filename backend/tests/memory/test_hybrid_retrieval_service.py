@@ -333,6 +333,7 @@ async def test_standalone_expansion_requires_room_for_another_original():
         await run()
         expansion.assert_awaited_once()
         service._memory.archives.is_empty.side_effect = None
+        service._memory.archives.is_empty.return_value = True
         with patch.object(service._config, "confidence_fallback_enabled", True):
             await run()
             expansion.assert_awaited_once()
@@ -340,6 +341,8 @@ async def test_standalone_expansion_requires_room_for_another_original():
             {"query": replace(request, interactive_search=False)},
             {"query": replace(request, query="京都")},
             {"query": replace(request, include_conversation=True)},
+            {"query": replace(request, for_finding_projection=True)},
+            {"query": replace(request, query="Kyoto?"), "events": [{"event_id": "one", "content": "Kyoto?"}]},
             {"query": replace(request, archive_cursor="x" * 32)},
             {"intent": replace(decision, recall_shape=RecallShape(operation="count"))},
             {"intent": replace(decision, expanded_queries=["京都"])},

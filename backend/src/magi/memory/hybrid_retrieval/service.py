@@ -8,7 +8,6 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from ...core.operation_timing import measure, timing_scope
 from ...config import AppConfig
-from ..answer_support import is_fact_question
 from ..event_retrieval import capture_search_coverage
 from ..use_context import current_use, native_chat
 from ..context_scope import (
@@ -38,6 +37,7 @@ from .model_egress import apply_llm_egress_privacy
 from .manifest_selector import ManifestSelector
 from .result_fusion import ResultFusion
 from .service_execution import HybridRetrievalExecutionMixin
+from .service_policy import is_original_browse
 from .service_postprocessing import HybridRetrievalPostProcessingMixin
 
 logger = logging.getLogger(__name__)
@@ -458,13 +458,7 @@ class HybridRetrievalService(
             context_scope=dict(request.context_scope or {}),
             query_mode_hint=mode_context.intent_query_mode_hint,
             l1_limit=request.limit,
-            purpose=(
-                "browse_originals"
-                if request.interactive_search and not request.query_mode and not request.archive_cursor
-                and not request.for_finding_projection and not request.include_conversation
-                and not is_fact_question(request.query)
-                else "general"
-            ),
+            purpose="browse_originals" if is_original_browse(request) else "general",
         )
 
     def _apply_intent_decision(
