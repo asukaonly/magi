@@ -24,6 +24,7 @@ from magi.config.local_embedding_registry import get_local_embedding_registry
 from magi.core.container import get_container
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.onnx_variants import resolve_variant_name
+from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 from magi.plugins.projections import PluginProjectionService
 from magi.plugins.sources import SourceRegistry
 from magi.tools.builtin.memory_query_tool import MemoryQueryTool
@@ -166,7 +167,12 @@ async def test_recall_challenge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
             for qid, group, question, gold in questions:
                 probe.clear()
                 start = time.perf_counter()
-                result = await MemoryQueryTool().execute({"query": question, "limit": _LIMIT}, context)
+                # The challenge enters at the tool, after chat normally binds the owner turn.
+                with bind_use(UseContext.capture(
+                    owner_id="local_user", sender_ref="local_user", persona_id=None, purpose="chat",
+                    visibility_scope=OWNER_PRIVATE, explicit_lookup=True,
+                )):
+                    result = await MemoryQueryTool().execute({"query": question, "limit": _LIMIT}, context)
                 elapsed = (time.perf_counter() - start) * 1000
                 assert result.success, (qid, result.error)
                 recall = result.data["recall"]
