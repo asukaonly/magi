@@ -17,6 +17,7 @@ from .archives.ports import ArchiveGovernanceUnavailable
 from .archives.progress import fingerprint
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .history_governance import governance_revision, governed_history
+from .statements import private_statement
 from .use_context import current_use, private_original
 from .hybrid_retrieval.retained_scope import RetainedSourceScope, current_retained_scope
 from .privacy_filter import requires_local_device
@@ -90,7 +91,13 @@ def history_event(event: Event, query: str = "") -> Event:
     else:
         preview = title or content[:100]
     compact = compact_source_title(preview, event["source"])
+    speaker = None
+    if event["source"] == "history_import":
+        statement = private_statement(event, owner_id=event.get("user_id") or "")
+        if statement:
+            speaker = {"role": statement.author_role, "name": statement.label}
     return {
+        **({"speaker": speaker} if speaker else {}),
         **({"compact_title": compact} if compact and compact != preview else {}),
         "event_id": event["event_id"], "timestamp": event["timestamp"], "source_type": event["source"],
         "title": preview, "summary": summary if isinstance(summary, str) and summary else content[:400],

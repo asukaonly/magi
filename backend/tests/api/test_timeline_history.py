@@ -43,6 +43,11 @@ async def test_public_history_routes_require_owner_and_guard(tmp_path, monkeypat
             assert (await client.post("find", json={"query": "new", "cursor": found.json()["next_cursor"]})).status_code == 409
             assert (await client.get("events/event/around?source_type=browser")).json()["after"] == []
             assert (await client.get("events/event/around")).json()["after"][0]["event_id"] == "near"
+            from memory.test_statement_partitions import imported
+            await memory.l1.store(imported())
+            history = (await client.post("find", json={"query": "吃辣"})).json()
+            assert history["events"][0]["speaker"] == {"role": "other", "name": "小周"}
+            assert "provider-user-101" not in str(history)
             monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: None)
             assert (await client.post("find", json={})).status_code == 503
     finally:

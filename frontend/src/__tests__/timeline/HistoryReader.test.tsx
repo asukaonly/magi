@@ -792,3 +792,18 @@ it('rejects excluded records on all explicitly active-only reads', async () => {
   await expect(historyApi.discover(query,new AbortController().signal)).rejects.toThrow('Unexpected related record');
   await expect(historyApi.around('Earlier',query)).rejects.toThrow('Unexpected archived neighbor');
 });
+
+it('distinguishes imported speakers and rejects forged role values', async () => {
+  const {find} = setup();
+  const page = result('Dinner');
+  const incoming = (role: string) => ({
+    ...page,
+    data: {...page.data, events: [{...page.data.events[0], source_type: 'history_import', speaker: {role, name: '小周'}}]},
+  });
+  transport.post.mockResolvedValueOnce(incoming('other')).mockResolvedValueOnce(incoming('confirmed-user'));
+  await find('Dinner');
+  expect(await screen.findByText('小周')).toBeVisible();
+  expect(screen.getByText(/Other speaker/)).toBeVisible();
+  await find('Another');
+  expect(await screen.findByRole('alert')).toBeVisible();
+});

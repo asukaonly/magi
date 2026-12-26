@@ -966,6 +966,12 @@
       "clearSource": "取消来源筛选",
       "search": "查找",
       "archived": "已归档 · 只读",
+      "speaker": {
+        "owner": "你",
+        "other": "其他发言人",
+        "assistant": "导入的助手",
+        "unknown": "发言人未确认"
+      },
       "openExperience": "看这段经历",
       "original": "看原件",
       "match": {

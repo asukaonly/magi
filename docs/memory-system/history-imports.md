@@ -130,7 +130,9 @@ importer-format guarantee; host-reserved document identities are never accepted
 from platform adapters.
 
 Model recall preserves the imported speaker separately from the author of the
-current chat. The role and display label come from the governed record. A
+current chat. The role and display label come from the governed record. The Timeline
+history reader shows them on imported records, including an explicit unknown
+speaker state. It receives neither the provider account nor the speaker ID. A
 source- and session-scoped author reference distinguishes equal display names.
 Unknown authors remain unbound. An imported assistant never becomes the active
 persona. The body can quote another person, so the speaker alone does not

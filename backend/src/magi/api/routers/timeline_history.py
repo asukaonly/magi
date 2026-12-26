@@ -48,7 +48,13 @@ class DiscoveryRequest(HistoryScope):
         return self
 
 
+class HistorySpeaker(BaseModel):
+    role: Literal["owner", "other", "assistant", "unknown"]
+    name: str | None
+
+
 class HistoryEvent(BaseModel):
+    speaker: HistorySpeaker | None = None
     event_id: str
     timestamp: float
     title: str

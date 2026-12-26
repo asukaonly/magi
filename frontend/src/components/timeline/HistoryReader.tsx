@@ -212,6 +212,10 @@ export function HistoryReader({ onClose, initialSearch, initialSelecting, initia
       <div className="min-w-0 grow space-y-1.5 wrap-anywhere">
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <SourceIcon sourceType={record.source_type}/><span>{observationLabel(record.source_type, record.timestamp, t)}</span>
+          {record.speaker && <span className="font-medium">
+            {t(`timeline.find.speaker.${record.speaker.role}`)}
+            {record.speaker.name && <> · <bdi>{record.speaker.name}</bdi></>}
+          </span>}
           <time>{dateLabel(record.timestamp)}</time>
           {inExperience && <span>{t('timeline.find.alreadyIn')}</span>}
           {removed && <span>{t('timeline.find.excluded')}</span>}

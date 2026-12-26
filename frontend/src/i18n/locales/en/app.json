@@ -966,6 +966,12 @@
       "clearSource": "Clear source filter",
       "search": "Search",
       "archived": "Archived · read-only",
+      "speaker": {
+        "owner": "You",
+        "other": "Other speaker",
+        "assistant": "Imported assistant",
+        "unknown": "Unconfirmed speaker"
+      },
       "openExperience": "View experience",
       "original": "View originals",
       "match": {

@@ -6,6 +6,9 @@ const correction = z.enum(['later_corrected', 'uncorrected', 'unknown']);
 const historyEvent = z.object({
   event_id: id, timestamp: z.number(), title: z.string(), summary: z.string(), source_type: z.string(),
   compact_title: id.nullish(),
+  speaker: z.object({
+    role: z.enum(['owner', 'other', 'assistant', 'unknown']), name: id.nullable(),
+  }).nullish(),
   content: z.string(), match: z.enum(['title', 'content', 'time']),
   correction_status: correction,
   correction_event_id: id.nullable(), archived: z.boolean(),
