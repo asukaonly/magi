@@ -39,6 +39,7 @@ class BatchJobStatus(str, Enum):
     RUNNING = "running"
     PAUSED = "paused"
     RECONCILING = "reconciling"
+    PARTIAL = "partial"
     DONE = "done"
     FAILED = "failed"
 

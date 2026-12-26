@@ -74,6 +74,15 @@ class BatchItemUpdateTool(Tool):
                 error_code=ToolErrorCode.INVALID_PARAMETERS.value,
             )
 
+        for outcome in outcomes:
+            result = outcome.result
+            if isinstance(result, dict) and "dedup_key" in result and (
+                not isinstance(result["dedup_key"], str) or not result["dedup_key"].strip()
+            ):
+                return ToolResult(
+                    success=False, error="A deduplication key must be a non-empty string",
+                    error_code=ToolErrorCode.INVALID_PARAMETERS.value,
+                )
         store = default_batch_store()
         job = await store.get_job(job_id)
         if (

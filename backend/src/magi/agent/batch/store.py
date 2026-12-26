@@ -364,13 +364,17 @@ class BatchStore:
 
     # --- counts / reconcile ----------------------------------------------
 
+    @staticmethod
+    async def _counts(db: aiosqlite.Connection, job_id: str) -> dict[str, int]:
+        cur = await db.execute(
+            "SELECT status, COUNT(*) FROM batch_item WHERE job_id = ? GROUP BY status",
+            (job_id,),
+        )
+        return {status: count for status, count in await cur.fetchall()}
+
     async def status_counts(self, job_id: str) -> dict[str, int]:
         async with self._connect() as db:
-            cur = await db.execute(
-                "SELECT status, COUNT(*) FROM batch_item WHERE job_id = ? GROUP BY status",
-                (job_id,),
-            )
-            return {status: count for status, count in await cur.fetchall()}
+            return await self._counts(db, job_id)
 
     async def lease_owners(self, job_id: str) -> set[str]:
         """Ownership ends when the background task settles, never solely by wall time."""
@@ -383,7 +387,12 @@ class BatchStore:
 
     async def reconcile_scan(self, job_id: str) -> ReconcileReport:
         """Read item counts and conflicts without reclaiming live work."""
-        counts = await self.status_counts(job_id)
+        async with self._connect() as db:
+            await db.execute("BEGIN")
+            return await self._scan(db, job_id)
+
+    async def _scan(self, db: aiosqlite.Connection, job_id: str) -> ReconcileReport:
+        counts = await self._counts(db, job_id)
         total = sum(counts.values())
 
         non_terminal = (
@@ -394,33 +403,30 @@ class BatchStore:
         terminal_sum = sum(counts.get(s.value, 0) for s in TERMINAL_ITEM_STATUSES)
         complete = non_terminal == 0 and (terminal_sum == total)
 
-        conflicts = await self._dedup_conflicts(job_id)
+        conflicts = await self._dedup_conflicts(db, job_id)
         return ReconcileReport(
             job_id=job_id, counts=counts, total=total, conflicts=conflicts,
             complete=complete,
         )
 
-    async def _dedup_conflicts(self, job_id: str) -> list[tuple[str, str]]:
-        async with self._connect() as db:
-            db.row_factory = aiosqlite.Row
-            cur = await db.execute(
-                "SELECT item_id, result FROM batch_item WHERE job_id = ? AND status = 'done'",
-                (job_id,),
-            )
-            by_key: dict[str, str] = {}
-            conflicts: list[tuple[str, str]] = []
-            for row in await cur.fetchall():
-                result = _loads(row["result"])
-                if not isinstance(result, dict):
-                    continue  # tolerate legacy double-encoded / scalar results
-                key = result.get("dedup_key")
-                if not key:
-                    continue
-                if key in by_key:
-                    conflicts.append((by_key[key], row["item_id"]))
-                else:
-                    by_key[key] = row["item_id"]
-            return conflicts
+    @staticmethod
+    async def _dedup_conflicts(db: aiosqlite.Connection, job_id: str) -> list[tuple[str, str]]:
+        cur = await db.execute(
+            "SELECT item_id, result FROM batch_item WHERE job_id = ? AND status = 'done' ORDER BY item_id",
+            (job_id,),
+        )
+        by_key: dict[str, str] = {}
+        conflicts: list[tuple[str, str]] = []
+        for item_id, raw in await cur.fetchall():
+            result = _loads(raw)
+            key = result.get("dedup_key") if isinstance(result, dict) else None
+            if not isinstance(key, str) or not key.strip():
+                continue
+            if key in by_key:
+                conflicts.append((by_key[key], item_id))
+            else:
+                by_key[key] = item_id
+        return conflicts
 
     async def review_page(self, job_id: str, *, after: str, limit: int) -> list[BatchItem]:
         """List actionable review versions, excluding a still-running reporter."""
@@ -533,23 +539,46 @@ class BatchStore:
             await db.commit()
             return cur.rowcount > 0
 
-    async def finish_if_drained(self, job_id: str, status: BatchJobStatus) -> bool:
-        """A concurrent review or replenishment always wins over a stale final scan."""
+    async def finish_if_drained(self, job_id: str) -> bool:
+        """Decide the final status and publish reviewable conflicts in one snapshot."""
         async with self._connect() as db:
-            cur = await db.execute(
+            await db.execute("BEGIN IMMEDIATE")
+            eligible = await (await db.execute(
                 """
-                UPDATE batch_job SET status = ?, updated_at_ms = ?
-                WHERE job_id = ? AND status = 'running' AND NOT EXISTS (
+                SELECT 1 FROM batch_job WHERE job_id = ? AND status = 'running' AND NOT EXISTS (
                     SELECT 1 FROM batch_item WHERE job_id = ? AND (
                         lease_owner IS NOT NULL OR status IN ('running', 'pending')
                         OR (status = 'failed' AND attempts < batch_job.max_attempts)
-                        OR (status = 'needs_review' AND ? = 'done')
                     )
                 )
-                """, (status.value, _now_ms(), job_id, job_id, status.value),
+                """, (job_id, job_id),
+            )).fetchone()
+            if not eligible:
+                await db.rollback()
+                return False
+            report = await self._scan(db, job_id)
+            now = _now_ms()
+            if report.conflicts:
+                await db.executemany(
+                    """
+                    UPDATE batch_item SET status = 'needs_review', review_reason = 'duplicate_result',
+                        updated_at_ms = MAX(updated_at_ms + 1, ?)
+                    WHERE job_id = ? AND item_id = ? AND status = 'done'
+                    """,
+                    [(now, job_id, item_id) for item_id in {i for pair in report.conflicts for i in pair}],
+                )
+            if not report.complete or report.conflicts:
+                status = BatchJobStatus.RECONCILING
+            elif report.counts.get("failed"):
+                status = BatchJobStatus.PARTIAL if report.counts.get("done") else BatchJobStatus.FAILED
+            else:
+                status = BatchJobStatus.DONE
+            await db.execute(
+                "UPDATE batch_job SET status = ?, updated_at_ms = MAX(updated_at_ms + 1, ?) WHERE job_id = ?",
+                (status.value, now, job_id),
             )
             await db.commit()
-            return cur.rowcount > 0
+            return True
 
     async def requeue_retryable(
         self, job_id: str, max_attempts: int, *, now_ms: int | None = None

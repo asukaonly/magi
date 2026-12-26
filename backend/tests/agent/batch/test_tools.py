@@ -441,3 +441,17 @@ async def test_only_declared_handlers_and_explicit_tool_selection_are_supported(
     task = _runtime.get_optional_background_task_manager().enqueue.await_args.args[0]
     assert task.selected_tools == ["batch_item_update"]
     assert task.goal.startswith("Review file names")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["  ", ["nested"], {"bad": 1}, 42])
+async def test_invalid_dedup_key_fails_before_reporting(store, key):
+    job = await _seed_job(store, 1)
+    [leased] = await store.lease_next_batch(job.job_id, limit=1, lease_owner="A", now_ms=1)
+    result = await batch_item_update_tool.BatchItemUpdateTool().execute(
+        {"job_id": job.job_id, "updates": [
+            {"item_id": leased.item_id, "status": "done", "result": {"dedup_key": key}},
+        ]}, _ctx(task_id="A"),
+    )
+    assert result.error_code == "INVALID_PARAMETERS"
+    assert await store.status_counts(job.job_id) == {"running": 1}

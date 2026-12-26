@@ -153,3 +153,50 @@ async def test_disabled_runtime_pauses_running_manifest_before_reenable(store, r
             run.assert_not_awaited()
         finally:
             await manager.stop()
+
+
+@pytest.mark.asyncio
+async def test_conflict_is_reviewable_and_cannot_settle_before_lease_end(store):
+    import asyncio
+
+    job = await _job(store, 2)
+    items = await store.lease_next_batch(job.job_id, limit=2, lease_owner="first", now_ms=1)
+    await store.update_items(job.job_id, [
+        ItemOutcome(item.item_id, BatchItemStatus.DONE, result={"dedup_key": "shared"}) for item in items
+    ], lease_owner="first")
+    assert not await store.finish_if_drained(job.job_id)
+    assert await store.review_page(job.job_id, after="", limit=5) == []
+    assert await store.settle_lease(job.job_id, "first")
+    attempts = await asyncio.gather(*(store.finish_if_drained(job.job_id) for _ in range(3)))
+    assert sum(attempts) == 1
+    assert (await store.get_job(job.job_id)).status is BatchJobStatus.RECONCILING
+    first, second = await store.review_page(job.job_id, after="", limit=5)
+    for item in (first, second):
+        assert item.review_reason == "duplicate_result" and item.result["dedup_key"] == "shared"
+    assert await store.apply_review(job.job_id, first.item_id, "skip", review_version=first.updated_at_ms)
+    assert await store.apply_review(job.job_id, second.item_id, "approve", review_version=second.updated_at_ms)
+    assert not await store.finish_if_drained(job.job_id)
+    [updated] = await store.lease_next_batch(job.job_id, limit=2, lease_owner="next", now_ms=2)
+    assert updated.item_id == second.item_id
+    await store.update_items(job.job_id, [
+        ItemOutcome(updated.item_id, BatchItemStatus.DONE, result={"dedup_key": "shared"})
+    ], lease_owner="next")
+    assert await store.settle_lease(job.job_id, "next")
+    assert await store.finish_if_drained(job.job_id)
+    assert (await store.get_job(job.job_id)).status is BatchJobStatus.DONE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("include_success", "expected"), [
+    (False, BatchJobStatus.FAILED), (True, BatchJobStatus.PARTIAL),
+])
+async def test_exhausted_failure_is_not_success(store, include_success, expected):
+    job = await _job(store, 1 + int(include_success), max_attempts=1)
+    items = await store.lease_next_batch(job.job_id, limit=2, lease_owner="first", now_ms=1)
+    await store.update_items(job.job_id, [
+        ItemOutcome(item.item_id, BatchItemStatus.DONE if i else BatchItemStatus.FAILED)
+        for i, item in enumerate(items)
+    ], lease_owner="first")
+    assert await store.settle_lease(job.job_id, "first")
+    assert await store.finish_if_drained(job.job_id)
+    assert (await store.get_job(job.job_id)).status is expected

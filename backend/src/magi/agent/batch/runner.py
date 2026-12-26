@@ -98,10 +98,5 @@ async def replenish_job(
         store, job, enqueue_run=enqueue_run, target_n=target_n, now_fn=now_fn,
     )
     if started == 0:
-        report = await store.reconcile_scan(job.job_id)
-        status = (
-            BatchJobStatus.DONE if report.complete and not report.conflicts
-            else BatchJobStatus.RECONCILING
-        )
-        await store.finish_if_drained(job.job_id, status)
+        await store.finish_if_drained(job.job_id)
     return started

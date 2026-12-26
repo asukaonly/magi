@@ -2076,6 +2076,12 @@ status. The transaction both records the decision and marks the job runnable,
 unless explicitly paused. The driver immediately replenishes or closes the job
 and recovers a missed wake from durable status on startup. The next handler
 receives the reviewed decision in the item payload.
+Finalization checks that all owners have settled and retryable work is
+exhausted in the same transaction that decides the manifest status.
+Conflicting result keys identify items for versioned review with their
+reported results retained. Unresolved reviews stay in reconciliation.
+Exhausted failures yield a partial or failed job according to whether
+other items succeeded.
 
 `BatchDriver` and its event-driven runner are the only batch execution path.
 Each lease starts a bounded background run; the terminal listener replenishes

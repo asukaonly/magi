@@ -69,7 +69,7 @@ class BatchControlTool(Tool):
             "active_runs": len(await store.lease_owners(job.job_id)),
             "review_items": [
                 {"item_id": item.item_id, "review_version": item.updated_at_ms,
-                 "input": item.input, "reason": item.review_reason}
+                 "input": item.input, "result": item.result, "reason": item.review_reason}
                 for item in items[:20]
             ],
             "next_after": items[19].item_id if len(items) > 20 else None,
