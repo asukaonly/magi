@@ -42,10 +42,11 @@ function storedConfig(config: PersonalityConfig): string {
 }
 
 function matches(snapshot: PersonaDetail | null | undefined, draft: CustomPersonaWrite): snapshot is PersonaDetail {
+  const parsed = personalityConfigSchema.safeParse(snapshot?.config);
   return Boolean(snapshot && snapshot.persona_id === draft.personaId && !snapshot.is_builtin &&
     !snapshot.deleted_at && Number.isFinite(snapshot.updated_at) && snapshot.updated_at >= 0 &&
-    snapshot.locale === draft.locale && personalityConfigSchema.safeParse(snapshot.config).success &&
-    storedConfig(snapshot.config) === storedConfig(draft.config) &&
+    snapshot.locale === draft.locale && parsed.success &&
+    storedConfig(parsed.data) === storedConfig(draft.config) &&
     canonical(snapshot.reference_dossier ?? null) === canonical(draft.referenceDossier ?? null));
 }
 
