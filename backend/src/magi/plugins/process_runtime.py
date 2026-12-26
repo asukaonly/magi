@@ -46,6 +46,7 @@ from ..utils.worker_instance import duplicate_worker_lease
 from ..core.async_cleanup import finish_cleanup as _finish_cleanup
 from .process_broker import CapabilityBroker, CapabilityDenied
 from .process_confinement import plan_confinement
+from .process_invocation import HostCallback, SourceLease, WorkerInvocation
 
 
 class PluginProcessError(RuntimeError):
@@ -93,39 +94,6 @@ class ProcessLimits:
             or not 0 <= self.max_stderr_bytes <= MAX_FRAME_BYTES
         ):
             raise ValueError("Invalid worker resource bounds")
-
-
-@dataclass
-class _Invocation:
-    future: Future[Any]
-    identity: InvocationIdentity
-    loop: asyncio.AbstractEventLoop | None
-    deadline: float
-    bootstrap: bool = False
-    progress: Any = None
-    tool_context: Any = None
-    storage_handler: Any = None
-    callback_context: contextvars.Context | None = None
-
-
-@dataclass(eq=False)
-class _HostCallback:
-    parent: str
-    loop: asyncio.AbstractEventLoop
-    result: Future[Any]
-    settled: Future[None]
-    task: asyncio.Task[Any] | None = None
-    revoked: bool = False
-
-
-@dataclass
-class _SourceLease:
-    target: str
-    source_type: str
-    identity: InvocationIdentity
-    loop: asyncio.AbstractEventLoop
-    active: bool = True
-    stopping: Future[None] | None = None
 
 
 def _interpreter_paths(executable: str) -> dict[str, Any]:
@@ -183,18 +151,18 @@ class ProcessPluginProxy(Plugin):
         self.broker = broker or CapabilityBroker(connection)
         if self.broker.connection != connection:
             raise ValueError("Worker broker connection mismatch")
-        self._pending: dict[str, _Invocation] = {}
+        self._pending: dict[str, WorkerInvocation] = {}
         self._idle = threading.Event()
         self._idle.set()
-        self._cancelled: dict[str, _Invocation] = {}
+        self._cancelled: dict[str, WorkerInvocation] = {}
         self._lock = threading.RLock()
         self._closed = False
         self._draining = False
         self._failure: str | None = None
         self._failure_handler: Callable[[str], None] | None = None
-        self._host_callbacks: set[_HostCallback] = set()
+        self._host_callbacks: set[HostCallback] = set()
         self._callback_dispatches: dict[str, tuple[str, Future[None]]] = {}
-        self._source_leases: dict[str, _SourceLease] = {}
+        self._source_leases: dict[str, SourceLease] = {}
         self._source_stop_tasks: set[asyncio.Task[None]] = set()
         self._stderr = bytearray()
         self._callback_slots = threading.BoundedSemaphore(self.limits.max_inflight)
@@ -447,9 +415,8 @@ class ProcessPluginProxy(Plugin):
             if len(self._pending) + len(self._cancelled) >= self.limits.max_inflight:
                 raise PluginProcessError("Plugin worker request capacity exhausted")
             self._idle.clear()
-            self._pending[identifier] = _Invocation(
+            self._pending[identifier] = WorkerInvocation(
                 future, identity, loop, time.monotonic() + timeout, bootstrap, progress, tool_context, storage_handler,
-                contextvars.copy_context() if tool_context is not None else None,
             )
             try:
                 self._outbox.put_nowait(data)
@@ -659,7 +626,7 @@ class ProcessPluginProxy(Plugin):
             return {key: self._safe_args(item) for key, item in value.items()}
         return value
 
-    def _release_pending(self, identifier: str) -> _Invocation | None:
+    def _release_pending(self, identifier: str) -> WorkerInvocation | None:
         """Release a request under the worker lock and signal shutdown when drained."""
         call = self._pending.pop(identifier, None)
         if not self._pending:
@@ -800,7 +767,7 @@ class ProcessPluginProxy(Plugin):
         timeout: float,
     ) -> Any:
         """Track the actual host task, including cancellation cleanup, until settled."""
-        callback = _HostCallback(parent, loop, Future(), Future())
+        callback = HostCallback(parent, loop, Future(), Future())
         with self._lock:
             admitted = not self._closed and not self._draining
             invocation = self._pending.get(parent)
@@ -845,8 +812,8 @@ class ProcessPluginProxy(Plugin):
         try:
             # RPC callbacks enter from a worker thread. Only inherit the invoking host
             # task's authority, and keep parallel callback contexts independent.
-            ctx = invocation.callback_context if invocation else None
-            loop.call_soon_threadsafe(start, context=ctx.copy() if ctx is not None else None)
+            ctx = invocation.callback_context.copy() if invocation else contextvars.Context()
+            loop.call_soon_threadsafe(start, context=ctx)
         except RuntimeError:
             operation.close()
             complete(None)
@@ -857,7 +824,7 @@ class ProcessPluginProxy(Plugin):
             self._revoke_host_callback(callback)
             raise CapabilityDenied("Host callback deadline expired") from None
 
-    def _revoke_host_callback(self, callback: _HostCallback) -> None:
+    def _revoke_host_callback(self, callback: HostCallback) -> None:
         with self._lock:
             if callback.revoked:
                 return
@@ -870,7 +837,7 @@ class ProcessPluginProxy(Plugin):
                 # A closed loop cannot make progress; draining reports failure.
                 pass
 
-    def _revoke_host_callbacks(self, parent: str | None = None) -> list[_HostCallback]:
+    def _revoke_host_callbacks(self, parent: str | None = None) -> list[HostCallback]:
         with self._lock:
             callbacks = [
                 item for item in self._host_callbacks
@@ -881,7 +848,7 @@ class ProcessPluginProxy(Plugin):
         return callbacks
 
     async def _drain_host_callbacks(
-        self, callbacks: list[_HostCallback], *, parent: str | None = None
+        self, callbacks: list[HostCallback], *, parent: str | None = None
     ) -> None:
         with self._lock:
             completions = [
@@ -988,7 +955,7 @@ class ProcessPluginProxy(Plugin):
         with self._lock:
             if self._closed or self._draining:
                 raise CapabilityDenied("Source worker is not accepting subscriptions")
-            self._source_leases[identifier] = _SourceLease(target, source_type, self._identity(), asyncio.get_running_loop())
+            self._source_leases[identifier] = SourceLease(target, source_type, self._identity(), asyncio.get_running_loop())
         try:
             await self.request("start_source_watch", {
                 "target": target, "lease": identifier, "context": self._safe_args(context),
@@ -998,7 +965,7 @@ class ProcessPluginProxy(Plugin):
             raise
 
     async def stop_source_watch(self, target: str) -> None:
-        owned: list[tuple[str, _SourceLease]] = []
+        owned: list[tuple[str, SourceLease]] = []
         with self._lock:
             leases = [(key, value) for key, value in self._source_leases.items() if value.target == target]
             for identifier, lease in leases:
@@ -1010,7 +977,7 @@ class ProcessPluginProxy(Plugin):
             task = asyncio.create_task(self._stop_source_lease(identifier, lease))
             self._source_stop_tasks.add(task)
 
-            def complete(done: asyncio.Task[None], owner: _SourceLease = lease) -> None:
+            def complete(done: asyncio.Task[None], owner: SourceLease = lease) -> None:
                 self._source_stop_tasks.discard(done)
                 if done.cancelled():
                     owner.stopping.set_exception(PluginProcessError("Source stop cleanup was cancelled"))
@@ -1031,7 +998,7 @@ class ProcessPluginProxy(Plugin):
 
             await _finish_cleanup(join())
 
-    async def _stop_source_lease(self, identifier: str, lease: _SourceLease) -> None:
+    async def _stop_source_lease(self, identifier: str, lease: SourceLease) -> None:
         try:
             await self._drain_host_callbacks(self._revoke_host_callbacks(identifier), parent=identifier)
             if not self._closed and not self._draining:

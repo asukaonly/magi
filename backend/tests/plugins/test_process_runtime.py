@@ -1118,5 +1118,14 @@ async def test_worker_callback_retains_only_its_host_invocation_context(plugin_s
         ))
         assert values == ["a", "b", "a", "b"]
         assert marker.get() == "unbound"
+
+        token = marker.set("unrelated-private-chat")
+        try:
+            source, _ = proxy._begin("source", {}, timeout=10, identity=None, loop=loop)
+            assert await asyncio.to_thread(
+                proxy._run_host_callback, read(), parent=source, loop=loop, timeout=5,
+            ) == "unbound"
+        finally:
+            marker.reset(token)
     finally:
         proxy._callbacks.shutdown()

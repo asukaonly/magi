@@ -334,7 +334,7 @@ BOUNDARY_TARGETS=(
   magi/plugins/history_importers.py magi/plugins/i18n.py magi/plugins/icon_assets.py
   magi/plugins/install_admission.py magi/plugins/library_upgrade_plan.py
   magi/plugins/operation_progress.py magi/plugins/package_integrity.py
-  magi/plugins/process_confinement.py magi/plugins/provider.py
+  magi/plugins/process_confinement.py magi/plugins/process_invocation.py magi/plugins/provider.py
   magi/plugins/provisional_dependencies.py magi/plugins/registry_provenance.py
   magi/plugins/settings_service.py magi/plugins/storage_proxy.py magi/plugins/storage_registry.py
   magi/plugins/storage_runtime.py magi/plugins/user_content_clear_checkpoint.py
