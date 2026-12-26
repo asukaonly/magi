@@ -376,8 +376,10 @@ The chat agent captures the center conversation preference on entry to the
 execution scope. It passes the snapshot into prompt assembly and binds the
 language for fixed catalog replies only for this run. On exit the surrounding
 interface locale is restored. Standalone chat assembly captures its own
-preference before its first lookup. Preview supplies the unsaved choice
-directly for both model replies and action receipts. The Personality Layer
+preference before its first lookup. Onboarding preview supplies the unsaved
+choice for both model replies and action receipts. Editor trials use the
+center's current preference for replies and the draft's language for
+adjustments. The Personality Layer
 selects an authored resource and retains both names for a bilingual preset.
 Automatic mode uses the center fallback for a stable presentation (the preview
 locale during setup). The model follows the user's conversational language in
@@ -484,7 +486,12 @@ The resulting dossier is part of the generation result and is persisted by stabl
 
 Generation may receive an existing draft config. In that case, it preserves explicit user-authored fields unless the user asks to replace them, then fills missing target-schema fields. Post-generation normalization completes required runtime surfaces such as core registers, at least one serious-clamp situational shift, and bootstrap defaults so generated personas are immediately editable and runnable. It does not invent artificial closeness growth for sparse input.
 
-The [persona authoring controller](../frontend/src/components/personality/authoring/usePersonaGenerationController.ts) owns intent resolution, verification, request identity and generation state. Its host owns the generated result. Onboarding alone adds picker entries, switches selection and manages preview transcripts. Settings holds a single resumable new-persona form per center and window, alongside independent saved-persona edits. The form retains the last accepted config and its provenance while the user prepares a new description. Each accepted result replaces the corresponding source dossier and generated fields together. Only user-edited values override it. Draft identity, revision and lifecycle checks keep late callbacks from replacing a different form.
+The [persona authoring controller](../frontend/src/components/personality/authoring/usePersonaGenerationController.ts) owns intent resolution, verification, request identity and generation state. Its host owns the generated result. Onboarding manages picker entries, selection and the associated preview transcripts. Settings holds a single resumable new-persona form per center and window, alongside independent saved-persona edits. The form retains the last accepted config and its provenance while the user prepares a new description. Each accepted result replaces the corresponding source dossier and generated fields together. Only user-edited values override it. Draft identity, revision and lifecycle checks keep late callbacks from replacing a different form.
+
+The [settings trial controller](../frontend/src/components/personality/trial/usePersonaTrial.ts)
+keeps replies, comparisons and receipts in the mounted editor. The form can
+adopt a configuration from a selected reply. Neither that selection nor a
+copy carries trial messages into resumable form data or normal chat.
 
 Both creation surfaces use `POST /api/personality/generation-intents/resolve` to interpret a new description. Original personas proceed directly. References require confirmation. The client submits `POST /api/personality/generation-jobs` and polls `GET /api/personality/generation-jobs/{job_id}` to show progress until the job reaches `completed` or `failed`.
 
@@ -507,7 +514,7 @@ Assistant-role framing and configuration-language leakage are final acceptance f
 
 Bootstrap first-meeting prompts are separate from normal registers. They guide a short first-contact opening without requiring the persona to conceal being AI or to claim physical-human experiences outside the persona config. When the user starts the first real chat from onboarding by answering an ordinary-life question, that submitted turn consumes the same one-shot first-contact state; the chat page must not inject a second opening afterward. Opening initialization reports completion only after the chat write succeeds and its message identity is recorded in the first-contact milestone. An unavailable persistence binding returns HTTP 503; other write failures remain errors, leaving initialization retryable.
 
-Settings sends a complete draft to the same preview route with a typed
+Settings sends a complete draft to `POST /api/chat/preview` with a typed
 `trial` request. The service owns model and language selection. A simulated
 familiar or close stage selects only authored guidance in the turn planner.
 It creates no milestones, days, shared history or tool capabilities. A chat,

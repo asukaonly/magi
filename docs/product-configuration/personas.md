@@ -58,8 +58,9 @@ that presentation. An avatar applies to both. These overrides survive a bundle
 refresh while the original voice and translations keep receiving updates. The
 name field offers a reset to the authored name. The editor flags other
 mentions of the previous name so the user can review them. A pending draft
-retains its original presentation and optimistic version across selection changes. The opening introduction
-and the preset's leading self-reference use the current name. A custom
+retains its original presentation and optimistic version across selection
+changes. The opening introduction and the preset's leading self-reference
+use the current name. A custom
 persona can have the same paired opening and leading subject. Other mentions,
 historical message text and evidence keep their original wording. Editing
 personality content takes ownership of the selected version. Reordering keeps
@@ -78,8 +79,8 @@ including unsaved fields and the avatar. It creates a new ID without
 activating it or copying reference verification, trial messages, relationship
 state, personal agreements, experiences, or thoughts. The original draft
 remains available. Resolve a pending new draft before making another copy.
-Shared owner knowledge remains subject to its own permissions and protections
-for all personas still apply.
+Owner knowledge stays subject to its own permissions. Boundaries that protect
+the user across all personas also apply to the new person.
 
 May is first and recommended by default. The knowledge-partner quick setup
 selects Iris. Explicit choices take precedence. The older `sichen` preset
@@ -173,7 +174,8 @@ different reply restores its draft too. Another sample with no edits shows
 ordinary variation. An unchanged model input is reported explicitly. Undo
 restores successive edits and the set of manually authored fields in a new
 draft. The trial transcript, comparisons and undo history are in memory only,
-separate from resumable form data. Trial messages never execute tasks.
+separate from resumable form data. Closing the editor drops the transcript.
+The selected provider receives the request and may charge for model usage.
 
 **Fine-tune this reply** takes an editing instruction separately from the
 conversation. It proposes a change in voice, behavior for the active
