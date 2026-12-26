@@ -55,6 +55,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
     loadError,
     retrying,
     detailReady,
+    canSavePersona,
     saving,
     conflict,
     generating,
@@ -334,7 +335,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false 
                 )}
                 <Button
                   onClick={asEventHandler(save)}
-                  disabled={saving || loading || conflict}
+                  disabled={!canSavePersona || saving || loading || conflict}
                   size="sm"
                   className="rounded-md"
                 >

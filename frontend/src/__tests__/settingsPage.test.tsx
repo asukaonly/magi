@@ -982,6 +982,31 @@ describe('settings page draft saving', () => {
     await waitFor(() => expect(screen.queryByText('settings.pendingChanges')).not.toBeInTheDocument());
   });
 
+  it('shares the selection page language draft with conversation settings without saving a persona', async () => {
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    await user.click(await screen.findByRole('button', { name: 'settings.tabs.companion' }));
+    const openSelection = () => user.click(screen.getByRole('button', { name: 'settings.tabs.personalitySelection' }));
+    await openSelection();
+    const header = within(screen.getByTestId('settings-main-header'));
+    expect(header.getByRole('radio', { name: 'chatLanguage.auto' })).toBeChecked();
+    expect(screen.queryByTestId('settings-main-footer')).not.toBeInTheDocument();
+    await user.click(header.getByRole('radio', { name: 'chatLanguage.zh' }));
+    await user.click(screen.getByRole('button', { name: 'chatLanguage.discardSettings' }));
+    expect(header.getByRole('radio', { name: 'chatLanguage.auto' })).toBeChecked();
+    await user.click(header.getByRole('radio', { name: 'chatLanguage.en' }));
+    await user.click(screen.getByRole('button', { name: 'settings.tabs.conversation' }));
+    expect(screen.getByRole('radio', { name: 'chatLanguage.en' })).toBeChecked();
+    await openSelection();
+    expect(configApi.update).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'chatLanguage.saveSettings' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-main-footer')).not.toBeInTheDocument());
+    expect(configApi.update).toHaveBeenCalledTimes(1);
+    expect(configApi.update).toHaveBeenCalledWith(expect.objectContaining({
+      preferences: expect.objectContaining({ communication_language: 'en' }),
+    }));
+  });
+
   it('publishes a persona display refresh only after the chat language save succeeds', async () => {
     const user = userEvent.setup();
     const changed = vi.fn();

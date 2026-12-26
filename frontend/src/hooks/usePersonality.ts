@@ -55,6 +55,7 @@ export interface UsePersonalityReturn {
   loadError: boolean;
   retrying: boolean;
   detailReady: boolean;
+  canSavePersona: boolean;
   saving: boolean;
   conflict: boolean;
   generating: boolean;
@@ -186,6 +187,10 @@ const requirePersonaSnapshot = (detail: PersonaDetail | null | undefined, id?: s
 // Hook Implementation
 // ============================================================================
 
+function personaChanged(draft: PersonalityConfig, saved: PersonalityConfig) {
+  return draft !== saved && JSON.stringify(draft) !== JSON.stringify(saved);
+}
+
 export function usePersonality(
   options: UsePersonalityOptions = {}
 ): UsePersonalityReturn {
@@ -304,7 +309,7 @@ export function usePersonality(
       if (selected.id !== id) return;
       const saved = baseline.current;
       const draft = configRef.current;
-      if (silent && ((saved && JSON.stringify(draft) !== JSON.stringify(saved.config)) || savePending.current || generationPending.current)) return;
+      if (silent && ((saved && personaChanged(draft, saved.config)) || savePending.current || generationPending.current)) return;
       const isCurrent = beginRequest('detail');
       if (!silent || !saved) setLoading(true);
       try {
@@ -382,7 +387,7 @@ export function usePersonality(
     const selected = view.current;
     const submitted = configRef.current;
     const saved = baseline.current;
-    if (!isNewMode && (!saved || saved.id !== selected.id)) return;
+    if (!isNewMode && (!saved || saved.id !== selected.id || !personaChanged(submitted, saved.config))) return;
     const validation = validatePersonalityConfig(config);
     if (!validation.isMinimumReady) {
       toast.warning(t('personality.validation.missing', {
@@ -583,6 +588,7 @@ export function usePersonality(
     loadError: listError || activeError || detailError,
     retrying: loading || listLoading || activeLoading,
     detailReady: isNewMode || baseline.current?.id === selectedId,
+    canSavePersona: isNewMode || (baseline.current?.id === selectedId && personaChanged(config, baseline.current.config)),
     saving,
     conflict,
     generating,

@@ -18,6 +18,7 @@ import type { SettingsPageHandle, SettingsPageProps } from '@/types/settings';
 import { SettingsControlSection } from '@/components/settings/SettingsControlSection';
 
 import { SettingsConversationSection } from '@/components/settings/SettingsConversationSection';
+import { CommunicationLanguageControl } from '@/components/CommunicationLanguageControl';
 import type { SettingsIntegrationsSectionId } from '@/components/settings/SettingsIntegrationsSection';
 
 import type { SettingsMemorySectionId } from '@/components/settings/SettingsMemorySection';
@@ -178,8 +179,11 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
     ? 'appearance'
     : activeSection;
   const navigationSection = isModelSelectionSection(effectiveActiveSection) ? 'llmModels' : effectiveActiveSection;
-  const showSettingsFooter = !['personalitySelection', 'memoryData', 'tts'].includes(effectiveActiveSection)
-    && (effectiveActiveSection !== 'connections' || dirty || autoStartSyncFailed);
+  const choosingPersona = effectiveActiveSection === 'personalitySelection';
+  const showSettingsFooter = choosingPersona
+    ? draftConfig.preferences.communication_language !== savedConfig.preferences.communication_language
+    : !['memoryData', 'tts'].includes(effectiveActiveSection)
+      && (effectiveActiveSection !== 'connections' || dirty || autoStartSyncFailed);
   const browsePluginMarketplace = () => {
     setGroupExpanded('plugins', true);
     handleNavItemClick('pluginsMarketplace', false);
@@ -454,10 +458,24 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-[hsl(var(--settings-background))]">
           <header className="shrink-0 border-b border-[hsl(var(--settings-subnav-border)/0.5)] bg-[hsl(var(--settings-background))]">
-            <div data-testid="settings-main-header" className="flex h-14 w-full items-center gap-4 px-5">
-              <h2 className="text-[15px] font-semibold tracking-tight leading-6 text-foreground">
-                {t(`settings.tabs.${navigationSection}`)}
-              </h2>
+            <div data-testid="settings-main-header" className="flex min-h-14 w-full items-center gap-4 px-5">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                <h2 className="text-[15px] font-semibold tracking-tight leading-6 text-foreground">
+                  {t(`settings.tabs.${navigationSection}`)}
+                </h2>
+                {choosingPersona && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm text-muted-foreground">{t('chatLanguage.label')}</span>
+                    <CommunicationLanguageControl
+                      value={draftConfig.preferences.communication_language}
+                      disabled={saving}
+                      onChange={(language) => patchDraftConfig((draft) => {
+                        draft.preferences.communication_language = language;
+                      })}
+                    />
+                  </div>
+                )}
+              </div>
               <Button
                 type="button"
                 variant="ghost"
@@ -537,7 +555,7 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
                 className="h-8 rounded-lg border-[hsl(var(--settings-border)/0.7)] bg-[hsl(var(--settings-card))] px-3.5 text-muted-foreground shadow-none transition-colors duration-150 hover:bg-[hsl(var(--settings-nav-hover)/0.6)] hover:text-foreground disabled:opacity-40"
               >
                 <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                {t('settings.actions.discard')}
+                {choosingPersona ? t('chatLanguage.discardSettings') : t('settings.actions.discard')}
               </Button>
               <Button
                 type="button"
@@ -547,7 +565,8 @@ export const SettingsPage = forwardRef<SettingsPageHandle, SettingsPageProps>(({
                 className="h-8 rounded-lg px-3.5 shadow-[0_2px_8px_hsl(var(--primary)/0.14)] transition-colors duration-150"
               >
                 <Save className="mr-1.5 h-3.5 w-3.5" />
-                {saving ? t('settings.saving') : autoStartSyncFailed ? t('settings.retrySystemSettings') : t('settings.actions.save')}
+                {saving ? t('settings.saving') : autoStartSyncFailed ? t('settings.retrySystemSettings')
+                  : choosingPersona ? t('chatLanguage.saveSettings') : t('settings.actions.save')}
               </Button>
             </div>
           </div>

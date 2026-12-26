@@ -1,5 +1,7 @@
 {
   "chatLanguage": {
+    "saveSettings": "保存设置",
+    "discardSettings": "放弃设置更改",
     "description": "自动跟随你发消息时使用的语言。切换语言会保留同一个人格和你们的相处记录。",
     "label": "交流语言",
     "auto": "自动跟随",
@@ -6300,7 +6302,7 @@
     "generate": "AI 生成",
     "generatePlaceholder": "一句话描述人格用于 AI 生成",
     "diffPreview": "人格差异预览（前 8 项）",
-    "save": "保存",
+    "save": "保存人格",
     "saving": "保存中...",
     "sections": {
       "basicInfo": "基础档案",

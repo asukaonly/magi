@@ -1,5 +1,7 @@
 {
   "chatLanguage": {
+    "saveSettings": "Save settings",
+    "discardSettings": "Discard settings changes",
     "description": "Auto follows the language of your messages. Your persona and shared history stay the same across languages.",
     "label": "Chat language",
     "auto": "Auto",
@@ -6302,7 +6304,7 @@
     "generate": "AI Generate",
     "generatePlaceholder": "Describe a personality for AI generation",
     "diffPreview": "Personality diff preview (first 8)",
-    "save": "Save",
+    "save": "Save persona",
     "saving": "Saving...",
     "sections": {
       "basicInfo": "Basic Profile",

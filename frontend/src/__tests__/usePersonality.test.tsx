@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePersonality } from '@/hooks';
@@ -217,6 +217,19 @@ describe('usePersonality', () => {
       target_language: 'Chinese',
       current_config: { name: '七号' },
     });
+  });
+
+  it('does not turn an unchanged or reverted language view into a custom profile', async () => {
+    const { result } = renderHook(() => usePersonality());
+    await waitFor(() => expect(result.current.detailReady).toBe(true));
+    expect(result.current.canSavePersona).toBe(false);
+    await act(async () => result.current.save());
+    act(() => result.current.patch((draft) => { draft.name = 'Lucky'; }));
+    expect(result.current.canSavePersona).toBe(true);
+    act(() => result.current.patch((draft) => { draft.name = '七号'; }));
+    expect(result.current.canSavePersona).toBe(false);
+    await act(async () => result.current.save());
+    expect(mockPersonasApi.update).not.toHaveBeenCalled();
   });
 
   it('blocks saving a persona that is missing minimum runtime fields', async () => {

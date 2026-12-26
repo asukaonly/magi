@@ -90,6 +90,7 @@ const buildHookState = (overrides: Partial<Record<string, unknown>> = {}) => ({
   loadError: false,
   retrying: false,
   detailReady: true,
+  canSavePersona: false,
   conflict: false,
   saving: false,
   generating: false,
@@ -142,6 +143,7 @@ describe('PersonalityModern', () => {
 
     expect(screen.getByRole('heading', { name: '七号' })).toBeInTheDocument();
     expect(screen.getAllByText('personality.current')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'personality.save' })).toBeDisabled();
   });
 
   it('keeps the avatar upload affordance icon-only', () => {

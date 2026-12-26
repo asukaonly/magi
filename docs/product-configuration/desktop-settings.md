@@ -87,7 +87,7 @@ The preferences area owns user-facing behavior toggles that are not model-specif
 Current product expectations:
 
 - users can switch the device interface language at any time. It does not select a persona, translate stored messages or change the center's conversation preference.
-- Companionship & Chat → Conversation → Chat language saves Auto, 中文 or English for the center. Only a confirmed save updates the active and historical persona displays, relationship and memory portrait. A refresh keeps the current chat, first-contact state and unsaved editor drafts. Other devices reconcile these views on center configuration updates.
+- Companionship & Chat → Personality Selection and Conversation share the same Chat language preference and unsaved draft. Auto, 中文 and English apply to the center. On the selection page, changing it exposes the settings footer. Saving settings is separate from saving a persona. The editor enables Save persona only for changed content, so an unchanged localized view stays managed. Only a confirmed save updates the active and historical persona displays, relationship and memory portrait. A refresh keeps the current chat, first-contact state and unsaved editor drafts. Other devices reconcile these views on center configuration updates.
 - Appearance offers Follow System, Light and Dark. Light uses the apricot palette
   and is the default. Dark uses warm charcoal surfaces with apricot accents.
   Follow System updates immediately when the device changes
