@@ -53,9 +53,10 @@ interface copy. A chat run captures its preference once for model guidance and
 fixed replies such as a memory confirmation or a missing action receipt.
 Automatic mode uses the message script for these fixed replies, falling back
 to the center language for ambiguous input. It never changes the saved preference.
-Locale views are read-only. Saving edits to a translated
-configuration, including a name or avatar edit, makes that displayed version
-user-owned. Reordering keeps both presentations. An edit retains the same
+Locale views are read-only. Changing only the shared avatar updates both
+presentations atomically, keeping the original names, authored text and
+identity revision. Saving a name or content edit takes ownership of the
+displayed version. Reordering keeps both presentations. An edit retains the same
 persona ID, journal and first-contact progress.
 
 May is first and recommended by default. The knowledge-partner quick setup

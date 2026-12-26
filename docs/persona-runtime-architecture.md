@@ -417,8 +417,10 @@ primary config. The Chinese source owns a bilingual preset's core revision.
 Background reflection and relationship turning-point evaluation use that same
 source regardless of installation order. A custom persona supplies its own source.
 A translation-only refresh advances the editor version and preserves journal
-eligibility. Projecting a locale is read-only. User edits take ownership of
-the selected configuration and stop automatic preset updates. Custom
+eligibility. Projecting a locale is read-only. User edits stop automatic
+preset updates. A shared avatar edit, including an otherwise identical
+full editor submission, changes both avatars without removing either
+presentation. Other content edits take ownership of the selected configuration. Custom
 configurations cannot supply a translation map through the editor.
 Active selection, evidence, memories and relationship state are always keyed
 by `persona_id`. Names, registry slugs and locales are never interchangeable

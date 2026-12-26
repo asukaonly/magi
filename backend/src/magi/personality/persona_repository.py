@@ -123,6 +123,20 @@ class PersonaSummary:
     deleted_at: float | None = None
 
 
+def _shared_avatar_update(row: sqlite3.Row, avatar: str) -> dict[str, object]:
+    """Change the single shared avatar without rebuilding either authored language."""
+    source = json.loads(row["config_json"])
+    translations = json.loads(row["translations_json"])
+    source["avatar"] = avatar
+    for translation in translations.values():
+        translation["avatar"] = avatar
+    return {
+        "avatar_path": avatar,
+        "config_json": json.dumps(source, ensure_ascii=False),
+        "translations_json": json.dumps(translations, ensure_ascii=False),
+    }
+
+
 class PersonaRepository:
     """CRUD for the persona registry backed by SQLite."""
 
@@ -481,23 +495,30 @@ class PersonaRepository:
                     data["avatar"] = avatar_path
                 updated = PersonalityConfig.from_dict(data)
                 prior = {current.locale: current.config, **current.config.translations}
-                matching = [lang for lang, old in prior.items() if old.identity_core == updated.identity_core]
-                if not matching:
-                    changes["identity_revision"] = now
-                changes.update(
-                    config_json=json.dumps(data, ensure_ascii=False),
-                    name=data.get("name") or view.name,
-                    avatar_path=updated.avatar,
-                    description=updated.description,
-                    locale=matching[0] if matching and view.locale not in matching else view.locale,
-                    translations_json="{}",
+                same_content = current.config.translations and any(
+                    updated.to_dict() == {**old.to_dict(), "avatar": updated.avatar}
+                    for old in prior.values()
                 )
-                if config_json is not None:
-                    meta = data.get("meta") or {}
-                    if group_name is None:
-                        group_name = meta.get("group")
-                    if sort_order is None:
-                        sort_order = meta.get("order")
+                if same_content:
+                    changes.update(_shared_avatar_update(row, updated.avatar))
+                else:
+                    matching = [lang for lang, old in prior.items() if old.identity_core == updated.identity_core]
+                    if not matching:
+                        changes["identity_revision"] = now
+                    changes.update(
+                        config_json=json.dumps(data, ensure_ascii=False),
+                        name=data.get("name") or view.name,
+                        avatar_path=updated.avatar,
+                        description=updated.description,
+                        locale=matching[0] if matching and view.locale not in matching else view.locale,
+                        translations_json="{}",
+                    )
+                    if config_json is not None:
+                        meta = data.get("meta") or {}
+                        if group_name is None:
+                            group_name = meta.get("group")
+                        if sort_order is None:
+                            sort_order = meta.get("order")
             if slug is not None:
                 changes["slug"] = slug
             if group_name is not None:

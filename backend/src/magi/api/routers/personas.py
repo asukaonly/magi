@@ -467,13 +467,14 @@ async def _update_persona_snapshot(
                     if memory is None:
                         raise RuntimeError("Chat agent memory is unavailable")
 
-            return await repo.update(
+            record, dossier = await repo.update(
                 persona_id, name=payload.name, config_json=payload.config_json,
                 slug=payload.slug, avatar_path=payload.avatar_path, sort_order=payload.sort_order,
                 reference_dossier=payload.reference_dossier, expected_updated_at=payload.expected_updated_at,
                 clear_reference_dossier="reference_dossier" in payload.model_fields_set and payload.reference_dossier is None,
                 presentation_locale=presentation_locale, before_commit=refresh if active else None,
             )
+            return record.for_locale(presentation_locale), dossier
         except (PersonaConflictError, KeyError):
             if not refresh_started:
                 raise

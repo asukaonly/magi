@@ -1,5 +1,6 @@
 """Localized persona reads across setup, activation, greeting and editor APIs."""
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -56,7 +57,7 @@ async def test_all_user_facing_views_project_one_active_identity_without_writes(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("edits", [{"name": "Lucky"}, {"avatar_path": "my-face.svg"}])
+@pytest.mark.parametrize("edits", [{"name": "Lucky"}])
 async def test_partial_edit_owns_the_visible_version_and_keeps_relationships(
     runtime_paths_with_schema, monkeypatch, edits,
 ):
@@ -84,3 +85,45 @@ async def test_partial_edit_owns_the_visible_version_and_keeps_relationships(
         record = await repo.get(original.persona_id)
         assert record.identity_revision == original.identity_revision
         assert record.for_locale("zh").config.to_dict() == saved["config"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("initial, displayed", [("zh", "en"), ("en", "zh")])
+@pytest.mark.parametrize("full", [True, False])
+async def test_changing_only_the_avatar_keeps_both_languages_and_one_identity(
+    runtime_paths_with_schema, monkeypatch, initial, displayed, full,
+):
+    repo = PersonaRepository(str(runtime_paths_with_schema.persona_registry_db_path))
+    monkeypatch.setattr(personas, "_get_repo", lambda: repo)
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: displayed)
+    app = FastAPI()
+    app.include_router(_build_public_router(personas.personas_router, _PUBLIC_ROUTE_METHODS["personas"]),
+                       prefix="/api/personas")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.post(f"/api/personas/seed?locale={initial}")).status_code == 200
+        original = await repo.get_by_seed_slug("qihao")
+        url = f"/api/personas/{original.persona_id}"
+        visible = (await client.get(url)).json()["data"]
+        new_config = {**visible["config"], "avatar": "my-face.svg"}
+        edits = {"name": visible["name"], "config_json": json.dumps(new_config)} if full else {
+            "avatar_path": "my-face.svg",
+        }
+        patch = {"expected_updated_at": visible["updated_at"], **edits}
+        response = await client.put(url, json=patch)
+        assert response.status_code == 200, response.text
+        saved = response.json()["data"]
+        assert saved["locale"] == displayed
+        assert saved["config"] == new_config
+        assert saved["updated_at"] > original.updated_at
+        assert (await client.put(url, json=patch)).status_code == 409
+        assert (await client.post(f"/api/personas/seed?locale={displayed}")).json()["created_ids"] == []
+        assert (await client.get(url)).json()["data"] == saved
+        record = await repo.get(original.persona_id)
+        assert record.locale == initial
+        assert record.identity_revision == original.identity_revision
+        for language in ("zh", "en"):
+            view = record.for_locale(language)
+            assert view.avatar_path == "my-face.svg"
+            assert view.config.to_dict() == {
+                **original.for_locale(language).config.to_dict(), "avatar": "my-face.svg",
+            }
