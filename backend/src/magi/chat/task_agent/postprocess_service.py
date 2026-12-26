@@ -40,6 +40,7 @@ from .postprocess.outcomes import ChatPostprocessOutcomeMixin
 from .postprocess.session import ChatPostprocessSessionMixin
 from .postprocess.tool_events import ChatPostprocessToolEventMixin
 from .postprocess.trace import ChatPostprocessTraceMixin
+from .postprocess.utils import resolve_started_at_ms
 from .postprocess.terminal import TerminalReply, failure_notice, terminal_reply
 from .session_run_decisions import TurnSupersession
 
@@ -515,7 +516,7 @@ class ChatPostProcessService:
         turn_id = result.turn_id or self._resolve_turn_id(
             context, latest_fact.payload if isinstance(latest_fact.payload, dict) else {}
         )
-        started_at_ms = self._resolve_started_at_ms(result, latest_fact)
+        started_at_ms = resolve_started_at_ms(latest_fact)
         response_text = reply.text
         rhythm_started_at_ms = now_wall_ms()
         response_plan = (
@@ -927,7 +928,7 @@ class ChatPostProcessService:
             latest_fact.payload if isinstance(latest_fact.payload, dict) else {},
         )
         now_ms = now_wall_ms()
-        started_at_ms = self._resolve_started_at_ms(result, latest_fact)
+        started_at_ms = resolve_started_at_ms(latest_fact)
         outcome_kwargs = {
             "turn_id": turn_id,
             "response_text": "",

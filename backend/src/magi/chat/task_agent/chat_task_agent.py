@@ -817,11 +817,6 @@ class ChatTaskAgent(
             error_text = failure_notice(code, user_input=context.latest_user_message)
             if sink is not None:
                 await self._emit_llm_error(context, error_text)
-            correlation_id = (
-                str(context.latest_fact.correlation_id or "").strip()
-                if isinstance(context.latest_fact, FactRecord)
-                else None
-            )
             return AgentRunExecutionResult(
                 mode=request.mode,
                 response_text=error_text,
@@ -830,8 +825,6 @@ class ChatTaskAgent(
                     "failure_reason": code,
                 },
                 root_user_message=context.latest_user_message,
-                correlation_id=correlation_id,
-                message_started_at=getattr(request, "message_started_at", None),
                 turn_id=turn_id,
                 streamed=sink is not None,
             )

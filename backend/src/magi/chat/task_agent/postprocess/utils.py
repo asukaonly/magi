@@ -6,7 +6,6 @@ import time
 from typing import Any
 
 from magi.agent.runtime.contracts import FactRecord
-from magi.agent.task_agents.common import ExecutionResult
 
 
 def build_trace_id(turn_id: str) -> str:
@@ -32,13 +31,9 @@ def serialize_ux_plan(decision: Any) -> dict[str, Any] | None:
     return plan if isinstance(plan, dict) else None
 
 
-def resolve_started_at_ms(result: ExecutionResult | None, latest_fact: FactRecord) -> int:
-    raw_timestamp = (
-        float(result.message_started_at)
-        if result is not None and result.message_started_at is not None
-        else float(latest_fact.timestamp or time.time())
-    )
-    return max(0, int(raw_timestamp * 1000))
+def resolve_started_at_ms(latest_fact: FactRecord) -> int:
+    """Use the same admission timestamp for every terminal outcome."""
+    return max(0, int(float(latest_fact.timestamp or time.time()) * 1000))
 
 
 def normalize_mode(mode: Any) -> str:
