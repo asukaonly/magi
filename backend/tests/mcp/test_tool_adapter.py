@@ -30,8 +30,8 @@ async def approved(tool, arguments):
 class FakeManager:
     last_call = None
 
-    async def call_remote(self, server_id, tool_name, args, timeout_ms):
-        FakeManager.last_call = (server_id, tool_name, args, timeout_ms)
+    async def call_remote(self, server_id, tool_name, args):
+        FakeManager.last_call = (server_id, tool_name, args)
         return {"content": [{"type": "text", "text": "ok"}], "isError": False}
 
 
@@ -59,7 +59,7 @@ async def test_schema_translation_and_call():
 
     result = await approved(inst, {"title": "Bug"})
     assert result.success is True
-    assert FakeManager.last_call == ("github", "create_issue", {"title": "Bug"}, 30000)
+    assert FakeManager.last_call == ("github", "create_issue", {"title": "Bug"})
 
 
 @pytest.mark.parametrize(

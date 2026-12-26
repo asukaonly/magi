@@ -122,7 +122,7 @@ class ToolSchema(BaseModel):
     examples: List[Dict[str, Any]] = Field(
         default_factory=list, description="Usage examples"
     )
-    timeout: int = Field(default=30, description="Timeout in seconds")
+    timeout: float = Field(default=30.0, gt=0, allow_inf_nan=False, description="Execution ceiling in seconds")
     retry_on_failure: bool = Field(
         default=False, description="Whether to retry on failure"
     )

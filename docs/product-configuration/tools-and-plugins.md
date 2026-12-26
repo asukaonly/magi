@@ -152,6 +152,11 @@ Expected product behavior:
 Tool-specific expectations:
 
 - users can enable or disable supported builtin or plugin-provided tools
+- MCP initialization has one positive `init_timeout_ms` limit covering transport
+  startup, handshake and initial discovery. `call_timeout_ms` sets the registered
+  tool limit, including fractional seconds. Sending and receiving a request share
+  the remaining time. The client closes the POST stream on reply, timeout or
+  cancellation. A timeout does not prove a remote write was rolled back.
 - MCP servers expose all discovered tools only until the user pins an explicit
   per-server selection; after that point, newly advertised tools remain hidden
   until selected, while runtime approval continues to use the shared permission

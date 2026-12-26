@@ -5,6 +5,7 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any, Callable
 
+from magi.core.deadline import remaining_seconds
 from .config import HttpTransport, MCPServerConfig, StdioTransport
 from .connection import HttpConnection, MCPConnection, StdioConnection
 from .log_security import redact_mcp_log_text, register_mcp_transport_secrets
@@ -93,14 +94,13 @@ class MCPManager:
         conn = self._factory(cfg)
         rt = _ServerRuntime(cfg, conn)
         self._runtimes[server_id] = rt
-        try:
+
+        async def initialize() -> None:
             await conn.start()
-            await self._handshake(rt)
-            await self._reconcile_tools(rt)
-            await self._reconcile_resources(rt)
-            await self._reconcile_resource_templates(rt)
-            await self._reconcile_prompts(rt)
-            self._wire_change_notifications(rt)
+            await self._refresh_runtime_bindings(rt)
+
+        try:
+            await asyncio.wait_for(initialize(), timeout=remaining_seconds(cfg.runtime.init_timeout_ms / 1000))
         except BaseException:
             await self.stop_server_in_operation(server_id)
             raise
@@ -133,7 +133,6 @@ class MCPManager:
         server_id: str,
         tool_name: str,
         args: dict,
-        timeout_ms: int,
     ) -> Any:
         rt = self._runtimes.get(server_id)
         if (
@@ -144,7 +143,7 @@ class MCPManager:
         return await rt.conn.request(
             "tools/call",
             {"name": tool_name, "arguments": args},
-            timeout=timeout_ms / 1000.0,
+            timeout=remaining_seconds(rt.cfg.runtime.call_timeout_ms / 1000.0),
         )
 
     async def list_resources(self) -> list[dict]:
@@ -398,16 +397,21 @@ class MCPManager:
     ) -> bool:
         new_conn = self._factory(rt.cfg)
         try:
-            await new_conn.start()
-            if new_conn.state != connection_state.CONNECTED:
-                await new_conn.stop()
-                return False
-            rt.conn = new_conn
+            async def initialize() -> bool:
+                await new_conn.start()
+                if new_conn.state != connection_state.CONNECTED:
+                    await new_conn.stop()
+                    return False
+                rt.conn = new_conn
+                await self._refresh_runtime_bindings(rt)
+                return True
+
+            return await asyncio.wait_for(initialize(), timeout=remaining_seconds(rt.cfg.runtime.init_timeout_ms / 1000))
         except BaseException:
+            if self._runtimes.get(rt.cfg.server.id) is rt:
+                self._unregister_runtime_tools(rt)
             await _stop_connection_quietly(new_conn)
             raise
-        await self._refresh_runtime_bindings(rt)
-        return True
 
     async def _refresh_runtime_bindings(self, rt: _ServerRuntime) -> None:
         await self._handshake(rt)

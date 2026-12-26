@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Optional, Protocol
 
 from magi_plugin_sdk.permissions import RiskLevel
@@ -19,7 +20,7 @@ from .log_security import redact_mcp_log_text
 
 class _ManagerProto(Protocol):
     async def call_remote(
-        self, server_id: str, tool_name: str, args: dict, timeout_ms: int
+        self, server_id: str, tool_name: str, args: dict
     ) -> Any: ...
 
 
@@ -111,6 +112,7 @@ def build_adapter_class(
         name=qualified_name,
         description=description,
         category="mcp",
+        timeout=call_timeout_ms / 1000,
         parameters=parameters,
         dangerous=dangerous,
         effect_class="read_only" if trusted_read else "unknown",
@@ -137,8 +139,9 @@ def build_adapter_class(
                     server_id,
                     remote["name"],
                     parameters or {},
-                    call_timeout_ms,
                 )
+            except asyncio.TimeoutError:
+                raise
             except Exception as exc:
                 return ToolResult(
                     success=False,

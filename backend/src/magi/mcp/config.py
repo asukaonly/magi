@@ -37,8 +37,8 @@ Transport = Annotated[
 ]
 
 class RuntimeSection(BaseModel):
-    call_timeout_ms: int = 60_000
-    init_timeout_ms: int = 15_000
+    call_timeout_ms: int = Field(default=60_000, gt=0)
+    init_timeout_ms: int = Field(default=15_000, gt=0)
     max_restart_attempts: int = 5
 
 

@@ -79,7 +79,7 @@ class TimeoutTool(_BaseTool):
         name="timeout_probe",
         description="Times out",
         category="test",
-        timeout=0,
+        timeout=0.01,
     )
 
     async def execute(self, params: Dict[str, Any], context: Any) -> ToolResult:
@@ -235,3 +235,21 @@ async def test_permission_denial_prevents_body_and_hooks_but_allows_authorized_c
     allowed = await registry.execute(tool_class.SCHEMA.name, {}, _context(**allowed_context))
     assert allowed.success and allowed.data == "executed"
     assert calls == ["validate","execute","after"]
+
+
+@pytest.mark.asyncio
+async def test_registry_expires_slow_validation_before_any_tool_body():
+    from unittest.mock import AsyncMock
+
+    class SlowValidation(TimeoutTool):
+        execute = AsyncMock()
+
+        async def validate_parameters(self, params):
+            await asyncio.sleep(0.2)
+            return True, ""
+
+    result = await _registry(SlowValidation).execute("timeout_probe", {}, _context())
+    assert not result.success and result.error_code == ToolErrorCode.TIMEOUT.value
+    assert result.metadata["timeout_source"] == "tool"
+    assert result.metadata["effective_timeout_seconds"] == 0.01
+    SlowValidation.execute.assert_not_awaited()

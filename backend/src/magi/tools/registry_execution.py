@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from magi.core.tool_scope import run_allows_tool
-
 import asyncio
 import contextvars
 import logging
@@ -14,6 +12,8 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from magi.core.deadline import Deadline
+from magi.core.tool_scope import run_allows_tool
 from ..utils.diagnostic_logging import full_content_logging_enabled
 from .registry_stats import ToolExecutionStats
 from .schema import Tool, ToolErrorCode, ToolExecutionContext, ToolResult, ToolSchema
@@ -68,11 +68,17 @@ def _invalid_parameters_result(error_msg: str) -> ToolResult:
     )
 
 
-def _timeout_result(timeout: float, execution_time: float) -> ToolResult:
-    return _failure_result(
-        error=f"Tool execution timeout after {timeout}s",
-        error_code=ToolErrorCode.TIMEOUT,
+def _timeout_result(deadline: Deadline, declared: float, effective: float, execution_time: float) -> ToolResult:
+    return ToolResult(
+        success=False,
+        error=f"Tool timed out after {execution_time:.3f}s (limit {effective:.3f}s, source {deadline.source})",
+        error_code=ToolErrorCode.TIMEOUT.value,
         execution_time=execution_time,
+        metadata={
+            "timeout_source": deadline.source,
+            "declared_timeout_seconds": declared,
+            "effective_timeout_seconds": effective,
+        },
     )
 
 
@@ -174,10 +180,6 @@ class ToolRegistryExecutionMixin:
             scope_error = workspace_error(invocation.canonical_name, parameters, context.workspace)
             if scope_error:
                 return _failure_result(error=scope_error, error_code=ToolErrorCode.POLICY_BLOCKED)
-
-            invalid = await self._validate_invocation_parameters(invocation, parameters)
-            if invalid:
-                return invalid
 
             return await self._run_invocation(invocation, parameters, context, tool_name)
         finally:
@@ -330,18 +332,29 @@ class ToolRegistryExecutionMixin:
         context: ToolExecutionContext,
         display_tool_name: str,
     ) -> ToolResult:
-        start_time = time.time()
-        try:
-            result = await self._execute_tool_body(invocation, parameters, context)
-            execution_time = time.time() - start_time
-            invocation.stats.record_call(result.success, execution_time)
+        async def execute() -> ToolResult:
+            invalid = await self._validate_invocation_parameters(invocation, parameters)
+            if invalid is not None:
+                return invalid
+            deadline.remaining()
+            result = await invocation.tool.execute(parameters, context)
+            deadline.remaining()
             return await invocation.tool.after_execution(result, context)
+
+        start_time = time.monotonic()
+        declared = invocation.schema.timeout
+        deadline = Deadline.after(declared, source="tool")
+        effective = max(0.0, min(declared, deadline.expires_at - start_time))
+        try:
+            result = await deadline.run(execute)
+            invocation.stats.record_call(result.success, time.monotonic() - start_time)
+            return result
         except asyncio.TimeoutError:
-            execution_time = time.time() - start_time
+            execution_time = time.monotonic() - start_time
             invocation.stats.record_call(False, execution_time)
-            return _timeout_result(invocation.schema.timeout, execution_time)
+            return _timeout_result(deadline, declared, effective, execution_time)
         except Exception as e:
-            execution_time = time.time() - start_time
+            execution_time = time.monotonic() - start_time
             invocation.stats.record_call(False, execution_time)
             if full_content_logging_enabled():
                 logger.exception("Tool %s execution failed", display_tool_name)
@@ -352,17 +365,6 @@ class ToolRegistryExecutionMixin:
                     type(e).__name__,
                 )
             return _execution_error_result(e, execution_time)
-
-    async def _execute_tool_body(
-        self,
-        invocation: _ToolInvocation,
-        parameters: dict[str, Any],
-        context: ToolExecutionContext,
-    ) -> ToolResult:
-        return await asyncio.wait_for(
-            invocation.tool.execute(parameters, context),
-            timeout=invocation.schema.timeout,
-        )
 
     async def execute_batch(
         self, commands: list[dict[str, Any]], context: ToolExecutionContext, parallel: bool = False

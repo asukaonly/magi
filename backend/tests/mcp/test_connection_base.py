@@ -77,3 +77,29 @@ async def test_stop_fails_pending_requests():
     await t.stop()
     with pytest.raises(ConnectionError):
         await task
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["timeout", "cancel", "error"])
+async def test_send_is_owned_by_the_request_and_cleanup_precedes_return(failure):
+    sending = asyncio.Event()
+    closed = asyncio.Event()
+
+    class BlockedTransport(FakeTransport):
+        async def _send_raw(self, msg):
+            sending.set()
+            try:
+                if failure == "error":
+                    raise ConnectionError("send failed")
+                await asyncio.Event().wait()
+            finally:
+                closed.set()
+
+    conn = BlockedTransport()
+    request = asyncio.create_task(conn.request("tools/call", {}, timeout=0.05))
+    await asyncio.wait_for(sending.wait(), timeout=1)
+    if failure == "cancel":
+        request.cancel()
+    with pytest.raises({"timeout": asyncio.TimeoutError, "cancel": asyncio.CancelledError, "error": ConnectionError}[failure]):
+        await asyncio.wait_for(request, timeout=1)
+    assert closed.is_set() and not conn._pending
