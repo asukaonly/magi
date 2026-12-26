@@ -14,7 +14,7 @@ from magi.memory.l2.pipeline.temporal_expressions import resolve_calendar_expres
 from .models import TimeRange
 
 _CALENDAR_MODES = frozenset({"during", "as_of", "since", "before", "after"})
-_ROLLING_SECONDS = {"minute": 60, "hour": 3600, "day": 86400, "week": 604800}
+ROLLING_UNIT_SECONDS = {"minute": 60, "hour": 3600, "day": 86400, "week": 604800}
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +43,7 @@ class QueryTemporalJudgment:
             unit, count = value.get("unit"), value.get("count")
             if set(value) != {"kind", "raw_expression", "unit", "count"}:
                 return None
-            if not isinstance(unit, str) or unit not in _ROLLING_SECONDS:
+            if not isinstance(unit, str) or unit not in ROLLING_UNIT_SECONDS:
                 return None
             if type(count) is not int or not 1 <= count <= 10000:
                 return None
@@ -83,10 +83,10 @@ def resolve_query_temporal(
     if not judgment.raw_expression or judgment.raw_expression not in query:
         return None
     if judgment.kind == "rolling_window":
-        if not judgment.unit or judgment.unit not in _ROLLING_SECONDS or judgment.count is None:
+        if not judgment.unit or judgment.unit not in ROLLING_UNIT_SECONDS or judgment.count is None:
             return None
         return TimeRange(
-            start=anchor_timestamp - _ROLLING_SECONDS[judgment.unit] * judgment.count,
+            start=anchor_timestamp - ROLLING_UNIT_SECONDS[judgment.unit] * judgment.count,
             end=anchor_timestamp,
         )
     if not timezone_id:

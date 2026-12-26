@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from .recorded_value import recorded_value
-from .query_temporal import QueryTemporalJudgment
+from .query_temporal import ROLLING_UNIT_SECONDS, QueryTemporalJudgment
 from .recall_shape import RecallDomain, RecallOperation, RecallShape, parse_recall_shape
 
 _QUOTES = re.compile(
@@ -25,15 +25,17 @@ _NUMBER_WORDS = {
     for count, word in enumerate(words.split(), 1)
 }
 _NUMBER_WORDS["两"] = 2
-_DURATION_UNITS = {
-    "minute": r"minutes?\b|mins?\b|分钟|分鐘",
-    "hour": r"hours?\b|hrs?\b|小时|小時",
-    "day": r"days?\b|天|日",
-    "week": r"weeks?\b|周|週|星期",
-}
-_DURATION_AMOUNT = (
-    r"(?:(?P<number>(?<!\d)\d{1,5}|[零〇一二两三四五六七八九十百千]{1,9}|"
-    r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten))\s*个?\s*|\b(?:last|past|an?)\s+)"
+_DURATION_PART = re.compile(
+    r"(?:(?P<number>(?<!\d)\d{1,5}(?:\.5)?|[零〇一二两三四五六七八九十百千]{1,9}|半|"
+    r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|half)(?:\s+an?)?)\s*个?\s*|"
+    r"\b(?:last|past|an?)\s+)"
+    r"(?:(?P<minute>(?:minutes?|mins?|m)\b|分钟|分鐘)|(?P<hour>(?:hours?|hrs?|h)\b|小时|小時)|"
+    r"(?P<day>(?:days?|d)\b|天|日)|(?P<week>(?:weeks?|w)\b|周|週|星期))",
+    re.I,
+)
+_LATEST_GROUP = re.compile(
+    r"(?:latest|most recent|最新)\s*的?\s*(?:\d+|[一二两三四五六七八九十百]+\s*(?:条|次|份|个|笔|组)|"
+    r"(?:two|three|four|five|six|seven|eight|nine|ten|few|several)\b)", re.I,
 )
 _WINDOW = re.compile(
     r"\b(?:last|past)\s+(?P<en>[0-9]{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?P<unit>days?|weeks?)\b"
@@ -100,17 +102,24 @@ def supported_browse_time(judgment: QueryTemporalJudgment | None) -> QueryTempor
     """Validate the model's quoted duration without extracting a new date from prose."""
     if judgment is None or judgment.kind != "rolling_window":
         return judgment
-    raw = judgment.raw_expression or ""
-    unit = _DURATION_UNITS.get(judgment.unit or "")
-    if not unit:
-        return None
-    amount = re.search(rf"{_DURATION_AMOUNT}(?:{unit})", raw, re.I)
-    if not amount:
-        return None
-    number = (amount["number"] or "one").casefold()
-    # Leave compound numerals to the classifier. Reject directly checkable contradictions.
-    count = int(number) if number.isdecimal() else _NUMBER_WORDS.get(number)
-    return judgment if count is None or count == judgment.count else None
+    total = 0.0
+    for part in _DURATION_PART.finditer(judgment.raw_expression or ""):
+        unit = part.lastgroup
+        if unit is None:
+            return None
+        number = (part["number"] or "one").casefold().split()[0]
+        if number in {"半", "half"}:
+            count = 0.5
+        elif number[0].isdecimal():
+            count = float(number)
+        elif number in _NUMBER_WORDS:
+            count = _NUMBER_WORDS[number]
+        else:
+            # Leave compound numerals to the classifier if the cited unit agrees.
+            return judgment if unit == judgment.unit else None
+        total += count * ROLLING_UNIT_SECONDS[unit]
+    expected = (judgment.count or 0) * ROLLING_UNIT_SECONDS.get(judgment.unit or "", 0)
+    return judgment if total > 0 and total == expected else None
 
 
 @dataclass(frozen=True)
@@ -147,9 +156,7 @@ def explicit_record_intent(query: str) -> ExplicitIntent | None:
         )
     value = recorded_value(active) if not _QUOTES.search(query) and not _NEGATED.search(query) else None
     latest, count_requested = bool(_LATEST.search(active) or value), bool(_COUNT.search(active))
-    if latest and (
-        count_requested or re.search(r"(?:latest|most recent|最新)(?:的|\s)*[0-9]+", active, re.I)
-    ):
+    if latest and (count_requested or _LATEST_GROUP.search(active)):
         return None
     literals = _QUOTES.findall(query)
     if not (temporal or latest or count_requested or (literals and _LITERAL_LOOKUP.search(active))):
@@ -231,5 +238,5 @@ def asks_for_last_record(query: str, *, browse_originals: bool = False) -> bool:
     # A named property still needs classifier routing, even when recency is explicit.
     return bool(
         browse_originals and _NAMED_OBSERVATION.search(query) and len(_LATEST.findall(query)) == 1
-        and not re.search(r"(?:latest|most recent|最新)(?:的|\s)*[0-9]+", query, re.I)
+        and not _LATEST_GROUP.search(query)
     )

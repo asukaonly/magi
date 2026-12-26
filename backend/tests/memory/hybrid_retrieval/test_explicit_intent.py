@@ -163,6 +163,13 @@ async def test_inferred_current_state_cannot_drop_explicit_retained_measurement_
     ("过去三小时", "hour", 1, None),
     ("过去三小时", "hour", 3, 10800),
     ("最近15分钟", "minute", 15, 900),
+    ("近半个小时", "minute", 30, 1800),
+    ("过去1小时30分钟", "minute", 90, 5400),
+    ("过去1小时30分钟", "minute", 30, None),
+    ("过去24h", "hour", 24, 86400),
+    ("past half an hour", "minute", 30, 1800),
+    ("past half hour", "minute", 30, 1800),
+    ("past 1.5 hours", "minute", 90, 5400),
     ("last hour", "hour", 1, 3600),
     ("last two weeks", "week", 2, 1209600),
     ("past 24 hours", "hour", 24, 86400),
@@ -185,6 +192,9 @@ async def test_browse_window_needs_a_duration_in_the_cited_span(raw, unit, count
     ("其他站最新的湿度是多少？", True),
     ("东关站最近一次的气温和昨天对比", False),
     ("东关站最新3条记录", False),
+    ("东关站最新三条气温记录分别是多少？", False),
+    ("东关站最新两次的温度差是多少？", False),
+    ("What are the latest two values recorded at North Station?", False),
     ("查询《东关站最近一次的气温》", False),
 ])
 async def test_named_observation_keeps_explicit_recency_after_browse_refinement(query, latest):
