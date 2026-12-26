@@ -10,7 +10,9 @@ from typing import Any, Optional
 
 from magi.utils.calendar_timezone import local_calendar_timezone_id
 
-from .explicit_intent import asks_for_last_record, explicit_record_intent, rejected_operation, visible_request
+from .explicit_intent import (
+    asks_for_last_record, explicit_record_intent, rejected_operation, supported_browse_time, visible_request,
+)
 from .query_temporal import planned_day, resolve_query_temporal
 from .answerability import extract_query_tokens
 from .intent_evaluation import EvaluationRecord, compute_diff
@@ -209,15 +211,18 @@ class IntentDecider:
             # Caller data remains authoritative, even when invalid or empty.
             time_range = rule_decision.time_range
             if inp.raw_time_range is None:
+                temporal = llm_refinement.query_temporal
+                if inp.purpose == "browse_originals":
+                    temporal = supported_browse_time(temporal)
                 time_range = resolve_query_temporal(
-                    llm_refinement.query_temporal,
+                    temporal,
                     query=visible_request(inp.query),
                     anchor_timestamp=query_anchor,
                     timezone_id=query_timezone,
                 )
                 if final_decision.recall_shape.time_basis == "planned_for":
                     final_decision.planned_day = planned_day(
-                        llm_refinement.query_temporal, time_range, timezone_id=query_timezone,
+                        temporal, time_range, timezone_id=query_timezone,
                     )
             if rejected_operation(inp.query, final_decision.recall_shape.operation):
                 final_decision.recall_shape = replace(
@@ -233,7 +238,8 @@ class IntentDecider:
 
         shape = final_decision.recall_shape
         if (shape.operation == "search" and shape.freshness == "retained"
-                and shape.domain_hint not in {"mail", "calendar"} and asks_for_last_record(inp.query)
+                and shape.domain_hint not in {"mail", "calendar"}
+                and asks_for_last_record(inp.query, browse_originals=inp.purpose == "browse_originals")
                 and final_decision.query_mode in {"exact_fact", "current_state"} and inp.query_mode_hint in {None, "exact_fact"}):
             final_decision.recall_shape = replace(shape, operation="latest_observation", desired_coverage="sample")
         final_decision.source = decision_source

@@ -105,6 +105,11 @@ re-parse query prose through date keyword tables. Explicit caller time constrain
 take precedence; malformed caller constraints cannot trigger a prose fallback.
 Unknown meaning remains unresolved rather than inventing a date. Calendar
 exclusive endpoints are translated explicitly to the inclusive retrieval API.
+In automatic original-record browsing, a model-proposed rolling filter also
+needs a duration in its cited span. The host checks the declared unit and
+directly readable quantities in English and Chinese. A topic or a generic
+recency word alone cannot remove older records. This check can only reject
+a proposed filter. It never creates one or changes caller-selected dates.
 
 A date can qualify when a user intended to do something. The query-only
 judgment can mark that role as `recall_shape.time_basis=planned_for`.
@@ -193,6 +198,9 @@ Explicit caller modes and date ranges take precedence. Named subjects that
 need catalog resolution, comparisons, live mailbox state and ambiguous scopes
 continue through the semantic classifier. Structured source counts use the
 same resolved date interval as layer queries.
+Named retained-value lookups in original-record browsing preserve an explicit
+latest operation even when semantic routing returns ordinary fact search.
+The property and subject still need evidence before selecting a reading.
 
 The semantic retrieval classifier sends its fixed schema and predicate catalog as
 a cacheable system prefix. OpenAI requests share a stable classifier routing

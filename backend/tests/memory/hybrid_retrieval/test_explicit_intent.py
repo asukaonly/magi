@@ -151,3 +151,44 @@ async def test_inferred_current_state_cannot_drop_explicit_retained_measurement_
     result = await decider.decide(IntentDeciderInput(query="北门石柱最后一次记录的高度是多少？"))
     assert result.recall_shape.operation == "latest_observation"
     assert result.recall_shape.freshness == "retained"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("raw", "unit", "count", "seconds"), [
+    ("最小窗口", "minute", 1, None),
+    ("闷蒸", "minute", 30, None),
+    ("每天", "day", 1, None),
+    ("recent", "day", 30, None),
+    ("过去三小时", "minute", 3, None),
+    ("过去三小时", "hour", 1, None),
+    ("过去三小时", "hour", 3, 10800),
+    ("最近15分钟", "minute", 15, 900),
+    ("last hour", "hour", 1, 3600),
+    ("last two weeks", "week", 2, 1209600),
+    ("past 24 hours", "hour", 24, 86400),
+])
+async def test_browse_window_needs_a_duration_in_the_cited_span(raw, unit, count, seconds):
+    decider, _ = _classifier({"query_mode": "event_stream", "query_temporal": {
+        "kind": "rolling_window", "raw_expression": raw, "unit": unit, "count": count,
+    }}, fast_path_enabled=False)
+    result = await decider.decide(IntentDeciderInput(query=raw, purpose="browse_originals"))
+    if seconds is None:
+        assert result.time_range is None
+    else:
+        assert result.time_range.end - result.time_range.start == pytest.approx(seconds)
+    assert all(plan.time_range == result.time_range for plan in result.plans)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("query", "latest"), [
+    ("东关站最近一次的气温是多少？", True),
+    ("其他站最新的湿度是多少？", True),
+    ("东关站最近一次的气温和昨天对比", False),
+    ("东关站最新3条记录", False),
+    ("查询《东关站最近一次的气温》", False),
+])
+async def test_named_observation_keeps_explicit_recency_after_browse_refinement(query, latest):
+    decider, _ = _classifier({"query_mode": "exact_fact", "recall_shape": {"operation": "search"}},
+                             fast_path_enabled=False)
+    result = await decider.decide(IntentDeciderInput(query=query, purpose="browse_originals"))
+    assert result.recall_shape.operation == ("latest_observation" if latest else "search")

@@ -25,6 +25,16 @@ _NUMBER_WORDS = {
     for count, word in enumerate(words.split(), 1)
 }
 _NUMBER_WORDS["两"] = 2
+_DURATION_UNITS = {
+    "minute": r"minutes?\b|mins?\b|分钟|分鐘",
+    "hour": r"hours?\b|hrs?\b|小时|小時",
+    "day": r"days?\b|天|日",
+    "week": r"weeks?\b|周|週|星期",
+}
+_DURATION_AMOUNT = (
+    r"(?:(?P<number>(?<!\d)\d{1,5}|[零〇一二两三四五六七八九十百千]{1,9}|"
+    r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten))\s*个?\s*|\b(?:last|past|an?)\s+)"
+)
 _WINDOW = re.compile(
     r"\b(?:last|past)\s+(?P<en>[0-9]{1,5}|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?P<unit>days?|weeks?)\b"
     r"|(?:最近|过去|近)\s*(?P<zh>[0-9]{1,5}|[一二两三四五六七八九十])\s*(?P<zh_unit>天|周|个?星期)",
@@ -84,6 +94,23 @@ def unquoted_text(text: str) -> str:
 def visible_request(query: str) -> str:
     """Mask literal spans and rejected clauses without moving the other characters."""
     return _NEGATED.sub(_spaces, unquoted_text(query))
+
+
+def supported_browse_time(judgment: QueryTemporalJudgment | None) -> QueryTemporalJudgment | None:
+    """Validate the model's quoted duration without extracting a new date from prose."""
+    if judgment is None or judgment.kind != "rolling_window":
+        return judgment
+    raw = judgment.raw_expression or ""
+    unit = _DURATION_UNITS.get(judgment.unit or "")
+    if not unit:
+        return None
+    amount = re.search(rf"{_DURATION_AMOUNT}(?:{unit})", raw, re.I)
+    if not amount:
+        return None
+    number = (amount["number"] or "one").casefold()
+    # Leave compound numerals to the classifier. Reject directly checkable contradictions.
+    count = int(number) if number.isdecimal() else _NUMBER_WORDS.get(number)
+    return judgment if count is None or count == judgment.count else None
 
 
 @dataclass(frozen=True)
@@ -193,8 +220,16 @@ def supports_latest_observation(query: str, evidence: object) -> bool:
     return all(end <= next_start for (_, end), (next_start, _) in pairwise(spans))
 
 
-def asks_for_last_record(query: str) -> bool:
+def asks_for_last_record(query: str, *, browse_originals: bool = False) -> bool:
     """Recognize explicit recorded values when semantic routing only selected search."""
     if len(query) > 256 or _QUOTES.search(query) or _NEGATED.search(query) or _COMPLEX.search(query):
         return False
-    return bool(_LAST_RECORD.search(query) and not _COUNT.search(query) and not _WINDOW.search(query))
+    if _COUNT.search(query) or _WINDOW.search(query):
+        return False
+    if _LAST_RECORD.search(query):
+        return True
+    # A named property still needs classifier routing, even when recency is explicit.
+    return bool(
+        browse_originals and _NAMED_OBSERVATION.search(query) and len(_LATEST.findall(query)) == 1
+        and not re.search(r"(?:latest|most recent|最新)(?:的|\s)*[0-9]+", query, re.I)
+    )
