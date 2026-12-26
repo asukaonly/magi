@@ -10,6 +10,7 @@ describe('production configuration contracts', () => {
   it('reads actual Pydantic serialization including nullable credentials and defaults', () => {
     const response = parseConfigResponse(examples.config);
     expect(response.success).toBe(true);
+    expect(response.data?.preferences.communication_language).toBe('auto');
     expect(response.data?.llm.providers.openai.api_key).toBeUndefined();
     expect(response.data?.llm.selections.core.model).toBe('fixture-model');
     expect(response.data?.memory.history_performance).toEqual({ mode: 'auto', cache_mib: null, prewarm: null });
@@ -26,6 +27,7 @@ describe('production configuration contracts', () => {
     ['wrong nested type', { ...examples.config, data: { ...examples.config.data, network: { ...examples.config.data.network, enabled: 'yes' } } }],
     ['out of range', { ...examples.config, data: { ...examples.config.data, network: { ...examples.config.data.network, port: 70000 } } }],
     ['invalid cache budget', { ...examples.config, data: { ...examples.config.data, memory: { ...examples.config.data.memory, history_performance: { mode: 'speed', prewarm: true, cache_mib: 1025 } } } }],
+    ['invalid communication language', { ...examples.config, data: { ...examples.config.data, preferences: { ...examples.config.data.preferences, communication_language: 'default' } } }],
     ['invalid enum', { ...examples.config, data: { ...examples.config.data, memory: { ...examples.config.data.memory, history_behavior: 'erase-everything' } } }],
     ['incomplete selections', { ...examples.config, data: { ...examples.config.data, llm: { ...examples.config.data.llm, selections: {} } } }],
     ['invalid situational shift clamp type', { ...examples.config, data: { ...examples.config.data, personality: { ...examples.config.data.personality, situational_shifts: [{ when: 'urgent outage', shift: 'stay direct', serious_clamp: 'yes' }] } } }],

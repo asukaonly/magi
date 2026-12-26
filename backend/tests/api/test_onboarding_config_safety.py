@@ -189,6 +189,41 @@ def test_onboarding_template_recovers_only_masked_backend_llm_draft(
     assert "sk-draft-secret" not in response.text
 
 
+def test_onboarding_language_round_trip_conflict_and_sparse_updates(client, monkeypatch):
+    import magi.config.loader as loader
+
+    _patch_successful_runtime_refresh(monkeypatch)
+    assert loader.save_config({"preferences.onboarding_completed": False})
+    snapshot = client.get("/config/onboarding-template").json()["data"]["config"]
+    assert snapshot["preferences"]["communication_language"] == "auto"
+    payload = {
+        "revision": snapshot["revision"], "language": "en",
+        "llm": _config_with_provider_key("test-key").llm.model_dump(mode="json"),
+        "communication_language": "zh",
+    }
+    assert client.put("/config/onboarding-draft", json={**payload, "communication_language": "fr"}).status_code == 422
+    receipt = client.put("/config/onboarding-draft", json=payload)
+    assert receipt.status_code == 200
+    monkeypatch.setattr(loader, "_loader", loader.ConfigLoader())
+    refreshed = client.get("/config/onboarding-template").json()["data"]["config"]
+    assert refreshed["preferences"]["communication_language"] == "zh"
+    assert refreshed["preferences"]["language"] == "en"
+    assert refreshed["revision"] == receipt.json()["data"]["revision"]
+
+    # A console-only update omitting the conversation preference keeps it.
+    del payload["communication_language"]
+    payload["revision"] = refreshed["revision"]
+    receipt = client.put("/config/onboarding-draft", json=payload)
+    assert receipt.json()["data"]["preferences"]["communication_language"] == "zh"
+    payload["revision"] = receipt.json()["data"]["revision"]
+    assert loader.save_config({"preferences.communication_language": "en"})
+    assert client.post("/config/onboarding-complete", json=payload).status_code == 409
+    payload["revision"] = client.get("/config/onboarding-template").json()["data"]["config"]["revision"]
+    completed = client.post("/config/onboarding-complete", json={**payload, "communication_language": "auto"})
+    assert completed.status_code == 200
+    assert completed.json()["data"]["preferences"]["communication_language"] == "auto"
+
+
 def test_onboarding_draft_only_saves_language_and_llm(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,

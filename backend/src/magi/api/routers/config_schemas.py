@@ -9,6 +9,7 @@ from magi_plugin_sdk.endpoints import EndpointRef
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ...config.constants import DEFAULT_ALLOW_MEDIA_GROUNDING
+from ...i18n import CommunicationLanguage
 from ...config.memory_models import (
     DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS,
     DEFAULT_PRIVACY_BLOCKED_PATH_PATTERNS,
@@ -271,6 +272,7 @@ class UserPreferencesModel(BaseModel):
     )
     scenario: Optional[str] = Field(default=None)
     language: str = Field(default="zh")
+    communication_language: CommunicationLanguage = Field(default="auto")
     default_chat_workspace_path: Optional[str] = Field(default_factory=lambda: str(get_magi_home() / "chat-workspace"))
     streaming_chat_enabled: bool = Field(default=False)
     conversation_rhythm_enabled: bool = Field(default=True)
@@ -289,7 +291,10 @@ class OnboardingConfigUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     revision: str | None = None
-    language: Literal["zh", "en"] = Field(description="Onboarding interface language.")
+    language: Literal["zh", "en"] = Field(description="Center default language.")
+    communication_language: CommunicationLanguage | None = Field(
+        default=None, description="Conversation preference. Omit to keep the current choice.",
+    )
     llm: LLMConfigModel = Field(description="LLM configuration selected during onboarding.")
 
     @model_validator(mode="before")

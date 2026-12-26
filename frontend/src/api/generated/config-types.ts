@@ -1986,6 +1986,12 @@ export interface components {
              */
             ambient_ip_location_enabled: boolean;
             /**
+             * Communication Language
+             * @default auto
+             * @enum {string}
+             */
+            communication_language: "auto" | "zh" | "en";
+            /**
              * Conversation Rhythm Enabled
              * @default true
              */

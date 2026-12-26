@@ -8,9 +8,11 @@ import json
 import logging
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Iterator, Literal
 
 logger = logging.getLogger(__name__)
+
+CommunicationLanguage = Literal["auto", "zh", "en"]
 
 DEFAULT_LANGUAGE = "zh-CN"
 FALLBACK_LANGUAGE = "en"
@@ -109,7 +111,7 @@ def language_context(language: str | None) -> Iterator[None]:
 
 
 def get_preferred_language(default: str = DEFAULT_LANGUAGE) -> str:
-    """Return the configured user interface language when runtime config is available."""
+    """Return the configured center language when runtime config is available."""
     try:
         from ..config.loader import get_user_preference
 

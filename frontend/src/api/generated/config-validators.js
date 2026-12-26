@@ -11072,7 +11072,7 @@ return errors === 0;
 }
 validate144.evaluated = {"props":{"background_reflection_enabled":true,"proactive_sharing_enabled":true,"reflection_daily_limit":true,"state_memory_enabled":true,"state_transition_enabled":true},"dynamicProps":false,"dynamicItems":false};
 
-const schema67 = {"properties":{"allow_ask_in_background":{"default":false,"title":"Allow Ask In Background","type":"boolean"},"allow_interjection":{"default":false,"title":"Allow Interjection","type":"boolean"},"allow_media_grounding_for_conversation":{"default":true,"title":"Allow Media Grounding For Conversation","type":"boolean"},"ambient_ip_location_enabled":{"default":false,"title":"Ambient Ip Location Enabled","type":"boolean"},"conversation_rhythm_enabled":{"default":true,"title":"Conversation Rhythm Enabled","type":"boolean"},"default_chat_workspace_path":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Default Chat Workspace Path"},"delivery_targets":{"items":{"$ref":"#/components/schemas/EndpointRef"},"maxItems":32,"title":"Delivery Targets","type":"array"},"developer_mode":{"default":false,"description":"Enable developer and operator views across navigation and settings.","title":"Developer Mode","type":"boolean"},"first_conversation_completed":{"default":false,"description":"Legacy onboarding state retained for existing saved preferences. The chat UI no longer uses it to show starter prompts.","title":"First Conversation Completed","type":"boolean"},"language":{"default":"zh","title":"Language","type":"string"},"manual_entry_weather_enrichment_enabled":{"default":false,"title":"Manual Entry Weather Enrichment Enabled","type":"boolean"},"onboarding_completed":{"default":false,"title":"Onboarding Completed","type":"boolean"},"scenario":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Scenario"},"streaming_chat_enabled":{"default":false,"title":"Streaming Chat Enabled","type":"boolean"},"suggestion_dismissals":{"additionalProperties":{"$ref":"#/components/schemas/DismissalRecord"},"description":"Map of dedupe_key → DismissalRecord. The signal matcher filters out any candidate whose dedupe_key appears here and whose TTL (based on kind) has not yet expired.","title":"Suggestion Dismissals","type":"object"}},"required":["delivery_targets","onboarding_completed","first_conversation_completed","suggestion_dismissals","developer_mode","scenario","language","default_chat_workspace_path","streaming_chat_enabled","conversation_rhythm_enabled","allow_media_grounding_for_conversation","allow_interjection","allow_ask_in_background","ambient_ip_location_enabled","manual_entry_weather_enrichment_enabled"],"title":"UserPreferencesModel","type":"object"};
+const schema67 = {"properties":{"allow_ask_in_background":{"default":false,"title":"Allow Ask In Background","type":"boolean"},"allow_interjection":{"default":false,"title":"Allow Interjection","type":"boolean"},"allow_media_grounding_for_conversation":{"default":true,"title":"Allow Media Grounding For Conversation","type":"boolean"},"ambient_ip_location_enabled":{"default":false,"title":"Ambient Ip Location Enabled","type":"boolean"},"communication_language":{"default":"auto","enum":["auto","zh","en"],"title":"Communication Language","type":"string"},"conversation_rhythm_enabled":{"default":true,"title":"Conversation Rhythm Enabled","type":"boolean"},"default_chat_workspace_path":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Default Chat Workspace Path"},"delivery_targets":{"items":{"$ref":"#/components/schemas/EndpointRef"},"maxItems":32,"title":"Delivery Targets","type":"array"},"developer_mode":{"default":false,"description":"Enable developer and operator views across navigation and settings.","title":"Developer Mode","type":"boolean"},"first_conversation_completed":{"default":false,"description":"Legacy onboarding state retained for existing saved preferences. The chat UI no longer uses it to show starter prompts.","title":"First Conversation Completed","type":"boolean"},"language":{"default":"zh","title":"Language","type":"string"},"manual_entry_weather_enrichment_enabled":{"default":false,"title":"Manual Entry Weather Enrichment Enabled","type":"boolean"},"onboarding_completed":{"default":false,"title":"Onboarding Completed","type":"boolean"},"scenario":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Scenario"},"streaming_chat_enabled":{"default":false,"title":"Streaming Chat Enabled","type":"boolean"},"suggestion_dismissals":{"additionalProperties":{"$ref":"#/components/schemas/DismissalRecord"},"description":"Map of dedupe_key → DismissalRecord. The signal matcher filters out any candidate whose dedupe_key appears here and whose TTL (based on kind) has not yet expired.","title":"Suggestion Dismissals","type":"object"}},"required":["delivery_targets","onboarding_completed","first_conversation_completed","suggestion_dismissals","developer_mode","scenario","language","communication_language","default_chat_workspace_path","streaming_chat_enabled","conversation_rhythm_enabled","allow_media_grounding_for_conversation","allow_interjection","allow_ask_in_background","ambient_ip_location_enabled","manual_entry_weather_enrichment_enabled"],"title":"UserPreferencesModel","type":"object"};
 const schema68 = {"description":"Address one contribution target without conflating it with a user/session.","properties":{"connection_id":{"anyOf":[{"type":"string"},{"type":"null"}],"title":"Connection Id"},"contribution_id":{"title":"Contribution Id","type":"string"},"device_id":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Device Id"},"target_id":{"title":"Target Id","type":"string"},"thread_id":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null,"title":"Thread Id"}},"required":["connection_id","contribution_id","target_id","thread_id","device_id"],"title":"EndpointRef","type":"object"};
 
 function validate147(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
@@ -11485,7 +11485,7 @@ evaluated0.items = undefined;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((((((((((((((data.delivery_targets === undefined) && (missing0 = "delivery_targets")) || ((data.onboarding_completed === undefined) && (missing0 = "onboarding_completed"))) || ((data.first_conversation_completed === undefined) && (missing0 = "first_conversation_completed"))) || ((data.suggestion_dismissals === undefined) && (missing0 = "suggestion_dismissals"))) || ((data.developer_mode === undefined) && (missing0 = "developer_mode"))) || ((data.scenario === undefined) && (missing0 = "scenario"))) || ((data.language === undefined) && (missing0 = "language"))) || ((data.default_chat_workspace_path === undefined) && (missing0 = "default_chat_workspace_path"))) || ((data.streaming_chat_enabled === undefined) && (missing0 = "streaming_chat_enabled"))) || ((data.conversation_rhythm_enabled === undefined) && (missing0 = "conversation_rhythm_enabled"))) || ((data.allow_media_grounding_for_conversation === undefined) && (missing0 = "allow_media_grounding_for_conversation"))) || ((data.allow_interjection === undefined) && (missing0 = "allow_interjection"))) || ((data.allow_ask_in_background === undefined) && (missing0 = "allow_ask_in_background"))) || ((data.ambient_ip_location_enabled === undefined) && (missing0 = "ambient_ip_location_enabled"))) || ((data.manual_entry_weather_enrichment_enabled === undefined) && (missing0 = "manual_entry_weather_enrichment_enabled"))){
+if(((((((((((((((((data.delivery_targets === undefined) && (missing0 = "delivery_targets")) || ((data.onboarding_completed === undefined) && (missing0 = "onboarding_completed"))) || ((data.first_conversation_completed === undefined) && (missing0 = "first_conversation_completed"))) || ((data.suggestion_dismissals === undefined) && (missing0 = "suggestion_dismissals"))) || ((data.developer_mode === undefined) && (missing0 = "developer_mode"))) || ((data.scenario === undefined) && (missing0 = "scenario"))) || ((data.language === undefined) && (missing0 = "language"))) || ((data.communication_language === undefined) && (missing0 = "communication_language"))) || ((data.default_chat_workspace_path === undefined) && (missing0 = "default_chat_workspace_path"))) || ((data.streaming_chat_enabled === undefined) && (missing0 = "streaming_chat_enabled"))) || ((data.conversation_rhythm_enabled === undefined) && (missing0 = "conversation_rhythm_enabled"))) || ((data.allow_media_grounding_for_conversation === undefined) && (missing0 = "allow_media_grounding_for_conversation"))) || ((data.allow_interjection === undefined) && (missing0 = "allow_interjection"))) || ((data.allow_ask_in_background === undefined) && (missing0 = "allow_ask_in_background"))) || ((data.ambient_ip_location_enabled === undefined) && (missing0 = "ambient_ip_location_enabled"))) || ((data.manual_entry_weather_enrichment_enabled === undefined) && (missing0 = "manual_entry_weather_enrichment_enabled"))){
 validate146.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
@@ -11538,10 +11538,15 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.conversation_rhythm_enabled !== undefined){
+if(data.communication_language !== undefined){
+let data4 = data.communication_language;
 const _errs9 = errors;
-if(typeof data.conversation_rhythm_enabled !== "boolean"){
-validate146.errors = [{instancePath:instancePath+"/conversation_rhythm_enabled",schemaPath:"#/properties/conversation_rhythm_enabled/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data4 !== "string"){
+validate146.errors = [{instancePath:instancePath+"/communication_language",schemaPath:"#/properties/communication_language/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!(((data4 === "auto") || (data4 === "zh")) || (data4 === "en"))){
+validate146.errors = [{instancePath:instancePath+"/communication_language",schemaPath:"#/properties/communication_language/enum",keyword:"enum",params:{allowedValues: schema67.properties.communication_language.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
 var valid0 = _errs9 === errors;
@@ -11550,13 +11555,25 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.default_chat_workspace_path !== undefined){
-let data5 = data.default_chat_workspace_path;
+if(data.conversation_rhythm_enabled !== undefined){
 const _errs11 = errors;
-const _errs12 = errors;
-let valid1 = false;
+if(typeof data.conversation_rhythm_enabled !== "boolean"){
+validate146.errors = [{instancePath:instancePath+"/conversation_rhythm_enabled",schemaPath:"#/properties/conversation_rhythm_enabled/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs11 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.default_chat_workspace_path !== undefined){
+let data6 = data.default_chat_workspace_path;
 const _errs13 = errors;
-if(typeof data5 !== "string"){
+const _errs14 = errors;
+let valid1 = false;
+const _errs15 = errors;
+if(typeof data6 !== "string"){
 const err0 = {instancePath:instancePath+"/default_chat_workspace_path",schemaPath:"#/properties/default_chat_workspace_path/anyOf/0/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err0];
@@ -11566,10 +11583,10 @@ vErrors.push(err0);
 }
 errors++;
 }
-var _valid0 = _errs13 === errors;
+var _valid0 = _errs15 === errors;
 valid1 = valid1 || _valid0;
-const _errs15 = errors;
-if(data5 !== null){
+const _errs17 = errors;
+if(data6 !== null){
 const err1 = {instancePath:instancePath+"/default_chat_workspace_path",schemaPath:"#/properties/default_chat_workspace_path/anyOf/1/type",keyword:"type",params:{type: "null"},message:"must be null"};
 if(vErrors === null){
 vErrors = [err1];
@@ -11579,7 +11596,7 @@ vErrors.push(err1);
 }
 errors++;
 }
-var _valid0 = _errs15 === errors;
+var _valid0 = _errs17 === errors;
 valid1 = valid1 || _valid0;
 if(!valid1){
 const err2 = {instancePath:instancePath+"/default_chat_workspace_path",schemaPath:"#/properties/default_chat_workspace_path/anyOf",keyword:"anyOf",params:{},message:"must match a schema in anyOf"};
@@ -11594,41 +11611,41 @@ validate146.errors = vErrors;
 return false;
 }
 else {
-errors = _errs12;
+errors = _errs14;
 if(vErrors !== null){
-if(_errs12){
-vErrors.length = _errs12;
+if(_errs14){
+vErrors.length = _errs14;
 }
 else {
 vErrors = null;
 }
 }
 }
-var valid0 = _errs11 === errors;
+var valid0 = _errs13 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.delivery_targets !== undefined){
-let data6 = data.delivery_targets;
-const _errs17 = errors;
-if(errors === _errs17){
-if(Array.isArray(data6)){
-if(data6.length > 32){
+let data7 = data.delivery_targets;
+const _errs19 = errors;
+if(errors === _errs19){
+if(Array.isArray(data7)){
+if(data7.length > 32){
 validate146.errors = [{instancePath:instancePath+"/delivery_targets",schemaPath:"#/properties/delivery_targets/maxItems",keyword:"maxItems",params:{limit: 32},message:"must NOT have more than 32 items"}];
 return false;
 }
 else {
 var valid2 = true;
-const len0 = data6.length;
+const len0 = data7.length;
 for(let i0=0; i0<len0; i0++){
-const _errs19 = errors;
-if(!(validate147(data6[i0], {instancePath:instancePath+"/delivery_targets/" + i0,parentData:data6,parentDataProperty:i0,rootData,dynamicAnchors}))){
+const _errs21 = errors;
+if(!(validate147(data7[i0], {instancePath:instancePath+"/delivery_targets/" + i0,parentData:data7,parentDataProperty:i0,rootData,dynamicAnchors}))){
 vErrors = vErrors === null ? validate147.errors : vErrors.concat(validate147.errors);
 errors = vErrors.length;
 }
-var valid2 = _errs19 === errors;
+var valid2 = _errs21 === errors;
 if(!valid2){
 break;
 }
@@ -11640,28 +11657,16 @@ validate146.errors = [{instancePath:instancePath+"/delivery_targets",schemaPath:
 return false;
 }
 }
-var valid0 = _errs17 === errors;
+var valid0 = _errs19 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.developer_mode !== undefined){
-const _errs20 = errors;
+const _errs22 = errors;
 if(typeof data.developer_mode !== "boolean"){
 validate146.errors = [{instancePath:instancePath+"/developer_mode",schemaPath:"#/properties/developer_mode/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
-return false;
-}
-var valid0 = _errs20 === errors;
-}
-else {
-var valid0 = true;
-}
-if(valid0){
-if(data.first_conversation_completed !== undefined){
-const _errs22 = errors;
-if(typeof data.first_conversation_completed !== "boolean"){
-validate146.errors = [{instancePath:instancePath+"/first_conversation_completed",schemaPath:"#/properties/first_conversation_completed/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 var valid0 = _errs22 === errors;
@@ -11670,10 +11675,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.language !== undefined){
+if(data.first_conversation_completed !== undefined){
 const _errs24 = errors;
-if(typeof data.language !== "string"){
-validate146.errors = [{instancePath:instancePath+"/language",schemaPath:"#/properties/language/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.first_conversation_completed !== "boolean"){
+validate146.errors = [{instancePath:instancePath+"/first_conversation_completed",schemaPath:"#/properties/first_conversation_completed/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 var valid0 = _errs24 === errors;
@@ -11682,10 +11687,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.manual_entry_weather_enrichment_enabled !== undefined){
+if(data.language !== undefined){
 const _errs26 = errors;
-if(typeof data.manual_entry_weather_enrichment_enabled !== "boolean"){
-validate146.errors = [{instancePath:instancePath+"/manual_entry_weather_enrichment_enabled",schemaPath:"#/properties/manual_entry_weather_enrichment_enabled/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data.language !== "string"){
+validate146.errors = [{instancePath:instancePath+"/language",schemaPath:"#/properties/language/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs26 === errors;
@@ -11694,10 +11699,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.onboarding_completed !== undefined){
+if(data.manual_entry_weather_enrichment_enabled !== undefined){
 const _errs28 = errors;
-if(typeof data.onboarding_completed !== "boolean"){
-validate146.errors = [{instancePath:instancePath+"/onboarding_completed",schemaPath:"#/properties/onboarding_completed/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(typeof data.manual_entry_weather_enrichment_enabled !== "boolean"){
+validate146.errors = [{instancePath:instancePath+"/manual_entry_weather_enrichment_enabled",schemaPath:"#/properties/manual_entry_weather_enrichment_enabled/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
 var valid0 = _errs28 === errors;
@@ -11706,13 +11711,25 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.scenario !== undefined){
-let data13 = data.scenario;
+if(data.onboarding_completed !== undefined){
 const _errs30 = errors;
-const _errs31 = errors;
-let valid3 = false;
+if(typeof data.onboarding_completed !== "boolean"){
+validate146.errors = [{instancePath:instancePath+"/onboarding_completed",schemaPath:"#/properties/onboarding_completed/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs30 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.scenario !== undefined){
+let data14 = data.scenario;
 const _errs32 = errors;
-if(typeof data13 !== "string"){
+const _errs33 = errors;
+let valid3 = false;
+const _errs34 = errors;
+if(typeof data14 !== "string"){
 const err3 = {instancePath:instancePath+"/scenario",schemaPath:"#/properties/scenario/anyOf/0/type",keyword:"type",params:{type: "string"},message:"must be string"};
 if(vErrors === null){
 vErrors = [err3];
@@ -11722,10 +11739,10 @@ vErrors.push(err3);
 }
 errors++;
 }
-var _valid1 = _errs32 === errors;
+var _valid1 = _errs34 === errors;
 valid3 = valid3 || _valid1;
-const _errs34 = errors;
-if(data13 !== null){
+const _errs36 = errors;
+if(data14 !== null){
 const err4 = {instancePath:instancePath+"/scenario",schemaPath:"#/properties/scenario/anyOf/1/type",keyword:"type",params:{type: "null"},message:"must be null"};
 if(vErrors === null){
 vErrors = [err4];
@@ -11735,7 +11752,7 @@ vErrors.push(err4);
 }
 errors++;
 }
-var _valid1 = _errs34 === errors;
+var _valid1 = _errs36 === errors;
 valid3 = valid3 || _valid1;
 if(!valid3){
 const err5 = {instancePath:instancePath+"/scenario",schemaPath:"#/properties/scenario/anyOf",keyword:"anyOf",params:{},message:"must match a schema in anyOf"};
@@ -11750,46 +11767,46 @@ validate146.errors = vErrors;
 return false;
 }
 else {
-errors = _errs31;
+errors = _errs33;
 if(vErrors !== null){
-if(_errs31){
-vErrors.length = _errs31;
+if(_errs33){
+vErrors.length = _errs33;
 }
 else {
 vErrors = null;
 }
 }
 }
-var valid0 = _errs30 === errors;
+var valid0 = _errs32 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.streaming_chat_enabled !== undefined){
-const _errs36 = errors;
+const _errs38 = errors;
 if(typeof data.streaming_chat_enabled !== "boolean"){
 validate146.errors = [{instancePath:instancePath+"/streaming_chat_enabled",schemaPath:"#/properties/streaming_chat_enabled/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
 return false;
 }
-var valid0 = _errs36 === errors;
+var valid0 = _errs38 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.suggestion_dismissals !== undefined){
-let data15 = data.suggestion_dismissals;
-const _errs38 = errors;
-if(errors === _errs38){
-if(data15 && typeof data15 == "object" && !Array.isArray(data15)){
-for(const key0 in data15){
-const _errs41 = errors;
-if(!(validate149(data15[key0], {instancePath:instancePath+"/suggestion_dismissals/" + key0.replace(/~/g, "~0").replace(/\//g, "~1"),parentData:data15,parentDataProperty:key0,rootData,dynamicAnchors}))){
+let data16 = data.suggestion_dismissals;
+const _errs40 = errors;
+if(errors === _errs40){
+if(data16 && typeof data16 == "object" && !Array.isArray(data16)){
+for(const key0 in data16){
+const _errs43 = errors;
+if(!(validate149(data16[key0], {instancePath:instancePath+"/suggestion_dismissals/" + key0.replace(/~/g, "~0").replace(/\//g, "~1"),parentData:data16,parentDataProperty:key0,rootData,dynamicAnchors}))){
 vErrors = vErrors === null ? validate149.errors : vErrors.concat(validate149.errors);
 errors = vErrors.length;
 }
-var valid4 = _errs41 === errors;
+var valid4 = _errs43 === errors;
 if(!valid4){
 break;
 }
@@ -11800,10 +11817,11 @@ validate146.errors = [{instancePath:instancePath+"/suggestion_dismissals",schema
 return false;
 }
 }
-var valid0 = _errs38 === errors;
+var valid0 = _errs40 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -11829,7 +11847,7 @@ return false;
 validate146.errors = vErrors;
 return errors === 0;
 }
-validate146.evaluated = {"props":{"allow_ask_in_background":true,"allow_interjection":true,"allow_media_grounding_for_conversation":true,"ambient_ip_location_enabled":true,"conversation_rhythm_enabled":true,"default_chat_workspace_path":true,"delivery_targets":true,"developer_mode":true,"first_conversation_completed":true,"language":true,"manual_entry_weather_enrichment_enabled":true,"onboarding_completed":true,"scenario":true,"streaming_chat_enabled":true,"suggestion_dismissals":true},"dynamicProps":false,"dynamicItems":false};
+validate146.evaluated = {"props":{"allow_ask_in_background":true,"allow_interjection":true,"allow_media_grounding_for_conversation":true,"ambient_ip_location_enabled":true,"communication_language":true,"conversation_rhythm_enabled":true,"default_chat_workspace_path":true,"delivery_targets":true,"developer_mode":true,"first_conversation_completed":true,"language":true,"manual_entry_weather_enrichment_enabled":true,"onboarding_completed":true,"scenario":true,"streaming_chat_enabled":true,"suggestion_dismissals":true},"dynamicProps":false,"dynamicItems":false};
 
 const schema71 = {"properties":{"asr":{"$ref":"#/components/schemas/ASRSettings"},"tts":{"$ref":"#/components/schemas/TTSSettings"}},"required":["tts","asr"],"title":"SpeechSettings","type":"object"};
 const schema72 = {"properties":{"enabled":{"default":false,"title":"Enabled","type":"boolean"},"language":{"default":"auto","enum":["auto","zh","en"],"title":"Language","type":"string"},"local_model_id":{"default":"sensevoice-zh-en-ja-ko-yue","title":"Local Model Id","type":"string"},"mode":{"default":"local","enum":["local","remote"],"title":"Mode","type":"string"},"provider_id":{"default":"","title":"Provider Id","type":"string"}},"required":["enabled","mode","local_model_id","provider_id","language"],"title":"ASRSettings","type":"object"};

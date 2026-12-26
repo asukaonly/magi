@@ -6,7 +6,7 @@ import asyncio
 from contextvars import ContextVar
 from importlib import import_module
 from pathlib import Path
-from typing import Any, Callable, Coroutine, Dict, List, Optional
+from typing import Any, Callable, Coroutine, Dict, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -34,12 +34,7 @@ from ...memory.embedding.vector_admin import (
 from ..services.revisions import require_snapshot_revision, snapshot_revision
 from ..services.config_onboarding import (
     build_onboarding_template as _build_onboarding_template_service,
-    load_quick_mode_personality,
-    quick_mode_personality_locale_candidates,
-    quick_mode_personality_seed_slug,
-    quick_mode_personality_sort_key,
     read_onboarding_completed,
-    resolve_personality_language_code,
 )
 from ..services.config_secrets import (
     is_masked_api_key,
@@ -61,7 +56,6 @@ from .config_schemas import (
     AgentConfigModel,
     ConfigResponse,
     DiagnosticsConfigModel,
-    FullPersonalityConfigModel,
     LanguagePreferenceUpdateRequest,
     NetworkProxyConfigModel,
     OnboardingConfigUpdateRequest,
@@ -208,6 +202,7 @@ def _build_onboarding_snapshot(mask_secrets: bool = True) -> SystemConfigModel:
     config.revision = snapshot_revision({
         "llm": config.llm.model_dump(mode="json"),
         "language": config.preferences.language,
+        "communication_language": config.preferences.communication_language,
         "completed": config.preferences.onboarding_completed,
     })
     return mask_system_config_secrets(config) if mask_secrets else config
@@ -408,31 +403,6 @@ def _build_onboarding_template() -> SystemConfigModel:
     return _build_onboarding_template_service()
 
 
-def _resolve_personality_language_code(language: str) -> str:
-    return resolve_personality_language_code(language)
-
-
-def _quick_mode_personality_locale_candidates(language: str) -> List[str]:
-    return quick_mode_personality_locale_candidates(language)
-
-
-def _quick_mode_personality_sort_key(
-    preset_file: Path, payload: Dict[str, Any]
-) -> tuple[int, int, str, str]:
-    return quick_mode_personality_sort_key(preset_file, payload)
-
-
-def _quick_mode_personality_seed_slug(language: str, scenario: Optional[str]) -> Optional[str]:
-    return quick_mode_personality_seed_slug(_resolve_personality_language_code(language), scenario)
-
-
-def _load_quick_mode_personality(
-    language: str,
-    scenario: Optional[str] = None,
-) -> Optional[FullPersonalityConfigModel]:
-    return load_quick_mode_personality(language, scenario)
-
-
 @config_router.get("/", response_model=ConfigResponse)
 async def get_config_endpoint(request: Request):
     return ConfigResponse(
@@ -597,6 +567,7 @@ async def get_onboarding_template(request: Request):
     template.memory.l1.enabled = snapshot.memory.l1.enabled
     template.memory.l1.vectors_enabled = snapshot.memory.l1.vectors_enabled
     template.preferences.language = snapshot.preferences.language
+    template.preferences.communication_language = snapshot.preferences.communication_language
     template.revision = snapshot.revision
     return OnboardingTemplateResponse(
         success=True,
@@ -617,6 +588,21 @@ async def get_onboarding_status(request: Request):
     )
 
 
+def _prepare_onboarding_update(
+    request: Request, payload: OnboardingConfigUpdateRequest, *, complete: bool,
+) -> tuple[Dict[str, Any], SystemConfigModel]:
+    require_snapshot_revision(payload.revision, _build_onboarding_snapshot().revision)
+    draft = SystemConfigModel(llm=payload.llm)
+    draft.preferences.language = payload.language
+    with core_i18n.language_context(_request_language(request)):
+        normalized = _normalize_masked_secrets(draft)
+        updates = _build_onboarding_update_paths(normalized, complete=complete)
+    if payload.communication_language is not None:
+        updates["preferences.communication_language"] = payload.communication_language
+    proposed = _build_system_config(mask_secrets=False).model_copy(update={"llm": normalized.llm}, deep=True)
+    return updates, proposed
+
+
 @config_router.put("/onboarding-draft", response_model=ConfigResponse)
 async def update_onboarding_draft(
     request: Request,
@@ -624,21 +610,8 @@ async def update_onboarding_draft(
 ):
     try:
 
-        def prepare_update() -> tuple[Dict[str, Any], SystemConfigModel]:
-            require_snapshot_revision(payload.revision, _build_onboarding_snapshot().revision)
-            draft = SystemConfigModel(llm=payload.llm)
-            draft.preferences.language = payload.language
-            with core_i18n.language_context(_request_language(request)):
-                normalized = _normalize_masked_secrets(draft)
-                updates = _build_onboarding_update_paths(normalized, complete=False)
-            proposed_config = _build_system_config(mask_secrets=False).model_copy(
-                update={"llm": normalized.llm},
-                deep=True,
-            )
-            return updates, proposed_config
-
         receipt = await _persist_config_update(
-            prepare_update=prepare_update,
+            prepare_update=lambda: _prepare_onboarding_update(request, payload, complete=False),
             reason="onboarding_draft_updated",
             before_commit=lambda: require_snapshot_revision(payload.revision, _build_onboarding_snapshot().revision),
             read_receipt=_build_onboarding_snapshot,
@@ -727,21 +700,8 @@ async def complete_onboarding(
 ):
     try:
 
-        def prepare_update() -> tuple[Dict[str, Any], SystemConfigModel]:
-            require_snapshot_revision(payload.revision, _build_onboarding_snapshot().revision)
-            config = SystemConfigModel(llm=payload.llm)
-            config.preferences.language = payload.language
-            with core_i18n.language_context(_request_language(request)):
-                normalized = _normalize_masked_secrets(config)
-                updates = _build_onboarding_update_paths(normalized, complete=True)
-            proposed_config = _build_system_config(mask_secrets=False).model_copy(
-                update={"llm": normalized.llm},
-                deep=True,
-            )
-            return updates, proposed_config
-
         receipt = await _persist_config_update(
-            prepare_update=prepare_update,
+            prepare_update=lambda: _prepare_onboarding_update(request, payload, complete=True),
             reason="onboarding_completed",
             before_commit=lambda: require_snapshot_revision(payload.revision, _build_onboarding_snapshot().revision),
             read_receipt=_build_onboarding_snapshot,

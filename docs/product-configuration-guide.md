@@ -129,6 +129,7 @@ Expected behavior:
 - first launch uses the browser/system language when no language preference has been saved
 - users can switch language at any time
 - interface language is persisted on each device and survives center changes; center responses never overwrite it
+- `preferences.communication_language` is a center preference shared across devices. It accepts `auto` (default), `zh` and `en`. It is independent of the desktop interface and the center's fallback `preferences.language`. It does not select a different persona or change the language of stored messages.
 - the application re-renders in the chosen language
 - onboarding and settings must remain language-aware
 

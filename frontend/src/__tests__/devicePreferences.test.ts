@@ -21,10 +21,12 @@ it('does not transmit device preferences in a center configuration write', async
   const put = vi.spyOn(api, 'put').mockResolvedValue(fixtures.config);
   const config = parseConfigResponse(fixtures.config).data!;
   config.preferences.auto_start_enabled = true;
+  config.preferences.communication_language = 'zh';
   await configApi.update(config);
   const transmitted = put.mock.calls[0][1] as { preferences: Record<string, unknown> };
   expect(transmitted.preferences).toHaveProperty('default_chat_workspace_path');
   expect(transmitted.preferences).not.toHaveProperty('language');
+  expect(transmitted.preferences.communication_language).toBe('zh');
   for (const key of Object.keys(DEFAULT_DEVICE_PREFERENCES)) expect(transmitted.preferences).not.toHaveProperty(key);
 });
 

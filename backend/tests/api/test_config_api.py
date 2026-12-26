@@ -1977,6 +1977,7 @@ def test_update_config_round_trips_changed_settings_through_disk(monkeypatch, ex
         not payload.preferences.conversation_rhythm_enabled
     )
 
+    payload.preferences.communication_language = "en"
     payload.preferences.default_chat_workspace_path = "/tmp/nondefault-workspace"
     payload.diagnostics.full_content_logging_enabled = True
 
@@ -1999,6 +2000,7 @@ def test_update_config_round_trips_changed_settings_through_disk(monkeypatch, ex
     )
     assert reloaded["memory"]["l1"] == before["memory"]["l1"]
 
+    assert receipt["preferences"]["communication_language"] == reloaded["preferences"]["communication_language"] == "en"
     assert receipt["preferences"]["default_chat_workspace_path"] == "/tmp/nondefault-workspace"
     assert reloaded["preferences"]["default_chat_workspace_path"] == "/tmp/nondefault-workspace"
     assert receipt["diagnostics"]["full_content_logging_enabled"] is True

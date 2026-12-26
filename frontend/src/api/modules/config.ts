@@ -23,6 +23,7 @@ export const DEFAULT_PERSONALITY_SETTINGS_CONFIG: PersonalitySettingsConfig = {
 };
 
 export type LanguageCode = 'zh' | 'en';
+export type CommunicationLanguage = components['schemas']['UserPreferencesModel']['communication_language'];
 export type LLMProvider =
   | 'openai'
   | 'anthropic'
@@ -45,6 +46,7 @@ export interface UserPreferences extends DevicePreferences {
   developer_mode: boolean;
   scenario?: string | null;
   language: LanguageCode;
+  communication_language: CommunicationLanguage;
   default_chat_workspace_path: string | null;
   streaming_chat_enabled: boolean;
   conversation_rhythm_enabled: boolean;
@@ -539,6 +541,7 @@ export interface EmbeddingConfigPreflight {
 export interface OnboardingConfigUpdate {
   revision: string;
   language: LanguageCode;
+  communication_language?: CommunicationLanguage;
   llm: LLMConfig;
 }
 
@@ -738,6 +741,7 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
     developer_mode: false,
     scenario: null,
     language: 'zh',
+    communication_language: 'auto',
     close_to_tray_enabled: true,
     desktop_notifications_enabled: true,
     desktop_notification_previews_enabled: true,

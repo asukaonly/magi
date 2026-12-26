@@ -21,10 +21,11 @@ Safety and configuration ownership rules:
 - the client persists onboarding as one versioned progress snapshot; unsupported or malformed snapshots fall back safely, while valid snapshots retain persona drafts, source progress, and first-context work without restoring transient request ownership
 - onboarding configuration has one typed progress owner; model editors receive explicit values and change callbacks, without a second untyped form state or implicit field-binding wrapper
 - the browser-owned progress snapshot contains UI progress, language, and user-authored onboarding drafts, but never LLM configuration or credential fields; the backend owns the complete LLM draft and credentials, persists it when model setup is verified, and returns only masked credentials when an unfinished setup is resumed
-- changing the welcome-screen language is device-local; an explicit onboarding save sets the center default language alongside LLM configuration and completion flags; agent, memory, network, personality, tool, timeline, and unrelated preference settings must remain unchanged
+- changing the welcome-screen language is device-local; an explicit onboarding save sets the center fallback and explicitly selected communication language alongside LLM configuration and completion flags; agent, memory, network, personality, tool, timeline, and unrelated preference settings must remain unchanged
 - onboarding completion is server-owned state; ordinary settings saves must preserve it and cannot move a completed installation back into onboarding
 - onboarding template and save responses carry a revision scoped to LLM
-  configuration, center fallback language, and completion state. Draft and
+  configuration, center fallback language, communication language and completion state.
+  A client that omits the communication preference preserves the current setting. Draft and
   completion writes require the original revision, returning 428 when missing
   and 409 after another device changes the same settings. Installing a plugin or
   selecting a persona does not invalidate this revision. Only a confirmed save

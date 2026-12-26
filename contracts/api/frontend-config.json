@@ -4278,6 +4278,16 @@
             "title": "Ambient Ip Location Enabled",
             "type": "boolean"
           },
+          "communication_language": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "zh",
+              "en"
+            ],
+            "title": "Communication Language",
+            "type": "string"
+          },
           "conversation_rhythm_enabled": {
             "default": true,
             "title": "Conversation Rhythm Enabled",
@@ -4363,6 +4373,7 @@
           "developer_mode",
           "scenario",
           "language",
+          "communication_language",
           "default_chat_workspace_path",
           "streaming_chat_enabled",
           "conversation_rhythm_enabled",
