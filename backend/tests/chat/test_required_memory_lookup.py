@@ -391,6 +391,7 @@ async def run_owner_handler(runtime, question):
     ))
     assert "memory_query" in request.selected_tools
     context.active_run = None
+    context.control = null_run_control()
     context.active_persona_id = None
     with bind_use(await turn_memory_use(context, None)) as use:
         assert use.explicit_lookup

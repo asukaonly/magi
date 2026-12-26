@@ -5,10 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from ....agent.background.contracts import BackgroundTaskTriggerSource
-from magi.control.cancel import CancelToken, SessionRunCancelToken, null_cancel_token
-from magi.control.run_control import (
-    DetachSignal,
-)
 from ....core.logger import get_logger
 from ..common import AgentRunExecutionResult, ExecutionResult, PreparedAgentRunRequest
 
@@ -22,29 +18,6 @@ class FunctionCallingRuntimeControlMixin:
     """Background dispatch, detach handoff, and cancellation helpers."""
 
     _deps: Any
-
-    def _build_detach_signal(self, *, session_id: str = "") -> DetachSignal | None:
-        """Return a fresh detach signal for this turn, or ``None``."""
-        if self._deps.background_launch_service is None:
-            return None
-        signal = DetachSignal()
-        coordinator = getattr(self._deps, "session_run_coordinator", None)
-        bind_signal = getattr(coordinator, "bind_detach_signal", None)
-        if coordinator is not None and callable(bind_signal) and session_id:
-            bind_signal(session_id, signal)
-        return signal
-
-    def _release_detach_signal(
-        self,
-        *,
-        session_id: str,
-        detach_signal: DetachSignal | None,
-    ) -> None:
-        coordinator = self._deps.session_run_coordinator
-        release_signal = getattr(coordinator, "release_detach_signal", None)
-        if coordinator is None or not callable(release_signal) or not session_id:
-            return
-        release_signal(session_id, detach_signal)
 
     async def _maybe_handoff_detached_outcome(
         self,
@@ -112,23 +85,6 @@ class FunctionCallingRuntimeControlMixin:
             )
             return None
         return getattr(active_run, "trigger", None)
-
-    def _build_cancel_token(
-        self, request: PreparedAgentRunRequest
-    ) -> CancelToken:
-        """Build a cancel token bound to one specific run revision."""
-        coordinator = self._deps.session_run_coordinator
-        session_id = str(request.context.session_id or "").strip()
-        run_id = str(request.context.session_run_id or "").strip()
-        if coordinator is None or not session_id or not run_id:
-            return null_cancel_token()
-        revision = int(getattr(request.context, "session_run_revision", 0) or 0)
-        return SessionRunCancelToken(
-            coordinator=coordinator,
-            session_id=session_id,
-            run_id=run_id,
-            revision=revision,
-        )
 
 
 __all__ = ["FunctionCallingRuntimeControlMixin"]

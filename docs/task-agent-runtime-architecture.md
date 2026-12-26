@@ -1398,6 +1398,10 @@ Only a foreground root with a launch service owns a detach signal. Its tool
 is contextual and cannot be discovered through expansion. A run without an
 owner masks the enclosing signal, including during child execution. Disabling
 background work therefore leaves the foreground task running in place.
+Manual detach resolves the registered control by session and run ID, checks
+the original requester and any supplied root turn, and acknowledges the
+actual root. The client clears pending state for a rejected or mismatched
+acknowledgement. A later run cannot consume an earlier turn's button click.
 Its launch service requires the complete `AgentRunCheckpoint`; it never rebuilds
 a chat prompt from a goal string or silently falls back to a generic headless
 prompt. Scheduled, batch, and other standalone background work construct their

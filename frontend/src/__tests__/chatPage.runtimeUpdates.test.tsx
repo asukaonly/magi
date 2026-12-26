@@ -1132,6 +1132,7 @@ defineChatPageSuite('ChatPage runtime updates', () => {
         session_id: 'session-1',
         run_id: 'run-1',
         status: 'detaching',
+        detach_anchor_turn_id: 'turn-running',
       },
     });
 

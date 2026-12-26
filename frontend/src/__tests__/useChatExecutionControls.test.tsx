@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { toast } from 'sonner';
 import { messagesApi } from '@/api';
 import { useChatExecutionControls } from '@/hooks/useChatExecutionControls';
 
@@ -27,6 +28,35 @@ describe('useChatExecutionControls', () => {
   beforeEach(() => {
     vi.mocked(messagesApi.cancelRun).mockReset();
     vi.mocked(messagesApi.detachRun).mockReset();
+    vi.mocked(toast.error).mockClear();
+  });
+
+  it.each([false, true])('releases a refused or misaddressed handoff once (success=%s)', async (success) => {
+    vi.mocked(messagesApi.detachRun).mockResolvedValue({
+      success, message: 'declined',
+      data: { user_id: 'local_user', session_id: 'session-1', status: 'detaching', detach_anchor_turn_id: 'stale' },
+    });
+    const { result } = renderHook(() => useChatExecutionControls({ currentSessionId: 'session-1' }));
+    await act(async () => {
+      await Promise.all([result.current.requestRunDetach('t'), result.current.requestRunDetach('t')]);
+    });
+    expect(messagesApi.detachRun).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith('chat.trace.detachFailed');
+    expect(result.current.detachingTurnIds).toEqual([]);
+  });
+
+  it('keeps an acknowledged handoff pending only for its exact turn', async () => {
+    vi.mocked(messagesApi.detachRun).mockResolvedValue({
+      success: true, message: 'detaching',
+      data: { user_id: 'local_user', session_id: 's', status: 'detaching', detach_anchor_turn_id: 't' },
+    });
+    const { result } = renderHook(() => useChatExecutionControls({ currentSessionId: 's' }));
+    await act(async () => { await result.current.requestRunDetach('t'); });
+    act(() => { result.current.settleTurnFromHistory('other', 't', 'completed'); });
+    expect(result.current.detachingTurnIds).toEqual(['t']);
+    act(() => { result.current.settleTurnFromHistory('s', 't', 'completed'); });
+    expect(result.current.detachingTurnIds).toEqual([]);
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('blocks duplicate stop requests and stays cancelling until a terminal event', async () => {

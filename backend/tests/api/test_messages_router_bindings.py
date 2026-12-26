@@ -960,6 +960,7 @@ async def test_detach_session_run_route_delegates_to_chat_agent(
             self,
             *,
             session_id: str,
+            user_id: str,
             requested_by: str,
             reason: str,
             anchor_turn_id: str | None = None,
@@ -967,6 +968,7 @@ async def test_detach_session_run_route_delegates_to_chat_agent(
             captured.update(
                 {
                     "session_id": session_id,
+                    "user_id": user_id,
                     "requested_by": requested_by,
                     "reason": reason,
                     "anchor_turn_id": anchor_turn_id,
@@ -1004,6 +1006,7 @@ async def test_detach_session_run_route_delegates_to_chat_agent(
     assert captured == {
         "agent_type": messages_run_control.TaskAgentType.CHAT,
         "agent_id": "session-1",
+        "user_id": "u1",
         "session_id": "session-1",
         "requested_by": "user",
         "reason": "user_detach",

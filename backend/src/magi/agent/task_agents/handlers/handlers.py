@@ -14,7 +14,7 @@ from ....utils.model_context_messages import runtime_message_provenance
 from ....core.logger import get_logger
 from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
-from magi.control.run_control import DetachSignal, RunControl, null_run_control
+from magi.control.run_control import DetachSignal, RunControl
 from ....agent.turn_input import UserTurnInput
 from ....agent.execution.action_claims import requires_claim_review
 from ....agent.execution.function_calling import AgentRunRequest
@@ -525,14 +525,9 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
                     working_context=request.working_context,
                 ),
             )
-        detach_signal = self._build_detach_signal(session_id=session_id)
-        cancel_token = self._build_cancel_token(request)
-        context_control = request.context.control if hasattr(request.context, "control") else None
-        control = self._build_run_control(
-            context_control,
-            cancel_token,
-            detach_signal=detach_signal,
-        )
+        control: RunControl = request.context.control
+        if self._deps.background_launch_service is not None:
+            control.detach_signal = DetachSignal()
         try:
             async with stream_scope(None) if guarded else nullcontext():
                 execution_outcome = await self._execute_orchestrator_run(
@@ -553,21 +548,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
                 return handoff
             return fc_result
         finally:
-            self._release_detach_signal(session_id=session_id, detach_signal=detach_signal)
-
-    @staticmethod
-    def _build_run_control(
-        context_control: RunControl | None,
-        cancel_token: CancelToken,
-        *,
-        detach_signal: DetachSignal | None,
-    ) -> RunControl:
-        """Overlay live controls while preserving the context-owned input queue."""
-
-        control = context_control if context_control is not None else null_run_control()
-        control.cancel_token = cancel_token
-        control.detach_signal = detach_signal
-        return control
+            control.detach_signal = None
 
     async def _execute_orchestrator_run(
         self,
@@ -575,7 +556,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         *,
         execution_workspace: str | None,
         turn_id: str | None,
-        control: Any,
+        control: RunControl,
     ) -> Any:
         return await self._deps.function_calling_orchestrator.run(
             self._build_agent_run_request(
@@ -592,7 +573,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         *,
         execution_workspace: str | None,
         turn_id: str | None,
-        control: Any,
+        control: RunControl,
     ) -> AgentRunRequest:
         run_id = str(request.context.session_run_id or "").strip()
         if not run_id:

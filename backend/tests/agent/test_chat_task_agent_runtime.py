@@ -867,10 +867,10 @@ async def test_detach_waits_for_run_admission_and_targets_admitted_run(
         classified,
         run_decision,
     ) -> None:  # type: ignore[no-untyped-def]
-        agent._session_run_coordinator.bind_detach_signal(
-            classified.session_id,
-            detach_signal,
+        control = agent._session_run_coordinator.get_active_run_control(
+            classified.session_id, run_decision.active_run.run_id,
         )
+        control.detach_signal = detach_signal
         agent.run_admitted.set()
 
     async def _ignore_control_notification(**_kwargs):  # type: ignore[no-untyped-def]
@@ -896,6 +896,7 @@ async def test_detach_waits_for_run_admission_and_targets_admitted_run(
         detach_task = asyncio.create_task(
             agent.request_session_detach(
                 session_id="s-chat",
+                user_id="u-chat",
                 requested_by="user",
                 anchor_turn_id="turn-root",
             )
