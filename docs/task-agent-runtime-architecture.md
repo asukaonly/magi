@@ -1719,6 +1719,12 @@ signal, tool fragment, nonblank text removed by sanitization or unrecognized
 extension prevents this retry. The warning reason is `blank_chat_retry`.
 Another blank response remains a generation failure.
 
+Only native structured provider calls or explicitly governed host operations can
+enter the dispatcher. Printed XML and JSON calls are text. Suppressed printed
+memory lookups produce a non-executable signal with no arguments. Models without
+native tool capability receive no functions and cannot satisfy tool-required
+requests via examples or a prose fallback.
+
 The OpenAI provider requests [streamed usage](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/)
 for Chat Completions. Other compatible endpoints can supply usage without
 receiving unsupported flags. A missing usage trailer is unknown. For

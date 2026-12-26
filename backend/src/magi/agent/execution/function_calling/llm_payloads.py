@@ -73,6 +73,8 @@ def build_llm_response_payload(
             "model_provider": provider_name,
             "model_id": model_name,
         }
+    if provider_response is not None and (provider_response.metadata or {}).get("printed_memory_lookup"):
+        result["printed_memory_lookup"] = True
     if provider_response is not None and provider_response.assistant_message:
         result["assistant_message"] = provider_response.assistant_message
     if provider_response is not None and provider_response.tool_calls:

@@ -162,13 +162,13 @@ def _read_only_tool(name: str) -> Any:
 
 
 @pytest.mark.asyncio
-async def test_execute_with_tools_runs_legacy_tool_call_blocks() -> None:
+async def test_printed_tool_examples_never_reach_the_registry() -> None:
     registry = _RecordingToolRegistry()
     llm = _DummyLLMAdapter(
         client=_DummyOpenAIClient(
             contents=[
                 (
-                    "<tool_call>bash"
+                    "Example only.\n<tool_call>bash"
                     "<arg_key>command</arg_key><arg_value>echo one</arg_value>"
                     "</tool_call>"
                     "<tool_call>agent"
@@ -186,7 +186,7 @@ async def test_execute_with_tools_runs_legacy_tool_call_blocks() -> None:
 
     result = await run_agent(executor,
         turn=UserTurnInput(
-            text="run legacy tool calls", attachments=[], user_id=None, session_id=None
+            text="show tool examples", attachments=[], user_id=None, session_id=None
         ),
         system_prompt="sys",
         selected_tools=["bash", "agent"],
@@ -195,15 +195,8 @@ async def test_execute_with_tools_runs_legacy_tool_call_blocks() -> None:
     )
 
     assert result.status == "completed"
-    assert result.content == "final answer"
-    assert len(registry.calls) == 2
-    assert registry.calls[0] == ("bash", {"command": "echo one"})
-    assert registry.calls[1] == (
-        "agent",
-        {
-            "timeout_seconds": 5,
-        },
-    )
+    assert result.content == "Example only."
+    assert registry.calls == []
 
 
 def test_build_tool_message_payload_compacts_glob_matches() -> None:
@@ -351,7 +344,7 @@ async def test_max_iterations_fallback_does_not_execute_tool_markup(with_memory)
             return {
                 "content": "",
                 "tool_calls": [
-                    ToolCall(id="legacy_call_1", name="agent", arguments={"timeout_seconds": 5})
+                    ToolCall(id="unsolicited_1", name="agent", arguments={"timeout_seconds": 5})
                 ],
             }
         return {"content": "final answer"}
@@ -416,7 +409,7 @@ async def test_max_iterations_fallback_fails_after_repeated_tool_markup() -> Non
             return {
                 "content": "",
                 "tool_calls": [
-                    ToolCall(id="legacy_call_1", name="agent", arguments={"timeout_seconds": 5})
+                    ToolCall(id="unsolicited_1", name="agent", arguments={"timeout_seconds": 5})
                 ],
             }
         if call_index == 2:
@@ -424,7 +417,7 @@ async def test_max_iterations_fallback_fails_after_repeated_tool_markup() -> Non
                 "content": "",
                 "tool_calls": [
                     ToolCall(
-                        id="legacy_call_2", name="grep", arguments={"pattern": "x", "path": "."}
+                        id="unsolicited_2", name="grep", arguments={"pattern": "x", "path": "."}
                     )
                 ],
             }

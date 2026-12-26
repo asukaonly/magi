@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from magi.control.run_control import RunControl
 from magi.core.chat_expression import is_memory_call_text
+from magi.llm.provider_bridge.tool_protocol import discard_narration
 from magi.i18n import t
 from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, get_stream_sink
 from magi.memory.evidence.recall import requests_prior_reply
@@ -77,23 +78,16 @@ async def guard_printed_lookup(response: dict[str, Any]) -> None:
     """Sanitize a printed invocation before the transcript, journal and final reply."""
     assistant = response.get("assistant_message")
     content = response.get("content") or (assistant.get("content") if isinstance(assistant, dict) else "")
-    # The plain-text provider parser assigns these IDs to XML-shaped output.
-    # It cannot grant permission to turn an example into a personal data read.
-    synthetic = any(
-        str(getattr(call, "id", "")).startswith("legacy_call_")
-        and getattr(call, "name", "") == "memory_query"
-        for call in response.get("tool_calls") or []
-    ) and not (isinstance(assistant, dict) and assistant.get("tool_calls"))
-    if synthetic:
-        response.pop("tool_calls")
-    elif not isinstance(content, str) or not is_memory_call_text(content):
+    if not response.pop("printed_memory_lookup", False) and not (
+        isinstance(content, str) and is_memory_call_text(content)
+    ):
         return
     # A provider-native call still has to execute through the governed path.
     # Drop any duplicate narration containing its raw arguments.
     text = "" if response.get("tool_calls") else _message("unverified")
     response["content"] = text
     if isinstance(assistant, dict):
-        response["assistant_message"] = {**assistant, "content": text}
+        response["assistant_message"] = discard_narration(assistant)
     if text:
         await _replace_stream(text)
 

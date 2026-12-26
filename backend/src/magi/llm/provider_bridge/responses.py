@@ -16,7 +16,8 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
 from ...utils.model_context_messages import strip_runtime_context_metadata
 
-from ..parsers import parse_legacy_tool_calls, sanitize_llm_text
+from ...core.chat_expression import is_memory_call_text
+from ..parsers import sanitize_llm_text
 from .tool_protocol import assistant_content, message_groups, openai_assistant_message, tool_arguments
 from .models import ProviderResponse, ProviderToolCall, ProviderUsage
 from ...config.models import ThinkingDepth
@@ -426,7 +427,7 @@ class ProviderBridgeResponseMixin:
             )
 
         provider_response = self._build_content_response(content)
-        provider_response.metadata = self._build_openai_metadata(choice, message, raw_tool_calls)
+        provider_response.metadata.update(self._build_openai_metadata(choice, message, raw_tool_calls))
         if not content.strip() and getattr(choice, "finish_reason", None) == "stop" and is_blank_chat_part(response):
             provider_response.metadata["blank_chat_stop"] = True
         provider_response.usage = self._extract_openai_usage(response)
@@ -463,31 +464,14 @@ class ProviderBridgeResponseMixin:
         return metadata
 
     def normalize_content_response(self, content: Any) -> ProviderResponse:
-        """Normalize plain text content into ProviderResponse with legacy parsing fallback."""
+        """Normalize prose without granting it any execution authority."""
         return self._build_content_response(content)
 
     def _build_content_response(self, content: Any) -> ProviderResponse:
-        """Build provider response from plain text content with legacy tool-call fallback."""
-        raw_content = content if isinstance(content, str) else str(content or "")
-        normalized_content = sanitize_llm_text(raw_content)
-        parsed_tool_calls = [
-            ProviderToolCall(
-                id=parsed_call.id,
-                name=parsed_call.name,
-                arguments=parsed_call.arguments,
-            )
-            for parsed_call in parse_legacy_tool_calls(raw_content)
-        ]
-        if parsed_tool_calls:
-            return ProviderResponse(
-                content=normalized_content,
-                tool_calls=parsed_tool_calls,
-                assistant_message={
-                    "role": "assistant",
-                    "content": normalized_content,
-                },
-            )
-        return ProviderResponse(content=normalized_content)
+        raw = content if isinstance(content, str) else str(content or "")
+        if is_memory_call_text(raw):
+            return ProviderResponse(metadata={"printed_memory_lookup": True})
+        return ProviderResponse(content=sanitize_llm_text(raw))
 
     @staticmethod
     def _extract_openai_usage(response: Any) -> ProviderUsage | None:

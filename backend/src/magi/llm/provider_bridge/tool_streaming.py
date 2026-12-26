@@ -29,6 +29,8 @@ class _PluginResponseProviderProtocol(Protocol):
 
 
 class _ToolStreamingHostProtocol(ProviderBridgeStreamingHostProtocol, Protocol):
+    def _build_content_response(self, content: Any) -> ProviderResponse: ...
+
     def _extract_anthropic_stream_usage(self, stream: Any, usage_data: Any) -> Any: ...
 
     def _extract_openai_stream_usage(self, usage_data: Any) -> Any: ...
@@ -413,7 +415,8 @@ class ProviderBridgeToolStreamingMixin:
                 usage=usage,
             )
         else:
-            provider_response = ProviderResponse(content=content_text, usage=usage)
+            provider_response = host._build_content_response(content_text)
+            provider_response.usage = usage
 
         return ToolStreamResult(
             provider_response=provider_response,
@@ -710,7 +713,9 @@ class ProviderBridgeToolStreamingMixin:
             )
         else:
             metadata = {"blank_chat_stop": True, "finish_reason": "stop"} if state.blank_so_far and state.stopped else {}
-            provider_response = ProviderResponse(content=content_text, usage=usage, metadata=metadata)
+            provider_response = host._build_content_response(content_text)
+            provider_response.metadata.update(metadata)
+            provider_response.usage = usage
 
         return ToolStreamResult(
             provider_response=provider_response,

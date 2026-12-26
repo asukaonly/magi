@@ -88,3 +88,15 @@ def openai_assistant_message(message: dict[str, Any]) -> dict[str, Any]:
     if calls:
         result["tool_calls"] = calls
     return result
+
+
+def discard_narration(assistant: dict[str, Any]) -> dict[str, Any]:
+    """Keep native signatures and calls without replaying untrusted narration."""
+    cleaned = dict(assistant)
+    blocks = cleaned.get("content")
+    if isinstance(blocks, list):
+        cleaned["content"] = [block for block in blocks if block.get("type") != "text"]
+    else:
+        cleaned["content"] = ""
+        cleaned.pop("responses_replay", None)
+    return cleaned

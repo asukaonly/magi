@@ -146,7 +146,7 @@ async def test_provider_parsed_plain_text_cannot_authorize_a_lookup(chat):
     parsed = ProviderBridgeResponseMixin().normalize_content_response(
         "<tool_call>memory_query<arg_key>query</arg_key><arg_value>private</arg_value></tool_call>"
     )
-    assert parsed.tool_calls[0].name == "memory_query"
+    assert not parsed.tool_calls and not parsed.content
     chat._call_llm_with_tools.return_value = build_llm_response_payload(
         provider_response=parsed, content=parsed.content, streamed=False, thinking_depth=ThinkingDepth.NONE,
         context_compactor=SimpleNamespace(record_input_tokens=lambda _: None, get_usage=lambda: None),
@@ -214,3 +214,18 @@ async def test_follow_up_withdrawal_stops_pending_read_before_generation(chat):
     chat._execute_tool_call.assert_awaited_once()
     chat._call_llm_with_tools.assert_not_awaited()
     assert result.status == "cancelled" and not result.message_payload and not result.content
+
+
+@pytest.mark.asyncio
+async def test_printed_arguments_do_not_erase_native_calls():
+    from magi.agent.execution.function_calling.required_recall import guard_printed_lookup
+
+    assistant = {"role": "assistant", "content": [
+        {"type": "thinking", "signature": "ok"},
+        {"type": "text", "text": "memory_query(private)"},
+        {"type": "tool_use", "id": "a", "name": "lookup", "input": {}},
+    ]}
+    response = {"content": "memory_query(private)", "assistant_message": assistant, "tool_calls": [object()]}
+    await guard_printed_lookup(response)
+    assert response["content"] == ""
+    assert response["assistant_message"]["content"] == [assistant["content"][0], assistant["content"][2]]
