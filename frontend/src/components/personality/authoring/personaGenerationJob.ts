@@ -3,6 +3,7 @@ import type { LLMConfig } from "@/api/modules/config";
 import {
   personasApi,
   type PersonaGenerationIntent,
+  type PersonalityConfig,
   type PersonaGenerationStage,
 } from "@/api/modules/personas";
 import {
@@ -46,6 +47,7 @@ export interface RunPersonaGenerationJobOptions {
   existingJobId?: string;
   disabled: boolean;
   llmConfig?: LLMConfig;
+  currentConfig?: PersonalityConfig;
   targetLanguage: "Chinese" | "English";
   isActive: () => boolean;
   publishDraft: (draft: PersonaCreationDraft | null) => void;
@@ -63,6 +65,7 @@ export async function runPersonaGenerationJob({
   intent,
   existingJobId,
   disabled,
+  currentConfig,
   llmConfig,
   targetLanguage,
   isActive,
@@ -80,6 +83,8 @@ export async function runPersonaGenerationJob({
     ...sourceDraft,
     authoringLocale: targetLanguage === "Chinese" ? "zh" : "en",
     phase: "generating",
+    // Null means this exact request had no draft input, even after later local edits.
+    generationInput: sourceDraft.generationInput === undefined ? currentConfig ?? null : sourceDraft.generationInput,
     generationRequestId: existingJobId
       ? sourceDraft.generationRequestId
       : sourceDraft.generationRequestId || createStableId(),
@@ -94,6 +99,7 @@ export async function runPersonaGenerationJob({
     const response = await personasApi.generateWithProgress(
       {
         description,
+        ...(workingDraft.generationInput ? { current_config: workingDraft.generationInput } : {}),
         target_language: targetLanguage,
         llm_override: llmConfig,
         draft_id: workingDraft.draftId,
@@ -141,6 +147,7 @@ export async function runPersonaGenerationJob({
     const failedDraft: PersonaCreationDraft = {
       ...workingDraft,
       phase: "failed",
+      generationInput: failure.terminal ? undefined : workingDraft.generationInput,
       generationRequestId: failure.terminal
         ? undefined
         : workingDraft.generationRequestId,

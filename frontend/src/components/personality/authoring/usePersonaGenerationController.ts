@@ -9,6 +9,7 @@ import type { LanguageCode, LLMConfig } from "@/api/modules/config";
 import {
   personasApi,
   type PersonaGenerationIntent,
+  type PersonalityConfig,
   type PersonaIntentResolution,
 } from "@/api/modules/personas";
 import {
@@ -32,6 +33,7 @@ interface UsePersonaGenerationControllerOptions {
   disabled: boolean;
   locale: LanguageCode;
   llmConfig?: LLMConfig;
+  currentConfig?: PersonalityConfig;
   initialCreationDraft?: PersonaCreationDraft | null;
   onCreationDraftChange?: (draft: PersonaCreationDraft | null) => void;
   onGenerated: (draft: GeneratedPersonaDraft, editingSlug?: string) => void;
@@ -40,6 +42,7 @@ interface UsePersonaGenerationControllerOptions {
 
 export function usePersonaGenerationController({
   disabled,
+  currentConfig,
   locale,
   llmConfig,
   initialCreationDraft,
@@ -171,6 +174,7 @@ export function usePersonaGenerationController({
         sourceDraft,
         intent,
         existingJobId,
+        currentConfig,
         disabled,
         llmConfig,
         targetLanguage,
@@ -198,6 +202,7 @@ export function usePersonaGenerationController({
       });
     },
     [
+      currentConfig,
       disabled,
       targetLanguage,
       isActiveOperation,
@@ -273,6 +278,13 @@ export function usePersonaGenerationController({
         sourceDraft.phase === "failed"
       ) {
         if (!canConfirmReference(sourceDraft)) return;
+        if (sourceDraft.phase === "failed" && sourceDraft.generationInput !== undefined &&
+            (sourceDraft.generationJobId || sourceDraft.generationRequestId)) {
+          await runGeneration(
+            sourceDraft, buildGenerationIntent(sourceDraft), operationId, sourceDraft.generationJobId,
+          );
+          return;
+        }
         const retryDraft: PersonaCreationDraft = {
           ...sourceDraft,
           authoringLocale,

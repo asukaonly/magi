@@ -288,6 +288,29 @@ describe("persona generation failure identity", () => {
     }));
   });
 
+  it.each([true, false])("resumes the same submitted form after a lost start response (prefilled=%s)", async (prefilled) => {
+    const launch = vi.spyOn(personasApi, "generateWithProgress").mockRejectedValue(new Error("Offline"));
+    const options = controllerOptions({
+      ...createEmptyCreationDraft(), phase: "reviewing", description: "My persona", referenceConfirmed: true,
+    });
+    const initial = prefilled ? generatedConfig() : undefined;
+    const { result, rerender } = renderHook(
+      (currentConfig: PersonalityConfig | undefined) => usePersonaGenerationController({ ...options, currentConfig }),
+      { initialProps: initial },
+    );
+    await act(() => result.current.handleResolveOrGenerate());
+    rerender({ ...generatedConfig(), name: "Edited after timeout" });
+    await act(() => result.current.handleResolveOrGenerate());
+    expect(launch).toHaveBeenCalledTimes(2);
+    const request = launch.mock.calls[0][0];
+    expect(request.current_config).toEqual(initial);
+    if (!prefilled) expect(request).not.toHaveProperty("current_config");
+    expect(launch.mock.calls[1][0]).toEqual(request);
+    act(() => result.current.editDescription("Something fresh"));
+    expect(result.current.creationDraft?.generationInput).toBeUndefined();
+    expect(result.current.creationDraft?.generationRequestId).toBeUndefined();
+  });
+
   it("preserves request and job ids when the outcome is unknown", async () => {
     vi.spyOn(personasApi, "generateWithProgress").mockRejectedValue(
       Object.assign(new Error("network unavailable"), {

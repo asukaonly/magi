@@ -35,6 +35,7 @@ export function usePersonaCreationDraftEditor({
       publishDraft({
         ...draft,
         phase: "reviewing",
+        generationInput: undefined,
         generationRequestId: undefined,
         generationJobId: undefined,
       });

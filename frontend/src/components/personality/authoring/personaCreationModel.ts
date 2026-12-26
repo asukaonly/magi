@@ -72,6 +72,7 @@ export const creationDraftSchema = z.object({
   verificationWarning: z.string().optional(),
   forceResearchRefresh: z.boolean(),
   constraintsText: z.string(),
+  generationInput: personalityConfigSchema.nullable().optional(),
   generationRequestId: z.string().min(1).optional(),
   generationJobId: z.string().min(1).optional(),
   editingPersonaSlug: z.string().min(1).optional(),
@@ -395,6 +396,7 @@ export function updateCreationDescription(
     description,
     resolution: undefined,
     referenceConfirmed: false,
+    generationInput: undefined,
     generationRequestId: undefined,
     generationJobId: undefined,
   };
