@@ -68,6 +68,7 @@ from ..fact_guidance import review_question
 from .grounding_filter_prompt import (
     CONTENT_CAP_CHARS,  # noqa: F401 - compatibility export
     FACT_VERIFICATION_PROMPT,
+    OBSERVATION_PROMPT,
     SYSTEM_PROMPT as _SYSTEM_PROMPT,
     build_l2_prompt_payload as _build_l2_prompt_payload,  # noqa: F401
     build_prompt_payload as _build_prompt_payload,  # noqa: F401
@@ -203,11 +204,13 @@ class GroundingFilter:
                 payload, query=window.query, reason="recipient_privacy", input_count=window.total,
             )
             return payload
+        system_prompt, temperature = self._review_options(request, window)
         raw, elapsed_ms = await self._call_grounding_llm(
             payload=payload,
             prompt_payload=prompt_payload,
             total=window.total,
-            verify_only=window.verify_only,
+            system_prompt=system_prompt,
+            temperature=temperature,
         )
         if raw is None:
             return payload
@@ -235,6 +238,19 @@ class GroundingFilter:
             ),
             raw=raw,
         )
+
+    @staticmethod
+    def _review_options(request: RetrievalQuery, window: _GroundingCandidateWindow) -> tuple[str, float]:
+        if window.verify_only:
+            return FACT_VERIFICATION_PROMPT, 0.0
+        # The page only needs comparable events. Preserve the full verification
+        # contract for answer projection, mixed evidence and planned dates.
+        if (
+            request.interactive_search and not request.for_finding_projection
+            and window.latest_observation and not window.rels and not window.planned_for_day
+        ):
+            return OBSERVATION_PROMPT, 0.0
+        return _SYSTEM_PROMPT, 0.2
 
     def _candidate_window(
         self,
@@ -346,16 +362,18 @@ class GroundingFilter:
         payload: RetrievalPayload,
         prompt_payload: str,
         total: int,
-        verify_only: bool,
+        system_prompt: str,
+        temperature: float,
     ) -> tuple[Any | None, float]:
+        assert self._bridge is not None  # apply() already checked the enabled state.
         t0 = time.monotonic()
         try:
             raw = await asyncio.wait_for(
                 self._bridge.chat(
-                    system_prompt=FACT_VERIFICATION_PROMPT if verify_only else _SYSTEM_PROMPT,
+                    system_prompt=system_prompt,
                     messages=[{"role": "user", "content": prompt_payload}],
                     max_tokens=512,
-                    temperature=0.0 if verify_only else 0.2,
+                    temperature=temperature,
                     disable_thinking=True,
                     json_mode=True,
                     timeout_seconds=self._timeout,
@@ -366,7 +384,12 @@ class GroundingFilter:
                 ),
                 timeout=self._timeout + 0.5,
             )
-            return raw, (time.monotonic() - t0) * 1000
+            elapsed_ms = (time.monotonic() - t0) * 1000
+            if raw is None:
+                self._write_degraded_trace(
+                    payload, total=total, reason="bad_response_shape", elapsed_ms=elapsed_ms,
+                )
+            return raw, elapsed_ms
         except asyncio.TimeoutError:
             elapsed_ms = (time.monotonic() - t0) * 1000
             self._write_degraded_trace(

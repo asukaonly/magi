@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from collections.abc import Set
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, Optional
 
-from magi.utils.diagnostic_logging import full_content_logging_enabled
+from magi.llm.error_classifier import LLMErrorKind, classify_exception
+from magi.llm.output_limit import OutputLimitReached
 
 from .answerability import (
     extract_comparison_spans,
@@ -17,6 +19,7 @@ from .answerability import (
 )
 from .assertion_query import assertion_query_catalog
 from .evidence_routing import classes_from_focus
+from .explicit_intent import supports_latest_observation
 from .mode_registry import VALID_MODES
 from .recall_shape import RecallShape, parse_recall_shape
 from .query_temporal import QueryTemporalJudgment
@@ -33,6 +36,7 @@ from .model_egress import prepare_model_prompt
 from .models import (
     IntentDeciderInput,
     IntentDecision,
+    IntentFailureReason,
     L1Conditions,
     L2Conditions,
     L2SemanticFrame,
@@ -65,6 +69,20 @@ reasoning: one short sentence. Use null for uncertain fields. Output JSON only."
 _LLM_SYSTEM_PROMPT += "\nRegistered assertion predicates (predicate: fact slot):\n" + json.dumps(
     assertion_query_catalog(), ensure_ascii=False, sort_keys=True,
 )
+
+
+_BROWSE_HINT = """\
+Purpose: browse_originals. A bare name, phrase or title means search for matching records.
+Respect explicit questions. Only for latest_observation, add an observation object
+with subject, property and recency copied from distinct spans of the query.
+Do not infer recency from a title or a superlative."""
+
+
+@dataclass(frozen=True, slots=True)
+class IntentFallback:
+    """Use the rule plan. A policy skip carries no model failure."""
+
+    reason: IntentFailureReason | None
 
 
 @dataclass
@@ -197,7 +215,7 @@ def _parse_entities(value: Any) -> Optional[list[str]]:
     return entities or None
 
 
-def _parse_valid_string(value: Any, valid_values: frozenset[str]) -> Optional[str]:
+def _parse_valid_string(value: Any, valid_values: Set[str]) -> Optional[str]:
     return str(value) if isinstance(value, str) and value in valid_values else None
 
 
@@ -225,9 +243,11 @@ class LLMIntentDecider:
         self._bridge = provider_bridge
         self._timeout = timeout_seconds
 
-    async def evaluate(self, inp: IntentDeciderInput) -> LLMRefinement | None:
-        """Call the LLM for retrieval refinements. Returns ``None`` on any failure."""
+    async def evaluate(self, inp: IntentDeciderInput) -> LLMRefinement | IntentFallback:
+        """Request a query-only refinement and report unusable calls without their content."""
         prompt_lines = [f"user query: {inp.query}"]
+        if inp.purpose == "browse_originals":
+            prompt_lines.append(_BROWSE_HINT)
         if inp.query_mode_hint:
             prompt_lines.append(f"query_mode_hint: {inp.query_mode_hint}")
         if inp.source_filters:
@@ -240,9 +260,7 @@ class LLMIntentDecider:
             )
         user_prompt = prepare_model_prompt(self._bridge, "\n".join(prompt_lines))
         if user_prompt is None:
-            return None
-        model = getattr(getattr(self._bridge, "llm", None), "model_name", "unknown")
-        base_url = str(getattr(getattr(self._bridge, "llm", None), "base_url", "unknown"))
+            return IntentFallback(None)
         t0 = time.monotonic()
         try:
             raw = await self._bridge.chat(
@@ -260,49 +278,23 @@ class LLMIntentDecider:
                     "prompt_cache_scope": "magi-retrieval-intent-v1",
                 },
             )
-            elapsed_ms = (time.monotonic() - t0) * 1000
-            logger.info(
-                "LLM intent decider completed model=%s base_url=%s elapsed_ms=%.1f timeout=%s prompt_len=%d",
-                model,
-                base_url,
-                elapsed_ms,
-                self._timeout,
-                len(user_prompt),
-            )
-            return self._parse_response(raw)
-        except Exception:
-            elapsed_ms = (time.monotonic() - t0) * 1000
-            if full_content_logging_enabled():
-                logger.warning(
-                    "LLM intent decider failed model=%s base_url=%s elapsed_ms=%.1f"
-                    " timeout=%s prompt_len=%d"
-                    "\n  disable_thinking=True json_mode=True max_tokens=768 temperature=0.3"
-                    "\n  system_prompt:\n%s"
-                    "\n  user_prompt:\n%s",
-                    model,
-                    base_url,
-                    elapsed_ms,
-                    self._timeout,
-                    len(user_prompt),
-                    _LLM_SYSTEM_PROMPT,
-                    user_prompt,
-                    exc_info=True,
-                )
-            else:
-                logger.warning(
-                    "LLM intent decider failed model=%s base_url=%s elapsed_ms=%.1f"
-                    " timeout=%s system_prompt_len=%d user_prompt_len=%d",
-                    model,
-                    base_url,
-                    elapsed_ms,
-                    self._timeout,
-                    len(_LLM_SYSTEM_PROMPT),
-                    len(user_prompt),
-                    exc_info=True,
-                )
-            return None
+            result = self._parse_response(
+                raw, browse_query=inp.query if inp.purpose == "browse_originals" else None,
+            ) or IntentFallback("invalid_output")
+        except OutputLimitReached:
+            result = IntentFallback("output_limit")
+        except Exception as exc:
+            timed_out = classify_exception(exc).kind == LLMErrorKind.TIMEOUT
+            result = IntentFallback("timeout" if timed_out else "error")
+        logger.log(
+            logging.WARNING if isinstance(result, IntentFallback) else logging.INFO,
+            "LLM intent decider status=%s purpose=%s elapsed_ms=%.1f timeout=%s prompt_len=%d",
+            result.reason if isinstance(result, IntentFallback) else "success", inp.purpose,
+            (time.monotonic() - t0) * 1000, self._timeout, len(user_prompt),
+        )
+        return result
 
-    def _parse_response(self, raw: str) -> LLMRefinement | None:
+    def _parse_response(self, raw: str, *, browse_query: str | None = None) -> LLMRefinement | None:
         """Parse the LLM JSON response into a :class:`LLMRefinement`."""
         data = _response_dict(raw)
         if data is None:
@@ -319,9 +311,15 @@ class LLMIntentDecider:
         )):
             return None
 
+        shape = fields.recall_shape
+        if (
+            browse_query is not None and shape.operation == "latest_observation"
+            and not supports_latest_observation(browse_query, data.get("observation"))
+        ):
+            shape = replace(shape, operation="search", desired_coverage="sample")
         return LLMRefinement(
             query_mode=fields.query_mode,
-            recall_shape=fields.recall_shape,
+            recall_shape=shape,
             query_temporal=fields.query_temporal,
             content_query=fields.content_query,
             expanded_queries=fields.expanded_queries,
@@ -481,7 +479,7 @@ def _apply_l2_evidence_refinement(conditions: L2Conditions, refinement: LLMRefin
         return
 
 
-def _merge_reasoning(rule_reasoning: str, llm_reasoning: str) -> str:
+def _merge_reasoning(rule_reasoning: str | None, llm_reasoning: str) -> str | None:
     if not llm_reasoning:
         return rule_reasoning
     return f"{rule_reasoning}; llm: {llm_reasoning}" if rule_reasoning else f"llm: {llm_reasoning}"

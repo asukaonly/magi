@@ -411,3 +411,36 @@ async def test_single_fact_verification_cannot_discard_pages_or_quote_an_unseen_
     assert verified["verified_count"] == int(response.get("support", [{}]) == [
         {"idx": 2, "quote": "Distinct OCR record 1"},
     ])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("interactive", "relationships", "compact"), [
+    (True, 0, True), (False, 0, False), (True, 1, False),
+])
+async def test_compact_review_is_only_for_browsing_latest_events(interactive, relationships, compact):
+    from magi.memory.hybrid_retrieval.grounding_filter_prompt import OBSERVATION_PROMPT, SYSTEM_PROMPT
+
+    payload = _payload(1, relationships)
+    payload.trace["recall_shape"] = {"operation": "latest_observation"}
+    payload.l1_events[0]["content"] = "东关测站的气温是十度。"
+    request = RetrievalQuery(query="东关站最近一次的气温？", interactive_search=interactive)
+    chat = AsyncMock(return_value='{"keep":[1]}')
+    result = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat), min_candidates=16).apply(payload, request)
+    assert result.trace["grounding_filter"]["kept_events"] == 1
+    chat.assert_awaited_once()
+    assert chat.await_args.kwargs["system_prompt"] == (OBSERVATION_PROMPT if compact else SYSTEM_PROMPT)
+    assert len(OBSERVATION_PROMPT) < len(SYSTEM_PROMPT) // 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("response", [None, "{}", '{"keep":[2]}'])
+async def test_failed_compact_review_preserves_events_without_claiming_verification(response):
+    payload = _payload(1, 0)
+    payload.trace["recall_shape"] = {"operation": "latest_observation"}
+    original = deepcopy(payload.l1_events)
+    request = RetrievalQuery(query="东关站最近一次的气温？", interactive_search=True)
+    chat = AsyncMock(return_value=response)
+    result = await GroundingFilter(llm_bridge=SimpleNamespace(chat=chat)).apply(payload, request)
+    assert result.l1_events == original
+    assert not result.trace["grounding_filter"]["applied"]
+    assert result.trace["grounding_filter"]["degraded_reason"] in {"bad_response_shape", "no_valid_indices"}

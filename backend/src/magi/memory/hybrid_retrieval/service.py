@@ -275,6 +275,7 @@ class HybridRetrievalService(
             await self._load_l0_workbench_if_available(request, payload)
 
         intent_input = self._build_intent_input(request, mode_context)
+        payload.trace["intent_purpose"] = intent_input.purpose
         decision = await measure("intent", self._intent_decider.decide(intent_input))
         recall_shape = decision.recall_shape
         payload.trace["recall_shape"] = recall_shape.to_dict()
@@ -449,6 +450,12 @@ class HybridRetrievalService(
             context_scope=dict(request.context_scope or {}),
             query_mode_hint=mode_context.intent_query_mode_hint,
             l1_limit=request.limit,
+            purpose=(
+                "browse_originals"
+                if request.interactive_search and not request.query_mode and not request.archive_cursor
+                and not request.for_finding_projection
+                else "general"
+            ),
         )
 
     def _apply_intent_decision(
@@ -472,6 +479,8 @@ class HybridRetrievalService(
             payload.trace["query_mode"] = resolved_mode
             payload.trace["resolved_query_mode"] = resolved_mode
         payload.trace["intent_source"] = decision.source
+        if decision.degraded_reason:
+            payload.trace["intent_degraded_reason"] = decision.degraded_reason
         payload.trace["intent_reasoning"] = decision.reasoning
         payload.trace["planned_layers"] = [
             {"layer": plan.layer, "fallback": plan.is_fallback} for plan in decision.plans

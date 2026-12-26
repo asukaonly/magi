@@ -855,6 +855,16 @@ Paired reads never use the active-store coverage shortcut. For automatic
 no fact question, no failed primary plans and no incomplete assertion semantics.
 A unique hit among multiple eligible originals is insufficient.
 
+Automatic page searches supply the host-owned `browse_originals` purpose to
+the existing intent call. It is not a client-controlled grant. A latest reading
+requires an explicit request or distinct verbatim subject, property and
+recency spans. A bare term stays searchable even if the model classifies it
+as an observation. Only interactive, event-only latest readings use the short
+comparison prompt. The host orders verified candidates. Fact verification,
+planned dates, mixed evidence and answer projection keep their full checks.
+An attempted intent failure records `intent_degraded_reason` and uses the
+rule plan. A policy skip does not manufacture an intent failure.
+
 Standalone expansion requests and validates a single JSON object
 `{"queries":["..."]}`. An explicit empty array is valid. The trace records
 `query_expansion_source`, `query_expansion_count` (usable phrases) and

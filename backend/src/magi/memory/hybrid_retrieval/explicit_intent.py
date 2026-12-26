@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from itertools import pairwise
 
 from .recorded_value import recorded_value
 from .query_temporal import QueryTemporalJudgment
@@ -164,6 +165,32 @@ def rejected_operation(query: str, operation: str) -> bool:
     """Reject model-selected cues found exclusively in a title or negative clause."""
     cue = {"count": _COUNT, "latest_observation": _LATEST}.get(operation)
     return bool(cue and cue.search(query) and not cue.search(visible_request(query)))
+
+
+def supports_latest_observation(query: str, evidence: object) -> bool:
+    """A browse term alone cannot establish a request for a latest reading.
+
+    Preserve explicit requests even when a model omits its rationale. For
+    other phrasings ask for distinct verbatim spans in the active request.
+    No model-authored text is used as a subject or search constraint.
+    """
+    active = visible_request(query)
+    if _LATEST.search(active) or _LAST_RECORD.search(active):
+        return True
+    if not isinstance(evidence, dict):
+        return False
+    spans: list[tuple[int, int]] = []
+    for key in ("subject", "property", "recency"):
+        phrase = evidence.get(key)
+        if not isinstance(phrase, str) or not phrase.strip():
+            return False
+        phrase = phrase.strip()
+        start = active.find(phrase)
+        if start < 0:
+            return False
+        spans.append((start, start + len(phrase)))
+    spans.sort()
+    return all(end <= next_start for (_, end), (next_start, _) in pairwise(spans))
 
 
 def asks_for_last_record(query: str) -> bool:

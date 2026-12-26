@@ -13,6 +13,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from magi.llm.output_limit import OutputLimitReached
+from magi.memory.hybrid_retrieval.llm_intent import IntentFallback
 from magi.memory.hybrid_retrieval.intent_decider import (
     LLMIntentDecider,
     LLMRefinement,
@@ -220,38 +222,30 @@ class TestLLMParsing:
 
 
 # -----------------------------------------------------------------------
-# Failure modes → returns None
+# Failure diagnostics
 # -----------------------------------------------------------------------
 
 
 class TestLLMFailures:
+    @pytest.mark.parametrize(("error", "reason"), [
+        (TimeoutError("timeout"), "timeout"),
+        (OutputLimitReached(), "output_limit"),
+        (RuntimeError("private provider payload"), "error"),
+    ])
     @pytest.mark.asyncio
-    async def test_llm_exception_returns_none(self, decider: LLMIntentDecider, mock_bridge):
-        mock_bridge.chat.side_effect = TimeoutError("timeout")
-        result = await decider.evaluate(IntentDeciderInput(query="hello"))
-        assert result is None
+    async def test_llm_exception_returns_safe_reason(self, decider, mock_bridge, error, reason, caplog):
+        mock_bridge.chat.side_effect = error
+        result = await decider.evaluate(IntentDeciderInput(query="private user query"))
+        assert result == IntentFallback(reason)
+        assert "private provider payload" not in caplog.text
+        assert "private user query" not in caplog.text
 
+    @pytest.mark.parametrize("raw", ["not valid json", "{}", '{"reasoning":"no info"}', '["not","object"]'])
     @pytest.mark.asyncio
-    async def test_invalid_json_returns_none(self, decider: LLMIntentDecider, mock_bridge):
-        mock_bridge.chat.return_value = "not valid json at all"
+    async def test_model_response_requires_useful_retrieval_fields(self, decider, mock_bridge, raw):
+        mock_bridge.chat.return_value = raw
         result = await decider.evaluate(IntentDeciderInput(query="hello"))
-        assert result is None
-
-    @pytest.mark.parametrize("response", [{}, {"reasoning": "no info"}])
-    @pytest.mark.asyncio
-    async def test_model_response_requires_useful_retrieval_fields(
-        self, decider: LLMIntentDecider, mock_bridge, response
-    ):
-        mock_bridge.chat.return_value = json.dumps(response)
-        result = await decider.evaluate(IntentDeciderInput(query="hello"))
-        assert result is None
-
-
-    @pytest.mark.asyncio
-    async def test_non_dict_response_returns_none(self, decider: LLMIntentDecider, mock_bridge):
-        mock_bridge.chat.return_value = json.dumps(["not", "an", "object"])
-        result = await decider.evaluate(IntentDeciderInput(query="hello"))
-        assert result is None
+        assert result == IntentFallback("invalid_output")
 
 
 # -----------------------------------------------------------------------

@@ -14,8 +14,8 @@ from .explicit_intent import asks_for_last_record, explicit_record_intent, rejec
 from .query_temporal import planned_day, resolve_query_temporal
 from .answerability import extract_query_tokens
 from .intent_evaluation import EvaluationRecord, compute_diff
-from .llm_intent import LLMIntentDecider, LLMRefinement
-from .models import IntentDeciderInput, IntentDecision
+from .llm_intent import IntentFallback, LLMIntentDecider, LLMRefinement
+from .models import IntentDeciderInput, IntentDecision, IntentFailureReason
 from .mode_registry import VALID_MODES
 from .rule_intent_decider import RuleBasedIntentDecider
 
@@ -181,15 +181,19 @@ class IntentDecider:
 
         llm_refinement: Optional[LLMRefinement] = None
         llm_latency_ms: Optional[float] = None
-        llm_error: Optional[str] = None
+        llm_error: IntentFailureReason | None = None
 
         if self._llm_enabled and self._llm_decider is not None:
             started_at = time.monotonic()
             try:
-                llm_refinement = await self._llm_decider.evaluate(inp)
+                result = await self._llm_decider.evaluate(inp)
+                if isinstance(result, IntentFallback):
+                    llm_error = result.reason
+                else:
+                    llm_refinement = result
             except Exception as exc:
-                llm_error = str(exc)
-                logger.warning("LLM intent decider error: %s", exc)
+                llm_error = "error"
+                logger.warning("LLM intent decider failed type=%s", type(exc).__name__)
             llm_latency_ms = (time.monotonic() - started_at) * 1000
 
         if llm_refinement is not None and self._llm_decider is not None:
@@ -233,6 +237,7 @@ class IntentDecider:
                 and final_decision.query_mode in {"exact_fact", "current_state"} and inp.query_mode_hint in {None, "exact_fact"}):
             final_decision.recall_shape = replace(shape, operation="latest_observation", desired_coverage="sample")
         final_decision.source = decision_source
+        final_decision.degraded_reason = llm_error
 
         if self._shadow_eval_enabled and self._eval_callback is not None:
             refinement_applied, diff_summary = compute_diff(rule_decision, llm_refinement, final_decision=final_decision)
@@ -257,6 +262,8 @@ class IntentDecider:
 
     async def _safe_log(self, record: EvaluationRecord) -> None:
         """Log evaluation, swallowing errors."""
+        if self._eval_callback is None:
+            return
         try:
             await self._eval_callback(record)
         except Exception:

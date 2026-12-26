@@ -125,6 +125,7 @@ class IntentDeciderInput:
     context_scope: Dict[str, Any] = field(default_factory=dict)
     query_mode_hint: Optional[str] = None  # from RetrievalQuery.query_mode
     l1_limit: int = 10  # per-plan L1 event limit, forwarded from request
+    purpose: Literal["general", "browse_originals"] = "general"
 
 
 @dataclass
@@ -281,6 +282,9 @@ class LayerQueryPlan:
     is_fallback: bool = False
 
 
+IntentFailureReason = Literal["invalid_output", "timeout", "output_limit", "error"]
+
+
 @dataclass
 class IntentDecision:
     """Complete decision from the intent decider."""
@@ -293,6 +297,8 @@ class IntentDecision:
     recall_shape: RecallShape = field(default_factory=RecallShape)
     planned_day: str | None = None  # ISO civil day derived by the host
     expanded_queries: List[str] = field(default_factory=list)
+    # Diagnostic only. A failed refinement leaves the rule decision intact.
+    degraded_reason: IntentFailureReason | None = field(default=None, compare=False)
 
 
 # ---------------------------------------------------------------------------
