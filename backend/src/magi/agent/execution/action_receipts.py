@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -99,18 +99,48 @@ def _matches(
     return matches_time(text, receipt, reference=reference, client_zone=client_zone)
 
 
-def _current(evidence: list[ToolExecutionEvidence]) -> list[tuple[ActionReceipt, ToolExecutionEvidence]]:
-    latest = {}
+_BoundReceipt = tuple[ActionReceipt, ToolExecutionEvidence]
+
+
+def _read_coverage(pages: list[_BoundReceipt]) -> _BoundReceipt:
+    """Merge overlapping pages, stopping at the first hole in the cited revision."""
+    pages.sort(key=lambda row: row[0].offset)
+    first, entry = pages[0]
+    end = first.range_end
+    complete = first.complete
+    for page, _ in pages[1:]:
+        if page.offset > end:
+            break
+        end = max(end, page.range_end)
+        complete |= page.complete
+    return replace(first, range_end=end, complete=complete), entry
+
+
+def _current(
+    evidence: list[ToolExecutionEvidence], refs: tuple[str, ...] | None,
+) -> list[_BoundReceipt]:
+    latest: dict[tuple[str, str], _BoundReceipt] = {}
+    reads: dict[tuple[str, str], list[_BoundReceipt]] = {}
     for item in evidence:
+        cited = refs is None or any(key in refs for key in (item.tool_call_id, item.evidence_id))
         for receipt in item.action_receipts:
+            settled = receipt.confirmed and item.success and not item.uncertain
+            if receipt.kind == "file":
+                key = (receipt.operation, receipt.target)
+                pages = reads.setdefault(key, [])
+                if not settled or not receipt.version or (pages and pages[-1][0].version != receipt.version):
+                    pages.clear()
+                if settled and cited:
+                    pages.append((receipt, item))
+                continue
+            if receipt.kind == "save" and (item.success or item.uncertain):
+                reads.pop(("file_read", receipt.target), None)
             key = (receipt.kind, receipt.target)
-            if receipt.confirmed and item.success and not item.uncertain and (
-                receipt.kind == "file" or item.effect_class != "read_only"
-            ):
+            if settled and item.effect_class != "read_only" and cited:
                 latest[key] = (receipt, item)
             else:
                 latest.pop(key, None)
-    return list(latest.values())
+    return [*latest.values(), *(_read_coverage(pages) for pages in reads.values() if pages)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,13 +172,11 @@ def action_coverage(
     goals = requested_actions(user_input)
     if not goals or (reply and disclaims_action(goals, reply)):
         return ActionCoverage((), ())
-    available = _current(evidence)
+    available = _current(evidence, refs)
     matched, missing = [], []
     kinds = {g.kind for g in goals}
     for goal in goals:
         for index, (receipt, entry) in enumerate(available):
-            if refs is not None and not any(key in refs for key in (entry.tool_call_id, entry.evidence_id)):
-                continue
             now, zone = _clock(evidence, entry)
             if not _matches(goal, receipt, reference=now, client_zone=zone):
                 continue

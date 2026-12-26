@@ -35,6 +35,8 @@ class ActionReceipt:
     zone: str = ""
     offset: int = 0
     complete: bool = False
+    version: str = ""
+    range_end: int = 0
     content_digest: str = ""
 
 
@@ -71,15 +73,22 @@ def _file(
             and data.get("content_kind") == "text" and isinstance(data.get("text"), str)
             and data.get("offset") == offset
         )
+        end = offset + len(data["text"]) if valid else offset
         return ActionReceipt(
             "file", target, name, bool(valid), _text(metadata.get("original_name")),
-            offset=offset, complete=data.get("is_complete") is True and not data.get("source_truncated"),
+            offset=offset, range_end=end, version=_text(data.get("version")),
+            complete=(data.get("is_complete") is True and not data.get("source_truncated")
+                      and end == data.get("total_chars")),
         )
     target = resolve_path_from_workspace(_text(args.get("path")), workspace=workspace)
     valid = success and bool(args.get("path")) and data.get("path") == target
     if name == "file_read":
         valid = valid and isinstance(data.get("content"), str) and data.get("offset", 0) == offset
-        return ActionReceipt("file", target, name, valid, offset=offset, complete=data.get("is_complete") is True)
+        end = offset + int(data.get("size") or 0)
+        return ActionReceipt(
+            "file", target, name, valid, offset=offset, range_end=end, version=_text(data.get("version")),
+            complete=data.get("is_complete") is True and end == data.get("total_size"),
+        )
     targets = data.get("validation_targets")
     row = _object(targets[0]) if isinstance(targets, list) and len(targets) == 1 else {}
     digest = _text(row.get("content_sha256"))

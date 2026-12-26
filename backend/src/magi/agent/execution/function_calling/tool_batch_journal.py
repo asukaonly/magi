@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ....core.logger import get_logger
@@ -152,12 +152,15 @@ class FunctionCallingToolBatchJournal:
                 else result.error_code
             ),
             result=None if stopped else (result.data if result.data is not None else result.error),
-            action_receipts=() if stopped else result.action_receipts,
             tool_call_id=record.tool_call.id,
         )
-        state.tool_evidence.append(evidence)
         if not stopped:
-            self._append_tool_message(state, record, evidence=evidence)
+            observation = self._driver.postprocessor.project_tool_result(
+                tool_name=record.tool_call.name, result=result, evidence_ref=evidence.evidence_id,
+            )
+            state.messages.append(observation.message)
+            evidence = replace(evidence, action_receipts=observation.receipts)
+        state.tool_evidence.append(evidence)
         if not stopped and state.model_context_port is not None:
             await state.model_context_port.commit(
                 messages=state.messages,
@@ -265,20 +268,6 @@ class FunctionCallingToolBatchJournal:
             tool_call=record.tool_call,
             result=result,
         )
-
-    def _append_tool_message(
-        self,
-        state: FunctionCallingStepState,
-        record: ToolExecutionRecord,
-        *,
-        evidence: ToolExecutionEvidence,
-    ) -> None:
-        message = self._driver.postprocessor.build_tool_message(
-            tool_name=record.tool_call.name,
-            result=record.result,
-            evidence_ref=evidence.evidence_id,
-        )
-        state.messages.append(message)
 
     @staticmethod
     async def _append_child_run_events(

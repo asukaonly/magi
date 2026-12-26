@@ -6,6 +6,7 @@ This module keeps tool-result context shaping out of executor orchestration logi
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, replace
 from typing import Any, Dict, cast
 
 from ...asset_refs import normalize_asset_ref_list, normalize_asset_ref_payload
@@ -15,7 +16,8 @@ from ..tool_context_formatters import (
     ToolContextFormatterRegistry,
 )
 from ..web_tool_rendering import render_web_result
-from ..local_tool_rendering import render_local_result
+from ..action_binding import ActionReceipt
+from ..local_tool_rendering import ObservedPage, render_local_result
 from ..tool_output_text import clip_text
 from magi.utils.tool_result_metadata import TOOL_RESULT_METADATA_KEY, ToolResultMetadata
 
@@ -25,6 +27,22 @@ def has_reviewed_recall(tool_name: str, data: Any) -> bool:
     recall = data.get("recall") if tool_name == "memory_query" and isinstance(data, dict) else None
     hints = recall.get("answering_hints") if isinstance(recall, dict) else None
     return isinstance(hints, dict) and "fact_guidance" in hints
+
+
+def _observed_receipt(receipt: ActionReceipt, content: str | ObservedPage) -> ActionReceipt:
+    if not isinstance(content, ObservedPage) or not receipt.offset <= content.end <= receipt.range_end:
+        return replace(receipt, confirmed=False)
+    return replace(
+        receipt, range_end=content.end, complete=receipt.complete and content.complete,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ToolObservation:
+    """Model message with private receipts limited to the actual observation."""
+
+    message: dict[str, Any]
+    receipts: tuple[ActionReceipt, ...]
 
 
 class FunctionCallingPostprocessor:
@@ -46,7 +64,7 @@ class FunctionCallingPostprocessor:
             memory_formatter=self._compact_memory_query_data,
         )
 
-    def build_tool_message(self, tool_name: str, result: Any, *, evidence_ref: str) -> Dict[str, Any]:
+    def project_tool_result(self, tool_name: str, result: Any, *, evidence_ref: str) -> ToolObservation:
         """Separate model observation text from replayable execution status."""
         success = bool(getattr(result, "success", False))
         data = getattr(result, "data", None)
@@ -74,12 +92,16 @@ class FunctionCallingPostprocessor:
             summary=self._tool_status_summary(result),
             evidence_ref=evidence_ref,
         )
-        return {
+        receipts = tuple(
+            _observed_receipt(receipt, content) if receipt.kind == "file" else receipt
+            for receipt in result.action_receipts
+        )
+        return ToolObservation({
             "role": "tool",
             "tool_call_id": result.tool_call_id,
-            "content": content,
+            "content": content.text if isinstance(content, ObservedPage) else content,
             TOOL_RESULT_METADATA_KEY: metadata.to_dict(),
-        }
+        }, receipts)
 
     @staticmethod
     def _tool_status_summary(result: Any) -> str:

@@ -23,9 +23,9 @@ def deliver(recall, *, budget=24_000):
         tool_call_id="recall-1", tool_name="memory_query", success=True,
         data={"recall": recall, "trace": {"private": "diagnostics"}},
     )
-    message = FunctionCallingPostprocessor(max_payload_chars=budget).build_tool_message(
+    message = FunctionCallingPostprocessor(max_payload_chars=budget).project_tool_result(
         "memory_query", result, evidence_ref="retrieval-1",
-    )
+    ).message
     assert len(message["content"]) <= budget
     assert "diagnostics" not in message["content"]
     return json.loads(message["content"])["data"]["recall"]
@@ -113,7 +113,7 @@ def _deliver_with_citations(recall, *, budget=24_000):
         "assistant_payload": {"recalled_memories": [{"statement": "unbound content"}]},
         "asset_refs": [{"asset_ref_id": "unbound"}],
     }, model_text="unbound preview")
-    message = mixin.postprocessor.build_tool_message("memory_query", result, evidence_ref="example")
+    message = mixin.postprocessor.project_tool_result("memory_query", result, evidence_ref="example").message
     return (
         json.loads(message["content"])["data"]["recall"],
         mixin._extract_assistant_message_payload_from_tool_results([result]),
@@ -180,7 +180,7 @@ def test_missing_second_reference_limits_reply_to_delivered_part():
 
 def test_replay_with_a_smaller_window_cannot_keep_a_dangling_verdict():
     result = ToolCallResult("recall", "memory_query", True, data={"recall": _fact_recall()})
-    original = FunctionCallingPostprocessor().build_tool_message("memory_query", result, evidence_ref="test")
+    original = FunctionCallingPostprocessor().project_tool_result("memory_query", result, evidence_ref="test").message
     content, changed = FunctionCallingPostprocessor(max_payload_chars=512).compact_tool_message_content(
         original["content"],
     )

@@ -26,9 +26,9 @@ def observation(
         error_code=error_code,
         model_text=model_text,
     )
-    return FunctionCallingPostprocessor(max_payload_chars=max_chars).build_tool_message(
+    return FunctionCallingPostprocessor(max_payload_chars=max_chars).project_tool_result(
         name, result, evidence_ref="evidence-1"
-    )
+    ).message
 
 
 @pytest.mark.parametrize("name", ["conn_a:search", "magi_exported_alias", "web-search"])

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from typing import Any
 
 from magi.core.chat_assets.io import (
@@ -294,6 +295,8 @@ class ReadChatAttachmentTool(Tool):
             return self._text_read_error(metadata, prepared_payload)
 
         total_chars = len(text)
+        if request.offset > total_chars:
+            return _invalid_parameters_result("Attachment offset exceeds the available text.")
         visible_text = text[request.offset : request.offset + request.limit]
         next_offset = request.offset + len(visible_text)
         is_complete = next_offset >= total_chars
@@ -307,6 +310,7 @@ class ReadChatAttachmentTool(Tool):
                 "limit": request.limit,
                 "returned_chars": len(visible_text),
                 "total_chars": total_chars,
+                "version": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                 "is_complete": is_complete,
                 "next_offset": None if is_complete else next_offset,
                 "source_truncated": bool(prepared_payload.get("truncated")),

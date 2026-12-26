@@ -98,7 +98,7 @@ def observation(result):
         "test", "agent", result.success, result.data, result.error, result.error_code,
         model_text=result.model_text,
     )
-    message = FunctionCallingPostprocessor().build_tool_message("agent", call, evidence_ref="test")
+    message = FunctionCallingPostprocessor().project_tool_result("agent", call, evidence_ref="test").message
     return json.loads(message["content"])
 
 

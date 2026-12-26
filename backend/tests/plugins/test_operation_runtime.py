@@ -525,7 +525,7 @@ async def test_model_text_survives_execution_without_bypassing_output_schema(set
     call_result = executor._to_tool_call_result(
         SimpleNamespace(start_time=0, tool_name=alias, tool_call=SimpleNamespace(id="call-1")), {}, result,
     )
-    message = FunctionCallingPostprocessor().build_tool_message(alias, call_result, evidence_ref="ev-1")
+    message = FunctionCallingPostprocessor().project_tool_result(alias, call_result, evidence_ref="ev-1").message
     if valid_data:
         assert call_result.data == value
         assert message["content"] == model_text

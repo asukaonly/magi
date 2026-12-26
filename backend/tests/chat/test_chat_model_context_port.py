@@ -49,9 +49,9 @@ async def test_text_tool_status_survives_storage_and_is_not_in_provider_messages
     result = ToolCallResult(
         tool_call_id="call-1", tool_name="web-fetch", success=True, data={"content": "Page body"}
     )
-    message = FunctionCallingPostprocessor().build_tool_message(
+    message = FunctionCallingPostprocessor().project_tool_result(
         "web-fetch", result, evidence_ref="evidence-1"
-    )
+    ).message
     await port.commit(messages=[message], turn_id="turn-1", run_id="run-1", step_index=0)
     snapshot = await store.load_model_context(session_id="session-1", run_id="run-1")
     assert "_magi_tool_result" not in str(snapshot.to_prompt_messages())

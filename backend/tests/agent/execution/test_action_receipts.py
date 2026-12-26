@@ -333,3 +333,59 @@ def test_corrected_time_preserves_the_requested_day_and_independent_action():
     assert receipt_gap(text, "已设置。", [_receipt(item=ITEM)]) == "partial"
     assert not receipt_gap(text, "已设置并发出了。", [_receipt(item=ITEM), _send("小王")])
     assert receipt_gap(text, "已设置。", [_receipt(item={**ITEM, "remind_at": "2031-01-02T10:00:00+08:00"})])
+
+
+@pytest.mark.asyncio
+async def test_full_file_claim_requires_every_displayed_range_from_one_revision(tmp_path):
+    from magi.agent.execution.action_receipts import action_coverage
+    from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
+    from magi.agent.execution.function_calling.types import ToolCallResult
+    from magi.tools.builtin.file_read_tool import FileReadTool
+    from magi.tools.schema import ToolExecutionContext
+
+    path = tmp_path / "A.txt"
+    path.write_bytes(("🙂\r\n" * 380).encode())
+    context = ToolExecutionContext(agent_id="chat", workspace=str(tmp_path))
+    question = "请读取整个文件 A.txt 的全文"
+    formatter = FunctionCallingPostprocessor(max_payload_chars=512)
+
+    async def read(offset):
+        args = {"path": str(path), "offset": offset}
+        result = await FileReadTool().execute(args, context)
+        assert result.success and result.data["is_complete"]
+        actions = bind_actions(
+            "file_read", args, success=True, result=result.data, user_id="owner", session_id="s", workspace=str(tmp_path),
+        )
+        call = ToolCallResult(f"call-{offset}", "file_read", True, data=result.data, action_receipts=actions)
+        projection = formatter.project_tool_result("file_read", call, evidence_ref="body")
+        item = ToolExecutionEvidence(
+            tool_name="file_read", success=True, effect_class="read_only", replay_policy="read_only",
+            action_receipts=projection.receipts, tool_call_id=call.tool_call_id,
+        )
+        return ToolExecutionEvidence.from_dict(item.to_dict())
+
+    first = await read(0)
+    assert action_coverage(question, [first]).missing
+    pages = [first]
+    while not pages[-1].action_receipts[0].complete:
+        assert len(pages) < 20
+        pages.append(await read(pages[-1].action_receipts[0].range_end))
+    assert len(pages) >= 3
+    assert action_coverage(question, pages[-1:]).missing
+    assert action_coverage(question, [pages[0], *pages[2:]]).missing
+    assert action_coverage(question, pages, refs=(pages[-1].tool_call_id,)).missing
+    assert action_coverage(question, pages, refs=tuple(page.evidence_id for page in pages)).verified
+    assert action_coverage(question, list(reversed(pages))).verified
+    path.write_bytes(b"y" * path.stat().st_size)
+    assert action_coverage(question, [*pages[:-1], await read(pages[-1].action_receipts[0].offset)]).missing
+
+
+def test_extraction_limit_cannot_count_as_a_full_attachment_read():
+    from magi.agent.execution.action_receipts import action_coverage
+
+    receipt = _receipt(
+        "read_chat_attachment", effect="read_only", args={"attachment_id": "a"},
+        attachment={"attachment_id": "a", "original_name": "A.txt"}, content_kind="text",
+        version="rev", offset=0, total_chars=2, text="你好", source_truncated=True, is_complete=True,
+    )
+    assert action_coverage("请读取整个文件 A.txt 的全文", [receipt]).missing

@@ -898,6 +898,12 @@ and the SHA-256 of those file bytes from the original descriptor. Checking edit
 eligibility compares both. A prior whole-file journal cannot authorize edits
 after this change. Session cleanup removes the entire derived cache directory.
 
+Whole-file completion uses the continuous union of **displayed** ranges from
+one revision, starting at zero through EOF. Local files use byte ranges.
+Text attachments use character ranges bound to the extracted text digest.
+A truncated extraction is insufficient for a full read. A plan item must
+cite the ranges it relies on. Superseding writes retire earlier read evidence.
+
 Control plans, child/background/scheduled task handles, tool discovery,
 memory/trace queries, settings, weather/time/file metadata, write/rollback
 receipts, validation reports, and generated asset references remain JSON because
