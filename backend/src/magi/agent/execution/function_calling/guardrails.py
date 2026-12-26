@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from magi.core.tool_scope import runs_project_code
 
-import json
 import os
 from typing import Any
 
+from ..context_fingerprint import stable_hash
 from ....utils.runtime import get_default_chat_workspace_path
 from ....utils.workspace_access import SCOPED_TOOLS, workspace_error
 
@@ -34,16 +34,8 @@ class FunctionCallingGuardrailsMixin:
     @staticmethod
     def _tool_call_fingerprint(tool_name: str, arguments: dict[str, Any]) -> str:
         """Return a stable identity for blocking unchanged failed retries."""
-        try:
-            rendered_arguments = json.dumps(
-                arguments,
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            )
-        except TypeError:
-            rendered_arguments = repr(arguments)
-        return f"{tool_name}:{rendered_arguments}"
+        fingerprint: str = stable_hash([tool_name, arguments])
+        return fingerprint
 
     def _apply_execution_guardrails(
         self,

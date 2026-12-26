@@ -939,8 +939,10 @@ An `INVALID_PARAMETERS` result rejects that invocation, not the tool for the
 whole run. Corrected arguments remain eligible even when several calls in one
 model response fail validation before the model can see the errors. Identical
 failed calls are blocked while their preconditions remain unchanged. A successful
-mutation clears failed-call and repeated-error suppression, allowing the model to
-recheck repaired state. Permission denials and ambiguous effect replay remain
+mutation clears failed-call digests so the model can recheck repaired
+state. A target failure never disables an entire tool based on repeated error
+text. Changing the file, assignment or other input permits a new check. Run
+checkpoints track deterministic invocation digests for exact failed retries. Permission denials and ambiguous effect replay remain
 governed by their owning boundaries; consecutive failed model iterations and the
 run budget bound further repair attempts.
 Provider challenges and missing provider configuration suppress the affected

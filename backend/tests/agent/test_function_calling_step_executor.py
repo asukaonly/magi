@@ -1443,7 +1443,7 @@ def test_provider_failure_replans_when_another_tool_is_available(
 
 
 @pytest.mark.parametrize("untried_available", [False, True])
-def test_nonterminal_blocker_can_replan_only_when_an_untried_tool_exists(untried_available) -> None:
+def test_target_denial_still_allows_a_different_target(untried_available) -> None:
     orchestrator = _build_orchestrator()
 
     results = [
@@ -1468,7 +1468,7 @@ def test_nonterminal_blocker_can_replan_only_when_an_untried_tool_exists(untried
         consecutive_failed_tool_iterations=1,
         available_tools=available_tools,
     )
-    assert allowed is untried_available
+    assert allowed is True
 
 
 @pytest.mark.asyncio

@@ -64,7 +64,7 @@ class _Reads:
         ("blank", 30, 30, 0, 32, 1, (29, 1, 28)),
         ("parallel", 30, 30, 0, 32, 4, (9, 0, 32)),
         ("stuck", 30, 30, 0, 32, 1, (29, 1, 29)),
-        ("same_reason", 30, 30, 0, 4, 1, (2, 0, 2)),
+        ("same_reason", 30, 30, 0, 4, 1, (5, 0, 4)),
         ("distinct_errors", 30, 30, 0, 4, 1, (3, 0, 3)),
         ("exhausted", 30, 30, 30, 32, 1, (0, 0, 0)),
     ],
@@ -138,6 +138,9 @@ async def test_meter_reconstructs_budget_without_private_data(
     assert len({row["call_digest"] for row in reads}) == len(set(registry.reads))
     assert "private-" not in json.dumps(events)
     assert last["stop_reason"] == outcome.stop_reason
+    if case == "same_reason":
+        assert registry.reads == [f"private-path-{index}" for index in range(1, 5)]
+        assert outcome.delivery_status == "completed"
     if case == "blank":
         assert attempts[1]["attempt"] == 2 and attempts[1]["retry_reason"] == "blank_chat_retry"
         assert attempts[0]["decision_id"] == attempts[1]["decision_id"]

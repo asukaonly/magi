@@ -280,8 +280,6 @@ class FunctionCallingLoopRunner:
             state.consecutive_failed_tool_iterations = checkpoint.consecutive_failed_tool_iterations
             state.all_tools_failed = checkpoint.all_tools_failed
             state.failed_tool_call_fingerprints = set(checkpoint.failed_tool_call_fingerprints)
-            state.failure_signature_counts = dict(checkpoint.failure_signature_counts)
-            state.repeated_blocker_tool_names = set(checkpoint.repeated_blocker_tool_names)
             state.suppressed_tool_names = set(checkpoint.suppressed_tool_names)
         state.verify_personal_fact = (
             run_input.verify_personal_fact and run_input.allow_memory_lookup
@@ -365,7 +363,6 @@ class FunctionCallingLoopRunner:
             if declined:
                 state.allow_memory_lookup = False
                 state.suppressed_tool_names.add("memory_query")
-                state.repeated_blocker_tool_names.discard("memory_query")
                 if "memory_query" in state.selected_tool_names:
                     state.selected_tool_names.remove("memory_query")
                     state.tools = self._host._build_tools_parameter(state.selected_tool_names)

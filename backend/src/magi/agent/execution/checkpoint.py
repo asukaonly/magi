@@ -43,8 +43,6 @@ class AgentRunCheckpoint:
     consecutive_failed_tool_iterations: int = 0
     all_tools_failed: bool = False
     failed_tool_call_fingerprints: set[str] = field(default_factory=set)
-    failure_signature_counts: dict[str, int] = field(default_factory=dict)
-    repeated_blocker_tool_names: set[str] = field(default_factory=set)
     suppressed_tool_names: set[str] = field(default_factory=set)
     reason: str = "checkpoint"
     note: str = ""
@@ -88,8 +86,6 @@ class AgentRunCheckpoint:
             "consecutive_failed_tool_iterations": self.consecutive_failed_tool_iterations,
             "all_tools_failed": self.all_tools_failed,
             "failed_tool_call_fingerprints": sorted(self.failed_tool_call_fingerprints),
-            "failure_signature_counts": dict(self.failure_signature_counts),
-            "repeated_blocker_tool_names": sorted(self.repeated_blocker_tool_names),
             "suppressed_tool_names": sorted(self.suppressed_tool_names),
             "reason": self.reason,
             "note": self.note,
@@ -130,11 +126,6 @@ class AgentRunCheckpoint:
             consecutive_failed_tool_iterations=int(value["consecutive_failed_tool_iterations"]),
             all_tools_failed=bool(value["all_tools_failed"]),
             failed_tool_call_fingerprints=set(value["failed_tool_call_fingerprints"]),
-            failure_signature_counts={
-                str(key): int(count)
-                for key, count in dict(value["failure_signature_counts"]).items()
-            },
-            repeated_blocker_tool_names=set(value["repeated_blocker_tool_names"]),
             suppressed_tool_names=set(value["suppressed_tool_names"]),
             reason=str(value["reason"]),
             note=str(value["note"]),

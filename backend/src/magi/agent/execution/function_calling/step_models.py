@@ -44,8 +44,6 @@ class FunctionCallingStepState:
     consecutive_failed_tool_iterations: int = 0
     all_tools_failed: bool = False
     failed_tool_call_fingerprints: set[str] = field(default_factory=set)
-    failure_signature_counts: dict[str, int] = field(default_factory=dict)
-    repeated_blocker_tool_names: set[str] = field(default_factory=set)
     suppressed_tool_names: set[str] = field(default_factory=set)
     contextual_resident_tools: set[str] = field(default_factory=set)
     model_capabilities: ModelCapabilityProfile | None = None

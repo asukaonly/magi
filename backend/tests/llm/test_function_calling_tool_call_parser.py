@@ -1199,7 +1199,7 @@ def _parameter_repair_response(
 
 
 @pytest.mark.asyncio
-async def test_execute_with_tools_stops_repeated_blocker_across_success() -> None:
+async def test_same_failure_on_distinct_assignments_does_not_hide_the_tool() -> None:
     invalid_worker_result = ToolResult(
         success=False,
         data={"status": "failed", "failure_reason": "INVALID_WORKER_RESULT"},
@@ -1212,6 +1212,7 @@ async def test_execute_with_tools_stops_repeated_blocker_across_success() -> Non
                 invalid_worker_result,
                 ToolResult(success=True, data={"status": "completed"}),
                 invalid_worker_result,
+                ToolResult(success=True, data={"status": "completed"}),
             ],
         }
     )
@@ -1231,6 +1232,8 @@ async def test_execute_with_tools_stops_repeated_blocker_across_success() -> Non
         nonlocal llm_call_count
         _ = kwargs
         llm_call_count += 1
+        if llm_call_count == 5:
+            return {"content": "Two assignments succeeded, two had invalid results.", "tool_calls": []}
         call_id = f"call_agent_{llm_call_count}"
         arguments = {"description": f"worker attempt {llm_call_count}"}
         return {
@@ -1264,13 +1267,10 @@ async def test_execute_with_tools_stops_repeated_blocker_across_success() -> Non
         max_iterations=5,
     )
 
-    assert result.status == "failed"
-    assert result.failure_reason == "REPEATED_TOOL_BLOCKER"
-    assert len(registry.calls) == 3
-    assert any(
-        event["stage"] == "tools_suppressed_after_repeated_blocker"
-        for event in loop_events
-    )
+    assert len(registry.calls) == 4
+    assert llm_call_count == 5
+    assert not any(event["stage"].startswith("tools_suppressed") for event in loop_events)
+    assert sum(item["error_code"] == "EXECUTION_ERROR" for item in result.tool_failures) == 2
 
 
 @pytest.mark.asyncio

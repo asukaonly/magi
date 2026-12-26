@@ -87,23 +87,17 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
     Supports continuous tool calling with multi-turn conversations.
     """
 
-    # How many failed iterations we tolerate before forcing a re-plan. Two
-    # gives the LLM one opportunity to self-correct without loop-thrashing.
+    # Allow another decision after each of the first two failed iterations.
     _FAILED_ITERATION_REPLAN_LIMIT = 2
-    _REPEATED_BLOCKER_LIMIT = 2
     _RATE_LIMIT_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0)
     _NON_REPLAN_ERROR_CODES = {
-        "ACCESS_DENIED",
         "AUTH_REQUIRED",
-        "CONTENT_INSPECTION_FAILED",
         "NO_PROVIDERS_CONFIGURED",
         "PERMISSION_DENIED",
         "POLICY_BLOCKED",
         "PROVIDER_CHALLENGE",
         "PROVIDER_NOT_CONFIGURED",
-        "READ_ONLY",
         "REPEATED_FAILED_TOOL_CALL",
-        "REPEATED_TOOL_BLOCKER",
         "ROLE_NOT_ALLOWED",
         "TOOL_EFFECT_ALREADY_COMPLETED",
         "TOOL_EFFECT_IDENTITY_REQUIRED",
@@ -111,7 +105,6 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         "TOOL_EFFECT_UNCERTAIN",
     }
     _TERMINAL_TOOL_ERROR_CODES = {
-        "REPEATED_TOOL_BLOCKER",
         "TOOL_EFFECT_ALREADY_COMPLETED",
         "TOOL_EFFECT_IDENTITY_REQUIRED",
         "TOOL_EFFECT_LEDGER_UNAVAILABLE",
@@ -128,7 +121,6 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         "NO_PROVIDERS_CONFIGURED",
         "PROVIDER_CHALLENGE",
         "PROVIDER_NOT_CONFIGURED",
-        "TOOL_EFFECT_ALREADY_COMPLETED",
         "TOOL_EFFECT_UNCERTAIN",
     }
     _SLOW_SCAN_WARNING_SECONDS = 5.0
@@ -694,8 +686,6 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             consecutive_failed_tool_iterations=state.consecutive_failed_tool_iterations,
             all_tools_failed=state.all_tools_failed,
             failed_tool_call_fingerprints=set(state.failed_tool_call_fingerprints),
-            failure_signature_counts=dict(state.failure_signature_counts),
-            repeated_blocker_tool_names=set(state.repeated_blocker_tool_names),
             suppressed_tool_names=set(state.suppressed_tool_names),
             reason=reason,
             note=note,
