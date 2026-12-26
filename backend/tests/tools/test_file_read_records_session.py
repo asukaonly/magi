@@ -55,5 +55,5 @@ async def test_file_read_failure_does_not_record(tmp_path: Path) -> None:
     assert not res.success
     cache_dir = tmp_path / ".magi" / "sessions" / "s1"
     if cache_dir.exists():
-        reads = cache_dir / "reads.jsonl"
+        reads = cache_dir / "read-ranges.jsonl"
         assert not reads.exists() or reads.read_text() == ""

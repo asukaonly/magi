@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import stat
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,20 +27,10 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
-def _sha256_file(path: Path) -> tuple[str, int, int]:
-    """Return (sha256_hex, size_bytes, line_count) for ``path``."""
-    h = hashlib.sha256()
-    size = 0
-    line_count = 0
-    with open(path, "rb") as f:
-        while True:
-            chunk = f.read(_HASH_BUF)
-            if not chunk:
-                break
-            h.update(chunk)
-            size += len(chunk)
-            line_count += chunk.count(b"\n")
-    return h.hexdigest(), size, line_count
+def file_version(info: os.stat_result) -> str:
+    """Return an opaque revision identity without disclosing filesystem metadata."""
+    signature = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    return hashlib.sha256(repr(signature).encode("ascii")).hexdigest()
 
 
 def _relative_posix(workspace: Path, target: Path) -> str:
@@ -64,37 +56,57 @@ class SessionCache:
 
     @property
     def reads_log(self) -> Path:
-        return self.session_dir / "reads.jsonl"
+        return self.session_dir / "read-ranges.jsonl"
 
-    def record_read(self, path: str | Path) -> ReadRecord:
+    def record_read(
+        self, path: str | Path, *, offset: int, data: bytes, observed: os.stat_result,
+    ) -> ReadRecord:
+        """Record bytes from the original descriptor, never reread a replacement."""
         target = Path(path)
-        if not target.exists():
-            raise FileNotFoundError(target)
         rel = _relative_posix(self.root.workspace_root, target)
-        sha, size, lc = _sha256_file(target)
+        current = target.stat()
+        if not stat.S_ISREG(observed.st_mode) or file_version(current) != file_version(observed):
+            raise ValueError("The inspected file has changed")
+        if offset < 0 or offset + len(data) > observed.st_size or (not data and observed.st_size):
+            raise ValueError("Invalid observed byte range")
         rec = ReadRecord(
             path=rel,
-            sha256=sha,
-            size_bytes=size,
-            line_count=lc,
-            mtime_ms=int(target.stat().st_mtime * 1000),
+            version=file_version(observed),
+            offset=offset,
+            sha256=hashlib.sha256(data).hexdigest(),
+            size_bytes=len(data),
+            line_count=data.count(b"\n"),
+            mtime_ms=observed.st_mtime_ns // 1_000_000,
             ts_ms=_now_ms(),
         )
         append_jsonl(self.reads_log, rec.model_dump())
         return rec
 
     def has_read(self, path: str | Path) -> bool:
+        """Recheck only the inspected range, with the same file revision."""
         target = Path(path)
-        if not target.exists():
-            return False
         try:
             rel = _relative_posix(self.root.workspace_root, target)
-        except ValueError:
+            version = file_version(target.stat())
+        except (FileNotFoundError, ValueError):
             return False
-        sha, _, _ = _sha256_file(target)
         for rec in self.iter_reads():
-            if rec.path == rel and rec.sha256 == sha:
-                return True
+            if rec.path != rel or rec.version != version:
+                continue
+            with target.open("rb") as handle:
+                handle.seek(rec.offset)
+                digest = hashlib.sha256()
+                remaining = rec.size_bytes
+                while remaining:
+                    block = handle.read(min(_HASH_BUF, remaining))
+                    if not block:
+                        return False
+                    digest.update(block)
+                    remaining -= len(block)
+                return (
+                    digest.hexdigest() == rec.sha256
+                    and file_version(os.fstat(handle.fileno())) == version
+                )
         return False
 
     def iter_reads(self) -> Iterator[ReadRecord]:
@@ -110,7 +122,7 @@ class SessionCache:
                     payload = json.loads(line)
                 except json.JSONDecodeError as exc:
                     raise SessionCacheCorruptError(
-                        f"reads.jsonl line {line_no} is not valid JSON"
+                        f"read-ranges.jsonl line {line_no} is not valid JSON"
                     ) from exc
                 yield ReadRecord.model_validate(payload)
 

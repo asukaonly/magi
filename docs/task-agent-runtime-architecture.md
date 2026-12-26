@@ -880,6 +880,17 @@ errors, and explicit omission notices. Attachment continuation offsets refer to
 the text actually exposed to the model, including any observation-budget cut.
 Image attachment references remain structured and do not imply pixel inspection.
 
+For local text files, offset, limit, size, total_size and next_offset use bytes.
+A page returns at most 16 KiB of encoded text, stopping at a character boundary
+or completing the first character for a smaller requested limit. An initial byte
+order mark consumed by the selected codec counts toward the byte position. CRLF
+is preserved. The next page starts at next_offset, which is null at EOF.
+The model sees the continuation of the actual displayed prefix if observation
+rendering must shorten a page. A file range journal records revision identity
+and the SHA-256 of those file bytes from the original descriptor. Checking edit
+eligibility compares both. A prior whole-file journal cannot authorize edits
+after this change. Session cleanup removes the entire derived cache directory.
+
 Control plans, child/background/scheduled task handles, tool discovery,
 memory/trace queries, settings, weather/time/file metadata, write/rollback
 receipts, validation reports, and generated asset references remain JSON because

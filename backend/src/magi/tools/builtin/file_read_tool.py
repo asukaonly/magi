@@ -1,10 +1,13 @@
-"""
-File read tool
-"""
+"""Read bounded byte ranges without splitting encoded characters."""
 
+import asyncio
+import codecs
 import os
+import stat
 from dataclasses import dataclass
-from typing import Any, Dict
+from typing import Any
+
+from magi_plugin_sdk.workspace_cache import file_version
 
 from ..schema import (
     ParameterType,
@@ -18,13 +21,20 @@ from ..schema import (
 from ...utils.path_utils import resolve_path_from_workspace
 from ._read_constraint import record_read_in_session
 
+_PAGE_BYTES = 16 * 1024
+# These encodings can restart at a character boundary without decoder state.
+_ENCODINGS = frozenset({
+    "utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-32-le",
+    "utf-32-be", "ascii", "iso8859-1", "cp1252", "gb18030", "gbk", "big5", "shift_jis",
+})
+
 
 @dataclass(frozen=True)
 class _ReadRequest:
     file_path: str
     encoding: str
     offset: int
-    limit: int | None
+    limit: int
 
 
 def _file_read_parameters() -> list[ToolParameter]:
@@ -38,14 +48,14 @@ def _file_read_parameters() -> list[ToolParameter]:
         ToolParameter(
             name="encoding",
             type=ParameterType.STRING,
-            description="File encoding",
+            description="Seekable text encoding. Use the same encoding for each page.",
             required=False,
             default="utf-8",
         ),
         ToolParameter(
             name="offset",
             type=ParameterType.INTEGER,
-            description="Read start position (bytes)",
+            description="Start byte offset. Use next_offset from the previous page.",
             required=False,
             default=0,
             min_value=0,
@@ -53,9 +63,9 @@ def _file_read_parameters() -> list[ToolParameter]:
         ToolParameter(
             name="limit",
             type=ParameterType.INTEGER,
-            description="Maximum bytes to read",
+            description=f"Byte target, capped at {_PAGE_BYTES}. Reads at least one complete character.",
             required=False,
-            default=None,
+            default=_PAGE_BYTES,
             min_value=1,
         ),
     ]
@@ -65,7 +75,7 @@ def _file_read_examples() -> list[dict[str, Any]]:
     return [
         {
             "input": {"path": "/tmp/test.txt"},
-            "output": "Reads entire file",
+            "output": "Read the first page",
         },
         {
             "input": {"path": "config.json", "limit": 1024},
@@ -101,7 +111,7 @@ def _file_read_metadata() -> dict[str, Any]:
 
 
 def _read_request(
-    parameters: Dict[str, Any],
+    parameters: dict[str, Any],
     context: ToolExecutionContext,
 ) -> _ReadRequest:
     return _ReadRequest(
@@ -112,7 +122,7 @@ def _read_request(
         ),
         encoding=parameters.get("encoding", "utf-8"),
         offset=parameters.get("offset", 0),
-        limit=parameters.get("limit"),
+        limit=parameters.get("limit", _PAGE_BYTES),
     )
 
 
@@ -120,18 +130,50 @@ def _error_result(error: str, error_code: ToolErrorCode) -> ToolResult:
     return ToolResult(success=False, error=error, error_code=error_code.value)
 
 
-class FileReadTool(Tool):
-    """
-    File read tool
+def _decode_page(raw: bytes, *, encoding: str, limit: int, at_end: bool) -> tuple[str, bytes]:
+    """Decode complete code points. Only the first one may exceed the byte target."""
+    decoder = codecs.getincrementaldecoder(encoding)(errors="strict")
+    end = min(len(raw), limit)
+    text = decoder.decode(raw[:end], final=at_end and end == len(raw))
+    while not text and end < len(raw):
+        end += 1
+        text = decoder.decode(raw[end - 1:end], final=at_end and end == len(raw))
+    pending, _ = decoder.getstate()
+    consumed = raw[:end - len(pending)]
+    if text.encode(encoding) != consumed or (raw and not text):
+        raise UnicodeError("Input is not byte-preserving in this encoding")
+    return text, consumed
 
-    Reads text file content
-    """
+
+def _page_encoding(encoding: str, prefix: bytes) -> tuple[str, int]:
+    """Resolve the initial byte order once per descriptor, including later seeks."""
+    name = codecs.lookup(encoding).name
+    if name not in _ENCODINGS:
+        raise LookupError("A seekable text encoding is required")
+    if name == "utf-8-sig":
+        return "utf-8", 3 if prefix.startswith(codecs.BOM_UTF8) else 0
+    if name in {"utf-16", "utf-32"}:
+        markers = (
+            (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
+            if name == "utf-16" else (codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)
+        )
+        for order, marker in zip(("le", "be"), markers, strict=True):
+            if prefix.startswith(marker):
+                return f"{name}-{order}", len(marker)
+        if prefix:
+            raise UnicodeError("Missing byte-order mark")
+        return name + "-le", 0
+    return name, 0
+
+
+class FileReadTool(Tool):
+    """Read text pages and record the exact bytes inspected in this session."""
 
     def _init_schema(self) -> None:
         """initialize Schema"""
         self.schema = ToolSchema(
             name="file_read",
-            description="Read file content",
+            description="Read one text page. Continue with next_offset until is_complete.",
             category="file",
             version="1.0.0",
             author="Magi Team",
@@ -146,82 +188,62 @@ class FileReadTool(Tool):
         )
 
     async def execute(
-        self, parameters: Dict[str, Any], context: ToolExecutionContext
+        self, parameters: dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
-        """Read file"""
+        """Read a bounded page, even when no limit was specified."""
         request = _read_request(parameters, context)
-
+        if type(request.offset) is not int or request.offset < 0 or type(request.limit) is not int or request.limit < 1:
+            return _error_result("Expected offset >= 0 and limit >= 1", ToolErrorCode.INVALID_PARAMETERS)
         try:
-            file_size = self._validate_target(request)
-            if isinstance(file_size, ToolResult):
-                return file_size
-
-            content = self._read_content(request)
-            record_read_in_session(context, request.file_path)
-            return ToolResult(
-                success=True,
-                data=self._result_data(request, content, file_size),
-            )
-
+            return await asyncio.to_thread(self._read_page, request, context)
+        except FileNotFoundError:
+            return _error_result(f"File not found: {request.file_path}", ToolErrorCode.FILE_NOT_FOUND)
+        except IsADirectoryError:
+            return _error_result("Expected a regular file", ToolErrorCode.NOT_A_FILE)
         except PermissionError:
-            return ToolResult(
-                success=False,
-                error=f"Permission denied reading file: {request.file_path}",
-                error_code=ToolErrorCode.PERMISSION_DENIED.value,
-            )
-        except UnicodeDecodeError as e:
-            return ToolResult(
-                success=False,
-                error=f"Failed to decode file with encoding {request.encoding}: {str(e)}",
-                error_code=ToolErrorCode.DECODE_ERROR.value,
-            )
-        except Exception as e:
-            return ToolResult(
-                success=False,
-                error=str(e),
-                error_code=ToolErrorCode.READ_ERROR.value,
-            )
-
-    def _validate_target(self, request: _ReadRequest) -> int | ToolResult:
-        if not os.path.exists(request.file_path):
+            return _error_result("Permission denied reading file", ToolErrorCode.PERMISSION_DENIED)
+        except (UnicodeError, LookupError):
             return _error_result(
-                f"File not found: {request.file_path}",
-                ToolErrorCode.FILE_NOT_FOUND,
+                "Cannot decode this range. Verify the encoding and use offset=0 or the previous next_offset.",
+                ToolErrorCode.DECODE_ERROR,
             )
+        except OSError as exc:
+            return _error_result(str(exc), ToolErrorCode.READ_ERROR)
 
-        if not os.path.isfile(request.file_path):
-            return _error_result(
-                f"path is not a file: {request.file_path}",
-                ToolErrorCode.NOT_A_FILE,
+    @staticmethod
+    def _read_page(request: _ReadRequest, context: ToolExecutionContext) -> ToolResult:
+        if not stat.S_ISREG(os.stat(request.file_path).st_mode):
+            return _error_result("Expected a regular file", ToolErrorCode.NOT_A_FILE)
+        with open(request.file_path, "rb") as handle:
+            observed = os.fstat(handle.fileno())
+            total = observed.st_size
+            if request.offset > total:
+                return _error_result(f"Offset exceeds {total} bytes", ToolErrorCode.OFFSET_OUT_OF_RANGE)
+            encoding, bom = _page_encoding(request.encoding, handle.read(4))
+            if 0 < request.offset < bom:
+                return _error_result("Start at offset=0", ToolErrorCode.OFFSET_OUT_OF_RANGE)
+            start = max(request.offset, bom)
+            handle.seek(start)
+            limit = min(request.limit, _PAGE_BYTES)
+            raw = handle.read(max(4, limit))
+            text, consumed = _decode_page(
+                raw, encoding=encoding, limit=limit, at_end=start + len(raw) == total,
             )
-
-        file_size = os.path.getsize(request.file_path)
-        if request.offset > file_size:
-            return _error_result(
-                f"Offset {request.offset} is beyond file size {file_size}",
-                ToolErrorCode.OFFSET_OUT_OF_RANGE,
+            version = file_version(observed)
+            if (
+                file_version(os.fstat(handle.fileno())) != version
+                or file_version(os.stat(request.file_path)) != version
+                or (not consumed and start < total)
+            ):
+                return _error_result("File changed during read. Restart at offset=0.", ToolErrorCode.READ_ERROR)
+        end = start + len(consumed)
+        if consumed or not total:
+            record_read_in_session(
+                context, request.file_path, offset=start, data=consumed, observed=observed,
             )
-        return file_size
-
-    def _read_content(self, request: _ReadRequest) -> str:
-        with open(request.file_path, "r", encoding=request.encoding) as f:
-            if request.offset > 0:
-                f.seek(request.offset)
-            if request.limit:
-                return f.read(request.limit)
-            return f.read()
-
-    def _result_data(
-        self,
-        request: _ReadRequest,
-        content: str,
-        file_size: int,
-    ) -> dict[str, Any]:
-        return {
-            "path": request.file_path,
-            "content": content,
-            "size": len(content),
-            "encoding": request.encoding,
-            "total_size": file_size,
-            "is_complete": (request.limit is None) or (len(content) < request.limit),
-        }
+        return ToolResult(success=True, data={
+            "path": request.file_path, "content": text, "encoding": encoding,
+            "offset": request.offset, "content_offset": start, "size": end - request.offset,
+            "total_size": total, "version": version, "is_complete": end == total,
+            "next_offset": end if end < total else None,
+        })

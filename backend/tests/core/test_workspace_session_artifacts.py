@@ -16,11 +16,11 @@ def test_workspace_session_artifact_gc_removes_only_exact_session(tmp_path: Path
     target_snapshots = target / "snapshots"
     target_snapshots.mkdir(parents=True)
     sibling.mkdir(parents=True)
-    (target / "reads.jsonl").write_text('{"path":"private.txt"}\n')
+    (target / "read-ranges.jsonl").write_text('{"path":"private.txt"}\n')
     (target / "edits.jsonl").write_text('{"path":"private.txt"}\n')
     (target / "todo.json").write_text('{"items":["private"]}')
     (target_snapshots / "private.bin").write_bytes(b"private file bytes")
-    (sibling / "reads.jsonl").write_text('{"path":"keep.txt"}\n')
+    (sibling / "read-ranges.jsonl").write_text('{"path":"keep.txt"}\n')
     workspace_metadata = workspace / ".magi" / "workspace.json"
     workspace_metadata.write_text('{"schema_version":1}')
 
@@ -32,7 +32,7 @@ def test_workspace_session_artifact_gc_removes_only_exact_session(tmp_path: Path
 
     assert gc.delete_references([reference, reference]) == 1
     assert not target.exists()
-    assert (sibling / "reads.jsonl").exists()
+    assert (sibling / "read-ranges.jsonl").exists()
     assert workspace_metadata.exists()
     assert gc.delete_references([reference]) == 0
 

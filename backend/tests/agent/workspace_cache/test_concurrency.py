@@ -20,7 +20,7 @@ def test_parallel_record_read_no_truncation(tmp_path: Path) -> None:
 
     def worker(p: Path) -> None:
         try:
-            sc.record_read(p)
+            sc.record_read(p, offset=0, data=p.read_bytes(), observed=p.stat())
         except Exception as exc:
             errors.append(exc)
 

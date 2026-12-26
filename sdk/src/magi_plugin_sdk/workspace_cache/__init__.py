@@ -13,7 +13,7 @@ from .errors import (
     WorkspaceCacheError,
 )
 from .root import WorkspaceCacheRoot
-from .session import SessionCache
+from .session import SessionCache, file_version
 from ._resolver import resolve_session_cache
 
 __all__ = [
@@ -28,5 +28,6 @@ __all__ = [
     "WorkspaceCacheError",
     "WorkspaceCacheRoot",
     "WorkspaceMetadata",
+    "file_version",
     "resolve_session_cache",
 ]

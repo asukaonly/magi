@@ -95,7 +95,7 @@ async def test_diff_binary_content_marked(tmp_path: Path) -> None:
     ctx = _ctx(tmp_path)
     # file_read is utf-8 only and can't read binary; record the read directly
     # so the read-before-edit constraint is satisfied.
-    resolve_session_cache(tmp_path, "s1").record_read(target)
+    resolve_session_cache(tmp_path, "s1").record_read(target, offset=0, data=target.read_bytes(), observed=target.stat())
     await FileWriteTool().execute(
         {"path": str(target), "content": "\x00\x01after\xff"}, ctx
     )
