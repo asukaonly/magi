@@ -23,6 +23,7 @@ from magi.chat.task_agent.previous_exchange import verified_originals
 from magi.api.runtime_dependencies import ApiRuntimeDependencies
 from magi.bootstrap.api_dependencies import build_relationship_trial
 from magi.config import get_config
+from magi.config.models import LLMScenario
 from magi.identity.defaults import CANONICAL_LOCAL_USER as OWNER
 from magi.memory.embedding.embedding_service import EmbeddingResult, MemoryEmbeddingService
 from magi.memory.event_translation import translate
@@ -307,8 +308,8 @@ async def test_previous_answer_cannot_resurface_after_revocation(editing, change
     elif change == "policy":
         monkeypatch.setattr(get_config().agent.personality, "enable_state_memory", False)
     else:
-        llm = get_config().llm
-        monkeypatch.setattr(llm, "temperature", 0.5 if llm.temperature != 0.5 else 0.8)
+        selection = get_config().llm.selections[LLMScenario.CORE.value]
+        monkeypatch.setattr(selection, "model", selection.model + "-changed")
     after_change = h.snapshot()
     denied = await h.post()
     assert denied.status_code == 409
