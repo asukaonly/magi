@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from ..checkpoint import AgentRunCheckpoint
+    from ..tool_effects import ToolEffectState
     from ..tool_metadata import ToolCapabilityMetadata
 
 
@@ -32,6 +33,7 @@ class ToolCallResult:
     execution_time: float = 0.0
     model_text: str | None = None
     effect_metadata: ToolCapabilityMetadata | None = None
+    effect_state: ToolEffectState | None = None
 
 
 @dataclass

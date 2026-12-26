@@ -1,5 +1,6 @@
 """Host-only tool context shared by operation admission and bundled tools."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -21,6 +22,14 @@ class ToolExecutionContext(PublicToolExecutionContext):
     trace_context: Any = Field(default=None, exclude=True)
     host_service_grants: frozenset[HostMethod] = Field(default_factory=frozenset, exclude=True)
     host_service_authorize: Callable[[HostMethod], bool] | None = Field(default=None, exclude=True)
+
+    async def is_cancelled(self) -> bool:
+        """Poll the host stop signal before an operation crosses an effect boundary."""
+        if self.cancellation is None:
+            return False
+        if isinstance(self.cancellation, asyncio.Event):
+            return self.cancellation.is_set()
+        return bool(await self.cancellation.is_cancelled())
 
 
 __all__ = ["ToolExecutionContext"]

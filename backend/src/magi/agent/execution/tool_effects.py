@@ -38,6 +38,13 @@ class ToolEffectState(str, Enum):
     UNCERTAIN = "uncertain"
 
 
+@dataclass(slots=True)
+class ToolEffectReceipt:
+    """One host-owned dispatch. Denied and read-only calls have no effect state."""
+
+    state: ToolEffectState | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class ToolEffectIntent:
     """Privacy-minimized identity persisted immediately before execution."""

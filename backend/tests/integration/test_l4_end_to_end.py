@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from magi.core.tool_context import ToolExecutionContext
 from magi.agent.execution.tool_invocation_service import (
     InvocationContext, ToolCall, ToolInvocationService,
 )
@@ -67,7 +68,7 @@ async def test_tool_invocation_lands_in_l4():
             InvocationContext(
                 tool_category="external_tool",
                 task_context=TaskContext("sess-1", "turn-1", None, "user-1"),
-                execution_context=MagicMock(task_id=None, agent_id="test-agent"),
+                execution_context=ToolExecutionContext(agent_id="test-agent", workspace="."),
             ),
         )
 
@@ -148,7 +149,7 @@ async def test_failed_tool_invocation_also_lands_with_failure_flag():
         InvocationContext(
             tool_category="external_tool",
             task_context=TaskContext("sess-2", "turn-2", None, "user-2"),
-            execution_context=MagicMock(task_id=None, agent_id="test-agent"),
+            execution_context=ToolExecutionContext(agent_id="test-agent", workspace="."),
         ),
     )
 

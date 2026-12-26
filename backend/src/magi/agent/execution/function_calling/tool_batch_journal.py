@@ -10,6 +10,7 @@ from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
 from magi.runtime_trace.run_events import AgentRunEventType
 from ..context_fingerprint import stable_hash
 from ..evidence import ToolExecutionEvidence
+from ..tool_effects import ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
 from .step_models import FunctionCallingStepState, StepExecutionContext
 from .types import ToolCallResult
@@ -134,6 +135,7 @@ class FunctionCallingToolBatchJournal:
         record: ToolExecutionRecord,
         ctx: StepExecutionContext,
         iteration: int,
+        stopped: bool = False,
     ) -> None:
         result = record.result
         metadata = result.effect_metadata or resolve_tool_capability_metadata(
@@ -142,16 +144,20 @@ class FunctionCallingToolBatchJournal:
         )
         evidence = ToolExecutionEvidence(
             tool_name=record.tool_call.name,
-            success=result.success,
+            success=(result.effect_state is ToolEffectState.SUCCEEDED) if stopped else result.success,
             effect_class=metadata.effect_class.value,
             replay_policy=metadata.replay_policy.value,
-            error_code=result.error_code,
-            result=result.data if result.success else result.error,
+            error_code=(
+                "TOOL_EFFECT_UNCERTAIN" if result.effect_state is ToolEffectState.UNCERTAIN
+                else result.error_code
+            ),
+            result=None if stopped else (result.data if result.success else result.error),
             tool_call_id=record.tool_call.id,
         )
         state.tool_evidence.append(evidence)
-        self._append_tool_message(state, record, evidence=evidence)
-        if state.model_context_port is not None:
+        if not stopped:
+            self._append_tool_message(state, record, evidence=evidence)
+        if not stopped and state.model_context_port is not None:
             await state.model_context_port.commit(
                 messages=state.messages,
                 turn_id=state.model_context_turn_id,
@@ -190,9 +196,12 @@ class FunctionCallingToolBatchJournal:
                 payload={
                     **evidence.to_ref().to_dict(),
                     "call_digest": stable_hash([state.run_id, record.fingerprint]),
-                    "observation_chars": len(str(state.messages[-1].get("content") or "")),
+                    "observation_chars": 0 if stopped else len(str(state.messages[-1].get("content") or "")),
+                    "effect_state": result.effect_state.value if result.effect_state is not None else None,
                 },
             )
+            if stopped:
+                return
             if (
                 record.tool_call.name == "todo_write"
                 and result.success
@@ -220,6 +229,8 @@ class FunctionCallingToolBatchJournal:
                         "evidence": evidence.to_ref().to_dict(),
                     },
                 )
+        if stopped:
+            return
         await self._driver._emit_loop_event(
             {
                 "stage": "tool_executed",
@@ -357,7 +368,7 @@ def _normalize_runtime_status_text(value: Any) -> str:
 
 
 def _tool_execution_was_admitted(result: ToolCallResult) -> bool:
-    return str(result.error_code or "").strip().upper() not in _ADMISSION_REJECTION_CODES
+    return result.effect_state is not None or str(result.error_code or "").strip().upper() not in _ADMISSION_REJECTION_CODES
 
 
 def _child_payloads(value: Any) -> list[dict[str, Any]]:

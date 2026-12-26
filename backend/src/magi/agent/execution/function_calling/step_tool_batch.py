@@ -200,11 +200,6 @@ class FunctionCallingToolBatchExecutor:
                 iteration=iteration,
                 cancel_token=cancel_token,
             )
-            await self._apply_reasoning_depth_request(
-                state=state,
-                record=record,
-                iteration=iteration,
-            )
             records.append(record)
             terminal_outcome = await self._record_tool_execution(
                 state=state,
@@ -216,6 +211,9 @@ class FunctionCallingToolBatchExecutor:
             )
             if terminal_outcome is not None:
                 return records, terminal_outcome
+            await self._apply_reasoning_depth_request(
+                state=state, record=record, iteration=iteration,
+            )
         return records, None
 
     @staticmethod
@@ -394,8 +392,8 @@ class FunctionCallingToolBatchExecutor:
             if tool_task in done:
                 return await tool_task
             tool_task.cancel()
-            with suppress(asyncio.CancelledError, Exception):
-                await tool_task
+            with suppress(asyncio.CancelledError):
+                return await tool_task
             return ToolCallResult(
                 tool_call_id=tool_call.id,
                 tool_name=tool_call.name,
@@ -425,6 +423,10 @@ class FunctionCallingToolBatchExecutor:
     ) -> FunctionCallingStepOutcome | None:
         result = record.result
         if result.error_code == "CANCELLED" or await cancel_token.is_cancelled():
+            if result.effect_state is not None:
+                await self._journal.record_execution(
+                    state=state, record=record, ctx=ctx, iteration=iteration, stopped=True,
+                )
             return await self._cancel_tool_batch(
                 ctx=ctx,
                 iteration=iteration,

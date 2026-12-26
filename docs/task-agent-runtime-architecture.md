@@ -1395,6 +1395,11 @@ over concurrent cancellation. Suspend and detach remain graceful step boundaries
 The run owner records one terminal outcome, releases reservations and discards
 late output. Stopped turns do not commit a response or enqueue post-turn learning.
 A withdrawal keeps an internal rollback snapshot and is never resumable.
+The invocation service settles each admitted effect before yielding cancellation.
+Stopping before dispatch leaves no effect. A dispatched action without a receipt
+remains uncertain under the ledger's replay policy. A known receipt survives
+cancellation as status-only evidence without the tool payload, model messages,
+or follow-up actions.
 The chat projection exposes at most one execution placeholder per turn. A
 running, cancelling, or detaching placeholder may stay at the visible timeline
 tail while work is active; once terminal, the same placeholder returns to its

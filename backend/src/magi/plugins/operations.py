@@ -84,17 +84,6 @@ def _failure(code: str, message: str, *, uncertain: bool = False) -> OperationRe
     )
 
 
-async def _cancelled(context: ToolExecutionContext) -> bool:
-    token = context.cancellation
-    if token is None:
-        return False
-    if isinstance(token, asyncio.Event):
-        return token.is_set()
-    value = getattr(token, "is_cancelled", getattr(token, "cancelled", False))
-    value = value() if callable(value) else value
-    return bool(await value if inspect.isawaitable(value) else value)
-
-
 @dataclass(frozen=True)
 class _OperationBinding:
     plugin_id: str
@@ -340,7 +329,7 @@ class PluginOperationRegistry:
             return ToolResult.from_operation(
                 _failure("TRIGGER_NOT_ALLOWED", "Operation does not allow this trigger")
             )
-        if await _cancelled(context):
+        if await context.is_cancelled():
             return ToolResult.from_operation(
                 OperationResult(status="cancelled", error_code="CANCELLED")
             )
@@ -435,7 +424,7 @@ class PluginOperationRegistry:
         async def progress(payload: dict[str, Any]) -> None:
             if (
                 not active
-                or await _cancelled(context)
+                or await context.is_cancelled()
                 or self._entries.get((binding.connection_id, binding.spec.operation_id))
                 is not binding
             ):

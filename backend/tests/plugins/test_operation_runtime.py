@@ -198,7 +198,7 @@ async def test_cancellation_and_resources_are_not_reported_as_success(setup):
     registry.register(plugin_id="test", connection_id="conn_a", spec=spec(), handler=execute)
     identity = build_host_invocation(connections["conn_a"], trigger="user")
     task = asyncio.create_task(registry.invoke("conn_a", "send", {"payload": 1}, identity=identity))
-    await started.wait()
+    await asyncio.wait_for(started.wait(), 3)
     task.cancel()
     assert (await task).status == "uncertain"
     assert (
@@ -395,7 +395,7 @@ async def test_cooperative_cancellation_and_progress_are_revoked(setup, token_ki
             context=ToolExecutionContext(agent_id="test", cancellation=token),
         )
     )
-    await started.wait()
+    await asyncio.wait_for(started.wait(), 3)
     token.cancel()
     assert (await asyncio.wait_for(task, 1)).status == "uncertain"
     with pytest.raises(PermissionError):

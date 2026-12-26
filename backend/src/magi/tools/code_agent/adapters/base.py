@@ -31,6 +31,10 @@ class CancelToken:
     def cancelled(self) -> bool:
         return self._signal.done()
 
+    async def is_cancelled(self) -> bool:
+        """Implement the run cancellation protocol for operation dispatch."""
+        return self._signal.done()
+
     @property
     def reason(self) -> str | None:
         return self._signal.result() if self._signal.done() else None

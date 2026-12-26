@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import json
 import time
@@ -10,6 +11,7 @@ from typing import Any
 
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
+from ..tool_effects import ToolEffectReceipt, ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
 
 from ._tool_execution_contracts import (
@@ -39,8 +41,24 @@ class _RegisteredToolExecutor:
         context = self._build_execution_context(request)
         arguments = dict(request.arguments)
 
-        invocation_result = await self._invoke_tool(request, arguments, context)
-        return self._to_tool_call_result(request, arguments, invocation_result)
+        receipt = ToolEffectReceipt()
+        try:
+            invocation_result = await self._invoke_tool(request, arguments, context, receipt)
+        except asyncio.CancelledError:
+            if receipt.state is None or not await request.token.is_cancelled():
+                raise
+            return ToolCallResult(
+                tool_call_id=request.tool_call.id,
+                tool_name=request.tool_name,
+                success=receipt.state is ToolEffectState.SUCCEEDED,
+                effect_state=receipt.state,
+                effect_metadata=resolve_tool_capability_metadata(
+                    self._host.tool_registry, request.tool_name, arguments=arguments,
+                ),
+            )
+        result = self._to_tool_call_result(request, arguments, invocation_result)
+        result.effect_state = receipt.state
+        return result
 
     def _apply_worker_guardrails(
         self, request: _RegisteredToolExecutionRequest
@@ -194,6 +212,7 @@ class _RegisteredToolExecutor:
         request: _RegisteredToolExecutionRequest,
         arguments: dict[str, Any],
         context: Any,
+        receipt: ToolEffectReceipt,
     ) -> Any:
         from ....events.domain_payloads import TaskContext
         from ...execution.tool_invocation_service import (
@@ -240,6 +259,7 @@ class _RegisteredToolExecutor:
                 ),
                 execution_context=context,
                 authorize_call=authorize_final_call,
+                effect_receipt=receipt,
             ),
         )
 
