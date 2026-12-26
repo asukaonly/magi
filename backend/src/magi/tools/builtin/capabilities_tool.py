@@ -84,7 +84,7 @@ class CapabilitiesTool(Tool):
                         "name": info["name"],
                         "description": info["description"],
                         "category": info["category"],
-                        "parameters": info.get("parameters", []),
+                        "input_schema": info["input_schema"],
                         "dangerous": info.get("dangerous", False),
                     })
 

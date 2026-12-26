@@ -57,7 +57,7 @@ async def test_server_everything_round_trip(everything_server):
         } <= set(registry.list_tools())
         echo = registry.get_tool("mcp__everything__echo")
         assert echo is not None
-        assert {p.name for p in echo.get_schema().parameters if p.required} == {"message"}
+        assert echo.get_schema().json_input_schema()["required"] == ["message"]
         context = ToolExecutionContext(agent_id="test")
         args = {"message": "magi-e2e"}
         context.confirm_invocation(echo.schema.name, args, target=echo)

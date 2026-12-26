@@ -159,7 +159,7 @@ class ToolDiscoveryIndex:
                     description=str(info.get("description") or ""),
                     category=str(info.get("category") or ""),
                     tags=tuple(str(tag) for tag in (info.get("tags") or [])),
-                    parameters=_normalize_parameters(info.get("parameters")),
+                    parameters=_searchable_parameters(info),
                     examples=_normalize_examples(info.get("examples")),
                     metadata=dict(info.get("metadata") or {}),
                 )
@@ -483,14 +483,16 @@ _ENGLISH_DISCOVERY_SYNONYMS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _normalize_parameters(value: Any) -> tuple[dict[str, Any], ...]:
-    if not isinstance(value, list):
-        return ()
-    parameters: list[dict[str, Any]] = []
-    for item in value:
-        if isinstance(item, dict):
-            parameters.append(dict(item))
-    return tuple(parameters)
+def _searchable_parameters(info: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """Index property names and descriptions without changing the model contract."""
+    schema = info.get("input_schema")
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if isinstance(properties, dict):
+        return tuple(
+            {"name": name, "description": spec.get("description"), "type": spec.get("type")}
+            for name, spec in properties.items() if isinstance(spec, dict)
+        )
+    return tuple(item for item in info.get("parameters") or [] if isinstance(item, dict))
 
 
 def _normalize_examples(value: Any) -> tuple[dict[str, Any], ...]:

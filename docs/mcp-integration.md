@@ -110,6 +110,12 @@ automatically so reloading preserves the exact tool name and risk override.
 
 ## Tool naming and permission gating
 
+The adapter publishes the full object inputSchema in both provider formats.
+The registry validates arguments against that same schema before the remote call,
+including nested constraints, arrays, enums and local references. Schema resolution
+cannot fetch external resources. Invalid definitions are skipped independently.
+Settings still shows valid disabled tools so the user can enable them.
+
 Remote tools are exposed as `mcp__<server-id>__<remote-name>` in the registry, in a synthetic `mcp` category. MCP annotations are descriptive hints rather than authorization. The adapter translates them into the existing four-level permission vocabulary:
 
 - `readOnlyHint: true` → `low`

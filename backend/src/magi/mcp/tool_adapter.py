@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from typing import Any, Optional, Protocol
+
+from jsonschema import SchemaError, ValidationError
 
 from magi_plugin_sdk.permissions import RiskLevel
 from magi_plugin_sdk.tools import (
-    ParameterType,
     Tool,
     ToolErrorCode,
-    ToolParameter,
     ToolResult,
     ToolSchema,
 )
 
+from magi.core.json_schema import compile_local_schema, validate_json
 from magi.core.tool_context import ToolExecutionContext
 
 from .log_security import redact_mcp_log_text
@@ -22,40 +24,6 @@ class _ManagerProto(Protocol):
     async def call_remote(
         self, server_id: str, tool_name: str, args: dict
     ) -> Any: ...
-
-
-_TYPE_MAP = {
-    "string": ParameterType.STRING,
-    "integer": ParameterType.INTEGER,
-    "number": ParameterType.FLOAT,
-    "boolean": ParameterType.BOOLEAN,
-    "array": ParameterType.ARRAY,
-    "object": ParameterType.OBJECT,
-}
-
-
-def _translate_params(input_schema: dict | None) -> list[ToolParameter]:
-    if not input_schema or input_schema.get("type") != "object":
-        return []
-    props = input_schema.get("properties") or {}
-    required = set(input_schema.get("required") or [])
-    out: list[ToolParameter] = []
-    for name, sub in props.items():
-        ptype = _TYPE_MAP.get(sub.get("type", "string"), ParameterType.STRING)
-        item_type = None
-        if ptype == ParameterType.ARRAY:
-            it = (sub.get("items") or {}).get("type", "string")
-            item_type = _TYPE_MAP.get(it, ParameterType.STRING)
-        out.append(
-            ToolParameter(
-                name=name,
-                type=ptype,
-                description=sub.get("description", ""),
-                required=name in required,
-                array_item_type=item_type,
-            )
-        )
-    return out
 
 
 def _infer_risk(annotations: dict | None, override) -> tuple[RiskLevel, str, bool]:
@@ -92,17 +60,26 @@ def build_adapter_class(
     call_timeout_ms: int,
     override,
 ) -> type[Tool]:
-    qualified_name = f"mcp__{server_id}__{remote['name']}"
+    remote_name = remote["name"]
+    qualified_name = f"mcp__{server_id}__{remote_name}"
     description = remote.get("description") or ""
-    annotations = remote.get("annotations") or {}
-    parameters = _translate_params(remote.get("inputSchema"))
+    annotations = remote.get("annotations")
+    if annotations is not None and not isinstance(annotations, dict):
+        raise ValueError("Invalid MCP tool annotations")
+    input_schema = deepcopy(remote.get("inputSchema"))
+    if not isinstance(input_schema, dict) or input_schema.get("type") != "object":
+        raise ValueError("MCP inputSchema must declare an object")
+    try:
+        validator = compile_local_schema(input_schema)
+    except (TypeError, SchemaError, RecursionError) as exc:
+        raise ValueError("Invalid MCP input schema") from exc
     risk, risk_source, risk_authoritative = _infer_risk(annotations, override)
     dangerous = risk >= RiskLevel.HIGH
     trusted_read = override is not None and override.effect == "read_only" and risk < RiskLevel.HIGH
 
     metadata: dict[str, Any] = {
         "mcp_server_id": server_id,
-        "mcp_tool_name": remote["name"],
+        "mcp_tool_name": remote_name,
         "permission_risk": risk.value,
         "permission_risk_source": risk_source,
         "permission_risk_authoritative": risk_authoritative,
@@ -113,7 +90,7 @@ def build_adapter_class(
         description=description,
         category="mcp",
         timeout=call_timeout_ms / 1000,
-        parameters=parameters,
+        input_schema=input_schema,
         dangerous=dangerous,
         effect_class="read_only" if trusted_read else "unknown",
         effect_replay_policy="read_only" if trusted_read else "unknown",
@@ -122,7 +99,17 @@ def build_adapter_class(
 
     class _Adapter(Tool):
         def _init_schema(self) -> None:
-            self.schema = schema
+            self.schema = schema.model_copy(deep=True)
+
+        async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:
+            try:
+                validate_json(validator, parameters)
+            except ValidationError as exc:
+                # Report the failed constraint without serializing user data.
+                return False, f"MCP input violates {exc.validator}"
+            except (ValueError, TypeError, RecursionError):
+                return False, "MCP input cannot be validated against the registered schema"
+            return True, None
 
         async def execute(
             self, parameters: dict, context: ToolExecutionContext,
@@ -134,12 +121,13 @@ def build_adapter_class(
                     success=False, error_code=ToolErrorCode.POLICY_BLOCKED.value,
                     error="A remote tool requires user approval for this exact operation and active server.",
                 )
-            try:
-                result = await manager.call_remote(  # type: ignore[union-attr]
-                    server_id,
-                    remote["name"],
-                    parameters or {},
+            if manager is None:
+                return ToolResult(
+                    success=False, error_code=ToolErrorCode.EXECUTION_ERROR.value,
+                    error="MCP connection is unavailable.", metadata={"effect_state": "none"},
                 )
+            try:
+                result = await manager.call_remote(server_id, remote_name, parameters)
             except asyncio.TimeoutError:
                 raise
             except Exception as exc:
@@ -161,7 +149,7 @@ def build_adapter_class(
                 metadata={"output": output},
             )
 
-    _Adapter.__name__ = f"MCPAdapter_{server_id}_{remote['name']}"
+    _Adapter.__name__ = f"MCPAdapter_{server_id}_{remote_name}"
     return _Adapter
 
 

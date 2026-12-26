@@ -218,20 +218,28 @@ class MCPManager:
         if self._runtimes.get(rt.cfg.server.id) is not rt:
             return
         self._unregister_runtime_tools(rt)
-        rt.tools = tools
+        rt.tools = []
         for remote in tools:
-            if not rt.cfg.tools.allows(remote["name"]):
+            name = remote.get("name") if isinstance(remote, dict) else None
+            if not isinstance(name, str) or not name.strip() or name != name.strip():
                 continue
-            override = rt.cfg.tool_overrides.get(remote["name"])
-            cls = build_adapter_class(
-                server_id=rt.cfg.server.id,
-                remote=remote,
-                manager=self,
-                call_timeout_ms=rt.cfg.runtime.call_timeout_ms,
-                override=override,
-            )
-            self._registry.register(cls)
-            rt.registered_tool_names.append(f"mcp__{rt.cfg.server.id}__{remote['name']}")
+            try:
+                cls = build_adapter_class(
+                    server_id=rt.cfg.server.id,
+                    remote=remote,
+                    manager=self,
+                    call_timeout_ms=rt.cfg.runtime.call_timeout_ms,
+                    override=rt.cfg.tool_overrides.get(name),
+                )
+                if rt.cfg.tools.allows(name):
+                    self._registry.register(cls)
+                    rt.registered_tool_names.append(f"mcp__{rt.cfg.server.id}__{name}")
+            except (ValueError, TypeError, RecursionError) as exc:
+                logger.warning(
+                    "Skipped invalid MCP tool on %s (%s)", rt.cfg.server.id, type(exc).__name__,
+                )
+                continue
+            rt.tools.append(remote)
 
     async def _reconcile_resources(self, rt: _ServerRuntime) -> None:
         if "resources" not in rt.server_capabilities:

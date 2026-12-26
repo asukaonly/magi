@@ -15,7 +15,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from typing import Any, Protocol, TypeVar
 
-from jsonschema import Draft202012Validator, FormatChecker, ValidationError
+from jsonschema import Draft202012Validator, ValidationError
+from magi.core.json_schema import compile_local_schema, validate_json
 from magi_plugin_sdk.runtime import (
     InvocationIdentity,
     OperationResult,
@@ -50,32 +51,6 @@ _InvocationContextT = TypeVar("_InvocationContextT", bound=_OperationInvocationC
 
 OperationInvoker = Callable[[str, dict[str, Any], InvocationIdentity, ToolExecutionContext], Awaitable[ToolResult]]
 OperationHandler = Callable[[dict[str, Any], ToolExecutionContext], Awaitable[OperationResult]]
-
-
-def _validator(schema: dict[str, Any]) -> Draft202012Validator:
-    """Reject remote references; validating plugin data must never fetch URLs."""
-
-    def check_refs(value: Any) -> None:
-        if isinstance(value, dict):
-            for key, child in value.items():
-                if key in {"$ref", "$dynamicRef"} and (
-                    not isinstance(child, str) or not child.startswith("#")
-                ):
-                    raise ValueError("Operation schemas may only reference local definitions")
-                check_refs(child)
-        elif isinstance(value, list):
-            for child in value:
-                check_refs(child)
-
-    json.dumps(schema, allow_nan=False)
-    check_refs(schema)
-    Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema, format_checker=FormatChecker())
-
-
-def _validate_json(validator: Draft202012Validator, value: Any) -> None:
-    json.dumps(value, allow_nan=False)
-    validator.validate(value)
 
 
 def _failure(code: str, message: str, *, uncertain: bool = False) -> OperationResult:
@@ -158,8 +133,8 @@ class PluginOperationRegistry:
             spec,
             handler,
             registered_name or f"{connection_id}:{spec.operation_id}",
-            _validator(spec.input_schema),
-            _validator(spec.output_schema),
+            compile_local_schema(spec.input_schema),
+            compile_local_schema(spec.output_schema),
             source_tool,
             allow_disabled,
         )
@@ -334,7 +309,7 @@ class PluginOperationRegistry:
                 OperationResult(status="cancelled", error_code="CANCELLED")
             )
         try:
-            _validate_json(binding.input_validator, parameters)
+            validate_json(binding.input_validator, parameters)
         except (ValidationError, ValueError, TypeError):
             return ToolResult.from_operation(
                 _failure(
@@ -471,7 +446,7 @@ class PluginOperationRegistry:
             )
             result = OperationResult.model_validate(result)
             if result.status == "succeeded":
-                _validate_json(binding.output_validator, result.value)
+                validate_json(binding.output_validator, result.value)
             for resource in result.resources:
                 if (
                     resource.connection_id != binding.connection_id
@@ -598,7 +573,7 @@ class _BoundOperationTool(Tool):
 
     async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:
         try:
-            _validate_json(self._operation_binding.input_validator, parameters)
+            validate_json(self._operation_binding.input_validator, parameters)
             return True, None
         except (ValidationError, ValueError, TypeError):
             return False, "Operation input does not match its JSON schema"

@@ -1,7 +1,13 @@
+from copy import deepcopy
+
 import pytest
-from magi_plugin_sdk.tools import ParameterType
+
+from magi.agent.execution.function_calling.tools import build_tools_parameter
 
 from magi.core.tool_context import ToolExecutionContext
+from magi.llm.provider_bridge.tool_protocol import anthropic_tool_options
+from magi.tools.discovery_index import ToolDiscoveryIndex
+from magi.tools.registry import ToolRegistry
 from magi.mcp.log_security import register_mcp_transport_secrets
 from magi.mcp.tool_adapter import build_adapter_class
 
@@ -49,13 +55,7 @@ async def test_schema_translation_and_call():
     assert schema.name == "mcp__github__create_issue"
     assert schema.dangerous is True
     assert schema.category == "mcp"
-    names = {p.name for p in schema.parameters}
-    assert names == {"title", "body", "labels"}
-    title = next(p for p in schema.parameters if p.name == "title")
-    assert title.required is True and title.type == ParameterType.STRING
-    labels = next(p for p in schema.parameters if p.name == "labels")
-    assert labels.type == ParameterType.ARRAY
-    assert labels.array_item_type == ParameterType.STRING
+    assert schema.json_input_schema() == REMOTE_TOOL["inputSchema"]
 
     result = await approved(inst, {"title": "Bug"})
     assert result.success is True
@@ -236,3 +236,68 @@ async def test_new_adapter_cannot_consume_a_previous_approval():
     context.confirm_invocation(old.schema.name, args, target=old)
     assert not (await old.execute({"title": "changed"}, context)).success
     manager.call_remote.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_nested_input_contract_matches_both_providers_and_guards_remote_execution():
+    schema = {
+        "type": "object", "additionalProperties": False, "required": ["items"],
+        "$defs": {
+            "entry": {
+                "type": "object", "additionalProperties": False, "required": ["state", "id"],
+                "properties": {
+                    "state": {"type": "string", "enum": ["open", "closed"]},
+                    "id": {"type": "integer", "minimum": 1},
+                },
+            }
+        },
+        "properties": {
+            "items": {
+                "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/entry"},
+                "description": "archipelago",
+            }
+        },
+    }
+    remote = {"name": "apply", "description": "Apply", "inputSchema": deepcopy(schema)}
+    registry = ToolRegistry()
+    registry.register(build_adapter_class("demo", remote, FakeManager(), 1000, None))
+    remote["inputSchema"].clear()
+    name = "mcp__demo__apply"
+    tools = build_tools_parameter(registry, [name])
+    assert tools[0]["function"]["parameters"] == schema
+    assert anthropic_tool_options(tools, None)["tools"][0]["input_schema"] == schema
+    tools[0]["function"]["parameters"].clear()
+    assert registry.get_tool_info(name)["input_schema"] == schema
+    hits = ToolDiscoveryIndex.from_registry(registry).search(query="archipelago", limit=1)
+    assert hits[0]["name"] == name
+
+    async def invoke(args):
+        context = ToolExecutionContext(agent_id="test", permissions=["authenticated", "dangerous_tools"])
+        context.confirm_invocation(name, args, target=registry.get_tool(name))
+        return await registry.execute(name, args, context)
+
+    FakeManager.last_call = None
+    for args in (
+        {}, {"items": []}, {"items": [{}]}, {"items": [{"state": "open", "id": 0}]},
+        {"items": [{"state": "PRIVATE", "id": 3}]},
+        {"items": [{"state": "open", "id": 5, "extra": True}]},
+        {"items": [{"state": "open", "id": 1}], "extra": False},
+    ):
+        result = await invoke(args)
+        assert not result.success and result.error_code == "INVALID_PARAMETERS", result
+        assert "PRIVATE" not in result.error
+        assert FakeManager.last_call is None
+
+    args = {"items": [{"id": 2, "state": "open"}, {"id": 4, "state": "closed"}]}
+    result = await invoke(args)
+    assert result.success, result
+    assert FakeManager.last_call == ("demo", "apply", args)
+
+
+@pytest.mark.parametrize("schema", [
+    None, {"type": "string"}, {"type": "object", "properties": []},
+    {"type": "object", "properties": {"nested": {"$ref": "https://example.invalid/data"}}},
+])
+def test_remote_input_requires_a_local_object_schema(schema):
+    with pytest.raises(ValueError):
+        build_adapter_class("demo", {"name": "bad", "inputSchema": schema}, None, 1000, None)

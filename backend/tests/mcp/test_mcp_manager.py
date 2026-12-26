@@ -403,3 +403,19 @@ async def test_failed_reconnect_unpublishes_partially_registered_capabilities():
         assert not rt.registered_tool_names
     finally:
         await mgr.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_bad_definition_does_not_suppress_valid_remote_tools():
+    registry = ToolRegistry()
+    factory, _ = _conn_with([
+        {"name": "bad", "inputSchema": {"type": "object", "properties": "broken"}},
+        {"name": "bad_hint", "inputSchema": {"type": "object"}, "annotations": "read"},
+        {"name": "echo", "inputSchema": {"type": "object"}},
+    ])
+    manager = MCPManager(registry=registry, connection_factory=factory)
+    manager.add_config(CFG)
+    await manager.start_server("demo")
+    assert registry.list_tools() == ["mcp__demo__echo"]
+    assert [tool["name"] for tool in manager._runtimes["demo"].tools] == ["echo"]
+    await manager.stop_server("demo")
