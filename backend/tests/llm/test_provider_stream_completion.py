@@ -245,3 +245,35 @@ async def test_stop_closes_inflight_sdk_stream(provider, tools):
         finally:
             pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tools", [False, True])
+async def test_cache_tokens_are_not_lost_between_message_start_and_stop(tools):
+    payload = [
+        {"type": "message_start", "message": {
+            "type": "message", "id": "msg", "role": "assistant", "model": "claude-sonnet-4-6",
+            "content": [], "stop_reason": None, "usage": {
+                "input_tokens": 3, "output_tokens": 1,
+                "cache_read_input_tokens": 6, "cache_creation_input_tokens": 4,
+            },
+        }},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ok"}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 5}},
+        {"type": "message_stop"},
+    ]
+    captured = []
+
+    async def record(event):
+        captured.append(event)
+
+    async with _client("anthropic", payload) as client, stream_scope(record):
+        result = await _invoke(_bridge(client, "anthropic"), tools=tools)
+    usage, = [event.usage for event in captured if event.kind == "usage"]
+    assert usage["prompt_tokens"] == 13
+    assert usage["total_tokens"] == 18
+    assert usage["cache_read_tokens"] == 6 and usage["cache_write_tokens"] == 4
+    if tools:
+        assert result.usage.stream_counts() == usage

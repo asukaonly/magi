@@ -6,7 +6,12 @@ import httpx
 import pytest
 from openai import AsyncOpenAI
 
+from magi.agent.execution.function_calling import FunctionCallingOrchestrator
+from magi.agent.execution.journal import AgentRunJournal
+from magi.agent.execution.model_attempt import ModelDecision
 from magi.config.models import ThinkingDepth
+from magi.llm.streaming_events import stream_scope
+from magi.tools.registry import ToolRegistry
 from magi.llm.openai import OpenAIAdapter
 from magi.llm.openai_transport import create_completion, _responses_kwargs
 from magi.llm.provider_bridge import LLMProviderBridge
@@ -287,3 +292,28 @@ async def test_stateless_replay_is_ordered_and_bound_to_the_original_endpoint(st
     assert [x.get("call_id") for x in requests[2][1]["input"] if x.get("call_id")] == [
         "call_1", "call_2", "call_1", "call_2",
     ]
+
+
+@pytest.mark.asyncio
+async def test_streamed_final_answer_reuses_normalized_provider_counts():
+    journal = AgentRunJournal(run_id="r", turn_id="t", session_id="s", user_id="u")
+    captured = []
+
+    async def record(event):
+        captured.append(event)
+
+    async with client_for([list(events())], []) as client, stream_scope(record):
+        runner = FunctionCallingOrchestrator(llm_adapter=bridge_for(client).llm, tool_registry=ToolRegistry())
+        result = await runner._call_llm_without_tools(
+            system_prompt="system", messages=[{"role": "user", "content": "hello"}],
+            decision=ModelDecision(journal=journal, step_index=1, instruction_version=1, reason="final"),
+        )
+
+    usage, = [event.usage for event in captured if event.kind == "usage"]
+    trace = result["llm_trace"]
+    attempt, = journal.events
+    assert trace["usage_available"] is attempt.payload["usage_available"] is True
+    assert trace["input_tokens"] == attempt.payload["input_tokens"] == usage["prompt_tokens"] == 10
+    assert trace["output_tokens"] == attempt.payload["output_tokens"] == usage["completion_tokens"] == 7
+    assert trace["reasoning_tokens"] == attempt.payload["reasoning_tokens"] == usage["reasoning_tokens"] == 2
+    assert trace["cache_read_tokens"] == usage["cache_read_tokens"] == 5

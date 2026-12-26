@@ -6,6 +6,7 @@ from contextlib import AbstractAsyncContextManager
 from typing import Any, Dict, Protocol
 
 from ...config.models import ThinkingDepth
+from .models import ProviderUsage
 
 
 class ThinkTagScrubber:
@@ -117,13 +118,9 @@ class ProviderBridgeStreamingHostProtocol(Protocol):
         cache_whole_system: bool = False,
     ) -> dict[str, Any] | None: ...
 
-    def _anthropic_usage_to_wire(self, usage_data: Any) -> dict[str, int] | None: ...
+    def _extract_anthropic_stream_usage(self, stream: Any, usage_data: Any) -> ProviderUsage | None: ...
 
-    def _openai_usage_to_wire(self, usage_data: Any) -> dict[str, int] | None: ...
-
-    def _extract_anthropic_stream_usage(self, stream: Any, usage_data: Any) -> Any: ...
-
-    def _extract_openai_stream_usage(self, usage_data: Any) -> Any: ...
+    def _extract_openai_stream_usage(self, usage_data: Any) -> ProviderUsage | None: ...
 
     async def _emit_usage_event(
         self,

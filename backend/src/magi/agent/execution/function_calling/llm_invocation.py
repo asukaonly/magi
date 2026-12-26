@@ -152,14 +152,13 @@ async def call_provider_without_tools(
         async for event in host.provider_bridge.chat_response_stream(**kwargs):
             if event.kind == "text_delta" and event.text:
                 chunks.append(event.text)
-            elif event.kind == "usage" and event.usage:
-                usage = ProviderUsage(
-                    prompt_tokens=event.usage.get("prompt_tokens", 0),
-                    completion_tokens=event.usage.get("completion_tokens", 0),
-                    total_tokens=event.usage.get("total_tokens", 0),
-                    reasoning_tokens=event.usage.get("reasoning_tokens", 0),
-                )
-        response = ProviderResponse(content="".join(chunks), usage=usage)
+            elif event.kind == "usage":
+                usage = ProviderUsage.from_stream(event.usage)
+        response = ProviderResponse(
+            content="".join(chunks),
+            usage=usage,
+            metadata={"trace_metrics": usage.trace_counts()} if usage is not None else {},
+        )
     else:
         response = await host.provider_bridge.chat_response(**kwargs, json_mode=json_mode)
     return FinalProviderCallResult(content=response.content, provider_response=response, streamed=streamed)

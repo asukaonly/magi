@@ -159,65 +159,21 @@ class ProviderBridgeResponseMixin:
     def resolve_effective_reasoning_depth(self, requested: ThinkingDepth) -> ThinkingDepth:
         raise NotImplementedError
 
-    @staticmethod
-    def _openai_usage_to_wire(usage_data: Any) -> dict[str, int] | None:
-        if usage_data is None:
-            return None
-        return {
-            "prompt_tokens": int(getattr(usage_data, "prompt_tokens", 0) or 0),
-            "completion_tokens": int(getattr(usage_data, "completion_tokens", 0) or 0),
-            "total_tokens": int(getattr(usage_data, "total_tokens", 0) or 0),
-            "reasoning_tokens": int(getattr(usage_data, "reasoning_tokens", 0) or 0),
-        }
-
-    @staticmethod
-    def _anthropic_usage_to_wire(usage_data: Any) -> dict[str, int] | None:
-        if usage_data is None:
-            return None
-        prompt_tokens = int(getattr(usage_data, "input_tokens", 0) or 0)
-        completion_tokens = int(getattr(usage_data, "output_tokens", 0) or 0)
-        return {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": prompt_tokens + completion_tokens,
-        }
-
     def _extract_anthropic_stream_usage(self, stream: Any, usage_data: Any) -> ProviderUsage | None:
-        """Extract usage from Anthropic streaming events."""
-        final_message = (
-            getattr(stream, "final_message", None) if hasattr(stream, "final_message") else None
-        )
-        if final_message is not None:
-            return self._extract_anthropic_usage(final_message)
-        if usage_data is None:
-            return None
-        input_tokens = int(getattr(usage_data, "input_tokens", 0) or 0)
-        cache_read_tokens = int(getattr(usage_data, "cache_read_input_tokens", 0) or 0)
-        cache_write_tokens = int(getattr(usage_data, "cache_creation_input_tokens", 0) or 0)
-        cache_write_1h_tokens = _nested_int(
-            usage_data, "cache_creation", "ephemeral_1h_input_tokens"
-        )
-        prompt_tokens = input_tokens + cache_read_tokens + cache_write_tokens
-        completion_tokens = int(getattr(usage_data, "output_tokens", 0) or 0)
-        return ProviderUsage(
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            total_tokens=prompt_tokens + completion_tokens,
-            reasoning_tokens=0,
-            cache_read_tokens=cache_read_tokens,
-            cache_write_tokens=cache_write_tokens,
-            cache_write_1h_tokens=cache_write_1h_tokens,
-            cache_fields_seen=_anthropic_cache_fields_seen(usage_data),
-        )
+        final_message = getattr(stream, "final_message", None)
+        usage = getattr(final_message, "usage", None)
+        return self._anthropic_counts(usage if usage is not None else usage_data)
 
     @staticmethod
     def _extract_openai_stream_usage(usage_data: Any) -> ProviderUsage | None:
-        if usage_data is None:
+        if getattr(usage_data, "prompt_tokens", None) is None or getattr(usage_data, "completion_tokens", None) is None:
             return None
+        prompt, completion = int(usage_data.prompt_tokens), int(usage_data.completion_tokens)
+        total = getattr(usage_data, "total_tokens", None)
         return ProviderUsage(
-            prompt_tokens=int(getattr(usage_data, "prompt_tokens", 0) or 0),
-            completion_tokens=int(getattr(usage_data, "completion_tokens", 0) or 0),
-            total_tokens=int(getattr(usage_data, "total_tokens", 0) or 0),
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            total_tokens=prompt + completion if total is None else int(total),
             reasoning_tokens=_nested_int(
                 usage_data, "completion_tokens_details", "reasoning_tokens"
             ),
@@ -461,10 +417,13 @@ class ProviderBridgeResponseMixin:
 
     @staticmethod
     def _extract_anthropic_usage(response: Any) -> ProviderUsage | None:
-        usage = getattr(response, "usage", None)
-        if usage is None:
+        return ProviderBridgeResponseMixin._anthropic_counts(getattr(response, "usage", None))
+
+    @staticmethod
+    def _anthropic_counts(usage: Any) -> ProviderUsage | None:
+        if getattr(usage, "input_tokens", None) is None or getattr(usage, "output_tokens", None) is None:
             return None
-        input_tokens = int(getattr(usage, "input_tokens", 0) or 0)
+        input_tokens = int(usage.input_tokens)
         cache_read_tokens = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
         cache_write_tokens = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
         # 1h-TTL writes are billed at 2x base input vs 1.25x for 5m; the API
@@ -499,15 +458,7 @@ class ProviderBridgeResponseMixin:
             "provider": self._provider_name() or type(self.llm).__name__,
             "provider_plan": getattr(self.llm, "provider_plan", None),
             "model": str(getattr(self.llm, "model_name", "unknown")),
-            "input_tokens": int(usage.prompt_tokens if usage else 0),
-            "output_tokens": int(usage.completion_tokens if usage else 0),
-            "total_tokens": int(usage.total_tokens if usage else 0),
-            "reasoning_tokens": int(usage.reasoning_tokens if usage else 0),
-            "cache_read_tokens": int(usage.cache_read_tokens if usage else 0),
-            "cache_write_tokens": int(usage.cache_write_tokens if usage else 0),
-            "cache_write_1h_tokens": int(usage.cache_write_1h_tokens if usage else 0),
-            "cache_write_12h_tokens": int(usage.cache_write_12h_tokens if usage else 0),
-            "cache_fields_seen": bool(usage.cache_fields_seen if usage else False),
+            **(usage or ProviderUsage()).trace_counts(),
             "thinking_enabled": thinking_depth != ThinkingDepth.NONE,
             "thinking_depth": thinking_depth.value,
             "duration_ms": int(latency_ms),

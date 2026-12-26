@@ -1666,7 +1666,10 @@ A root budget can serve concurrent branches. Its charge includes
 prepayments, while branch reservations describe only the active frame.
 Count attempts from MODEL_ATTEMPT events, never from the root charge. The
 attempt is a host invocation, not proof of network delivery or billing.
-Usage can be unknown. Token totals cover reported calls only, with
+Each native completion normalizes provider token counts once. Streaming
+notifications, final-answer context accounting and run events use these counts,
+including cache input and nested reasoning tokens. Missing input or output is
+unknown, while an explicit zero remains a measurement. Token totals cover reported calls only, with
 `model_calls_without_usage` counting the remainder. Terminal events record
 unused releases, instruction version, stop reason, resumability and delivery
 independently. A resource-limited answer may end the loop with partial

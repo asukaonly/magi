@@ -384,9 +384,8 @@ class ProviderBridgeToolStreamingMixin:
             notice = refusal_notice(bool(content_text))
             visible = notice if state.chunks_emitted else content_text + notice
             await emit_stream_event(LLMStreamEvent(kind="text_delta", text=visible))
-            usage_payload = host._anthropic_usage_to_wire(state.usage_data)
-            if usage_payload is not None:
-                await emit_stream_event(LLMStreamEvent(kind="usage", usage=usage_payload))
+            if usage is not None:
+                await emit_stream_event(LLMStreamEvent(kind="usage", usage=usage.stream_counts()))
             return ToolStreamResult(
                 ProviderResponse(content=content_text + notice, metadata={"finish_reason": "refusal"}, usage=usage),
                 text_chunks_emitted=state.chunks_emitted + 1,
@@ -398,9 +397,8 @@ class ProviderBridgeToolStreamingMixin:
             if block["type"] == "tool_use":
                 block["input"] = tool_arguments(block["input"])
                 tool_calls.append(ProviderToolCall(id=block["id"], name=block["name"], arguments=block["input"]))
-        usage_payload = host._anthropic_usage_to_wire(state.usage_data)
-        if usage_payload is not None:
-            await emit_stream_event(LLMStreamEvent(kind="usage", usage=usage_payload))
+        if usage is not None:
+            await emit_stream_event(LLMStreamEvent(kind="usage", usage=usage.stream_counts()))
 
         if tool_calls:
             provider_response = ProviderResponse(
@@ -690,9 +688,8 @@ class ProviderBridgeToolStreamingMixin:
             )
 
         usage = host._extract_openai_stream_usage(state.usage_data)
-        usage_payload = host._openai_usage_to_wire(state.usage_data)
-        if usage_payload is not None:
-            await emit_stream_event(LLMStreamEvent(kind="usage", usage=usage_payload))
+        if usage is not None:
+            await emit_stream_event(LLMStreamEvent(kind="usage", usage=usage.stream_counts()))
 
         if tool_calls:
             provider_response = ProviderResponse(
