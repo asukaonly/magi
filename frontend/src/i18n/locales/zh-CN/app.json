@@ -511,12 +511,7 @@
       "eyebrow": "后台任务",
       "defaultTitle": "后台任务",
       "viewDetails": "查看详情",
-      "status": {
-        "succeeded": "已完成",
-        "failed": "已失败",
-        "cancelled": "已取消",
-        "unknown": "已结束"
-      }
+      "unknownStatus": "已结束"
     }
   },
   "timeline": {

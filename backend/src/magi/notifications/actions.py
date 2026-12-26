@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from ..i18n import t
 from .store import NotificationRow, NotificationStore, get_notification_store
 
 
@@ -49,12 +50,12 @@ def materialize_event(
         kind, key = "interaction_required", f"{session_id}:{request}"
         title = "Magi needs your input"
         body = "Open the conversation to review the current request."
-    elif channel == "background_task_state_changed" and payload.get("status") in {"succeeded", "failed"}:
+    elif channel == "background_task_state_changed" and payload.get("status") in {"succeeded", "partial", "failed"}:
         task = payload.get("task_id")
         if not task:
             return False
         kind, key = "background_task_finished", f"{task}:{payload.get('attempt_index', 0)}"
-        title = "Task completed" if payload["status"] == "succeeded" else "Task needs attention"
+        title = t(f"background_tasks.inbox.{payload['status']}")
         body = str(payload.get("spec", {}).get("title") or title)
     else:
         return False

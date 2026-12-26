@@ -2039,7 +2039,10 @@ Shutdown drains in-flight publication before disposing of the manager.
 A protected completion never authorizes another model call for notification
 wording. Failures, cancellations and partial outcomes use local language
 templates. Raw errors and cancellation reasons stay outside notification
-text. Terminal notices close task attention without creating a chat turn.
+text. The inbox records a single item per successful, partial or failed
+attempt. Chat and task details share the same status labels. Partial work
+retains its warning and cannot appear as a successful completion.
+Terminal notices close task attention without creating a chat turn.
 
 Background tasks, scheduled agent tasks, fork-context skills, and child runs all
 call the unified loop with explicit presets and durable budgets. A fork-context

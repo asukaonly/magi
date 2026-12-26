@@ -511,12 +511,7 @@
       "eyebrow": "Background task",
       "defaultTitle": "Background task",
       "viewDetails": "View details",
-      "status": {
-        "succeeded": "Succeeded",
-        "failed": "Failed",
-        "cancelled": "Cancelled",
-        "unknown": "Finished"
-      }
+      "unknownStatus": "Finished"
     }
   },
   "timeline": {

@@ -310,9 +310,8 @@ export const ControlStatusCard = ({ message, shouldReduceMotion }: ControlStatus
     }
     case 'background_task_completion': {
       const title = presentation.title || t('tasks.chatCard.defaultTitle');
-      const statusLabelKey = `tasks.chatCard.status.${presentation.status || 'unknown'}`;
-      const statusLabel = t(statusLabelKey, {
-        defaultValue: presentation.status || t('tasks.chatCard.status.unknown'),
+      const statusLabel = t('tasks.status.' + (presentation.status || 'unknown'), {
+        defaultValue: t('tasks.chatCard.unknownStatus'),
       });
 
       return (

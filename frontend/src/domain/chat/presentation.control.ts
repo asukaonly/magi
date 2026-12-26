@@ -24,6 +24,7 @@ const getBackgroundTaskTone = (status: string): ControlStatusTone => {
       return 'success';
     case 'failed':
       return 'danger';
+    case 'partial':
     case 'cancelled':
       return 'warning';
     default:

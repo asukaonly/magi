@@ -550,6 +550,11 @@
     }
   },
   "background_tasks": {
+    "inbox": {
+      "succeeded": "Task completed",
+      "partial": "Task partially completed",
+      "failed": "Task needs attention"
+    },
     "errors": {
       "admission_blocked": "Cannot start background work. Check background task settings and conversation status.",
       "manager_unavailable": "Background task manager unavailable",

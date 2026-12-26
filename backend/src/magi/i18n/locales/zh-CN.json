@@ -550,6 +550,11 @@
     }
   },
   "background_tasks": {
+    "inbox": {
+      "succeeded": "任务已完成",
+      "partial": "任务部分完成",
+      "failed": "任务需要处理"
+    },
     "errors": {
       "admission_blocked": "当前无法启动后台任务，请检查后台任务开关和会话状态。",
       "manager_unavailable": "后台任务管理器不可用",
