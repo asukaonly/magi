@@ -1,5 +1,6 @@
 """Memory-owned evidence reads for quiet reflection and explicit watches."""
 
+from collections.abc import Awaitable, Callable
 import hashlib
 import json
 from typing import Any
@@ -8,6 +9,7 @@ from ..core.sqlite import sqlite_connection_async
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .history_governance import governed_history
 from .model_egress import MemoryModelEgress
+from .use_context import native_chat, private_original
 from .source_event_governance import source_event_derivation_block_ids
 from .l2.corrections.repository import MemoryCorrectionRepository
 from .l2.entities.identity_evidence import identity_revisions
@@ -104,16 +106,37 @@ class ReflectionEvidenceReader:
 class JournalEvidenceReader(ReflectionEvidenceReader):
     """Check individual originals on every use. Leave watch revisions independent."""
 
-    async def recent(self, user_id: str, *, limit: int = 60, query: str | None = None) -> list[dict]:
-        """Restrict the retrieval pool before unrelated sources can consume its budget."""
-        if self.memory.l1 is None:
+    async def recent(
+        self, user_id: str, *, limit: int = 60, query: str | None = None,
+        admit: Callable[[dict], Awaitable[bool]] | None = None,
+    ) -> list[dict]:
+        """Check participation before filling the input budget, within a bounded scan."""
+        if self.memory.l1 is None or limit <= 0:
             return []
-        rows = await self.memory.l1.query_events(
-            user_id=user_id, source_filters=["chat"], cognition_eligible=True, query=query,
-            l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES), limit=limit,
-            order_by="created_at_desc", include_embedding_fields=False,
-        )
-        return await self._allowed(rows, user_id)
+        selected: list[dict] = []
+        seen: set[str] = set()
+        page_size = 60
+        # Imported and device records are excluded in storage. Interleaved private
+        # conversations can require several pages, even for a small prompt.
+        for page in range(4):
+            rows = await self.memory.l1.query_events(
+                user_id=user_id, source_filters=["chat"], cognition_eligible=True, query=query,
+                l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES), limit=page_size,
+                offset=page * page_size, order_by="created_at_desc", include_embedding_fields=False,
+            )
+            if not rows:
+                break
+            for row in await self._allowed(rows, user_id):
+                if row["event_id"] in seen:
+                    continue
+                seen.add(row["event_id"])
+                if admit is None or await admit(row):
+                    selected.append(row)
+                    if len(selected) == limit:
+                        return selected
+            if len(rows) < page_size:
+                break
+        return selected
 
     async def governance_revision(self) -> str:
         """Fence clears and changes that cannot be scoped to individual originals."""
@@ -151,7 +174,8 @@ class JournalEvidenceReader(ReflectionEvidenceReader):
     async def _allowed(self, rows: list[dict], user_id: str) -> list[dict]:
         # The same durable barriers cover the event, turn, session, business
         # identity and occurrence time even before external cleanup finishes.
-        eligible = [row for row in rows if row.get("user_id") == user_id and row.get("source") == "chat"
+        eligible = [row for row in rows if row.get("user_id") == user_id and native_chat(row)
+                    and private_original(row, user_id) and row.get("author_type") in {"user", "assistant"}
                     and row.get("cognition_eligible") and row.get("content")
                     and row.get("memory_domain") not in {"runtime_telemetry", "system_control"}
                     and row.get("l1_retrieval_scope") in USER_VISIBLE_L1_RETRIEVAL_SCOPES

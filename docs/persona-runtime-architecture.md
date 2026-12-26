@@ -548,7 +548,13 @@ share one reflection attempt. No tools or external discovery run in this workflo
 questions from eligible native L1 chat records. External records and imports
 are excluded before ranking, on revalidation and throughout a thought's
 ancestry. Reading background data never awards an interaction. Chat evidence must belong to the captured
-persona and a completed, visible turn. Memory owns source reads, correction and
+persona and a completed, visible turn. The idle timer is shared by all
+personas so another ongoing conversation delays the job. The reader searches
+up to four pages of 60 native chat candidates, checking membership before
+counting the 24 prompt inputs. A very old conversation can stay out of this
+window. A missing source or a message longer than 1,800 characters cannot
+supply a shortened or reconstructed quote. Assistant messages alone cannot
+start a run. Memory owns source reads, correction and
 forget barriers. Each excerpt must occur in the supplied window. The host rejects
 assistant-only testimony about other people and checks attributed quotations.
 The separate reviewer receives only each thought's attributed excerpts. It still

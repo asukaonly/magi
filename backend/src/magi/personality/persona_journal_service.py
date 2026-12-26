@@ -382,12 +382,15 @@ class PersonaJournalService:
                 persona = await self.personas.get(persona_id)
                 persona_revision = persona.updated_at
                 revision = await self.evidence.governance_revision()
-                events = [event for event in await self.evidence.recent(user_id)
-                          if event.get("source") == "chat" and await self._allow_event(event, persona_id)][:24]
-                if len(events) < 2:
-                    return "no_material"
                 if await self.evidence.last_chat_at(user_id) > time.time() - 900:
                     return "waiting_for_idle"
+
+                async def eligible(event: dict) -> bool:
+                    return len(event["content"]) <= 1800 and await self._allow_event(event, persona_id)
+
+                events = await self.evidence.recent(user_id, limit=24, admit=eligible)
+                if len(events) < 2 or not any(event["author_type"] == "user" for event in events):
+                    return "no_material"
                 snapshot = {event["event_id"]: journal_digest(event) for event in events}
                 run_key = hashlib.sha256(json.dumps([user_id, persona_id, persona_revision, revision, snapshot], sort_keys=True).encode()).hexdigest()
                 if not await self.store.reserve(user_id, persona_id, run_key, daily_limit=settings.reflection_daily_limit):

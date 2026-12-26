@@ -155,3 +155,36 @@ async def test_relationship_confirmations_require_owned_user_source_not_just_rep
         await db.execute("INSERT INTO memory_source_event_tombstones VALUES ('user-event','removed',15)")
         await db.commit()
     assert not await journal.user_confirmations("u", candidates)
+
+
+async def test_journal_charges_only_governed_participants_to_the_input_limit(tmp_path, ensure_db_schema):
+    from magi.memory.reflection_evidence import JournalEvidenceReader
+
+    path = tmp_path / "memory.db"
+    ensure_db_schema("memory_shared", path)
+    base = dict(user_id="u", source="chat", event_type="USER_MESSAGE", cognition_eligible=True,
+                content="A visible message", timestamp=12, memory_domain="user_authored", author_type="user",
+                l1_retrieval_scope="fact_authoritative", session_id="s")
+    rows = [dict(base, event_id=str(i), turn_id=f"turn-{i}") for i in range(260)]
+    rows[60]["metadata_json"] = {"visibility_scope": "another_thread"}
+    rows[61]["metadata_json"] = {"history_import": True}
+    rows[62]["metadata_json"] = {"source_connection_id": "import"}
+    rows[63]["metadata_json"] = {"owner_id": "someone_else"}
+    rows[64]["author_type"] = "other"
+    rows[65]["memory_domain"] = "external_activity"
+    rows[66] = rows[59]
+
+    async def query(**kw):
+        assert kw["source_filters"] == ["chat"] and kw["user_id"] == "u"
+        assert kw["cognition_eligible"] and not kw["include_embedding_fields"]
+        return rows[kw["offset"]:kw["offset"] + kw["limit"]]
+
+    l1 = SimpleNamespace(query_events=AsyncMock(side_effect=query))
+    journal = JournalEvidenceReader(SimpleNamespace(l1=l1, memory_db_path=str(path)))
+    admit = AsyncMock(side_effect=lambda row: int(row["event_id"]) >= 60)
+    selected = await journal.recent("u", limit=2, admit=admit)
+    assert [row["event_id"] for row in selected] == ["67", "68"]
+    assert l1.query_events.await_count == 2 and admit.await_count == 62
+    l1.query_events.reset_mock()
+    assert not await journal.recent("u", limit=2, admit=AsyncMock(return_value=False))
+    assert l1.query_events.await_count == 4

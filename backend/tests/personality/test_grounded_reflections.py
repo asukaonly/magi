@@ -40,6 +40,10 @@ def harness(tmp_path, ensure_db_schema, monkeypatch):
         last_chat_at=AsyncMock(return_value=0),
         current=AsyncMock(side_effect=lambda _user, ids: [e for e in events if e["event_id"] in ids]),
     )
+    async def recent(_user, *, limit, admit):
+        return [e for e in evidence.recent.return_value if e.get("source") == "chat" and await admit(e)][:limit]
+
+    evidence.recent.side_effect = recent
     draft = {"kind": "self_review", "topic": "Maintenance costs", "content": "I should consider maintenance alongside speed.",
              "applicability": "When evaluating engineering tradeoffs", "citations": [
                  {"event_id": "e1", "quote": "maintenance costs"}, {"event_id": "e2", "quote": "only on speed"}]}
@@ -417,3 +421,20 @@ async def test_imported_material_cannot_enter_reflection_or_its_lineage(harness)
     assert set(json.loads(row["evidence_json"])["events"]) == {"e1", "e2"}
     h.events[1]["source"] = "calendar"
     assert not (await h.service.page("u1", "p1")).items
+
+
+async def test_quiet_journal_requires_user_material_and_never_splits_a_late_correction(harness):
+    h = harness
+    h.evidence.last_chat_at.return_value = time.time()
+    assert await h.service.reflect("u1", "p1") == "waiting_for_idle"
+    h.evidence.recent.assert_not_awaited()
+    h.evidence.last_chat_at.return_value = 0
+    h.events.insert(0, dict(h.events[0], event_id="unrelated", content="Another persona"))
+    h.service._allow_event.side_effect = lambda event, persona: event["event_id"] != "unrelated"
+    h.events.insert(0, dict(h.events[1], event_id="overlong", content="x" * 1800 + "I take that back"))
+    h.events[2]["author_type"] = "assistant"
+    assert await h.service.reflect("u1", "p1") == "no_material"
+    h.generate.assert_not_awaited()
+    h.events[2]["author_type"] = "user"
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert {e["event_id"] for e in json.loads(h.generate.await_args.args[0])["events"]} == {"e1", "e2"}
