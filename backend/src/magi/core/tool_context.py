@@ -14,6 +14,7 @@ class ToolExecutionContext(PublicToolExecutionContext):
     """Keep live service handles and authorization outside the public SDK."""
 
     capabilities: InstanceOf[ToolCapabilities] | None = Field(default=None, exclude=True)
+    parent_dialogue: str = Field(default="", exclude=True, repr=False, frozen=True)
     cancellation: Any = Field(default=None, exclude=True)
     trace_context: Any = Field(default=None, exclude=True)
     host_service_grants: frozenset[HostMethod] = Field(default_factory=frozenset, exclude=True)

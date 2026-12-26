@@ -101,49 +101,29 @@ def _inject_memory_query_context(
     return enriched
 
 
-def _build_registered_tool_execution_request(
-    *,
-    tool_call: ToolCall,
-    tool_name: str,
-    arguments: dict[str, Any],
-    user_id: str,
-    session_id: str | None,
-    turn_id: str | None,
-    execution_preset: str,
-    execution_agent_id: str,
-    execution_workspace: str | None,
-    run_id: str,
-    run_revision: int,
-    reasoning_policy: Any = None,
-    reasoning_state: Any = None,
-    user_message: str | None,
-    iteration: int | None,
-    start_time: float,
-    token: CancelToken,
-    workspace_root: str,
-    skill_preapproval_rules: tuple[ToolRule, ...],
-) -> _RegisteredToolExecutionRequest:
-    return _RegisteredToolExecutionRequest(
-        tool_call=tool_call,
-        tool_name=tool_name,
-        arguments=arguments,
-        user_id=user_id,
-        session_id=session_id,
-        turn_id=turn_id,
-        execution_preset=execution_preset,
-        execution_agent_id=execution_agent_id,
-        execution_workspace=execution_workspace,
-        run_id=run_id,
-        run_revision=run_revision,
-        reasoning_policy=reasoning_policy,
-        reasoning_state=reasoning_state,
-        user_message=user_message,
-        iteration=iteration,
-        start_time=start_time,
-        token=token,
-        workspace_root=workspace_root,
-        skill_preapproval_rules=skill_preapproval_rules,
-    )
+def _parent_dialogue(messages: list[dict[str, Any]] | None) -> str:
+    """Freeze bounded dialogue before awaiting admission. Exclude runtime and tool content."""
+    lines: list[str] = []
+    remaining = 12_000
+    for message in reversed(messages or ()):
+        role = message.get("role")
+        if (role not in {"user", "assistant"} or message.get("tool_calls")
+                or is_runtime_owned_context_message(message)):
+            continue
+        content = message.get("content")
+        if not isinstance(content, (str, list)):
+            continue
+        text = _coerce_message_text(content)
+        if not text:
+            continue
+        prefix = f"{role}: "
+        if remaining <= len(prefix):
+            break
+        lines.append(prefix + text[-(remaining - len(prefix)):])
+        remaining -= len(lines[-1]) + 1
+        if remaining <= 0 or len(lines) == 20:
+            break
+    return "\n".join(reversed(lines))
 
 
 def _prepare_registered_tool_execution_request(
@@ -175,7 +155,8 @@ def _prepare_registered_tool_execution_request(
         tool_name = canonical
     arguments = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
     arguments = _inject_memory_query_context(tool_name, arguments, recent_messages)
-    return _build_registered_tool_execution_request(
+    return _RegisteredToolExecutionRequest(
+        parent_dialogue=_parent_dialogue(recent_messages) if tool_name == "agent" else "",
         tool_call=tool_call,
         tool_name=tool_name,
         arguments=arguments,

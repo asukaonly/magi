@@ -1316,7 +1316,10 @@ for external research or code exploration.
 Assignments must include their goal, context, scope, and expected output. The
 parent should avoid duplicating the delegated work and review the evidence
 before integrating the result. Children receive no parent conversation by
-default; `inherit_context=true` adds a bounded summary, not the full history.
+default. With `inherit_context=true`, the host passes a bounded, immutable
+snapshot of the caller's dialogue through its private tool context. It excludes
+runtime layers, tool exchanges and binary blocks. There is no orchestrator-wide
+conversation pointer. Model arguments cannot supply the snapshot.
 Foreground launch waits for results. Background launch returns child IDs and is
 appropriate when the parent can continue useful independent work before using
 `status`, `await`, or `cancel`.

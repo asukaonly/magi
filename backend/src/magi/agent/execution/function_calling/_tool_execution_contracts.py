@@ -38,11 +38,6 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
 
     def _classify_guardrail_error_code(self, *, tool_name: str, error_text: str) -> str: ...
 
-    def _normalize_agent_launch_arguments(
-        self,
-        arguments: dict[str, Any],
-    ) -> dict[str, Any]: ...
-
     def _resolve_permission_gateway(self) -> Any: ...
 
     def _build_tool_span_id(self, turn_id: str, iteration: int, tool_call_id: str) -> str: ...
@@ -86,6 +81,7 @@ class _RegisteredToolExecutionRequest:
     token: CancelToken
     workspace_root: str
     skill_preapproval_rules: tuple[ToolRule, ...]
+    parent_dialogue: str = ""
 
 
 @dataclass(slots=True)

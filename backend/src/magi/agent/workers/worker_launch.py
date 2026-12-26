@@ -454,7 +454,7 @@ def _resolve_worker_start_spec(
         prompt=prompt.strip(),
         max_iterations=max_iterations,
         retry_count=retry_count,
-        parent_context_summary=str(parameters.get("parent_context_summary", "")).strip(),
+        parent_context_summary=context.parent_dialogue if parameters.get("inherit_context") is True else "",
         turn_id=optional_string(context.env_vars.get("turn_id")),
         user_id=user_id,
         session_id=str(context.env_vars.get("session_id", "")),

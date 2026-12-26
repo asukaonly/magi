@@ -141,12 +141,6 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         "TOOL_EFFECT_UNCERTAIN",
     }
     _SLOW_SCAN_WARNING_SECONDS = 5.0
-    # Parent-context budget passed down to spawned sub-tasks. 20 messages /
-    # 12k chars is a UX-driven cap: it keeps prompts well under the smallest
-    # supported model context while preserving enough conversational ground
-    # truth for the worker to disambiguate references.
-    _PARENT_CONTEXT_MAX_MESSAGES = 20
-    _PARENT_CONTEXT_MAX_CHARS = 12_000
 
     def __init__(
         self,
@@ -190,7 +184,6 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         self._operations = _FunctionCallingOperations(self)
         self.step_executor = FunctionCallingStepExecutor(self)
         self._loop_runner = FunctionCallingLoopRunner(self)
-        self._current_messages: List[Dict[str, Any]] = []
         self._initial_adapter = llm_adapter
         self._model_resources: ContextVar[_RunModelResources | None] = ContextVar(
             "function_calling_model_resources", default=None,

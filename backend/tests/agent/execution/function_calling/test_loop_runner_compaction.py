@@ -25,7 +25,6 @@ async def test_required_capability_fails_before_model_call_when_tools_are_unsupp
 
     class _Host:
         step_executor = _StepExecutor()
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -59,7 +58,6 @@ async def test_oversized_tool_schemas_fail_before_model_call() -> None:
 
     class _Host:
         step_executor = _StepExecutor()
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -105,7 +103,6 @@ async def test_compacts_before_first_model_request() -> None:
 
     class _Host:
         step_executor = _StepExecutor()
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -153,7 +150,6 @@ async def test_context_failure_stops_before_model_request() -> None:
 
     class _Host:
         step_executor = _StepExecutor()
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -242,7 +238,6 @@ async def test_closed_model_context_becomes_cancelled_when_cancel_owner_won(
             raise ModelContextRunClosedError("run already closed")
 
     class _Host:
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -277,7 +272,6 @@ async def test_closed_model_context_still_fails_without_cancellation() -> None:
             raise ModelContextRunClosedError("run already closed")
 
     class _Host:
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -312,7 +306,6 @@ async def test_plan_reader_failure_blocks_completion() -> None:
 
     class _Host:
         step_executor = _StepExecutor()
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(

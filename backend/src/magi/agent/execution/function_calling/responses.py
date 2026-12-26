@@ -39,9 +39,6 @@ class FunctionCallingResponseMixin:
     _FAILED_ITERATION_REPLAN_LIMIT: int
     _NON_REPLAN_ERROR_CODES: set[str]
     _TERMINAL_TOOL_ERROR_CODES: set[str]
-    _PARENT_CONTEXT_MAX_MESSAGES: int
-    _PARENT_CONTEXT_MAX_CHARS: int
-    _current_messages: list[dict[str, Any]]
     postprocessor: FunctionCallingPostprocessor
 
     def _build_tool_recovery_guidance(self) -> str:
@@ -368,35 +365,3 @@ class FunctionCallingResponseMixin:
         if all_tools_failed and tool_failures:
             return "ALL_TOOLS_FAILED"
         return "EMPTY_FINAL_RESPONSE"
-
-    def _normalize_agent_launch_arguments(
-        self,
-        arguments: dict[str, Any],
-    ) -> dict[str, Any]:
-        normalized = dict(arguments)
-        action = str(normalized.get("action", "launch"))
-        if action != "launch":
-            return normalized
-        if normalized.pop("inherit_context", False) and self._current_messages:
-            normalized["parent_context_summary"] = self._build_parent_context_summary()
-
-        if not str(normalized.get("preset", "")).strip():
-            normalized["preset"] = "default"
-        return normalized
-
-    def _build_parent_context_summary(self) -> str:
-        """Build a concise summary of the current conversation for a child worker."""
-        from ..context_compactor import ContextCompactor
-
-        messages = self._current_messages
-        if not messages:
-            return ""
-
-        recent = messages[-self._PARENT_CONTEXT_MAX_MESSAGES :]
-        rendered = str(ContextCompactor._render_messages_for_summary(recent))
-        if len(rendered) > self._PARENT_CONTEXT_MAX_CHARS:
-            rendered = rendered[-self._PARENT_CONTEXT_MAX_CHARS :]
-            newline_index = rendered.find("\n")
-            if newline_index > 0:
-                rendered = rendered[newline_index + 1 :]
-        return rendered

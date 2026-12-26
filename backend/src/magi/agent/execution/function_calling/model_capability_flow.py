@@ -201,7 +201,6 @@ class FunctionCallingModelCapabilityFlow:
                 ),
             }
         )
-        self._host._current_messages = state.messages
         if state.journal is not None:
             await state.journal.append(
                 AgentRunEventType.ATTACHMENT_OBSERVED,

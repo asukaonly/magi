@@ -283,7 +283,6 @@ class FunctionCallingLoopRunner:
         state.run_plan_reader = run_input.run_plan_reader
         state.model_context_port = run_input.model_context_port
         state.model_context_turn_id = run_input.turn_id
-        self._host._current_messages = state.messages
         return state
 
     async def _sync_model_context(self, state: FunctionCallingStepState) -> None:

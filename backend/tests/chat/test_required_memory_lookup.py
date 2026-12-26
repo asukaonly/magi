@@ -663,6 +663,7 @@ async def test_declined_lookup_rejects_absolute_history_without_reading_or_persi
     result = await run(chat_runtime, "别翻我的记录。你知道我喜欢什么吗？", tools=False)
     assert result.status == "blocked" and result.failure_reason == "insufficient_read_scope"
     assert "不能确定" in result.content and text not in result.content
-    assert all(message.get("content") != text for message in host._current_messages)
+    messages = host._call_llm_with_tools.await_args.kwargs["messages"]
+    assert all(message.get("content") != text for message in messages)
     retrieve.assert_not_awaited()
     host._call_llm_with_tools.assert_awaited_once()

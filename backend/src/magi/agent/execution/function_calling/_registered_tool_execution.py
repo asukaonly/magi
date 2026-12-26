@@ -132,20 +132,10 @@ class _RegisteredToolExecutor:
                 "current_user_text": request.user_message or "",
                 "memory_context_workspace": request.execution_workspace or "",
             },
+            parent_dialogue=request.parent_dialogue,
             permissions=permissions,
             cancellation=request.token,
             capabilities=build_tool_capabilities(),
-        )
-
-    def _normalize_launch_arguments(
-        self,
-        request: _RegisteredToolExecutionRequest,
-        arguments: dict[str, Any],
-    ) -> dict[str, Any]:
-        if request.tool_name != "agent":
-            return arguments
-        return self._host._normalize_agent_launch_arguments(
-            arguments=arguments,
         )
 
     async def _check_permission_gateway(
@@ -220,15 +210,14 @@ class _RegisteredToolExecutor:
             guarded = self._apply_worker_guardrails(final_request)
             if isinstance(guarded, ToolCallResult):
                 return guarded
-            final_arguments = self._normalize_launch_arguments(final_request, guarded)
             denied = await self._check_permission_gateway(
                 request=final_request,
-                arguments=final_arguments,
+                arguments=guarded,
                 workspace=context.workspace,
             )
             if denied is not None:
                 return denied
-            call.args = dict(final_arguments)
+            call.args = dict(guarded)
             arguments.clear()
             arguments.update(call.args)
             self._log_tool_start(request, arguments)
