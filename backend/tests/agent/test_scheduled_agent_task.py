@@ -100,3 +100,11 @@ async def test_user_agent_task_contributor_enqueues_background_task() -> None:
     assert admitted_generations == [0]
     assert len(enqueued) == 1
     assert enqueued[0].goal == "Summarize project state."
+
+
+@pytest.mark.parametrize("invalid", [True, 0, -1, 1.5])
+def test_schedule_does_not_coerce_an_invalid_timeout(invalid):
+    context = _context()
+    context.schedule.target_payload["timeout_seconds"] = invalid
+    with pytest.raises(ValueError, match="positive integer"):
+        build_background_spec_from_schedule(context)

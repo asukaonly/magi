@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi.config.models import BackgroundTasksSettings
 import asyncio
 import json
 from types import SimpleNamespace
@@ -54,7 +55,7 @@ async def test_parent_context_survives_interleaved_shared_orchestrator(tmp_path,
         chat_task_budget_store=chat,
         background_task_budget_store=store,
     )
-    manager = BackgroundTaskManager(store=store, run_fn=runner, max_concurrent=2)
+    manager = BackgroundTaskManager(store=store, run_fn=runner, settings=BackgroundTasksSettings(max_concurrent=2))
     registry.get_tool("agent").configure(
         llm_adapter=None,
         tool_registry_instance=registry,

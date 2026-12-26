@@ -127,7 +127,7 @@ class RunSkillAsBackgroundRequest(BaseModel):
     arguments: list[str] = Field(default_factory=list)
     workspace_path: str | None = None
     origin_turn_id: str | None = None
-    timeout_seconds: int | None = 1800
+    timeout_seconds: int | None = Field(default=None, ge=1, strict=True)
     max_iterations: int = 50
 
 

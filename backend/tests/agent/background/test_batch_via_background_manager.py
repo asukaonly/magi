@@ -11,6 +11,7 @@ chain — is the real code. This is the most we can verify without a live magi+L
 """
 from __future__ import annotations
 
+from magi.config.models import BackgroundTasksSettings
 import asyncio
 import sqlite3
 
@@ -121,7 +122,7 @@ async def test_batch_self_enqueues_through_real_manager(runtime_paths_with_schem
 
     # --- real BackgroundTaskManager with a stubbed agent run ---
     bg_store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
-    manager = BackgroundTaskManager(store=bg_store, run_fn=_make_batch_run_fn(batch_store), max_concurrent=1)
+    manager = BackgroundTaskManager(store=bg_store, run_fn=_make_batch_run_fn(batch_store), settings=BackgroundTasksSettings(max_concurrent=1))
 
     driver = BatchDriver(manager, tool_registry=_FakeToolRegistry(), store_factory=lambda: batch_store)
     driver.attach()
@@ -170,7 +171,7 @@ async def test_resume_running_jobs_drives_to_done_after_restart(
 
     # --- fresh process: real manager + real BatchDriver, only the agent run stubbed ---
     bg_store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
-    manager = BackgroundTaskManager(store=bg_store, run_fn=_make_batch_run_fn(batch_store), max_concurrent=1)
+    manager = BackgroundTaskManager(store=bg_store, run_fn=_make_batch_run_fn(batch_store), settings=BackgroundTasksSettings(max_concurrent=1))
     driver = BatchDriver(
         manager,
         tool_registry=_FakeToolRegistry(),
@@ -216,7 +217,7 @@ async def test_restart_joins_pending_owner_and_cancel_requires_review(runtime_pa
         return BackgroundTaskRunResult()
 
     async def boot():
-        manager = BackgroundTaskManager(store=background, run_fn=run, max_concurrent=1)
+        manager = BackgroundTaskManager(store=background, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=1))
         driver = BatchDriver(manager, tool_registry=_FakeToolRegistry(), store_factory=lambda: batch)
         driver.attach()
         async def reconcile():

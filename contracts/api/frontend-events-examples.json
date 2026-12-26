@@ -194,7 +194,7 @@
       "skill_preapproval_rules": [],
       "system_prompt": "",
       "task_budget_root_turn_id": null,
-      "timeout_seconds": 1800,
+      "timeout_seconds": null,
       "title": "Task",
       "trigger": null,
       "trigger_source": "rule",

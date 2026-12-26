@@ -427,7 +427,7 @@ class BackgroundTasksSettings(BaseModel):
     )
     default_task_timeout_seconds: int = Field(
         default=1800,
-        ge=60,
+        ge=1,
         description="Wall-clock timeout applied to each attempt.",
     )
     history_retention_days: int = Field(

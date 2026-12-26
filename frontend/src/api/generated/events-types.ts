@@ -196,7 +196,7 @@ export interface components {
             task_budget_root_turn_id: string | null;
             /**
              * Timeout Seconds
-             * @default 1800
+             * @default null
              */
             timeout_seconds: number | null;
             /** Title */

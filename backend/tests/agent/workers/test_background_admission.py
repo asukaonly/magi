@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi.config.models import BackgroundTasksSettings
 import asyncio
 
 import pytest
@@ -40,7 +41,7 @@ async def test_rejected_group_never_dispatches_or_spends_a_slot(runtime_paths_wi
         starts.append(task.task_id)
         return BackgroundTaskRunResult()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run, max_concurrent=2)
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=2))
     await manager.start()
     original = store._insert_event_row
     inserted = []
@@ -88,7 +89,7 @@ async def test_launch_group_is_manageable_before_first_execution(runtime_paths_w
         await release.wait()
         return BackgroundTaskRunResult()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run, max_concurrent=2)
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=2))
     await manager.start()
     try:
         async with task_execution_budget_scope() as budget:
@@ -128,7 +129,7 @@ async def test_serial_order_survives_restart_and_cancelling_a_middle_member(runt
     def spec(goal):
         return BackgroundTaskSpec(user_id="u", session_id="s", origin_turn_id="t", title=goal, goal=goal)
 
-    manager = BackgroundTaskManager(store=store, run_fn=run, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         await manager.enqueue(spec("blocker"))
@@ -140,7 +141,7 @@ async def test_serial_order_survives_restart_and_cancelling_a_middle_member(runt
     finally:
         await manager.stop()
     started.clear()
-    manager = BackgroundTaskManager(store=store, run_fn=run, max_concurrent=3)
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=3))
     await manager.start()
     try:
         await asyncio.wait_for(started.wait(), 3)

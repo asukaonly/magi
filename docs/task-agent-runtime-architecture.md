@@ -1888,6 +1888,14 @@ lineage is reserved for work launched by a parent through the `agent` tool.
 Child environment prompts follow the same clock rule: they carry local date and
 timezone, while exact wall-clock time comes from the resident `current_time`
 tool.
+Each attempt takes an explicit positive `timeout_seconds` from its target, or
+inherits `agent.background_tasks.default_task_timeout_seconds` (1,800 seconds
+by default). The executor starts one monotonic deadline at the durable running
+transition. Queueing consumes no attempt time. Dispatch, model and tool waits,
+questions and backoff share that deadline. Expiry cancels the running body and
+persists failure with `timeout` after cleanup. A concurrent durable cancellation
+takes priority. Late returns cannot become successful delivery.
+
 Background completion is stored before delivery fan-out so startup can resume
 pending completion intents without rerunning the model task.
 On worker restart, interrupted `running`, `cancelling`, and

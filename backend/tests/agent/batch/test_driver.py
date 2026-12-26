@@ -168,7 +168,7 @@ async def test_kickoff_respects_configured_pool_and_requested_concurrency(
     if global_cap is None:
         assert settings.max_concurrent == 2
     manager = BackgroundTaskManager(
-        store=object(), run_fn=AsyncMock(), max_concurrent=settings.max_concurrent
+        store=object(), run_fn=AsyncMock(), settings=settings
     )
     manager.enqueue = AsyncMock()
     job = await _job(store, 20, batch_size=2, concurrency=requested)

@@ -172,7 +172,7 @@ class AgentRuntimeModule(LifecycleModule):
             runtime_trace_store=deps.runtime_trace_store,
             chat_task_budget_store=deps.chat_store,
             run_plan_store=resolve_control_session_store(),
-            max_concurrent=bg_settings.max_concurrent,
+            settings=bg_settings,
             permission_gateway_provider=get_permission_gateway,
         )
         return background_wiring

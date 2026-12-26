@@ -100,7 +100,7 @@ def build_spec_from_request(
     trigger_source: BackgroundTaskTriggerSource,
     agent_run_checkpoint: dict[str, Any],
     trigger: "RunTrigger | None" = None,
-    timeout_seconds: int | None = 1800,
+    timeout_seconds: int | None = None,
     max_iterations: int = 50,
 ) -> BackgroundTaskSpec:
     """Construct a :class:`BackgroundTaskSpec` from a chat
@@ -184,7 +184,7 @@ class BackgroundLaunchService:
         trigger_source: BackgroundTaskTriggerSource,
         agent_run_checkpoint: dict[str, Any],
         trigger: "RunTrigger | None" = None,
-        timeout_seconds: int | None = 1800,
+        timeout_seconds: int | None = None,
         max_iterations: int = 50,
     ) -> "ExecutionResult":
         # Imported here to avoid a module-load-time cycle:

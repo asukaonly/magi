@@ -20,7 +20,6 @@ from .service import SchedulerService
 USER_SCHEDULE_OWNER_KIND = "agent_created"
 USER_AGENT_TARGET_KIND = "agent_task"
 MIN_INTERVAL_SECONDS = 60.0
-DEFAULT_TIMEOUT_SECONDS = 1800
 DEFAULT_MAX_ITERATIONS = 50
 MAX_PROMPT_LENGTH = 16000
 
@@ -60,10 +59,13 @@ def _finite_float(value: Any, *, field_name: str) -> float:
     return number
 
 
-def _optional_positive_int(value: Any, *, field_name: str, default: int) -> int:
+def _optional_positive_int(value: Any, *, field_name: str, default: int | None) -> int | None:
     if value is None:
         return default
-    number = int(_finite_float(value, field_name=field_name))
+    parsed = _finite_float(value, field_name=field_name)
+    if isinstance(value, bool) or not parsed.is_integer():
+        raise ScheduleManagementError(f"{field_name} must be a whole number")
+    number = int(parsed)
     if number < 1:
         raise ScheduleManagementError(f"{field_name} must be >= 1")
     return number
@@ -213,7 +215,7 @@ def _normalize_target(raw: dict[str, Any], actor: ScheduleActorContext, existing
         "workspace_path": _string_value(merged.get("workspace_path"), actor.workspace_path or "") or None,
         "user_id": _string_value(merged.get("user_id"), actor.user_id),
         "session_id": _string_value(merged.get("session_id"), actor.session_id),
-        "timeout_seconds": _optional_positive_int(merged.get("timeout_seconds"), field_name="timeout_seconds", default=DEFAULT_TIMEOUT_SECONDS),
+        "timeout_seconds": _optional_positive_int(merged.get("timeout_seconds"), field_name="timeout_seconds", default=None),
         "max_iterations": _optional_positive_int(merged.get("max_iterations"), field_name="max_iterations", default=DEFAULT_MAX_ITERATIONS),
     }
 

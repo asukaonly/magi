@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from magi.config.models import BackgroundTasksSettings
 import asyncio
 from typing import Awaitable, Callable
 
@@ -122,7 +123,7 @@ async def test_enqueued_task_runs_to_succeeded(runtime_paths_with_schema) -> Non
     async def listener(task):
         seen.append((task.task_id, task.status))
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     manager.add_listener(listener)
     await manager.start()
     try:
@@ -169,7 +170,7 @@ async def test_concurrency_cap_is_respected(runtime_paths_with_schema) -> None:
         active_ids.remove(task.task_id)
         return BackgroundTaskRunResult(summary="ok")
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=2)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=2))
     await manager.start()
     try:
         tasks = [await manager.enqueue(_make_spec(origin_turn_id=f"t{i}")) for i in range(4)]
@@ -206,7 +207,7 @@ async def test_cancel_running_task_transitions_to_cancelled(runtime_paths_with_s
             await asyncio.sleep(0.01)
         raise asyncio.CancelledError
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         task = await manager.enqueue(_make_spec())
@@ -258,7 +259,7 @@ async def test_cancel_pending_task_skips_dispatch(runtime_paths_with_schema) -> 
             await release_first.wait()
         return BackgroundTaskRunResult()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         first = await manager.enqueue(_make_spec(origin_turn_id="first"))
@@ -302,7 +303,7 @@ async def test_cancel_pending_returns_before_listener_and_stop_waits_for_it(
             listener_started.set()
             await release_listener.wait()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     manager.add_listener(listener)
     await manager.start()
     try:
@@ -358,7 +359,7 @@ async def test_cancel_scope_waits_for_matching_terminal_listener(
             listener_started.set()
             await release_listener.wait()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=2)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=2))
     manager.add_listener(listener)
     await manager.start()
     try:
@@ -425,7 +426,7 @@ async def test_cancel_scope_collects_attempt_notification_created_after_wait_sta
         listener_started.set()
         await release_listener.wait()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     manager.add_attempt_listener(attempt_listener)
     await manager.start()
     assert manager._executor is not None
@@ -491,7 +492,7 @@ async def test_cancel_scope_cancels_suspended_task(
             await asyncio.sleep(0.005)
         raise asyncio.CancelledError
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         task = await manager.enqueue(_make_spec(origin_turn_id="suspended"))
@@ -532,7 +533,7 @@ async def test_cancel_scope_fails_when_matching_work_does_not_stop(
         await release.wait()
         return BackgroundTaskRunResult()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         await manager.enqueue(_make_spec(origin_turn_id="stuck"))
@@ -567,7 +568,7 @@ async def test_conversation_scope_boundary_rejects_exact_pending_message_admissi
         await release.wait()
         return BackgroundTaskRunResult(summary=task.spec.pending_message_id)
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=2)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=2))
     await manager.start()
     try:
         target_spec = _make_spec(
@@ -620,7 +621,7 @@ async def test_clear_all_history_requires_and_uses_global_admission_seal(
     async def run_fn(task: BackgroundTask, token: CancelToken) -> BackgroundTaskRunResult:
         return BackgroundTaskRunResult(summary="done")
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         with pytest.raises(RuntimeError, match="global admission seal"):
@@ -683,7 +684,7 @@ async def test_conversation_scope_boundary_cancels_existing_pending_message_task
             target_started = True
         return BackgroundTaskRunResult()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         await manager.enqueue(_make_spec(origin_turn_id="blocker"))
@@ -723,7 +724,7 @@ async def test_conversation_scope_boundary_rejects_matching_retry(
     ) -> BackgroundTaskRunResult:
         raise RuntimeError("failed")
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         task = await manager.enqueue(_make_spec())
@@ -764,7 +765,7 @@ async def test_conversation_scope_boundary_blocks_only_the_selected_session(
         await release.wait()
         return BackgroundTaskRunResult()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         async with manager.conversation_scope_boundary(
@@ -811,7 +812,7 @@ async def test_failed_execution_persists_error_and_notifies_once(
     async def listener(task):
         seen.append((task.task_id, task.status, task.error))
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     manager.add_listener(listener)
     await manager.start()
     try:
@@ -848,7 +849,7 @@ async def test_retry_after_failure_reruns_with_incremented_attempt(
             raise RuntimeError("flaky")
         return BackgroundTaskRunResult(summary="succeeded on retry")
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         task = await manager.enqueue(_make_spec())
@@ -890,7 +891,7 @@ async def test_retry_during_slow_terminal_listener_is_not_lost(
             listener_started.set()
             await release_listener.wait()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     manager.add_listener(listener)
     await manager.start()
     try:
@@ -931,7 +932,7 @@ async def test_concurrent_retry_admits_only_one_new_attempt(
         await release_retry.wait()
         return BackgroundTaskRunResult(summary="retry completed")
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         task = await manager.enqueue(_make_spec())
@@ -975,7 +976,7 @@ async def test_retry_running_task_is_rejected(runtime_paths_with_schema) -> None
         await release.wait()
         return BackgroundTaskRunResult()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         task = await manager.enqueue(_make_spec())
@@ -1016,7 +1017,7 @@ async def test_start_settles_interrupted_runs_and_rehydrates_pending(
     async def run_fn(task: BackgroundTask, token: CancelToken) -> BackgroundTaskRunResult:
         return BackgroundTaskRunResult(summary="rehydrated")
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         await _wait_until(_status_reaches(store, pending.task_id, BackgroundTaskStatus.SUCCEEDED))
@@ -1054,7 +1055,7 @@ async def test_restart_dispatches_backlog_beyond_200_tasks(runtime_paths_with_sc
     async def all_completed():
         return await store.count_tasks(statuses=[BackgroundTaskStatus.SUCCEEDED]) == len(tasks)
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=2)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=2))
     await manager.start()
     try:
         await _wait_until(all_completed, timeout=20)
@@ -1083,7 +1084,7 @@ async def test_repeated_start_preserves_dispatcher_and_runs_persisted_pending_on
         await release.wait()
         return BackgroundTaskRunResult(summary="complete")
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     dispatcher = manager._dispatcher_task
     queue = manager._queue
@@ -1111,7 +1112,7 @@ async def test_enqueue_before_start_raises(runtime_paths_with_schema) -> None:
     async def run_fn(task: BackgroundTask, token: CancelToken) -> BackgroundTaskRunResult:
         return BackgroundTaskRunResult()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     with pytest.raises(RuntimeError):
         await manager.enqueue(_make_spec())
 
@@ -1127,7 +1128,7 @@ async def test_stop_cancels_in_flight_tasks(runtime_paths_with_schema) -> None:
             await asyncio.sleep(0.01)
         raise asyncio.CancelledError
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     task = await manager.enqueue(_make_spec())
     await running.wait()
@@ -1165,7 +1166,7 @@ async def test_slow_attempt_listener_does_not_delay_task_execution(
         listener_started.set()
         await release_listener.wait()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     manager.add_attempt_listener(attempt_listener)
     await manager.start()
     try:
@@ -1201,7 +1202,7 @@ async def test_listener_exception_does_not_break_other_listeners(
     async def good_listener(task: BackgroundTask) -> None:
         captured.append(task.task_id)
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     manager.add_listener(bad_listener)
     manager.add_listener(good_listener)
     await manager.start()
@@ -1227,7 +1228,7 @@ async def test_remove_listener_stops_subsequent_invocations(
     async def listener(task: BackgroundTask) -> None:
         calls.append(task.task_id)
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     manager.add_listener(listener)
     # add_listener is idempotent per-reference.
     manager.add_listener(listener)
@@ -1261,7 +1262,7 @@ async def test_suspend_and_resume_waiting_user(runtime_paths_with_schema) -> Non
         await proceed.wait()
         return BackgroundTaskRunResult()
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         task = await manager.enqueue(_make_spec())
@@ -1305,7 +1306,7 @@ async def test_missing_operations_and_invalid_resume_leave_existing_tasks_unchan
     from unittest.mock import AsyncMock
 
     run_fn = AsyncMock()
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     await manager.start()
     try:
         assert await manager.cancel("bg_missing") is False
@@ -1349,7 +1350,7 @@ async def test_live_authorization_is_bound_to_queued_attempt(runtime_paths_with_
         if not terminal.done():
             terminal.set_result(task)
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     manager.add_listener(done)
     spec = BackgroundTaskSpec(
         user_id="u", session_id="s", origin_turn_id="t", title="test", goal="test", before_dispatch=guard,

@@ -7,6 +7,7 @@ behavior — the store owns IO, the manager owns lifecycle transitions.
 
 from __future__ import annotations
 
+from magi.core.deadline import remaining_seconds
 from magi.core.tool_scope import scoped_tools
 
 from collections.abc import Awaitable, Callable
@@ -135,7 +136,7 @@ class BackgroundTaskSpec:
     trigger: RunTrigger | None = None
     priority: int = 0
     max_iterations: int = 50
-    timeout_seconds: int | None = 1800
+    timeout_seconds: int | None = None
     task_budget_root_turn_id: str | None = None
     """Root chat turn whose durable execution budget this task continues.
 
@@ -159,6 +160,8 @@ class BackgroundTaskSpec:
     """
 
     def __post_init__(self) -> None:
+        if self.timeout_seconds is not None and (type(self.timeout_seconds) is not int or self.timeout_seconds <= 0):
+            raise ValueError("Background timeout must be a positive integer")
         if self.execution_preset == "chat":
             raise ValueError("A background task cannot run as an interactive chat")
         self.selected_tools = scoped_tools(self.execution_preset, self.selected_tools, memory=self.allow_memory_lookup)
@@ -172,6 +175,7 @@ class BackgroundTaskSpec:
 
     async def verify_access(self) -> None:
         """Never resume protected model input using a serialized grant."""
+        remaining_seconds()
         if self.requires_authorization and self.before_dispatch is None:
             raise PermissionError("Background authorization expired")
         if self.before_dispatch is not None:
@@ -256,9 +260,7 @@ class BackgroundTaskSpec:
             priority=int(data.get("priority") or 0),
             serial_task_ids=tuple(data["serial_task_ids"]),
             max_iterations=int(data.get("max_iterations") or 20),
-            timeout_seconds=(
-                int(data["timeout_seconds"]) if data.get("timeout_seconds") is not None else None
-            ),
+            timeout_seconds=data.get("timeout_seconds"),
             task_budget_root_turn_id=(
                 str(data["task_budget_root_turn_id"])
                 if data.get("task_budget_root_turn_id") is not None

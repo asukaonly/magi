@@ -10,6 +10,7 @@ Tasks UI.
 
 from __future__ import annotations
 
+from magi.config.models import BackgroundTasksSettings
 import asyncio
 import json
 
@@ -83,7 +84,7 @@ async def test_background_task_end_to_end_pipeline(
             result_payload={"word_count": 512},
         )
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=2)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=2))
 
     # Register the production terminal-state listener.
     manager.add_listener(broadcast_background_task_state_changed)
@@ -155,7 +156,7 @@ async def test_background_task_failure_broadcasts(
     async def run_fn(task: BackgroundTask, token: CancelToken) -> BackgroundTaskRunResult:
         raise RuntimeError("network timeout")
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
     manager.add_listener(broadcast_background_task_state_changed)
 
     await manager.start()

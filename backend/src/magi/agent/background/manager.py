@@ -38,6 +38,7 @@ import structlog
 from ..cancel import EventCancelToken
 from magi.control.cancel import CancelToken
 from magi.core.async_cleanup import finish_cleanup
+from magi.config.models import BackgroundTasksSettings
 from ..execution.context_fingerprint import stable_hash
 from .contracts import (
     BackgroundTask,
@@ -122,14 +123,12 @@ class BackgroundTaskManager:
         *,
         store: BackgroundTaskStore,
         run_fn: BackgroundTaskRunFn,
-        max_concurrent: int = 2,
+        settings: BackgroundTasksSettings | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
-        if max_concurrent <= 0:
-            raise ValueError("max_concurrent must be >= 1")
+        self._settings = settings or BackgroundTasksSettings()
         self._store = store
         self._run_fn = run_fn
-        self._max_concurrent = max_concurrent
         self._trigger_guards: dict[str, Callable[[BackgroundTask], Awaitable[None]]] = {}
         self._dispatch_checks: dict[str, tuple[str, Callable[[], Awaitable[None]]]] = {}
         self._clock = clock
@@ -167,7 +166,7 @@ class BackgroundTaskManager:
     @property
     def max_concurrent(self) -> int:
         """Hard cap on simultaneously running background tasks (read-only)."""
-        return self._max_concurrent
+        return self._settings.max_concurrent
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -192,16 +191,15 @@ class BackgroundTaskManager:
         if self._started:
             return
         await self._store.initialize()
-        executor_kwargs: dict[str, object] = {
-            "store": self._store,
-            "run_fn": self._run_fn,
-            "on_attempt_started": self._schedule_attempt_notification,
-        }
-        if self._clock is not None:
-            executor_kwargs["clock"] = self._clock
-        self._executor = BackgroundTaskExecutor(**executor_kwargs)  # type: ignore[arg-type]
+        self._executor = BackgroundTaskExecutor(
+            store=self._store,
+            run_fn=self._run_fn,
+            default_timeout_seconds=self._settings.default_task_timeout_seconds,
+            on_attempt_started=self._schedule_attempt_notification,
+            clock=self._clock or time.time,
+        )
         self._queue = asyncio.Queue()
-        self._semaphore = asyncio.Semaphore(self._max_concurrent)
+        self._semaphore = asyncio.Semaphore(self._settings.max_concurrent)
 
         recovered = await self._store.recover_stale_running()
         if recovered:
@@ -230,7 +228,7 @@ class BackgroundTaskManager:
         )
         logger.info(
             "background task manager started",
-            max_concurrent=self._max_concurrent,
+            max_concurrent=self._settings.max_concurrent,
             pending_rehydrated=len(pending),
             failed_on_restart=len(recovered),
         )

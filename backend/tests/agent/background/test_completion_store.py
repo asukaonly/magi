@@ -171,6 +171,7 @@ async def test_cancel_wins_race_before_attempt_start_without_running_work(
         return BackgroundTaskRunResult()
 
     executor = BackgroundTaskExecutor(
+        default_timeout_seconds=60,
         store=store,
         run_fn=run_fn,
         clock=lambda: 101.0,

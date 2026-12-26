@@ -10,6 +10,7 @@ Verifies:
 """
 
 from __future__ import annotations
+from magi.config.models import BackgroundTasksSettings
 from _shared.chat_stores import build_chat_reader
 
 from magi.channels.persistence.session_mappings import SqliteChannelSessionRepository
@@ -629,7 +630,7 @@ async def test_pending_global_clear_recovery_closes_real_chat_and_channel_stores
     background_manager = BackgroundTaskManager(
         store=background_store,
         run_fn=run_fn,
-        max_concurrent=1,
+        settings=BackgroundTasksSettings(max_concurrent=1),
     )
     await background_manager.start()
     monkeypatch.setattr(

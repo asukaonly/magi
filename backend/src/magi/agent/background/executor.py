@@ -1,11 +1,9 @@
 """Runs a single BackgroundTask attempt to completion.
 
-The executor is deliberately thin: it owns the state-machine transitions
-(``pending → running → succeeded | partial | failed | cancelled``) and the event
-log, but delegates the actual work to a pluggable ``run_fn``. This lets
-phase 2 ship the lifecycle scaffolding in isolation — phase 3 plugs in
-``FunctionCallingOrchestrator.run`` as the concrete run
-function.
+The executor owns durable transitions and the wall-clock budget of each
+attempt. The manager supplies the default. An explicit task duration
+overrides it. Pending queue time and terminal persistence are outside the
+execution deadline.
 
 Contract: ``run_fn(task, cancel_token)`` must
 
@@ -27,7 +25,8 @@ from typing import Any, Awaitable, Callable
 
 import structlog
 
-from ..cancel import CancelToken, EventCancelToken
+from magi.control.cancel import CancelToken, EventCancelToken
+from magi.core.deadline import Deadline
 from .contracts import (
     BackgroundTask,
     BackgroundTaskEvent,
@@ -75,12 +74,14 @@ class BackgroundTaskExecutor:
         *,
         store: BackgroundTaskStore,
         run_fn: BackgroundTaskRunFn,
+        default_timeout_seconds: int,
         clock: Callable[[], float] = time.time,
         on_attempt_started: BackgroundTaskAttemptStartedFn | None = None,
     ) -> None:
         self._store = store
         self._run_fn = run_fn
         self._clock = clock
+        self._default_timeout_seconds = default_timeout_seconds
         self._on_attempt_started = on_attempt_started
 
     async def execute(
@@ -106,12 +107,20 @@ class BackgroundTaskExecutor:
             raise RuntimeError(
                 "Background task attempt could not start from its durable state"
             )
-        if self._on_attempt_started is not None:
-            await self._on_attempt_started(task)
-        try:
+
+        async def run() -> BackgroundTaskRunResult:
+            if self._on_attempt_started is not None:
+                await self._on_attempt_started(task)
             await task.spec.verify_access()
             result = await self._run_fn(task, cancel_token)
             await task.spec.verify_access()
+            return result
+
+        try:
+            seconds = task.spec.timeout_seconds
+            if seconds is None:
+                seconds = self._default_timeout_seconds
+            result = await Deadline.after(seconds, source="background_attempt").run(run)
         except asyncio.CancelledError:
             await self._transition_to_cancelled(
                 task, reason=cancel_token.reason or "cancelled"
@@ -120,10 +129,11 @@ class BackgroundTaskExecutor:
             # attempt; the enclosing asyncio task finishes normally so
             # the manager can collect its result.
             return task
-        except (
-            asyncio.TimeoutError
-        ):  # run_fn may wrap with wait_for and re-raise as-is
-            await self._transition_to_failed(task, reason="timeout")
+        except asyncio.TimeoutError:
+            if await cancel_token.is_cancelled():
+                await self._transition_to_cancelled(task, reason=cancel_token.reason or "cancelled")
+            else:
+                await self._transition_to_failed(task, reason="timeout")
             return task
         except Exception as exc:  # noqa: BLE001 - terminal catch
             reason = self._classify_error(exc)

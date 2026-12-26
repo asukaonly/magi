@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi.config.models import BackgroundTasksSettings
 import asyncio
 import json
 
@@ -45,7 +46,7 @@ async def children(runtime_paths_with_schema):
     manager = BackgroundTaskManager(
         store=BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)),
         run_fn=build_background_run_fn(function_calling_orchestrator=loop, run_plan_store=None),
-        max_concurrent=2,
+        settings=BackgroundTasksSettings(max_concurrent=2),
     )
     tool = AgentTool()
     tool._manager._background_task_manager = manager

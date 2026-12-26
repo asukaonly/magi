@@ -353,7 +353,7 @@
                 "type": "null"
               }
             ],
-            "default": 1800,
+            "default": null,
             "title": "Timeout Seconds"
           },
           "title": {

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from magi.config.models import BackgroundTasksSettings
 import asyncio
 from typing import Any
 
@@ -107,7 +108,7 @@ async def manager(runtime_paths_with_schema) -> BackgroundTaskManager:
     async def _noop_run(task: Any, token: CancelToken) -> BackgroundTaskRunResult:
         return BackgroundTaskRunResult(summary="", result_payload={})
 
-    mgr = BackgroundTaskManager(store=store, run_fn=_noop_run, max_concurrent=1)
+    mgr = BackgroundTaskManager(store=store, run_fn=_noop_run, settings=BackgroundTasksSettings(max_concurrent=1))
     await mgr.start()
     try:
         yield mgr

@@ -55,11 +55,7 @@ def build_background_spec_from_schedule(context: ScheduledExecutionContext) -> B
             payload={},
         ),
         max_iterations=int(payload.get("max_iterations") or 50),
-        timeout_seconds=(
-            int(payload["timeout_seconds"])
-            if payload.get("timeout_seconds") is not None
-            else 1800
-        ),
+        timeout_seconds=payload.get("timeout_seconds"),
     )
 
 

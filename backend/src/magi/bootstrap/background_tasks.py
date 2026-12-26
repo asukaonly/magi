@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Callable
-from magi.config.models import LLMScenario
+
+from magi.config.models import BackgroundTasksSettings, LLMScenario
 
 from ..agent.background import (
     BackgroundLaunchService,
@@ -46,7 +47,7 @@ def build_background_task_wiring(
     runtime_trace_store: Any,
     chat_task_budget_store: Any,
     run_plan_store: Any,
-    max_concurrent: int = 2,
+    settings: BackgroundTasksSettings,
     permission_gateway_provider: Callable[[], Any] | None = None,
 ) -> BackgroundTaskWiring:
     """Construct the background-task components in their dependency order.
@@ -75,7 +76,7 @@ def build_background_task_wiring(
     manager = BackgroundTaskManager(
         store=store,
         run_fn=run_fn,
-        max_concurrent=max_concurrent,
+        settings=settings,
     )
     launch_service = BackgroundLaunchService(manager=manager)
     retention_schedule = BackgroundTaskRetentionScheduleContrib(

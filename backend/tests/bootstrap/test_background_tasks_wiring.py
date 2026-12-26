@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi.config.models import BackgroundTasksSettings
 import pytest
 
 from magi.bootstrap.background_tasks import build_background_task_wiring
@@ -50,7 +51,7 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
         runtime_trace_store=None,
         chat_task_budget_store=None,
         run_plan_store=ControlSessionStore(),
-        max_concurrent=3,
+        settings=BackgroundTasksSettings(max_concurrent=3),
     )
     await wiring.manager.start()
     ids = []
@@ -104,4 +105,64 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
         assert [row.summary for row in rows] == [f"goal-{i}" for i in range(4)]
     finally:
         release.set()
+        await wiring.manager.stop()
+
+
+@pytest.mark.asyncio
+async def test_attempt_deadline_covers_waits_and_overrides_the_default(runtime_paths_with_schema, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    import magi.bootstrap.background_tasks as bootstrap
+    from magi.agent.background import BackgroundTaskSpec, BackgroundTaskStatus
+    from magi.agent.background.executor import BackgroundTaskRunResult
+    from magi.agent.scheduled_agent_task import build_background_spec_from_schedule
+    from magi.core.deadline import remaining_seconds
+
+    observed = {}
+    cleaned = []
+
+    async def run(task, token):
+        observed[task.spec.goal] = remaining_seconds(60)
+        if task.spec.goal == "queued":
+            return BackgroundTaskRunResult(summary="finished")
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            # Even a task that tries to publish a result after expiry cannot succeed.
+            with pytest.raises(asyncio.TimeoutError):
+                await task.spec.verify_access()
+            cleaned.append(task.spec.goal)
+            return BackgroundTaskRunResult(summary="late")
+
+    monkeypatch.setattr(bootstrap, "build_background_run_fn", lambda **_: run)
+    wiring = build_background_task_wiring(
+        store_db_path=str(runtime_paths_with_schema.background_tasks_db_path),
+        llm_adapter=None, llm_pool=None, skill_runner=None, runtime_trace_store=None,
+        chat_task_budget_store=None, run_plan_store=ControlSessionStore(),
+        settings=BackgroundTasksSettings(max_concurrent=2, default_task_timeout_seconds=2),
+    )
+    await wiring.manager.start()
+    try:
+        first, second = [
+            await wiring.manager.enqueue(build_background_spec_from_schedule(SimpleNamespace(
+                schedule=SimpleNamespace(schedule_id=key, target_payload={"prompt": key, **limits}, metadata={}),
+            ))) for key, limits in (("default", {}), ("scheduled", {"timeout_seconds": 1}))
+        ]
+        last = await wiring.manager.enqueue(BackgroundTaskSpec(
+            user_id="owner", session_id="session", origin_turn_id="queued", title="queued",
+            goal="queued", timeout_seconds=1,
+        ))
+        for task in (second, first):
+            final = await wiring.manager.await_terminal(task.task_id, timeout_seconds=5)
+            assert final.status == BackgroundTaskStatus.FAILED and final.error == "timeout"
+            assert not final.summary
+        final = await wiring.manager.await_terminal(last.task_id, timeout_seconds=5)
+        assert final.status == BackgroundTaskStatus.SUCCEEDED
+        assert sorted(cleaned) == ["default", "scheduled"]
+        assert 1 < observed["default"] <= 2
+        assert 0 < observed["scheduled"] <= 1
+        assert 0 < observed["queued"] <= 1
+        assert remaining_seconds() is None
+    finally:
         await wiring.manager.stop()
