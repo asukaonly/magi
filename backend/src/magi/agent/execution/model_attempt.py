@@ -9,9 +9,19 @@ from typing import Any, AsyncIterator
 from uuid import uuid4
 
 from magi.runtime_trace.run_events import AgentRunEventType
+from magi.llm.provider_bridge.models import ProviderUsage
 
 from .journal import AgentRunJournal
 from .task_budget import task_budget_snapshot
+
+
+def attach_usage(fields: dict[str, Any], usage: ProviderUsage | None) -> None:
+    """Only known, normalized provider counts enter the journal."""
+    if usage is not None:
+        fields.update(
+            usage_available=True, input_tokens=usage.prompt_tokens,
+            output_tokens=usage.completion_tokens, reasoning_tokens=usage.reasoning_tokens,
+        )
 
 
 @dataclass(frozen=True, slots=True)

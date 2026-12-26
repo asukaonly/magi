@@ -190,11 +190,12 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             self._model_resources.set(resources)
         return resources
 
-    def _new_context_compactor(self) -> ContextCompactor:
+    def _new_context_compactor(self, before_dispatch: Callable[[], Awaitable[None]] | None = None) -> ContextCompactor:
         return ContextCompactor(
             scenario_llm_pool=self._scenario_llm_pool,
             budget_provider=lambda: build_context_window_budget(self._active_model_context),
             on_event=self.loop_event_callback,
+            before_dispatch=before_dispatch,
         )
 
     @property
@@ -372,7 +373,8 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         if current.adapter is not None and request.before_dispatch is not current.before_dispatch:
             bridge = LLMProviderBridge(current.adapter, before_dispatch=request.before_dispatch)
         model_token = self._model_resources.set(replace(
-            current, compactor=self._new_context_compactor(), bridge=bridge, before_dispatch=request.before_dispatch,
+            current, compactor=self._new_context_compactor(request.before_dispatch),
+            bridge=bridge, before_dispatch=request.before_dispatch,
             allow_memory_lookup=request.allow_memory_lookup,
         ))
         try:
@@ -410,6 +412,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
                     state.effective_system_prompt,
                     preserve_user_turns=state.iteration == 0,
                     active_instruction_count=state.active_instruction_count,
+                    decision=state.decision("context_compaction"),
                 )
                 if result.compacted:
                     state.messages[:] = result.messages

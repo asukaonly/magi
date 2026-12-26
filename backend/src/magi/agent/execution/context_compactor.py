@@ -12,7 +12,8 @@ import json
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List
+from typing import Any, Awaitable, Callable, Dict, List
+from uuid import uuid4
 
 from ...config.models import LLMScenario, ThinkingDepth
 from ...llm.window_budget import (
@@ -41,6 +42,7 @@ from ...utils.model_context_messages import (
     is_runtime_world_state_message,
     is_working_context_message,
 )
+from .model_attempt import ModelDecision, attach_usage
 from .task_budget import (
     TaskBudgetExceeded,
     prepay_task_llm_calls,
@@ -295,11 +297,13 @@ class ContextCompactor:
         context_window: int | None = None,
         budget_provider: Callable[[], ContextWindowBudget] | None = None,
         on_event: Any | None = None,
+        before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._scenario_llm_pool = scenario_llm_pool
         self._static_context_window = context_window
         self._budget_provider = budget_provider
         self._on_event = on_event
+        self._before_dispatch = before_dispatch
         self._consecutive_failures = 0
         self._circuit_opened_at: float | None = None
         # Track the last provider-reported input token count so that
@@ -418,6 +422,7 @@ class ContextCompactor:
         *,
         preserve_user_turns: bool = False,
         active_instruction_count: int = 1,
+        decision: ModelDecision | None = None,
     ) -> CompactionResult:
         """Run compaction and return the replacement message list."""
         if self._circuit_blocks_summary_attempt():
@@ -445,6 +450,7 @@ class ContextCompactor:
             return await self._llm_compact(
                 messages,
                 system_prompt,
+                decision=decision,
                 preserve_user_turns=preserve_user_turns,
                 active_instruction_count=active_instruction_count,
             )
@@ -461,7 +467,10 @@ class ContextCompactor:
             self._consecutive_failures += 1
             if self._consecutive_failures >= _MAX_CONSECUTIVE_FAILURES:
                 self._circuit_opened_at = time.monotonic()
-            logger.exception(
+            await self._emit_event("context_compaction_failed", {
+                "consecutive_failures": self._consecutive_failures, "fallback": "retain_active_instructions",
+            })
+            logger.warning(
                 "[ContextCompactor] LLM compaction failed (consecutive=%d), falling back to rule-based",
                 self._consecutive_failures,
             )
@@ -494,6 +503,7 @@ class ContextCompactor:
         *,
         preserve_user_turns: bool,
         active_instruction_count: int = 1,
+        decision: ModelDecision | None = None,
     ) -> CompactionResult:
         """Summarise older messages via LLM and replace them."""
         groups = (
@@ -539,7 +549,7 @@ class ContextCompactor:
 
         start = time.monotonic()
         await prepay_task_llm_calls()
-        summary_text = await self._call_summariser(user_prompt)
+        summary_text = await self._call_summariser(user_prompt, decision=decision)
         elapsed_ms = int((time.monotonic() - start) * 1000)
 
         boundary_message: Dict[str, Any] = {
@@ -580,7 +590,7 @@ class ContextCompactor:
             kept_message_count=len(compacted_messages),
         )
 
-    async def _call_summariser(self, user_prompt: str) -> str:
+    async def _call_summariser(self, user_prompt: str, *, decision: ModelDecision | None = None) -> str:
         """Call the CONTEXT_COMPACT scenario model to produce a summary."""
         resolved = self._resolve_summary_model()
         budget = build_context_window_budget(resolved.context)
@@ -592,27 +602,33 @@ class ContextCompactor:
             ),
             input_capacity=budget.input_capacity,
         )
-        bridge = LLMProviderBridge(resolved.adapter)
+        bridge = LLMProviderBridge(resolved.adapter, before_dispatch=self._before_dispatch)
         system_prompt = _COMPACT_SYSTEM_PROMPT.format(
             max_summary_tokens=summary_output_tokens,
         )
 
         async def _call_chunk(request: SummaryChunkRequest) -> str:
             await reserve_task_llm_calls()
-            response = await bridge.chat(
-                system_prompt=system_prompt,
-                messages=[{"role": "user", "content": request.prompt}],
-                max_tokens=summary_output_tokens,
-                temperature=0.2,
-                thinking_depth=ThinkingDepth.NONE,
-                event_context={
-                    "request_kind": "memory:context_compact",
-                    "agent_id": "context_compactor",
-                    "chunk_index": request.index,
-                    "chunk_final": request.is_final,
-                },
-            )
-            return str(response.content or "").strip()
+            logical = decision or ModelDecision(None, 0, 0, "context_compaction")
+            async with logical.attempt(request_id=uuid4().hex, number=1) as fields:
+                fields["chunk_index"] = request.index
+                response = await bridge.chat_response(
+                    system_prompt=system_prompt,
+                    messages=[{"role": "user", "content": request.prompt}],
+                    max_tokens=summary_output_tokens,
+                    temperature=0.2,
+                    thinking_depth=ThinkingDepth.NONE,
+                    event_context={
+                        **fields,
+                        "request_kind": "memory:context_compact",
+                        "agent_id": "context_compactor",
+                        "chunk_final": request.is_final,
+                    },
+                )
+                if self._before_dispatch:
+                    await self._before_dispatch()
+                attach_usage(fields, response.usage)
+                return response.content.strip()
 
         summary = await generate_cumulative_summary(
             source_text=user_prompt,

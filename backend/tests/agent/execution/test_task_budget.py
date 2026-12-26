@@ -528,12 +528,12 @@ async def test_context_compactor_reserves_each_summary_chunk(monkeypatch) -> Non
     from magi.llm.model_context import ModelContextProfile
 
     class _Bridge:
-        def __init__(self, adapter) -> None:  # type: ignore[no-untyped-def]
+        def __init__(self, adapter, before_dispatch=None) -> None:  # type: ignore[no-untyped-def]
             _ = adapter
 
-        async def chat(self, **kwargs):  # type: ignore[no-untyped-def]
+        async def chat_response(self, **kwargs):  # type: ignore[no-untyped-def]
             _ = kwargs
-            return SimpleNamespace(content="summary")
+            return ProviderResponse(content="summary")
 
     async def _two_chunk_summary(**kwargs):  # type: ignore[no-untyped-def]
         call_chunk = kwargs["call_chunk"]
@@ -575,14 +575,14 @@ async def test_context_compactor_preserves_main_call_headroom(monkeypatch) -> No
     bridge_calls = 0
 
     class _Bridge:
-        def __init__(self, adapter) -> None:  # type: ignore[no-untyped-def]
+        def __init__(self, adapter, before_dispatch=None) -> None:  # type: ignore[no-untyped-def]
             _ = adapter
 
-        async def chat(self, **kwargs):  # type: ignore[no-untyped-def]
+        async def chat_response(self, **kwargs):  # type: ignore[no-untyped-def]
             nonlocal bridge_calls
             _ = kwargs
             bridge_calls += 1
-            return SimpleNamespace(content="summary")
+            return ProviderResponse(content="summary")
 
     async def _one_chunk_summary(**kwargs):  # type: ignore[no-untyped-def]
         return await kwargs["call_chunk"](

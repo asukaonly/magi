@@ -36,7 +36,7 @@ from ....runtime_trace.context_sent import (
     get_context_sent_store,
 )
 from ..context_compactor import ContextCompactor
-from ..model_attempt import ModelDecision
+from ..model_attempt import ModelDecision, attach_usage
 from ..task_budget import consume_task_llm_calls, reserve_task_llm_calls
 from magi.control.run_control import RunControl
 from .llm_invocation import (
@@ -438,12 +438,7 @@ async def _call_with_generation_recovery(
                 result = await invoke(replace(request, attribution=fields))
                 if decision.journal is not None and prepared.host.dispatch_check:
                     await prepared.host.dispatch_check()
-                usage = getattr(getattr(result, "provider_response", None), "usage", None)
-                if usage is not None:
-                    fields.update(
-                        usage_available=True, input_tokens=usage.prompt_tokens,
-                        output_tokens=usage.completion_tokens, reasoning_tokens=usage.reasoning_tokens,
-                    )
+                attach_usage(fields, getattr(getattr(result, "provider_response", None), "usage", None))
         except Exception as exc:
             if isinstance(exc, OutputLimitReached):
                 if attempt >= 2:
