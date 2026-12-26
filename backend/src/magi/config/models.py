@@ -405,16 +405,9 @@ class RuntimeSettings(BaseModel):
 
 
 class BackgroundTasksSettings(BaseModel):
-    """Background-task subsystem configuration.
+    """Runtime-wide admission and resource policy for background execution."""
 
-    Controls the detach-and-run pipeline that lets a chat session spawn
-    long-running work without blocking the foreground turn loop. The
-    ``enabled`` flag is a hard kill-switch: when ``false`` the dispatcher
-    short-circuits to a foreground decision and the manager is still
-    constructed but never receives work.
-    """
-
-    enabled: bool = Field(default=True, description="Feature flag; default on.")
+    enabled: bool = Field(default=True, description="Allow new background attempts and queued execution.")
     max_concurrent: int = Field(
         default=2, ge=1, description="Hard cap on simultaneously running tasks."
     )

@@ -273,35 +273,39 @@ class BackgroundTaskRowStoreMixin:
             rows = await cursor.fetchall()
         return [row[0] for row in rows]
 
-    async def recover_stale_running(
-        self, *, reason: str = "backend_restart"
-    ) -> list[BackgroundTask]:
-        """Fail tasks whose running or suspended execution was lost on restart."""
+    async def recover_interrupted_tasks(self, *, cancel_pending: bool) -> list[BackgroundTask]:
+        """Settle lost attempts and remove disabled work from automatic recovery atomically."""
         await self.initialize()
         now = time.time()
+        statuses = [
+            BackgroundTaskStatus.RUNNING, BackgroundTaskStatus.CANCELLING,
+            BackgroundTaskStatus.SUSPENDED_WAITING_USER,
+        ]
+        if cancel_pending:
+            statuses.append(BackgroundTaskStatus.PENDING)
+        placeholders = ",".join("?" for _ in statuses)
         async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
             db.row_factory = aiosqlite.Row
+            await db.execute("BEGIN IMMEDIATE")
             cursor = await db.execute(
-                """
-                SELECT * FROM background_tasks
-                WHERE status IN (?, ?, ?)
-                """,
-                (
-                    BackgroundTaskStatus.RUNNING.value,
-                    BackgroundTaskStatus.CANCELLING.value,
-                    BackgroundTaskStatus.SUSPENDED_WAITING_USER.value,
-                ),
+                f"SELECT * FROM background_tasks WHERE status IN ({placeholders})",
+                [status.value for status in statuses],
             )
             rows = await cursor.fetchall()
             recovered: list[BackgroundTask] = []
             for row in rows:
                 task = self._row_to_task(row)
                 previous = task.status
-                if previous == BackgroundTaskStatus.CANCELLING:
+                if previous in {BackgroundTaskStatus.CANCELLING, BackgroundTaskStatus.PENDING}:
                     task.status = BackgroundTaskStatus.CANCELLED
-                    task.cancel_reason = task.cancel_reason or "user_requested"
+                    reason = (
+                        "background_disabled" if previous is BackgroundTaskStatus.PENDING
+                        else task.cancel_reason or "user_requested"
+                    )
+                    task.cancel_reason = reason
                 else:
                     task.status = BackgroundTaskStatus.FAILED
+                    reason = "backend_restart"
                     task.error = reason
                 task.finished_at = now
                 task.updated_at = now
@@ -321,9 +325,9 @@ class BackgroundTaskRowStoreMixin:
             await db.commit()
         if recovered:
             logger.info(
-                "Recovered stale background tasks on startup",
+                "Settled interrupted background tasks on startup",
                 count=len(recovered),
-                reason=reason,
+                cancelled_pending=cancel_pending,
             )
         return recovered
 

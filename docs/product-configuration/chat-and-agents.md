@@ -65,6 +65,12 @@ Current product expectations:
 - Magi does not run a separate long-task classifier or expose an automatic-routing threshold; the active agent may request typed detach during execution when the task, remaining budget, and available background runtime justify it
 - users can move an eligible active task to the background manually from the chat surface; both model-requested and user-requested detach pass through the same deterministic governance path
 
+The service reads `agent.background_tasks.enabled` at startup. Disabled startup
+keeps history and cancellation available, settles unstarted attempts as
+cancelled with reason `background_disabled` and pauses unfinished batch jobs.
+It starts no dispatcher. New work and retries are refused. Enabling the
+service later does not resubmit cancelled work or resume a paused batch.
+
 When all background slots are occupied, admitted task IDs wait in the manager
 queue. They do not consume foreground execution. An existing `queue_when_full`
 key is inert and can be removed from local configuration.

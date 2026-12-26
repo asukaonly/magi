@@ -150,7 +150,7 @@ class BatchDriver:
         """Drive a durable running job, including an empty manifest awaiting closure."""
         store = self._store_factory()
         job = await store.get_job(job_id)
-        if job is None or job.status is not BatchJobStatus.RUNNING:
+        if job is None or job.status is not BatchJobStatus.RUNNING or not self._manager.accepting_work:
             return 0
         tools = await self._admit_job(store, job)
         return await replenish_job(
@@ -176,7 +176,7 @@ class BatchDriver:
                     await store.settle_lease(
                         job.job_id, owner, cancelled=task.status is BackgroundTaskStatus.CANCELLED,
                     )
-            if job.status is BatchJobStatus.PAUSED:
+            if job.status is BatchJobStatus.PAUSED or not self._manager.accepting_work:
                 await self.pause(job.job_id)
                 continue
             try:

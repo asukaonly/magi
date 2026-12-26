@@ -72,7 +72,7 @@ logger = structlog.get_logger(__name__)
 
 
 class BackgroundTaskAdmissionBlockedError(RuntimeError):
-    """Raised when destructive conversation work rejects a new task."""
+    """Raised when runtime or conversation policy prevents task admission."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +126,7 @@ class BackgroundTaskManager:
         settings: BackgroundTasksSettings | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
-        self._settings = settings or BackgroundTasksSettings()
+        self._settings = (settings or BackgroundTasksSettings()).model_copy()
         self._store = store
         self._run_fn = run_fn
         self._trigger_guards: dict[str, Callable[[BackgroundTask], Awaitable[None]]] = {}
@@ -173,8 +173,18 @@ class BackgroundTaskManager:
     # ------------------------------------------------------------------
 
     @property
+    def enabled(self) -> bool:
+        """The background execution policy of this runtime generation."""
+        return self._settings.enabled
+
+    @property
     def accepting_work(self) -> bool:
-        return self._started and not self._stopping
+        return self.enabled and self._started and not self._stopping
+
+    def _require_accepting_work(self) -> None:
+        self._require_started()
+        if not self.accepting_work:
+            raise BackgroundTaskAdmissionBlockedError("Background task execution is disabled or stopping")
 
     def register_trigger_guard(
         self, trigger_type: str, guard: Callable[[BackgroundTask], Awaitable[None]],
@@ -201,7 +211,7 @@ class BackgroundTaskManager:
         self._queue = asyncio.Queue()
         self._semaphore = asyncio.Semaphore(self._settings.max_concurrent)
 
-        recovered = await self._store.recover_stale_running()
+        recovered = await self._store.recover_interrupted_tasks(cancel_pending=not self.enabled)
         if recovered:
             logger.info(
                 "background tasks recovered from restart",
@@ -223,14 +233,16 @@ class BackgroundTaskManager:
         except BaseException:
             await self.stop()
             raise
-        self._dispatcher_task = asyncio.create_task(
-            self._dispatch_loop(), name="background-task-dispatcher"
-        )
+        if self.enabled:
+            self._dispatcher_task = asyncio.create_task(
+                self._dispatch_loop(), name="background-task-dispatcher"
+            )
         logger.info(
             "background task manager started",
             max_concurrent=self._settings.max_concurrent,
+            enabled=self.enabled,
             pending_rehydrated=len(pending),
-            failed_on_restart=len(recovered),
+            settled_on_restart=len(recovered),
         )
 
     async def stop(self) -> None:
@@ -303,9 +315,8 @@ class BackgroundTaskManager:
     async def _admit_tasks(
         self, tasks: list[BackgroundTask], *, cancel_token: CancelToken | None,
     ) -> None:
-        self._require_started()
         async with self._admission_lock:
-            self._require_started()
+            self._require_accepting_work()
             grants: dict[str, tuple[str, Callable[[], Awaitable[None]]]] = {}
             for task in tasks:
                 self._assert_admitted(task_id=task.task_id, spec=task.spec)
@@ -314,6 +325,7 @@ class BackgroundTaskManager:
                     grants[task.task_id] = (stable_hash(task.spec.to_dict()), task.spec.before_dispatch)
             if cancel_token and await cancel_token.is_cancelled():
                 raise asyncio.CancelledError
+            self._require_accepting_work()
             assert self._queue is not None
             queue = self._queue
 
@@ -667,6 +679,8 @@ class BackgroundTaskManager:
 
     async def _set_waiting(self, task_id: str, *, waiting: bool, reason: str) -> bool:
         self._require_started()
+        if not self.accepting_work:
+            return False
         task = await self._store.get_task(task_id)
         running = BackgroundTaskStatus.RUNNING
         suspended = BackgroundTaskStatus.SUSPENDED_WAITING_USER
@@ -691,10 +705,10 @@ class BackgroundTaskManager:
         Returns the updated task, or ``None`` if the task is unknown or
         not in a retriable state.
         """
-        self._require_started()
         async with self._admission_lock:
+            self._require_accepting_work()
             task = await self._store.get_task(task_id)
-            if task is None:
+            if task is None or task.spec.requires_authorization:
                 return None
             if task.spec.trigger and task.spec.trigger.trigger_type in self._trigger_guards:
                 return None

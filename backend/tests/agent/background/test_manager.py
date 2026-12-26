@@ -1379,3 +1379,72 @@ async def test_live_authorization_is_bound_to_queued_attempt(runtime_paths_with_
     finally:
         release.set()
         await manager.stop()
+
+
+@pytest.mark.asyncio
+async def test_disabled_start_settles_pending_and_rejects_all_admission_without_replay(runtime_paths_with_schema):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    pending = BackgroundTask.new(_make_spec())
+    await store.create_task(pending)
+    runs, terminal = [], []
+
+    async def run_fn(task, token):
+        runs.append(task.task_id)
+        return BackgroundTaskRunResult(summary="done")
+
+    async def listener(task):
+        terminal.append((task.task_id, task.cancel_reason))
+
+    settings = BackgroundTasksSettings(enabled=False, max_concurrent=3)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=settings)
+    manager.add_listener(listener)
+    await manager.start()
+    try:
+        assert not manager.accepting_work
+        assert (await manager.get_task(pending.task_id)).status is BackgroundTaskStatus.CANCELLED
+        assert terminal == [(pending.task_id, "background_disabled")]
+        assert await store.list_pending_ids() == []
+        assert manager._dispatcher_task is None
+        with pytest.raises(BackgroundTaskAdmissionBlockedError):
+            await manager.enqueue(_make_spec())
+        with pytest.raises(BackgroundTaskAdmissionBlockedError):
+            await manager.enqueue_group([_make_spec(), _make_spec()], parallel=False, cancel_token=None)
+        with pytest.raises(BackgroundTaskAdmissionBlockedError):
+            await manager.retry(pending.task_id)
+        assert not await manager.resume_from_wait(pending.task_id)
+        assert len(await store.list_tasks()) == 1
+        events = await store.list_events(pending.task_id)
+        assert len(events) == 1 and events[0].message == "background_disabled"
+    finally:
+        await manager.stop()
+
+    enabled = BackgroundTaskManager(store=store, run_fn=run_fn)
+    await enabled.start()
+    try:
+        assert await store.list_pending_ids() == []
+        new = await enabled.enqueue(_make_spec())
+        await _wait_until(_status_reaches(store, new.task_id, BackgroundTaskStatus.SUCCEEDED))
+        assert runs == [new.task_id]
+    finally:
+        await enabled.stop()
+
+
+@pytest.mark.asyncio
+async def test_protected_retry_cannot_restore_an_expired_invocation_grant(runtime_paths_with_schema):
+    from unittest.mock import AsyncMock
+
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    expired = _make_spec()
+    expired.requires_authorization = True
+    task = BackgroundTask.new(expired)
+    task.status = BackgroundTaskStatus.FAILED
+    await store.create_task(task)
+    run = AsyncMock()
+    manager = BackgroundTaskManager(store=store, run_fn=run)
+    await manager.start()
+    try:
+        assert await manager.retry(task.task_id) is None
+        assert not await store.list_pending_ids()
+        run.assert_not_awaited()
+    finally:
+        await manager.stop()

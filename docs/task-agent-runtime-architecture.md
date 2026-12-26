@@ -1929,6 +1929,13 @@ fallback that would create two competing prompt histories.
 
 ## Background And Scheduled Execution
 
+The background manager owns the enabled policy for the lifetime of the
+service. Disabled startup settles queued attempts as cancelled in the same
+transaction as recovery of lost attempts. It reconciles and pauses batch
+manifests without starting a dispatcher. History and cleanup remain available.
+Admission, grouped launches and retry all require an accepting manager.
+A protected run cannot be retried with only a persisted grant marker.
+
 Background tasks, scheduled agent tasks, fork-context skills, and child runs all
 call the unified loop with explicit presets and durable budgets. A fork-context
 skill is a background root task so the foreground chat remains available; it is

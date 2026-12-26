@@ -84,6 +84,7 @@ async def test_kickoff_builds_correct_spec(store):
     enqueued = []
 
     class FakeManager:
+        accepting_work = True
         max_concurrent = 4
 
         async def enqueue(self, spec, *, task_id):
@@ -154,10 +155,10 @@ class _Mgr:
     "global_cap,requested,expected", [(None, 10, 1), (1, 10, 1), (4, 10, 3), (5, 10, 4), (4, 2, 2)]
 )
 async def test_kickoff_respects_configured_pool_and_requested_concurrency(
-    store, global_cap, requested, expected
+    store, global_cap, requested, expected, runtime_paths_with_schema
 ):
     from unittest.mock import AsyncMock
-    from magi.agent.background.manager import BackgroundTaskManager
+    from magi.agent.background import BackgroundTaskManager, BackgroundTaskStore
     from magi.config.models import BackgroundTasksSettings
 
     settings = (
@@ -168,11 +169,18 @@ async def test_kickoff_respects_configured_pool_and_requested_concurrency(
     if global_cap is None:
         assert settings.max_concurrent == 2
     manager = BackgroundTaskManager(
-        store=object(), run_fn=AsyncMock(), settings=settings
+        store=BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)),
+        run_fn=AsyncMock(), settings=settings,
     )
     manager.enqueue = AsyncMock()
     job = await _job(store, 20, batch_size=2, concurrency=requested)
-    assert await _driver(manager, store).kickoff(job.job_id) == expected
+    driver = _driver(manager, store)
+    assert await driver.kickoff(job.job_id) == 0
+    await manager.start()
+    try:
+        assert await driver.kickoff(job.job_id) == expected
+    finally:
+        await manager.stop()
     assert manager.enqueue.await_count == expected
     running = await store.list_by_status(job.job_id, BatchItemStatus.RUNNING)
     assert len(running) == 2 * expected

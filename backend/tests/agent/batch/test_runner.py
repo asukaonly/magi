@@ -149,3 +149,29 @@ async def test_on_done_finalizes_when_all_done(store):
     assert await store.settle_lease(job.job_id, "A")
     await replenish_job(store, job, enqueue_run=enqueue, target_n=1, now_fn=lambda: 9999)
     assert (await store.get_job(job.job_id)).status == BatchJobStatus.DONE
+
+
+@pytest.mark.asyncio
+async def test_disabled_runtime_pauses_running_manifest_before_reenable(store, runtime_paths_with_schema):
+    from unittest.mock import AsyncMock
+    from magi.agent.background import BackgroundTaskManager, BackgroundTaskStore
+    from magi.agent.batch.driver import BatchDriver
+    from magi.config.models import BackgroundTasksSettings
+
+    job = await _job(store, 3)
+    run = AsyncMock()
+    tasks = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    for enabled in (False, True):
+        manager = BackgroundTaskManager(
+            store=tasks, run_fn=run, settings=BackgroundTasksSettings(enabled=enabled),
+        )
+        driver = BatchDriver(manager, tool_registry=None, store_factory=lambda: store)
+        driver.attach()
+        await manager.start(reconcile=driver.resume_running_jobs)
+        try:
+            assert (await store.get_job(job.job_id)).status is BatchJobStatus.PAUSED
+            assert await tasks.list_pending_ids() == []
+            assert not await store.lease_owners(job.job_id)
+            run.assert_not_awaited()
+        finally:
+            await manager.stop()
