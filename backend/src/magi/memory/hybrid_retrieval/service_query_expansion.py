@@ -32,12 +32,12 @@ class HybridRetrievalQueryExpansionMixin:
     """Generate expanded query variants and run additional L1 evidence plans."""
 
     async def _expand_missing_evidence(
-        self, *, request: RetrievalQuery, payload: RetrievalPayload, requirement: FactSupport,
+        self, *, request: RetrievalQuery, payload: RetrievalPayload, requirement: FactSupport | None,
         decision: Any, primary_plans: list[LayerQueryPlan], l1: L1Handler, mode_plan: Any,
     ) -> None:
         """Try at most one bounded round, never sending candidate contents to the expander."""
         host = cast(Any, self)
-        if any(requirement.assess(row) == "direct" for row in payload.l1_events[:request.limit]):
+        if requirement and any(requirement.assess(row) == "direct" for row in payload.l1_events[:request.limit]):
             payload.trace["query_expansion_skipped"] = "direct_evidence"
             return
         precomputed = list(getattr(decision, "expanded_queries", None) or [])
@@ -63,7 +63,7 @@ class HybridRetrievalQueryExpansionMixin:
             return
         scoped = replace(original, source_filters=sources, domain_filters=domains,
                          context_scope=dict(request.context_scope))
-        field = requirement.field.name if requirement.field else "subject and detail"
+        field = requirement.field.name if requirement and requirement.field else "subject and detail"
         extra = RetrievalPayload()
 
         async def retrieve() -> None:

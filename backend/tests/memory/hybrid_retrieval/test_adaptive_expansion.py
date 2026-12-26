@@ -12,6 +12,7 @@ from magi.memory.hybrid_retrieval.models import (
     IntentDecision, L1Conditions, LayerQueryPlan, RetrievalConfig, RetrievalPayload, RetrievalQuery, TimeRange,
 )
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+from magi.memory.hybrid_retrieval.recall_shape import RecallShape
 
 
 pytestmark = pytest.mark.asyncio
@@ -24,10 +25,10 @@ def _row(key, content, **fields):
     return dict(event_id=key, content=content, source="calendar", reranker_backend="heuristic", **fields)
 
 
-def _scenario(*, variants=(), timeout=2):
+def _scenario(*, variants=(), timeout=2, episode=False):
     variants_response = '{"queries":["piano booking venue", "piano appointment in 2022"]}'
     bridge = SimpleNamespace(chat=AsyncMock(return_value=variants_response))
-    l2 = MagicMock(db_path="test", active_correction_evidence_event_ids=AsyncMock(return_value=set()))
+    l2 = MagicMock(db_path="test", experiences=None, active_correction_evidence_event_ids=AsyncMock(return_value=set()))
     memory = SimpleNamespace(l0=None, l1=MagicMock(), l2=l2, l3=None, l4=None)
     svc = HybridRetrievalService(
         memory, config=RetrievalConfig(intent_decider_llm_enabled=False, grounding_filter_enabled=False,
@@ -42,16 +43,48 @@ def _scenario(*, variants=(), timeout=2):
                                 domain_filters=["work", "personal"], source_filters=["calendar", "mail"]),
     )
     decision = IntentDecision(plans=[plan], source="llm", expanded_queries=list(variants))
-    payload = RetrievalPayload(trace={"query_mode": "exact_fact"})
+    mode = "episode_recall" if episode else "exact_fact"
+    if episode:
+        request.interactive_search = True
+        decision.recall_shape = RecallShape(desired_coverage="sample")
+    payload = RetrievalPayload(trace={"query_mode": mode, "resolved_query_mode": mode})
     svc._execute_primary_plans = AsyncMock()
     svc._run_retrieval_backstops = AsyncMock()
     svc._maybe_supplement_cold_archives = AsyncMock()
     svc._maybe_supplement_activity_summary = AsyncMock()
 
     async def run():
-        return await svc._execute_query(request, decision, MagicMock(), payload, mode_plan=MODE_REGISTRY["exact_fact"])
+        return await svc._execute_query(request, decision, MagicMock(), payload, mode_plan=MODE_REGISTRY[mode])
 
     return run, payload, plan, bridge.chat
+
+
+async def test_three_weak_neighbors_do_not_prevent_scoped_question_expansion():
+    run, payload, plan, chat = _scenario(episode=True)
+    payload.l1_events = [_row(str(i), "Other appointment") for i in range(3)]
+    new = [_row("target", "Piano booking at the music hall"), _row("hidden", "Private", exclude_from_llm=True)]
+    with patch(_MODULE + "service_query_expansion.execute_layer_plan", new=AsyncMock(return_value=new)) as execute:
+        result = await run()
+    chat.assert_awaited_once()
+    execute.assert_awaited_once()
+    extra = execute.await_args.args[0]
+    assert extra.time_range == plan.time_range
+    assert extra.conditions.source_filters == ["calendar"]
+    assert extra.conditions.event_types == ["booking"]
+    assert result.trace["query_expansion_added"] == 1
+    assert "hidden" not in {row["event_id"] for row in result.l1_events}
+
+
+@pytest.mark.parametrize("signals", [
+    {"quoted_phrase_hits": ["piano appointment"]},
+    {"vector_rank": 1, "bm25_rank": 1, "token_overlap": 0.6},
+])
+async def test_strong_episode_hits_do_not_add_a_second_model_request(signals):
+    run, payload, _, chat = _scenario(episode=True)
+    payload.l1_events = [_row(str(i), "Piano appointment", retrieval_trace=signals) for i in range(3)]
+    result = await run()
+    assert result.trace["query_expansion_skipped"] == "merged_intent_sufficient"
+    chat.assert_not_awaited()
 
 
 async def test_missing_detail_retries_even_with_many_hits_and_rechecks_authority():

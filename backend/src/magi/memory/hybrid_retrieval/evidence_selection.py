@@ -45,6 +45,26 @@ def _group_key(event: dict[str, Any]) -> tuple[str, ...] | None:
     )
 
 
+def has_strong_match(event: dict[str, Any]) -> bool:
+    """Recognize a title hit or first-place agreement with substantial text overlap."""
+    signals = event.get("retrieval_trace") or {}
+    return bool(signals.get("quoted_phrase_hits")) or (
+        signals.get("vector_rank") == signals.get("bm25_rank") == 1
+        and float(signals.get("token_overlap") or 0) >= 0.5
+    )
+
+
+def _corroborated_neighbor(event: dict[str, Any]) -> bool:
+    """Ranking only. The two paths must agree within the same reviewed variant."""
+    if (
+        event.get("reranker_backend") != "heuristic" or event.get("correction_status")
+        or event.get("status") in {"conflicted", "contradicted"}
+    ):
+        return False
+    signals = event.get("retrieval_trace") or {}
+    return (signals.get("bm25_rank"), signals.get("vector_rank")) in ((1, 1), (1, 2), (2, 1))
+
+
 def select_fact_leads(
     events: list[dict[str, Any]], question: str, trace: dict[str, Any],
 ) -> list[dict[str, Any]]:
@@ -64,7 +84,8 @@ def select_fact_leads(
     ]
     levels = {i: requirement.assess(events[i]) for i in slots}
     trace["l1_support_counts"] = {
-        k: list(levels.values()).count(k) for k in ("direct", "conditional", "contextual", "insufficient")
+        k: sum(level == k for level in levels.values())
+        for k in ("direct", "conditional", "contextual", "insufficient")
     }
 
     def priority(index: int) -> int:
@@ -73,11 +94,10 @@ def select_fact_leads(
         signals = events[index].get("retrieval_trace") or {}
         # A broad field cue (e.g. "in") in another event must not displace
         # a title match or a strong agreement between primary channels.
-        if signals.get("quoted_phrase_hits") or (
-            signals.get("vector_rank") == 1 and signals.get("bm25_rank") == 1
-            and float(signals.get("token_overlap") or 0) >= 0.5
-        ):
+        if has_strong_match(events[index]):
             return 1
+        if trace.get("query_expansion_count") and _corroborated_neighbor(events[index]):
+            return 2
         if levels[index] == "conditional" and (signals.get("vector_rank") or 100) <= 10:
             return 2
         return 3

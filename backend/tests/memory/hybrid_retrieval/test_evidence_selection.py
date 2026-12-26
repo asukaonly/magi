@@ -60,3 +60,21 @@ def test_place_label_is_supported_in_the_same_record():
 
     fact = requested_fact("水彩课在哪个房间？", {})
     assert fact and fact.assess({"content": "水彩课的房间为青松厅。"}) == "direct"
+
+
+@pytest.mark.parametrize("variant_count,bm25,expected", [(1, 1, "list"), (1, 6, "other"), (0, 1, "other")])
+def test_dual_path_match_can_compete_with_an_incidental_field(variant_count, bm25, expected):
+    from magi.memory.hybrid_retrieval.evidence_selection import select_fact_leads
+
+    rows = [
+        {"event_id": "list", "content": "水彩课准备清单有画纸。", "reranker_backend": "heuristic",
+         "retrieval_trace": {"bm25_rank": bm25, "vector_rank": 2, "vector_relevance": .05}},
+        {"event_id": "other", "content": "烘焙课的地点为青松厅。", "reranker_backend": "heuristic",
+         "retrieval_trace": {"vector_rank": 5, "vector_relevance": .05}},
+        {"event_id": "room", "content": "水彩课的房间为玉兰厅。", "reranker_backend": "heuristic"},
+    ]
+    trace = {"query_mode": "exact_fact", "query_expansion_count": variant_count}
+    ordered = select_fact_leads(rows, "水彩课在哪个房间？", trace)
+    assert ordered[0]["event_id"] == "room"
+    assert ordered[1]["event_id"] == expected
+    assert trace["l1_support_counts"]["direct"] == 1

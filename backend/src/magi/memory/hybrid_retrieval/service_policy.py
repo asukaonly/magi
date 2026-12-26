@@ -10,19 +10,40 @@ from .answerability import (
     extract_quoted_spans,
     has_temporal_anchor,
 )
-from .models import RetrievalPayload, RetrievalQuery
+from .evidence_selection import has_strong_match
+from .models import IntentDecision, RetrievalPayload, RetrievalQuery
 
 
-def is_original_browse(request: RetrievalQuery) -> bool:
-    """Use the same boundary for browsing hints and optional expansion shortcuts."""
+def _automatic_original_search(request: RetrievalQuery) -> bool:
     return (
         request.interactive_search
         and not request.query_mode
         and not request.archive_cursor
         and not request.for_finding_projection
         and not request.include_conversation
-        and not is_fact_question(request.query)
     )
+
+
+def is_original_browse(request: RetrievalQuery) -> bool:
+    """Use the same boundary for browsing hints and optional expansion shortcuts."""
+    return _automatic_original_search(request) and not is_fact_question(request.query)
+
+
+def needs_question_expansion(
+    request: RetrievalQuery, decision: IntentDecision, payload: RetrievalPayload,
+) -> bool:
+    """Three neighbors without a clear match do not establish coverage of a question."""
+    shape = decision.recall_shape
+    if not (
+        _automatic_original_search(request) and decision.source == "llm"
+        and not decision.expanded_queries and not decision.planned_day
+        and shape.operation == "search" and shape.desired_coverage == "sample"
+        and shape.freshness == "retained" and shape.time_basis == "recorded"
+        and payload.trace.get("resolved_query_mode") in {"episode_recall", "exact_fact"}
+        and len(payload.l1_events) >= 3 and is_fact_question(request.query)
+    ):
+        return False
+    return not any(has_strong_match(row) for row in payload.l1_events[:3])
 
 
 def plan_signature(plan: Any) -> tuple[str, str, bool]:

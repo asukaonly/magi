@@ -855,6 +855,17 @@ Paired reads never use the active-store coverage shortcut. For automatic
 no fact question, no failed primary plans and no incomplete assertion semantics.
 A unique hit among multiple eligible originals is insufficient.
 
+Three neighbors alone do not demonstrate coverage of a direct question.
+For automatic, retained, sample searches in episode or exact-fact mode
+without supplied variants, check the first three original hits for a
+quoted match or strong agreement between semantic and lexical ranking.
+Without one, reuse the existing single scoped missing-evidence attempt.
+Run the same recipient, source, time and correction checks on the results.
+Dedicated fact requirements still take precedence. After expansion, a
+heuristically reviewed original ranked first by one path and first or
+second by the other may compete with a conditional field match. This
+does not change its support level or override direct evidence.
+
 Automatic page lookups outside the existing fact-question path supply the host-owned `browse_originals` purpose to
 the existing intent call. It is not a client-controlled grant. A latest reading
 requires an explicit request or distinct verbatim subject, property and

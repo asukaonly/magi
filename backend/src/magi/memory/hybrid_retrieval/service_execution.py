@@ -18,7 +18,7 @@ from .models import (
 from .service_backstops import HybridRetrievalBackstopMixin
 from .service_plan_augmentation import HybridRetrievalPlanAugmentationMixin
 from .service_plan_execution import execute_layer_plan
-from .service_policy import count_payload_results, is_original_browse, rule_backstop_reason
+from .service_policy import count_payload_results, is_original_browse, needs_question_expansion, rule_backstop_reason
 from .service_query_expansion import HybridRetrievalQueryExpansionMixin
 
 logger = logging.getLogger(__name__)
@@ -132,7 +132,11 @@ class HybridRetrievalExecutionMixin(
                 and l1 is not None and not request.include_conversation
                 and is_single_fact(request.query, payload.trace)):
             requirement = requested_fact(request.query, payload.trace)
-        if requirement is None:
+        check_evidence = requirement is not None or (
+            host._config.query_expansion_enabled and l1 is not None
+            and needs_question_expansion(request, decision, payload)
+        )
+        if not check_evidence:
             await measure("expansion", self._maybe_run_query_expansion(host, decision, request, payload, l1=l1))
         await measure("backstops", self._run_retrieval_backstops(
             decision,
@@ -159,7 +163,7 @@ class HybridRetrievalExecutionMixin(
             prior_ids = {row["event_id"] for row in candidates}
             payload.l1_events[:0] = candidates
         await host._govern_l1_candidates(payload, request=request, mode_plan=mode_plan)
-        if requirement is not None and l1 is not None:
+        if check_evidence and l1 is not None:
             await measure("expansion", self._expand_missing_evidence(
                 request=request, payload=payload, requirement=requirement, decision=decision,
                 primary_plans=primary_plans, l1=l1, mode_plan=mode_plan,
