@@ -29,7 +29,7 @@ from magi.memory.event_contracts import (
     TomDepth,
 )
 from magi.memory.l3.models import L3Candidate
-from magi.personality.loader import IdentityCore
+from magi.personality.loader import IdentityCore, PersonalityConfig
 from magi.personality.persona_journal_service import PersonaJournalService
 from magi.personality.reflection_store import ReflectionStore
 
@@ -334,10 +334,9 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
         updated_at=2,
         identity_revision=1,
         name="Magi",
-        config=SimpleNamespace(
-            description="Thoughtful",
+        config=PersonalityConfig(
+            name="Magi", description="Thoughtful",
             identity_core=IdentityCore(identity_statement="Stay grounded"),
-            idiolect=None,
         ),
     )
     events = [

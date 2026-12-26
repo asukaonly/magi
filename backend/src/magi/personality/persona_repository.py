@@ -269,7 +269,7 @@ class PersonaRepository:
                 # First attachment of a translation preserves the previous journal.
                 core = PersonalityConfig.from_dict(other.get("zh", data)).identity_core
                 has_baseline = locale == "zh" or "zh" in current.config.translations or "zh" not in other
-                changed = has_baseline and current.config.for_locale("zh").identity_core != core
+                changed = has_baseline and current.config.growth_source.identity_core != core
                 now = max(now, math.nextafter(rows[0]["updated_at"], math.inf))
                 await db.execute(
                     """UPDATE personas

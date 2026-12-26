@@ -10,7 +10,7 @@ import pytest
 
 from magi.config.models import PersonalitySettings
 from magi.memory.l0.contracts import AttentionExchange
-from magi.personality.loader import IdentityCore
+from magi.personality.loader import IdentityCore, PersonalityConfig
 from magi.personality.persona_journal_service import PersonaJournalService
 from magi.personality.reflection_situation import ReflectionHints
 from magi.personality.reflection_store import ReflectionStore
@@ -27,8 +27,8 @@ def harness(tmp_path, ensure_db_schema, monkeypatch):
     ensure_db_schema("growth_memory", path)
     settings = PersonalitySettings(enable_background_reflection=True)
     monkeypatch.setattr("magi.personality.persona_journal_service.get_config", lambda: SimpleNamespace(agent=SimpleNamespace(personality=settings)))
-    persona = SimpleNamespace(persona_id="p1", identity_revision=1, updated_at=1, name="Magi", config=SimpleNamespace(
-        description="Quiet and curious", identity_core=IdentityCore("Consider evidence", ["craft"], ["waste"], ["details"]), idiolect=None,
+    persona = SimpleNamespace(persona_id="p1", identity_revision=1, updated_at=1, name="Magi", config=PersonalityConfig(
+        name="Magi", description="Quiet and curious", identity_core=IdentityCore("Consider evidence", ["craft"], ["waste"], ["details"]),
     ))
     events = [{"event_id": "e1", "session_id": "first", "turn_id": "early", "user_id": "u1", "source": "chat", "author_type": "user",
                "content": "Please consider maintenance costs.", "timestamp": time.time()-1800},
@@ -93,10 +93,24 @@ async def test_changed_evidence_cannot_reach_later_context(harness, change):
     assert await h.service.relevant(user_id="u1", persona_id="p1", query="maintenance") == []
 
 
+@pytest.mark.parametrize("first", ["en", "zh"])
+async def test_journal_uses_a_stable_identity_source_independent_of_install_order(harness, first):
+    from magi.personality.persona_seed import load_preset
+
+    h = harness
+    h.persona.config = load_preset("qihao", first)
+    h.persona.name = h.persona.config.name
+    assert await h.service.reflect("u1", "p1") == "completed"
+    persona_prompt = json.loads(h.generate.await_args.args[0])["persona"]
+    assert persona_prompt["name"] == "七号"
+    assert persona_prompt["identity_core"] == load_preset("qihao", "zh").to_dict()["identity_core"]
+    assert h.persona.config.name == ("Seven" if first == "en" else "七号")
+
+
 async def test_renaming_preserves_grounded_thoughts_and_does_not_respend_budget(harness):
     h = harness
     assert await h.service.reflect("u1", "p1") == "completed"
-    h.persona.name = "Another name"
+    h.persona.name = h.persona.config.name = "Another name"
     h.persona.updated_at = 2
     assert len((await h.service.page("u1", "p1")).items) == 1
     assert await h.service.reflect("u1", "p1") == "unchanged_or_budget"
@@ -135,6 +149,7 @@ async def test_active_english_upgrade_preserves_relationship_across_language_and
     command.upgrade(migration, "v1")
     original = load_preset("qihao", "en")
     original.avatar = "old.svg"
+    original.translations.clear()
     h.persona.name, h.persona.config = original.name, original
     h.persona.updated_at = h.persona.identity_revision = 17.625
     with sqlite3.connect(path) as db:

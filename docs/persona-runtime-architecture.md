@@ -410,6 +410,8 @@ two bundled language directories refer to one managed preset. Startup
 fingerprints include sibling translations. Synchronization pins the original
 authoring locale and stores alternate presentations atomically with the
 primary config. The Chinese source owns a bilingual preset's core revision.
+Background reflection and relationship turning-point evaluation use that same
+source regardless of installation order. A custom persona supplies its own source.
 A translation-only refresh advances the editor version and preserves journal
 eligibility. Projecting a locale is read-only. User edits take ownership of
 the selected configuration and stop automatic preset updates. Custom

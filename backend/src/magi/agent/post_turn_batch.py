@@ -481,10 +481,9 @@ class PostTurnBatchProcessor:
                 config = (await PersonaRepository().get(persona_id)).config
             else:
                 config = await self._self_memory.get_core_personality()
+            turning_point = config.growth_source.closeness_growth.turning_point.strip()
         except Exception:
             return None
-        closeness_growth = getattr(config, "closeness_growth", None)
-        turning_point = str(getattr(closeness_growth, "turning_point", "") or "").strip()
         if not turning_point:
             return None
         return {"closeness_turning_point": turning_point}

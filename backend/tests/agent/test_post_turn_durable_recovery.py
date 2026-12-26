@@ -119,6 +119,19 @@ async def runtime(runtime_paths_with_schema, monkeypatch):
     await memory.shutdown()
 
 
+@pytest.mark.asyncio
+async def test_turning_point_depends_on_the_person_and_not_the_installed_language(runtime):
+    from magi.personality.persona_seed import load_preset
+
+    expected = load_preset("qihao", "zh").closeness_growth.turning_point
+    for first in ("en", "zh"):
+        memory = SelfMemory("qihao", persona_id="original", personality_config=load_preset("qihao", first))
+        batch = runtime.service(personality=memory)._batches
+        assert await batch._load_milestone_conditions(
+            SimpleNamespace(state_memory_enabled=True), persona_id="original",
+        ) == {"closeness_turning_point": expected}
+
+
 async def _drain(service):
     assert await service.recover_ready_once() > 0
     assert await service.scheduler.wait_idle(timeout_seconds=5)

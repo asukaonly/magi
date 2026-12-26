@@ -145,6 +145,11 @@ class PersonalityConfig:
     # or preview, or publish them as part of an individual configuration.
     translations: dict[str, PersonalityConfig] = field(default_factory=dict, init=False, repr=False)
 
+    @property
+    def growth_source(self) -> PersonalityConfig:
+        """Select the same authored basis for durable decisions regardless of install order."""
+        return self.for_locale("zh")
+
     def for_locale(self, locale: str) -> PersonalityConfig:
         """Return one authored presentation without changing the stored source."""
         return self.translations.get(locale, self)

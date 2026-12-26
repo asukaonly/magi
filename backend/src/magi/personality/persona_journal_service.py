@@ -446,8 +446,9 @@ class PersonaJournalService:
                         raise _ReflectionRevoked("Journal authorization expired")
 
             try:
+                source = persona.config.growth_source
                 prompt = json.dumps({
-                    "persona": {"name": persona.name, "identity_core": asdict(persona.config.identity_core)},
+                    "persona": {"name": source.name, "identity_core": asdict(source.identity_core)},
                     "previous_thoughts": previous_thoughts,
                     "events": window,
                 }, ensure_ascii=False)
@@ -460,7 +461,7 @@ class PersonaJournalService:
                 batch = ReflectionBatch.model_validate_json(raw)
                 by_id = {event["event_id"]: event for event in events}
                 for draft in batch.thoughts:
-                    if _detect_voice_drift(draft.content, persona.config):
+                    if _detect_voice_drift(draft.content, source):
                         raise ValueError("Reflection does not match persona voice")
                     validate_citations(draft, by_id)
                 batch.thoughts = [draft for draft in batch.thoughts
