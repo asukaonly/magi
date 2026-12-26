@@ -505,6 +505,7 @@ async def adjust_personality(request: PersonaAdjustmentRequest) -> PersonalityRe
             request.current_config,
             request.instruction,
             scope=request.scope,
+            target=request.target,
             target_language=request.target_language,
             intent=request.intent,
             llm_override=_normalize_llm_override(request.llm_override),
@@ -519,8 +520,8 @@ async def adjust_personality(request: PersonaAdjustmentRequest) -> PersonalityRe
     except InvalidPersonaAdjustment as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
-        legacy.logger.error("Persona adjustment failed: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        legacy.logger.error("Persona adjustment failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Persona adjustment failed") from exc
 
 
 @personality_config_core_router.get(

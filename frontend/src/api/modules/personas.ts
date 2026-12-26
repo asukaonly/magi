@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { api, unwrapGatewayPayload, type ApiResponse } from '../client';
 import type { LLMConfig } from './config';
+import type { PreviewTurn, TrialReceipt } from './chatPreview';
 import { getRuntimeConfig } from '@/runtime/config';
 
 // ---------------------------------------------------------------------------
@@ -260,6 +261,10 @@ export interface AIGenerateRequest {
 export interface PersonaAdjustmentRequest {
   current_config: PersonalityConfig;
   instruction: string;
+  target?: {
+    active_register?: TrialReceipt['active_register'];
+    sample?: { history: PreviewTurn[]; question: string; reply: string };
+  };
   scope?: 'auto' | 'voice' | 'expression' | 'behavior';
   target_language?: string;
   intent?: PersonaGenerationIntent;
@@ -666,10 +671,10 @@ export const personasApi = {
     })),
 
   /** Apply a scoped change to an unsaved persona draft. */
-  adjust: (request: PersonaAdjustmentRequest) =>
-    api.post<PersonalityConfig>('/personality/adjust', request, {
-      timeout: 120000,
-    }) as Promise<PersonalityGenerateResponse>,
+  adjust: async (request: PersonaAdjustmentRequest, signal?: AbortSignal): Promise<PersonalityGenerateResponse> =>
+    z.object({ success: z.literal(true), message: z.string(), data: personalityConfigSchema }).parse(
+      await api.post<unknown>('/personality/adjust', request, { timeout: 120000, signal }),
+    ),
 
   /** Start AI personality generation as a background job. */
   startGenerationJob: (request: AIGenerateRequest) =>

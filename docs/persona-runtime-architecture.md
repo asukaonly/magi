@@ -484,6 +484,15 @@ Generation requests carry stable draft and request IDs. Replaying a request ID w
 
 An explicit edit in onboarding uses `POST /api/personality/adjust`. The model proposes a scoped patch. The service filters its top-level fields, merges allowed changes into the current valid draft and returns the updated configuration. Voice and expression requests cannot rename the persona or replace its identity. The service cleans the patch and validates the merged configuration. Generation defaults never fill unrelated fields during adjustment. An invalid or ineffective patch returns 422 and leaves the draft, instruction, and transcript intact. After an effective change the client increments the draft revision, keeps the previous preview answer as a superseded comparison, and re-runs the latest user turn with the new config. Only the accepted answer variant is included in later preview history.
 
+Reply-level edits on the adjustment endpoint may quote a bounded question,
+the selected reply and up to four preceding messages from an isolated trial.
+The sample is untrusted context for the adjustment call only. It is excluded
+from the re-answer prefix and memory. A register can be specified without
+any quoted content. Targeted patches can edit only expressive voice fields
+and existing register behavior within the selected scope. They cannot replace
+identity, examples, relationship progression, reference data, or the opening.
+A target known to the planner confines a behavior change to that register.
+
 Post-generation cleanup corrects deterministic quality issues before validation: remove accidental spaces between CJK characters, localize bootstrap fallbacks to the target language, ensure at least one serious-clamp situational shift exists, and strip any legacy keys. These cleanups are backstops, not a substitute for stage prompts; prompts ask for persona-specific shifts, target-language bootstrap copy, natural low-intensity ordinary baselines, and authentic closeness progression.
 
 Assistant-role framing and configuration-language leakage are final acceptance failures unless the user explicitly requested an assistant role. The integration stage receives any pre-integration findings, then the same deterministic checks run again after integration. A remaining finding receives one focused correction pass and one final recheck; if it still remains, generation fails rather than returning a known-bad persona as successful.

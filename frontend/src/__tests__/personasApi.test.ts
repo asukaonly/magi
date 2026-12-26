@@ -309,3 +309,15 @@ describe('personasApi relationship norms', () => {
     expect(api.delete).toHaveBeenCalledWith('/personas/p-1/relationship/norms/norm-1');
   });
 });
+
+it('rejects incomplete adjustment responses and supports cancellation', async () => {
+  const post = vi.spyOn(api, 'post').mockResolvedValue({ success: true, message: 'ok', data: { name: 'Incomplete' } });
+  try {
+    const signal = new AbortController().signal;
+    const request = { current_config: makeGeneratedConfig(), instruction: 'Shorter' };
+    await expect(personasApi.adjust(request, signal)).rejects.toThrow();
+    expect(post).toHaveBeenCalledWith('/personality/adjust', request, expect.objectContaining({ signal }));
+  } finally {
+    post.mockRestore();
+  }
+});
