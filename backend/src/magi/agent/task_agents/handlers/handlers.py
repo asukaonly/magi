@@ -6,7 +6,6 @@ import asyncio
 import json
 from contextlib import nullcontext
 from copy import deepcopy
-
 from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any, Callable
 
@@ -21,6 +20,7 @@ from ....agent.turn_input import UserTurnInput
 from ....agent.execution.action_claims import requires_claim_review
 from ....agent.execution.function_calling import AgentRunRequest, ExecutionOutcome
 from ....llm.cancellable_client import pre_poll_run_control
+from magi.i18n import catalog_reply_locale, get_current_language, t
 from ....llm.streaming_events import stream_scope
 from ....agent.execution.reasoning import ReasoningPolicy
 from ....agent.execution.run_plan_port import BoundRunPlanReader
@@ -542,8 +542,14 @@ class AgentRunHandler(BaseExecutionHandler):
 
         if outcome.detached:
             if launch is not None and trigger is not None and outcome.snapshot is not None:
+                language = get_current_language(default="") or catalog_reply_locale(request.context.latest_user_message)
+                receipt = ExecutionResult(
+                    mode=request.mode, response_text=t("chat.run.detach.queued", language=language),
+                    root_user_message=request.context.latest_user_message, turn_id=turn_id,
+                    ux_plan=_serialize_ux_plan(request.admission),
+                )
                 try:
-                    return await launch.enqueue_from_request(
+                    task = await launch.enqueue_from_request(
                         request, checkpoint=outcome.snapshot, trigger=trigger, cancel_token=control.abort_token,
                     )
                 except asyncio.CancelledError:
@@ -551,6 +557,13 @@ class AgentRunHandler(BaseExecutionHandler):
                     raise
                 except Exception as exc:
                     logger.warning("Chat handoff failed", error_type=type(exc).__name__)
+                else:
+                    receipt.message_payload = {
+                        "background_task_id": task.task_id,
+                        "background_task_title": task.spec.title,
+                        "background_task_attempt": task.attempt_index,
+                    }
+                    return receipt
             await pre_poll_run_control(control)
             outcome = ExecutionOutcome(
                 status="failed", content="", failure_reason="handoff_failed", iterations=outcome.iterations,

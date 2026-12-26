@@ -90,7 +90,7 @@ async def test_background_wiring_launches_with_shared_store_and_limit(
                 request,
                 trigger=trigger, checkpoint=checkpoint, cancel_token=null_cancel_token(),
             )
-            ids.append(result.message_payload["background_task_id"])
+            ids.append(result.task_id)
         await asyncio.wait_for(three_started.wait(), 2)
         assert wiring.manager.active_count() == 3
         assert wiring.manager.store is wiring.store

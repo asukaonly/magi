@@ -143,6 +143,7 @@
         "requested": "Run cancellation requested"
       },
       "detach": {
+        "queued": "Queued for background work. I’ll let you know when it finishes.",
         "unsupported": "Chat task agent does not support explicit session detaching.",
         "no_active": "No active run to detach",
         "requested": "Run detach requested"

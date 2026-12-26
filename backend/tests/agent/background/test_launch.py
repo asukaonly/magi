@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from magi.config.models import BackgroundTasksSettings
 import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from typing import Any
 
 import pytest
@@ -18,12 +20,13 @@ from magi.agent.background.launch import (
     BackgroundLaunchService,
     build_background_run_fn,
     build_spec_from_request,
-    default_ack_text,
 )
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.control.run_control import RetractRequested
+from magi.i18n import language_context
+from magi.agent.task_agents.handlers.handlers import AgentRunHandler
 from magi_plugin_sdk.run_trigger import RunTrigger
 
 from magi.control.cancel import CancelToken, EventCancelToken, null_cancel_token
@@ -38,7 +41,7 @@ from magi.agent.execution.task_budget import (
 from magi.agent.task_agents.common.contracts import (
     BaseAdmissionDecision,
     CapabilitySelection,
-    ExecutionRequest,
+    PreparedAgentRunRequest,
     IncomingFactKind,
     UserMessagePayload,
 )
@@ -55,7 +58,7 @@ def _make_request(
     tools: list[str] | None = None,
     workspace_path: str | None = None,
     turn_id: str = "turn-1",
-) -> ExecutionRequest:
+) -> PreparedAgentRunRequest:
     payload = UserMessagePayload(
         user_id="u1",
         session_id="s1",
@@ -89,7 +92,7 @@ def _make_request(
         run_kind="chat",
         execution_mode=None,
     )
-    return ExecutionRequest(
+    return PreparedAgentRunRequest(
         mode=None,
         context=context,
         admission=admission,
@@ -124,21 +127,6 @@ async def manager(runtime_paths_with_schema) -> BackgroundTaskManager:
         yield mgr
     finally:
         await mgr.stop()
-
-
-# ----------------------------------------------------------------------
-# default_ack_text
-# ----------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "title,expected",
-    [("analyse commit history", "analyse commit history"), ("", "this task"), ("  ", "this task")],
-)
-def test_acknowledgment_has_a_task_label_and_background_context(title, expected):
-    text = default_ack_text(title)
-    assert expected in text
-    assert "background" in text.lower()
 
 
 # ----------------------------------------------------------------------
@@ -189,6 +177,7 @@ def test_build_spec_rejects_incomplete_checkpoint() -> None:
         ("a" * 200, "a" * 77 + "..."),
         ("Do the thing\nand then some\ncontinued", "Do the thing"),
         ("", "background task"),
+        (" \n ", "background task"),
     ],
 )
 def test_background_title_shortens_display_without_changing_goal(message, expected_title):
@@ -221,18 +210,12 @@ def test_build_spec_honours_timeout_and_iteration_overrides() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("custom_ack", [False, True])
+@pytest.mark.parametrize("language,expected", [("zh-CN", "已加入后台队列"), ("en", "Queued")])
 @pytest.mark.parametrize("external_trigger", [False, True])
 async def test_launch_acknowledges_the_durable_task_with_complete_trigger(
-    manager, custom_ack, external_trigger
+    manager, language, expected, external_trigger, monkeypatch,
 ):
-    ack_inputs = []
-
-    def ack_builder(spec, task):
-        ack_inputs.append((spec.title, task.task_id))
-        return f"OK[{task.task_id}]{spec.title}"
-
-    service = BackgroundLaunchService(manager, ack_builder=ack_builder if custom_ack else None)
+    service = BackgroundLaunchService(manager)
     request = _make_request(
         user_message="deep research job", tools=["web-search"], turn_id="turn-7"
     )
@@ -242,10 +225,11 @@ async def test_launch_acknowledges_the_durable_task_with_complete_trigger(
             priority="foreground", correlation=["turn-7"],
         )
     trigger = request.context.active_run.trigger
-    result = await service.enqueue_from_request(
-        request, checkpoint=_make_checkpoint(turn_id="turn-7"), trigger=trigger,
-        cancel_token=request.context.control.abort_token,
-    )
+    handler = AgentRunHandler(SimpleNamespace(background_launch_service=service))
+    outcome = ExecutionOutcome(status="detached", content="", snapshot=_make_checkpoint(turn_id="turn-7"))
+    monkeypatch.setattr(handler, "_execute_orchestrator_run", AsyncMock(return_value=outcome))
+    with language_context(language):
+        result = await handler.execute(request)
     task_id = result.message_payload["background_task_id"]
     stored = await manager.get_task(task_id)
     assert stored is not None
@@ -263,13 +247,28 @@ async def test_launch_acknowledges_the_durable_task_with_complete_trigger(
         "background_task_title": "deep research job",
         "background_task_attempt": stored.attempt_index,
     }
-    if custom_ack:
-        assert ack_inputs == [("deep research job", task_id)]
-        assert result.response_text == f"OK[{task_id}]deep research job"
-    else:
-        assert ack_inputs == []
-        assert "deep research job" in result.response_text
-        assert "background" in result.response_text.lower()
+    assert result.response_text.startswith(expected)
+    assert "deep research job" not in result.response_text
+
+
+@pytest.mark.asyncio
+async def test_failed_handoff_never_exposes_the_checkpoint_or_reports_success(manager, monkeypatch):
+    service = BackgroundLaunchService(manager)
+    request = _make_request()
+    handler = AgentRunHandler(SimpleNamespace(background_launch_service=service))
+
+    async def redirected(*args, **kwargs):
+        request.context.active_run.trigger.payload["delivery_targets"] = [{"session_id": "other"}]
+        return ExecutionOutcome(status="detached", content="Started", snapshot=_make_checkpoint())
+
+    monkeypatch.setattr(handler, "_execute_orchestrator_run", redirected)
+    result = await handler.execute(request)
+    assert result.execution_outcome["status"] == "failed"
+    assert result.execution_outcome["failure_reason"] == "handoff_failed"
+    assert result.execution_outcome["snapshot"] is None
+    assert not result.response_text
+    assert "background_task_id" not in result.message_payload
+    assert await manager.store.list_tasks() == []
 
 
 # ----------------------------------------------------------------------

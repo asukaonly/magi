@@ -1405,7 +1405,8 @@ acknowledgement. A later run cannot consume an earlier turn's button click.
 The handler captures the admitted trigger before execution. Handoff checks
 the speaker, session, root turn, run ID, revision and trigger against the
 admission snapshot and forwards the live abort token through the pending
-task transaction. It never looks up a new recipient by session after running.
+task transaction. The chat handler acknowledges queue admission only after
+the manager returns the task ID. The acknowledgement omits the user's prompt. It never looks up a new recipient by session after running.
 Its launch service requires the complete `AgentRunCheckpoint`; it never rebuilds
 a chat prompt from a goal string or silently falls back to a generic headless
 prompt. Scheduled, batch, and other standalone background work construct their

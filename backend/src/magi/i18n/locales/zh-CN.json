@@ -143,6 +143,7 @@
         "requested": "已请求取消当前运行"
       },
       "detach": {
+        "queued": "已加入后台队列，结束后会通知你。",
         "unsupported": "聊天任务 Agent 不支持显式转入后台运行。",
         "no_active": "当前没有可转入后台的运行",
         "requested": "已请求将当前运行转入后台"
