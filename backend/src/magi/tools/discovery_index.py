@@ -197,14 +197,14 @@ class ToolDiscoveryIndex:
         *,
         query: str,
         limit: int,
-        current_tools: list[str] | None = None,
+        include_names: set[str] | None = None,
         excluded_names: set[str] | None = None,
     ) -> list[dict[str, Any]]:
         query_text = str(query or "").strip()
         query_lower = query_text.lower()
         query_token_list = tokenize_discovery_text(query_text)
         query_tokens = set(query_token_list)
-        excluded = set(current_tools or []) | set(excluded_names or set())
+        excluded = excluded_names or set()
         corpus = [
             (
                 index,
@@ -212,7 +212,7 @@ class ToolDiscoveryIndex:
                 tokenize_discovery_text(candidate.search_text, include_english_aliases=False),
             )
             for index, candidate in enumerate(self._candidates)
-            if candidate.name not in excluded
+            if candidate.name not in excluded and (include_names is None or candidate.name in include_names)
         ]
         stats = _build_bm25_stats([tokens for _, _, tokens in corpus])
         scored: list[tuple[float, int, ToolDiscoveryCandidate]] = []

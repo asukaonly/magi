@@ -92,6 +92,7 @@ class _RegisteredToolExecutionRequest:
     skill_preapproval_rules: tuple[ToolRule, ...]
     parent_dialogue: str = ""
     allow_memory_lookup: bool = False
+    discovery_exclusions: frozenset[str] = frozenset()
     verify_plan_item: Callable[[str, tuple[str, ...]], bool] | None = None
 
     @property

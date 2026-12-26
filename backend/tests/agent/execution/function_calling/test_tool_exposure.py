@@ -338,7 +338,6 @@ async def test_deferred_tools_can_be_discovered_sequentially_in_one_run(runtime,
             name="find-relevant-tools",
             arguments={
                 "query": query,
-                "current_tools": sorted(names),
                 "limit": 1,
             },
         )

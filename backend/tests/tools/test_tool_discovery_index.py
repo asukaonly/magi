@@ -176,8 +176,7 @@ def test_discovery_index_excludes_current_and_internal_tools(tmp_path) -> None:
     results = index.search(
         query="weather forecast",
         limit=4,
-        current_tools=["weather"],
-        excluded_names={"weather-planning"},
+        excluded_names={"weather", "weather-planning"},
     )
 
     assert results == []

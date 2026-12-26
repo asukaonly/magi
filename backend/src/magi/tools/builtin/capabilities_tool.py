@@ -3,7 +3,7 @@ Capabilities Tool - List all available tools and skills
 """
 from typing import Dict, Any, List
 from ..schema import Tool, ToolSchema, ToolExecutionContext, ToolResult, ToolParameter, ParameterType
-from ..registry import tool_registry
+from ..registry import ToolRegistry
 
 
 class CapabilitiesTool(Tool):
@@ -13,11 +13,13 @@ class CapabilitiesTool(Tool):
     Lists all available tools and skills with their descriptions.
     """
 
+    _tool_registry_ref: ToolRegistry
+
     def _init_schema(self) -> None:
         """initialize Schema"""
         self.schema = ToolSchema(
             name="get-capabilities",
-            description="List all available tools and skills. Use this to discover what capabilities are available.",
+            description="List tools and skills you can request. Calls still require authorization.",
             category="system",
             version="1.0.0",
             author="Magi Team",
@@ -67,11 +69,16 @@ class CapabilitiesTool(Tool):
         tools_list: List[Dict[str, Any]] = []
         skills_list: List[Dict[str, Any]] = []
 
+        registry = self._tool_registry_ref
+        requestable = registry.requestable_names(context)
+
         # Get tools
         if filter_type in ["all", "tools"]:
-            tool_names = tool_registry.list_tools(category=category)
+            tool_names = registry.list_tools(category=category)
             for name in tool_names:
-                info = tool_registry.get_tool_info(name)
+                if name not in requestable:
+                    continue
+                info = registry.get_tool_info(name)
                 if info:
                     tools_list.append({
                         "name": info["name"],
@@ -83,8 +90,10 @@ class CapabilitiesTool(Tool):
 
         # Get skills
         if filter_type in ["all", "skills"]:
-            for skill_name in tool_registry.get_skill_names():
-                metadata = tool_registry.get_skill_metadata(skill_name)
+            for skill_name in registry.get_skill_names():
+                if skill_name not in requestable:
+                    continue
+                metadata = registry.get_skill_metadata(skill_name)
                 if metadata:
                     # Apply category filter if specified
                     if category and metadata.category != category:

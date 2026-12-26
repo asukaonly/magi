@@ -147,6 +147,7 @@ def _prepare_registered_tool_execution_request(
     cancel_token: CancelToken | None,
     recent_messages: list[dict[str, Any]] | None,
     skill_preapproval_rules: tuple[ToolRule, ...],
+    discovery_exclusions: frozenset[str] = frozenset(),
     plan_evidence: PlanEvidence | None = None,
     allow_memory_lookup: bool = False,
 ) -> _RegisteredToolExecutionRequest:
@@ -160,6 +161,7 @@ def _prepare_registered_tool_execution_request(
     arguments = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
     arguments = _inject_memory_query_context(tool_name, arguments, recent_messages)
     return _RegisteredToolExecutionRequest(
+        discovery_exclusions=discovery_exclusions,
         allow_memory_lookup=allow_memory_lookup,
         verify_plan_item=plan_evidence if tool_name == "todo_write" else None,
         parent_dialogue=_parent_dialogue(recent_messages) if tool_name == "agent" else "",
@@ -206,6 +208,7 @@ class FunctionCallingToolExecutionMixin:
         cancel_token: CancelToken | None = None,
         recent_messages: list[dict[str, Any]] | None = None,
         skill_preapproval_rules: tuple[ToolRule, ...] = (),
+        discovery_exclusions: frozenset[str] = frozenset(),
         plan_evidence: PlanEvidence | None = None,
         allow_memory_lookup: bool = False,
     ) -> ToolCallResult:
@@ -229,6 +232,7 @@ class FunctionCallingToolExecutionMixin:
             cancel_token=cancel_token,
             recent_messages=recent_messages,
             plan_evidence=plan_evidence,
+            discovery_exclusions=discovery_exclusions,
             allow_memory_lookup=allow_memory_lookup,
             skill_preapproval_rules=skill_preapproval_rules,
         )

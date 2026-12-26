@@ -183,6 +183,17 @@ class PermissionGateway:
     # Public API
     # ------------------------------------------------------------------
 
+    def may_request_tool(self, tool_name: str, *, session_id: str | None) -> bool:
+        """Hide unconditional denials without pre-approving an unknown invocation.
+
+        As in find_match, the first applicable rule wins. An earlier specific
+        allow leaves at least one possible invocation for the actual gate.
+        """
+        for rule in self._rules.list_rules(session_id=session_id):
+            if rule.tool_name == tool_name and (rule.allow or not rule.matcher):
+                return rule.allow
+        return True
+
     async def gate(
         self,
         *,

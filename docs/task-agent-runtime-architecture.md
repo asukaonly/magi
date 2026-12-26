@@ -758,7 +758,15 @@ measures provider messages and reserves generation space for chat, task executio
 
 If the first surface is insufficient, the model may use the resident,
 bounded `find-relevant-tools` capability during the loop. Metadata retrieval and
-L4 advisory reranking happen only inside that explicit discovery step. The
+L4 advisory reranking happen only inside that explicit discovery step.
+The registry filters candidates before scoring using the live run scope,
+model visibility, role, feature flags and blanket denials. The host supplies
+loaded and suppressed names. Neither a prior success rate nor the privileges
+of the search invocation determine target permissions. No query or final
+recommendation cache survives the search, and a run without memory access
+does not consult L4. A recommendation is only a requestable candidate.
+A schema must still fit and each call passes the argument-specific permission
+gate and the registry's live execution checks. The
 runtime admits expansions within the model's schema capacity and the shared task
 budget, without a separate fixed expansion count. Discovery defaults to two
 recommendations but accepts larger requests. It adds `verify` alongside discovered

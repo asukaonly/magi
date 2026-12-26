@@ -6,6 +6,7 @@ import asyncio
 import logging
 import json
 import time
+from functools import partial
 from dataclasses import replace
 from typing import Any
 
@@ -153,6 +154,11 @@ class _RegisteredToolExecutor:
             },
             execution_preset=request.execution_preset,
             parent_dialogue=request.parent_dialogue,
+            discovery_exclusions=request.discovery_exclusions,
+            may_request_tool=(
+                partial(self._host._resolve_permission_gateway().may_request_tool, session_id=request.session_id)
+                if request.tool_name in {"find-relevant-tools", "get-capabilities"} else None
+            ),
             verify_plan_item=request.verify_plan_item,
             before_dispatch=self._host.dispatch_check if request.tool_name == "agent" else None,
             allow_memory_lookup=request.allow_memory_lookup,

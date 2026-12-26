@@ -10,7 +10,6 @@ import pytest
 from magi.agent.execution.child_preset import ChildRunPreset
 from magi.agent.workers.worker_manager import ChildRunCoordinator
 from magi.agent.workers.worker_state import WorkerRunState
-from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool
 from magi.tools.builtin.web_fetch_tool import WebFetchTool
 from magi.tools.builtin.web_search_tool import WebSearchTool
 from magi.tools.registry import ToolRegistry
@@ -208,14 +207,11 @@ async def test_clear_boundary_erases_builtin_tool_caches() -> None:
     registry = ToolRegistry()
     registry.register(WebSearchTool)
     registry.register(WebFetchTool)
-    registry.register(FindRelevantToolsTool)
 
     search = registry.get_tool("web-search")
     fetch = registry.get_tool("web-fetch")
-    discovery = registry.get_tool("find-relevant-tools")
     assert isinstance(search, WebSearchTool)
     assert isinstance(fetch, WebFetchTool)
-    assert isinstance(discovery, FindRelevantToolsTool)
 
     search._turn_query_cache["turn"] = {("provider", "query", 1): 1.0}
     search._query_result_counts[("provider", "query", 1)] = (1.0, 1)
@@ -227,17 +223,12 @@ async def test_clear_boundary_erases_builtin_tool_caches() -> None:
         1.0,
         {"content": "private"},
     )
-    discovery._discovery_cache[("session", "private")] = (
-        1.0,
-        {"tools": ["private"]},
-    )
 
     async with registry.user_content_clear_boundary():
         assert search._turn_query_cache == {}
         assert search._query_result_counts == {}
         assert search._result_cache == {}
         assert fetch._fetch_cache == {}
-        assert discovery._discovery_cache == {}
 
 
 @pytest.mark.asyncio

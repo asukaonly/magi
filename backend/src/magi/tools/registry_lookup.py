@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional
 
-from .schema import Tool
+from magi.core.tool_scope import run_allows_tool
+from .schema import Tool, ToolExecutionContext
 from .registry_stats import ToolExecutionStats
 
 if TYPE_CHECKING:
@@ -94,6 +95,27 @@ class ToolRegistryLookupMixin:
             tools = [name for name in tools if self._tool_passes_feature_gate(name, enabled_set)]
 
         return tools
+
+    def requestable_names(self, context: ToolExecutionContext) -> set[str]:
+        """Current candidates before ranking. No permissions are granted here."""
+        names = set()
+        role = context.env_vars.get("role", "guest")
+        permitted = context.may_request_tool
+
+        def in_scope(name: str) -> bool:
+            return run_allows_tool(context.execution_preset, name, memory=context.allow_memory_lookup)
+
+        for name in self.list_tools(enabled_features=context.enabled_features):
+            roles = self._tool_instances[name].get_schema().allowed_roles
+            if roles and role not in roles:
+                continue
+            if in_scope(name) and (permitted is None or permitted(name)):
+                names.add(name)
+        for skill in self._skills:
+            canonical = f"skill_{skill}"
+            if in_scope(canonical) and (permitted is None or permitted(canonical)):
+                names.add(skill)
+        return names
 
     def get_tool_info(self, tool_name: str) -> Optional[dict[str, Any]]:
         """

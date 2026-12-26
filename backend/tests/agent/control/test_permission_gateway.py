@@ -401,3 +401,39 @@ async def test_remote_approval_is_one_shot_even_for_a_claimed_read(risk):
     assert len(prompter.calls) == 2
     assert prompter.calls[0].to_dict()["allow_once_only"] is True
     assert not rules.list_rules(session_id="owner")
+
+
+@pytest.mark.asyncio
+async def test_discovery_honors_blanket_denials_without_requesting_approval() -> None:
+    from functools import partial
+    from magi.core.tool_context import ToolExecutionContext
+    from magi.tools.builtin.capabilities_tool import CapabilitiesTool
+    from magi.tools.builtin.file_edit_tool import FileEditTool
+    from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool
+    from magi.tools.registry import ToolRegistry
+
+    prompter = _StubPrompter(UserPromptResponse(allow=False))
+    gateway, rules = await _make_gateway(mode=PermissionMode.ALL, prompter=prompter)
+    registry = ToolRegistry()
+    for cls in (CapabilitiesTool, FindRelevantToolsTool, FileEditTool):
+        registry.register(cls)
+    finder = registry.get_tool("find-relevant-tools")
+    listing = registry.get_tool("get-capabilities")
+    context = ToolExecutionContext(
+        agent_id="chat", may_request_tool=partial(gateway.may_request_tool, session_id="owner")
+    )
+    params = {"query": "file_edit"}
+    try:
+        for matcher in ({"path": "private"}, {}):
+            await rules.add(PermissionRule(
+                rule_id=f"restricted-{len(matcher)}", tool_name="file_edit", scope=PermissionScope.SESSION,
+                matcher=matcher, allow=False,
+            ), session_id="owner")
+            candidates = (await finder.execute(params, context)).data["recommended_tools"]
+            names = {item["name"] for item in (await listing.execute({}, context)).data["tools"]}
+            assert ("file_edit" in candidates) == bool(matcher)
+            assert ("file_edit" in names) == bool(matcher)
+        assert gateway.may_request_tool("file_edit", session_id="other")
+        assert not prompter.calls
+    finally:
+        await rules.close()

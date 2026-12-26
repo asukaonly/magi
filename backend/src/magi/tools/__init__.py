@@ -17,7 +17,6 @@ from .schema import (
 )
 from .registry import ToolRegistry, tool_registry
 from .tool_hint_resolver import ToolHintResolver
-from .recommender import ToolRecommender, ScenarioType
 
 # Import built-in tools
 from .builtin.bash_tool import BashTool
@@ -70,8 +69,6 @@ __all__ = [
     # Auxiliary Model (replaces old ToolSelector)
 
     # Recommendation engine
-    "ToolRecommender",
-    "ScenarioType",
 
     # Dynamic tool
     "DynamicTool",
