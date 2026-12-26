@@ -797,7 +797,7 @@ async def test_conversation_scope_boundary_blocks_only_the_selected_session(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "failure,expected_error",
-    [(RuntimeError("boom"), "RuntimeError: boom"), (asyncio.TimeoutError(), "timeout")],
+    [(RuntimeError("boom"), "EXECUTION_ERROR"), (asyncio.TimeoutError(), "timeout")],
     ids=["exception", "timeout"],
 )
 async def test_failed_execution_persists_error_and_notifies_once(
@@ -1485,5 +1485,27 @@ async def test_handle_published_after_admission_before_dispatch(runtime_paths_wi
             task = await manager.enqueue(_make_spec(), on_admitted=notify)
             await _wait_until(_status_reaches(store, task.task_id, BackgroundTaskStatus.SUCCEEDED))
             assert observed == [("published", task.task_id), ("started", task.task_id)]
+    finally:
+        await manager.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["uncertain_effect", "unverified_effect", "shell_job_pending"])
+async def test_unreconciled_effect_is_not_a_retriable_attempt(runtime_paths_with_schema, reason):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+
+    async def run_fn(task, token):
+        return BackgroundTaskRunResult(
+            status=BackgroundTaskStatus.FAILED, error=reason, summary="Check the original destination."
+        )
+
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings())
+    await manager.start()
+    try:
+        task = await manager.enqueue(_make_spec())
+        await _wait_until(_status_reaches(store, task.task_id, BackgroundTaskStatus.FAILED))
+        assert await manager.retry(task.task_id) is None
+        terminal = await store.get_task(task.task_id)
+        assert terminal.attempt_index == 0 and not manager.can_retry(terminal)
     finally:
         await manager.stop()

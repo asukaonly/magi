@@ -287,6 +287,7 @@ async def test_pending_job_cannot_publish_a_false_final_or_start_unfunded_repair
             step_outcome=FunctionCallingStepOutcome(status="completed", iteration=2, content=claim),
         )
     assert result is not None and not result.succeeded
+    assert result.failure_reason == "shell_job_pending"
     assert "命令" in result.content and "job-private" not in result.content and claim not in result.content
     events = [event.event_type for event in state.journal.events]
     assert AgentRunEventType.REPAIR_EXHAUSTED in events

@@ -9,6 +9,7 @@ import pytest
 from magi.agent.background import (
     BackgroundTaskManager,
     BackgroundTaskSpec,
+    BackgroundTaskStatus,
     BackgroundTaskStore,
     BackgroundTaskTriggerSource,
 )
@@ -392,8 +393,11 @@ async def test_run_fn_rejects_blocked_agent_outcome() -> None:
         )
     )
 
-    with pytest.raises(RuntimeError, match="blocked.*uncertain"):
-        await run_fn(task, null_cancel_token())
+    result = await run_fn(task, null_cancel_token())
+    assert result.status is BackgroundTaskStatus.FAILED
+    assert result.error == "uncertain_effect"
+    assert result.summary == "Completion was blocked."
+    assert result.result_payload == {"status": "blocked", "iterations": 0}
 
 
 @pytest.mark.asyncio

@@ -604,7 +604,10 @@ class FunctionCallingLoopRunner:
                 decision, step_outcome.content,
                 user_input=state.owner_input or run_input.turn.text, evidence=state.tool_evidence,
             ),
-            failure_reason="repair_budget_unavailable" if needs_repair else decision.reason_code,
+            failure_reason=(
+                "repair_budget_unavailable"
+                if needs_repair and decision.reason_code != "shell_job_pending" else decision.reason_code
+            ),
             error_text=" ".join(decision.observations),
             tool_failures=list(state.tool_failures),
             iterations=step_outcome.iteration,

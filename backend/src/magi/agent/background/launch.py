@@ -328,11 +328,15 @@ def build_background_run_fn(
                 )
             )
         summary = (outcome.content or "").strip()
-        if outcome.status == "cancelled":
+        if outcome.status in {"cancelled", "retracted"}:
             raise asyncio.CancelledError
         if outcome.status != "completed":
-            detail = str(outcome.error_text or outcome.failure_reason or outcome.status).strip()
-            raise RuntimeError(f"agent run ended with {outcome.status}: {detail}")
+            return BackgroundTaskRunResult(
+                status=BackgroundTaskStatus.FAILED,
+                error=outcome.failure_reason or outcome.status,
+                summary=summary or None,
+                result_payload={"status": outcome.status, "iterations": outcome.iterations},
+            )
         if spec.execution_preset and spec.execution_preset.startswith("child_"):
             preset = ChildRunPreset(spec.execution_preset.removeprefix("child_"))
             try:

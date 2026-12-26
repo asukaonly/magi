@@ -2017,6 +2017,11 @@ Restart cancels queued attempts whose in-process grant has expired before
 notifying any attempt listeners. Batch and scheduled runs require a matching
 trigger, origin, preset and live authority at admission and dispatch. An
 absent authority blocks the attempt and never enables manual task retry.
+A blocked completion preserves its category, any user-facing explanation
+and the number of iterations. The manager rejects direct retries for
+uncertain effects, effects without a trusted receipt and commands still
+running, including when finalization had no repair budget. Exception
+messages are not forwarded as task errors.
 A forked skill publishes one pending chat record with the durable task ID
 between admission and queue dispatch. A blocked admission cannot produce a
 placeholder. Publication failure cancels the admitted task before execution.

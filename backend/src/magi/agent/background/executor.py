@@ -27,6 +27,7 @@ import structlog
 
 from magi.control.cancel import CancelToken, EventCancelToken
 from magi.core.deadline import Deadline
+from ..execution.failures import execution_failure_code
 from .contracts import (
     BackgroundTask,
     BackgroundTaskEvent,
@@ -137,9 +138,10 @@ class BackgroundTaskExecutor:
                 await self._transition_to_failed(task, reason="timeout")
             return task
         except Exception as exc:  # noqa: BLE001 - terminal catch
-            reason = self._classify_error(exc)
-            logger.exception(
+            reason = execution_failure_code(exc)
+            logger.error(
                 "background task failed",
+                error_type=type(exc).__name__,
                 bg_task_id=task.task_id,
                 bg_attempt=task.attempt_index,
                 reason=reason,
@@ -232,11 +234,3 @@ class BackgroundTaskExecutor:
                 message=reason,
             ),
         )
-
-    @staticmethod
-    def _classify_error(exc: BaseException) -> str:
-        message = str(exc).strip()
-        qualified = f"{type(exc).__name__}"
-        if message:
-            return f"{qualified}: {message}"
-        return qualified

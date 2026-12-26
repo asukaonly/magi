@@ -653,6 +653,16 @@ class BackgroundTaskManager:
             ),
         )
 
+    def can_retry(self, task: BackgroundTask) -> bool:
+        """Only the owner can reauthorize a protected run or reconcile an uncertain effect."""
+        return (
+            self.accepting_work
+            and task.status in {BackgroundTaskStatus.FAILED, BackgroundTaskStatus.CANCELLED}
+            and not task.spec.requires_authorization
+            and not self._authority.is_managed(task.spec)
+            and task.error not in {"uncertain_effect", "unverified_effect", "shell_job_pending"}
+        )
+
     async def retry(self, task_id: str) -> BackgroundTask | None:
         """Re-queue a terminal task as a new attempt.
 
@@ -664,14 +674,7 @@ class BackgroundTaskManager:
         async with self._admission_lock:
             self._require_accepting_work()
             task = await self._store.get_task(task_id)
-            if task is None or task.spec.requires_authorization:
-                return None
-            if self._authority.is_managed(task.spec):
-                return None
-            if task.status not in (
-                BackgroundTaskStatus.FAILED,
-                BackgroundTaskStatus.CANCELLED,
-            ):
+            if task is None or not self.can_retry(task):
                 return None
             self._assert_admitted(task_id=task.task_id, spec=task.spec)
             previous = task.status

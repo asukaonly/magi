@@ -178,9 +178,10 @@ async def test_background_task_failure_broadcasts(
     persisted = await store.get_task(task.task_id)
     assert persisted is not None
     assert persisted.status is BackgroundTaskStatus.FAILED
-    assert persisted.error and "network timeout" in persisted.error
+    assert persisted.error == "WORKER_TIMEOUT"
 
     assert len(trace_store.records) == 1
     payload = json.loads(trace_store.records[0].payload_json)
     assert payload["status"] == "failed"
-    assert "network timeout" in (payload["error"] or "")
+    assert payload["error"] == "WORKER_TIMEOUT"
+    assert "network timeout" not in trace_store.records[0].payload_json
