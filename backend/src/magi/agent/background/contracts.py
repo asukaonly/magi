@@ -160,6 +160,8 @@ class BackgroundTaskSpec:
     """
 
     def __post_init__(self) -> None:
+        if type(self.max_iterations) is not int or self.max_iterations <= 0:
+            raise ValueError("Background iteration limit must be a positive integer")
         if self.timeout_seconds is not None and (type(self.timeout_seconds) is not int or self.timeout_seconds <= 0):
             raise ValueError("Background timeout must be a positive integer")
         if self.execution_preset == "chat":
@@ -259,7 +261,7 @@ class BackgroundTaskSpec:
             ),
             priority=int(data.get("priority") or 0),
             serial_task_ids=tuple(data["serial_task_ids"]),
-            max_iterations=int(data.get("max_iterations") or 20),
+            max_iterations=data["max_iterations"],
             timeout_seconds=data.get("timeout_seconds"),
             task_budget_root_turn_id=(
                 str(data["task_budget_root_turn_id"])

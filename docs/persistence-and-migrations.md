@@ -948,6 +948,7 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 |-------------|------|------------------------|
 | `chat` | `v21_outbound_redaction` | per-target delivery intents and content-scrubbing receipt retention |
 | `background_tasks` | `v4` | tool-effect intent/completion ledger with explicit uncertain crash recovery |
+| `background_tasks` | `v6` | fence pre-upgrade work without a verifiable live grant. Preserve history and budgets, discard unsent completion snapshots, cancel protected pending rows on recovery and require a new request instead of retry |
 | `batch` | `v3` | retire handler aliases and item lease clocks, fence unfinished pre-upgrade work |
 | `channels` | `v3` | connection and thread scoped session bindings |
 | `runtime_trace` | `v12` | durable questions, atomic answer arbitration and frozen notification intents |

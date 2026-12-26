@@ -1371,7 +1371,11 @@ async def test_live_authorization_is_bound_to_queued_attempt(runtime_paths_with_
         release.set()
         result = await asyncio.wait_for(terminal, 5)
         assert entered.is_set() == (when in {"running", "authorized"})
-        if when == "authorized":
+        if when == "restart":
+            assert result.status == BackgroundTaskStatus.CANCELLED
+            assert result.cancel_reason == "authorization_expired"
+            assert result.started_at is None and not result.result_payload
+        elif when == "authorized":
             assert result.status == BackgroundTaskStatus.SUCCEEDED and result.summary == "private-result"
         else:
             assert result.status == BackgroundTaskStatus.FAILED and not result.summary and not result.result_payload

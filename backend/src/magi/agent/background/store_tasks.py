@@ -279,10 +279,8 @@ class BackgroundTaskRowStoreMixin:
         now = time.time()
         statuses = [
             BackgroundTaskStatus.RUNNING, BackgroundTaskStatus.CANCELLING,
-            BackgroundTaskStatus.SUSPENDED_WAITING_USER,
+            BackgroundTaskStatus.SUSPENDED_WAITING_USER, BackgroundTaskStatus.PENDING,
         ]
-        if cancel_pending:
-            statuses.append(BackgroundTaskStatus.PENDING)
         placeholders = ",".join("?" for _ in statuses)
         async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
             db.row_factory = aiosqlite.Row
@@ -296,12 +294,15 @@ class BackgroundTaskRowStoreMixin:
             for row in rows:
                 task = self._row_to_task(row)
                 previous = task.status
-                if previous in {BackgroundTaskStatus.CANCELLING, BackgroundTaskStatus.PENDING}:
+                if previous is BackgroundTaskStatus.PENDING:
+                    if not cancel_pending and not task.spec.requires_authorization:
+                        continue
                     task.status = BackgroundTaskStatus.CANCELLED
-                    reason = (
-                        "background_disabled" if previous is BackgroundTaskStatus.PENDING
-                        else task.cancel_reason or "user_requested"
-                    )
+                    reason = "background_disabled" if cancel_pending else "authorization_expired"
+                    task.cancel_reason = reason
+                elif previous is BackgroundTaskStatus.CANCELLING:
+                    task.status = BackgroundTaskStatus.CANCELLED
+                    reason = task.cancel_reason or "user_requested"
                     task.cancel_reason = reason
                 else:
                     task.status = BackgroundTaskStatus.FAILED
