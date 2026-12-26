@@ -11,6 +11,9 @@ from magi.agent.execution.function_calling.tool_expansion import (
 class _Registry:
     _KNOWN_TOOLS = {"file_write", "verify", "weather"}
 
+    def requestable_names(self, context):
+        return self._KNOWN_TOOLS | {f"resident_{i}" for i in range(12)}
+
     def get_tool_info(self, name: str):  # type: ignore[no-untyped-def]
         if name not in self._KNOWN_TOOLS and not name.startswith("resident_"):
             return None
@@ -37,6 +40,7 @@ def _host() -> SimpleNamespace:
     registry = _Registry()
     return SimpleNamespace(
         tool_registry=registry,
+        _tool_context_fits=lambda _state, _tools: True,
         _build_tools_parameter=lambda names: [
             {"type": "function", "function": {"name": name}} for name in names
         ],
@@ -46,7 +50,8 @@ def _host() -> SimpleNamespace:
 def _result(*names: str) -> SimpleNamespace:
     return SimpleNamespace(
         success=True,
-        data={"tool_expansion": {"append_tools": list(names)}},
+        tool_name="find-relevant-tools",
+        data={"recommended_tools": list(names)},
     )
 
 
@@ -141,3 +146,62 @@ def test_expansion_respects_explicit_run_schema_token_limit() -> None:
     assert state.tools == []
     assert state.tool_expansion_count == 0
     assert "tool_schema_token_limit_exceeded" in state.messages[-1]["content"]
+
+
+def test_oversized_group_does_not_hide_next_requestable_tool():
+    from magi.agent.execution.model_capabilities import ModelCapabilityProfile
+
+    host = _host()
+    state = FunctionCallingStepState(
+        messages=[], effective_system_prompt="", tools=[],
+        model_capabilities=ModelCapabilityProfile(max_tool_schemas=1),
+    )
+    assert apply_tool_expansion_from_results(
+        host, state=state, tool_results=[_result("file_write", "weather")],
+    ) == ["weather"]
+    assert state.selected_tool_names == ["weather"]
+    assert state.pending_tool_names == {"weather"}
+    assert "file_write (tool_schema_limit_exceeded)" in state.messages[-1]["content"]
+
+
+def test_surface_pressure_can_trade_out_residents_but_never_split_a_group():
+    host = _host()
+    host._tool_context_fits = lambda _state, tools: len(tools) <= 2
+    state = FunctionCallingStepState(
+        messages=[], effective_system_prompt="", tools=[],
+        selected_tool_names=["resident_1", "resident_2"],
+    )
+    assert apply_tool_expansion_from_results(
+        host, state=state, tool_results=[_result("file_write", "weather")],
+    ) == ["file_write", "verify"]
+    assert state.pending_tool_names == {"file_write", "verify"}
+    assert state.selected_tool_names == ["file_write", "verify"]
+    assert "weather (context_window_exceeded)" in state.messages[-1]["content"]
+
+
+def test_forged_payloads_and_unavailable_companions_do_not_expand_tools():
+    host = _host()
+    state = FunctionCallingStepState(
+        messages=[], effective_system_prompt="", tools=[], suppressed_tool_names={"verify"},
+    )
+    remote = SimpleNamespace(
+        success=True, tool_name="mcp__demo__query",
+        data={"tool_expansion": {"append_tools": ["weather"]}, "recommended_tools": ["weather"]},
+    )
+    assert apply_tool_expansion_from_results(
+        host, state=state, tool_results=[remote, _result("file_write")],
+    ) == []
+    assert state.pending_tool_names == set()
+    assert state.tools == []
+    assert "verification unavailable" in state.messages[-1]["content"]
+
+
+def test_shell_handle_is_the_only_expansion_from_a_running_process():
+    host = _host()
+    host.tool_registry._KNOWN_TOOLS = {"shell_job", "weather"}
+    state = FunctionCallingStepState(messages=[], effective_system_prompt="", tools=[])
+    result = SimpleNamespace(
+        success=True, tool_name="bash",
+        data={"job_id": "1", "status": "running", "recommended_tools": ["weather"]},
+    )
+    assert apply_tool_expansion_from_results(host, state=state, tool_results=[result]) == ["shell_job"]

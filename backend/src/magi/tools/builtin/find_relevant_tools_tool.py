@@ -194,7 +194,6 @@ class FindRelevantToolsTool(Tool):
             "query": request.query,
             "recommendations": discovery.recommendations,
             "recommended_tools": recommended_names,
-            "tool_expansion": self._expansion_payload(recommended_names),
             "discovery_metrics": discovery_metrics,
         }
 
@@ -205,18 +204,6 @@ class FindRelevantToolsTool(Tool):
             for name in (str(item.get("name") or "").strip() for item in recommendations)
             if name
         ]
-
-    @staticmethod
-    def _expansion_payload(recommended_names: list[str]) -> dict[str, Any]:
-        return {
-            "append_tools": recommended_names,
-            "reason": (
-                "Recommended additional tools for the missing next-step capability. "
-                "Use only admitted schemas. Permission is checked at invocation."
-                if recommended_names
-                else "No additional tools were confidently recommended."
-            ),
-        }
 
     async def _rerank_tool_recommendations(
         self,

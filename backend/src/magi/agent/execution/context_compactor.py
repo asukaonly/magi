@@ -389,13 +389,14 @@ class ContextCompactor:
         messages: List[Dict[str, Any]],
         *,
         prompt_overhead: Any | None = None,
+        include_observed: bool = True,
     ) -> ContextWindowUsage:
         """Measure the complete provider-facing input against the active budget."""
         return measure_provider_prompt_usage(
             self._current_budget(),
             messages,
             prompt_overhead=prompt_overhead,
-            observed_input_tokens=self._last_input_tokens,
+            observed_input_tokens=self._last_input_tokens if include_observed else None,
         )
 
     # -- decision -------------------------------------------------------------

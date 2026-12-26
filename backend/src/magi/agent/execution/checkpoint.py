@@ -33,6 +33,7 @@ class AgentRunCheckpoint:
     owner_input: str = field(default="", repr=False)
     selected_tool_names: list[str] = field(default_factory=list)
     required_tool_names: set[str] = field(default_factory=set)
+    pending_tool_names: set[str] = field(default_factory=set)
     repair_iterations: int = 0
     tool_evidence: list[ToolExecutionEvidence] = field(default_factory=list)
     tool_failures: list[dict[str, Any]] = field(default_factory=list)
@@ -77,6 +78,7 @@ class AgentRunCheckpoint:
             "owner_input": self.owner_input,
             "selected_tool_names": list(self.selected_tool_names),
             "required_tool_names": sorted(self.required_tool_names),
+            "pending_tool_names": sorted(self.pending_tool_names),
             "repair_iterations": self.repair_iterations,
             "tool_evidence": [item.to_dict() for item in self.tool_evidence],
             "tool_failures": deepcopy(self.tool_failures),
@@ -116,6 +118,7 @@ class AgentRunCheckpoint:
             owner_input=str(value["owner_input"]),
             selected_tool_names=[str(item) for item in value["selected_tool_names"]],
             required_tool_names={str(item) for item in value["required_tool_names"]},
+            pending_tool_names={str(item) for item in value["pending_tool_names"]},
             repair_iterations=int(value["repair_iterations"]),
             tool_evidence=[
                 ToolExecutionEvidence.from_dict(dict(item)) for item in value["tool_evidence"]

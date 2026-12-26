@@ -9,7 +9,6 @@ from typing import Any
 
 from magi.control.provider import resolve_control_session_store
 from magi.core.logger import get_logger
-from magi.core.tool_scope import scoped_tools
 from magi.core.tool_context import ToolExecutionContext
 from magi.tools.system_tools import STATE_MANAGED_TOOLS
 
@@ -22,6 +21,23 @@ from .step_models import FunctionCallingStepState
 logger = get_logger(__name__)
 
 
+def requestable_tool_names(
+    host: Any, *, preset: str, agent_id: str, session_id: str | None, memory: bool,
+) -> set[str]:
+    """Re-evaluate current target visibility without opening permission prompts."""
+    gateway = getattr(host, "permission_gateway", None)
+    if gateway is None and getattr(host, "_permission_gateway_provider", None) is not None:
+        gateway = host._resolve_permission_gateway()
+    context = ToolExecutionContext(
+        agent_id=agent_id,
+        execution_preset=preset,
+        allow_memory_lookup=memory,
+        may_request_tool=partial(gateway.may_request_tool, session_id=session_id) if gateway is not None else None,
+    )
+    names: set[str] = host.tool_registry.requestable_names(context)
+    return names
+
+
 async def refresh_contextual_tools(
     host: Any,
     *,
@@ -30,7 +46,7 @@ async def refresh_contextual_tools(
 ) -> bool:
     """Refresh state-owned controls without widening a child driver's tool set."""
     registry = getattr(host, "tool_registry", None)
-    if registry is None or not callable(getattr(registry, "list_tools", None)):
+    if registry is None or not callable(getattr(registry, "requestable_names", None)):
         return False
     profile = run_input.model_capabilities or ModelCapabilityProfile.from_model_context(
         getattr(host, "_active_model_context", None)
@@ -38,20 +54,10 @@ async def refresh_contextual_tools(
     if not profile.supports_tool_calls:
         return False
 
-    lookup = getattr(registry, "requestable_names", None)
-    if callable(lookup):
-        gateway = getattr(host, "permission_gateway", None)
-        if gateway is None and getattr(host, "_permission_gateway_provider", None) is not None:
-            gateway = host._resolve_permission_gateway()
-        may_request = getattr(gateway, "may_request_tool", None)
-        registered = lookup(ToolExecutionContext(
-            agent_id=run_input.execution_agent_id,
-            execution_preset=run_input.execution_preset,
-            allow_memory_lookup=state.allow_memory_lookup,
-            may_request_tool=partial(may_request, session_id=run_input.session_id) if may_request else None,
-        ))
-    else:
-        registered = set(registry.list_tools())
+    registered = requestable_tool_names(
+        host, preset=run_input.execution_preset, agent_id=run_input.execution_agent_id,
+        session_id=run_input.session_id, memory=state.allow_memory_lookup,
+    )
     selected = set(state.selected_tool_names)
     root_chat = run_input.execution_preset == "chat" and run_input.parent_run_id is None
     contextual: set[str] = set()
@@ -80,7 +86,6 @@ async def refresh_contextual_tools(
         and (name not in STATE_MANAGED_TOOLS or name in contextual)
     ]
     names.extend(sorted(contextual - set(names) - state.suppressed_tool_names))
-    names = scoped_tools(run_input.execution_preset, names, memory=state.allow_memory_lookup)
     tools = host._build_tools_parameter(names)
     if names == state.selected_tool_names and tools == state.tools:
         return False

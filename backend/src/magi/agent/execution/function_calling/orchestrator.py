@@ -498,6 +498,15 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
                 compacted_count += 1
         return compacted_count
 
+    def _tool_context_fits(self, state: FunctionCallingStepState, tools: list[dict[str, Any]]) -> bool:
+        """Measure a proposed tool catalog without applying it or mutating usage."""
+        usage: ContextWindowUsage = self._context_compactor.measure_usage(
+            state.messages,
+            prompt_overhead={"system_prompt": state.effective_system_prompt, "tools": tools},
+            include_observed=False,
+        )
+        return usage.fits_input_capacity
+
     def _drop_lower_priority_optional_tools_until_fit(
         self,
         state: FunctionCallingStepState,
@@ -508,10 +517,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         surface = fit_tool_surface(
             self, state,
             profile=state.model_capabilities or ModelCapabilityProfile.from_model_context(self._active_model_context),
-            fits_context=lambda tools: self._context_compactor.measure_usage(
-                state.messages,
-                prompt_overhead={"system_prompt": state.effective_system_prompt, "tools": tools},
-            ).fits_input_capacity,
+            fits_context=lambda tools: self._tool_context_fits(state, tools),
         )
         return [] if surface.issue else surface.apply(state)
 
@@ -678,6 +684,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             owner_input=state.owner_input,
             selected_tool_names=list(state.selected_tool_names),
             required_tool_names=set(state.required_tool_names),
+            pending_tool_names=set(state.pending_tool_names),
             repair_iterations=state.repair_iterations,
             tool_evidence=list(state.tool_evidence),
             tool_failures=[dict(item) for item in state.tool_failures],

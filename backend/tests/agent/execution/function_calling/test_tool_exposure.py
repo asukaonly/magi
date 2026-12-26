@@ -477,3 +477,77 @@ async def test_missing_attachment_and_disappearing_verifier_fail_closed(runtime)
     assert registry.unregister("verify")
     outcome = await executor.run(request)
     assert outcome.failure_reason == "required_tool_unavailable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window", [8192, 16384, 128000])
+@pytest.mark.parametrize("allow_write", [True, False])
+async def test_discover_then_request_and_verify_real_workspace_write(runtime, tmp_path, window, allow_write):
+    import json
+    from agent.control.test_permission_gateway import _make_gateway, UserPromptResponse
+    from magi.control.settings import PermissionMode
+    from magi.llm.model_context import ModelContextProfile, ResolvedModel
+
+    registry = runtime[0].tool_registry
+    prompts = []
+    target = tmp_path / "sample.json"
+
+    async def decide(request, **_kwargs):
+        prompts.append(request.tool_name)
+        return UserPromptResponse(allow=allow_write or request.tool_name != "file_write")
+
+    gateway, rules = await _make_gateway(mode=PermissionMode.ALL, prompter=decide)
+    model = ResolvedModel(
+        SimpleNamespace(model_name="offline", provider_name="test"),
+        ModelContextProfile("test", "offline", window, 2048),
+    )
+    runner = FunctionCallingOrchestrator(
+        tool_registry=registry, active_model_provider=lambda: model, permission_gateway=gateway,
+    )
+    seen = []
+
+    async def reply(**kwargs):
+        seen.append({tool["function"]["name"] for tool in kwargs["tools"]})
+        if len(seen) == 1:
+            name, params = "find-relevant-tools", {"query": "file_write", "limit": 1}
+            assert "file_write" not in seen[0]
+        elif len(seen) == 2:
+            assert {"file_write", "verify"}.issubset(seen[1])
+            assert "file_write" not in prompts
+            name, params = "file_write", {"path": str(target), "content": '{"ready":true}'}
+        elif len(seen) == 3 and allow_write:
+            name, params = "verify", {"mode": "paths", "paths": [str(target)]}
+        else:
+            return {"content": "Verified." if allow_write else "Permission denied."}
+        assert name in seen[-1]
+        call = ToolCall(id=f"call-{len(seen)}", name=name, arguments=params)
+        return {
+            "assistant_message": {"role": "assistant", "content": "", "tool_calls": [{
+                "id": call.id, "type": "function",
+                "function": {"name": name, "arguments": json.dumps(params)},
+            }]},
+            "tool_calls": [call],
+        }
+
+    runner._call_llm_with_tools = reply
+    resolution = CapabilityResolver(registry).resolve()
+    try:
+        result = await run_agent(
+            runner, turn=UserTurnInput(text="Write sample.json and verify it."), user_id="alice",
+            system_prompt="Test discovery", session_id="session-a",
+            execution_workspace=str(tmp_path), selected_tools=list(resolution.initial_exposed_tools),
+            capability_resolution=resolution.to_event_payload(),
+            model_capabilities=ModelCapabilityProfile(max_tool_schemas=3),
+            max_iterations=5,
+        )
+        assert prompts.count("file_write") == 1
+        if allow_write:
+            assert target.read_bytes() == b'{"ready":true}'
+            assert result.status == "completed", result
+            assert len(seen) == 4
+        else:
+            assert not target.exists()
+            assert result.status != "completed"
+        assert all(len(tools) <= 3 for tools in seen)
+    finally:
+        await rules.close()

@@ -50,7 +50,6 @@ def fit_tool_surface(
     *,
     profile: ModelCapabilityProfile,
     additions: tuple[str, ...] = (),
-    protected: frozenset[str] = frozenset(),
     fits_context: Callable[[list[dict[str, Any]]], bool] | None = None,
 ) -> ToolSurface:
     """Find a deterministic subcatalog without dropping a required tool.
@@ -59,7 +58,7 @@ def fit_tool_surface(
     indivisible. Never degrade a tool-using run to a silent text-only call.
     """
     names = list(dict.fromkeys([*state.selected_tool_names, *additions]))
-    required = state.required_tool_names.union(protected, additions)
+    required = state.required_tool_names.union(state.pending_tool_names, additions)
     if "exit_plan_mode" in state.contextual_resident_tools:
         required.add("exit_plan_mode")
     if not required.issubset(names):

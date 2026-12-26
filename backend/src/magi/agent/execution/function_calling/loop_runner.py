@@ -252,6 +252,8 @@ class FunctionCallingLoopRunner:
         state.owner_input = checkpoint.owner_input if checkpoint else run_input.turn.text
         state.run_id = run_input.run_id
         state.owner_id = run_input.user_id
+        state.execution_preset = run_input.execution_preset
+        state.execution_agent_id = run_input.execution_agent_id
         state.session_id = run_input.session_id
         state.requires_authorization = run_input.before_dispatch is not None
         state.allow_memory_lookup = run_input.allow_memory_lookup
@@ -262,6 +264,7 @@ class FunctionCallingLoopRunner:
         }
         if checkpoint is not None:
             state.required_tool_names.update(checkpoint.required_tool_names)
+            state.pending_tool_names.update(checkpoint.pending_tool_names)
         state.model_capabilities = run_input.model_capabilities
         state.reasoning_policy = run_input.reasoning_policy
         if checkpoint is not None:

@@ -43,7 +43,6 @@ class TestFindRelevantToolsTool:
 
         assert result.success is True
         assert result.data["recommended_tools"] == ["weather"]
-        assert result.data["tool_expansion"]["append_tools"] == ["weather"]
 
     @pytest.mark.asyncio
     async def test_tool_discovers_english_calendar_skill_from_chinese_query(self, tmp_path) -> None:
@@ -143,7 +142,6 @@ class TestFindRelevantToolsTool:
         assert search.call_args.kwargs["query"] == "calendar slots"
         assert result.success
         assert result.data["recommended_tools"] == ["calendar-availability", "web-search"]
-        assert result.data["tool_expansion"]["append_tools"] == ["calendar-availability", "web-search"]
 
     @pytest.mark.asyncio
     async def test_advisory_both_reranks_available_candidates_and_excludes_open_breakers(self):
@@ -205,7 +203,6 @@ class TestFindRelevantToolsTool:
         assert baseline.success and result.success
         assert baseline.data["recommended_tools"] == ["web-search", "web-fetch"]
         assert result.data["recommended_tools"] == ["weather", "web-fetch"]
-        assert result.data["tool_expansion"]["append_tools"] == ["weather", "web-fetch"]
         advisory.assert_awaited_once_with(
             tool_names=["web-search", "web-fetch", "weather"], task_context="weather lookup"
         )
@@ -242,7 +239,6 @@ class TestFindRelevantToolsTool:
         ):
             denied = await tool.execute(params, context.model_copy(update=policy))
             assert denied.data["recommended_tools"] == []
-            assert denied.data["tool_expansion"]["append_tools"] == []
         monkeypatch.setattr(get_config().tools.bash, "enabled", False)
         disabled = await tool.execute(params, context)
         assert disabled.data["recommended_tools"] == []
@@ -395,5 +391,4 @@ class TestFindRelevantToolsTool:
         )
 
         assert result.success is True
-        assert set(result.data["tool_expansion"]["append_tools"]) == set(names)
         assert result.data["discovery_metrics"]["recommended_count"] == 4

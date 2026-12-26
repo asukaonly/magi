@@ -608,6 +608,7 @@ def test_build_step_state_tracks_selected_tool_names() -> None:
 @pytest.mark.asyncio
 async def test_execute_with_tools_drops_ephemeral_context_after_first_tool_loop(monkeypatch) -> None:
     orchestrator = _build_orchestrator()
+    orchestrator.tool_registry = _MemoryToolRegistry()
     llm_message_snapshots: list[str] = []
 
     async def _fake_call_llm_with_tools(**kwargs):  # type: ignore[no-untyped-def]
@@ -982,6 +983,8 @@ async def test_step_executor_appends_tools_recommended_by_find_relevant_tools(mo
         get_tool_info=lambda name: {"name": name, "description": f"{name} desc", "category": "test", "parameters": []}
         if name in {"memory_query", "find-relevant-tools", "weather"}
         else None,
+        requestable_names=lambda context: {"memory_query", "find-relevant-tools", "weather"},
+        get_tool=_FakeToolRegistry().get_tool,
         is_skill=lambda _name: False,
     )
     monkeypatch.setattr(
@@ -1025,10 +1028,7 @@ async def test_step_executor_appends_tools_recommended_by_find_relevant_tools(mo
             success=True,
             data={
                 "recommendations": [{"name": "weather", "type": "tool"}],
-                "tool_expansion": {
-                    "append_tools": ["weather"],
-                    "reason": "Need historical weather lookup after memory recall.",
-                },
+                "recommended_tools": ["weather"],
             },
             execution_time=0.01,
         )

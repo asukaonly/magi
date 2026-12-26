@@ -24,8 +24,11 @@ class FunctionCallingStepState:
     tools: list[dict[str, Any]]
     selected_tool_names: list[str] = field(default_factory=list)
     required_tool_names: set[str] = field(default_factory=set)
+    pending_tool_names: set[str] = field(default_factory=set)
     iteration: int = 0
     owner_id: str = ""
+    execution_preset: str = "chat"
+    execution_agent_id: str = "chat_agent"
     session_id: str | None = None
     requires_authorization: bool = False
     allow_memory_lookup: bool = True

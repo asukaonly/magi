@@ -265,6 +265,9 @@ class FunctionCallingStepExecutor:
         if control is not None:
             if control.retract_signal.is_requested() or await control.cancel_token.is_cancelled():
                 return None, FunctionCallingStepOutcome(status="aborted", iteration=iteration)
+        # A real model decision consumed the new schemas. A host-only
+        # observation or a suspended step must leave this protection intact.
+        state.pending_tool_names.clear()
         return response, None
 
     async def _handle_non_tool_response(

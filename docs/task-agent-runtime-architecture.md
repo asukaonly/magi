@@ -766,17 +766,18 @@ of the search invocation determine target permissions. No query or final
 recommendation cache survives the search, and a run without memory access
 does not consult L4. A recommendation is only a requestable candidate.
 A schema must still fit and each call passes the argument-specific permission
-gate and the registry's live execution checks. The
-runtime admits expansions within the model's schema capacity and the shared task
-budget, without a separate fixed expansion count. Discovery defaults to two
-recommendations but accepts larger requests. It adds `verify` alongside discovered
-local-write or unknown-effect capabilities without displacing a requested tool,
-and records `CAPABILITIES_EXPANDED`; it does not restart semantic
-routing. This intentionally changes the tool-schema prefix only for a run that
-has produced evidence that its stable initial surface is insufficient.
-Each expansion preserves previously admitted tools and checks the active model's
-schema count and token limits before changing the surface. Rejected expansions
-leave the surface unchanged and report the reason in typed Working Context.
+gate and the registry's live execution checks.
+
+Discovery defaults to two recommendations and accepts larger requests. The host
+accepts ranked recommendations from the finder and the fixed job-management
+capability for a running shell handle. Other tool results cannot expand the
+catalog. Each candidate travels with its verification dependency. The host
+checks schema count, schema tokens and remaining prompt space for each group.
+It can evict optional schemas under pressure. A rejected group leaves other
+groups intact and gives a reason in typed Working Context. Newly admitted
+groups stay protected until a model decision sees them, including across a
+checkpoint. `CAPABILITIES_EXPANDED` records the additions and effective catalog.
+The shared task budget continues to govern model calls.
 
 ## `AgentRunRequest`
 
