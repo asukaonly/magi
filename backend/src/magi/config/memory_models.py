@@ -682,6 +682,7 @@ class HistoryPerformanceSettings(BaseModel):
     prewarm: bool | None = None
 
 
+ExternalMemoryUse = Literal["query_only", "chat_association"]
 OwnerChannelRef = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
@@ -690,6 +691,7 @@ class MemorySettings(BaseModel):
 
     db_path: str = Field(default_factory=lambda: str(get_magi_home() / "data/memory"))
     retention_days: int = Field(default=90, ge=1)
+    external_memory_use: ExternalMemoryUse = "query_only"
     owner_channel_refs: list[OwnerChannelRef] = Field(default_factory=list, max_length=64)
     history_behavior: MemoryHistoryBehavior = Field(default=MemoryHistoryBehavior.ARCHIVE)
     history_performance: HistoryPerformanceSettings = Field(default_factory=HistoryPerformanceSettings)

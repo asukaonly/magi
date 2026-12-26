@@ -144,7 +144,7 @@ async def probe(memory, shared_db, session, question, *, expected, names, adapte
     assert "跟随对方的语言" in request.system_prompt
     port = _HostMemoryQueryPort()
     port._service = service
-    capabilities = ToolCapabilities(memory_query=port, personal_retrieval=personal_port(port))
+    capabilities = ToolCapabilities(memory_query=port, personal_retrieval=personal_port(port, owner=USER))
     tool_context = ToolExecutionContext(
         agent_id=USER,
         env_vars={"user_id": USER, "session_id": session},

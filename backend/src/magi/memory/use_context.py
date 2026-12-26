@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 import json
 from typing import Any, Literal
 
 from ..config import get_config
+from ..config.memory_models import ExternalMemoryUse
 
 Purpose = Literal["chat", "lookup", "portrait", "reflection", "thread"]
 OWNER_PRIVATE = "owner_private"
@@ -20,6 +21,7 @@ def _revision(agent: Any) -> str:
     # Retain no configuration text or secrets in the cache namespace.
     values = (
         agent.memory.privacy_filter.model_dump(mode="json"),
+        agent.memory.external_memory_use,
         sorted(agent.memory.owner_channel_refs),
         agent.personality.enable_state_memory,
     )
@@ -38,6 +40,7 @@ class UseContext:
     policy_revision: str
     audience: str
     explicit_lookup: bool
+    external_memory_use: ExternalMemoryUse
     _agent: Any = field(repr=False, compare=False)
     _verify_delivery: Callable[[], Awaitable[bool]] | None = field(repr=False, compare=False)
 
@@ -51,7 +54,7 @@ class UseContext:
         agent = get_config().agent
         return cls(
             owner_id, sender_ref, persona_id, purpose, visibility_scope, _revision(agent), audience,
-            explicit_lookup, agent, verify_delivery,
+            explicit_lookup, agent.memory.external_memory_use, agent, verify_delivery,
         )
 
     @property
@@ -74,8 +77,18 @@ class UseContext:
         # A reload invalidates an in-flight use even if a grant was removed and re-added.
         return agent is self._agent and _revision(agent) == self.policy_revision
 
+    @property
+    def allows_external(self) -> bool:
+        """Explicit authority belongs only to the lookup, never to the rest of that turn."""
+        return self.purpose == "lookup" or (
+            self.purpose in {"chat", "portrait"} and self.external_memory_use == "chat_association"
+        )
+
     def allows_event(self, event: Mapping[str, Any]) -> bool:
-        return self.permits_private(event.get("user_id")) and private_original(event, self.owner_id)
+        return (
+            self.permits_private(event.get("user_id")) and private_original(event, self.owner_id)
+            and (self.allows_external or native_chat(event))
+        )
 
     async def recheck(self) -> None:
         """Re-verify the audience after asynchronous work and before any provider call."""
@@ -85,6 +98,14 @@ class UseContext:
 
 
 _current: ContextVar[UseContext | None] = ContextVar("memory_use", default=None)
+
+
+def native_chat(event: Mapping[str, Any]) -> bool:
+    metadata = event.get("metadata_json") or {}
+    return (
+        event.get("source") == "chat" and event.get("memory_domain") != "external_activity"
+        and isinstance(metadata, Mapping) and "history_import" not in metadata
+    )
 
 
 def private_original(event: Mapping[str, Any], owner: str | None) -> bool:
@@ -110,6 +131,7 @@ def bind_use(use: UseContext) -> Iterator[UseContext]:
     parent = current_use()
     if parent and (parent.owner_id != use.owner_id or parent.sender_ref != use.sender_ref
                    or parent.visibility_scope != use.visibility_scope or parent.audience != use.audience
+                   or parent.external_memory_use != use.external_memory_use
                    or parent.purpose != use.purpose or parent.explicit_lookup != use.explicit_lookup
                    or parent._verify_delivery is not use._verify_delivery or not use.current()
                    or (parent.persona_id and parent.persona_id != use.persona_id) or not parent.current()):
@@ -117,5 +139,21 @@ def bind_use(use: UseContext) -> Iterator[UseContext]:
     token = _current.set(use)
     try:
         yield use
+    finally:
+        _current.reset(token)
+
+
+@asynccontextmanager
+async def model_lookup(user_id: str | None) -> AsyncIterator[UseContext]:
+    """Only the root user's explicit request can broaden a model tool's purpose."""
+    parent = current_use()
+    if not parent or not parent.permits_private(user_id) or parent.purpose not in {"chat", "lookup"}:
+        raise PermissionError("Memory tools require an authenticated owner turn")
+    use = replace(parent, purpose="lookup") if parent.explicit_lookup else parent
+    await use.recheck()
+    token = _current.set(use)
+    try:
+        yield use
+        await use.recheck()
     finally:
         _current.reset(token)

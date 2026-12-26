@@ -7,7 +7,7 @@ from magi.memory.hybrid_retrieval.models import RetrievalPayload
 from magi.plugins.sources import SourceRegistry
 
 
-def personal_port(memory_port):
+def personal_port(memory_port, *, owner=None):
     async def query(request):
         value = await memory_port.query(request)
         if isinstance(value, RetrievalPayload):
@@ -24,5 +24,15 @@ def personal_port(memory_port):
         resolve_names=memory_port.get_canonical_names,
     )
     async def retrieve(request, *, source_scope, retrieval_policy, context):
-        return await service.retrieve(request, source_scope=source_scope, retrieval_policy=retrieval_policy)
+        from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use, current_use, model_lookup
+
+        if owner is None:
+            return await service.retrieve(request, source_scope=source_scope, retrieval_policy=retrieval_policy)
+        # These journey fixtures bypass the channel and chat admission steps.
+        with bind_use(current_use() or UseContext.capture(
+            owner_id=owner, sender_ref=owner, persona_id=None, purpose="chat",
+            visibility_scope=OWNER_PRIVATE, explicit_lookup=True,
+        )):
+            async with model_lookup(request.user_id):
+                return await service.retrieve(request, source_scope=source_scope, retrieval_policy=retrieval_policy)
     return SimpleNamespace(retrieve=retrieve)

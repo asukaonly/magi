@@ -30,6 +30,17 @@ from magi.plugins.operation_authorization import InstalledOperationAuthorizer, b
 from magi.plugins.process_broker import CapabilityDenied
 
 
+@pytest.fixture(autouse=True)
+def owner_turn():
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+
+    with bind_use(UseContext.capture(
+        owner_id="local_user", sender_ref="local_user", persona_id=None, purpose="chat",
+        visibility_scope=OWNER_PRIVATE, explicit_lookup=True,
+    )):
+        yield
+
+
 def context(**updates):
     connection = PluginConnection(
         connection_id="conn", plugin_id="example", display_name="Example", enabled=True

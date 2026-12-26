@@ -2462,6 +2462,15 @@
           "entity_semantic_edges": {
             "$ref": "#/components/schemas/EntitySemanticEdgeConfigModel"
           },
+          "external_memory_use": {
+            "default": "query_only",
+            "enum": [
+              "query_only",
+              "chat_association"
+            ],
+            "title": "External Memory Use",
+            "type": "string"
+          },
           "graph_spreading": {
             "$ref": "#/components/schemas/GraphSpreadingConfigModel"
           },
@@ -2516,6 +2525,7 @@
         "required": [
           "db_path",
           "retention_days",
+          "external_memory_use",
           "owner_channel_refs",
           "history_behavior",
           "history_performance",

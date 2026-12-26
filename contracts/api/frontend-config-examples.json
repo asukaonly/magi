@@ -306,6 +306,7 @@
         "entity_semantic_edges": {
           "enabled": false
         },
+        "external_memory_use": "query_only",
         "graph_spreading": {
           "enabled": true
         },
@@ -802,6 +803,7 @@
           "entity_semantic_edges": {
             "enabled": false
           },
+          "external_memory_use": "query_only",
           "graph_spreading": {
             "enabled": true
           },

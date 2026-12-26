@@ -1088,3 +1088,35 @@ class TestPlugin(TestPlugin):
         assert result.items[0].text == "travel"
     finally:
         await instance.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_worker_callback_retains_only_its_host_invocation_context(plugin_setup, monkeypatch):
+    from contextvars import ContextVar
+    from functools import partial
+
+    marker = ContextVar("audience", default="unbound")
+    monkeypatch.setattr(ProcessPluginProxy, "_launch", lambda *args: None)
+    proxy = ProcessPluginProxy(*plugin_setup)
+    loop = asyncio.get_running_loop()
+
+    async def read():
+        result = marker.get()
+        marker.set("changed")
+        return result
+
+    try:
+        parents = []
+        for audience in ("a", "b"):
+            token = marker.set(audience)
+            parent, _ = proxy._begin("tool", {}, timeout=10, identity=None, loop=loop, tool_context=object())
+            parents.append(parent)
+            marker.reset(token)
+        values = await asyncio.gather(*(
+            loop.run_in_executor(None, partial(proxy._run_host_callback, read(), parent=key, loop=loop, timeout=5))
+            for key in parents + parents
+        ))
+        assert values == ["a", "b", "a", "b"]
+        assert marker.get() == "unbound"
+    finally:
+        proxy._callbacks.shutdown()

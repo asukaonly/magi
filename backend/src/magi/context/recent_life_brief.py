@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 import json
 import math
@@ -281,6 +282,7 @@ class RecentLifeBrief:
     source_count: int = 0
     excluded_local_only_count: int = 0
     redacted: bool = False
+    before_dispatch: Callable[[], Awaitable[None]] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(slots=True)
@@ -343,7 +345,7 @@ class RecentLifeBriefService:
             owner_id=normalized_user_id, sender_ref=normalized_user_id, persona_id=None,
             purpose="chat", visibility_scope=OWNER_PRIVATE,
         )
-        if use.purpose != "chat" or not use.permits_private(normalized_user_id):
+        if use.purpose != "chat" or not use.allows_external or not use.permits_private(normalized_user_id):
             return RecentLifeBrief()
         effective_local = (
             bool(is_local_provider)
@@ -353,6 +355,23 @@ class RecentLifeBriefService:
         current_time = float(now if now is not None else time.time())
         token = self._invalidation_token()
         cache_key = (normalized_user_id, effective_local, use.cache_partition)
+        def checked(value: RecentLifeBrief, as_of: float) -> RecentLifeBrief:
+            if not value.entries and not value.recent_user_context_cue:
+                return value
+
+            async def verify() -> None:
+                await use.recheck()
+                revision = self._invalidation_token()
+                if revision != token:
+                    refreshed = await self._compute_brief(
+                        user_id=normalized_user_id, now=as_of, is_local_provider=effective_local,
+                    )
+                    if refreshed != value or revision != self._invalidation_token():
+                        raise RuntimeError("Recent activity evidence changed before dispatch")
+                    await use.recheck()
+
+            return replace(value, before_dispatch=verify)
+
         cached = self._cache.get(cache_key)
         if (
             cached is not None
@@ -360,7 +379,7 @@ class RecentLifeBriefService:
             and (current_time - cached.created_at) < self._ttl_seconds
             and current_time >= cached.created_at
         ):
-            return cached.brief
+            return checked(cached.brief, cached.created_at)
 
         brief = await self._compute_brief(
             user_id=normalized_user_id,
@@ -374,7 +393,7 @@ class RecentLifeBriefService:
         if len(self._cache) >= 64:
             self._cache.pop(next(iter(self._cache)))
         self._cache[cache_key] = _CacheEntry(token=post_token, created_at=current_time, brief=brief)
-        return brief
+        return checked(brief, current_time)
 
     async def _compute_brief(
         self,

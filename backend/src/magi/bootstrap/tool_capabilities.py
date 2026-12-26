@@ -143,6 +143,12 @@ class _HostEnvironmentPort:
 
 class _HostPersonalRetrievalPort:
     async def retrieve(self, request, *, source_scope, retrieval_policy, context):
+        from magi.memory.use_context import model_lookup
+
+        async with model_lookup(request.user_id):
+            return await self._retrieve(request, source_scope=source_scope, retrieval_policy=retrieval_policy, context=context)
+
+    async def _retrieve(self, request, *, source_scope, retrieval_policy, context):
         from magi.awareness.retrieval.service import PersonalRetrievalService
         from magi.core.container import get_container
         from magi.identity import CANONICAL_LOCAL_USER
@@ -186,11 +192,20 @@ class _HostMemoryQueryPort:
         return self._service
 
     async def query(self, request):
-        return await self._get_service().query(request)
+        from magi.memory.use_context import model_lookup
+
+        async with model_lookup(request.user_id):
+            return await self._get_service().query(request)
 
     async def get_canonical_names(self, entity_ids):
         from magi.memory.l2.entities.catalog.lookup import get_canonical_names
-        return await get_canonical_names(self._get_service().memory_db_path, entity_ids)
+        from magi.memory.use_context import current_use, model_lookup
+
+        parent = current_use()
+        async with model_lookup(parent.owner_id if parent else None) as use:
+            if not use.allows_external:
+                return {}
+            return await get_canonical_names(self._get_service().memory_db_path, entity_ids)
 
     def project_historical_recall(
         self,

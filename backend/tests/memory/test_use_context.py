@@ -68,3 +68,86 @@ async def test_reference_lookup_narrows_metadata_and_rechecks_live_policy(monkey
         cfg.agent.memory.owner_channel_refs.clear()
         cfg = cfg.model_copy(deep=True)
         assert not use.current()
+
+
+@pytest.mark.asyncio
+async def test_external_scope_is_attached_to_the_authorized_operation_only(monkeypatch):
+    from magi.memory.hybrid_retrieval.models import RetrievalPayload
+    from magi.memory.hybrid_retrieval.retained_scope import current_retained_scope
+    from magi.memory.use_context import model_lookup
+
+    monkeypatch.setattr(get_config().agent.memory, "external_memory_use", "query_only")
+    use = _private()
+    chat = {"user_id": "u", "source": "chat"}
+    external = [
+        {**chat, "metadata_json": {"history_import": {"confirmed_role": "self"}}},
+        {**chat, "memory_domain": "external_activity"}, {**chat, "source": "diary"},
+    ]
+    request = RetrievalQuery(user_id="u", query="old records")
+    service = HybridRetrievalService.__new__(HybridRetrievalService)
+
+    async def search(q):
+        scope = current_retained_scope()
+        if current_use().allows_external:
+            assert scope is None
+            assert not q.source_filters
+        else:
+            assert scope and scope.allows(chat)
+            assert not any(scope.allows(row) for row in external)
+            assert q.source_filters == ["chat"]
+        return RetrievalPayload()
+
+    service._query = AsyncMock(side_effect=search)
+    with pytest.raises(PermissionError):
+        async with model_lookup("u"):
+            pytest.fail("Unbound tool")
+    for explicit in (False, True):
+        with bind_use(replace(use, explicit_lookup=explicit)):
+            await service.query(request)
+            assert not current_use().allows_external
+            await service.query(replace(request, source_filters=["diary"]))
+            with pytest.raises(PermissionError):
+                async with model_lookup("other"):
+                    pytest.fail("Wrong owner")
+            async with model_lookup("u") as active:
+                assert active.allows_external == explicit
+                await service.query(request)
+            assert current_use().purpose == "chat" and not current_use().allows_external
+    assert service._query.await_count == 4
+    assert not request.source_filters
+    monkeypatch.setattr(get_config().agent.memory, "external_memory_use", "chat_association")
+    automatic = _private()
+    assert not use.current() and use.cache_partition != automatic.cache_partition
+    assert all(automatic.allows_event(row) for row in external)
+    assert not any(replace(automatic, purpose="reflection").allows_event(row) for row in external)
+    with bind_use(automatic):
+        async with model_lookup("u"):
+            await service.query(request)
+
+
+@pytest.mark.asyncio
+async def test_profile_checks_every_original_before_mixing_assertions(monkeypatch):
+    from magi.memory.portrait.authorized import authorized_assertions
+
+    def item(*ids):
+        return dict(entity_id="user:u", entity_type="user", evidence_events=list(ids))
+
+    rows = [item("chat"), item("chat", "external"), item("removed"), item("corrected"), item(),
+            {**item("chat"), "entity_id": "user:v"}, {**item(), "source_domain": "settings_profile"}]
+    events = [dict(user_id="u", source=source, event_id=key, content="checked", l1_retrieval_scope="fact_authoritative")
+              for key, source in (("chat", "chat"), ("external", "diary"), ("corrected", "chat"))]
+    memory = SimpleNamespace(
+        l1=SimpleNamespace(fetch_events=AsyncMock(return_value=events)),
+        l2=SimpleNamespace(
+            db_path="test", list_current_assertions=AsyncMock(return_value=rows),
+            active_correction_evidence_event_ids=AsyncMock(return_value={"corrected"}),
+        ),
+    )
+    for mode, indexes in [("query_only", [6, 0]), ("chat_association", [6, 0, 1])]:
+        monkeypatch.setattr(get_config().agent.memory, "external_memory_use", mode)
+        use = _private()
+        with bind_use(use):
+            assert await authorized_assertions(memory, "u") == [rows[i] for i in indexes]
+        with bind_use(replace(use, purpose="thread")):
+            assert not await authorized_assertions(memory, "u")
+    assert memory.l1.fetch_events.await_count == 2

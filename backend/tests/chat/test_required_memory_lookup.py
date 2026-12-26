@@ -402,7 +402,7 @@ async def test_registered_query_finds_a_real_record_in_another_session(
             )
         query = _HostMemoryQueryPort()
         query._service = HybridRetrievalService(memory)
-        caps = ToolCapabilities(memory_query=query, personal_retrieval=personal_port(query))
+        caps = ToolCapabilities(memory_query=query, personal_retrieval=personal_port(query, owner="owner"))
         monkeypatch.setattr(
             "magi.agent.execution.function_calling._registered_tool_execution.build_tool_capabilities", lambda: caps,
         )

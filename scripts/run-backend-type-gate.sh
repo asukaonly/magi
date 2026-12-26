@@ -323,7 +323,7 @@ BOUNDARY_TARGETS=(
   magi/memory/l2/models.py
   magi/memory/l2/pipeline/extraction_contracts.py magi/memory/l2/reviews magi/memory/l3/models.py
   magi/memory/layers magi/memory/portability/models.py magi/memory/portrait
-  magi/memory/post_turn_contracts.py
+  magi/memory/post_turn_contracts.py magi/context/user_profile_service.py
   # plugins
   magi/plugins/base.py magi/plugins/connection_settings.py magi/plugins/contracts.py
   magi/plugins/history_importers.py magi/plugins/i18n.py magi/plugins/icon_assets.py

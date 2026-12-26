@@ -7,6 +7,7 @@ identity, context paths and broker; the child owns every plugin Python object.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FutureTimeout
 from dataclasses import dataclass, replace
 import inspect
@@ -104,6 +105,7 @@ class _Invocation:
     progress: Any = None
     tool_context: Any = None
     storage_handler: Any = None
+    callback_context: contextvars.Context | None = None
 
 
 @dataclass(eq=False)
@@ -446,7 +448,8 @@ class ProcessPluginProxy(Plugin):
                 raise PluginProcessError("Plugin worker request capacity exhausted")
             self._idle.clear()
             self._pending[identifier] = _Invocation(
-                future, identity, loop, time.monotonic() + timeout, bootstrap, progress, tool_context, storage_handler
+                future, identity, loop, time.monotonic() + timeout, bootstrap, progress, tool_context, storage_handler,
+                contextvars.copy_context() if tool_context is not None else None,
             )
             try:
                 self._outbox.put_nowait(data)
@@ -840,7 +843,10 @@ class ProcessPluginProxy(Plugin):
                 callback.task.add_done_callback(complete)
 
         try:
-            loop.call_soon_threadsafe(start)
+            # RPC callbacks enter from a worker thread. Only inherit the invoking host
+            # task's authority, and keep parallel callback contexts independent.
+            ctx = invocation.callback_context if invocation else None
+            loop.call_soon_threadsafe(start, context=ctx.copy() if ctx is not None else None)
         except RuntimeError:
             operation.close()
             complete(None)

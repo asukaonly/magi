@@ -17,14 +17,21 @@ from typing import Any, Dict
 
 from ..core.logger import get_logger
 from ..memory.use_context import current_use
+from ..memory.privacy_filter import is_active_chat_llm_local
+from ..memory.l2.corrections.repository import get_subject_revision_generation
+from ..memory.portrait.authorized import authorized_assertions
+from ..user_profile.models import UserProfileProjection
 from ..user_profile.ports import UserProjectionRepositories
-from ..user_profile.portrait_projection_builder import UserPortraitProjectionBuilder
+from ..user_profile.portrait_projection_builder import (
+    PORTRAIT_ASSERTION_FAMILIES, UserPortraitProjectionBuilder, build_portrait_prompt_inputs,
+    render_portrait_rule_prompt_summary,
+)
 from ..user_profile.portrait_projection_freshness import (
     portrait_projection_is_stale,
     portrait_prompt_contract_is_current,
 )
 from ..user_profile.projection_builder import UserProfileProjectionBuilder
-from ..user_profile.projection_freshness import profile_projection_is_stale
+from ..user_profile.projection_freshness import eligible_profile_assertions, profile_projection_is_stale
 from ..user_profile.query_service import UserProfileQueryService
 
 logger = get_logger(__name__)
@@ -44,6 +51,7 @@ class _CacheEntry:
     display_name: str = "unknown"
     preferences: Dict[str, Any] = field(default_factory=dict)
     prompt_summary: list[str] = field(default_factory=list)
+    evidence: tuple[Any, ...] = ()
     correction_signal: int = 0
     source_revision: int | None = None
     dependency_error: bool = False
@@ -102,6 +110,24 @@ class UserProfileService:
     # Internals
     # ------------------------------------------------------------------
 
+    def _evidence(self) -> tuple[Any, ...]:
+        memory = self._unified_memory
+        epoch = getattr(memory, "memory_operation_epoch", None)
+        return (
+            epoch() if callable(epoch) else None, get_subject_revision_generation(),
+            getattr(getattr(memory, "l1", None), "mutation_version", None), is_active_chat_llm_local(),
+        )
+
+    async def verify_prompt(
+        self, user_id: str, name: str, preferences: dict[str, Any], summary: list[str],
+    ) -> None:
+        """Re-read the authorized snapshot after any intervening evidence change."""
+        entry = await self._get_cached(user_id)
+        if (name, preferences, summary) != (
+            "" if entry.display_name == "unknown" else entry.display_name, entry.preferences, entry.prompt_summary,
+        ):
+            raise RuntimeError("Profile evidence changed before dispatch")
+
     async def _get_cached(self, user_id: str) -> _CacheEntry:
         """Return a cache entry, fetching from L2 if stale or missing."""
         use = current_use()
@@ -115,11 +141,13 @@ class UserProfileService:
             self._repositories.subject_change_signal(f"user:{user_id}")
             if self._repositories is not None else 0
         )
+        evidence = self._evidence() if use else ()
         revision_supported, current_revision = await self._current_source_revision(user_id)
-        if use and not use.current():
+        if use and (not use.current() or evidence != self._evidence()):
             return _CacheEntry()
         if (
             entry is not None
+            and entry.evidence == evidence
             and entry.correction_signal == current_signal
             and (
                 not revision_supported
@@ -151,8 +179,9 @@ class UserProfileService:
                 or completed_revision is None
                 or current_revision == completed_revision
             ):
-                if use and not use.current():
+                if use and (not use.current() or evidence != self._evidence()):
                     return _CacheEntry()
+                entry.evidence = evidence
                 if len(self._cache) >= 128:
                     self._cache.pop(next(iter(self._cache)))
                 self._cache[key] = entry
@@ -178,6 +207,28 @@ class UserProfileService:
             fetched_at=fetched_at,
             correction_signal=correction_signal,
         )
+        if current_use() is not None:
+            # Mixed materialized profiles cannot establish the authority of each input.
+            try:
+                rows = await authorized_assertions(self._unified_memory, user_id)
+                if not rows:
+                    return entry
+                projection = UserProfileProjectionBuilder(self._unified_memory.l2).from_current_assertions(
+                    user_id, eligible_profile_assertions(rows),
+                )
+                entry = self._projection_entry(projection, self._assertion_preferences(rows))
+                entry.fetched_at = fetched_at
+                entry.correction_signal = correction_signal
+                entry.prompt_summary = render_portrait_rule_prompt_summary(
+                    inputs=build_portrait_prompt_inputs(
+                        assertions=[row for row in rows if row.get("trait_family") in PORTRAIT_ASSERTION_FAMILIES],
+                        profile_projection=projection,
+                    ), tentative_lines=[],
+                )
+            except Exception as exc:
+                logger.warning("Scoped profile read failed", error_type=type(exc).__name__)
+                return _CacheEntry(fetched_at=fetched_at, correction_signal=correction_signal)
+            return entry
         prompt_summary = await self._fetch_portrait_prompt_summary(user_id)
         projection_entry = await self._fetch_projection_entry(user_id)
         if projection_entry is not None:
@@ -291,6 +342,12 @@ class UserProfileService:
             return None
         if projection is None:
             return None
+        l2 = getattr(self._unified_memory, "l2", None)
+        preferences = await self._fetch_assertion_preferences(l2=l2, entity_id=f"user:{user_id}") if l2 else {}
+        return self._projection_entry(projection, preferences)
+
+    @staticmethod
+    def _projection_entry(projection: UserProfileProjection, supplied: Dict[str, Any]) -> _CacheEntry:
         preferences: Dict[str, Any] = {
             "identity.real_name": projection.real_name,
             "communication.address.preferred": projection.preferred_form_of_address,
@@ -306,14 +363,8 @@ class UserProfileService:
         disallowed = projection.communication.get("disallowed_forms_of_address")
         if disallowed:
             preferences["communication.address.disallowed"] = disallowed
-        l2 = getattr(self._unified_memory, "l2", None)
-        if l2 is not None:
-            assertion_preferences = await self._fetch_assertion_preferences(
-                l2=l2,
-                entity_id=f"user:{user_id}",
-            )
-            for key, value in assertion_preferences.items():
-                preferences.setdefault(key, value)
+        for key, value in supplied.items():
+            preferences.setdefault(key, value)
         return _CacheEntry(
             display_name=projection.display_name or "unknown",
             preferences={key: value for key, value in preferences.items() if value not in (None, "")},
@@ -356,7 +407,7 @@ class UserProfileService:
             entities = await catalog.list_entities(entity_ids=[entity_id])
             if entities:
                 name = entities[0].get("canonical_name", "")
-                if name:
+                if isinstance(name, str) and name:
                     return name
         except Exception:
             logger.debug("Failed to look up display name for %s", user_id)
@@ -414,6 +465,9 @@ class UserProfileService:
             logger.debug("Failed to get preference assertions for %s", entity_id)
             return {}
 
+        return self._assertion_preferences(assertions)
+
+    def _assertion_preferences(self, assertions: list[dict[str, Any]]) -> Dict[str, Any]:
         preferences: Dict[str, Any] = {}
         for assertion in assertions:
             if assertion.get("trait_family") not in _PROFILE_ASSERTION_FAMILIES:

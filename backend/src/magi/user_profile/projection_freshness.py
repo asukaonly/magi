@@ -91,6 +91,11 @@ async def list_current_profile_assertions(
         context_scope=None,
         limit=500,
     )
+    return eligible_profile_assertions(assertions)
+
+
+def eligible_profile_assertions(assertions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Apply the same field admission to stored projections and scoped prompt views."""
     return [
         assertion
         for assertion in assertions

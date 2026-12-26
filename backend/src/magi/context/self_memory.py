@@ -74,9 +74,12 @@ class PromptSelfMemoryMixin:
         recent_life_brief_excluded_count = 0
         recent_life_brief_redacted = False
         brief_service = getattr(self, "recent_life_brief_service", None)
-        if allow_implicit_memory and brief_service is not None and user_id:
+        use = current_use()
+        verify_brief = None
+        if allow_implicit_memory and brief_service is not None and user_id and (not use or use.allows_external):
             try:
                 brief = await brief_service.build_brief(user_id=user_id)
+                verify_brief = getattr(brief, "before_dispatch", None)
                 recent_life_brief_entries = list(brief.entries)
                 recent_user_context_cue = brief.recent_user_context_cue
                 recent_life_brief_excluded_count = int(
@@ -114,9 +117,8 @@ class PromptSelfMemoryMixin:
                     state = PersonaChatState()
 
         checks = [check for check in (association.before_dispatch if association else None,
-                                      state.before_dispatch) if check is not None]
+                                      state.before_dispatch, verify_brief) if check is not None]
 
-        use = current_use()
         if use and use.visibility_scope == OWNER_PRIVATE:
             checks.append(use.recheck)
 

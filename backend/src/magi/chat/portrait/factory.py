@@ -11,6 +11,11 @@ from typing import Any, Callable
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from ...memory.portrait.snippet_fetcher import build_snippet_fetcher
 from ...memory.use_context import current_use
+from ...memory.portrait.authorized import authorized_assertions
+from ...memory.hybrid_retrieval.answerability import extract_query_tokens
+from ...memory.l2.assertion_display import FactCompleteness, render_assertion_fact
+from ...user_profile.portrait_signal_policy import assertion_portrait_role
+from .contracts import RawMemorySnippet, TopicResult
 
 logger = logging.getLogger(__name__)
 
@@ -369,11 +374,39 @@ def _build_message_loader(chat_read_service_factory):
 def _build_portrait_snippet_fetcher():
     from ...memory.provider import get_hybrid_retrieval_service
 
-    return build_snippet_fetcher(
+    full_read = build_snippet_fetcher(
         retrieval_service_provider=lambda: _safe_get_retrieval_service(
             get_hybrid_retrieval_service
         ),
     )
+
+    async def fetch(user_id: str, topic: TopicResult) -> list[RawMemorySnippet]:
+        use = current_use()
+        if not use or not use.permits_private(user_id):
+            return []
+        if use.allows_external:
+            return await full_read(user_id, topic)
+        # A summary retrieval plan cannot rank against the mixed L2/L3 index before authorization.
+        from ...memory.provider import get_unified_memory
+
+        terms = set(extract_query_tokens(" ".join([topic.topic, *topic.entities])))
+        if not terms:
+            return []
+        ranked: list[tuple[int, RawMemorySnippet]] = []
+        for row in await authorized_assertions(get_unified_memory(), user_id):
+            if assertion_portrait_role(row) not in {"world", "recent"} or not row.get("assertion_id"):
+                continue
+            fact = render_assertion_fact(row)
+            if fact.completeness != FactCompleteness.COMPLETE or not fact.text:
+                continue
+            hits = len(terms.intersection(extract_query_tokens(fact.text)))
+            if hits:
+                ranked.append((hits, RawMemorySnippet(
+                    id=str(row["assertion_id"]), kind="assertion", layer="L2", statement=fact.text,
+                )))
+        return [item for _, item in sorted(ranked, key=lambda pair: -pair[0])[:15]]
+
+    return fetch
 
 
 def _safe_get_retrieval_service(getter: Callable[[], Any]) -> Any | None:

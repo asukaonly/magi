@@ -99,7 +99,10 @@ def _build_context_service(unified_memory) -> ContextAssemblyService:
 
 
 @pytest.mark.asyncio
-async def test_recent_life_brief_prompt_injection_token_cap_forget_and_latency(tmp_path) -> None:
+async def test_recent_life_brief_prompt_injection_token_cap_forget_and_latency(tmp_path, monkeypatch) -> None:
+    from magi.config import get_config
+    monkeypatch.setattr(get_config().agent.memory, "external_memory_use", "chat_association")
+
     store = build_memory_store(
         persist_dir=str(tmp_path / "memory"),
         enable_l0=False,
@@ -236,10 +239,13 @@ async def test_recent_life_brief_prompt_injection_token_cap_forget_and_latency(t
         hit_ms = (time.perf_counter() - t_hit) * 1000.0
         assert hit_ms < 5.0
         assert cached_brief.entries
+        await cached_brief.before_dispatch()
 
         # 5. Forgetting one event must invalidate cache immediately and drop it from prompt.
         forgotten = await store.forget_source_event("ev-chrome-1")
         assert forgotten is True
+        with pytest.raises(RuntimeError, match="Recent activity evidence"):
+            await cached_brief.before_dispatch()
 
         pkg_after_forget = await service.build_prompt_package(
             user_id=user_id,
@@ -255,7 +261,10 @@ async def test_recent_life_brief_prompt_injection_token_cap_forget_and_latency(t
 
 
 @pytest.mark.asyncio
-async def test_recent_life_brief_strictly_enforces_350_token_cap_under_heavy_load(tmp_path) -> None:
+async def test_recent_life_brief_strictly_enforces_350_token_cap_under_heavy_load(tmp_path, monkeypatch) -> None:
+    from magi.config import get_config
+    monkeypatch.setattr(get_config().agent.memory, "external_memory_use", "chat_association")
+
     store = build_memory_store(
         persist_dir=str(tmp_path / "memory"),
         enable_l0=False,

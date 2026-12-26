@@ -388,6 +388,7 @@ def _memory_update_paths(config: SystemConfigModel) -> Dict[str, Any]:
         "agent.memory.embedding.local.idle_timeout_seconds": config.memory.embedding.local.idle_timeout_seconds,
         "agent.memory.embedding.local.variant": config.memory.embedding.local.variant,
         "agent.memory.retention_days": config.memory.retention_days,
+        "agent.memory.external_memory_use": config.memory.external_memory_use,
         "agent.memory.owner_channel_refs": config.memory.owner_channel_refs,
         "agent.memory.history_behavior": config.memory.history_behavior,
         "agent.memory.history_performance.mode": config.memory.history_performance.mode,

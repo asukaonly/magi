@@ -217,6 +217,32 @@ export function MemoryGeneralSettingsSection({
         </div>
       </MemoryGroup>
 
+      <MemoryGroup>
+        <div className="grid gap-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,14rem)] sm:items-center">
+          <div className="space-y-1">
+            <div className="text-sm font-medium">{t('settings.memory.fields.external_memory_use.label')}</div>
+            <p className="max-w-3xl text-xs leading-6 text-muted-foreground">
+              {t('settings.memory.fields.external_memory_use.description')}
+            </p>
+          </div>
+          <LabeledSelectField
+            label=""
+            ariaLabel={t('settings.memory.fields.external_memory_use.label')}
+            value={draftConfig.memory.external_memory_use}
+            options={[
+              { value: 'query_only', label: t('settings.memory.fields.external_memory_use.query_only') },
+              { value: 'chat_association', label: t('settings.memory.fields.external_memory_use.chat_association') },
+            ]}
+            className="w-full"
+            triggerClassName="h-10 rounded-full text-sm"
+            onChange={(value) => {
+              if (value !== 'query_only' && value !== 'chat_association') return;
+              patchDraftConfig((draft) => { draft.memory.external_memory_use = value; });
+            }}
+          />
+        </div>
+      </MemoryGroup>
+
       <PrivateChannelSettings
         selected={draftConfig.memory.owner_channel_refs}
         onChange={(refs) => patchDraftConfig((draft) => {

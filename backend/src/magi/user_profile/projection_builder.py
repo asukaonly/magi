@@ -56,6 +56,18 @@ class UserProfileProjectionBuilder:
         entity_id = f"user:{user_id}"
         derivation_revision = await DerivationRevision.capture(self._l2_store, entity_id)
         assertions = await self._list_profile_assertions(entity_id)
+        projection = self.from_current_assertions(user_id, assertions)
+        await derivation_revision.ensure_current(self._l2_store)
+        projection.source_revision = derivation_revision.source_revision
+        projection.source_generation = int(derivation_revision.clear_generation or 0)
+        projection.input_assertion_highwater = assertion_records_highwater(assertions)
+        return projection
+
+    def from_current_assertions(
+        self, user_id: str, assertions: list[dict[str, Any]],
+    ) -> UserProfileProjection:
+        """Build an in-memory view after the caller has established eligibility and currentness."""
+        entity_id = f"user:{user_id}"
         selected, conflicts = self._select_current_assertions(assertions)
         projection = _new_projection(user_id=user_id, entity_id=entity_id)
         field_sources: dict[str, Any] = {}
@@ -84,10 +96,6 @@ class UserProfileProjectionBuilder:
             field_sources=field_sources,
             conflicts=conflicts,
         )
-        await derivation_revision.ensure_current(self._l2_store)
-        projection.source_revision = derivation_revision.source_revision
-        projection.source_generation = int(derivation_revision.clear_generation or 0)
-        projection.input_assertion_highwater = assertion_records_highwater(assertions)
         return projection
 
     async def _list_profile_assertions(self, entity_id: str) -> list[dict[str, Any]]:

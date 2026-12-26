@@ -1862,6 +1862,8 @@ describe('settings page draft saving', () => {
     expect(screen.getByRole('button', { name: 'settings.actions.chooseDirectory' })).toBeInTheDocument();
     expect(screen.queryByLabelText('settings.memory.fields.retention_days.label')).not.toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: 'settings.memory.fields.external_memory_use.label' }));
+    await user.click(screen.getByRole('button', { name: 'settings.memory.fields.external_memory_use.chat_association' }));
     await user.click(screen.getByRole('button', { name: 'settings.memory.fields.history_behavior.label' }));
     await user.click(screen.getByRole('button', { name: 'settings.memory.options.history_behavior.archive' }));
 
@@ -1915,6 +1917,7 @@ describe('settings page draft saving', () => {
         expect.objectContaining({
           memory: expect.objectContaining({
             history_behavior: 'archive',
+            external_memory_use: 'chat_association',
             history_performance: { mode: 'speed', cache_mib: 192, prewarm: false },
             l1: expect.objectContaining({
               retention_days: 21,

@@ -13,6 +13,7 @@ from ...config.memory_models import (
     DEFAULT_PRIVACY_BLOCKED_DOMAIN_PATTERNS,
     DEFAULT_PRIVACY_BLOCKED_PATH_PATTERNS,
     HistoryPerformanceSettings,
+    ExternalMemoryUse,
     OwnerChannelRef,
 )
 from ...config.models import (
@@ -224,6 +225,7 @@ class PrivacyFilterConfigModel(BaseModel):
 class MemoryConfigModel(BaseModel):
     db_path: Optional[str] = Field(default_factory=lambda: str(get_magi_home() / "data/memory"))
     retention_days: int = Field(default=90, ge=1)
+    external_memory_use: ExternalMemoryUse = "query_only"
     owner_channel_refs: list[OwnerChannelRef] = Field(default_factory=list, max_length=64)
     history_behavior: str = Field(default="archive")
     history_performance: HistoryPerformanceSettings = Field(default_factory=HistoryPerformanceSettings)

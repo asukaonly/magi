@@ -445,6 +445,7 @@ export type PrivacyFilterTestResult = components['schemas']['PrivacyFilterTestDa
 export interface MemoryConfig {
   db_path?: string;
   retention_days: number;
+  external_memory_use: 'query_only' | 'chat_association';
   owner_channel_refs: string[];
   history_behavior: 'delete' | 'archive';
   history_performance: components['schemas']['HistoryPerformanceSettings'];
@@ -694,6 +695,7 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
       enabled: true,
     },
     retention_days: 90,
+    external_memory_use: 'query_only',
     owner_channel_refs: [],
     history_behavior: 'archive',
     history_performance: { mode: 'auto', cache_mib: null, prewarm: null },

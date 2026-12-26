@@ -197,6 +197,23 @@ The current settings surface should support at least:
 - configure how long L2 waits before refreshing the About You portrait after assertion changes, so repeated updates can be merged
 - enable or disable L3 LLM reflection
 
+### External records in conversation
+
+Memory settings exposes `agent.memory.external_memory_use` for the local owner.
+The default `query_only` permits a lookup when the host recognizes a standalone
+request to search records or recall a personal detail. For an ambiguous question,
+use a direct request such as “Search my notes for the repair shop”. In this
+mode, ordinary conversation and its portrait sidebar can still use native
+chat evidence and settings entered by the owner. The `chat_association` option
+also permits related imported records, notes and connected activity in owner
+chats. This setting applies to all personas in the installation.
+
+Both settings respect the source, correction and provider privacy controls.
+Neither setting authorizes background persona reflection over external records.
+This control governs new reads. Text already shared in a conversation remains
+in that transcript until the owner removes it. It does not change collection,
+retention, or the owner's access in memory management.
+
 ### Private channel accounts
 
 To use an external messaging account, start a direct message from that account,

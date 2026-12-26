@@ -2864,6 +2864,12 @@
           "label": "Minimum uses to keep a skill",
           "description": "Skills that reach this many uses are kept even if they have not been used recently."
         },
+        "external_memory_use": {
+          "label": "External records in chat",
+          "description": "Includes imports, journal entries and connected sources. With natural recall enabled, private chats and the portrait panel may use this material. Neither mode sends external records directly to background persona reflection.",
+          "query_only": "Only when I ask",
+          "chat_association": "Allow natural recall"
+        },
         "private_channels": {
           "label": "My direct message accounts",
           "description": "Only select accounts you control. Once saved, they can access private memories, run control commands and receive private messages. Verify the channel and account ID. Display names can be misleading.",

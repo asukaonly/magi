@@ -31,7 +31,7 @@ from ..privacy_filter import (
     resolve_privacy_filter_settings,
     should_exclude_event_from_llm,
 )
-from .retained_scope import capture_lexical_gaps, current_retained_scope
+from .retained_scope import RetainedSourceScope, bind_retained_scope, capture_lexical_gaps, current_retained_scope
 from .models import (
     IntentDeciderInput,
     RetrievalConfig,
@@ -207,7 +207,17 @@ class HybridRetrievalService(
             return RetrievalPayload()
         if use:
             await use.recheck()
-        with timing_scope() as durations, capture_lexical_gaps() as gaps:
+        scope = current_retained_scope()
+        if use and not use.allows_external:
+            if request.source_filters and "chat" not in request.source_filters:
+                return RetrievalPayload()
+            request = dc_replace(request, source_filters=["chat"])
+            inherited = scope
+            scope = RetainedSourceScope(
+                ("chat", use.cache_partition, *(inherited.key if inherited else ())),
+                lambda row: use.allows_event(row) and (inherited is None or inherited.allows(row)),
+            )
+        with bind_retained_scope(scope), timing_scope() as durations, capture_lexical_gaps() as gaps:
             result = await measure("total", self._preview(request) if preview else self._query(request))
             if use:
                 await use.recheck()

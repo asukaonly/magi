@@ -89,9 +89,15 @@ def test_only_valid_receipts_round_trip_through_memory_settings():
     from magi.config import get_config
 
     settings = get_config().model_copy(deep=True)
+    assert MemoryConfigModel().external_memory_use == "query_only"
+    with pytest.raises(ValidationError):
+        MemoryConfigModel(external_memory_use="all")
+    settings.agent.memory.external_memory_use = "chat_association"
     refs = ["a" * 64]
     settings.agent.memory.owner_channel_refs = refs
     view = build_memory_config({}, settings)
+    assert view.external_memory_use == "chat_association"
+    assert _memory_update_paths(SystemConfigModel(memory=view))["agent.memory.external_memory_use"] == "chat_association"
     assert view.owner_channel_refs == refs
     assert _memory_update_paths(SystemConfigModel(memory=view))["agent.memory.owner_channel_refs"] == refs
     for invalid in [["*"], ["local_user"], ["Z" * 64], refs * 65]:

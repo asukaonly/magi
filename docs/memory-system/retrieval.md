@@ -21,6 +21,26 @@ Authorization is checked again before model dispatch. These checks complement
 source withdrawal, correction, archive and model egress checks. They cannot
 retract a previous provider call or erase text already seen by a recipient.
 
+### External records and chat
+
+[Memory settings](../product-configuration/memory-settings.md#external-records-in-conversation)
+controls a host-side use policy. Explicit lookup authority comes from the root
+owner message, scoped to the authorized tool call. Only the host can bind it.
+A model query, provider name, event ID or plugin callback cannot grant access.
+Plugin callbacks inherit the initiating tool's context in the host process.
+Outside an authenticated turn the memory tool ports refuse queries.
+
+Under `query_only`, automatic searches restrict the source and original before
+ranking. They skip live source discovery, coverage and provider fallback.
+Imported messages remain external even with a chat surface. A scoped profile
+is rebuilt from direct settings and current assertions whose entire evidence
+passes the original, correction and model-egress checks. The sidebar can
+use directly relevant authorized assertions without consulting a mixed
+summary index. A recent external activity brief requires `chat_association`.
+A change to its underlying records triggers revalidation before dispatch.
+The background persona journal accepts only proven native interactions in
+both modes. The source policy never grants participation in an interaction.
+
 ## L2 Query-Side: Unified Query Mode Pipeline
 
 L2 retrieval uses a unified `query_mode` system (replacing the legacy `recall_intent` + `query_mode` dual system).

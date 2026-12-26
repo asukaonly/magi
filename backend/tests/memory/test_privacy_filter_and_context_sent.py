@@ -193,7 +193,10 @@ async def test_ingestion_gateway_tags_local_only_and_drops_when_configured(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_cloud_llm_egress_zero_leakage_while_local_llm_sees_local_only(tmp_path: Path):
+async def test_cloud_llm_egress_zero_leakage_while_local_llm_sees_local_only(tmp_path: Path, monkeypatch):
+    from magi.config import get_config
+    monkeypatch.setattr(get_config().agent.memory, "external_memory_use", "chat_association")
+
     data_dir = tmp_path / "memory"
     store = build_memory_store(
         l1_db_path=str(data_dir / "l1_events.db"),

@@ -14,6 +14,7 @@ from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
 from ...memory.fact_guidance import page_guidance, review_question
 from ...memory.answer_support import CONDITIONAL_GUIDANCE, unsupported_fact
+from ...memory.use_context import current_use
 from ...memory.privacy_filter import is_active_chat_llm_local
 from ...memory.answering.window import ANCHOR_EXCEEDS_WINDOW
 from ...memory.hybrid_retrieval.finding_window import fit_finding_page
@@ -54,6 +55,9 @@ class PersonalRetrievalService:
                                            get_connection=get_connection, governance=governance)
 
     def candidates(self, scope: SourceScope) -> list[Any]:
+        use = current_use()
+        if use and (not use.allows_external or not use.permits_private(use.owner_id)):
+            return []
         if not (scope.domain or scope.provider or scope.account):
             return []
         candidates = []
@@ -137,6 +141,16 @@ class PersonalRetrievalService:
                 raise ValueError("Archive continuation cannot read individual events or verify live sources")
             retrieval_policy = "memory_only"
         explicit = SourceScope.model_validate(source_scope or {})
+        use = current_use()
+        if use:
+            if not use.permits_private(request.user_id):
+                raise PermissionError("No private memory grant for this recipient")
+            await use.recheck()
+        native_only = bool(use and not use.allows_external)
+        if native_only:
+            if retrieval_policy == "verify_source" or any(explicit.model_dump().values()):
+                raise PermissionError("External records require an explicit owner request")
+            retrieval_policy = "memory_only"
         boundary = await self.governance.capture()
         await check_cancellation(cancellation)
         selected = self.candidates(explicit)
@@ -161,6 +175,8 @@ class PersonalRetrievalService:
                 payload = await asyncio.wait_for(self.memory.query(local_request), timeout=_LOCAL_QUERY_SECONDS)
             except (asyncio.TimeoutError, TimeoutError):
                 payload = RetrievalPayload(trace={"local_retrieval_incomplete": True, "timing_ms": dict(durations)})
+        if use:
+            await use.recheck()
         shape = parse_recall_shape(payload.trace.get("recall_shape"))
         scope = SourceScope(
             domain=explicit.domain or (shape.domain_hint if shape.domain_hint != "unknown" else ""),
@@ -182,7 +198,7 @@ class PersonalRetrievalService:
                 payload.structured_results = structured
         if not payload.structured_results:
             dependencies.clear()
-        names = await self._canonical_names(payload)
+        names = {} if native_only else await self._canonical_names(payload)
         recall = asdict(project_historical_recall(
             payload=payload, request=local_request, canonical_names=names,
         ))
@@ -214,7 +230,7 @@ class PersonalRetrievalService:
         }
         owners_for_coverage = retained_owners | {(c.connection_id, c.source.source_id) for c in selected}
         accepted_windows: dict[tuple[str, str], dict[str, Any]] = {}
-        if self.store is not None:
+        if self.store is not None and not native_only:
             accepted_windows = await coverage_reports(self.store.db_path, {
                 owner: conn.revision for owner in owners_for_coverage
                 if (conn := self.get_connection(owner[0])) is not None and conn.enabled

@@ -1030,6 +1030,12 @@ export interface components {
             db_path: string | null;
             embedding: components["schemas"]["EmbeddingConfigModel"];
             entity_semantic_edges: components["schemas"]["EntitySemanticEdgeConfigModel"];
+            /**
+             * External Memory Use
+             * @default query_only
+             * @enum {string}
+             */
+            external_memory_use: "query_only" | "chat_association";
             graph_spreading: components["schemas"]["GraphSpreadingConfigModel"];
             /**
              * History Behavior

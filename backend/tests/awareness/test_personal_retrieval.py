@@ -981,3 +981,26 @@ async def test_queryable_source_types_do_not_hide_other_retained_owners_in_the_d
         source_scope={"domain": "mail"}, retrieval_policy="memory_only",
     )
     assert [row["memory_ref"] for row in result["recall"]["findings"]] == ["event-old"]
+
+
+@pytest.mark.asyncio
+async def test_unrequested_external_source_cannot_be_discovered_or_queried(tmp_path, monkeypatch):
+    from magi.config import get_config
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+
+    monkeypatch.setattr(get_config().agent.memory, "external_memory_use", "query_only")
+    service, registry, connections = setup_service(tmp_path, local_payload(freshness="current"))
+    monkeypatch.setattr(registry, "list_queryable_sources", lambda **kw: pytest.fail("Source discovery"))
+    use = UseContext.capture(owner_id="u", sender_ref="u", persona_id=None, purpose="chat", visibility_scope=OWNER_PRIVATE)
+    request = RetrievalQuery(user_id="u", query="look up a message")
+    with bind_use(use):
+        with pytest.raises(PermissionError):
+            await service.retrieve(RetrievalQuery(user_id="other", query="details"))
+        for extra in [{"source_scope": {"domain": "mail"}}, {"retrieval_policy": "verify_source"}]:
+            with pytest.raises(PermissionError):
+                await service.retrieve(request, **extra)
+        service.memory.query.assert_not_awaited()
+        service.governance.capture.assert_not_awaited()
+        response = await service.retrieve(request)
+        assert response["recall"]["insufficient_evidence"]
+        service.memory.query.assert_awaited_once()

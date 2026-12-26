@@ -117,6 +117,16 @@ class PromptContextAssembler(PromptSelfMemoryMixin):
             await self._build_profile_memory_context(self_memory=self_memory, user_id=user_id)
             if allow_implicit_memory else ProfileMemoryContext()
         )
+        profiles = self.user_profile_service
+        if use and profiles and (profile.user_name or profile.user_preferences or profile.prompt_summary):
+            verify_memory = self_mem.before_dispatch
+
+            async def verify_prompt() -> None:
+                if verify_memory:
+                    await verify_memory()
+                await profiles.verify_prompt(user_id, profile.user_name, profile.user_preferences, profile.prompt_summary)
+
+            self_mem.before_dispatch = verify_prompt
         runtime = build_runtime_system_context(
             agent_id=agent_id,
             agent_type=agent_type,

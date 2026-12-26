@@ -207,7 +207,7 @@ async def recalled(memory, query, *, adapter):
         {"query": query, **({"query_mode": "episode_recall"} if scripted else {})},
         ToolExecutionContext(
             agent_id="journey",
-            capabilities=ToolCapabilities(memory_query=port, personal_retrieval=personal_port(port)),
+            capabilities=ToolCapabilities(memory_query=port, personal_retrieval=personal_port(port, owner="local_user")),
             env_vars={"user_id": "local_user"},
         ),
     )

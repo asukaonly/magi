@@ -39,7 +39,14 @@ async def test_built_memory_capability_routes_queries_and_projection_to_host_own
             request.limit,
             request.conversation_context,
         ) == ("follow-up", "user-1", "session-1", "exact_fact", 3, [turn])
-        assert await port.query(request) is payload
+        from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+
+        with pytest.raises(PermissionError):
+            await port.query(request)
+        with bind_use(UseContext.capture(
+            owner_id="user-1", sender_ref="user-1", persona_id=None, purpose="chat", visibility_scope=OWNER_PRIVATE,
+        )):
+            assert await port.query(request) is payload
         service.query.assert_awaited_once_with(request)
         provider.assert_called_once_with()
         names = {"entity-1": "Alice"}
@@ -137,5 +144,12 @@ async def test_host_memory_query_port_resolves_names_without_exposing_db_path(mo
 
     monkeypatch.setattr("magi.memory.l2.entities.catalog.lookup.get_canonical_names", lookup)
     assert not hasattr(port, "memory_db_path")
-    assert await port.get_canonical_names({"entity-1"}) == {"entity-1": "Alice"}
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+
+    with pytest.raises(PermissionError):
+        await port.get_canonical_names({"entity-1"})
+    with bind_use(UseContext.capture(
+        owner_id="u", sender_ref="u", persona_id=None, purpose="chat", visibility_scope=OWNER_PRIVATE, explicit_lookup=True,
+    )):
+        assert await port.get_canonical_names({"entity-1"}) == {"entity-1": "Alice"}
     assert calls == [("/tmp/mem.db", {"entity-1"})]
