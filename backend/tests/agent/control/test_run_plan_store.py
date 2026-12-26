@@ -43,6 +43,7 @@ async def test_run_plan_mutations_are_versioned_and_runtime_assigns_ids() -> Non
         run_id="run-1",
         plan_id=created.plan_id,
         expected_version=1,
+        verify_item=lambda _, refs: refs == ("evidence-1",),
         item_mutations=[
             {
                 "id": created.items[0].id,
@@ -192,3 +193,39 @@ async def test_run_cancel_marks_owned_plan_and_items_cancelled() -> None:
     assert cancelled.version == created.version + 1
     assert cancelled.status.value == "cancelled"
     assert cancelled.items[0].status is TodoStatus.CANCELLED
+
+
+@pytest.mark.asyncio
+async def test_unknown_reference_is_rejected_before_durable_terminal_transition():
+    from magi.agent.execution.evidence import ToolExecutionEvidence
+    from magi.agent.execution.plan_evidence import PlanEvidence
+
+    store = ControlSessionStore()
+    await store.initialize()
+    common = dict(session_id="s", run_id="run", required=True)
+    created = await store.mutate_run_plan(
+        **common, plan_id=None, expected_version=0, item_mutations=[{"content": "Read A.txt", "status": "in_progress"}],
+    )
+    evidence = [
+        ToolExecutionEvidence("file_read", True, "read_only", "read_only", tool_call_id="call-a",
+                              result={"path": "A.txt", "content": "first"}),
+        ToolExecutionEvidence("todo_write", True, "external_write", "reconcilable", tool_call_id="admin"),
+        ToolExecutionEvidence("file_read", False, "read_only", "read_only", tool_call_id="failed"),
+    ]
+    verify = PlanEvidence.for_dispatch(evidence, "Read A.txt")
+    evidence.append(ToolExecutionEvidence("file_read", True, "read_only", "read_only", tool_call_id="late"))
+
+    async def close(refs):
+        return await store.mutate_run_plan(
+            **common, plan_id=created.plan_id, expected_version=created.version, verify_item=verify,
+            item_mutations=[{"id": created.items[0].id, "status": "completed", "evidence_refs": refs}],
+        )
+
+    for refs in (["unknown"], ["admin"], ["failed"], ["late"], ["call-a", "missing"]):
+        with pytest.raises(RunPlanError, match="evidence"):
+            await close(refs)
+        assert store.current_run_plan("s", run_id="run") == created
+    closed = await close(["call-a"])
+    assert closed.status.value == "completed" and closed.version == 2
+    with pytest.raises(RunPlanError, match="terminal"):
+        await store.mutate_run_plan(**common, plan_id=created.plan_id, expected_version=2)

@@ -89,6 +89,7 @@ class _RegisteredToolExecutionRequest:
     workspace_root: str
     skill_preapproval_rules: tuple[ToolRule, ...]
     parent_dialogue: str = ""
+    verify_plan_item: Callable[[str, tuple[str, ...]], bool] | None = None
 
 
 @dataclass(slots=True)

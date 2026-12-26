@@ -10,6 +10,7 @@ from typing import Any, Coroutine
 from ....core.logger import get_logger
 from ....utils.model_context_messages import build_working_context_message
 from ...cancel import CancelToken
+from ..plan_evidence import PlanEvidence
 from ..tool_effects import ToolEffectReplayPolicy
 from ..tool_metadata import ToolEffectClass
 from magi.runtime_trace.run_events import AgentRunEventType
@@ -360,6 +361,10 @@ class FunctionCallingToolBatchExecutor:
                 execution_workspace=ctx.execution_workspace,
                 cancel_token=cancel_token,
                 recent_messages=state.messages,
+                plan_evidence=(
+                    PlanEvidence.for_dispatch(state.tool_evidence, ctx.user_message or "")
+                    if tool_call.name == "todo_write" else None
+                ),
                 skill_preapproval_rules=ctx.skill_preapproval_rules,
             ),
         )

@@ -6,6 +6,7 @@ import logging
 import time
 from typing import Any, cast
 
+from ..plan_evidence import PlanEvidence
 from ...cancel import CancelToken, null_cancel_token
 from ._registered_tool_execution import _RegisteredToolExecutor
 from ._skill_tool_execution import _SkillToolExecutor
@@ -145,6 +146,7 @@ def _prepare_registered_tool_execution_request(
     cancel_token: CancelToken | None,
     recent_messages: list[dict[str, Any]] | None,
     skill_preapproval_rules: tuple[ToolRule, ...],
+    plan_evidence: PlanEvidence | None = None,
 ) -> _RegisteredToolExecutionRequest:
     start_time = time.time()
     token = cancel_token if cancel_token is not None else null_cancel_token()
@@ -156,6 +158,7 @@ def _prepare_registered_tool_execution_request(
     arguments = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
     arguments = _inject_memory_query_context(tool_name, arguments, recent_messages)
     return _RegisteredToolExecutionRequest(
+        verify_plan_item=plan_evidence if tool_name == "todo_write" else None,
         parent_dialogue=_parent_dialogue(recent_messages) if tool_name == "agent" else "",
         tool_call=tool_call,
         tool_name=tool_name,
@@ -200,6 +203,7 @@ class FunctionCallingToolExecutionMixin:
         cancel_token: CancelToken | None = None,
         recent_messages: list[dict[str, Any]] | None = None,
         skill_preapproval_rules: tuple[ToolRule, ...] = (),
+        plan_evidence: PlanEvidence | None = None,
     ) -> ToolCallResult:
         """Execute a single tool call."""
         host = cast(_FunctionCallingToolExecutionHostProtocol, self)
@@ -220,6 +224,7 @@ class FunctionCallingToolExecutionMixin:
             iteration=iteration,
             cancel_token=cancel_token,
             recent_messages=recent_messages,
+            plan_evidence=plan_evidence,
             skill_preapproval_rules=skill_preapproval_rules,
         )
 

@@ -17,6 +17,9 @@ class ToolExecutionContext(PublicToolExecutionContext):
     capabilities: InstanceOf[ToolCapabilities] | None = Field(default=None, exclude=True)
     before_dispatch: Callable[[], Awaitable[None]] | None = Field(default=None, exclude=True, repr=False, frozen=True)
     allow_memory_lookup: bool = Field(default=True, exclude=True, frozen=True)
+    verify_plan_item: Callable[[str, tuple[str, ...]], bool] | None = Field(
+        default=None, exclude=True, repr=False, frozen=True,
+    )
     parent_dialogue: str = Field(default="", exclude=True, repr=False, frozen=True)
     cancellation: Any = Field(default=None, exclude=True)
     trace_context: Any = Field(default=None, exclude=True)

@@ -961,7 +961,12 @@ It enforces these current invariants:
   evidence from the current run. Analysis and writing may cite `user_input` or
   `final_response` when that material actually exists; these references prove
   textual delivery, not external execution. Permission, discovery, ask, and
-  plan-maintenance calls cannot prove task completion;
+  plan-maintenance calls cannot prove task completion. The caller supplies a
+  frozen set of eligible observations to `todo_write`. The control store checks
+  each newly completed or changed item before persisting the version, so an
+  invalid reference leaves the previous plan editable. Final delivery checks
+  the same rule again, this time requiring actual nonempty text. A terminal
+  plan stays immutable;
 - a read-only inspection may complete with a failed diagnostic result without
   changing the inspected file. In mixed checks, each target retains its own
   outcome: pre-existing failures outside the run's declared mutations do not

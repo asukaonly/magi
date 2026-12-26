@@ -151,6 +151,7 @@ class _RegisteredToolExecutor:
                 "memory_context_workspace": request.execution_workspace or "",
             },
             parent_dialogue=request.parent_dialogue,
+            verify_plan_item=request.verify_plan_item,
             before_dispatch=self._host.dispatch_check if request.tool_name == "agent" else None,
             allow_memory_lookup=self._host.allow_memory_lookup if request.tool_name == "agent" else False,
             permissions=permissions,

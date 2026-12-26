@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .action_receipts import receipt_gap
 from .completion_policy import CompletionPolicy
+from .plan_evidence import PlanEvidence
 from .contracts import CompletionDecision, CompletionOutcome
 from .evidence import (
     ToolExecutionEvidence,
@@ -472,19 +473,13 @@ def _evaluate_required_plan(
             repairable=True,
         )
 
-    available_refs = text_refs | {
-        reference
-        for item in evidence
-        if item.success and item.tool_name not in _PLAN_GOVERNANCE_TOOLS
-        for reference in (item.evidence_id, item.tool_call_id)
-        if reference
-    }
+    verify_item = PlanEvidence(tuple(evidence), frozenset(text_refs))
     ungrounded = [
         item.id
         for item in plan.items
         if item.required
         and item.status is TodoStatus.COMPLETED
-        and not available_refs.intersection(item.evidence_refs)
+        and not verify_item(item.content, item.evidence_refs)
     ]
     if ungrounded:
         if repair_iterations >= max_repair_iterations:
@@ -504,16 +499,3 @@ def _evaluate_required_plan(
             repairable=True,
         )
     return None
-
-
-_PLAN_GOVERNANCE_TOOLS = frozenset(
-    {
-        "todo_write",
-        "enter_plan_mode",
-        "exit_plan_mode",
-        "ask_user_question",
-        "capabilities",
-        "get-capabilities",
-        "find-relevant-tools",
-    }
-)

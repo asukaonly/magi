@@ -216,3 +216,38 @@ async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_
         replay = await _execute(host, call_id="again", text="0")
         assert replay.error_code == "TOOL_EFFECT_UNCERTAIN"
         assert dispatched == ["0"]
+
+
+@pytest.mark.asyncio
+async def test_todo_proof_is_host_owned_and_cannot_be_supplied_by_model(runtime, monkeypatch):
+    from magi.agent.execution.plan_evidence import PlanEvidence
+    from magi.agent.execution.evidence import ToolExecutionEvidence
+    from magi.control.session_store import ControlSessionStore
+    from magi.control.tools.todo_write_tool import TodoWriteTool
+
+    plans = ControlSessionStore()
+    await plans.initialize()
+    monkeypatch.setattr("magi.control.tools.todo_write_tool.resolve_control_session_store", lambda: plans)
+    host, _ = runtime
+    host.tool_registry.register(TodoWriteTool)
+    settled = PlanEvidence.for_dispatch([
+        ToolExecutionEvidence("file_read", True, "read_only", "read_only", tool_call_id="read-1",
+                              result={"path": "A.txt", "content": "one"}),
+    ], "Read A.txt")
+
+    async def call(ref):
+        return await host._execute_tool_call(
+            tool_call=ToolCall(id=f"close-{ref}", name="todo_write", arguments={
+                "expected_version": 0, "required": True,
+                "items": [{"status": "completed", "content": "Read A.txt", "evidence_refs": [ref]}],
+            }),
+            user_id="user-1", session_id="session-1", turn_id="turn-1", execution_preset="chat",
+            execution_agent_id="chat:user-1", execution_workspace=None, run_id="run-1", plan_evidence=settled,
+        )
+
+    rejected = await call("made-up")
+    assert not rejected.success and "evidence" in rejected.error
+    assert plans.current_run_plan("session-1", run_id="run-1") is None
+    valid = await call("read-1")
+    assert valid.success, valid.error
+    assert plans.current_run_plan("session-1", run_id="run-1").status.value == "completed"
