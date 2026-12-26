@@ -1896,6 +1896,11 @@ questions and backoff share that deadline. Expiry cancels the running body and
 persists failure with `timeout` after cleanup. A concurrent durable cancellation
 takes priority. Late returns cannot become successful delivery.
 
+User questions accept waits of 1–3,600 seconds, bounded by the remaining
+operation time. The control service supervises opening, publishing and waiting.
+Stopping during any of these stages removes both waiters and closes only the
+matching pending question.
+
 Background completion is stored before delivery fan-out so startup can resume
 pending completion intents without rerunning the model task.
 On worker restart, interrupted `running`, `cancelling`, and

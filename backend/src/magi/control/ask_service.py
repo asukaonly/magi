@@ -10,10 +10,11 @@ from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
-from .common import InteractionClosedError, InteractionTimeoutError
+from .common import InteractionClosedError
 from .common import events as control_events
 from . import provider as control_provider
 from .session_store import ControlSessionClearedError
+from ..core.deadline import remaining_seconds
 from ..core.logger import get_logger
 
 logger = get_logger(__name__)
@@ -115,81 +116,66 @@ class ControlAskService:
         state = self._ask_state(request)
         wait_tasks = self._start_wait_tasks(request, state)
 
+        try:
+            return await asyncio.wait_for(
+                self._open_and_wait(request, state, wait_tasks), timeout=state.timeout_value,
+            )
+        except (asyncio.CancelledError, Exception) as exc:
+            await self._cancel_wait_tasks(wait_tasks)
+            timed_out = isinstance(exc, asyncio.TimeoutError)
+            ask = self._store.ask_state(state.sid)
+            if ask is not None and ask.request_id == state.request_id and ask.status == "pending":
+                close = self._close_timeout if timed_out else self._close_cancelled
+                with suppress(ControlSessionClearedError):
+                    await close(
+                        request=request, ask=ask, is_background=state.is_background,
+                        bg_task_id=state.bg_task_id, manager=state.manager,
+                    )
+            if isinstance(exc, ControlSessionClearedError):
+                raise InteractionClosedError(state.request_id, kind="ask", reason="user_content_cleared") from exc
+            if timed_out:
+                return _timeout_outcome()
+            raise
+
+    async def _open_and_wait(
+        self, request: ControlAskRequest, state: _AskState, wait_tasks: _AskWaitTasks,
+    ) -> ControlAskOutcome:
         if await self._cancelled_before_open(request, wait_tasks):
             return _cancelled_outcome()
 
-        try:
-            async with self._store.user_content_operation(
-                expected_generation=state.session_generation
-            ):
-                ask = await self._store.open_ask(
-                    state.sid,
-                    question=request.question,
-                    options=request.options,
-                    allow_free_text=request.allow_free_text,
-                    timeout_seconds=state.timeout_value,
-                    request_id=state.request_id,
-                    deadline=state.deadline,
-                )
-        except Exception as exc:
-            await self._cancel_wait_tasks(
-                wait_tasks.answer_task,
-                wait_tasks.cancel_task,
+        async with self._store.user_content_operation(
+            expected_generation=state.session_generation
+        ):
+            ask = await self._store.open_ask(
+                state.sid,
+                question=request.question,
+                options=request.options,
+                allow_free_text=request.allow_free_text,
+                timeout_seconds=state.timeout_value,
+                request_id=state.request_id,
+                deadline=state.deadline,
             )
-            if isinstance(exc, ControlSessionClearedError):
-                raise InteractionClosedError(state.request_id, kind="ask", reason="user_content_cleared") from exc
-            raise
-
-        try:
-            async with self._store.user_content_operation(
-                expected_generation=ask.clear_generation
-            ):
-                if self._store.ask_state(state.sid) is not ask:
-                    raise ControlSessionClearedError(
-                        "ask state was replaced before it could be published"
-                    )
-                await self._publish_opened(
-                    request=request,
-                    ask=ask,
-                    is_background=state.is_background,
-                    bg_task_id=state.bg_task_id,
-                    manager=state.manager,
-                    timeout_value=state.timeout_value,
+        async with self._store.user_content_operation(
+            expected_generation=ask.clear_generation
+        ):
+            if self._store.ask_state(state.sid) is not ask:
+                raise ControlSessionClearedError(
+                    "ask state was replaced before it could be published"
                 )
-        except Exception as exc:
-            await self._cancel_wait_tasks(
-                wait_tasks.answer_task,
-                wait_tasks.cancel_task,
-            )
-            if isinstance(exc, ControlSessionClearedError):
-                raise InteractionClosedError(state.request_id, kind="ask", reason="user_content_cleared") from exc
-            raise
-
-        try:
-            wait_result = await self._wait_for_answer_or_cancel(
-                request=request,
-                ask=ask,
-                state=state,
-                wait_tasks=wait_tasks,
-            )
-        except (asyncio.CancelledError, InteractionClosedError):
-            await self._cancel_wait_tasks(wait_tasks.answer_task, wait_tasks.cancel_task)
-            with suppress(ControlSessionClearedError):
-                await self._close_cancelled(
-                    request=request, ask=ask, is_background=state.is_background,
-                    bg_task_id=state.bg_task_id, manager=state.manager,
-                )
-            raise
-        except InteractionTimeoutError:
-            await self._close_timeout(
+            await self._publish_opened(
                 request=request,
                 ask=ask,
                 is_background=state.is_background,
                 bg_task_id=state.bg_task_id,
                 manager=state.manager,
+                timeout_value=state.timeout_value,
             )
-            return _timeout_outcome()
-
+        wait_result = await self._wait_for_answer_or_cancel(
+            request=request,
+            ask=ask,
+            state=state,
+            wait_tasks=wait_tasks,
+        )
         if wait_result.cancelled:
             return _cancelled_outcome()
         return await self._answered_outcome(
@@ -204,6 +190,7 @@ class ControlAskService:
         timeout_value = float(request.timeout_seconds) if request.timeout_seconds is not None else None
         if timeout_value is not None and (not math.isfinite(timeout_value) or timeout_value < 0):
             raise ValueError("Question timeout must be finite and nonnegative")
+        timeout_value = remaining_seconds(timeout_value)
         return _AskState(
             sid=request.session_id,
             is_background=bool(request.background),
@@ -260,7 +247,7 @@ class ControlAskService:
             return False
         if not await request.cancellation.is_cancelled():
             return False
-        await self._cancel_wait_tasks(wait_tasks.answer_task, wait_tasks.cancel_task)
+        await self._cancel_wait_tasks(wait_tasks)
         return True
 
     async def _wait_for_answer_or_cancel(
@@ -557,18 +544,13 @@ class ControlAskService:
             )
 
     @staticmethod
-    async def _cancel_wait_tasks(
-        answer_task: asyncio.Task[Any],
-        cancel_task: asyncio.Task[Any] | None,
-    ) -> None:
-        answer_task.cancel()
-        if cancel_task is not None:
-            cancel_task.cancel()
-        with suppress(asyncio.CancelledError, InteractionClosedError):
-            await answer_task
-        if cancel_task is not None:
-            with suppress(asyncio.CancelledError, InteractionClosedError):
-                await cancel_task
+    async def _cancel_wait_tasks(wait_tasks: _AskWaitTasks) -> None:
+        tasks = [wait_tasks.answer_task]
+        if wait_tasks.cancel_task is not None:
+            tasks.append(wait_tasks.cancel_task)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 __all__ = ["ControlAskOutcome", "ControlAskRequest", "ControlAskService"]
