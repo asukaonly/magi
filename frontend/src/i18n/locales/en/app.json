@@ -6292,6 +6292,7 @@
       "discardConfirm": "Discard and reload"
     },
     "tuning": {
+      "currentHint": "Tuning uses your draft and instructions without this conversation. The new reply still uses the current relationship.",
       "title": "Fine-tune this reply",
       "hint": "Use this trial to adjust expression. Applying edits only changes the draft. Save to use it in real chats.",
       "original": "Original reply",
@@ -6309,6 +6310,16 @@
       "empty": "Empty"
     },
     "trial": {
+      "current": "Current relationship",
+      "readOnly": "Read-only · {{name}}",
+      "currentHint": "The configured model can use relevant memories. This trial won’t save memories, change the relationship or perform tasks.",
+      "withoutPerspectives": "A core change keeps shared experiences and agreements, leaving out earlier personal reflections.",
+      "actual": {
+        "initial": "Current stage · New",
+        "familiar": "Current stage · Familiar",
+        "close": "Current stage · Close"
+      },
+      "unavailable": "The current relationship is unavailable. The trial was cleared. Retry later or switch to first contact.",
       "views": "Persona editor",
       "edit": "Edit",
       "try": "Try chatting",

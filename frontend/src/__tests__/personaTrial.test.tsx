@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_PERSONALITY_CONFIG, personasApi } from '@/api/modules/personas';
+import { APP_EVENTS } from '@/constants/events';
 import * as preview from '@/api/modules/chatPreview';
 import PersonalityModern from '@/components/personality/PersonalityModern';
 import { appendRound, trialHistory, type TrialRound } from '@/components/personality/trial/trialModel';
@@ -314,6 +315,7 @@ it('starts an independent copy from the visible version while preserving the ori
   expect(screen.queryByTestId('persona-custom-description')).toBeNull();
   change('name', 'June');
   click('try');
+  expect(screen.queryByText('personality.trial.current')).toBeNull();
   send('new trial');
   await screen.findByText('fresh reply');
   expect(call.mock.calls[1][0]).toMatchObject({ history: [], trial: { mode: 'initial' }, persona_override: {
@@ -376,4 +378,84 @@ it('confirms explicit discard, resetting answers, unsaved changes and undo', asy
   expect(screen.queryByText('trial message')).toBeNull();
   expect(screen.queryByText('personality.trial.undo')).toBeNull();
   expect(personasApi.update).not.toHaveBeenCalled();
+});
+
+function signed(text: string, key: string): preview.TrialAnswer {
+  const base = answer(text);
+  return { ...base, receipt: { ...base.receipt, stage: 'familiar', history_key: key.repeat(64) } };
+}
+
+it('opts into the selected relationship, signs only chosen rounds and excludes all private samples from tuning', async () => {
+  const call = vi.spyOn(preview, 'previewDraft').mockResolvedValueOnce(answer('isolated'))
+    .mockResolvedValueOnce(signed('private first', 'a')).mockResolvedValueOnce(signed('private second', 'b'))
+    .mockResolvedValueOnce(signed('private version', 'c')).mockResolvedValueOnce(signed('next response', 'd'))
+    .mockResolvedValueOnce(answer('new conversation'));
+  const adjustment = vi.spyOn(personasApi, 'adjust').mockResolvedValue({ success: true, message: 'ok', data: candidate() });
+  await open();
+  click('try');
+  send('ordinary question');
+  await screen.findByText('isolated');
+  expect(call.mock.calls[0][0].trial).not.toHaveProperty('persona_id');
+  click('current');
+  expect(screen.queryByText('isolated')).toBeNull();
+  expect(screen.getByText('personality.trial.readOnly')).toBeVisible();
+  send('private original question');
+  await screen.findByText('private first');
+  expect(screen.getByText('personality.trial.actual.familiar')).toBeVisible();
+  expect(call.mock.calls[1][0]).toMatchObject({
+    history: [], trial: { mode: 'current', persona_id: 'active', expected_updated_at: 2, presentation_locale: 'zh' },
+  });
+  send('private followup');
+  await screen.findByText('private second');
+  expect(call.mock.calls[2][0].trial).toMatchObject({ history_key: 'a'.repeat(64) });
+  tune();
+  await screen.findByText('private version');
+  expect(screen.getByText('personality.tuning.currentHint')).toBeVisible();
+  expect(adjustment.mock.calls[0][0].target).toEqual({ active_register: 'chat' });
+  expect(JSON.stringify(adjustment.mock.calls[0][0])).not.toContain('private');
+  expect(call.mock.calls[3][0]).toMatchObject({
+    history: call.mock.calls[2][0].history, message: { role: 'user', content: 'private followup' },
+    trial: { mode: 'current', history_key: 'a'.repeat(64) },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'personality.tuning.apply' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  send('continue');
+  await screen.findByText('next response');
+  const next = call.mock.calls[4][0];
+  expect(next.history[3].content).toBe('private version');
+  expect(next.trial).toMatchObject({ history_key: 'c'.repeat(64) });
+  expect(JSON.stringify(sessionStorage)).not.toContain('private');
+  expect(JSON.stringify(sessionStorage)).not.toContain('c'.repeat(64));
+  click('close');
+  send('start anew');
+  await screen.findByText('new conversation');
+  expect(call.mock.calls[5][0].history).toEqual([]);
+  expect(call.mock.calls[5][0].trial).not.toHaveProperty('history_key');
+  expect(personasApi.setActive).not.toHaveBeenCalled();
+  expect(personasApi.update).not.toHaveBeenCalled();
+});
+
+it('drops a pending private reply on memory clear and retains the form', async () => {
+  let finish: (value: preview.TrialAnswer) => void = () => {};
+  const call = vi.spyOn(preview, 'previewDraft').mockResolvedValueOnce(signed('private first', 'a'))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockRejectedValueOnce(new preview.TrialRelationshipUnavailable());
+  await open();
+  change('description', 'This edit survives');
+  click('try');
+  click('current');
+  send('question');
+  await screen.findByText('private first');
+  send('second');
+  act(() => { window.dispatchEvent(new Event(APP_EVENTS.MEMORY_CLEAR_STARTED)); });
+  expect(call.mock.calls[1][1].aborted).toBe(true);
+  await act(async () => { finish(signed('too late', 'b')); });
+  expect(screen.queryByText('private first')).toBeNull();
+  expect(screen.queryByText('too late')).toBeNull();
+  expect(screen.getByText('personality.trial.changed')).toBeVisible();
+  send('retry');
+  await screen.findByText('personality.trial.unavailable');
+  expect(call.mock.calls[2][0].history).toEqual([]);
+  click('edit');
+  expect(screen.getByRole('textbox', { name: 'personality.fields.description' })).toHaveValue('This edit survives');
 });

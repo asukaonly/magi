@@ -151,6 +151,22 @@ the draft. Enter a message or use a suggested starting point. Changing the
 relationship stage or situation starts a separate trial. Simulated stages
 exercise the authored behavior without fabricating shared experiences.
 
+**First contact** is the default. An existing persona also offers **Current
+relationship**. The read-only notice names the saved identity whose relevant
+memories can reach the configured chat model. This mode shows the actual
+stage after the first answer. Changing the core keeps agreements and shared
+history while excluding earlier reflections. A new persona or an unsaved
+copy has no access to the source relationship. No trial counts toward growth,
+writes to memory, creates a chat session or runs tools.
+
+Only the selected private branch can continue. A memory clear, permission
+change, stale authorization or runtime switch invalidates it. A failed
+authorization never silently retries with another mode. The form stays
+separate. A current-relationship adjustment receives the draft, the active
+register and the user's editing instruction. The trial transcript is
+excluded from the adjustment call. The re-answer independently checks
+access to the relationship again.
+
 After editing, retry the last message. A saved version can also answer that
 same message. Only the selected reply enters the next turn. Selecting a
 different reply restores its draft too. Another sample with no edits shows

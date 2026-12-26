@@ -1,8 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { previewDraft, TrialContextChanged } from '@/api/modules/chatPreview';
-import type { TrialCategory, TrialMode } from '@/api/modules/chatPreview';
+import { previewDraft, TrialContextChanged, TrialRelationshipUnavailable } from '@/api/modules/chatPreview';
+import type { TrialCategory, TrialMode, TrialSource } from '@/api/modules/chatPreview';
 import type { LanguageCode } from '@/api/modules/config';
-import { getRuntimeGeneration } from '@/runtime/config';
+import { getRuntimeGeneration, subscribeRuntimeReset } from '@/runtime/config';
+import { APP_EVENTS } from '@/constants/events';
 import type { SettingsPersonaDraft } from '../authoring/settingsPersonaDraft';
 import type { DraftCheckpoint } from '../authoring/useDraftUndo';
 import type { PersonaBaseline } from '../authoring/personaPresentation';
@@ -19,7 +20,7 @@ export interface TrialOptions {
 }
 
 type Intent = 'send' | 'compare' | 'resample' | 'saved' | 'adjust';
-type Notice = 'changed' | 'unchanged' | 'failed' | 'equivalent' | 'adjustFailed';
+type Notice = 'changed' | 'unchanged' | 'failed' | 'unavailable' | 'equivalent' | 'adjustFailed';
 
 /** One disposable transcript per mounted editor. Only config changes leave this hook. */
 export function usePersonaTrial({ draft, baseline, restoreDraft, blocked, locale, creation }: TrialOptions) {
@@ -51,6 +52,36 @@ export function usePersonaTrial({ draft, baseline, restoreDraft, blocked, locale
     setNotice(undefined);
     setRounds([]);
   }, [cancel]);
+
+  useLayoutEffect(() => subscribeRuntimeReset(() => {
+    reset();
+    setMode('initial');
+  }), [reset]);
+
+  useLayoutEffect(() => {
+    if (mode !== 'current') return;
+    // Center refresh also polls on a timer. Only explicit invalidations end a trial.
+    const invalidate = () => {
+      reset();
+      setNotice('changed');
+    };
+    const onChange = (event: Event) => {
+      const detail: unknown = event instanceof CustomEvent ? event.detail : undefined;
+      if (detail && typeof detail === 'object' && 'resource' in detail &&
+          typeof detail.resource === 'string' &&
+          ['memory', 'profile', 'personas', 'personality', 'config'].includes(detail.resource)) invalidate();
+    };
+    window.addEventListener(APP_EVENTS.CENTER_MAINTENANCE, invalidate);
+    window.addEventListener(APP_EVENTS.CENTER_STATE_CHANGED, onChange);
+    window.addEventListener(APP_EVENTS.MEMORY_CLEAR_STARTED, invalidate);
+    window.addEventListener(APP_EVENTS.MEMORY_CLEARED, invalidate);
+    return () => {
+      window.removeEventListener(APP_EVENTS.CENTER_MAINTENANCE, invalidate);
+      window.removeEventListener(APP_EVENTS.CENTER_STATE_CHANGED, onChange);
+      window.removeEventListener(APP_EVENTS.MEMORY_CLEAR_STARTED, invalidate);
+      window.removeEventListener(APP_EVENTS.MEMORY_CLEARED, invalidate);
+    };
+  }, [mode, reset]);
 
   const signature = JSON.stringify(draft.config);
   useLayoutEffect(() => {
@@ -97,7 +128,22 @@ export function usePersonaTrial({ draft, baseline, restoreDraft, blocked, locale
     const question = repeat ? last?.question : input.trim();
     if (!question || blocked || request.current || (repeat && !active)) return;
     if (intent === 'adjust' && (edited || !adjustment)) return;
-    const history = trialHistory(repeat ? rounds.slice(0, -1) : rounds);
+    const prefix = repeat ? rounds.slice(0, -1) : rounds;
+    const history = trialHistory(prefix);
+    let source: TrialSource;
+    if (mode === 'current') {
+      const priorTurn = prefix[prefix.length - 1];
+      const key = priorTurn && currentReply(priorTurn).answer.receipt.history_key;
+      if (!baseline || creation || (priorTurn && !key)) {
+        reset();
+        setNotice('changed');
+        return;
+      }
+      source = {
+        mode, persona_id: baseline.id, expected_updated_at: baseline.revision,
+        presentation_locale: baseline.presentation.locale, history_key: key,
+      };
+    } else source = { mode };
     const controller = new AbortController();
     const generation = getRuntimeGeneration();
     request.current = controller;
@@ -107,7 +153,7 @@ export function usePersonaTrial({ draft, baseline, restoreDraft, blocked, locale
     try {
       const suggestion = adjustment && await suggestAdjustment({
         tuning: adjustment, history, question, answer: active.answer, locale, creation,
-        current: draft.config, signal: controller.signal, includeSample: true,
+        current: draft.config, signal: controller.signal, includeSample: mode !== 'current',
       });
       if (!ownsRequest()) return;
       const trialDraft = suggestion?.draft ?? (intent === 'saved' && baseline ? { config: baseline.config } : draft);
@@ -117,7 +163,7 @@ export function usePersonaTrial({ draft, baseline, restoreDraft, blocked, locale
         message: { role: 'user', content: question },
         history,
         trial: {
-          mode, category,
+          ...source, category,
           compare_with: prior ? { context_key: prior.context_key, input_key: prior.input_key } : undefined,
           resample: intent === 'resample',
         },
@@ -140,8 +186,10 @@ export function usePersonaTrial({ draft, baseline, restoreDraft, blocked, locale
       if (!repeat) setInput('');
     } catch (error) {
       if (!ownsRequest()) return;
-      if (error instanceof TrialContextChanged) reset();
-      setNotice(error instanceof TrialContextChanged ? 'changed' : intent === 'adjust' ? 'adjustFailed' : 'failed');
+      if (error instanceof TrialContextChanged || error instanceof TrialRelationshipUnavailable) {
+        reset();
+        setNotice(error instanceof TrialContextChanged ? 'changed' : 'unavailable');
+      } else setNotice(intent === 'adjust' ? 'adjustFailed' : 'failed');
     } finally {
       if (request.current === controller) {
         request.current = null;

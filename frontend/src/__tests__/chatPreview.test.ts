@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../api/client';
 import { DEFAULT_PERSONALITY_CONFIG } from '../api/modules/personas';
-import { previewDraft, TrialContextChanged, streamChatPreview, type PreviewTurn } from '../api/modules/chatPreview';
+import { previewDraft, TrialContextChanged, TrialRelationshipUnavailable, streamChatPreview, type PreviewTurn } from '../api/modules/chatPreview';
 
 describe('chatPreview client', () => {
   beforeEach(() => {
@@ -115,6 +115,33 @@ describe('chatPreview client', () => {
     expect(body.history).toEqual(history);
     expect(body.message.content).toBe('msg2');
     expect(headers.get('X-Magi-Session-Token')).toBe('preview-session-token');
+  });
+
+  it('requires a signed continuation only for a new current-relationship answer', async () => {
+    const receipt = {
+      context_key: '0'.repeat(64), input_key: '1'.repeat(64), active_register: 'chat', stage: 'close', unchanged: false,
+    };
+    const request = {
+      persona_override: DEFAULT_PERSONALITY_CONFIG, message: { role: 'user' as const, content: 'Hello' }, history: [],
+      trial: { mode: 'current' as const, category: 'chat' as const, persona_id: 'seven',
+        presentation_locale: 'zh' as const, expected_updated_at: 19 },
+    };
+    const send = () => previewDraft(request, new AbortController().signal);
+    const signed = { ...receipt, history_key: 'a'.repeat(64) };
+    const fetcher = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ segments: [], trial: signed }))
+      .mockResolvedValueOnce(Response.json({ segments: [], trial: receipt }))
+      .mockResolvedValueOnce(Response.json({ segments: [], trial: { ...signed, history_key: 'forged' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ segments: [], trial: signed }));
+    expect((await send()).receipt).toEqual(signed);
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual(request);
+    await expect(send()).rejects.toThrow();
+    await expect(send()).rejects.toThrow();
+    await expect(send()).rejects.toBeInstanceOf(TrialRelationshipUnavailable);
+    await expect(previewDraft({
+      ...request, trial: { mode: 'close', category: 'chat' },
+    }, new AbortController().signal)).rejects.toThrow();
   });
 
   it('checks trial receipts and separates silence from an unused edit', async () => {

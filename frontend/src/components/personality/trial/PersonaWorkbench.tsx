@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUp, Loader2, MessageCircle, PencilLine, RotateCcw, Undo2 } from 'lucide-react';
+import { ArrowUp, Loader2, LockKeyhole, MessageCircle, PencilLine, RotateCcw, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { AutoResizeTextarea } from '@/components/ui/auto-resize-textarea';
 import { cn } from '@/lib/utils';
 import { asEventHandler } from '@/utils/as-event-handler';
 import { usePersonaTrial, type TrialOptions } from './usePersonaTrial';
+import { editImpact } from '../authoring/personaPresentation';
 import { TrialAdjustmentDialog } from './TrialAdjustmentDialog';
 import { currentReply, matches, type TrialRound } from './trialModel';
 
@@ -56,6 +57,9 @@ export function PersonaWorkbench({ children, canUndo, undo, busy, missingFields,
   const disabled = options.blocked || Boolean(pending);
   const config = options.draft.config;
   const dirty = !options.baseline || !matches(config, options.baseline.config);
+  const current = trial.mode === 'current';
+  const stages = options.baseline && !options.creation
+    ? ['initial', 'familiar', 'close', 'current'] as const : ['initial', 'familiar', 'close'] as const;
   const send = asEventHandler(() => trial.run('send'));
   useLayoutEffect(() => {
     if (show && log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -85,7 +89,7 @@ export function PersonaWorkbench({ children, canUndo, undo, busy, missingFields,
     {show && <section aria-label={t('personality.trial.try')} className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label={t('personality.trial.stage')} className="flex flex-wrap gap-1">
-          {(['initial', 'familiar', 'close'] as const).map(stage =>
+          {stages.map(stage =>
             <button key={stage} type="button" aria-pressed={stage === trial.mode}
               onClick={() => { if (stage !== trial.mode) trial.changeMode(stage); }}
               className={cn('rounded-md px-2 py-1.5 text-xs', stage === trial.mode
@@ -106,7 +110,17 @@ export function PersonaWorkbench({ children, canUndo, undo, busy, missingFields,
           <RotateCcw className="mr-1 h-3 w-3" />{t('personality.trial.reset')}
         </Button>
       </div>
-      <p className="text-xs leading-5 text-muted-foreground">{t('personality.trial.private')}</p>
+      {current && options.baseline ? (
+        <div className="flex items-start gap-2 rounded-lg bg-primary/5 px-3 py-2 text-xs leading-5">
+          <LockKeyhole size={13} className="mt-0.5 shrink-0 text-primary" aria-hidden />
+          <div>
+            <span className="mr-2 font-medium">{t('personality.trial.readOnly', { name: options.baseline.config.name })}</span>
+            <span className="text-muted-foreground">{t('personality.trial.currentHint')}</span>
+            {editImpact(options.baseline, config) === 'core' &&
+              <p className="text-muted-foreground">{t('personality.trial.withoutPerspectives')}</p>}
+          </div>
+        </div>
+      ) : <p className="text-xs leading-5 text-muted-foreground">{t('personality.trial.private')}</p>}
       {options.blocked && <p role="status" className="text-sm text-amber-700 dark:text-amber-400">{missingFields.length
         ? t('personality.trial.missing', { fields: missingFields.join('、') }) : t('personality.trial.blocked')}</p>}
       <div ref={log} role="log" aria-label={t('personality.trial.transcript')}
@@ -129,6 +143,7 @@ export function PersonaWorkbench({ children, canUndo, undo, busy, missingFields,
       </div>
       {notice && notice !== 'adjustFailed' && <p role="status" className="text-sm text-muted-foreground">{t('personality.trial.' + notice)}</p>}
       {active && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        {current && <span className="text-muted-foreground">{t('personality.trial.actual.' + active.answer.receipt.stage)}</span>}
         <span className="text-muted-foreground">{t('personality.trial.used', {
           register: t('personality.registers.' + (active.answer.receipt.active_register === 'casual' ? 'chat' : active.answer.receipt.active_register)),
         })}</span>

@@ -50,18 +50,25 @@ const trialReceiptSchema = z.object({
   active_register: z.enum(['chat', 'casual', 'analysis', 'task', 'emotional', 'crisis']),
   stage: z.enum(['initial', 'familiar', 'close']),
   unchanged: z.boolean(),
+  history_key: equalityKey.optional(),
 });
 
 export type TrialReceipt = z.infer<typeof trialReceiptSchema>;
 export type TrialCategory = 'chat' | 'analysis' | 'task';
-export type TrialMode = 'initial' | 'familiar' | 'close';
+export type TrialSource = { mode: TrialReceipt['stage'] } | {
+  mode: 'current';
+  persona_id: string;
+  expected_updated_at: number;
+  presentation_locale: LanguageCode;
+  history_key?: string;
+};
+export type TrialMode = TrialSource['mode'];
 
 export interface EditorTrialRequest {
   persona_override: PersonalityConfig;
   history: PreviewTurn[];
   message: { role: 'user'; content: string };
-  trial: {
-    mode: TrialMode;
+  trial: TrialSource & {
     category: TrialCategory;
     compare_with?: Pick<TrialReceipt, 'context_key' | 'input_key'>;
     resample?: boolean;
@@ -75,6 +82,7 @@ export interface TrialAnswer {
 }
 
 export class TrialContextChanged extends Error {}
+export class TrialRelationshipUnavailable extends Error {}
 
 interface PreviewDeliverySegment {
   content: string;
@@ -105,6 +113,9 @@ async function requestPreview(request: ChatPreviewRequest | EditorTrialRequest, 
   if (!response.ok) {
     if ('trial' in request) {
       if (response.status === 409) throw new TrialContextChanged('Trial context changed');
+      if (request.trial.mode === 'current' && [401, 403, 503].includes(response.status)) {
+        throw new TrialRelationshipUnavailable('Relationship preview unavailable');
+      }
       throw new Error(`Editor trial failed (${response.status})`);
     }
     const detail = await response.text();
@@ -127,8 +138,10 @@ export async function previewDraft(request: EditorTrialRequest, signal: AbortSig
   const payload = await requestPreview(request, signal);
   const receipt = trialReceiptSchema.parse(payload.trial);
   const prior = request.trial.compare_with;
+  const current = request.trial.mode === 'current';
   if ((prior && receipt.context_key !== prior.context_key)
-      || receipt.stage !== request.trial.mode
+      || (!current && receipt.stage !== request.trial.mode)
+      || Boolean(receipt.history_key) !== (current && !receipt.unchanged)
       || (receipt.unchanged && (!prior || receipt.input_key !== prior.input_key
           || request.trial.resample || payload.reaction || payload.segments.length))) {
     throw new Error('Mismatched editor trial receipt');

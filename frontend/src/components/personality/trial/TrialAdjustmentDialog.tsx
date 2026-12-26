@@ -21,7 +21,7 @@ export function TrialAdjustmentDialog({ trial }: { trial: ReturnType<typeof useP
     <DialogContent className="max-h-[88vh] max-w-xl gap-0">
       <DialogHeader>
         <DialogTitle>{t('personality.tuning.title')}</DialogTitle>
-        <DialogDescription>{t('personality.tuning.hint')}</DialogDescription>
+        <DialogDescription>{t(trial.mode === 'current' ? 'personality.tuning.currentHint' : 'personality.tuning.hint')}</DialogDescription>
       </DialogHeader>
       <div className="min-h-0 space-y-3 overflow-y-auto px-6 py-3 text-sm [overflow-wrap:anywhere]">
         <p className="ml-auto w-fit max-w-[95%] whitespace-pre-wrap rounded-xl bg-primary/10 px-3 py-2">{last.question}</p>
