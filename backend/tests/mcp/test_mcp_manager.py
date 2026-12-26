@@ -419,3 +419,55 @@ async def test_bad_definition_does_not_suppress_valid_remote_tools():
     assert registry.list_tools() == ["mcp__demo__echo"]
     assert [tool["name"] for tool in manager._runtimes["demo"].tools] == ["echo"]
     await manager.stop_server("demo")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("http", [True, False])
+async def test_start_uses_private_transport_copy_without_expanding_metadata(monkeypatch, http):
+    reference = "${env:MAGI_EXPLICIT}"
+    monkeypatch.setenv("MAGI_EXPLICIT", "start-credential")
+    transport = (
+        {"kind": "http", "url": "https://example.test", "headers": {"Authorization": "Bearer " + reference}}
+        if http else {"kind": "stdio", "command": "x", "env": {"TOKEN": reference}}
+    )
+    original = MCPServerConfig.model_validate({
+        "server": {"id": "demo", "name": reference}, "transport": transport,
+    })
+    active = []
+
+    def connect(config):
+        active.append(config)
+        return StubConnection([])
+
+    manager = MCPManager(registry=ToolRegistry(), connection_factory=connect)
+    manager.add_config(original)
+    try:
+        for credential in ("start-credential", "rotated-credential"):
+            monkeypatch.setenv("MAGI_EXPLICIT", credential)
+            await manager.start_server("demo")
+            assert active[-1].server.name == reference
+            assert credential in active[-1].transport.model_dump_json()
+            assert credential not in manager.list_configs()[0].model_dump_json()
+            await manager.stop_server("demo")
+        monkeypatch.delenv("MAGI_EXPLICIT")
+        with pytest.raises(ValueError, match="unset"):
+            await manager.start_server("demo")
+        assert not manager.is_running("demo") and len(active) == 2
+    finally:
+        await manager.stop_server("demo")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["args", "cwd", "command", "url"])
+async def test_environment_cannot_select_a_connection_target(monkeypatch, target):
+    monkeypatch.setenv("MAGI_EXPLICIT", "hidden destination")
+    placeholder = "${env:MAGI_EXPLICIT}"
+    payload = {"kind": "http", "url": placeholder} if target == "url" else {
+        "kind": "stdio", "command": "x", target: [placeholder] if target == "args" else placeholder,
+    }
+    cfg = MCPServerConfig.model_validate({"server": {"id": "demo", "name": "Demo"}, "transport": payload})
+    manager = MCPManager(registry=ToolRegistry(), connection_factory=lambda _: pytest.fail("unexpected start"))
+    manager.add_config(cfg)
+    with pytest.raises(ValueError, match="environment references"):
+        await manager.start_server("demo")
+    assert not manager.is_running("demo")

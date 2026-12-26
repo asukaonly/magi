@@ -10,6 +10,7 @@ from .config import HttpTransport, MCPServerConfig, StdioTransport
 from .connection import HttpConnection, MCPConnection, StdioConnection
 from .log_security import redact_mcp_log_text, register_mcp_transport_secrets
 from .tool_adapter import build_adapter_class
+from .transport_secrets import connection_config
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +55,9 @@ class MCPManager:
         self._operation_locks: dict[str, asyncio.Lock] = {}
         self._reconnect_backoff = list(reconnect_backoff or _DEFAULT_RECONNECT_BACKOFF)
 
+    def _new_connection(self, cfg: MCPServerConfig) -> MCPConnection:
+        return self._factory(connection_config(cfg))
+
     def add_config(self, cfg: MCPServerConfig) -> None:
         register_mcp_transport_secrets(cfg)
         self._configs[cfg.server.id] = cfg
@@ -91,7 +95,7 @@ class MCPManager:
         cfg = self._configs[server_id]
         if not cfg.server.enabled:
             raise RuntimeError(f"server {server_id!r} disabled")
-        conn = self._factory(cfg)
+        conn = self._new_connection(cfg)
         rt = _ServerRuntime(cfg, conn)
         self._runtimes[server_id] = rt
 
@@ -403,7 +407,7 @@ class MCPManager:
         rt: _ServerRuntime,
         connection_state: Any,
     ) -> bool:
-        new_conn = self._factory(rt.cfg)
+        new_conn = self._new_connection(rt.cfg)
         try:
             async def initialize() -> bool:
                 await new_conn.start()

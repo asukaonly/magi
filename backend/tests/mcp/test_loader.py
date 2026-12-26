@@ -1,6 +1,7 @@
 from pathlib import Path
 import pytest
 from magi.mcp.loader import MCPConfigLoader
+from magi.mcp.transport_secrets import connection_config
 
 def write(p: Path, body: str):
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -42,7 +43,7 @@ command = "x"
     with pytest.raises(ValueError, match="filename"):
         loader.load_all()
 
-def test_env_expansion(tmp_path: Path, monkeypatch):
+def test_raw_references_survive_loading_and_rotation(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("MAGI_TEST_TOKEN", "secret123")
     write(tmp_path / "github.toml", """
 [server]
@@ -56,7 +57,11 @@ GITHUB_TOKEN = "${env:MAGI_TEST_TOKEN}"
 """)
     loader = MCPConfigLoader(tmp_path)
     [cfg] = loader.load_all()
-    assert cfg.transport.env["GITHUB_TOKEN"] == "secret123"
+    assert cfg.transport.env["GITHUB_TOKEN"] == "${env:MAGI_TEST_TOKEN}"
+    assert connection_config(cfg).transport.env["GITHUB_TOKEN"] == "secret123"
+    monkeypatch.setenv("MAGI_TEST_TOKEN", "second-secret")
+    assert connection_config(cfg).transport.env["GITHUB_TOKEN"] == "second-secret"
+    assert "secret" not in cfg.model_dump_json()
 
 def test_env_expansion_missing_var(tmp_path: Path):
     write(tmp_path / "x.toml", """
@@ -71,7 +76,8 @@ TOKEN = "${env:DEFINITELY_NOT_SET_XYZ}"
 """)
     loader = MCPConfigLoader(tmp_path)
     [cfg] = loader.load_all()
-    assert cfg.transport.env["TOKEN"] == ""
+    with pytest.raises(ValueError, match="unset"):
+        connection_config(cfg)
 
 @pytest.mark.parametrize("directory_state", ["missing", "empty", "index-only"])
 def test_loader_empty_states(tmp_path, directory_state):

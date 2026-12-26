@@ -10,7 +10,7 @@ This document is the maintainer-facing reference.
   - `protocol.py` — JSON-RPC types + newline-delimited frame decoder
   - `connection.py` — `MCPConnection` base, `StdioConnection`, `HttpConnection` (Streamable HTTP, MCP 2025-03-26)
   - `config.py` — pydantic models (`MCPServerConfig`, transports, runtime, `ToolOverride`)
-  - `loader.py` — TOML loader for `~/.magi/config/mcp/<id>.toml` with `${env:VAR}` expansion
+  - `loader.py` — TOML loader for `~/.magi/config/mcp/<id>.toml` with literal references
   - `tool_adapter.py` — `build_adapter_class` wraps a remote tool into a `Tool` subclass named `mcp__<server>__<tool>`
   - `manager.py` — `MCPManager`: lifecycle, handshake (`initialize` → `initialized`), `tools/list` / `resources/list` reconciliation, change notifications, exponential-backoff reconnect watchdog
   - `lifecycle.py` — `MCPModule` registered after `runtime_tools` in the worker bootstrap
@@ -56,13 +56,13 @@ url = "https://example.com/mcp"
 Authorization = "Bearer ${env:REMOTE_TOKEN}"
 ```
 
-`${env:VAR}` expansion happens at load time and is applied to every string anywhere in the document. Missing env vars expand to the empty string.
+`${env:VAR}` resolves only in explicit stdio environment and HTTP header values, on a private copy at each connection attempt. Loading, editing and saving keep the original reference. A missing or empty variable stops that connection. Move existing references out of executable names, arguments, working directories and URLs before starting the server. Those targets must be literal. Descriptive fields never expand.
 
 The settings API treats transport credentials as write-only. HTTP headers,
 stdio environment values, sensitive command arguments, URL user-info, and
 sensitive URL query values are returned only as `***`. Sending the unchanged
 masked transport preserves stored values; non-empty input replaces them and an
-explicit empty value deletes them. If the command, arguments, or HTTP origin
+explicit empty value deletes them. If the command, arguments, working directory, or HTTP origin
 changes, masked credentials are rejected and must be entered again so an old
 secret cannot be transferred silently to a new process or server.
 
