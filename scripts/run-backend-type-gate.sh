@@ -284,7 +284,7 @@ BOUNDARY_TARGETS=(
   magi/config/llm_registry_models.py magi/config/memory_models.py magi/config/models.py
   magi/config/plugin_models.py magi/config/pricing_models.py magi/config/storage_models.py
   # context
-  magi/context/contracts.py
+  magi/context/contracts.py magi/context/association_rendering.py
   # control
   magi/control/common
   # core
