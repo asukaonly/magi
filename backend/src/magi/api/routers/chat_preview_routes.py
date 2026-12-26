@@ -28,6 +28,7 @@ from magi.api.routers.chat_preview_schemas import (
     PreviewDeliverySegment,
     PreviewMessageRequest,
     PreviewMessageResponse,
+    TrialReceipt,
 )
 from magi.agent.response_rhythm import (
     SEGMENT_SENTINEL,
@@ -41,9 +42,11 @@ from magi.chat_preview import (
     build_preview_prompt_package,
     run_preview,
 )
+from magi.chat_preview.comparison import TrialInputs
 from magi.config import get_config
 from magi.core.chat_expression import parse_chat_expression
 from magi.core.logger import get_logger
+from magi.personality.authoring import require_persona_minimum
 from magi.personality.communication import ConversationLanguage
 from magi.personality.loader import PersonalityConfig
 from magi.api.services.config_secrets import (
@@ -110,8 +113,12 @@ def build_default_chat_preview_router(
         # for an unknown seed or a config (override or persisted) with no core
         # model selected — instead of leaking a 500 mid-stream.
         try:
-            language = ConversationLanguage(request.communication_language, request.locale)
+            trial = request.trial
+            language = (ConversationLanguage.configured() if trial
+                        else ConversationLanguage(request.communication_language, request.locale))
             if request.persona_override is not None:
+                if trial:
+                    require_persona_minimum(request.persona_override.model_dump())
                 persona_config = PersonalityConfig.from_dict(
                     request.persona_override.model_dump()
                 )
@@ -124,9 +131,30 @@ def build_default_chat_preview_router(
                 persona_config=persona_config,
                 user_message=request.message.content,
                 conversation_language=language,
+                task_category=trial.category if trial else "chat",
+                simulated_stage=trial.mode if trial and trial.mode in ("familiar", "close") else None,
             )
             llm_override = _normalize_llm_override(request.llm_override)
             core_model = core_model_dep(llm_override)
+            receipt = None
+            if trial:
+                inputs = TrialInputs.capture(
+                    package=prompt_package, llm=get_config().llm, model=core_model, language=language,
+                    mode=trial.mode, category=trial.category,
+                    history=[(turn.role, turn.content) for turn in request.history],
+                    message=request.message.content,
+                )
+                prior = trial.compare_with
+                if prior and prior.context_key != inputs.context_key:
+                    raise HTTPException(status_code=409, detail="Preview context changed")
+                plan = prompt_package.prompt_context.self_memory.persona_turn_plan
+                receipt = TrialReceipt(
+                    context_key=inputs.context_key, input_key=inputs.input_key,
+                    active_register=plan.register, stage=plan.closeness_stage,
+                    unchanged=bool(prior and prior.input_key == inputs.input_key and not trial.resample),
+                )
+                if receipt.unchanged:
+                    return PreviewMessageResponse(segments=[], trial=receipt)
             llm_call = llm_call_dep(llm_override)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -151,7 +179,9 @@ def build_default_chat_preview_router(
         ):
             chunks.append(chunk)
 
-        return await _build_preview_delivery("".join(chunks))
+        delivery = await _build_preview_delivery("".join(chunks))
+        delivery.trial = receipt
+        return delivery
 
     return router
 

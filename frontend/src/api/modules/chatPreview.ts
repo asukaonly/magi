@@ -6,6 +6,7 @@
  * applies those delays locally and yields bubbles one at a time.
  */
 
+import { z } from 'zod';
 import { authenticatedFetch, resolveApiBaseUrl } from '../client';
 import { isRecord } from '../../utils/value-guards';
 import type { CommunicationLanguage, LanguageCode, LLMConfig } from './config';
@@ -42,6 +43,39 @@ export interface ChatPreviewRequest {
   persona_override?: PreviewPersonaOverride;
 }
 
+const equalityKey = z.string().regex(/^[0-9a-f]{64}$/);
+const trialReceiptSchema = z.object({
+  context_key: equalityKey,
+  input_key: equalityKey,
+  active_register: z.enum(['chat', 'casual', 'analysis', 'task', 'emotional', 'crisis']),
+  stage: z.enum(['initial', 'familiar', 'close']),
+  unchanged: z.boolean(),
+});
+
+export type TrialReceipt = z.infer<typeof trialReceiptSchema>;
+export type TrialCategory = 'chat' | 'analysis' | 'task';
+export type TrialMode = 'initial' | 'familiar' | 'close';
+
+export interface EditorTrialRequest {
+  persona_override: PersonalityConfig;
+  history: PreviewTurn[];
+  message: { role: 'user'; content: string };
+  trial: {
+    mode: TrialMode;
+    category: TrialCategory;
+    compare_with?: Pick<TrialReceipt, 'context_key' | 'input_key'>;
+    resample?: boolean;
+  };
+}
+
+export interface TrialAnswer {
+  bubbles: string[];
+  reaction?: string;
+  receipt: TrialReceipt;
+}
+
+export class TrialContextChanged extends Error {}
+
 interface PreviewDeliverySegment {
   content: string;
   delay_ms: number;
@@ -59,19 +93,20 @@ function waitForPreviewDelay(delayMs: number): Promise<void> {
   return new Promise((resolve) => globalThis.setTimeout(resolve, delayMs));
 }
 
-export async function* streamChatPreview(
-  request: ChatPreviewRequest,
-  init?: { signal?: AbortSignal },
-): AsyncGenerator<string | { reactionEmoji: string }, void, unknown> {
+async function requestPreview(request: ChatPreviewRequest | EditorTrialRequest, signal?: AbortSignal) {
   const baseUrl = resolveApiBaseUrl();
   const response = await authenticatedFetch(`${baseUrl}/chat/preview`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(request),
-    signal: init?.signal,
+    signal,
   });
 
   if (!response.ok) {
+    if ('trial' in request) {
+      if (response.status === 409) throw new TrialContextChanged('Trial context changed');
+      throw new Error(`Editor trial failed (${response.status})`);
+    }
     const detail = await response.text();
     throw new Error(`chat preview failed (${response.status}): ${detail}`);
   }
@@ -84,7 +119,30 @@ export async function* streamChatPreview(
     if (typeof payload.reaction_emoji !== 'string' || !payload.reaction_emoji.trim() || payload.segments.length) {
       throw new Error('Invalid chat preview reaction.');
     }
-    yield { reactionEmoji: payload.reaction_emoji };
+  }
+  return { segments: payload.segments, reaction: payload.reaction_emoji, trial: payload.trial };
+}
+
+export async function previewDraft(request: EditorTrialRequest, signal: AbortSignal): Promise<TrialAnswer> {
+  const payload = await requestPreview(request, signal);
+  const receipt = trialReceiptSchema.parse(payload.trial);
+  const prior = request.trial.compare_with;
+  if ((prior && receipt.context_key !== prior.context_key)
+      || receipt.stage !== request.trial.mode
+      || (receipt.unchanged && (!prior || receipt.input_key !== prior.input_key
+          || request.trial.resample || payload.reaction || payload.segments.length))) {
+    throw new Error('Mismatched editor trial receipt');
+  }
+  return { bubbles: payload.segments.map(segment => segment.content), reaction: payload.reaction, receipt };
+}
+
+export async function* streamChatPreview(
+  request: ChatPreviewRequest,
+  init?: { signal?: AbortSignal },
+): AsyncGenerator<string | { reactionEmoji: string }, void, unknown> {
+  const payload = await requestPreview(request, init?.signal);
+  if (payload.reaction) {
+    yield { reactionEmoji: payload.reaction };
     return;
   }
 

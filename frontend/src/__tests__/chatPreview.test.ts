@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureApiClient } from '../api/client';
-import { streamChatPreview, type PreviewTurn } from '../api/modules/chatPreview';
+import { DEFAULT_PERSONALITY_CONFIG } from '../api/modules/personas';
+import { previewDraft, TrialContextChanged, streamChatPreview, type PreviewTurn } from '../api/modules/chatPreview';
 
 describe('chatPreview client', () => {
   beforeEach(() => {
@@ -114,5 +115,29 @@ describe('chatPreview client', () => {
     expect(body.history).toEqual(history);
     expect(body.message.content).toBe('msg2');
     expect(headers.get('X-Magi-Session-Token')).toBe('preview-session-token');
+  });
+
+  it('checks trial receipts and separates silence from an unused edit', async () => {
+    const keys = { context_key: 'a'.repeat(64), input_key: 'b'.repeat(64) };
+    const receipt = { ...keys, active_register: 'chat', stage: 'initial', unchanged: true };
+    const request = {
+      persona_override: DEFAULT_PERSONALITY_CONFIG, history: [],
+      message: { role: 'user' as const, content: 'hi' },
+      trial: { mode: 'initial' as const, category: 'chat' as const, compare_with: keys },
+    };
+    const send = () => previewDraft(request, new AbortController().signal);
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ segments: [], trial: receipt }))
+      .mockResolvedValueOnce(Response.json({ segments: [], trial: { ...receipt, unchanged: false } }))
+      .mockResolvedValueOnce(Response.json({ segments: [], trial: { ...receipt, input_key: 'a'.repeat(64) } }))
+      .mockResolvedValueOnce(Response.json({ segments: [], trial: { ...receipt, active_register: 'anything' } }))
+      .mockResolvedValueOnce(Response.json({ segments: [], reaction_emoji: '🎉', trial: receipt }))
+      .mockResolvedValueOnce(new Response(null, { status: 409 }));
+    expect((await send()).receipt.unchanged).toBe(true);
+    expect((await send()).receipt.unchanged).toBe(false);
+    await expect(send()).rejects.toThrow();
+    await expect(send()).rejects.toThrow();
+    await expect(send()).rejects.toThrow();
+    await expect(send()).rejects.toBeInstanceOf(TrialContextChanged);
   });
 });

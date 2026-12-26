@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from magi.config.models import LLMSettings
 from magi.i18n import CommunicationLanguage
@@ -23,11 +23,34 @@ class PreviewDeliverySegment(BaseModel):
     delay_ms: int = Field(ge=0, le=10_000)
 
 
+class TrialComparison(BaseModel):
+    """Opaque equality keys. They convey no authority to read memory."""
+
+    context_key: str = Field(pattern="^[a-f0-9]{64}$")
+    input_key: str = Field(pattern="^[a-f0-9]{64}$")
+
+
+class EditorTrial(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["initial", "familiar", "close"]
+    category: Literal["chat", "analysis", "task"] = "chat"
+    compare_with: TrialComparison | None = None
+    resample: bool = False
+
+
+class TrialReceipt(TrialComparison):
+    active_register: Literal["chat", "casual", "analysis", "task", "emotional", "crisis"]
+    stage: Literal["initial", "familiar", "close"]
+    unchanged: bool
+
+
 class PreviewMessageResponse(BaseModel):
     """No segments means silence or a reaction on the incoming user message."""
 
     segments: list[PreviewDeliverySegment]
     reaction_emoji: str | None = None
+    trial: TrialReceipt | None = None
 
 
 class PreviewPersonaOverride(PersonalityConfigModel):
@@ -52,3 +75,13 @@ class PreviewMessageRequest(BaseModel):
     persona_override: Optional[PreviewPersonaOverride] = Field(
         None, description="Optional complete inline persona config (onboarding)"
     )
+    trial: EditorTrial | None = None
+
+    @model_validator(mode="after")
+    def check_trial(self) -> PreviewMessageRequest:
+        if self.trial:
+            if self.seed_slug is not None or self.persona_override is None or self.llm_override is not None:
+                raise ValueError("Editor trials require a draft and the configured model")
+            if self.message.role != "user":
+                raise ValueError("A trial must answer a user message")
+        return self

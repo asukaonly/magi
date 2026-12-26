@@ -490,6 +490,20 @@ Assistant-role framing and configuration-language leakage are final acceptance f
 
 Bootstrap first-meeting prompts are separate from normal registers. They guide a short first-contact opening without requiring the persona to conceal being AI or to claim physical-human experiences outside the persona config. When the user starts the first real chat from onboarding by answering an ordinary-life question, that submitted turn consumes the same one-shot first-contact state; the chat page must not inject a second opening afterward. Opening initialization reports completion only after the chat write succeeds and its message identity is recorded in the first-contact milestone. An unavailable persistence binding returns HTTP 503; other write failures remain errors, leaving initialization retryable.
 
+Settings sends a complete draft to the same preview route with a typed
+`trial` request. The service owns model and language selection. A simulated
+familiar or close stage selects only authored guidance in the turn planner.
+It creates no milestones, days, shared history or tool capabilities. A chat,
+analysis or task scenario exercises the ordinary register selection. The
+response reports the actual register and stage.
+
+Re-answering sends the same user turn and preceding transcript plus two
+opaque, process-local equality keys. A changed model, language, runtime,
+scenario, stage or prefix invalidates the comparison. When the effective
+model input is identical, the API reports this and skips inference unless
+the user explicitly requests a new sample. Keys store no transcript and
+authorize no memory access.
+
 Onboarding persona preview uses the same first-turn prompt assembly,
 `PersonaTurnPlanner`, universal chat voice rules, and conversation-rhythm
 validation as normal chat. It must not maintain a separate, reduced persona

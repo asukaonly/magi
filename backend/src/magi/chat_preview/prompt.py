@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from magi.context.assembler import PromptContextAssembler
 from magi.context.contracts import PromptPackage
@@ -11,6 +11,7 @@ from magi.context.scenarios import Scenario
 from magi.context.service import ContextAssemblyService
 from magi.personality.communication import ConversationLanguage
 from magi.personality.loader import PersonalityConfig
+from magi.personality.turn_planner import PersonaTurnPlanner
 
 
 async def build_preview_prompt_package(
@@ -18,6 +19,8 @@ async def build_preview_prompt_package(
     persona_config: PersonalityConfig,
     user_message: str,
     conversation_language: ConversationLanguage | None = None,
+    task_category: Literal["chat", "analysis", "task"] = "chat",
+    simulated_stage: Literal["familiar", "close"] | None = None,
 ) -> PromptPackage:
     """Return the same persona-aware prompt package used by a first chat turn.
 
@@ -35,10 +38,13 @@ async def build_preview_prompt_package(
             "config": persona_config,
         }
 
+    assembler = PromptContextAssembler()
+    if simulated_stage:
+        assembler.persona_turn_planner = PersonaTurnPlanner(preview_stage=simulated_stage)
     service = ContextAssemblyService(
         agent_id="chat-preview",
         agent_type="chat",
-        prompt_context_assembler=PromptContextAssembler(),
+        prompt_context_assembler=assembler,
         prompt_context_renderer=PromptContextRenderer(),
         retrieval_memory_provider=None,
         memory=None,
@@ -48,7 +54,7 @@ async def build_preview_prompt_package(
     package = await service.build_prompt_package(
         user_id="default_user",
         user_message=user_message,
-        task_category="chat",
+        task_category=task_category,
         tools=[],
         scenario=Scenario.CHAT,
         include_tool_catalog=False,
