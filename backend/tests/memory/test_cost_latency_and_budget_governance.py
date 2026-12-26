@@ -20,16 +20,12 @@ from magi.llm.background_budget import (
 from magi.llm.provider_bridge.models import ProviderResponse
 from magi.llm.provider_bridge.requests import ProviderBridgeRequestMixin
 from magi.llm.usage_store import LLMUsageStore
-from magi.memory.hybrid_retrieval.combined_intent_decider import IntentDecider
 from magi.memory.hybrid_retrieval.grounding_filter import GroundingFilter
-from magi.memory.hybrid_retrieval.llm_intent import LLMIntentDecider
 from magi.memory.hybrid_retrieval.models import (
-    IntentDeciderInput,
     RetrievalConfig,
     RetrievalPayload,
     RetrievalQuery,
 )
-from magi.memory.hybrid_retrieval.rule_intent_decider import RuleBasedIntentDecider
 from magi.memory.hybrid_retrieval.service import HybridRetrievalService
 from magi.memory.l2.llm_json_client import L2LLMBudgetExceededError, L2LLMJsonClientMixin
 from magi.memory.l2.models import L2BatchEvent, L2EventWindow, L2Phase1Result

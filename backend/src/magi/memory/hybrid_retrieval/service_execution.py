@@ -189,18 +189,12 @@ class HybridRetrievalExecutionMixin(
             payload=payload,
             time_range=decision.time_range,
         )
-        plan_summaries = (
-            [
-                (
-                    p.layer,
-                    p.is_fallback,
-                    getattr(p.conditions, "content_query", "")[:60],
-                )
-                for p in primary_plans
-            ]
-            if full_content_logging_enabled()
-            else [(p.layer, p.is_fallback) for p in primary_plans]
-        )
+        log_content = full_content_logging_enabled()
+        plan_summaries = [
+            (p.layer, p.is_fallback, (getattr(p.conditions, "content_query", "") or "")[:60])
+            if log_content else (p.layer, p.is_fallback)
+            for p in primary_plans
+        ]
         logger.debug(
             "Primary plans prepared | plan_count=%d layers=%s",
             len(primary_plans),

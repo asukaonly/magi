@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any
+from typing import Any, cast
 
 from ...config.models import EmbeddingBackend, EmbeddingMode
 from ..embedding.embedding_service import MemoryEmbeddingService
@@ -14,6 +14,7 @@ from ..event_contracts import MemoryEvent
 from .ports import MemoryEventRepository
 from .embeddings.common import (
     EMBEDDING_TEXT_BUILDER_VERSION,
+    L1EventEmbeddingHostProtocol,
 )
 
 EMBEDDING_QUEUE_MAXSIZE = 512
@@ -51,8 +52,9 @@ class L1EventLifecycleMixin:
             self._initialized = True
 
         if start_workers and self._embedding_queue is not None and not self._embedding_workers:
+            host = cast(L1EventEmbeddingHostProtocol, self)
             self._embedding_workers = [
-                asyncio.create_task(self._run_embedding_worker())
+                asyncio.create_task(host._run_embedding_worker())
                 for _ in range(self._embedding_worker_count)
             ]
 
