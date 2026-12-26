@@ -55,6 +55,15 @@ async def test_single_missing_fact_variant_asks_only_for_record_wording():
     assert "First restate" not in prompt
 
 
+@pytest.mark.parametrize("query", ["我在看什么？", "どこにいる？", "무엇을 보나요?"])
+async def test_missing_detail_keeps_language_guidance_and_rejects_translation(query):
+    bridge = SimpleNamespace(chat=AsyncMock(return_value='{"queries":["translated search"]}'))
+    result = await QueryExpander(bridge).expand(query, missing_field="subject and detail")
+    bridge.chat.assert_awaited_once()
+    assert "Never translate" in bridge.chat.await_args.kwargs["system_prompt"]
+    assert result == ExpansionResult("invalid_output")
+
+
 @pytest.mark.parametrize(
     "response",
     [

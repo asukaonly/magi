@@ -110,8 +110,16 @@ class QueryExpander:
             return ExpansionResult("skipped")
         started = time.monotonic()
         try:
+            prompt = _system_prompt(self._max_expansions, missing_field)
+            if missing_field and _has_cjk(safe_query):
+                prompt += (
+                    "\nNever translate into English. Keep each phrase in the user's language. "
+                    'Examples: "雨天在哪集合？" -> {"queries":["下雨时的集合地点"]}, '
+                    '"集合場所は？" -> {"queries":["待ち合わせの場所"]}, '
+                    '"어디에서 만날까?" -> {"queries":["약속 장소"]}.'
+                )
             raw = await self._bridge.chat(
-                system_prompt=_system_prompt(self._max_expansions, missing_field),
+                system_prompt=prompt,
                 messages=[{"role": "user", "content": safe_query}],
                 max_tokens=256,
                 temperature=0.2,
