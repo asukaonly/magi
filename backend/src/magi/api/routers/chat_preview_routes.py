@@ -53,6 +53,8 @@ from magi.chat_preview.relationship import (
 from magi.config import get_config
 from magi.core.chat_expression import parse_chat_expression
 from magi.core.logger import get_logger
+from magi.llm.streaming_events import stream_scope
+from magi.utils.diagnostic_logging import usage_only_diagnostics
 from magi.personality.authoring import require_persona_minimum
 from magi.personality.communication import ConversationLanguage
 from magi.personality.loader import PersonalityConfig
@@ -103,7 +105,9 @@ def build_default_chat_preview_router(
     @router.post("/chat/preview", response_model_exclude_none=True)
     async def chat_preview(request: PreviewMessageRequest) -> PreviewMessageResponse:
         try:
-            return await preview(request)
+            with usage_only_diagnostics("personality:preview"):
+                async with stream_scope(None):
+                    return await preview(request)
         except TrialExpired:
             raise HTTPException(status_code=409, detail="Preview context changed") from None
         except TrialUnavailable:
@@ -360,6 +364,11 @@ def _default_llm_call_dep(
                     )
                 char_count += len(text)
                 yield text
+        except (TrialExpired, TrialUnavailable):
+            raise
+        except Exception as exc:
+            logger.warning("chat_preview.invoke.failed", error_type=type(exc).__name__)
+            raise HTTPException(status_code=502, detail="Preview model call failed") from None
         finally:
             logger.info(
                 "chat_preview.invoke.done",

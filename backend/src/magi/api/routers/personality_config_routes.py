@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException
 from ...agent.runtime import TaskAgentType
 from ... import i18n as core_i18n
 from ...config import get_config
+from ...llm.streaming_events import stream_scope
+from ...utils.diagnostic_logging import usage_only_diagnostics
 from ...config.models import LLMSettings
 from ...personality.authoring import IncompletePersonaError
 from ...personality.communication import ConversationLanguage
@@ -501,15 +503,17 @@ async def verify_personality_reference_identity(
 async def adjust_personality(request: PersonaAdjustmentRequest) -> PersonalityResponse:
     legacy = legacy_personality_config_module()
     try:
-        config = await legacy.ai_adjust_personality(
-            request.current_config,
-            request.instruction,
-            scope=request.scope,
-            target=request.target,
-            target_language=request.target_language,
-            intent=request.intent,
-            llm_override=_normalize_llm_override(request.llm_override),
-        )
+        with usage_only_diagnostics("personality:adjust"):
+            async with stream_scope(None):
+                config = await legacy.ai_adjust_personality(
+                    request.current_config,
+                    request.instruction,
+                    scope=request.scope,
+                    target=request.target,
+                    target_language=request.target_language,
+                    intent=request.intent,
+                    llm_override=_normalize_llm_override(request.llm_override),
+                )
         return PersonalityResponse(
             success=True,
             message="Personality draft adjusted",

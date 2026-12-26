@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
 
+from ...utils.diagnostic_logging import usage_only_request_kind
 from ...utils.model_context_messages import strip_runtime_context_metadata
 
 from ..parsers import parse_legacy_tool_calls, sanitize_llm_text
@@ -595,7 +596,14 @@ class ProviderBridgeResponseMixin:
         context = enrich_event_context_with_turn_trace(event_context)
         model = self._usage_event_model()
         started_at_ms, ended_at_ms = _usage_event_timing_ms(latency_ms)
-        trace_id, parent_span_id = _usage_trace_parent(context, current_trace_context())
+        if private_kind := usage_only_request_kind():
+            # Never attach a private preview or provider error body to a live turn.
+            context = {key: context[key] for key in ("billing", "cost_override") if key in context}
+            context["request_kind"] = private_kind
+            trace_id, parent_span_id = uuid.uuid4().hex, None
+            error = "Model request failed" if error else None
+        else:
+            trace_id, parent_span_id = _usage_trace_parent(context, current_trace_context())
         error_obj = (
             ToolError(type="LLMError", message=str(error)[:1000]) if not success and error else None
         )
