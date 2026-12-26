@@ -256,7 +256,7 @@ class FunctionCallingToolExecutionMixin:
             return await _RegisteredToolExecutor(host).execute(request)
 
         except Exception as exc:
-            logger.error("[FunctionCalling] Tool execution error: %s", exc)
+            logger.error("[FunctionCalling] Tool execution error | error_type=%s", type(exc).__name__)
             return _failed_tool_call_result(request, exc)
 
 

@@ -433,7 +433,7 @@ class ProviderBridgeResponseMixin:
         message: Any,
         raw_tool_calls: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        metadata: dict[str, Any] = {
+        return {
             "provider": self._provider_name() or type(self.llm).__name__,
             "provider_plan": getattr(self.llm, "provider_plan", None),
             "model": getattr(self.llm, "model_name", "unknown"),
@@ -441,21 +441,6 @@ class ProviderBridgeResponseMixin:
             "tool_call_count": len(raw_tool_calls),
             "has_content": bool(getattr(message, "content", None)),
         }
-        if hasattr(message, "model_dump"):
-            try:
-                dumped = message.model_dump()
-                dumped.pop("responses_replay", None)
-                dumped.pop("encrypted_content", None)
-                metadata["raw_message"] = dumped
-            except Exception:
-                pass
-        else:
-            metadata["raw_message"] = {
-                "role": getattr(message, "role", None),
-                "content": getattr(message, "content", None),
-                "tool_calls": raw_tool_calls or None,
-            }
-        return metadata
 
     def normalize_content_response(self, content: Any) -> ProviderResponse:
         """Normalize prose without granting it any execution authority."""

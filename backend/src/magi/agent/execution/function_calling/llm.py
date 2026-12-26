@@ -345,7 +345,7 @@ async def _call_llm_with_tools_params(
         log_tools_llm_failure(
             request_id=prepared.request_id,
             model_name=model_name,
-            tools=params.tools,
+            tool_count=len(params.tools),
             exc=exc,
             duration_ms=duration_ms,
         )

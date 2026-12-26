@@ -471,7 +471,7 @@ class FunctionCallingLoopRunner:
         try:
             run_plan = run_input.run_plan_reader.current()
         except Exception:
-            logger.exception("agent_run.plan_governance_unavailable", run_id=run_input.run_id)
+            logger.error("agent_run.plan_governance_unavailable", run_id=run_input.run_id)
             decision = CompletionDecision(
                 outcome=CompletionOutcome.BLOCKED,
                 reason_code="plan_governance_unavailable",

@@ -10,6 +10,7 @@ import pytest
 from magi.agent.execution.function_calling._registered_tool_execution import (
     _RegisteredToolExecutor,
 )
+from magi.agent.execution.function_calling import llm_logging
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.execution.function_calling.run_journal import FunctionCallingRunJournal
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepState
@@ -111,3 +112,26 @@ async def test_agent_run_breadcrumbs_omit_prompt_and_message_content(caplog) -> 
     assert "memory_query" in rendered
     assert secret_message not in rendered
     assert secret_prompt not in rendered
+
+
+def test_model_failures_only_emit_request_shape_to_application_logs(caplog, monkeypatch) -> None:
+    monkeypatch.setattr(llm_logging, "llm_logger", logging.getLogger("diagnostic_test"))
+    set_full_content_logging_enabled(False)
+    with caplog.at_level(logging.DEBUG):
+        llm_logging.log_tools_llm_failure(
+            request_id="probe-id", model_name="dummy", tool_count=3,
+            exc=RuntimeError("private provider body"), duration_ms=25,
+        )
+        llm_logging.log_tools_llm_success(
+            request_id="probe-id",
+            result={
+                "content": "private answer",
+                "assistant_message": {"responses_replay": ["private replay"]},
+                "tool_calls": [{"arguments": {"text": "private note"}}],
+            },
+            duration_ms=25,
+        )
+
+    assert "tool_count=3" in caplog.text
+    assert "error_type=RuntimeError" in caplog.text
+    assert "private" not in caplog.text

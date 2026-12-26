@@ -685,7 +685,7 @@ async def test_chat_response_exposes_openai_metadata_for_empty_content():
     assert result.metadata["finish_reason"] == "stop"
     assert result.metadata["has_content"] is False
     assert result.metadata["provider"] == "glm"
-    assert result.metadata["raw_message"]["content"] == ""
+    assert "raw_message" not in result.metadata
     assert result.usage is not None
     assert result.usage.prompt_tokens == 12
     assert result.usage.completion_tokens == 4

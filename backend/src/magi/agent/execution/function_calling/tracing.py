@@ -24,8 +24,8 @@ async def _write_diagnostic_trace(write: Awaitable[None]) -> None:
     # Diagnostic projections must not abort a run; durable run/effect journals stay strict.
     try:
         await write
-    except Exception:
-        logger.warning("Failed to persist function-calling diagnostic trace", exc_info=True)
+    except Exception as exc:
+        logger.warning("Failed to persist function-calling diagnostic trace | error_type=%s", type(exc).__name__)
 
 
 class _TracingHostProtocol(Protocol):
@@ -81,7 +81,7 @@ class FunctionCallingTracingMixin:
             if inspect.isawaitable(callback_result):
                 await callback_result
         except Exception as exc:
-            logger.warning(f"[FunctionCalling] Tool result callback failed: {exc}")
+            logger.warning("[FunctionCalling] Tool result callback failed | error_type=%s", type(exc).__name__)
 
     async def _emit_loop_event(self, payload: Dict[str, Any]) -> None:
         """Emit function-calling loop stage event to external callback if provided."""
@@ -93,7 +93,7 @@ class FunctionCallingTracingMixin:
             if inspect.isawaitable(callback_result):
                 await callback_result
         except Exception as exc:
-            logger.warning(f"[FunctionCalling] Loop event callback failed: {exc}")
+            logger.warning("[FunctionCalling] Loop event callback failed | error_type=%s", type(exc).__name__)
 
     async def _start_iteration_trace(
         self,

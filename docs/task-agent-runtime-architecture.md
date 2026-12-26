@@ -1739,7 +1739,10 @@ grounding outcomes. Context-layer breadcrumbs report only whether world state
 was emitted and the character counts of the runtime/working layers. These
 records include stable IDs, reason codes, counts, tool names, and policy state,
 but never user message bodies, tool arguments, tool results, prompts, or
-attachment observations.
+attachment observations. Ordinary failure logs use error types and counts.
+Function-calling diagnostics never serialize the execution or replay envelope.
+Provider payload inspection belongs to the separate opt-in raw logger, while
+authenticated trace details keep their own session-scoped projection.
 
 ## Persistence Boundaries
 

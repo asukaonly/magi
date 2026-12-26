@@ -1475,13 +1475,14 @@ async def test_call_llm_without_tools_logs_provider_metadata(
     assert captured["fallback_reason"] == "function_calling_final_response_without_tools"
     assert captured["finish_reason"] == "length"
     assert captured["has_content"] is False
-    assert captured["raw_message"]["reasoning_content"] == "partial"
+    assert "raw_message" not in captured
+    assert "partial" not in str(captured)
     assert result["llm_trace"]["model"] == "dummy-model"
     assert result["llm_trace"]["thinking_enabled"] is True
 
 
 @pytest.mark.asyncio
-async def test_call_llm_with_tools_logs_json_response_without_ascii_escaping(
+async def test_tool_call_payload_reaches_execution_but_not_diagnostic_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     executor = FunctionCallingOrchestrator(
@@ -1529,7 +1530,7 @@ async def test_call_llm_with_tools_logs_json_response_without_ascii_escaping(
             response_max_length,
             metadata,
         )
-        captured["response"] = response
+        captured.update(metadata, response=response)
 
     executor.provider_bridge.chat_with_tools = _fake_chat_with_tools  # type: ignore[method-assign]
     monkeypatch.setattr(
@@ -1538,7 +1539,7 @@ async def test_call_llm_with_tools_logs_json_response_without_ascii_escaping(
         _fake_log_llm_response,
     )
 
-    await executor._call_llm_with_tools(
+    result = await executor._call_llm_with_tools(
         system_prompt="sys",
         messages=[{"role": "user", "content": "我喜欢什么天气"}],
         tools=[],
@@ -1546,13 +1547,8 @@ async def test_call_llm_with_tools_logs_json_response_without_ascii_escaping(
         timeout_seconds=30.0,
     )
 
-    assert '"assistant_message"' in captured["response"]
-    assert '"tool_calls"' in captured["response"]
-    assert "用户喜欢下雨天" in captured["response"]
-    assert "\\u7528\\u6237" not in captured["response"]
-
-    logged = json.loads(captured["response"])
-    calls = logged["assistant_message"]["tool_calls"]
+    assert captured == {"response": "", "tool_call_count": 1}
+    calls = result["assistant_message"]["tool_calls"]
     assert len(calls) == 1
     assert calls[0]["id"] == "call_1"
     assert calls[0]["function"]["name"] == "memory_query"

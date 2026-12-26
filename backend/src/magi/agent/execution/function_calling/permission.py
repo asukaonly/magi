@@ -110,7 +110,7 @@ class FunctionCallingPermissionMixin:
                 skill_preapproved=any_rule_matches(skill_preapproval_rules, tool_name, arguments),
             )
         except Exception as exc:
-            logger.exception("[FunctionCalling] permission gateway raised")
+            logger.error("[FunctionCalling] Permission gateway failed | error_type=%s", type(exc).__name__)
             return _permission_error_result(request, exc)
 
         if decision.allowed:
