@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from magi.agent.execution.task_budget import task_execution_budget_scope
-from magi.agent.workers.worker_launch import WorkerLaunchMixin
+from magi.agent.workers.worker_launch import WorkerLaunchMixin, _resolve_worker_start_spec
 from magi.agent.workers.worker_manager import ChildRunCoordinator
 from magi.agent.workers.worker_prompting import WorkerPromptLayers
 from magi.agent.workers.worker_state import WorkerRunState
@@ -194,7 +194,7 @@ def _parameters(*, description: str = "inspect code") -> dict[str, Any]:
 async def test_worker_body_starts_only_after_registration_and_start_traces() -> None:
     host = _WorkerLaunchHost()
 
-    run_state = await host._start_worker(_parameters(), _context())
+    run_state = await host._start_worker(_resolve_worker_start_spec(host, _parameters(), _context()))
 
     assert isinstance(run_state, WorkerRunState)
     assert host._runs[run_state.worker_id] is run_state
@@ -215,7 +215,7 @@ async def test_worker_start_failure_unregisters_without_running_body(failure: st
     host.fail_trace_name = "attempt" if failure == "trace" else None
 
     with pytest.raises(RuntimeError):
-        await host._start_worker(_parameters(), _context())
+        await host._start_worker(_resolve_worker_start_spec(host, _parameters(), _context()))
 
     assert host._runs == {}
     assert host.run_started_ids == []
@@ -336,8 +336,7 @@ async def test_run_cancellation_includes_private_single_worker_start() -> None:
     host.pause_started_trace_number = 1
     launch_task = asyncio.create_task(
         host._start_worker(
-            _parameters(),
-            _context(run_revision=3),
+            _resolve_worker_start_spec(host, _parameters(), _context(run_revision=3)),
         )
     )
 
@@ -378,8 +377,7 @@ async def test_run_cancellation_tombstone_rejects_late_worker_start() -> None:
     assert cancelled_ids == []
 
     result = await host._start_worker(
-        _parameters(),
-        _context(run_id="run-late", run_revision=4),
+        _resolve_worker_start_spec(host, _parameters(), _context(run_id="run-late", run_revision=4)),
     )
 
     assert isinstance(result, ToolResult)
@@ -399,7 +397,7 @@ async def test_start_error_is_not_masked_when_terminal_lifecycle_fails() -> None
     host.fail_terminalization = True
 
     with pytest.raises(RuntimeError, match="attempt trace failed"):
-        await host._start_worker(_parameters(), _context())
+        await host._start_worker(_resolve_worker_start_spec(host, _parameters(), _context()))
 
     assert host._runs == {}
     assert host.terminalized_ids
@@ -411,8 +409,7 @@ async def test_start_error_is_not_masked_when_terminal_lifecycle_fails() -> None
 async def test_cancel_before_gated_task_first_runs_still_terminalizes() -> None:
     host = _WorkerLaunchHost()
     run_state = await host._start_worker(
-        _parameters(),
-        _context(),
+        _resolve_worker_start_spec(host, _parameters(), _context()),
         start_gate=asyncio.Event(),
     )
     assert isinstance(run_state, WorkerRunState)
@@ -510,8 +507,7 @@ async def test_foreground_cancellation_stops_worker_before_propagating() -> None
 async def test_refresh_cancelled_task_does_not_raise_cancelled_error() -> None:
     host = _WorkerLaunchHost()
     run_state = await host._start_worker(
-        _parameters(),
-        _context(),
+        _resolve_worker_start_spec(host, _parameters(), _context()),
         start_gate=asyncio.Event(),
     )
     assert isinstance(run_state, WorkerRunState)

@@ -1310,6 +1310,13 @@ explicit resource (`llm_calls` or `worker_launches`). Releasing a rejected
 reservation must leave the other counter unchanged. Started children consume
 their launch even if they later fail or are cancelled.
 
+The coordinator validates each child once and reserves the entire group before
+publication. Background admission commits all pending rows and initial events
+together, then exposes their IDs and wakes the dispatcher. A rejected group has
+no executable subset. Serial groups carry their ordered task IDs in the stored
+spec. Only the earliest unfinished member may start, including after a restart
+or cancellation of a queued member. Foreground starts use per-run gates.
+
 For batched launches, [worker launch options](../backend/src/magi/agent/workers/worker_launch_options.py) resolve per-worker overrides and validate iteration and retry limits before dispatch.
 
 The parent model decides whether decomposition is useful by calling the `agent`

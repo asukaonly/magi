@@ -30,12 +30,14 @@ import time
 from collections.abc import AsyncIterator
 from copy import deepcopy
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Awaitable, Callable
 
 import structlog
 
 from ..cancel import EventCancelToken
+from magi.control.cancel import CancelToken
+from magi.core.async_cleanup import finish_cleanup
 from ..execution.context_fingerprint import stable_hash
 from .contracts import (
     BackgroundTask,
@@ -287,33 +289,51 @@ class BackgroundTaskManager:
     # ------------------------------------------------------------------
 
     async def enqueue(self, spec: BackgroundTaskSpec, *, task_id: str | None = None) -> BackgroundTask:
-        """Persist a new pending task and queue it for execution."""
+        """Persist one task through the same transaction used for child groups."""
+        task = BackgroundTask.new(spec, task_id=task_id)
+        await self._admit_tasks([task], cancel_token=None)
+        return task
+
+    async def enqueue_group(
+        self, specs: list[BackgroundTaskSpec], *, parallel: bool, cancel_token: CancelToken | None,
+    ) -> list[BackgroundTask]:
+        """Validate the entire group before any member becomes visible to the dispatcher."""
+        if not specs:
+            raise ValueError("An empty background group cannot be launched")
+        ids = tuple(BackgroundTask.allocate_id() for _ in specs)
+        tasks = [
+            BackgroundTask.new(replace(spec, serial_task_ids=() if parallel else ids), task_id=task_id)
+            for spec, task_id in zip(specs, ids, strict=True)
+        ]
+        await self._admit_tasks(tasks, cancel_token=cancel_token)
+        return tasks
+
+    async def _admit_tasks(
+        self, tasks: list[BackgroundTask], *, cancel_token: CancelToken | None,
+    ) -> None:
         self._require_started()
         async with self._admission_lock:
-            self._assert_admitted(task_id=task_id, spec=spec)
-            await spec.verify_access()
-            task = BackgroundTask.new(spec, task_id=task_id)
-            await self._store.create_task(task)
-            await self._store.append_event(
-                BackgroundTaskEvent.transition(
-                    task_id=task.task_id,
-                    attempt_index=task.attempt_index,
-                    from_status=None,
-                    to_status=BackgroundTaskStatus.PENDING,
-                    message=spec.trigger_source.value,
-                )
-            )
+            self._require_started()
+            grants: dict[str, tuple[str, Callable[[], Awaitable[None]]]] = {}
+            for task in tasks:
+                self._assert_admitted(task_id=task.task_id, spec=task.spec)
+                await task.spec.verify_access()
+                if task.spec.before_dispatch:
+                    grants[task.task_id] = (stable_hash(task.spec.to_dict()), task.spec.before_dispatch)
+            if cancel_token and await cancel_token.is_cancelled():
+                raise asyncio.CancelledError
             assert self._queue is not None
-            if spec.before_dispatch:
-                self._dispatch_checks[task.task_id] = (stable_hash(spec.to_dict()), spec.before_dispatch)
-            self._queue.put_nowait(task.task_id)
-        logger.info(
-            "background task enqueued",
-            bg_task_id=task.task_id,
-            trigger=spec.trigger_source.value,
-            title=spec.title,
-        )
-        return task
+            queue = self._queue
+
+            async def commit() -> None:
+                await self._store.create_pending_group(tasks, cancel_token=cancel_token)
+                self._dispatch_checks.update(grants)
+                for task in tasks:
+                    if not task.spec.serial_task_ids or task.spec.serial_task_ids[0] == task.task_id:
+                        queue.put_nowait(task.task_id)
+                logger.info("Background tasks admitted", count=len(tasks), serial=bool(tasks[0].spec.serial_task_ids))
+
+            await finish_cleanup(commit())
 
     @asynccontextmanager
     async def conversation_scope_boundary(
@@ -841,6 +861,10 @@ class BackgroundTaskManager:
             if latest.task_id in self._running:
                 self._semaphore.release()
                 continue
+            group = latest.spec.serial_task_ids
+            if group and await self._store.next_serial_task(group) != task_id:
+                self._semaphore.release()
+                continue
             task = latest
             cancel_token = EventCancelToken()
             attempt_task = asyncio.create_task(
@@ -994,6 +1018,11 @@ class BackgroundTaskManager:
                 )
 
     async def _notify_listeners(self, task: BackgroundTask) -> None:
+        group = task.spec.serial_task_ids
+        if group and self.accepting_work and self._queue is not None:
+            next_id = await self._store.next_serial_task(group)
+            if next_id is not None:
+                self._queue.put_nowait(next_id)
         for listener in list(self._listeners):
             try:
                 await listener(task)

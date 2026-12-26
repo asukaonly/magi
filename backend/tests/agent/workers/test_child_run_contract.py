@@ -225,11 +225,11 @@ async def test_background_child_launch_transfers_to_durable_runtime() -> None:
         def __init__(self) -> None:
             self.spec = None
 
-        async def enqueue(self, spec):
-            self.spec = spec
-            task = BackgroundTask.new(spec)
+        async def enqueue_group(self, specs, *, parallel, cancel_token):
+            self.spec, = specs
+            task = BackgroundTask.new(self.spec)
             task.status = BackgroundTaskStatus.PENDING
-            return task
+            return [task]
 
     manager = _BackgroundManager()
     coordinator = ChildRunCoordinator()
@@ -250,7 +250,7 @@ async def test_background_child_launch_transfers_to_durable_runtime() -> None:
         },
     )
 
-    result = await coordinator._launch_background_child(
+    result = await coordinator._launch_worker(
         {
             "preset": "read_only",
             "description": "inspect runtime",

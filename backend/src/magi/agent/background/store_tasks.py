@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 
 import aiosqlite
 
 from ...core.logger import get_logger
+from magi.control.cancel import CancelToken
 from ...core.sqlite import secure_compact_sqlite, sqlite_connection_async
 from .contracts import BackgroundTask, BackgroundTaskEvent, BackgroundTaskStatus
 
@@ -23,39 +25,80 @@ class BackgroundTaskRowStoreMixin:
         """Insert a brand-new task row. Fails loudly if ``task_id`` exists."""
         await self.initialize()
         async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
-            await db.execute(
-                """
-                INSERT INTO background_tasks (
-                    task_id, user_id, session_id, origin_turn_id,
-                    title, goal, status, attempt_index, spec_json,
-                    user_task_id, summary, result_payload_json,
-                    error, cancel_reason, created_at, started_at, finished_at,
-                    updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    task.task_id,
-                    task.spec.user_id,
-                    task.spec.session_id,
-                    task.spec.origin_turn_id,
-                    task.spec.title,
-                    task.spec.goal,
-                    task.status.value,
-                    int(task.attempt_index),
-                    json.dumps(task.spec.to_dict(), ensure_ascii=False),
-                    task.user_task_id,
-                    task.summary,
-                    json.dumps(task.result_payload, ensure_ascii=False),
-                    task.error,
-                    task.cancel_reason,
-                    float(task.created_at),
-                    (float(task.started_at) if task.started_at is not None else None),
-                    (float(task.finished_at) if task.finished_at is not None else None),
-                    float(task.updated_at),
-                ),
-            )
+            await self._insert_task_row(db, task)
             await db.commit()
         return task
+
+    async def create_pending_group(
+        self, tasks: list[BackgroundTask], *, cancel_token: CancelToken | None,
+    ) -> None:
+        """Publish every task and its first transition in one SQLite transaction."""
+        await self.initialize()
+        async with sqlite_connection_async(self.db_path, profile="hot_write") as db:
+            await db.execute("BEGIN IMMEDIATE")
+            try:
+                for task in tasks:
+                    await self._insert_task_row(db, task)
+                    await self._insert_event_row(db, BackgroundTaskEvent.transition(
+                        task_id=task.task_id, attempt_index=task.attempt_index,
+                        from_status=None, to_status=BackgroundTaskStatus.PENDING,
+                        message=task.spec.trigger_source.value,
+                    ))
+                if cancel_token and await cancel_token.is_cancelled():
+                    raise asyncio.CancelledError
+                await db.commit()
+            except BaseException:
+                await db.rollback()
+                raise
+
+    async def next_serial_task(self, task_ids: tuple[str, ...]) -> str | None:
+        """Select the earliest pending member only while the group is idle."""
+        if not task_ids:
+            return None
+        placeholders = ",".join("?" for _ in task_ids)
+        async with sqlite_connection_async(self.db_path, profile="readonly") as db:
+            cursor = await db.execute(
+                f"SELECT task_id, status FROM background_tasks WHERE task_id IN ({placeholders})",
+                task_ids,
+            )
+            states = {row[0]: BackgroundTaskStatus(row[1]) for row in await cursor.fetchall()}
+        if any(not state.is_terminal and state is not BackgroundTaskStatus.PENDING for state in states.values()):
+            return None
+        return next((key for key in task_ids if states.get(key) is BackgroundTaskStatus.PENDING), None)
+
+    @staticmethod
+    async def _insert_task_row(db: aiosqlite.Connection, task: BackgroundTask) -> None:
+        await db.execute(
+            """
+            INSERT INTO background_tasks (
+                task_id, user_id, session_id, origin_turn_id,
+                title, goal, status, attempt_index, spec_json,
+                user_task_id, summary, result_payload_json,
+                error, cancel_reason, created_at, started_at, finished_at,
+                updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                task.task_id,
+                task.spec.user_id,
+                task.spec.session_id,
+                task.spec.origin_turn_id,
+                task.spec.title,
+                task.spec.goal,
+                task.status.value,
+                int(task.attempt_index),
+                json.dumps(task.spec.to_dict(), ensure_ascii=False),
+                task.user_task_id,
+                task.summary,
+                json.dumps(task.result_payload, ensure_ascii=False),
+                task.error,
+                task.cancel_reason,
+                float(task.created_at),
+                (float(task.started_at) if task.started_at is not None else None),
+                (float(task.finished_at) if task.finished_at is not None else None),
+                float(task.updated_at),
+            ),
+        )
 
     async def update_task(self, task: BackgroundTask) -> BackgroundTask:
         """Overwrite the mutable columns for an existing task row."""

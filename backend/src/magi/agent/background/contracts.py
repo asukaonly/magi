@@ -120,6 +120,7 @@ class BackgroundTaskSpec:
     execution_preset: str = "background"
     reasoning_policy: dict[str, Any] = field(default_factory=dict)
     parent_run_id: str | None = None
+    serial_task_ids: tuple[str, ...] = ()
     final_response_json_mode: bool = False
     context_sources: tuple[dict[str, Any], ...] = ()
     workspace_path: str | None = None
@@ -187,6 +188,7 @@ class BackgroundTaskSpec:
             "execution_preset": self.execution_preset,
             "reasoning_policy": deepcopy(self.reasoning_policy),
             "parent_run_id": self.parent_run_id,
+            "serial_task_ids": list(self.serial_task_ids),
             "final_response_json_mode": self.final_response_json_mode,
             "context_sources": [deepcopy(item) for item in self.context_sources],
             "workspace_path": self.workspace_path,
@@ -245,6 +247,7 @@ class BackgroundTaskSpec:
                 RunTrigger.from_dict(data["trigger"]) if data.get("trigger") is not None else None
             ),
             priority=int(data.get("priority") or 0),
+            serial_task_ids=tuple(data["serial_task_ids"]),
             max_iterations=int(data.get("max_iterations") or 20),
             timeout_seconds=(
                 int(data["timeout_seconds"]) if data.get("timeout_seconds") is not None else None
