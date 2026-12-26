@@ -177,7 +177,6 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
                 "l2_entity_cards": [{"entity_id": "user:u1"}],
                 "l3_reflection_memory": [{"summary": "User wants to switch jobs"}],
                 "l4_procedural_memory": [{"skill_name": "browser.open"}],
-                "preference_memory": {},
             }
         )
         service = ContextAssemblyService(
@@ -276,7 +275,6 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
                 "l2_entity_cards": [],
                 "l3_reflection_memory": [],
                 "l4_procedural_memory": [{"skill_name": "repo_fix_flow"}],
-                "preference_memory": {},
             }
         )
         service = ContextAssemblyService(
@@ -685,7 +683,6 @@ class TestContextAssemblyService(unittest.IsolatedAsyncioTestCase):
             "l2_entity_cards": [],
             "l3_reflection_memory": [],
             "l4_procedural_memory": [],
-            "preference_memory": {},
         }
 
 

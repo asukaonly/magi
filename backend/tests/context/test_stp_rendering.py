@@ -98,7 +98,6 @@ class TestPersonaTurnPlanRendering:
                         {"summary": "Prefer: 改代码前先讲方案"},
                         {"summary": "Avoid: 未验证就说完成"},
                     ],
-                    preference_memory={},
                 ),
             ),
             profile_memory=ProfileMemoryContext(user_id="u1"),

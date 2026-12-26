@@ -415,7 +415,6 @@ class ContextAssemblyService:
             "person_references": [],
             "l3_reflection_memory": [],
             "l4_procedural_memory": [],
-            "preference_memory": {},
         }
 
     def _is_retrieval_memory_available(self) -> bool:

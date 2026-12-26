@@ -554,15 +554,6 @@ class PromptContextRenderer:
                 sections.extend(f"* {self._format_memory_item(item)}" for item in items)
                 sections.append("")
 
-        pref = retrieval.preference_memory or {}
-        user_pref = pref.get("user_preferences", {}) if isinstance(pref, dict) else {}
-        if user_pref:
-            sections.append("## Preference Memory")
-            sections.append("### User Preferences")
-            for key, value in user_pref.items():
-                sections.append(f"* {key}: {value}")
-            sections.append("")
-
         if not sections:
             return []
         return ["# Memory Library", *sections]

@@ -1262,6 +1262,11 @@ per-turn blob:
   for every call in the run, but is removed when the run is promoted to the
   Session Accepted Surface.
 
+The verified profile projection is the only source for preferred names,
+forms of address and other profile fields in the working context.
+Retrieved payloads cannot supply a second profile. Task-specific working
+preferences still enter through the L4 procedural section.
+
 For an explicit retained lookup, a first personal fact check, an opt-out
 such as “不要查我的记录”, or feedback on a prior answer, `allow_implicit_memory=False` skips memory
 retrieval, profile and portrait reads, journal entries, recent life briefs,
