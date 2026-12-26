@@ -375,3 +375,45 @@ async def test_unrelated_material_does_not_inherit_withdrawal_dependencies(harne
     assert json.loads(h.generate.await_args.args[0])["previous_thoughts"] == []
     await h.store.forget_events(["e1"])
     assert [t.topic for t in (await h.service.page("u1", "p1")).items] == ["Puzzle"]
+
+
+@pytest.mark.parametrize("stage", ["generate", "review", "publish"])
+async def test_persona_switch_revokes_each_journal_use(harness, stage):
+    h = harness
+    active = h.service.personas.get_active_id
+    active.side_effect = ["p1"] * ["generate", "review", "publish"].index(stage) + ["other"]
+    assert await h.service.reflect("u1", "p1") == "stale"
+    assert h.generate.await_count == int(stage != "generate")
+    assert h.service._verify.await_count == int(stage == "publish")
+    assert not await h.store.rows("u1", "p1")
+
+
+async def test_reloading_authorization_at_review_rolls_back_the_whole_publication(harness, monkeypatch):
+    h = harness
+    assert await h.service.reflect("u1", "p1") == "completed"
+    initial = await h.store.rows("u1", "p1")
+    h.events.append(dict(h.events[0], event_id="e3", content="Different exchange."))
+    h.generate.return_value = json.dumps({"thoughts": [h.draft, dict(h.draft, topic="A second view")]})
+
+    async def reload_settings(_):
+        renewed = h.settings.model_copy()
+        monkeypatch.setattr(
+            "magi.personality.persona_journal_service.get_config",
+            lambda: SimpleNamespace(agent=SimpleNamespace(personality=renewed)),
+        )
+        return '{"supported":[true,true]}'
+
+    h.service._verify.side_effect = reload_settings
+    assert await h.service.reflect("u1", "p1") == "stale"
+    assert await h.store.rows("u1", "p1") == initial
+
+
+async def test_imported_material_cannot_enter_reflection_or_its_lineage(harness):
+    h = harness
+    h.events.insert(0, dict(h.events[0], event_id="e3", source="history_import", content="Private import"))
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert "Private import" not in h.generate.await_args.args[0]
+    row, = await h.store.rows("u1", "p1")
+    assert set(json.loads(row["evidence_json"])["events"]) == {"e1", "e2"}
+    h.events[1]["source"] = "calendar"
+    assert not (await h.service.page("u1", "p1")).items

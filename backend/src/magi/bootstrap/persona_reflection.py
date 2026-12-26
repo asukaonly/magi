@@ -61,7 +61,7 @@ class PersonaReflectionModule(LifecycleModule):
 
     async def _allow_event(self, event: dict, persona_id: str) -> bool:
         if event["source"] != "chat":
-            return event.get("author_type") != "assistant"
+            return False
         store = require_initialized(self._context.chat.store, "chat store")
         turn = await store.get_turn(event.get("turn_id") or "")
         if turn is None or turn.status != "completed" or turn.user_id != event["user_id"]:
@@ -72,7 +72,7 @@ class PersonaReflectionModule(LifecycleModule):
                     and turn.turn_id == message.turn_id and not turn.superseded_by_turn_id
                     and message.role == event.get("author_type") and message.role in {"user", "assistant"}
                     and message.user_id == event["user_id"] and message.is_visible
-                    and not message.replaced_by_message_id)
+                    and message.is_final and not message.replaced_by_message_id)
 
     async def _run(self, context: ScheduledExecutionContext) -> ScheduledExecutionResult:
         manager = self._context.agent_runtime.task_agent_manager

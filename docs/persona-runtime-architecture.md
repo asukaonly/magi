@@ -536,7 +536,9 @@ A daily, user-scoped attempt limit spans personas; generation and evidence revie
 share one reflection attempt. No tools or external discovery run in this workflow.
 
 `PersonaJournalService` now produces structured perspectives, self-reviews and open
-questions from eligible L1 records. Chat evidence must belong to the captured
+questions from eligible native L1 chat records. External records and imports
+are excluded before ranking, on revalidation and throughout a thought's
+ancestry. Reading background data never awards an interaction. Chat evidence must belong to the captured
 persona and a completed, visible turn. Memory owns source reads, correction and
 forget barriers. Each excerpt must occur in the supplied window. The host rejects
 assistant-only testimony about other people and checks attributed quotations.
@@ -566,9 +568,10 @@ including evidence from uncited inputs. A journal with disjoint inputs stays
 valid. An entity deletion with durable event blocks uses those blocks. Clears,
 unscoped identity operations, unscoped corrections and edited personas retain
 conservative version fences. Attention
-watches keep their independent revision contract. Review and publication
-revalidate the memory epoch, entire lineage, persona revision, suppression and
-current settings under the memory guard.
+watches keep their independent revision contract. Generation, review and publication
+revalidate the memory epoch, entire lineage, active persona, persona revision,
+suppression and settings snapshot under the memory guard. The provider checks
+run at dispatch. A stale batch rolls back replacements and new thoughts together.
 
 Only a fresh user reference in the latest session can reopen an earlier
 thought for background generation. A topic fragment or repeated excerpt

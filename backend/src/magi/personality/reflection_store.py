@@ -1,5 +1,6 @@
 """Persistence for bounded reflection runs and user-suppressed thoughts."""
 
+from collections.abc import Awaitable, Callable
 import hashlib
 import json
 import time
@@ -104,30 +105,39 @@ class ReflectionStore:
             await db.commit()
             return cursor.rowcount > 0
 
-    async def save(self, user_id: str, persona_id: str, *, run_key: str, draft: ReflectionDraft,
-                   lineage: ReflectionLineage, persona_revision: float, governance_revision: str) -> None:
-        topic = draft.topic.strip().casefold()
-        identity = hashlib.sha256(f"{run_key}:{topic}".encode()).hexdigest()
+    async def publish(
+        self, user_id: str, persona_id: str, *, run_key: str, drafts: list[ReflectionDraft],
+        lineage: ReflectionLineage, persona_revision: float, governance_revision: str,
+        still_current: Callable[[], Awaitable[bool]],
+    ) -> bool:
+        """Keep the reviewed batch and its supersessions invisible until the last policy check."""
         async with sqlite_connection_async(self.db_path) as db:
             await db.execute("BEGIN IMMEDIATE")
-            cursor = await db.execute(
-                "SELECT 1 FROM persona_reflections WHERE user_id=? AND persona_id=? AND topic=? AND status='dismissed'",
-                (user_id, persona_id, topic),
-            )
-            if await cursor.fetchone():
-                return
-            await db.execute(
-                "UPDATE persona_reflections SET status='stale' WHERE user_id=? AND persona_id=? AND topic=? AND id!=? AND status='active'",
-                (user_id, persona_id, topic, identity),
-            )
-            await db.execute(
-                "INSERT OR IGNORE INTO persona_reflections "
-                "(id,user_id,persona_id,topic,content_json,evidence_json,persona_revision,governance_revision,created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
-                (identity, user_id, persona_id, topic, draft.model_dump_json(), lineage.model_dump_json(),
-                 persona_revision, governance_revision, time.time()),
-            )
+            for draft in drafts:
+                topic = draft.topic.strip().casefold()
+                identity = hashlib.sha256(f"{run_key}:{topic}".encode()).hexdigest()
+                cursor = await db.execute(
+                    "SELECT 1 FROM persona_reflections WHERE user_id=? AND persona_id=? AND topic=? AND status='dismissed'",
+                    (user_id, persona_id, topic),
+                )
+                if await cursor.fetchone():
+                    continue
+                await db.execute(
+                    "UPDATE persona_reflections SET status='stale' WHERE user_id=? AND persona_id=? AND topic=? AND id!=? AND status='active'",
+                    (user_id, persona_id, topic, identity),
+                )
+                await db.execute(
+                    "INSERT OR IGNORE INTO persona_reflections "
+                    "(id,user_id,persona_id,topic,content_json,evidence_json,persona_revision,governance_revision,created_at) "
+                    "VALUES (?,?,?,?,?,?,?,?,?)",
+                    (identity, user_id, persona_id, topic, draft.model_dump_json(), lineage.model_dump_json(),
+                     persona_revision, governance_revision, time.time()),
+                )
+            if not await still_current():
+                await db.rollback()
+                return False
             await db.commit()
+            return True
 
     async def set_status(self, user_id: str, persona_id: str, identity: str, status: str) -> bool:
         async with sqlite_connection_async(self.db_path) as db:

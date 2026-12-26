@@ -104,6 +104,17 @@ class ReflectionEvidenceReader:
 class JournalEvidenceReader(ReflectionEvidenceReader):
     """Check individual originals on every use. Leave watch revisions independent."""
 
+    async def recent(self, user_id: str, *, limit: int = 60, query: str | None = None) -> list[dict]:
+        """Restrict the retrieval pool before unrelated sources can consume its budget."""
+        if self.memory.l1 is None:
+            return []
+        rows = await self.memory.l1.query_events(
+            user_id=user_id, source_filters=["chat"], cognition_eligible=True, query=query,
+            l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES), limit=limit,
+            order_by="created_at_desc", include_embedding_fields=False,
+        )
+        return await self._allowed(rows, user_id)
+
     async def governance_revision(self) -> str:
         """Fence clears and changes that cannot be scoped to individual originals."""
         async with sqlite_connection_async(self.memory.memory_db_path, profile="readonly") as db:
@@ -140,7 +151,7 @@ class JournalEvidenceReader(ReflectionEvidenceReader):
     async def _allowed(self, rows: list[dict], user_id: str) -> list[dict]:
         # The same durable barriers cover the event, turn, session, business
         # identity and occurrence time even before external cleanup finishes.
-        eligible = [row for row in rows if row.get("user_id") == user_id
+        eligible = [row for row in rows if row.get("user_id") == user_id and row.get("source") == "chat"
                     and row.get("cognition_eligible") and row.get("content")
                     and row.get("memory_domain") not in {"runtime_telemetry", "system_control"}
                     and row.get("l1_retrieval_scope") in USER_VISIBLE_L1_RETRIEVAL_SCOPES
