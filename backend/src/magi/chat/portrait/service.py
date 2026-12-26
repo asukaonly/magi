@@ -22,6 +22,8 @@ from contextlib import asynccontextmanager
 from typing import Any, Awaitable, Callable
 
 from ...core.operation_barrier import AsyncOperationBarrier
+from ...i18n import t
+from ...personality.communication import ConversationLanguage
 from ...memory.use_context import OWNER_PRIVATE, UseContext, bind_use, current_use
 from ...utils.diagnostic_logging import full_content_logging_enabled
 from .cache import CacheKey, PortraitCache
@@ -180,7 +182,8 @@ class PortraitService:
             return None
         if not use.current():
             return None
-        namespace = f"{use.cache_partition}:{evidence}:{self._hash_conversation(messages)}"
+        locale = ConversationLanguage.configured().locale
+        namespace = f"{use.cache_partition}:{locale}:{evidence}:{self._hash_conversation(messages)}"
         return (session_id, hashlib.sha256(namespace.encode()).hexdigest(), persona_id)
 
     async def _ensure_compute_task(
@@ -487,7 +490,7 @@ class PortraitService:
             line = self._rand.choice(list(interim_lines))
         else:
             name = config.get("name") or "AI"
-            line = f"{name} 还在认识你 · 跟我多聊聊"
+            line = t("personality.portrait.cold", language=ConversationLanguage.configured().locale, name=name)
         return self._build_cold_start(
             session_id,
             persona_id=persona_id,

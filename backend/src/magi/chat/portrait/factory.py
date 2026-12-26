@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-from dataclasses import asdict, is_dataclass
 from typing import Any, Callable
 
 from ...utils.diagnostic_logging import full_content_logging_enabled
@@ -15,6 +14,7 @@ from ...memory.portrait.authorized import authorized_assertions
 from ...memory.hybrid_retrieval.answerability import extract_query_tokens
 from ...memory.l2.assertion_display import FactCompleteness, render_assertion_fact
 from ...user_profile.portrait_signal_policy import assertion_portrait_role
+from ...personality.communication import ConversationLanguage
 from .contracts import RawMemorySnippet, TopicResult
 
 logger = logging.getLogger(__name__)
@@ -345,17 +345,11 @@ def _build_persona_loader(repo: Any):
         except Exception as exc:
             logger.debug("portrait persona load failed (%s): %s", persona_id, exc)
             return None
-        config = record.config
-        from ...personality.loader import PersonalityConfig
-
-        if isinstance(config, PersonalityConfig):
-            config_dict = config.to_dict()
-        else:
-            config_dict = asdict(config) if is_dataclass(config) else dict(config or {})
+        view = record.for_locale(ConversationLanguage.configured().locale)
         return {
-            "persona_id": record.persona_id,
-            "name": record.name,
-            "config": config_dict,
+            "persona_id": view.persona_id,
+            "name": view.name,
+            "config": view.config.to_dict(),
         }
 
     return persona_loader

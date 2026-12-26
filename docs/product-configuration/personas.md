@@ -41,6 +41,11 @@ a builtin applies to both languages, including after a restart.
 | `sichen_studio` | 司辰 | Iris |
 | `chichi` | 迟迟 | Cece |
 
+The chat portrait rail uses the localized voice for cold-start lines and
+observations. The presentation language participates in the portrait cache key
+and publication check alongside audience, evidence, session and persona. A
+language change does not rewrite profile evidence.
+
 The picker preview, persona list, detail, greeting, opening fallback and proactive
 task messages use the selected conversation language. With automatic mode the
 center default provides an initial presentation. Device headers only affect

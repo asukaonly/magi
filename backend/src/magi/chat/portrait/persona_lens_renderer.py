@@ -7,6 +7,7 @@ import logging
 from typing import Any, Callable
 
 from ...utils.diagnostic_logging import full_content_logging_enabled
+from ...personality.communication import ConversationLanguage
 from .contracts import ChatPortraitObservation, RawMemorySnippet
 
 
@@ -29,19 +30,19 @@ _SYSTEM_PROMPT_TEMPLATE = (
     "Write 3-5 short observations IN YOUR VOICE about the user's patterns, "
     "character, or preferences as they relate to this topic. Each observation "
     "MUST:\n"
-    "  (a) be in second person, addressing the user as '你'.\n"
+    "  (a) be in {language}, addressing the user as '{pronoun}'.\n"
     "  (b) cite at least one memory by its token (e.g. M1) — but ONLY inside "
     "the 'basis_refs' array. The tokens MUST NEVER appear in the 'text' "
     "field. The text reads like natural speech, with no IDs of any kind.\n"
     "  (c) reflect your personality and idiolect.\n"
     "  (d) STRICT LENGTH BUDGET: each 'text' is one or two short sentences, "
-    "between 20 and 50 Chinese characters total. NEVER pile on more clauses, "
+    "{length} total. NEVER pile on more clauses, "
     "NEVER chain 3+ sentences. Short, pointed, breathable. If you have more "
     "to say, split into another observation instead of stuffing one card.\n\n"
     "NEVER claim you don't know the user. If memories are sparse, write fewer "
     "but more cautious observations. Output strict JSON:\n"
     '{{"observations": [{{"kind": "reflection|assertion|relationship|procedure", '
-    '"text": "你... (natural language, NO M-tokens here)", '
+    '"text": "{pronoun}... (natural language, NO M-tokens here)", '
     '"basis_count": <int>, "basis_summary": "<short, no M-tokens>", '
     '"basis_refs": ["M1", "M2", ...]}}]}}'
 )
@@ -163,7 +164,11 @@ class PersonaLensRenderer:
         if quirks:
             quirks_block = " Structural quirks: " + "; ".join(quirks) + "."
 
+        chinese = ConversationLanguage.configured().locale == "zh"
         return _SYSTEM_PROMPT_TEMPLATE.format(
+            language="Simplified Chinese" if chinese else "English",
+            pronoun="你" if chinese else "you",
+            length="between 20 and 50 Chinese characters" if chinese else "around 10 to 25 words",
             name=persona.get("name") or "AI",
             identity=str(identity.get("identity_statement") or ""),
             values_block=values_block,

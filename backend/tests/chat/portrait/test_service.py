@@ -72,6 +72,42 @@ async def test_first_call_returns_computing_then_warms_cache(deps):
 
 
 @pytest.mark.asyncio
+async def test_language_switch_partitions_cached_portraits_and_fences_pending_renders(deps, monkeypatch):
+    preference = {"locale": "zh"}
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: preference["locale"])
+    deps["message_loader"].return_value = [{"role": "user", "content": "same topic"}]
+    deps["persona_loader"].return_value = _persona_detail()
+    deps["topic_extractor"].extract = AsyncMock(return_value=TopicResult(topic="t", entities=[]))
+    deps["snippet_fetcher"].return_value = [
+        RawMemorySnippet(id="m1", kind="reflection", layer="L3", statement="x"),
+    ]
+    service = PortraitService(**deps, active_persona_resolver=_async_returning("p1"))
+
+    async def fetch():
+        return await service.get_portrait(user_id="u1", session_id="s1")
+
+    async def render(**_kwargs):
+        locale = preference["locale"]
+        if locale == "en":
+            preference["locale"] = "zh"
+        return [ChatPortraitObservation(kind="reflection", text=locale, basis_count=1, basis_summary="one",
+                                         basis_refs=["m1"])]
+
+    deps["renderer"].render = AsyncMock(side_effect=render)
+    assert (await fetch()).is_cold_start
+    await service.wait_for_pending()
+    assert (await fetch()).observations[0].text == "zh"
+    preference["locale"] = "en"
+    assert (await fetch()).is_cold_start
+    await service.wait_for_pending()
+    assert preference["locale"] == "zh"
+    preference["locale"] = "en"
+    assert (await fetch()).is_cold_start
+    await service.wait_for_pending()
+    assert (await fetch()).observations[0].text == "zh"
+
+
+@pytest.mark.asyncio
 async def test_concurrent_requests_single_flight(deps):
     """Two near-simultaneous requests must spawn at most one background task."""
     deps["message_loader"].return_value = [{"role": "user", "content": "hi"}]

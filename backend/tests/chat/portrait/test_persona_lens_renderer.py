@@ -32,6 +32,25 @@ _SNIPPETS = [
 
 
 @pytest.mark.asyncio
+async def test_english_lens_uses_the_same_persona_without_chinese_output_rules(tmp_path, monkeypatch):
+    from magi.chat.portrait.factory import _build_persona_loader
+    from magi.personality.persona_repository import PersonaRepository
+    from magi.personality.persona_seed import seed_builtin_personas
+
+    repo = PersonaRepository(str(tmp_path / "registry.db"))
+    await repo.init()
+    await seed_builtin_personas(repo, "zh")
+    seven = await repo.get_by_seed_slug("qihao")
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: "en")
+    detail = await _build_persona_loader(repo)(seven.persona_id)
+    assert detail["name"] == "Seven"
+    assert "translations" not in detail["config"]
+    prompt = PersonaLensRenderer(bridge_factory=lambda: None)._build_system_prompt(detail["config"], "topic")
+    assert "You are Seven" in prompt and "be in English" in prompt
+    assert "Chinese characters" not in prompt and "'你'" not in prompt
+
+
+@pytest.mark.asyncio
 async def test_render_returns_observations_from_llm_json():
     """LLM uses M-tokens (M1, M2) — renderer maps them back to real ids."""
     mock_bridge = AsyncMock()
