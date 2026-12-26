@@ -10,7 +10,7 @@ import math
 from typing import Any
 
 from ..core.sqlite import sqlite_connection_async
-from .chat_turn_links import ExchangeVerifier, governed_chat_ids, is_chat_original, read_active_dialogue
+from .chat_turn_links import ExchangeVerifier, OriginalVerifier, governed_chat_ids, is_chat_original, read_active_dialogue
 from .clear_generation import memory_clear_generation_on_connection
 from .evidence.recall import select_evidence
 from .hybrid_retrieval.answerability import extract_query_tokens
@@ -234,9 +234,22 @@ async def _match_exchange(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _QuoteProof:
+    persona_id: str
+    verify: OriginalVerifier
+    linked_ids: tuple[str, ...]
+
+    async def accepts(self, rows: list[_Row]) -> bool:
+        for row in rows:
+            if not await self.verify(row, self.persona_id):
+                return False
+        return True
+
+
 async def _still_authorized(
     memory: Any, user_id: str, expected: tuple[_QuoteSource, ...], generation: int,
-    exchange: _ExchangeProof | None,
+    exchange: _ExchangeProof | None, quotes: _QuoteProof | None,
 ) -> bool:
     """Re-read exact originals and the selected edge after the provider queue."""
     async with memory.memory_operation_guard():
@@ -253,15 +266,21 @@ async def _still_authorized(
         )
         if len(rows) != 1 or rows[0].get("embedding_status") != "ready":
             return False
-        if len(expected) == 2:
+        if quotes or len(expected) == 2:
             # The linked user may be archived. Reuse the link owner's checks
             # for both complete turns, including the unquoted assistant rows.
             links = await memory.linked_chat_events(
                 user_id=user_id, event_ids=[anchor.event_id], limit_per_event=1, is_local_llm=False,
             )
-            rows.extend(row for row in links.get(anchor.event_id, []) if row.get("author_type") == "user")
+            linked = links.get(anchor.event_id, [])
+            if quotes and tuple(row["event_id"] for row in linked) != quotes.linked_ids:
+                return False
+            if len(expected) == 2:
+                rows.extend(row for row in linked if row.get("author_type") == "user")
         egress = MemoryModelEgress(is_local=False, settings=resolve_privacy_filter_settings())
         if len(rows) != len(expected) or not all(_eligible(row, user_id, egress) for row in rows):
+            return False
+        if quotes and not await quotes.accepts(rows):
             return False
         if _sources(select_evidence(rows, "", include_conversation=False), egress) != expected:
             return False
@@ -272,7 +291,7 @@ async def _still_authorized(
 
 def _association(
     memory: Any, user_id: str, sources: tuple[_QuoteSource, ...], scope: RetainedSourceScope | None, generation: int,
-    exchange: _ExchangeProof | None = None,
+    exchange: _ExchangeProof | None = None, quotes: _QuoteProof | None = None,
 ) -> ChatAssociation:
     # The callback retains only the selected source identities and the same
     # cloud-safe text that is already in the prompt. It never re-encodes a query.
@@ -285,7 +304,7 @@ def _association(
             )
         try:
             with bind_retained_scope(effective):
-                if await _still_authorized(memory, user_id, sources, generation, exchange):
+                if await _still_authorized(memory, user_id, sources, generation, exchange, quotes):
                     return
         except Exception:
             # Storage exceptions can carry sensitive source details.
@@ -306,6 +325,7 @@ def _association(
 async def related_user_quotes(
     memory: Any, *, user_id: str, excluded_turn_ids: frozenset[str], query: str,
     persona_id: str | None = None, verify_exchange: ExchangeVerifier | None = None,
+    verify_original: OriginalVerifier | None = None,
 ) -> ChatAssociation | None:
     """Return one verified exchange or up to two governed user statements."""
     if (not user_id or not excluded_turn_ids or not query or len(query) > 512 or len(_identity(query)) < 5
@@ -363,8 +383,17 @@ async def related_user_quotes(
         if any(anchor["cosine"] - row["cosine"] < _MIN_LEAD
                and _identity(row["content"]) not in identities for row in ranked[1:]):
             return None
+        # A foreign conversation must not return via the user-only fallback.
+        # Explicit owner search and independently authorized facts are separate surfaces.
+        actor = persona_id or (use.persona_id if use else None)
+        proof = (_QuoteProof(actor, verify_original, tuple(row["event_id"] for row in pair))
+                 if actor and verify_original else None)
+        if (use or actor) and (not proof or not await proof.accepts(group)):
+            return None
         sources = _sources(group, egress)
-        return _association(memory, user_id, sources, current_retained_scope(), generation) if sources else None
+        return _association(
+            memory, user_id, sources, current_retained_scope(), generation, quotes=proof,
+        ) if sources else None
 
 
 def _owner_record(

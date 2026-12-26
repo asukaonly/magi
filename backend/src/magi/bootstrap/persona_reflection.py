@@ -1,5 +1,6 @@
 """Connect quiet reflection to existing memory, chat and scheduling owners."""
 
+from ..chat.task_agent.previous_exchange import verified_original
 from ..identity.defaults import CANONICAL_LOCAL_USER
 from ..memory.reflection_evidence import JournalEvidenceReader
 from ..personality.growth_memory import forget_persona_growth_sources
@@ -63,16 +64,7 @@ class PersonaReflectionModule(LifecycleModule):
         if event["source"] != "chat":
             return False
         store = require_initialized(self._context.chat.store, "chat store")
-        turn = await store.get_turn(event.get("turn_id") or "")
-        if turn is None or turn.status != "completed" or turn.user_id != event["user_id"]:
-            return False
-        message = await store.get_message(event.get("source_item_id") or "")
-        return bool(message and message.persona_id == persona_id
-                    and turn.session_id == event.get("session_id") == message.session_id
-                    and turn.turn_id == message.turn_id and not turn.superseded_by_turn_id
-                    and message.role == event.get("author_type") and message.role in {"user", "assistant"}
-                    and message.user_id == event["user_id"] and message.is_visible
-                    and message.is_final and not message.replaced_by_message_id)
+        return await verified_original(store, event, persona_id)
 
     async def _run(self, context: ScheduledExecutionContext) -> ScheduledExecutionResult:
         manager = self._context.agent_runtime.task_agent_manager

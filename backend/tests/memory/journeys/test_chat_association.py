@@ -16,7 +16,7 @@ import pytest
 from _shared.memory_stores import build_memory_store
 from magi.chat.projector import ChatProjector
 from magi.chat.storage.sqlite_store import SqliteChatRepository
-from magi.chat.task_agent.previous_exchange import owns_exchange
+from magi.chat.task_agent.previous_exchange import owns_exchange, verified_original
 from magi.personality.loader import PersonalityConfig
 from magi_plugin_sdk.storage_models.chat import ChatMessageRecord, ChatSessionRecord, ChatTurnRecord
 from magi.config.models import LocalEmbeddingSettings
@@ -330,7 +330,8 @@ async def previous_chat(tmp_path, ensure_db_schema):
 
 
 async def _with_persona(memory, chat, *, persona_id="one", delivery=True, allow=True, query=_QUERY, excluded=("current",)):
-    lookup = ContextRetrievalService(memory, verify_exchange=partial(owns_exchange, chat))
+    lookup = ContextRetrievalService(memory, verify_exchange=partial(owns_exchange, chat),
+                                     verify_original=partial(verified_original, chat))
     service = ContextAssemblyService(
         agent_id="u", agent_type="chat", prompt_context_assembler=PromptContextAssembler(),
         prompt_context_renderer=PromptContextRenderer(),
@@ -359,6 +360,8 @@ async def test_verified_reply_is_history_only_for_the_persona_that_said_it(memor
     for args in ({"persona_id": "two"}, {"persona_id": None}, {"delivery": False}, {"allow": False}):
         other = await _with_persona(memory, previous_chat, **args)
         assert "不可靠的助手假设" not in other.working_context
+        if args.get("persona_id") == "two":
+            assert _FIRST not in other.working_context
         assert other.system_prompt == package.system_prompt
     monkeypatch.setattr("magi.chat.task_agent.previous_exchange.get_personality_feature_flags",
                         lambda: SimpleNamespace(state_memory_enabled=False))
@@ -443,7 +446,8 @@ async def test_exchange_cannot_displace_a_linked_update(memory, previous_chat):
     await _turn(memory, 1, _FIRST)
     reference = (await _with_persona(memory, previous_chat)).prompt_context.self_memory
     assert reference.retrieval_memory.previous_exchange
-    await _turn(memory, 2, _LATER)
+    await _continue_chat(memory, previous_chat, 2, _LATER, "还没确认。")
+    await previous_chat.hide_message(session_id="old", message_id="m-2-1")
     assert await memory.store_chat_turn_links(
         user_id="u", session_id="old", links=[ChatTurnLink("2", "1", "continues")],
     ) == 1
@@ -453,16 +457,47 @@ async def test_exchange_cannot_displace_a_linked_update(memory, previous_chat):
     assert not new.previous_exchange and new.related_user_quotes == [_FIRST, _LATER]
 
 
+@pytest.mark.parametrize("change", ["hide", "new_persona", "new_link"])
+async def test_user_quote_requires_the_original_recipient_and_current_context(memory, previous_chat, change):
+    await _turn(memory, 1, _FIRST)
+    await previous_chat.hide_message(session_id="old", message_id="m-1-1")
+    reference = (await _with_persona(memory, previous_chat)).prompt_context.self_memory
+    assert reference.retrieval_memory.related_user_quotes == [_FIRST]
+    assert not reference.retrieval_memory.previous_exchange
+    await reference.before_dispatch()
+    assert _FIRST not in (await _with_persona(memory, previous_chat, persona_id="two")).working_context
+    if change == "hide":
+        await previous_chat.hide_message(session_id="old", message_id="m-1-0")
+    elif change == "new_persona":
+        rows = await previous_chat.list_messages_for_turn(turn_id="1")
+        rows[0].persona_id = "another"
+        previous_chat.list_messages_for_turn = AsyncMock(return_value=rows)
+    else:
+        await _continue_chat(memory, previous_chat, 2, _LATER, "还没确认。")
+        assert await memory.store_chat_turn_links(
+            user_id="u", session_id="old", links=[ChatTurnLink("2", "1", "continues")],
+        ) == 1
+    with pytest.raises(RuntimeError, match="expired"):
+        await reference.before_dispatch()
+    if change != "new_link":
+        assert _FIRST not in (await _with_persona(memory, previous_chat)).working_context
+
+
 async def test_exchange_validates_each_bubble_against_canonical_reply(previous_chat):
     user, bubble = await previous_chat.list_messages_for_turn(turn_id="1")
     first = replace(bubble, message_kind="assistant_rhythm_segment", content_text="First")
     last = replace(first, message_id="last", content_text="Second")
     previous_chat.list_messages_for_turn = AsyncMock(return_value=[user, first, last])
     source = dict(user_id="u", session_id="old", turn_id="1", source_item_id=user.message_id, content=_FIRST)
-    reply = dict(source_item_id=first.message_id, content="First\nSecond")
+    reply = dict(user_id="u", session_id="old", turn_id="1", source_item_id=first.message_id, content="First\nSecond")
     assert await owns_exchange(previous_chat, "one", source, reply)
+    original = dict(reply, source="chat", author_type="assistant")
+    assert await verified_original(previous_chat, original, "one")
+    assert not await verified_original(previous_chat, dict(original, content="First"), "one")
+    assert not await verified_original(previous_chat, original, "two")
     last.is_visible = False
     assert not await owns_exchange(previous_chat, "one", source, reply)
+    assert not await verified_original(previous_chat, original, "one")
 
 
 @pytest.mark.skipif(

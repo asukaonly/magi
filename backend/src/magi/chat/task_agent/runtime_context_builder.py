@@ -23,7 +23,7 @@ from magi.llm.model_context import ModelContextProfile, unknown_model_context
 from magi.context.recent_life_brief import RecentLifeBriefService
 from magi.context.user_profile_service import UserProfileService
 
-from .previous_exchange import owns_exchange
+from .previous_exchange import owns_exchange, verified_original
 from .runtime_contracts import (
     ChatTaskAgentRuntimeCallbacks,
     ChatTaskAgentRuntimeConfig,
@@ -67,6 +67,7 @@ def build_chat_context_runtime_parts(
         unified_memory=config.unified_memory,
         retrieval_service=config.hybrid_retrieval_service,
         verify_exchange=partial(owns_exchange, config.chat_store) if config.chat_store is not None else None,
+        verify_original=partial(verified_original, config.chat_store) if config.chat_store is not None else None,
     )
 
     model_context_provider = _build_model_context_provider(config)

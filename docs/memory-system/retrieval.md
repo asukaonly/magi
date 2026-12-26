@@ -542,7 +542,12 @@ assistant similarity can create an edge. Missing originals, ambiguity,
 branching, over-budget chains and overlap with current context disqualify
 the whole exchange. The original budget remains 240 characters per message,
 480 characters total. An eligible user statement can still be selected
-independently, without transferring an assistant reply.
+independently, without transferring an assistant reply. For implicit chat
+even that user-only fallback requires the original recipient's persistent
+persona ID and the exact visible user message. The host verifies them and
+the selected link identities again before dispatch. Hiding the reply does
+not grant a different persona access to its user's original words. Explicit
+owner searches and separately authorized owner facts retain their own rules.
 
 Chat verifies the user and full freeform reply against every completed,
 visible and unreplaced transcript, including all bubbles and the persistent
