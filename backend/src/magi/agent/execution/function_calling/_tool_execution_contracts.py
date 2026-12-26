@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from ...cancel import CancelToken
 from ..reasoning import ReasoningPolicy, ReasoningState
 from .types import ToolCall, ToolCallResult
+from magi.core.tool_context import ToolExecutionContext
 from magi.skills.allowed_tools_rules import ToolRule
 
 
@@ -63,6 +64,7 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
         execution_preset: str,
         start_time: float,
         skill_preapproval_rules: tuple[ToolRule, ...],
+        execution_context: ToolExecutionContext | None = None,
     ) -> ToolCallResult | None: ...
 
     def _resolve_scan_root_path(self, path_value: Any, execution_workspace: str | None) -> str: ...

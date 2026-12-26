@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional, Protocol, cast
 
 from magi.control.permission import PermissionOutcome, ToolOrigin
+from magi.core.tool_context import ToolExecutionContext
 from magi.skills.allowed_tools_rules import ToolRule, any_rule_matches
 
 from ....tools.schema import ToolErrorCode
@@ -68,6 +69,7 @@ class FunctionCallingPermissionMixin:
         execution_preset: str,
         start_time: float,
         skill_preapproval_rules: tuple[ToolRule, ...],
+        execution_context: ToolExecutionContext | None = None,
     ) -> Optional[ToolCallResult]:
         """Run the permission gateway; return a failure result if blocked."""
         host = cast(_PermissionHostProtocol, self)
@@ -110,6 +112,8 @@ class FunctionCallingPermissionMixin:
             return _permission_error_result(request, exc)
 
         if decision.allowed:
+            if execution_context is not None and decision.source == "user":
+                execution_context.confirm_command(tool_name, arguments)
             return None
         return _blocked_tool_result(request, decision)
 

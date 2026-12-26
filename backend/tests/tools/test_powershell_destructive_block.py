@@ -1,4 +1,4 @@
-"""powershell tool must refuse destructive commands without confirm_destructive."""
+"""powershell tool must refuse destructive commands without a one-shot host approval."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -24,11 +24,11 @@ async def test_powershell_destructive_forms_stop_before_runner(tmp_path, monkeyp
     run = AsyncMock()
     monkeypatch.setattr(PowerShellTool, "_select_executable", select)
     monkeypatch.setattr(PowerShellTool, "_run_powershell", run)
-    result = await PowerShellTool().execute({"command": command}, _ctx(tmp_path))
+    result = await PowerShellTool().execute({"command": command, "confirm_destructive": True}, _ctx(tmp_path))
     assert not result.success
     assert result.error_code == "POLICY_BLOCKED"
     assert result.data["risk_level"] == "destructive"
-    assert "confirm_destructive" in result.error
+    assert "approval" in result.error
     select.assert_not_called()
     run.assert_not_awaited()
 

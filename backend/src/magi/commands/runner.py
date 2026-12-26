@@ -166,6 +166,8 @@ class CommandRunner:
             return blocked_result
 
         ctx = self._execution_context(call)
+        if gateway_decision.source == "user":
+            ctx.confirm_command(call.tool_name, call.arguments)
         return await self._execute_and_record(call, ctx)
 
     async def _preflight_tool_command(
@@ -204,7 +206,7 @@ class CommandRunner:
         call: _CommandCall,
         gateway_decision: Any,
     ) -> CommandRunResult | None:
-        if gateway_decision is None or gateway_decision.allowed:
+        if gateway_decision.allowed:
             return None
         return await self._append_call_result(
             call,

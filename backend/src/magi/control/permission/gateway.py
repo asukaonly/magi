@@ -6,9 +6,10 @@ Decision flow for every ``(tool_name, arguments)`` the gateway sees:
    prompt regardless of mode. This is a hardware safety fuse for
    LLM glitches and prompt injection.
 2. Plan-mode check — effectful tools are denied while plan mode is active.
-3. Skill pre-approval check — an exact skill rule may suppress an interactive
-   prompt, but only after the two hard safety checks above.
-4. Cached-rule check — session / persistent rules are consulted next.
+3. Existing denials apply before any automatic grant. Destructive commands
+   require fresh user approval even when ordinary prompts are disabled.
+4. Ordinary matching rules and user-selected skill pre-approvals may suppress
+   the interactive prompt for other actions.
 5. Mode + risk table — :class:`PermissionMode.OFF` short-circuits to
    allow; :class:`PermissionMode.HIGH_ONLY` only asks when risk
    ``>= HIGH``; :class:`PermissionMode.ALL` asks whenever the tool is
@@ -268,12 +269,16 @@ class PermissionGateway:
                 return decision
 
         classification = self._classify_invocation(context)
+        matched_decision = self._matched_rule_decision(context)
+        if matched_decision is not None and not matched_decision.allowed:
+            return matched_decision
+        if classification.level == RiskLevel.DESTRUCTIVE:
+            return await self._ask_user(context, classification)
+        if matched_decision is not None:
+            return matched_decision
         skill_decision = self._skill_preapproval_decision(context)
         if skill_decision is not None:
             return skill_decision
-        matched_decision = self._matched_rule_decision(context)
-        if matched_decision is not None:
-            return matched_decision
 
         effective = self._effective_control_settings(context.session_id)
         auto_decision = self._auto_decision_if_prompt_not_needed(
@@ -288,6 +293,11 @@ class PermissionGateway:
         if auto_approve_decision is not None:
             return auto_approve_decision
 
+        return await self._ask_user(context, classification)
+
+    async def _ask_user(
+        self, context: _GateContext, classification: ClassificationResult,
+    ) -> PermissionDecision:
         no_prompter_decision = self._no_prompter_decision()
         if no_prompter_decision is not None:
             return no_prompter_decision
@@ -551,7 +561,10 @@ class PermissionGateway:
         session_id: str | None,
     ) -> PermissionDecision:
         recorded_rule: PermissionRule | None = None
-        if response.scope is not PermissionScope.ONE_SHOT:
+        if (
+            response.scope is not PermissionScope.ONE_SHOT
+            and not (response.allow and request.risk_level == RiskLevel.DESTRUCTIVE)
+        ):
             matcher = response.matcher
             if matcher is None:
                 matcher = _default_matcher(request, response.scope)

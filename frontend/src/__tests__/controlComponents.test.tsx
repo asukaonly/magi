@@ -131,6 +131,21 @@ describe('PermissionModal', () => {
     vi.clearAllMocks();
   });
 
+  it('limits destructive actions to a fresh one-shot approval', async () => {
+    const { respondPermission } = await import('@/api/modules/control');
+    render(
+      <PermissionModal
+        request={{ ...baseRequest, risk_level: 'destructive' }}
+        open
+        onOpenChange={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('allow-scope-trigger')).toBeDisabled();
+    expect(screen.getByTestId('deny-scope-trigger')).toBeEnabled();
+    await userEvent.setup().click(screen.getByTestId('allow-btn'));
+    expect(respondPermission).toHaveBeenCalledWith('req-1', { outcome: 'allow', scope: 'one_shot' });
+  });
+
   it('renders the pending tool and posts allow with the selected scope', async () => {
     const { respondPermission } = await import('@/api/modules/control');
     const onResolved = vi.fn();

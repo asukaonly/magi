@@ -69,6 +69,7 @@ export function PermissionModal({
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const requestId = request?.request_id;
+  const oneShotOnly = request?.risk_level.toLowerCase() === 'destructive';
   useEffect(() => {
     if (!open || !requestId) return;
     setAllowScope(DEFAULT_SCOPE);
@@ -214,7 +215,7 @@ export function PermissionModal({
                 variant={tone.button}
                 size="sm"
                 className="h-9 w-10 rounded-l-none border-l border-background/20 px-0"
-                disabled={submitting || expired}
+                disabled={submitting || expired || (action === 'allow' && oneShotOnly)}
                 aria-label={t(`permission.${action}_scope_menu`)}
                 data-testid={`${action}-scope-trigger`}
               >
@@ -288,7 +289,7 @@ export function PermissionModal({
                   <code className="font-mono text-xs">{request.tool_name}</code>
                 </Badge>
                 <Badge
-                  variant={request.risk_level.toLowerCase() === 'high' ? 'destructive' : 'secondary'}
+                  variant={oneShotOnly || request.risk_level.toLowerCase() === 'high' ? 'destructive' : 'secondary'}
                   className="rounded-full px-3 py-1 font-medium"
                 >
                   {riskLabel}
@@ -330,7 +331,7 @@ export function PermissionModal({
             </pre>
           </section>
           <section className="grid gap-4 sm:grid-cols-2">
-            {renderActionCard('allow', allowScope, setAllowScope)}
+            {renderActionCard('allow', oneShotOnly ? DEFAULT_SCOPE : allowScope, setAllowScope)}
             {renderActionCard('deny', denyScope, setDenyScope)}
           </section>
           {expired ? (

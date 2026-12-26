@@ -9,6 +9,7 @@ import time
 from dataclasses import replace
 from typing import Any
 
+from magi.core.tool_context import ToolExecutionContext
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
 from ..tool_effects import ToolEffectReceipt, ToolEffectState
@@ -104,8 +105,7 @@ class _RegisteredToolExecutor:
             execution_time=time.time() - request.start_time,
         )
 
-    def _build_execution_context(self, request: _RegisteredToolExecutionRequest) -> Any:
-        from ....tools.schema import ToolExecutionContext
+    def _build_execution_context(self, request: _RegisteredToolExecutionRequest) -> ToolExecutionContext:
 
         tool_info = self._host.tool_registry.get_tool_info(request.tool_name)
         permissions = ["authenticated"]
@@ -165,7 +165,7 @@ class _RegisteredToolExecutor:
         *,
         request: _RegisteredToolExecutionRequest,
         arguments: dict[str, Any],
-        workspace: str | None,
+        context: ToolExecutionContext,
     ) -> ToolCallResult | None:
         return await self._host._gate_tool_call(
             tool_call=request.tool_call,
@@ -174,7 +174,8 @@ class _RegisteredToolExecutor:
             agent_id=request.execution_agent_id,
             session_id=request.session_id,
             turn_id=request.turn_id,
-            workspace=workspace,
+            workspace=context.workspace,
+            execution_context=context,
             execution_preset=request.execution_preset,
             start_time=request.start_time,
             skill_preapproval_rules=request.skill_preapproval_rules,
@@ -236,7 +237,7 @@ class _RegisteredToolExecutor:
             denied = await self._check_permission_gateway(
                 request=final_request,
                 arguments=guarded,
-                workspace=context.workspace,
+                context=context,
             )
             if denied is not None:
                 return denied

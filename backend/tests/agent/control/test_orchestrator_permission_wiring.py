@@ -480,3 +480,32 @@ async def test_session_rule_inherited_by_subagent_same_session() -> None:
     assert captured[0].origin is ToolOrigin.SUBAGENT
     assert captured[0].session_id == "other-session"
     assert captured[0].agent_id == "child-b"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allow", [True, False])
+async def test_destructive_command_reaches_job_only_with_user_approval(monkeypatch, tmp_path, allow):
+    from magi.config import get_config
+    from magi.tools.builtin.bash_tool import BashTool
+    from magi.tools.registry import ToolRegistry
+
+    monkeypatch.setattr(get_config().tools.bash, "enabled", True)
+    monkeypatch.setattr("magi.tools.builtin.bash_tool._resolve_bash_executable", lambda: "unused")
+    registry = ToolRegistry()
+    registry.register(BashTool)
+    job = AsyncMock(return_value=ToolResult(success=True, data={"return_code": 0}))
+    monkeypatch.setattr(registry.get_tool("bash").jobs, "start", job)
+    prompt = AsyncMock(return_value=UserPromptResponse(allow=allow))
+    host = _orchestrator(
+        registry=registry, gateway=await _make_gateway(mode=PermissionMode.OFF, prompter=prompt),
+    )
+    args = {"command": "rm -rf ./build"}
+    result = await host._execute_tool_call(
+        tool_call=ToolCall(id="shell", name="bash", arguments=args),
+        user_id="user", session_id="session", turn_id="turn",
+        execution_preset="chat", execution_agent_id="chat",
+        execution_workspace=str(tmp_path), run_id="run",
+    )
+    assert result.success is allow, result.error
+    assert prompt.await_count == 1
+    assert job.await_count == int(allow)

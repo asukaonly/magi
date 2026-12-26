@@ -24,7 +24,7 @@ from ..schema import (
     ParameterType,
     ToolErrorCode,
 )
-from ._bash_grading import classify_command
+from magi_plugin_sdk.command_risk import classify_command
 from ._shell_jobs import ShellJobs
 
 # The bounded runner can spend up to 18 seconds terminating the process tree
@@ -125,7 +125,6 @@ class _BashRequest:
     command: str
     cwd: str
     timeout: int
-    confirm_destructive: bool
 
 
 @dataclass(frozen=True)
@@ -145,7 +144,6 @@ def _bash_request(
         command=parameters["command"],
         cwd=parameters.get("cwd", context.workspace),
         timeout=parameters.get("timeout", 30),
-        confirm_destructive=bool(parameters.get("confirm_destructive", False)),
     )
 
 
@@ -159,8 +157,7 @@ def _destructive_block_result(risk_data: dict[str, str]) -> ToolResult:
         success=False,
         error=(
             f"Command refused: classified as destructive ({risk_data['risk_reason']}). "
-            "Pass confirm_destructive=true to execute, or rewrite to a "
-            "narrower form."
+            "Explicit approval is required for this command."
         ),
         error_code=ToolErrorCode.POLICY_BLOCKED.value,
         data=risk_data,
@@ -231,7 +228,7 @@ def _bash_description() -> str:
         "when shell networking is necessary, rely on the subprocess proxy environment "
         "generated from Magi network settings and do not hardcode proxy hosts or ports. "
         "Destructive commands (rm -rf, git push --force, git reset --hard, etc.) "
-        "are refused unless confirm_destructive=true is passed explicitly. "
+        "require a separate approval from the user. "
         "Commands that exceed the foreground wait keep running and return a job_id; "
         "use shell_job to wait, inspect output, or stop them. To start a development "
         "server, set background=true and keep the command in the foreground (no '&')."
@@ -263,17 +260,6 @@ def _bash_parameters() -> list[ToolParameter]:
         ),
         ToolParameter(name="background", type=ParameterType.BOOLEAN, default=False,
                       description="Return after starting the command; manage it with shell_job. Do not add '&'."),
-        ToolParameter(
-            name="confirm_destructive",
-            type=ParameterType.BOOLEAN,
-            description=(
-                "Required to execute commands classified as destructive "
-                "(e.g. rm -rf, git push --force, git reset --hard). "
-                "Default false."
-            ),
-            required=False,
-            default=False,
-        ),
     ]
 
 
@@ -339,7 +325,9 @@ class BashTool(Tool):
         """Execute Bash command"""
         request = _bash_request(parameters, context)
         risk_data = _risk_data(request.command)
-        if risk_data["risk_level"] == "destructive" and not request.confirm_destructive:
+        if risk_data["risk_level"] == "destructive" and not context.consume_confirmation(
+            "bash", request.command, request.cwd
+        ):
             return _destructive_block_result(risk_data)
 
         executable = _resolve_bash_executable()

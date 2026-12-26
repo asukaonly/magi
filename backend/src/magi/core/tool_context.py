@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from pydantic import Field, InstanceOf
+from pydantic import Field, InstanceOf, PrivateAttr
 from magi_plugin_sdk.capabilities import HostMethod
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
 
@@ -25,6 +25,18 @@ class ToolExecutionContext(PublicToolExecutionContext):
     trace_context: Any = Field(default=None, exclude=True)
     host_service_grants: frozenset[HostMethod] = Field(default_factory=frozenset, exclude=True)
     host_service_authorize: Callable[[HostMethod], bool] | None = Field(default=None, exclude=True)
+
+    _confirmed_command: tuple[str, str, str] | None = PrivateAttr(default=None)
+
+    def confirm_command(self, name: str, arguments: dict[str, Any]) -> None:
+        """Bind the user's one-shot approval to the final command and directory."""
+        if name in {"bash", "powershell"}:
+            self._confirmed_command = (name, arguments.get("command", ""), arguments.get("cwd", self.workspace))
+
+    def consume_confirmation(self, name: str, command: str, cwd: str) -> bool:
+        """Reject missing, changed and reused command approvals."""
+        confirmed, self._confirmed_command = self._confirmed_command, None
+        return confirmed == (name, command, cwd)
 
     async def is_cancelled(self) -> bool:
         """Poll the host stop signal before an operation crosses an effect boundary."""

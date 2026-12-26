@@ -926,6 +926,11 @@ fallback.
 
 Plan mode evaluates the final operation's declared effect, including mixed-action
 tools' read actions, rather than maintaining a second tool-name read allowlist.
+Existing denials take precedence over pre-approvals. Destructive actions
+require a fresh user decision regardless of ordinary prompt mode, remembered
+allow rules, binding preferences or skill rules. Positive decisions cannot be
+persisted for this risk class. The host binds a shell approval to one exact
+command, dialect and directory. Model parameters cannot grant approval.
 Hard shell denials inspect destructive targets and copy/link write destinations,
 without treating every absolute path or read source as a protected destination.
 Tool subprocesses start with a minimal environment for executable lookup,

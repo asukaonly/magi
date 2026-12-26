@@ -55,7 +55,6 @@ class _PowerShellRequest:
     cwd: str
     timeout: int
     prefer_pwsh: bool
-    confirm_destructive: bool
 
 
 def _resolve_powershell_executable() -> str | None:
@@ -114,17 +113,6 @@ def _powershell_parameters() -> list[ToolParameter]:
             required=False,
             default=True,
         ),
-        ToolParameter(
-            name="confirm_destructive",
-            type=ParameterType.BOOLEAN,
-            description=(
-                "Required to execute commands classified as destructive "
-                "(e.g. Remove-Item -Recurse -Force, Format-Volume, "
-                "Stop-Computer). Default false."
-            ),
-            required=False,
-            default=False,
-        ),
     ]
 
 
@@ -154,7 +142,6 @@ def _powershell_request(
         cwd=parameters.get("cwd", context.workspace),
         timeout=parameters.get("timeout", 30),
         prefer_pwsh=bool(parameters.get("prefer_pwsh", True)),
-        confirm_destructive=bool(parameters.get("confirm_destructive", False)),
     )
 
 
@@ -168,8 +155,7 @@ def _destructive_block_result(risk_data: dict[str, str]) -> ToolResult:
         success=False,
         error=(
             f"Command refused: classified as destructive ({risk_data['risk_reason']}). "
-            "Pass confirm_destructive=true to execute, or rewrite to a "
-            "narrower form."
+            "Explicit approval is required for this command."
         ),
         error_code=ToolErrorCode.POLICY_BLOCKED.value,
         data=risk_data,
@@ -237,7 +223,9 @@ class PowerShellTool(Tool):
     ) -> ToolResult:
         request = _powershell_request(parameters, context)
         risk_data = _risk_data(request.command)
-        if risk_data["risk_level"] == "destructive" and not request.confirm_destructive:
+        if risk_data["risk_level"] == "destructive" and not context.consume_confirmation(
+            "powershell", request.command, request.cwd
+        ):
             return _destructive_block_result(risk_data)
 
         executable = self._select_executable(request.prefer_pwsh)
