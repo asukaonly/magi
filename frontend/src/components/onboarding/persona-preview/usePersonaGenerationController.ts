@@ -13,6 +13,7 @@ import {
 } from "../../../api/modules/personas";
 import {
   applyIntentResolution,
+  canConfirmReference,
   buildGenerationIntent,
   createStableId,
   type PersonaCreationDraft,
@@ -269,13 +270,7 @@ export function usePersonaGenerationController({
         sourceDraft.phase === "reviewing" ||
         sourceDraft.phase === "failed"
       ) {
-        if (!sourceDraft.referenceConfirmed) return;
-        if (
-          sourceDraft.reference.sourceKind !== "original" &&
-          !sourceDraft.reference.name.trim()
-        ) {
-          return;
-        }
+        if (!canConfirmReference(sourceDraft)) return;
         const retryDraft: PersonaCreationDraft = {
           ...sourceDraft,
           generationRequestId:

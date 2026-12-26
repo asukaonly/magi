@@ -762,6 +762,13 @@ describe('PersonaPreviewChat', () => {
     expect(genSpy).not.toHaveBeenCalled();
     expect(screen.getByTestId('persona-custom-generate')).toBeDisabled();
 
+    expect(screen.getByTestId('persona-reference-candidate-candidate-1')).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByTestId('persona-reference-name')).toHaveValue('');
+    await userEvent.click(screen.getByTestId('persona-reference-fidelity-traits'));
+    expect(screen.getByTestId('persona-custom-generate')).toBeDisabled();
+    await userEvent.click(screen.getByTestId('persona-reference-fidelity-natural'));
+    expect(screen.getByTestId('persona-custom-generate')).toBeDisabled();
+    expect(personasApi.verifyReferenceIdentity).not.toHaveBeenCalled();
     await userEvent.click(screen.getByTestId('persona-reference-candidate-candidate-2'));
     expect(screen.getByTestId('persona-reference-work')).toHaveValue('龙珠');
     await userEvent.clear(screen.getByTestId('persona-reference-work'));
@@ -1121,7 +1128,15 @@ describe('PersonaPreviewChat', () => {
 
     await userEvent.click(screen.getByTestId('persona-reference-research-toggle'));
     expect(screen.queryByTestId('persona-reference-urls')).not.toBeInTheDocument();
+    await userEvent.type(screen.getByTestId('persona-reference-version'), 'Original');
+    await userEvent.type(screen.getByTestId('persona-reference-work'), ' 2');
+    expect(screen.getByTestId('persona-reference-research-toggle')).toHaveAttribute('aria-checked', 'false');
+    await userEvent.click(screen.getByTestId('persona-reference-fidelity-faithful'));
+    expect(screen.getByTestId('persona-custom-generate')).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('personaPreview.reference.faithfulResearchRequired');
+    await userEvent.click(screen.getByTestId('persona-reference-fidelity-natural'));
     await userEvent.click(screen.getByTestId('persona-custom-generate'));
+    expect(personasApi.verifyReferenceIdentity).not.toHaveBeenCalled();
 
     await waitFor(() => expect(generationSpy).toHaveBeenCalledTimes(1));
     expect(generationSpy.mock.calls[0][0].intent?.research).toEqual(

@@ -1441,6 +1441,29 @@ def test_normalize_generated_personality_payload_dedupes_shifts_and_normalizes_c
     }
 
 
+@pytest.mark.parametrize("kind", ["fictional_reference", "public_person_reference"])
+@pytest.mark.parametrize(
+    ("fidelity", "options"),
+    [("faithful", {}), ("natural", {"force_refresh": True}), ("natural", {"reference_urls": ["https://test.example"]})],
+)
+def test_generation_rejects_conflicting_research_before_scheduling(
+    kind: str, fidelity: str, options: dict[str, object]
+) -> None:
+    from magi.api.routers.personality_config_schemas import AIGenerateRequest
+
+    with pytest.raises(ValidationError, match="requires public-source verification|Disabled research"):
+        AIGenerateRequest.model_validate({
+            "description": "Use the original",
+            "intent": {
+                "source_kind": kind,
+                "reference": {"source_kind": kind, "name": "Reference", "user_confirmed": True},
+                "fidelity_level": fidelity,
+                "expression_level": "balanced",
+                "research": {"preference": "disabled", **options},
+            },
+        })
+
+
 def test_persona_generation_intent_rejects_private_reference_faithful_fidelity() -> None:
     from magi.api.routers.personality_config_schemas import PersonaGenerationIntentModel
 

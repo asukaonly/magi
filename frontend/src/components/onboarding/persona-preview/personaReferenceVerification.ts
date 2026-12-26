@@ -105,7 +105,9 @@ export async function verifyPersonaReference({
       publishDraft({
         ...sourceDraft,
         phase: "reviewing",
-        reference,
+        reference: candidates.length > 1
+          ? { ...reference, name: "", workTitle: "", version: "", context: "" }
+          : reference,
         referenceConfirmed: false,
         resolution: {
           status: candidates.length > 1 ? "ambiguous" : "resolved",

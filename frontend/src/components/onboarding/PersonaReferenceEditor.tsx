@@ -36,6 +36,7 @@ export interface EditablePersonaReference {
 interface PersonaReferenceEditorProps {
   resolution: PersonaIntentResolution;
   value: EditablePersonaReference;
+  confirmed: boolean;
   fidelityLevel: PersonaFidelityLevel;
   constraintsText: string;
   researchPreference: PersonaResearchPreference;
@@ -133,6 +134,7 @@ export function candidateToEditableReference(
 export function PersonaReferenceEditor({
   resolution,
   value,
+  confirmed,
   fidelityLevel,
   constraintsText,
   researchPreference,
@@ -160,7 +162,9 @@ export function PersonaReferenceEditor({
       value.workTitle === (candidate.work_title || '') &&
       value.version === (candidate.version || ''),
   );
-  const otherSelected = resolution.candidates.length > 1 && !hasSelectedCandidate;
+  const showCandidates = resolution.candidates.length > 1 ||
+    (resolution.candidates.length === 1 && !confirmed);
+  const otherSelected = confirmed && !hasSelectedCandidate;
 
   useEffect(() => {
     if (!advancedOpen) return;
@@ -191,7 +195,7 @@ export function PersonaReferenceEditor({
         </p>
       </div>
 
-      {resolution.candidates.length > 1 && (
+      {showCandidates && (
         <motion.div
           layout
           className="grid gap-2 sm:grid-cols-2"
@@ -199,7 +203,7 @@ export function PersonaReferenceEditor({
           aria-label={t('personaPreview.reference.candidatesLabel')}
         >
           {resolution.candidates.map((candidate) => {
-            const selected =
+            const selected = confirmed &&
               value.sourceKind === candidate.source_kind &&
               value.name === candidate.name &&
               value.workTitle === (candidate.work_title || '') &&
@@ -319,7 +323,8 @@ export function PersonaReferenceEditor({
                 onChange({
                   ...value,
                   sourceKind,
-                  name: sourceKind === 'original' ? '' : value.name,
+                  name: sourceKind === 'original' || value.sourceKind === 'private_person_reference' ? '' : value.name,
+                  context: '',
                   workTitle: keepsFictionalFields ? value.workTitle : '',
                   version: keepsFictionalFields ? value.version : '',
                 });
@@ -458,6 +463,33 @@ export function PersonaReferenceEditor({
         </fieldset>
       )}
 
+      {value.sourceKind !== 'original' && value.sourceKind !== 'private_person_reference' && (
+        <div>
+          <label className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-lg border border-border/55 bg-muted/25 px-3 py-2.5">
+            <span>
+              <span className="block text-xs font-semibold text-foreground">
+                {t('personaPreview.reference.webResearch')}
+              </span>
+              <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+                {t('personaPreview.reference.webResearchHint')}
+              </span>
+            </span>
+            <Switch
+              data-testid="persona-reference-research-toggle"
+              aria-label={t('personaPreview.reference.webResearch')}
+              checked={researchPreference !== 'disabled'}
+              disabled={disabled}
+              onCheckedChange={(enabled) => onResearchPreferenceChange(enabled ? 'auto' : 'disabled')}
+            />
+          </label>
+          {fidelityLevel === 'faithful' && researchPreference === 'disabled' && (
+            <p role="alert" className="mt-2 text-sm text-destructive">
+              {t('personaPreview.reference.faithfulResearchRequired')}
+            </p>
+          )}
+        </div>
+      )}
+
       <div ref={advancedSectionRef} className="scroll-mt-6">
         <button
           type="button"
@@ -524,23 +556,6 @@ export function PersonaReferenceEditor({
               {value.sourceKind !== 'original' &&
                 value.sourceKind !== 'private_person_reference' && (
                   <div className="sm:col-span-2">
-                    <label className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-lg border border-border/55 bg-muted/25 px-3 py-2.5">
-                      <span>
-                        <span className="block text-xs font-semibold text-foreground">
-                          {t('personaPreview.reference.webResearch')}
-                        </span>
-                        <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
-                          {t('personaPreview.reference.webResearchHint')}
-                        </span>
-                      </span>
-                      <Switch
-                        data-testid="persona-reference-research-toggle"
-                        aria-label={t('personaPreview.reference.webResearch')}
-                        checked={researchPreference !== 'disabled'}
-                        disabled={disabled || !advancedOpen}
-                        onCheckedChange={(enabled) => onResearchPreferenceChange(enabled ? 'auto' : 'disabled')}
-                      />
-                    </label>
                     {researchPreference !== 'disabled' && (
                       <label className="mt-3 block text-xs font-medium text-muted-foreground">
                         {t('personaPreview.reference.referenceUrls')}

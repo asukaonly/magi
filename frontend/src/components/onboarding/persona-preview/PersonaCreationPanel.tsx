@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { ONBOARDING_FIELD_MUTED_CLASS } from "../onboardingStyles";
 import { PersonaReferenceEditor } from "../PersonaReferenceEditor";
-import { referenceUrlsAreValid } from "./personaPreviewModel";
+import { canConfirmReference, referenceUrlsAreValid } from "./personaPreviewModel";
 import type { PersonaGenerationController } from "./usePersonaGenerationController";
 import { GenerationStageStatusIcon } from "./PersonaPreviewPrimitives";
 
@@ -46,15 +46,7 @@ export function PersonaCreationPanel({
     !showDescriptionSummary || descriptionExpanded;
   const referenceValid =
     !creationNeedsConfirmation ||
-    (creationDraft !== null &&
-      creationDraft.referenceConfirmed &&
-      (creationDraft.reference.sourceKind === "original" ||
-        Boolean(creationDraft.reference.name.trim())) &&
-      (creationDraft.reference.sourceKind === "original" ||
-        creationDraft.reference.sourceKind ===
-          "private_person_reference" ||
-        creationDraft.researchPreference === "disabled" ||
-        referenceUrlsAreValid(creationDraft.referenceUrlsText)));
+    (creationDraft !== null && canConfirmReference(creationDraft));
   const buttonLabel =
     creationDraft?.phase === "resolving"
       ? t("personaPreview.reference.resolving")
@@ -174,6 +166,7 @@ export function PersonaCreationPanel({
               <PersonaReferenceEditor
                 resolution={creationDraft.resolution}
                 value={creationDraft.reference}
+                confirmed={creationDraft.referenceConfirmed}
                 fidelityLevel={creationDraft.fidelityLevel}
                 constraintsText={creationDraft.constraintsText}
                 researchPreference={creationDraft.researchPreference}

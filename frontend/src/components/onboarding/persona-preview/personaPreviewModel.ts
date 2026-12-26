@@ -159,7 +159,7 @@ export function createEmptyCreationDraft(): PersonaCreationDraft {
     },
     referenceConfirmed: false,
     fidelityLevel: "natural",
-    researchPreference: "disabled",
+    researchPreference: "auto",
     referenceUrlsText: "",
     referenceModified: false,
     identityVerified: false,
@@ -207,6 +207,18 @@ export function referenceUrlsAreValid(value: string): boolean {
       return false;
     }
   });
+}
+
+export function canConfirmReference(draft: PersonaCreationDraft): boolean {
+  if (!draft.referenceConfirmed) return false;
+  if (draft.reference.sourceKind === "original") return true;
+  if (!draft.reference.name.trim()) return false;
+  if (draft.reference.sourceKind === "private_person_reference") {
+    return draft.fidelityLevel === "traits";
+  }
+  return draft.researchPreference === "disabled"
+    ? draft.fidelityLevel !== "faithful"
+    : referenceUrlsAreValid(draft.referenceUrlsText);
 }
 
 export function buildGenerationIntent(
@@ -284,11 +296,9 @@ export function applyIntentResolution(
   sourceDraft: PersonaCreationDraft,
   resolution: PersonaIntentResolution,
 ): PersonaCreationDraft {
-  const selected =
-    resolution.candidates.find(
-      (candidate) =>
-        candidate.candidate_id === resolution.selected_candidate_id,
-    ) ?? resolution.candidates[0];
+  const needsChoice =
+    resolution.status === "ambiguous" || resolution.candidates.length > 1;
+  const selected = needsChoice ? undefined : resolution.candidates[0];
   const reference =
     resolution.status === "original"
       ? {
@@ -312,16 +322,14 @@ export function applyIntentResolution(
     phase: "reviewing",
     resolution,
     reference,
-    referenceConfirmed:
-      resolution.status === "resolved" ||
-      resolution.status === "original" ||
-      resolution.candidates.length <= 1,
+    referenceConfirmed: !needsChoice,
     fidelityLevel: defaultFidelityLevel(reference.sourceKind),
     researchPreference:
       reference.sourceKind === "original" ||
-      reference.sourceKind === "private_person_reference"
+      reference.sourceKind === "private_person_reference" ||
+      (resolution.status === "unknown" && !selected)
         ? "disabled"
-        : "auto",
+        : sourceDraft.researchPreference,
     referenceUrlsText: "",
     referenceModified: false,
     identityVerified: false,

@@ -158,6 +158,11 @@ class PersonaGenerationIntentModel(BaseModel):
             raise ValueError("reference source_kind must match intent source_kind")
         if not self.reference.user_confirmed:
             raise ValueError("referenced personas require user confirmation")
+        if self.research.preference == "disabled":
+            if self.fidelity_level == "faithful":
+                raise ValueError("Faithful reference generation requires public-source verification")
+            if self.research.reference_urls or self.research.force_refresh:
+                raise ValueError("Disabled research cannot include URLs or request a refresh")
         if self.source_kind == "private_person_reference":
             if self.fidelity_level != "traits":
                 raise ValueError("private-person references support traits fidelity only")

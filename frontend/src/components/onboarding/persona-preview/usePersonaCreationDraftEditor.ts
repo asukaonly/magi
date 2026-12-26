@@ -33,9 +33,15 @@ export function usePersonaCreationDraftEditor({
   const updateDraft = useCallback(
     (draft: PersonaCreationDraft) => {
       supersedeOperation();
-      publishDraft(draft);
+      resetFeedback();
+      publishDraft({
+        ...draft,
+        phase: "reviewing",
+        generationRequestId: undefined,
+        generationJobId: undefined,
+      });
     },
-    [publishDraft, supersedeOperation],
+    [publishDraft, resetFeedback, supersedeOperation],
   );
 
   const editCustomReference = useCallback(
@@ -113,9 +119,7 @@ export function usePersonaCreationDraftEditor({
           reference.sourceKind === "original" ||
           reference.sourceKind === "private_person_reference"
             ? "disabled"
-            : current.researchPreference === "disabled"
-              ? "auto"
-              : current.researchPreference,
+            : current.researchPreference,
         referenceUrlsText:
           reference.sourceKind === "original" ||
           reference.sourceKind === "private_person_reference"
@@ -133,7 +137,6 @@ export function usePersonaCreationDraftEditor({
       updateDraft({
         ...current,
         fidelityLevel,
-        referenceConfirmed: true,
       });
     },
     [creationDraftRef, updateDraft],
@@ -155,6 +158,7 @@ export function usePersonaCreationDraftEditor({
       updateDraft({
         ...current,
         researchPreference,
+        forceResearchRefresh: false,
         identityVerified: false,
         verificationFingerprint: undefined,
         verificationSources: [],
