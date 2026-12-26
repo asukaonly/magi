@@ -462,7 +462,9 @@ reject manual execution without consuming a persisted one-off task. After
 capabilities resume, the scheduler re-arms those jobs. A user-agent firing
 checks the exact schedule revision and origin again under the mutation
 lock immediately before admission. A one-off firing consumes only its own
-revision, even when the replacement has an identical trigger. A task already
+revision, even when the replacement has an identical trigger. A late busy
+retry also checks that revision. Loss of readiness before dispatch preserves
+the original job, paused until the capability returns. A task already
 admitted has an independent background identity. Source synchronization
 retains its dedicated execution thread. The desktop never decides Python module
 activation from which onboarding page happens to be visible.

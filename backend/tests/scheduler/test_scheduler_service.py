@@ -374,7 +374,7 @@ async def test_busy_once_retry_cannot_overwrite_concurrent_earlier_schedule(
     await service.start()
     try:
         now = time.time()
-        await service.schedule_once(
+        busy = await service.schedule_once(
             schedule_id="busy-race",
             target_type=ScheduledTargetType.MEMORY_L2_MAINTENANCE,
             target_key="busy-race",
@@ -397,10 +397,7 @@ async def test_busy_once_retry_cannot_overwrite_concurrent_earlier_schedule(
 
         monkeypatch.setattr(service.repository, "get_schedule", _pause_busy_read)
         busy_task = asyncio.create_task(
-            service._reschedule_busy_once(
-                "busy-race",
-                ScheduledExecutionResult(success=False, message="target_busy"),
-            ),
+            service._reschedule_busy_once(busy),
             name="busy-reschedule-race",
         )
         await asyncio.wait_for(busy_read.wait(), timeout=2.0)
@@ -1025,3 +1022,63 @@ async def test_shutdown_checkpoint_survives_contributor_detach_and_readiness(tmp
             assert next_run == sentinel
     finally:
         await restored.stop()
+
+
+@pytest.mark.asyncio
+async def test_old_busy_retry_cannot_advance_a_replacement_or_reenable_it(tmp_path):
+    from dataclasses import replace
+
+    service = SchedulerService(db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path)
+    await service.start(paused=True)
+    try:
+        busy = await service.schedule_once(
+            schedule_id="late-busy", target_type=ScheduledTargetType.USER_AGENT_TASK,
+            target_key="target", target_payload={"prompt": "old"}, run_at=time.time() + 60,
+        )
+        for enabled in (True, False):
+            updated = await service.schedule(replace(
+                busy, enabled=enabled, target_payload={"prompt": "new"},
+                trigger=TriggerDefinition(TriggerType.ONCE, {"run_at": time.time() + 600}),
+            ))
+            await service._reschedule_busy_once(busy)
+            assert await service.get_schedule(busy.schedule_id) == updated
+            assert (service._scheduler.get_job(busy.schedule_id) is not None) is enabled
+    finally:
+        await service.stop()
+
+
+@pytest.mark.asyncio
+async def test_capability_lost_between_handler_and_dispatch_rearms_only_when_ready(tmp_path):
+    ready = True
+    service = SchedulerService(
+        db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path, target_ready=lambda _: ready,
+    )
+    calls = []
+
+    async def handler(context):
+        nonlocal ready
+        ready = False
+
+        async def enqueue():
+            calls.append("dispatched")
+
+        await service.run_user_agent_effect(context, enqueue)
+        return ScheduledExecutionResult(success=True)
+
+    service.register_handler(ScheduledTargetType.USER_AGENT_TASK, handler)
+    await service.start(paused=True)
+    try:
+        job = await service.schedule_once(
+            schedule_id="dispatch", target_type=ScheduledTargetType.USER_AGENT_TASK,
+            target_key="target", target_payload={"prompt": "hello"}, run_at=time.time() + 60,
+        )
+        service._scheduler.remove_job(job.schedule_id)
+        result = await service.execute_schedule(job.schedule_id)
+        assert not result.success and result.message == "capability_unavailable"
+        assert not calls and await service.get_schedule(job.schedule_id) == job
+        assert service._scheduler.get_job(job.schedule_id).next_run_time is None
+        ready = True
+        await service.refresh_availability()
+        assert service._scheduler.get_job(job.schedule_id).next_run_time is not None
+    finally:
+        await service.stop()

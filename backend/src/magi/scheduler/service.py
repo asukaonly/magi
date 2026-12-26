@@ -24,6 +24,7 @@ from ..core.logger import get_logger
 from .contracts import (
     ScheduleDefinition,
     ScheduleConflictError,
+    ScheduleTargetUnavailableError,
     interval_cadence_hash,
     schedule_creation_fingerprint,
     ScheduledExecutionContext,
@@ -51,8 +52,8 @@ class SchedulerDataClearInProgressError(RuntimeError):
 class _ExecutionPrep:
     """Shared output of the prep phase between sync + async execute paths.
 
-    Either ``early_result`` is set (short-circuit; caller returns it as-is)
-    OR the remaining fields are populated for the handler phase.
+    Busy targets keep the exact schedule snapshot for a guarded retry.
+    Other early results carry no schedule and cannot mutate the job.
     """
 
     early_result: ScheduledExecutionResult | None = None
@@ -480,7 +481,7 @@ class SchedulerService:
             if prep.early_result is None and current_task is not None:
                 self._execution_tasks.add(current_task)
         if prep.early_result is not None:
-            await self._reschedule_busy_once(schedule_id, prep.early_result)
+            await self._reschedule_busy_once(prep.schedule)
             return prep.early_result
         try:
             return await self._run_handler_phase(
@@ -565,7 +566,7 @@ class SchedulerService:
                 self._execution_tasks.add(task)
                 task.add_done_callback(self._execution_tasks.discard)
         if early_result is not None:
-            await self._reschedule_busy_once(schedule_id, early_result)
+            await self._reschedule_busy_once(prep.schedule)
             return early_result
 
         return ScheduledExecutionResult(
@@ -579,16 +580,15 @@ class SchedulerService:
 
     async def _reschedule_busy_once(
         self,
-        schedule_id: str,
-        result: ScheduledExecutionResult,
+        busy: ScheduleDefinition | None,
     ) -> None:
-        """Keep a busy one-off target durable without leaving an orphan row."""
-        if result.message != "target_busy":
+        """Reschedule only the unchanged firing that failed to acquire the target."""
+        if busy is None or busy.trigger.trigger_type is not TriggerType.ONCE:
             return
         async with self._data_clear_lock:
             async with self._schedule_lock:
-                schedule = await self._repository.get_schedule(schedule_id)
-                if schedule is None or schedule.trigger.trigger_type is not TriggerType.ONCE:
+                schedule = await self._repository.get_schedule(busy.schedule_id)
+                if schedule is None or not schedule.enabled or schedule.revision != busy.revision:
                     return
                 self._assert_schedule_mutation_admitted()
 
@@ -651,7 +651,7 @@ class SchedulerService:
         except ScheduleConflictError:
             return self._early_execution_prep("schedule_changed")
         if admission is None:
-            return self._early_execution_prep("target_busy")
+            return _ExecutionPrep(schedule=schedule, early_result=ScheduledExecutionResult(False, "target_busy"))
         execution_id, state = admission
         return _ExecutionPrep(
             schedule=schedule,
@@ -698,7 +698,7 @@ class SchedulerService:
             started_at=started_at,
         )
         if admitted is None:
-            return self._early_execution_prep("target_busy")
+            return _ExecutionPrep(schedule=schedule, early_result=ScheduledExecutionResult(False, "target_busy"))
         if schedule.trigger.trigger_type == TriggerType.ONCE:
             await self._repository.delete_schedule(schedule.schedule_id)
         return self._early_execution_prep(
@@ -744,16 +744,16 @@ class SchedulerService:
         try:
             if handler is None:
                 raise RuntimeError(f"Unhandled schedule target: {schedule.target_type.value}")
-            result = await handler(
-                ScheduledExecutionContext(
-                    schedule=schedule,
-                    target_state=state,
-                    runtime_dir=self._runtime_dir,
-                    triggered_at=started_at,
-                    manual=manual,
-                    data_generation=data_generation,
-                )
+            context = ScheduledExecutionContext(
+                schedule=schedule, target_state=state, runtime_dir=self._runtime_dir,
+                triggered_at=started_at, manual=manual, data_generation=data_generation,
             )
+            deferred = False
+            try:
+                result = await handler(context)
+            except ScheduleTargetUnavailableError:
+                deferred = True
+                result = ScheduledExecutionResult(False, "capability_unavailable")
             async with self._data_clear_lock:
                 await self._assert_execution_settlement_current(
                     schedule,
@@ -767,7 +767,7 @@ class SchedulerService:
                     finished_at=time.time(),
                 )
             if schedule.trigger.trigger_type == TriggerType.ONCE:
-                await self._consume_once_schedule(schedule)
+                await self._settle_once_schedule(schedule, deferred=deferred)
             return result
         except (Exception, asyncio.CancelledError) as exc:
             error = "execution_cancelled" if isinstance(exc, asyncio.CancelledError) else str(exc)
@@ -784,7 +784,7 @@ class SchedulerService:
                     finished_at=time.time(),
                 )
             if schedule.trigger.trigger_type == TriggerType.ONCE and not isinstance(exc, asyncio.CancelledError):
-                await self._consume_once_schedule(schedule)
+                await self._settle_once_schedule(schedule, deferred=False)
             raise
 
     @asynccontextmanager
@@ -850,6 +850,8 @@ class SchedulerService:
                 or current.revision != admitted.revision or not current.same_configuration_as(admitted)
             ):
                 raise ScheduleConflictError("Schedule changed before dispatch")
+            if not self._target_ready(current.target_type):
+                raise ScheduleTargetUnavailableError("Agent schedule lost readiness")
             return await operation()
 
     def _assert_schedule_mutation_admitted(self) -> None:
@@ -876,9 +878,14 @@ class SchedulerService:
             )
             raise
 
-    async def _consume_once_schedule(self, executed: ScheduleDefinition) -> None:
-        """A replacement may use the same ID and firing time with a different payload."""
+    async def _settle_once_schedule(self, executed: ScheduleDefinition, *, deferred: bool) -> None:
+        """Only the admitted revision can be consumed or re-armed."""
         async with self._schedule_lock:
+            if deferred:
+                current = await self._repository.get_schedule(executed.schedule_id)
+                if current and current.enabled and current.revision == executed.revision:
+                    await self._upsert_job(current)
+                return
             try:
                 await self._unschedule_locked(executed.schedule_id, expected_revision=executed.revision)
             except ScheduleConflictError:

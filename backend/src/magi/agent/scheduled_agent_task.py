@@ -12,6 +12,7 @@ from ..scheduler.management import AgentTaskTarget, ScheduleActorContext
 
 from ..scheduler.contracts import (
     ScheduleConflictError,
+    ScheduleTargetUnavailableError,
     ScheduledExecutionContext,
     ScheduledExecutionResult,
     ScheduledTargetType,
@@ -95,7 +96,7 @@ class UserAgentTaskScheduleContributor:
     ) -> ScheduledExecutionResult:
         scheduler = self._scheduler
         if scheduler is None:
-            raise RuntimeError("User agent task scheduler is not registered")
+            raise ScheduleTargetUnavailableError("User agent task scheduler is not registered")
         spec = build_background_spec_from_schedule(context)
 
         async def enqueue() -> Any:
@@ -105,7 +106,9 @@ class UserAgentTaskScheduleContributor:
             task = await scheduler.run_user_agent_effect(context, enqueue)
         except ScheduleConflictError:
             return ScheduledExecutionResult(success=False, message="schedule_changed")
-        except BackgroundTaskAdmissionBlockedError:
+        except BackgroundTaskAdmissionBlockedError as exc:
+            if not self._background_task_manager.accepting_work:
+                raise ScheduleTargetUnavailableError("Background work is unavailable") from exc
             return ScheduledExecutionResult(success=False, message="background_task_unavailable")
         return ScheduledExecutionResult(
             success=True,

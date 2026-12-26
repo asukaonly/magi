@@ -83,6 +83,10 @@ class ScheduleDefinition:
         )
 
 
+class ScheduleTargetUnavailableError(RuntimeError):
+    """A contributor lost readiness before admitting any work."""
+
+
 class ScheduleConflictError(ValueError):
     """A schedule mutation was based on an obsolete definition."""
 

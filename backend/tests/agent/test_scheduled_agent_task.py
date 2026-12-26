@@ -167,8 +167,9 @@ async def test_disabled_background_gates_agent_schedules_without_blocking_remind
         )
         assert not command.success and command.error == "capability_unavailable"
         assert not await scheduler.repository.list_executions(schedule_id=current.schedule_id)
-        result = await contributor._handle_user_agent_task(replace(_context(), schedule=current))
-        assert not result.success and result.message == "background_task_unavailable"
+        from magi.scheduler.contracts import ScheduleTargetUnavailableError
+        with pytest.raises(ScheduleTargetUnavailableError):
+            await contributor._handle_user_agent_task(replace(_context(), schedule=current))
         disabled = await scheduler.schedule(replace(current, enabled=False))
         with pytest.raises(ScheduleConflictError):
             await scheduler.schedule(replace(disabled, enabled=True))
