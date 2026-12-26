@@ -47,7 +47,7 @@ from magi.agent.task_agents.handlers import (
     TurnAdmissionDecision,
     ChatRuntimeContext,
     CapabilitySelection,
-    ExecutionRequest,
+    ChatExecutionRequest,
     ExecutionResult,
 )
 from magi.agent.task_agents.common import AgentRunExecutionResult
@@ -129,7 +129,7 @@ class ChatTaskAgent(
         ChatRuntimeContext,
         TurnAdmissionDecision,
         CapabilitySelection,
-        ExecutionRequest,
+        ChatExecutionRequest,
         ExecutionResult,
     ],
 ):
@@ -763,7 +763,7 @@ class ChatTaskAgent(
         context: ChatRuntimeContext,
         admission,
         capabilities,
-    ) -> ExecutionRequest:
+    ) -> ChatExecutionRequest:
         await self._raise_if_execution_cancelled(context)
         result = await self._coordinator.build_execution_request(
             context,
@@ -774,7 +774,7 @@ class ChatTaskAgent(
         return result
 
     async def execute_request(
-        self, context: ChatRuntimeContext, request: ExecutionRequest
+        self, context: ChatRuntimeContext, request: ChatExecutionRequest
     ) -> ExecutionResult:
         await self._raise_if_execution_cancelled(context)
         sink = None

@@ -12,7 +12,6 @@ from magi.agent.task_agents.handlers import ExecutionHandlerRegistry
 from magi.agent.task_agents.handlers.handlers import (
     ChatHandlerDependencies,
     AgentRunHandler,
-    build_common_handler_dependencies,
 )
 from magi.chat.task_agent.coordinator import ChatExecutionCoordinator
 from magi.chat.task_agent.model_context_port import ChatModelContextPort
@@ -48,7 +47,7 @@ def build_chat_handler_runtime_parts(
         execution_parts=execution_parts,
     )
     agent_run_handler = AgentRunHandler(handler_deps)
-    handler_registry = _build_handler_registry(handler_deps, config)
+    handler_registry = _build_handler_registry(config)
     coordinator = _build_coordinator(
         config,
         callbacks,
@@ -71,38 +70,34 @@ def _build_handler_dependencies(
     context_parts: ChatContextRuntimeParts,
     execution_parts: ChatExecutionRuntimeParts,
 ) -> ChatHandlerDependencies:
+    chat_store = config.chat_store
     return ChatHandlerDependencies(
         context_service=context_parts.context_service,
         prompt_service=context_parts.prompt_service,
         function_calling_orchestrator=execution_parts.function_calling_orchestrator,
-        agent_id=config.agent_id,
-        model_context_provider=context_parts.model_context_provider,
         run_plan_store=config.run_plan_store,
         attachment_resolver=context_parts.attachment_resolver,
-        session_run_coordinator=execution_parts.session_run_coordinator,
         background_launch_service=config.background_launch_service,
         model_context_port_factory=(
             (
                 lambda session_id, revision, persona_id: ChatModelContextPort(
-                    store=config.chat_store,
+                    store=chat_store,
                     session_id=session_id,
                     revision=revision,
                     persona_id=persona_id,
                 )
             )
-            if config.chat_store is not None
+            if chat_store is not None
             else None
         ),
     )
 
 
 def _build_handler_registry(
-    handler_deps: ChatHandlerDependencies,
     config: ChatTaskAgentRuntimeConfig,
 ) -> ExecutionHandlerRegistry:
     handler_registry = ExecutionHandlerRegistry()
-    common_handler_deps = build_common_handler_dependencies(handler_deps)
-    handler_registry.register(FactOnlyHandler(common_handler_deps))
+    handler_registry.register(FactOnlyHandler())
     handler_registry.register(RememberHandler(config.chat_store, config.unified_memory))
     handler_registry.register(ForgetHandler(config.chat_store, config.unified_memory))
     return handler_registry

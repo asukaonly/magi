@@ -14,7 +14,8 @@ from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.execution.capability_resolver import CapabilityResolver
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCallResult
 from magi.agent.execution.function_calling import required_recall
-from magi.agent.task_agents.common import IncomingFactKind, PreparedAgentRunRequest, UserMessagePayload
+from magi.agent.task_agents.common import IncomingFactKind, UserMessagePayload
+from magi.agent.task_agents.handlers.contracts import PreparedAgentRunRequest
 from magi.agent.task_agents.handlers.handlers import AgentRunHandler
 from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
 from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY

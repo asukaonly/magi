@@ -13,16 +13,19 @@ from magi.control.run_control import RunControl, null_run_control
 from ..common import (
     BaseAdmissionDecision,
     BaseRuntimeContext,
+    ExecutionRequest,
     GenericFactPayload,
     IncomingFactKind,
     TaskFactPayload,
 )
 from .run_contracts import AgentRun
 from ...execution.capability_resolver import CapabilityResolution
-from ...execution.reasoning import ReasoningPreference
+from ...execution.reasoning import ReasoningPolicy, ReasoningPreference
+from magi.skills.allowed_tools_rules import ToolRule
 
 
 if TYPE_CHECKING:
+    from magi.context.schema import PromptAssemblyContext
     from magi.personality.communication import ConversationLanguage
 
 
@@ -148,6 +151,28 @@ class TurnAdmissionDecision(BaseAdmissionDecision):
     verify_personal_fact: bool = False
     reported_incident: bool = False
     allow_memory_lookup: bool = True
+
+
+@dataclass(slots=True)
+class ChatExecutionRequest(ExecutionRequest):
+    """The ordinary agent handler consumes a chat admission and its live controls."""
+
+    context: ChatRuntimeContext
+    admission: TurnAdmissionDecision
+
+
+@dataclass(slots=True)
+class PreparedAgentRunRequest(ChatExecutionRequest):
+    """Chat-prepared inputs used to build the engine-level AgentRunRequest."""
+
+    prompt_context: PromptAssemblyContext | None = None
+    system_prompt: str = ""
+    runtime_world_state: str = ""
+    working_context: str = ""
+    selected_tools: list[str] = field(default_factory=list)
+    reasoning_policy: ReasoningPolicy = field(default_factory=ReasoningPolicy)
+    context_sources: tuple[dict[str, Any], ...] = ()
+    skill_preapproval_rules: tuple[ToolRule, ...] = ()
 
 
 @dataclass(slots=True)

@@ -182,6 +182,7 @@ BOUNDARY_TARGETS=(
   "$ROOT_DIR/chat-storage/src/magi_chat_storage/relational_store.py"
   magi/agent/post_turn_batch.py magi/memory/l0/working/workbench.py
   magi/agent/asset_refs.py magi/agent/background/contracts.py magi/agent/background/executor.py
+  magi/agent/background/launch.py
   magi/agent/background/manager.py magi/agent/background/memory_isolation.py
   magi/agent/background/notifications.py magi/agent/background/provider.py
   magi/agent/background/query.py magi/agent/background/retention.py
@@ -198,6 +199,8 @@ BOUNDARY_TARGETS=(
   magi/agent/execution/tool_metadata.py magi/agent/execution/tool_output_text.py
   magi/agent/execution/web_tool_rendering.py magi/agent/message_utils.py
   magi/agent/response_rhythm.py magi/agent/runtime magi/agent/scheduled_agent_task.py
+  magi/agent/task_agents/common/handlers.py magi/agent/task_agents/handlers/handlers.py
+  magi/agent/task_agents/handlers/handler_helpers.py
   magi/agent/task_agents/common/contracts.py magi/agent/task_agents/common/service_protocols.py
   magi/agent/task_agents/handlers/contracts.py magi/agent/task_agents/handlers/run_contracts.py
   magi/agent/task_agents/timeline magi/agent/trace magi/agent/turn_input.py
@@ -278,8 +281,9 @@ BOUNDARY_TARGETS=(
   magi/chat/runtime_forgetting.py magi/chat/session_mutations.py magi/chat/storage_snapshot.py
   magi/chat/surface_writes.py magi/chat/task_agent/delivery_dispatch.py magi/chat/task_agent/memory_access.py
   magi/chat/task_agent/execution_state_store.py magi/chat/task_agent/fact_classifier.py
+  magi/chat/task_agent/coordinator.py magi/channels/chat_delivery_dispatcher.py
   magi/chat/task_agent/context_assembler.py magi/chat/task_agent/persona_boundary.py
-  magi/chat/task_agent/record_lookup.py
+  magi/chat/task_agent/runtime_handler_builder.py magi/chat/task_agent/record_lookup.py
   magi/chat/task_agent/factory.py magi/chat/task_agent/forget_handler.py
   magi/chat/task_agent/prompt_service.py magi/chat/task_agent/recall_feedback_context.py
   magi/chat/task_agent/remember_handler.py magi/chat/task_agent/run_input_queue.py

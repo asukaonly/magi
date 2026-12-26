@@ -58,7 +58,14 @@ classify ordinary requests into separate model-facing chains.
 
 ### 3. Unified run engine
 
-`AgentRunHandler` is the single ordinary model-facing handler.
+`AgentRunHandler` is the single ordinary model-facing handler. It prepares a
+`ChatExecutionRequest` into a `PreparedAgentRunRequest` before recording consumed
+messages or executing the model. Fact-only, remember, and forget handlers accept
+the admitted request directly through the domain registry. Final delivery follows
+durable chat acceptance. The channel port receives one delivery content object
+and the session, user, run and revision identifiers. The outbox owns external
+targets and the dispatcher only notifies the native surface and reads receipts.
+
 `FunctionCallingOrchestrator` and `FunctionCallingLoopRunner` run the bounded
 model/tool loop. A direct response is the zero-tool path through the same loop,
 not a separate executor.

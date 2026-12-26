@@ -22,7 +22,7 @@ from magi.agent.background.launch import (
     build_spec_from_request,
 )
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
-from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext, PreparedAgentRunRequest, TurnAdmissionDecision
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.control.run_control import RetractRequested
 from magi.i18n import language_context
@@ -39,9 +39,7 @@ from magi.agent.execution.task_budget import (
     current_task_budget,
 )
 from magi.agent.task_agents.common.contracts import (
-    BaseAdmissionDecision,
     CapabilitySelection,
-    PreparedAgentRunRequest,
     IncomingFactKind,
     UserMessagePayload,
 )
@@ -88,7 +86,7 @@ def _make_request(
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
         latest_payload=payload,
     )
-    admission = BaseAdmissionDecision(
+    admission = TurnAdmissionDecision(
         run_kind="chat",
         execution_mode=None,
     )

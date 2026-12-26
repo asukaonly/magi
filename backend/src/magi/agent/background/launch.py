@@ -34,7 +34,7 @@ from .manager import BackgroundTaskManager
 if TYPE_CHECKING:
     from magi_plugin_sdk.run_trigger import RunTrigger
 
-    from ..task_agents.common.contracts import ExecutionRequest
+    from ..task_agents.handlers.contracts import PreparedAgentRunRequest
 
 __all__ = [
     "BackgroundLaunchService",
@@ -54,7 +54,7 @@ def _derive_title(user_message: str) -> str:
 
 
 def build_spec_from_request(
-    request: "ExecutionRequest",
+    request: "PreparedAgentRunRequest",
     *,
     trigger: "RunTrigger",
     checkpoint: AgentRunCheckpoint,
@@ -62,7 +62,7 @@ def build_spec_from_request(
     max_iterations: int = 50,
 ) -> BackgroundTaskSpec:
     """Construct a :class:`BackgroundTaskSpec` from a chat
-    :class:`ExecutionRequest`.
+    :class:`PreparedAgentRunRequest`.
 
     Chat-derived background work is exclusively a detach handoff. The complete
     unified-loop checkpoint is validated here so retries resume governance state,
@@ -126,7 +126,7 @@ class BackgroundLaunchService:
 
     async def enqueue_from_request(
         self,
-        request: "ExecutionRequest",
+        request: "PreparedAgentRunRequest",
         *,
         trigger: "RunTrigger",
         checkpoint: AgentRunCheckpoint,

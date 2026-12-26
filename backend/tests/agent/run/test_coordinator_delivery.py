@@ -9,9 +9,11 @@ import pytest
 
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.task_agents.common import (
-    ExecutionHandlerRegistry, ExecutionResult, IncomingFactKind, UserMessagePayload,
+    CapabilitySelection, ExecutionHandlerRegistry, ExecutionResult, IncomingFactKind, UserMessagePayload,
 )
-from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.agent.task_agents.handlers.contracts import (
+    ChatExecutionRequest, ChatRuntimeContext, PreparedAgentRunRequest, TurnAdmissionDecision,
+)
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.channels.chat_delivery_dispatcher import ChatDeliveryDispatcher
 from magi.chat.task_agent.context_assembler import ChatContextAssembler
@@ -39,8 +41,11 @@ async def test_coordinator_request_execution_defers_final_delivery_to_postproces
         agent_run_handler=handler,
         delivery_dispatcher=dispatcher,
     )
-    context = SimpleNamespace(session_id="session-1", session_run_id="run-1")
-    request = SimpleNamespace(mode=None, context=context)
+    context = _owner_turn()
+    request = PreparedAgentRunRequest(
+        mode=None, context=context, admission=TurnAdmissionDecision(run_kind="chat", execution_mode=None),
+        capabilities=CapabilitySelection(),
+    )
 
     assert await coordinator.execute_request(request) is outcome
     handler.execute.assert_awaited_once_with(request)
@@ -48,15 +53,54 @@ async def test_coordinator_request_execution_defers_final_delivery_to_postproces
 
     content = DeliveryContent(text=outcome.response_text, turn_id="turn-1", message_id="message-1")
     assert await coordinator.deliver_final_chat_response(context, content=content) is delivered
-    dispatcher.deliver_final_response.assert_awaited_once()
-    call = dispatcher.deliver_final_response.await_args
-    assert call.args[0].context is context
-    assert call.kwargs == {
-        "response_text": "final answer",
-        "attachments": content.attachments,
-        "content": content,
-        "exclude_chat_sse": False,
-    }
+    dispatcher.deliver_final_response.assert_awaited_once_with(
+        session_id=context.session_id, user_id=context.user_id,
+        session_run_id=context.session_run_id, session_run_revision=context.session_run_revision,
+        content=content, exclude_chat_sse=False,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("streamed", "excluded", "skip_native"),
+    [(True, (), True), (False, ("chat_sse",), True), (False, ("telegram",), False)],
+)
+async def test_native_notifications_keep_one_committed_message(streamed, excluded, skip_native) -> None:
+    router = SimpleNamespace(fanout_deliver=AsyncMock(return_value=DeliveryFanoutResult()))
+    dispatcher = ChatDeliveryDispatcher(delivery_router=router)
+    context = _owner_turn()
+    content = DeliveryContent(
+        text="‖answer‖", attachments=({"id": "a1"},), message_id="m1", turn_id="turn-1",
+    )
+    await _coordinator(dispatcher).deliver_final_chat_response(
+        context, content=content, exclude_chat_sse=streamed, exclude_channel_types=excluded,
+    )
+    router.fanout_deliver.assert_awaited_once()
+    call = router.fanout_deliver.await_args.kwargs
+    assert [target.channel_type for target in call["targets"]] == ([] if skip_native else ["chat_sse"])
+    assert call["content"] == DeliveryContent(
+        text="answer", attachments=content.attachments, message_id="m1", turn_id="turn-1",
+    )
+
+
+@pytest.mark.asyncio
+async def test_unprepared_run_cannot_consume_chat_messages() -> None:
+    handler = SimpleNamespace(execute=AsyncMock())
+    log = SimpleNamespace(list_visible_message_ids=AsyncMock())
+    coordinator = ChatExecutionCoordinator(
+        tool_registry=ToolRegistry(), fact_classifier=ChatFactClassifier(),
+        handler_registry=ExecutionHandlerRegistry(), agent_run_handler=handler, conversation_log=log,
+    )
+    context = _owner_turn()
+    context.session_run_id = "pending"
+    request = ChatExecutionRequest(
+        mode=None, context=context, admission=TurnAdmissionDecision(run_kind="chat", execution_mode=None),
+        capabilities=CapabilitySelection(),
+    )
+    with pytest.raises(TypeError, match="prepared request"):
+        await coordinator.execute_request(request)
+    log.list_visible_message_ids.assert_not_awaited()
+    handler.execute.assert_not_awaited()
 
 
 def _owner_turn(
@@ -135,7 +179,6 @@ async def test_other_turns_do_not_resolve_destinations_early(text: str) -> None:
 
 @pytest.mark.parametrize("delivery", ["native", "external", "unresolved", "override", "missing", "timeout", "empty"])
 async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch, delivery):
-    from magi.agent.task_agents.common import CapabilitySelection, PreparedAgentRunRequest
     from magi.agent.task_agents.handlers.handlers import AgentRunHandler
     from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
     from magi.context.retrieval import ContextRetrievalService

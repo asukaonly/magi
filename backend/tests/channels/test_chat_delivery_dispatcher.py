@@ -8,7 +8,7 @@ import pytest
 
 from magi.channels.chat_delivery_dispatcher import ChatDeliveryDispatcher
 from magi.delivery.contracts import DeliveryFanoutResult
-from magi_plugin_sdk.delivery import DeliveryReceipt
+from magi_plugin_sdk.delivery import DeliveryContent, DeliveryReceipt
 from magi_plugin_sdk.endpoints import EndpointRef, IngressContext
 
 
@@ -88,7 +88,7 @@ async def test_retraction_only_forwards_persisted_receipts_with_complete_run_ide
 
 
 @pytest.mark.asyncio
-async def test_deliver_final_response_excludes_failed_channel_types() -> None:
+async def test_deliver_final_response_only_notifies_the_native_surface() -> None:
     router = _StubRouter()
 
     async def _prefs(_user_id: str) -> dict:
@@ -98,20 +98,9 @@ async def test_deliver_final_response_excludes_failed_channel_types() -> None:
         delivery_router=router,  # type: ignore[arg-type]
         user_prefs_provider=_prefs,
     )
-    request = SimpleNamespace(
-        context=SimpleNamespace(
-            session_id="s1",
-            session_run_id="run-1",
-            user_id="u1",
-            user_prefs={},
-            active_run=None,
-        )
-    )
-
     result = await dispatcher.deliver_final_response(
-        request,
-        response_text="second segment",
-        exclude_channel_types={"telegram"},
+        session_id="s1", user_id="u1", session_run_id="run-1", session_run_revision=1,
+        content=DeliveryContent(text="second segment"),
     )
 
     assert [target.channel_type for target in router.deliveries[0]] == [
@@ -166,7 +155,6 @@ async def test_final_delivery_reuses_committed_targets_and_content(runtime_paths
     from tests.chat.test_outbound_delivery import seed
     from magi.delivery.worker import DeliveryWorker
     from magi.delivery.senders import MessageDeliverySender
-    from magi_plugin_sdk.delivery import DeliveryContent
 
     store, _, _ = await seed(runtime_paths_with_schema)
     received = []
@@ -179,12 +167,11 @@ async def test_final_delivery_reuses_committed_targets_and_content(runtime_paths
     registry = SimpleNamespace(get=lambda _key: sender)
     worker = DeliveryWorker(outbox=store, resolve=lambda key: MessageDeliverySender(registry.get(key)), clock_ms=lambda: 200)
     dispatcher = ChatDeliveryDispatcher.from_registry(channel_registry=registry, outbox=store)
-    context = SimpleNamespace(session_id="s1", user_id="u1", session_run_id="", user_prefs={
-        "delivery_targets": [EndpointRef("another", "telegram", "stranger").to_dict()],
-    })
     for _ in range(2):
-        result = await dispatcher.deliver_final_response(SimpleNamespace(context=context), response_text="changed",
-            content=DeliveryContent("changed", message_id="m1"), exclude_chat_sse=True)
+        result = await dispatcher.deliver_final_response(
+            session_id="s1", user_id="u1", session_run_id=None, session_run_revision=0,
+            content=DeliveryContent("changed", message_id="m1"), exclude_chat_sse=True,
+        )
         assert result.pending
         assert not result.failures
     assert not received

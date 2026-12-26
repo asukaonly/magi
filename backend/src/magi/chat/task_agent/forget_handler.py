@@ -27,12 +27,6 @@ class ForgetHandler:
         self._chat = chat
         self._memory = memory
 
-    def supports(self, mode: ExecutionMode) -> bool:
-        return mode == self.mode
-
-    async def build_request(self, request: ExecutionRequest) -> ExecutionRequest:
-        return request
-
     async def execute(self, request: ExecutionRequest) -> ExecutionResult:
         ctx = request.context
         payload = ctx.latest_payload

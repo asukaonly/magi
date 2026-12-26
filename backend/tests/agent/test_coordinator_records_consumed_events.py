@@ -22,13 +22,12 @@ from magi.agent.task_agents.handlers import (
     UserMessagePayload,
 )
 from magi.chat.task_agent.coordinator import ChatExecutionCoordinator
-from magi.agent.task_agents.handlers.contracts import TurnAdmissionDecision
+from magi.agent.task_agents.handlers.contracts import PreparedAgentRunRequest, TurnAdmissionDecision
 from magi.chat.task_agent.fact_classifier import (
     ChatFactClassifier,
     IncomingFactKind,
 )
 from magi.agent.task_agents.common.contracts import (
-    ExecutionRequest,
     ExecutionResult,
     CapabilitySelection,
 )
@@ -98,13 +97,13 @@ def _build_context(
     return ctx
 
 
-def _build_request(ctx: ChatRuntimeContext) -> ExecutionRequest:
+def _build_request(ctx: ChatRuntimeContext) -> PreparedAgentRunRequest:
     admission = TurnAdmissionDecision(
         run_kind="chat",
         execution_mode=None,
         reasoning="",
     )
-    return ExecutionRequest(
+    return PreparedAgentRunRequest(
         mode=None,
         context=ctx,
         admission=admission,

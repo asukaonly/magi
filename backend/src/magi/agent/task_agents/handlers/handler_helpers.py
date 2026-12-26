@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from ....config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
-from ..common import PreparedAgentRunRequest
+from .contracts import PreparedAgentRunRequest
 
 
 def build_attachment_preparation_guidance_block(selected_tools: list[str]) -> str:
@@ -119,14 +119,6 @@ def build_scope_guidance_block(task_hint: dict | None) -> str:
             "Prefer web-search or web-fetch over local repo discovery unless the user explicitly points to a local path."
         )
     return "\n".join(lines)
-
-
-def serialize_ux_plan(intent: object) -> dict | None:
-    plan = getattr(intent, "ux_plan", None)
-    if plan is None:
-        return None
-    to_dict = getattr(plan, "to_dict", None)
-    return to_dict() if callable(to_dict) else plan
 
 
 def resolve_execution_workspace(request: PreparedAgentRunRequest) -> str | None:

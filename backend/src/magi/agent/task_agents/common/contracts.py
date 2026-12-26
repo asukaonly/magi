@@ -14,8 +14,6 @@ from ....events.first_context import (
     first_context_from_metadata,
 )
 from ....events.recall_feedback import RecallFeedbackRequest
-from ...execution.reasoning import ReasoningPolicy
-from magi.skills.allowed_tools_rules import ToolRule
 
 
 class IncomingFactKind(str, Enum):
@@ -214,20 +212,6 @@ class ExecutionRequest:
     context: BaseRuntimeContext
     admission: BaseAdmissionDecision
     capabilities: CapabilitySelection
-
-
-@dataclass(slots=True)
-class PreparedAgentRunRequest(ExecutionRequest):
-    """Chat-prepared inputs used to build the engine-level AgentRunRequest."""
-
-    prompt_context: Optional[dict[str, Any]] = None
-    system_prompt: str = ""
-    runtime_world_state: str = ""
-    working_context: str = ""
-    selected_tools: list[str] = field(default_factory=list)
-    reasoning_policy: ReasoningPolicy = field(default_factory=ReasoningPolicy)
-    context_sources: tuple[dict[str, Any], ...] = ()
-    skill_preapproval_rules: tuple[ToolRule, ...] = ()
 
 
 @dataclass(slots=True)

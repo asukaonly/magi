@@ -42,6 +42,7 @@ from magi.channels.lifecycle import ChannelsModule
 from magi.channels.session_mapper import ChannelSessionMapper
 from magi.events.runtime_queue import SQLiteRuntimeCommandQueue
 from magi.utils.runtime import RuntimePaths
+from magi_plugin_sdk.delivery import DeliveryContent
 from magi_plugin_sdk.channels import (
     Channel,
     ChannelInboundClearStrategy,
@@ -235,17 +236,9 @@ async def test_channel_startup_wires_sse_delivery_and_persistent_receipts(
         assert registry is not None
         assert isinstance(registry.get("chat_sse"), ChatSseChannel)
         assert registry.get("fake_plugin") is (plugin_channel if with_plugin else None)
-        sync_request = SimpleNamespace(
-            context=SimpleNamespace(
-                user_id="u1",
-                session_id="s1",
-                session_run_id="run-1",
-                session_run_revision=2,
-                user_prefs={},
-            )
-        )
         result = await module._chat_delivery_dispatcher.deliver_final_response(
-            sync_request, response_text="startup delivery"
+            session_id="s1", user_id="u1", session_run_id="run-1", session_run_revision=2,
+            content=DeliveryContent(text="startup delivery"),
         )
         assert result.failures == ()
         assert len(result.receipts) == 1
