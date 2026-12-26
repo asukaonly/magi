@@ -99,6 +99,7 @@ MEMORY_SHARED_MIGRATIONS: tuple[str, ...] = (
     "v76_chat_followup.py",
     "v77_entity_index.py",
     "v78_chat_turn_links.py",
+    "v79_identity_evidence.py",
 )
 
 

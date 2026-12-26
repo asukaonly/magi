@@ -17,6 +17,7 @@ _L2_ENTITY_USER_TABLES = (
     "entity_identity_tombstones",
     "entity_source_bindings",
     "entity_identity_redirects",
+    "entity_identity_evidence",
     "entity_identity_operations",
     "entity_name_evidence",
     "entity_mentions",

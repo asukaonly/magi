@@ -23,7 +23,7 @@ from magi.memory.l2.corrections.relationship_conflict_effects import (
 )
 from magi.memory.l2.store import L2CognitionStore
 
-MEMORY_HEAD_REVISION = "v78_chat_turn_links"
+MEMORY_HEAD_REVISION = "v79_identity_evidence"
 
 
 def _memory_migration_config(db_path: Path):

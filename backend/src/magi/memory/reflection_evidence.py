@@ -10,6 +10,7 @@ from .history_governance import governed_history
 from .model_egress import MemoryModelEgress
 from .source_event_governance import source_event_derivation_block_ids
 from .l2.corrections.repository import MemoryCorrectionRepository
+from .l2.entities.identity_evidence import identity_revisions
 from .l1.storage.connection import event_connection
 
 
@@ -26,6 +27,8 @@ def journal_digest(event: dict[str, Any]) -> str:
         "event_type", "source_item_id", "session_id", "turn_id", "memory_domain", "l1_retrieval_scope",
         "idempotency_key", "evidence_status", "evidence_class",
     )]
+    if event.get("_identity_revisions"):
+        scope.append(event["_identity_revisions"])
     return hashlib.sha256(json.dumps([evidence_digest(event), scope]).encode()).hexdigest()
 
 
@@ -106,8 +109,13 @@ class JournalEvidenceReader(ReflectionEvidenceReader):
         async with sqlite_connection_async(self.memory.memory_db_path, profile="readonly") as db:
             rows = await db.execute_fetchall(
                 """SELECT 'generation', generation, '' FROM memory_clear_state WHERE singleton_id=1
-                UNION ALL SELECT 'identity', operation_id, request_fingerprint FROM entity_identity_operations
-                UNION ALL SELECT 'erased', entity_id, created_at FROM entity_identity_tombstones
+                UNION ALL SELECT 'identity', operation_id, request_fingerprint FROM entity_identity_operations o
+                  WHERE NOT EXISTS (SELECT 1 FROM entity_identity_evidence e
+                                    WHERE e.operation_id=o.operation_id AND e.event_digest='')
+                UNION ALL SELECT 'erased', entity_id, created_at FROM entity_identity_tombstones t
+                  WHERE NOT EXISTS (SELECT 1 FROM memory_projection_blocks b
+                                    WHERE b.target_id=t.entity_id AND b.operation_id=t.operation_id
+                                      AND b.block_kind='entity_projection')
                 UNION ALL SELECT 'unscoped', c.correction_id, c.state FROM memory_corrections c
                   WHERE c.transition_cancelled_at IS NULL AND NOT EXISTS (
                     SELECT 1 FROM memory_correction_evidence_events e WHERE e.correction_id=c.correction_id)
@@ -138,8 +146,14 @@ class JournalEvidenceReader(ReflectionEvidenceReader):
                     and row.get("l1_retrieval_scope") in USER_VISIBLE_L1_RETRIEVAL_SCOPES
                     and not row.get("deleted_at")]
         policy = MemoryModelEgress.for_adapter(None)
-        return [row for row in await governed_history(self.memory, eligible)
-                if row["correction_status"] == "uncorrected" and policy.allows(row)]
+        allowed = [row for row in await governed_history(self.memory, eligible)
+                   if row["correction_status"] == "uncorrected" and policy.allows(row)]
+        if allowed:
+            async with sqlite_connection_async(self.memory.memory_db_path, profile="readonly") as db:
+                changes = await identity_revisions(db, (row["event_id"] for row in allowed))
+            for row in allowed:
+                row["_identity_revisions"] = changes.get(row["event_id"], [])
+        return allowed
 
     async def user_confirmations(
         self, user_id: str, groups: set[tuple[str, ...]],

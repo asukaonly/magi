@@ -561,8 +561,11 @@ are conservatively scrubbed on source withdrawal.
 The journal reader checks authoritative source, session, time-range, correction,
 egress and identity barriers on reuse. Ordinary subject revisions no longer
 expire a journal. A mapped correction excludes its evidence, including uncited
-inputs. Unknown evidence scope fails closed. Clears, identity decisions, unscoped
-corrections and edited personas retain conservative version fences. Attention
+inputs. A merge or type change fingerprints the affected original IDs on both sides,
+including evidence from uncited inputs. A journal with disjoint inputs stays
+valid. An entity deletion with durable event blocks uses those blocks. Clears,
+unscoped identity operations, unscoped corrections and edited personas retain
+conservative version fences. Attention
 watches keep their independent revision contract. Review and publication
 revalidate the memory epoch, entire lineage, persona revision, suppression and
 current settings under the memory guard.

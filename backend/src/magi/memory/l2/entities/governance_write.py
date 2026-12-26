@@ -12,6 +12,7 @@ from ..corrections.repository import MemoryCorrectionRepository
 from ..graph.relationship_rekey_coordinator import RelationshipIdentityRekeyCoordinator
 from ..projection.entity_links import stage_entity_identity_link_change
 from .governance_models import EntityChangePreview
+from .identity_evidence import record_identity_evidence
 from .maintenance import L2EntityMaintenance
 
 
@@ -26,6 +27,7 @@ async def apply_identity_change(
 ) -> set[str]:
     """Apply catalog identity and all current references under one write lock."""
     command = preview.command
+    await record_identity_evidence(db, state, operation_id)
     maintenance = L2EntityMaintenance(db_path=db_path)
     invalidated: set[str] = set()
     if command.kind == "merge":

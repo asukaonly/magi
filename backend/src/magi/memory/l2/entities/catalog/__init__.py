@@ -641,6 +641,7 @@ class L2EntityCatalog(
                 DELETE FROM memory_derivation_jobs WHERE entity_operation_id IS NOT NULL;
                 DELETE FROM entity_identity_reviews;
                 DELETE FROM entity_identity_tombstones;
+                DELETE FROM entity_identity_evidence;
                 DELETE FROM entity_identity_operations;
                 DELETE FROM entity_identity_redirects;
                 DELETE FROM entity_source_bindings;

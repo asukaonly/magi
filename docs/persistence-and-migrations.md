@@ -924,6 +924,7 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 | `channels` | `v3` | connection and thread scoped session bindings |
 | `runtime_trace` | `v12` | durable questions, atomic answer arbitration and frozen notification intents |
 | `message_queue` | `v7` | pending service full-clear transaction adopted before command recovery; success returns to an empty idle row |
+| `memory_shared` | `v79_identity_evidence` | content-free operation-to-event fingerprints captured before a merge or type change, in the same transaction. An empty digest marks a fully scoped operation. Missing coverage retains the conservative journal fence. Full clear deletes these rows. |
 | `memory_shared` | `v53_gateway_read_indexes` | own native query indexes in the portable schema, following earlier revisions for portrait prompt contracts and entity identity governance |
 | `l1` | `v5_gateway_read_indexes` | own the native deleted-event query index in the portable schema |
 | `l1` | `v8_owner_history_index` | read active originals in owner, timestamp and event ID order for bounded history pages |

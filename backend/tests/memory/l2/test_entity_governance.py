@@ -389,3 +389,49 @@ async def test_merge_republishes_complete_l1_link_batch(identity):
         assert json.loads(rows[0]["desired_links_json"])[0]["entity_id"] == "food:apple"
         assert json.loads(rows[0]["desired_links_json"])[0]["entity_type"] == "food"
         assert json.loads(rows[1]["desired_links_json"])[0]["entity_id"] == "unrelated"
+
+
+@pytest.mark.asyncio
+async def test_journal_identity_fences_follow_only_affected_originals(identity):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from magi.memory.reflection_evidence import JournalEvidenceReader, journal_digest
+
+    events = [
+        dict(event_id=key, user_id="u", source="chat", author_type="user", content="A",
+             timestamp=1, memory_domain="user_authored", cognition_eligible=True, event_type="USER_MESSAGE",
+             l1_retrieval_scope="fact_authoritative")
+        for key in ("linked", "unrelated")
+    ]
+    l1 = SimpleNamespace(fetch_events=AsyncMock(return_value=events), query_events=AsyncMock(return_value=events))
+    memory = SimpleNamespace(l1=l1, memory_db_path=identity.db_path)
+    reader = JournalEvidenceReader(memory)
+    initial = await reader.governance_revision()
+    before = [journal_digest(e) for e in await reader.recent("u")]
+    assert len(before) == 2
+    await identity.catalog.upsert_entity(
+        entity_id="organization:apple", canonical_name="Apple", entity_type="organization",
+    )
+    async with sqlite_connection_async(identity.db_path) as db:
+        await db.execute(
+            """INSERT INTO entity_identity_reviews
+               (review_id,entity_id,proposed_type,evidence_event_ids,created_at,updated_at)
+               VALUES ('r','other:apple','food','["linked"]',1,1)"""
+        )
+        await db.commit()
+    request, result = await apply_preview(identity, EntityChangeCommand(
+        kind="merge", entity_id="other:apple", target_entity_id="organization:apple",
+    ))
+    assert await identity.apply(request, actor_id="user:self") == result
+    restored = JournalEvidenceReader(memory)
+    assert await restored.governance_revision() == initial
+    after = [journal_digest(e) for e in await restored.current("u", ["linked", "unrelated"])]
+    assert before[0] != after[0] and before[1] == after[1]
+    assert after == [journal_digest(e) for e in await restored.recent("u")]
+    async with sqlite_connection_async(identity.db_path) as db:
+        stored = await db.execute_fetchall("SELECT event_digest FROM entity_identity_evidence")
+        assert sorted(len(row[0]) for row in stored) == [0, 64]
+    await identity.catalog.clear()
+    async with sqlite_connection_async(identity.db_path) as db:
+        assert not await db.execute_fetchall("SELECT * FROM entity_identity_evidence")
