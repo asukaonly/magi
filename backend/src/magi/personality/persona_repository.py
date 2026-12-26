@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS personas (
     description   TEXT NOT NULL DEFAULT '',
     created_at    REAL NOT NULL,
     updated_at    REAL NOT NULL,
+    identity_revision REAL NOT NULL DEFAULT 0,
     deleted_at    REAL
 );
 
@@ -92,6 +93,7 @@ class PersonaRecord:
     seed_slug: Optional[str]
     created_at: float
     updated_at: float
+    identity_revision: float
     deleted_at: float | None = None
 
 
@@ -182,12 +184,12 @@ class PersonaRepository:
                 """INSERT INTO personas
                    (persona_id, name, slug, locale, config_json, avatar_path,
                     group_name, sort_order, is_builtin, seed_slug, description,
-                    created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    created_at, updated_at, identity_revision)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     resolved_persona_id, display_name, final_slug, locale, config_json,
                     avatar, group, order, int(is_builtin), seed_slug, description,
-                    now, now,
+                    now, now, now,
                 ),
             )
             if reference_dossier_json is not None:
@@ -243,11 +245,14 @@ class PersonaRepository:
                 if all(rows[0][key] == value for key, value in desired.items()):
                     await db.commit()
                     return persona_id, False
+                current = self._row_to_record(rows[0])
+                changed = current.config.identity_core != PersonalityConfig.from_dict(data).identity_core
                 now = max(now, math.nextafter(rows[0]["updated_at"], math.inf))
                 await db.execute(
                     """UPDATE personas
                        SET name = ?, locale = ?, config_json = ?, avatar_path = ?,
-                           group_name = ?, sort_order = ?, description = ?, updated_at = ?
+                           group_name = ?, sort_order = ?, description = ?, updated_at = ?,
+                           identity_revision = ?
                        WHERE persona_id = ?""",
                     (
                         display_name,
@@ -258,6 +263,7 @@ class PersonaRepository:
                         order,
                         description,
                         now,
+                        now if changed else current.identity_revision,
                         persona_id,
                     ),
                 )
@@ -282,8 +288,8 @@ class PersonaRepository:
                 """INSERT INTO personas
                    (persona_id, name, slug, locale, config_json, avatar_path,
                     group_name, sort_order, is_builtin, seed_slug, description,
-                    created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)""",
+                    created_at, updated_at, identity_revision)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)""",
                 (
                     persona_id,
                     display_name,
@@ -295,6 +301,7 @@ class PersonaRepository:
                     order,
                     seed_slug,
                     description,
+                    now,
                     now,
                     now,
                 ),
@@ -457,8 +464,14 @@ class PersonaRepository:
             if sets or reference_dossier is not None:
                 if current.is_builtin:
                     sets.append("seed_user_modified = 1")
+                now = max(time.time(), math.nextafter(current.updated_at, math.inf))
+                if config_json is not None:
+                    updated = PersonalityConfig.from_dict(json.loads(config_json))
+                    if updated.identity_core != current.config.identity_core:
+                        sets.append("identity_revision = ?")
+                        params.append(now)
                 sets.append("updated_at = ?")
-                params.extend((max(time.time(), math.nextafter(current.updated_at, math.inf)), persona_id))
+                params.extend((now, persona_id))
                 await db.execute(
                     f"UPDATE personas SET {', '.join(sets)} WHERE persona_id = ? AND deleted_at IS NULL",
                     tuple(params),
@@ -589,6 +602,7 @@ class PersonaRepository:
             seed_slug=row["seed_slug"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
+            identity_revision=row["identity_revision"],
             deleted_at=row["deleted_at"] if "deleted_at" in row.keys() else None,
         )
 

@@ -52,6 +52,34 @@ class TestPersonaRepository:
     """CRUD operations on PersonaRepository."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("builtin", [False, True])
+    async def test_identity_revision_tracks_only_core_changes(self, repo: PersonaRepository, builtin: bool) -> None:
+        if builtin:
+            pid, _ = await repo.upsert_builtin(_SAMPLE_CONFIG, locale="en", seed_slug="test")
+        else:
+            pid = await repo.create(_SAMPLE_CONFIG)
+        original = await repo.get(pid)
+
+        async def write(data: dict):
+            if builtin:
+                await repo.upsert_builtin(json.dumps(data), locale="en", seed_slug="test")
+            else:
+                await repo.update(pid, config_json=json.dumps(data))
+            return await repo.get(pid)
+
+        data = json.loads(_SAMPLE_CONFIG)
+        data.update(name="Other", avatar="updated.svg", idiolect={"sentence_style": "gentle"})
+        edited = await write(data)
+        assert edited.updated_at > original.updated_at
+        assert edited.identity_revision == original.identity_revision == original.updated_at
+
+        data["identity_core"]["values_loved"] = ["evidence"]
+        changed = await write(data)
+        assert changed.identity_revision == changed.updated_at > edited.updated_at
+        reverted = await write(json.loads(_SAMPLE_CONFIG))
+        assert reverted.identity_revision > changed.identity_revision
+
+    @pytest.mark.asyncio
     async def test_concurrent_editors_share_one_configuration_and_dossier_version(self, repo: PersonaRepository) -> None:
         pid = await repo.create(_SAMPLE_CONFIG)
         original = await repo.get(pid)

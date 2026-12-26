@@ -610,6 +610,11 @@ three historical tables' rows and securely compacts the existing database; it
 does not create a missing database or remove the database file. This deletion
 responsibility does not reintroduce a behavior-learning execution path.
 
+Persona registry revision `v2_identity_revision` initializes each row's `identity_revision`
+from its exact prior `updated_at`. Existing journal entries keep their original
+version and provenance. Older invalid revisions remain invalid. Configuration
+updates keep a separate optimistic version even for a display-only change.
+
 The persona registry stores reference research separately from the runtime persona
 configuration. `persona_reference_dossiers` is keyed by stable `persona_id` and
 keeps the canonical reference fingerprint, grounding status, structured evidence,

@@ -165,7 +165,7 @@ class PersonaJournalService:
         valid_rows = []
         for row in rows:
             manifest = manifests[row["id"]]
-            if (manifest and row["persona_revision"] == persona.updated_at
+            if (manifest and row["persona_revision"] == persona.identity_revision
                     and row["governance_revision"] == revision
                     and all(digests.get(key) == value for key, value in manifest.events.items())):
                 try:
@@ -392,7 +392,8 @@ class PersonaJournalService:
             epoch = memory.memory_operation_epoch()
             async with memory.memory_operation_guard():
                 persona = await self.personas.get(persona_id)
-                persona_revision = persona.updated_at
+                persona_revision = persona.identity_revision
+                snapshot_updated_at = persona.updated_at
                 revision = await self.evidence.governance_revision()
                 if await self.evidence.last_chat_at(user_id) > time.time() - 900:
                     return "waiting_for_idle"
@@ -431,7 +432,7 @@ class PersonaJournalService:
                     and {key: journal_digest(event) for key, event in current.items()} == lineage.events
                     and revision == await self.evidence.governance_revision()
                     and policy == await self._policy(user_id, persona_id)
-                    and current_persona.updated_at == persona_revision
+                    and current_persona.updated_at == snapshot_updated_at
                     # A settings refresh while the provider is busy invalidates
                     # this run, including a disable/re-enable cycle.
                     and get_config().agent.personality is settings

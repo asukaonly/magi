@@ -27,7 +27,7 @@ def harness(tmp_path, ensure_db_schema, monkeypatch):
     ensure_db_schema("growth_memory", path)
     settings = PersonalitySettings(enable_background_reflection=True)
     monkeypatch.setattr("magi.personality.persona_journal_service.get_config", lambda: SimpleNamespace(agent=SimpleNamespace(personality=settings)))
-    persona = SimpleNamespace(persona_id="p1", updated_at=1, name="Magi", config=SimpleNamespace(
+    persona = SimpleNamespace(persona_id="p1", identity_revision=1, updated_at=1, name="Magi", config=SimpleNamespace(
         description="Quiet and curious", identity_core=IdentityCore("Consider evidence", ["craft"], ["waste"], ["details"]), idiolect=None,
     ))
     events = [{"event_id": "e1", "session_id": "first", "turn_id": "early", "user_id": "u1", "source": "chat", "author_type": "user",
@@ -88,9 +88,19 @@ async def test_changed_evidence_cannot_reach_later_context(harness, change):
     elif change == "correction":
         h.evidence.governance_revision.return_value = "r2"
     else:
-        h.persona.updated_at = 2
+        h.persona.updated_at = h.persona.identity_revision = 2
     assert (await h.service.page("u1", "p1")).items == []
     assert await h.service.relevant(user_id="u1", persona_id="p1", query="maintenance") == []
+
+
+async def test_renaming_preserves_grounded_thoughts_and_does_not_respend_budget(harness):
+    h = harness
+    assert await h.service.reflect("u1", "p1") == "completed"
+    h.persona.name = "Another name"
+    h.persona.updated_at = 2
+    assert len((await h.service.page("u1", "p1")).items) == 1
+    assert await h.service.reflect("u1", "p1") == "unchanged_or_budget"
+    h.generate.assert_awaited_once()
 
 
 async def test_dismissed_topic_cannot_be_recreated_by_new_run(harness):

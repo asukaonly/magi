@@ -353,6 +353,22 @@ def test_migrations_build_runtime_schema_from_empty_directory(tmp_path: Path) ->
         } <= _columns(conn, "background_tasks")
 
 
+def test_persona_revision_keeps_the_existing_journal_version(tmp_path: Path) -> None:
+    target = next(item for item in MIGRATION_TARGETS if item.name == "persona_registry")
+    path = tmp_path / "personas.db"
+    config = _build_config(target, path)
+    command.upgrade(config, "v1")
+    with sqlite3.connect(path) as conn:
+        conn.execute("""
+            INSERT INTO personas(persona_id, name, slug, config_json, created_at, updated_at)
+            VALUES ('p1', 'Name', 'slug', '{}', 12, 42.875)
+        """)
+    command.upgrade(config, "head")
+    with sqlite3.connect(path) as conn:
+        row = conn.execute("SELECT updated_at, identity_revision FROM personas").fetchone()
+    assert row == (42.875, 42.875)
+
+
 def test_chat_delivery_state_upgrades_from_pre_delta_v1(tmp_path: Path) -> None:
     target = next(item for item in MIGRATION_TARGETS if item.name == "chat")
     db_path = tmp_path / "chat-v1.db"
