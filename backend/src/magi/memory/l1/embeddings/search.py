@@ -32,7 +32,7 @@ class L1EventEmbeddingSearchMixin(HistoryScoringMixin):
     """Own semantic search over L1 event chunks and ranked event hydration."""
 
     async def local_chat_candidates(
-        self, *, query: str, user_id: str, include_dialogue: bool = False,
+        self, *, query: str, user_id: str, include_dialogue: bool = False, include_owner_records: bool = False,
     ) -> list[dict[str, Any]]:
         """Probe a fixed local KNN prefix and score only visible single-chunk originals."""
         host = cast(L1EventEmbeddingHostProtocol, self)
@@ -54,8 +54,9 @@ class L1EventEmbeddingSearchMixin(HistoryScoringMixin):
             ),
             limit=24, partition_value=user_id,
         )
+        sources = ["chat", "manual_entry", "history_import"] if include_owner_records else ["chat"]
         rows = await self._fetch_ranked_events(
-            hits=hits, session_id=None, user_id=user_id, event_type=None, source_filters=["chat"],
+            hits=hits, session_id=None, user_id=user_id, event_type=None, source_filters=sources,
             domain_filters=None, limit=24,
             l1_retrieval_scopes=["fact_authoritative", "conversation_only"] if include_dialogue else ["fact_authoritative"],
         )

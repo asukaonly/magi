@@ -501,7 +501,7 @@ Only the current message (at most 512 characters and at least five alphanumeric
 characters) is encoded, once, using the configured local model. Cold models
 warm in the background without retaining the query. The existing per-user
 SQLite vector index supplies at most 24 nearest chunks. Only visible, active
-single-chunk chat originals in the matching profile are rescored with the same
+single-chunk eligible originals in the matching profile are rescored with the same
 query vector. Disabled, remote, rebuilding or unavailable indexes skip this
 step. There is no candidate cache, corpus walk, remote fallback or additional
 model decision. The optional lookup and delivery check share a 120 ms budget.
@@ -513,6 +513,17 @@ belongs to the same group. At most two complete user self-reports of up to
 owner, visibility, withdrawal, correction, retained scope and cloud egress
 checks even when the active chat model is local. Assistant replies never enter
 this set of user statements.
+
+If the chat association slot is unused and the owner has opted in, the same
+local candidate pool may supply one short personal record. Only original
+manual notes and identified owner self-reports in imported history qualify.
+A record must be authorized for the current persona and audience, pass cloud
+privacy and correction checks, be at most 240 characters and lead by 0.05.
+Below 0.80 it needs at least 0.65 and independent matching language. A
+short possessive subject requires another distinct longer term. Ambiguous
+matches are omitted. The host supplies the original date, source and
+reference separately from dialogue and checks them again before dispatch.
+The record cannot seed a shared turn, reflection or conversation counter.
 
 With persona state memory enabled, the same local search can instead supply
 one historical exchange. Only the user's side can trigger a match, including a

@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from ..config import get_config
 from ..config.memory_models import ExternalMemoryUse
+from ..events.events import EventTypes
 
 Purpose = Literal["chat", "lookup", "portrait", "reflection", "thread"]
 OWNER_PRIVATE = "owner_private"
@@ -102,8 +103,13 @@ _current: ContextVar[UseContext | None] = ContextVar("memory_use", default=None)
 
 def native_chat(event: Mapping[str, Any]) -> bool:
     metadata = event.get("metadata_json") or event.get("metadata") or {}
+    # The event translator stores a native AIResponse in external_activity.
+    # Its message receipt and origin distinguish it from an imported assistant.
+    reply = (event.get("author_type") == "assistant" and event.get("event_type") == EventTypes.AI_RESPONSE
+             and bool(event.get("source_item_id"))
+             and event.get("source_item_id") == event.get("idempotency_key"))
     return (
-        event.get("source") == "chat" and event.get("memory_domain") != "external_activity"
+        event.get("source") == "chat" and (event.get("memory_domain") != "external_activity" or reply)
         and isinstance(metadata, Mapping) and "history_import" not in metadata
         and "source_connection_id" not in metadata
     )

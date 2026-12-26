@@ -83,7 +83,7 @@ async def turn_memory_use(
         owner_id=owner, sender_ref=owner, persona_id=persona, purpose="chat",
         visibility_scope=OWNER_PRIVATE, audience=audience,
         explicit_lookup=bool(payload and payload.content == context.latest_user_message and (
-            explicit_record_query(payload) is not None or asks_personal_fact(payload)
+            explicit_record_query(payload) or asks_personal_fact(payload)
         )),
         verify_delivery=verify if plan != native else None,
     )

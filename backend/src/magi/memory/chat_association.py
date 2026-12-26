@@ -17,6 +17,8 @@ from .hybrid_retrieval.answerability import extract_query_tokens
 from .hybrid_retrieval.retained_scope import RetainedSourceScope, bind_retained_scope, current_retained_scope
 from .model_egress import MemoryModelEgress
 from .privacy_filter import resolve_privacy_filter_settings
+from .statements import private_statement
+from .use_context import UseContext, current_use, native_chat, private_original
 
 _MIN_COSINE = 0.80
 _MIN_LEAD = 0.05
@@ -35,6 +37,16 @@ class PreviousExchange:
     your_reply: str
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class OwnerRecord:
+    """An authorized passage the owner wrote outside this conversation."""
+
+    recorded_on: str
+    source: str
+    memory_ref: str
+    passage: str
+
+
 @dataclass(frozen=True, slots=True)
 class ChatAssociation:
     """Keep quoted text and its request-local dispatch check inseparable."""
@@ -42,6 +54,7 @@ class ChatAssociation:
     quotes: tuple[str, ...] = field(repr=False)
     before_dispatch: Callable[[], Awaitable[None]] = field(repr=False)
     exchange: PreviousExchange | None = field(default=None, repr=False)
+    record: OwnerRecord | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,10 +72,16 @@ def _identity(text: str) -> str:
     return "".join(c for c in text.casefold() if c.isalnum())
 
 
+def _visible_chat(row: _Row, user_id: str) -> bool:
+    use = current_use()
+    return bool(row.get("user_id") == user_id and native_chat(row)
+                and private_original(row, user_id) and (not use or use.allows_event(row)))
+
+
 def _eligible(row: _Row, user_id: str, egress: MemoryModelEgress) -> bool:
     scope = current_retained_scope()
     return bool(
-        row.get("user_id") == user_id and row.get("source") == "chat"
+        _visible_chat(row, user_id)
         and row.get("turn_id") and row.get("session_id")
         and row.get("memory_domain") == "user_authored" and row.get("cognition_eligible") is True
         and row.get("l1_retrieval_scope") == "fact_authoritative"
@@ -143,7 +162,8 @@ class _Exchange:
             or user.get("evidence_class") not in {"user_self_report", "user_question", "user_request"}
             or reply.get("evidence_class") != "assistant_freeform"
             or reply.get("l1_retrieval_scope") != "conversation_only"
-            or any(len(r["content"]) > _MAX_CHARS or (scope and not scope.allows(r)) for r in pair)
+            or any(not _visible_chat(r, user_id) or len(r["content"]) > _MAX_CHARS
+                   or (scope and not scope.allows(r)) for r in pair)
         ):
             return None
         egress = MemoryModelEgress(is_local=False, settings=resolve_privacy_filter_settings())
@@ -164,7 +184,7 @@ async def _match_exchange(
 ) -> ChatAssociation | None:
     scope = current_retained_scope()
     ranked = sorted((
-        r for r in candidates if r.get("user_id") == user_id and r.get("source") == "chat"
+        r for r in candidates if _visible_chat(r, user_id)
         and r.get("turn_id") not in excluded and r.get("memory_domain") == "user_authored"
         and is_chat_original(r, role="user") and math.isfinite(r["cosine"])
         and (not scope or scope.allows(r)) and egress.allows(r)
@@ -272,10 +292,14 @@ async def related_user_quotes(
     if (not user_id or not excluded_turn_ids or not query or len(query) > 512 or len(_identity(query)) < 5
             or getattr(memory, "l1", None) is None):
         return None
+    use = current_use()
+    if use and (use.purpose != "chat" or not use.permits_private(user_id, persona_id)):
+        return None
     async with memory.memory_operation_guard():
         exchange = _Exchange(persona_id, verify_exchange) if persona_id and verify_exchange else None
         candidates = await memory.l1.local_chat_candidates(
             query=query, user_id=user_id, include_dialogue=exchange is not None,
+            include_owner_records=bool(use and use.allows_external),
         )
         if not candidates or memory.memory_clear_in_progress():
             return None
@@ -298,6 +322,8 @@ async def related_user_quotes(
         )
         ranked = select_evidence(ranked, "", include_conversation=False)
         if not ranked or ranked[0]["cosine"] < _MIN_COSINE:
+            if use and use.allows_external:
+                return await _match_record(memory, use, query, candidates, egress)
             return None
         allowed, generation = await _authorization(memory, ranked)
         ranked = [row for row in ranked if row["event_id"] in allowed]
@@ -320,3 +346,97 @@ async def related_user_quotes(
             return None
         sources = _sources(group, egress)
         return _association(memory, user_id, sources, current_retained_scope(), generation) if sources else None
+
+
+def _owner_record(
+    row: _Row, use: UseContext, egress: MemoryModelEgress, scope: RetainedSourceScope | None,
+) -> OwnerRecord | None:
+    metadata = row.get("metadata_json") or {}
+    if (
+        not use.allows_external or not use.allows_event(row) or not isinstance(metadata, dict)
+        or row.get("memory_domain") != "user_authored" or row.get("author_type") != "user"
+        or row.get("cognition_eligible") is not True or row.get("deleted_at") is not None
+        or row.get("l1_retrieval_scope") != "fact_authoritative"
+        or row.get("evidence_class") != "user_self_report"
+        or row.get("embedding_status") != "ready" or row.get("embedding_chunk_count") != 1
+        or not row.get("source_item_id") or metadata.get("source_connection_id")
+        or (scope and not scope.allows(row))
+    ):
+        return None
+    if row["source"] == "history_import":
+        source = private_statement(row, owner_id=use.owner_id)
+        if not source or source.author_role != "owner":
+            return None
+    elif row["source"] == "manual_entry" and row.get("event_type") == "manual_entry.note":
+        note = metadata.get("manual_entry")
+        if not isinstance(note, dict) or note.get("entry_id") != row["source_item_id"] or note.get("exclude_from_llm"):
+            return None
+    else:
+        return None
+    prepared = egress.prepare_record(row)
+    text = str((prepared or {}).get("content") or "").strip()
+    if not text or len(text) > _MAX_CHARS:
+        return None
+    return OwnerRecord(datetime.fromtimestamp(row["timestamp"]).date().isoformat(),
+                       row["source"], row["event_id"], text)
+
+
+def _record_cues(query: str, passage: str) -> bool:
+    if _corroborated(query, passage):
+        return True
+    # Segmentation can attach a possessive pronoun to a short name. Only
+    # accept this cue alongside a separate, longer lexical anchor.
+    words = set(extract_query_tokens(query, stem_latin=False))
+    prior = set(extract_query_tokens(passage, stem_latin=False))
+    return any(
+        len(word) == 2 and word.startswith("我") and word[1] in prior
+        and any(not token.isascii() and len(token) >= 3 and word[1] not in token for token in words & prior)
+        for word in words
+    )
+
+
+async def _match_record(
+    memory: Any, use: UseContext, query: str, candidates: list[_Row], egress: MemoryModelEgress,
+) -> ChatAssociation | None:
+    """A single opt-in source passage can fill an otherwise unused association slot."""
+    scope = current_retained_scope()
+    matches = []
+    for row in candidates:
+        score = row["cosine"]
+        if math.isfinite(score) and score >= _MIN_CORROBORATED_COSINE - _MIN_LEAD:
+            record = _owner_record(row, use, egress, scope)
+            if record and _identity(record.passage) != _identity(query):
+                matches.append((score, record, row))
+    if not matches:
+        return None
+    matches.sort(key=lambda item: item[0], reverse=True)
+    score, best, original = matches[0]
+    if score < _MIN_CORROBORATED_COSINE or (len(matches) > 1 and score - matches[1][0] < _MIN_LEAD):
+        return None
+    if score < _MIN_COSINE and not await asyncio.to_thread(_record_cues, query, best.passage):
+        return None
+    allowed, generation = await _authorization(memory, [original])
+    if best.memory_ref not in allowed or memory.memory_clear_in_progress():
+        return None
+    source_item_id = original["source_item_id"]
+    timestamp = original["timestamp"]
+
+    async def before_dispatch() -> None:
+        await use.recheck()
+        active = current_use()
+        if active and active.cache_partition != use.cache_partition:
+            raise RuntimeError("Owner record audience changed")
+        async with memory.memory_operation_guard():
+            if memory.l1 is None or memory.memory_clear_in_progress():
+                raise RuntimeError("Owner record unavailable")
+            rows = await memory.l1.fetch_events([best.memory_ref], user_id=use.owner_id)
+            guard = MemoryModelEgress(is_local=False, settings=resolve_privacy_filter_settings())
+            current = current_retained_scope()
+            if (len(rows) != 1 or rows[0].get("source_item_id") != source_item_id
+                    or rows[0].get("timestamp") != timestamp or (current and not current.allows(rows[0]))
+                    or _owner_record(rows[0], use, guard, scope) != best
+                    or await _authorization(memory, rows) != (allowed, generation)):
+                raise RuntimeError("Owner record authorization expired")
+        await use.recheck()
+
+    return ChatAssociation((), before_dispatch, record=best)

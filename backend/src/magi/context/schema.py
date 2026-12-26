@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from ..personality.turn_planner import PersonaTurnPlan
 
 if TYPE_CHECKING:
-    from ..memory.chat_association import PreviousExchange
+    from ..memory.chat_association import OwnerRecord, PreviousExchange
     from ..memory.person_references import PersonReference
 
 
@@ -33,6 +33,7 @@ class RetrievalMemoryContext:
     person_references: list[PersonReference] = field(default_factory=list)
     related_user_quotes: list[str] = field(default_factory=list)
     previous_exchange: PreviousExchange | None = field(default=None, repr=False)
+    owner_record: OwnerRecord | None = field(default=None, repr=False)
 
 
 @dataclass

@@ -526,6 +526,12 @@ chat and memory owners verify both sides again before provider dispatch.
 There is no background reflection requirement, additional model decision,
 change to the shared system instructions or new durable copy of the dialogue.
 
+A separately authorized owner record can provide relevant background on
+first meeting. Its source and date stay with the passage. An imported answer,
+an unattributed author or a note is never evidence of participation. Only
+an actual interaction counts for this persona. This background is available
+to the foreground conversation only, outside the shared system prompt.
+
 ## Background reflection and recent thoughts
 
 Background reflection and proactive sharing are independent, opt-in personality

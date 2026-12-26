@@ -444,6 +444,7 @@ def test_mentions_and_unrelated_negations_do_not_disable_memory(text):
 
 
 @pytest.mark.parametrize("question", [
+    "我小时候在店里坐什么？", "我的日记里写了谁？",
     "上周我读的那篇散文，作者叫什么？",
     "想起上次听的那首歌，谁唱的？",
     "我相册里那张草原的照片是在哪拍的？",
@@ -460,6 +461,7 @@ def test_natural_question_requires_evidence_without_becoming_an_explicit_command
 
 
 @pytest.mark.parametrize("question", [
+    "我小时候住过农村，你觉得适合写什么故事？",
     "我上次喝了咖啡，咖啡因有什么作用？", "我最近听歌，推荐几首吧。", "我上次去跑步，应该怎么拉伸？",
     "我日历里下次审核是几点？然后帮我叫车", "我上次去了哪？只查工作账号",
     "我刚看了病，吃饭要注意什么？", "Who said ‘What did I read last night’?",

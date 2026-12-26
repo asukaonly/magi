@@ -14,6 +14,19 @@ from magi.memory.recall_events import read_recall_event, recall_event_filter
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use, current_use
 
 
+def test_real_reply_receipt_is_not_interchangeable_with_an_import():
+    from magi.events.events import EventTypes
+    from magi.memory.use_context import native_chat
+
+    row = dict(source="chat", author_type="assistant", event_type=EventTypes.AI_RESPONSE,
+               memory_domain="external_activity", source_item_id="m", idempotency_key="m")
+    assert native_chat(row)
+    for changes in [dict(idempotency_key="different"), dict(author_type="user"),
+                    dict(metadata_json={"history_import": {}}), dict(metadata_json={"source_connection_id": "a"}),
+                    dict(source="history_import"), dict(event_type="untrusted")]:
+        assert not native_chat({**row, **changes})
+
+
 def _private():
     return UseContext.capture(
         owner_id="u", sender_ref="u", persona_id="p", purpose="chat", visibility_scope=OWNER_PRIVATE,

@@ -64,6 +64,7 @@ class PromptSelfMemoryMixin:
             person_references=list(payload.get("person_references", [])),
             related_user_quotes=list(association.quotes) if association else [],
             previous_exchange=association.exchange if association else None,
+            owner_record=association.record if association else None,
             l3_reflection_memory=list(payload.get("l3_reflection_memory", [])),
             l4_procedural_memory=list(payload.get("l4_procedural_memory", [])),
             preference_memory=preference_memory,
@@ -81,6 +82,11 @@ class PromptSelfMemoryMixin:
                 brief = await brief_service.build_brief(user_id=user_id)
                 verify_brief = getattr(brief, "before_dispatch", None)
                 recent_life_brief_entries = list(brief.entries)
+                if record := retrieval_memory.owner_record:
+                    recent_life_brief_entries = [
+                        line for line in recent_life_brief_entries
+                        if f"[{record.source} | {record.memory_ref}]" not in line
+                    ]
                 recent_user_context_cue = brief.recent_user_context_cue
                 recent_life_brief_excluded_count = int(
                     getattr(brief, "excluded_local_only_count", 0) or 0

@@ -463,3 +463,110 @@ async def test_exchange_validates_each_bubble_against_canonical_reply(previous_c
     assert await owns_exchange(previous_chat, "one", source, reply)
     last.is_visible = False
     assert not await owns_exchange(previous_chat, "one", source, reply)
+
+
+@pytest.mark.skipif(
+    Path(os.environ.get("MAGI_EVAL_LOCAL_EMBEDDING_DIR", "")).name != "bge-small-zh-v1.5"
+    or os.environ.get("MAGI_EVAL_EMBEDDING_VARIANT") != "fp16",
+    reason="Requires the opt-in local BGE Chinese model",
+)
+async def test_old_owner_note_has_no_conversation_credit(tmp_path, monkeypatch):
+    from test_passive_recall import configure_local_models
+    from magi.identity import CANONICAL_LOCAL_USER
+    from magi.config import get_config
+    from magi.memory.manual_entries import ManualEntry, ManualEntryL1Projector, ManualEntryStore, ManualEntryWorkflow
+    from magi.memory.manual_entries.source_forgetting import ManualEntrySourceForgetOwner
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+
+    from magi.awareness.source_store import SourceStore
+    from magi.bootstrap.tool_capabilities import build_tool_capabilities
+    from magi.plugins.projections import PluginProjectionService
+    from magi.plugins.sources import SourceRegistry
+    from magi.core.container import get_container
+    from magi.memory.hybrid_retrieval.service import HybridRetrievalService
+    from magi.tools.builtin.memory_query_tool import MemoryQueryTool
+    from magi.tools.schema import ToolExecutionContext
+
+    user_id = str(CANONICAL_LOCAL_USER)
+    options, retrieval = configure_local_models(monkeypatch)
+    memory = build_memory_store(
+        persist_dir=str(tmp_path / "memory"), l1_db_path=str(tmp_path / "l1.db"),
+        memory_db_path=str(tmp_path / "memory.db"), enable_l0=False, enable_l2=False, enable_l3=False,
+        enable_l4=False, **options,
+    )
+    await memory.initialize(start_workers=False)
+    body = "小时候，爸在修车铺忙活，我经常坐在门口那把矮凳上看他修车。"
+    store = ManualEntryStore(db_path=memory.memory_db_path)
+    memory.register_source_forget_owner("manual_entry", ManualEntrySourceForgetOwner(store=store))
+    projector = ManualEntryL1Projector(memory=memory)
+    workflow = ManualEntryWorkflow(store=store, projector=projector, memory=memory)
+    note = ManualEntry("old", 1720000000, 1720000000, body)
+    note_id = projector.event_id_for(note, predecessor_event_id=None)
+    verifier = AsyncMock(return_value=True)
+    assemble = ContextAssemblyService(
+        agent_id="u", agent_type="chat", prompt_context_assembler=PromptContextAssembler(),
+        prompt_context_renderer=PromptContextRenderer(),
+        retrieval_memory_provider=ContextRetrievalService(memory, verify_exchange=verifier).build_retrieved_memory_payload,
+        persona_lookup=lambda pid: {"slug": "same-name", "persona_id": pid, "config": PersonalityConfig()},
+    )
+
+    async def prompt(text, persona, allowed=True):
+        use = UseContext.capture(owner_id=user_id, sender_ref=user_id, persona_id=persona, purpose="chat",
+                                 visibility_scope=OWNER_PRIVATE)
+        with bind_use(use):
+            return await assemble.build_prompt_package(
+                user_id=user_id, session_id="first", user_message=text, task_category="general", persona_id=persona,
+                chat_association=ChatAssociationRequest(frozenset({"current"}), AsyncMock(return_value=allowed)),
+            )
+
+    try:
+        await store.create(note)
+        await workflow.project_and_link(entry=note, predecessor_event_id=None)
+        cfg = get_config().agent.memory
+        question = "我爸今天把修车铺里的东西都收拾完了。"
+        monkeypatch.setattr(cfg, "external_memory_use", "query_only")
+        ctx = ToolExecutionContext(
+            agent_id="journey", env_vars={"user_id": user_id}, capabilities=build_tool_capabilities(),
+        )
+        with get_container().override_providers(
+            unified_memory=memory, hybrid_retrieval_service=HybridRetrievalService(memory, config=retrieval),
+            runtime_bootstrap_context=SimpleNamespace(plugins=SimpleNamespace(source_store=SourceStore(tmp_path / "sources.db"))),
+            source_registry=SourceRegistry(), plugin_manager=SimpleNamespace(connection_store={}),
+            plugin_projection_service=PluginProjectionService(iter_loaded_plugins=tuple),
+        ):
+            for explicit in (False, True):
+                use = UseContext.capture(owner_id=user_id, sender_ref=user_id, persona_id="q", purpose="chat",
+                                         visibility_scope=OWNER_PRIVATE, explicit_lookup=explicit)
+                with bind_use(use):
+                    result = await MemoryQueryTool().execute({"query": "我小时候在店里坐什么？"}, ctx)
+                    assert result.success, result.error
+                    assert ("矮凳" in str(result.data["recall"]["findings"])) == explicit, result.data
+        before = await prompt(question, "q")
+        assert body not in before.working_context
+        monkeypatch.setattr(cfg, "external_memory_use", "chat_association")
+        assert body not in (await prompt(question, "q", False)).working_context
+        for unrelated in ["今天我把店铺的库存整理完了。", "我爸今天把店里的东西都收拾完了。"]:
+            assert body not in (await prompt(unrelated, "q")).working_context
+        for persona in ("q", "new-identity"):
+            package = await prompt(question, persona)
+            ref = package.prompt_context.self_memory
+            assert package.system_prompt == before.system_prompt
+            assert body in package.working_context and note_id in package.working_context
+            assert not ref.retrieval_memory.previous_exchange and not ref.retrieval_memory.related_user_quotes
+            assert not ref.persona_journal_entries
+            await ref.before_dispatch()
+        verifier.assert_not_awaited()
+        assert body not in (await prompt("电脑卡住了，代码跑不起来。", "q")).working_context
+        monkeypatch.setattr(cfg, "external_memory_use", "query_only")
+        with pytest.raises(RuntimeError):
+            await ref.before_dispatch()
+        assert body not in (await prompt(question, "q")).working_context
+        monkeypatch.setattr(cfg, "external_memory_use", "chat_association")
+        fresh = (await prompt(question, "q")).prompt_context.self_memory
+        assert await memory.forget_source_event(note_id)
+        with pytest.raises(RuntimeError):
+            await fresh.before_dispatch()
+        assert body not in (await prompt(question, "q")).working_context
+    finally:
+        await memory.shutdown()
+        await options["embedding_service"]._get_local_manager().shutdown()
