@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from ...core.async_cleanup import finish_cleanup
 from ...core.logger import get_logger
 from ...identity.defaults import CANONICAL_LOCAL_USER, canonicalize_user_id
+from ...personality.communication import ConversationLanguage
 from ...personality.growth_memory import GrowthMemoryEngine
 from ...personality.persona_repository import PersonaConflictError, PersonaRecord, PersonaRepository
 from ...personality.reference_research.models import ReferenceDossier
@@ -225,7 +226,7 @@ async def list_personas(include_deleted: bool = False):
     """List all registered personas."""
     repo = _get_repo()
     await repo.init()
-    summaries = await repo.list_all(include_deleted=include_deleted)
+    summaries = await repo.list_all(include_deleted=include_deleted, locale=ConversationLanguage.configured().locale)
     return PersonaListResponse(
         data=[PersonaSummaryModel(**asdict(s)) for s in summaries],
     )
@@ -370,6 +371,7 @@ async def get_persona(request: Request, persona_id: str, include_deleted: bool =
     await repo.init()
     try:
         record, reference_dossier = await repo.get_snapshot(persona_id, include_deleted=include_deleted)
+        record = record.for_locale(ConversationLanguage.configured().locale)
     except KeyError:
         raise HTTPException(
             status_code=404,
@@ -569,6 +571,7 @@ async def get_persona_relationship(
 
     rel_dict = asdict(relationship) if relationship is not None else {}
     milestone_dicts = [asdict(m) for m in milestones]
+    record = record.for_locale(ConversationLanguage.configured().locale)
     closeness_growth = getattr(record.config, "closeness_growth", None)
     has_turning_point = bool(
         (getattr(closeness_growth, "turning_point", "") or "").strip()

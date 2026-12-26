@@ -32,6 +32,25 @@ def _make_config(*, with_bootstrap: bool = True) -> PersonalityConfig:
     return PersonalityConfig.from_dict(data)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("locale,name", [("en", "Seven"), ("zh", "七号")])
+async def test_opening_uses_selected_voice_everywhere_even_on_generation_failure(monkeypatch, locale, name):
+    from magi.personality.persona_seed import load_preset
+
+    root = load_preset("qihao", "zh")
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: locale)
+    monkeypatch.setattr("magi.personality.bootstrap_service.resolve_persona_config", AsyncMock(return_value=root))
+    monkeypatch.setattr("magi.personality.bootstrap_service._fetch_history_import_snippet", AsyncMock(return_value=None))
+    service = BootstrapDialogueService(growth_engine=AsyncMock(), memory_snippet_provider=AsyncMock(return_value="data"))
+    generate = AsyncMock(return_value=None)
+    monkeypatch.setattr(service, "_generate_opening_via_llm", generate)
+    opening = await service.get_opening("qihao", persona_id="same-id")
+    assert name in opening
+    assert opening == root.for_locale(locale).bootstrap.opening_line
+    assert generate.await_args.args[0].name == name
+    assert root.name == "七号"
+
+
 class TestBootstrapConfig:
     @pytest.mark.parametrize(
         "data,expected",
@@ -180,7 +199,8 @@ class TestBootstrapOpening:
             growth_engine=AsyncMock(),
         )
         with (
-            core_i18n.language_context(language),
+            core_i18n.language_context("en" if language == "zh-CN" else "zh-CN"),
+            patch("magi.personality.communication.get_preferred_language", return_value=language),
             patch(
                 "magi.personality.bootstrap_service.resolve_persona_config",
                 new_callable=AsyncMock,

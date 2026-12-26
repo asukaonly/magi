@@ -342,7 +342,13 @@
         "cannot_delete_active": "Cannot delete the currently active persona"
       }
     },
+    "outreach": {
+      "failed": "Background task failed: {facts}",
+      "cancelled": "Background task cancelled: {facts}",
+      "no_details": "(no details)"
+    },
     "bootstrap": {
+      "fallback": "Hi.",
       "opening_already_initialized": "Bootstrap opening already initialized",
       "no_opening_available": "No opening available",
       "opening_injected": "Bootstrap opening injected"

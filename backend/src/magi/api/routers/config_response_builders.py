@@ -173,11 +173,12 @@ def _build_memory_l4_config(memory_cfg: Any) -> MemoryL4ConfigModel:
 def load_full_personality() -> FullPersonalityConfigModel:
     """Load full personality config from the in-memory cache."""
     from ...personality.active_persona import get_current_personality_config
+    from ...personality.communication import ConversationLanguage
 
     try:
         cached = get_current_personality_config()
         if cached is not None:
-            return FullPersonalityConfigModel(**cached.to_dict())
+            return FullPersonalityConfigModel(**ConversationLanguage.configured().project(cached).to_dict())
 
         logger.warning("No personality config in cache, using default")
         return FullPersonalityConfigModel()

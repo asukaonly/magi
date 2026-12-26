@@ -1,6 +1,25 @@
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 from magi.personality import outreach_compose as oc
+from magi.personality.loader import PersonalityConfig
+
+
+@pytest.mark.asyncio
+async def test_outreach_language_follows_center_preference_without_changing_the_source(monkeypatch):
+    from magi.personality.persona_seed import load_preset
+
+    source = load_preset("sichen_studio", "zh")
+    monkeypatch.setattr(oc, "get_current_personality_config", lambda: source)
+    monkeypatch.setattr(oc, "get_scenario_llm_pool", MagicMock())
+    bridge = MagicMock(chat=AsyncMock(return_value="Done."))
+    monkeypatch.setattr(oc, "LLMProviderBridge", lambda _: bridge)
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: "en")
+    await oc.compose_outreach_line(kind="task_completed", title="检查", facts="OK")
+    prompt = bridge.chat.await_args.kwargs["system_prompt"]
+    assert "You are Iris" in prompt and "Write in English" in prompt
+    assert source.name == "司辰"
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: "zh")
+    assert oc._fallback_template(kind="task_failed", title="name", facts="123") == "后台任务失败，123"
 
 
 def _fallback_for(kind: str) -> str:
@@ -21,7 +40,7 @@ async def test_fallback_when_persona_missing():
 
 @pytest.mark.asyncio
 async def test_fallback_when_llm_raises():
-    cfg = MagicMock()
+    cfg = PersonalityConfig()
     cfg.name = "Magi"
     cfg.description = "your agent"
     cfg.identity_core.identity_statement = "I help you."
@@ -35,7 +54,7 @@ async def test_fallback_when_llm_raises():
 
 @pytest.mark.asyncio
 async def test_uses_llm_output_when_available():
-    cfg = MagicMock()
+    cfg = PersonalityConfig()
     cfg.name = "Magi"
     cfg.description = "your agent"
     cfg.identity_core.identity_statement = "I help you."
@@ -79,7 +98,7 @@ async def test_persona_name_none_uses_active_persona_not_fallback(monkeypatch):
     # sets a real active persona, so it would FAIL if the None-path reverts.
     from magi.personality import active_persona
 
-    cfg = MagicMock()
+    cfg = PersonalityConfig()
     cfg.name = "Magi"
     cfg.description = "your agent"
     cfg.identity_core.identity_statement = "I help you."

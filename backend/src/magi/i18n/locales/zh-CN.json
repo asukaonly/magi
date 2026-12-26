@@ -342,7 +342,13 @@
         "cannot_delete_active": "不能删除当前启用的人格"
       }
     },
+    "outreach": {
+      "failed": "后台任务失败，{facts}",
+      "cancelled": "后台任务已取消，{facts}",
+      "no_details": "暂无详情"
+    },
     "bootstrap": {
+      "fallback": "你好。",
       "opening_already_initialized": "启动开场白已初始化",
       "no_opening_available": "没有可用的开场白",
       "opening_injected": "启动开场白已注入"

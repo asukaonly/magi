@@ -10,6 +10,7 @@ from ...agent.runtime import TaskAgentType
 from ... import i18n as core_i18n
 from ...config import get_config
 from ...config.models import LLMSettings
+from ...personality.communication import ConversationLanguage
 from ..services.config_secrets import (
     llm_settings_have_masked_secrets,
     normalize_masked_llm_settings_secrets,
@@ -175,7 +176,7 @@ async def api_get_greeting():
         persona_id = await repo.get_active_id()
         if not persona_id:
             raise HTTPException(status_code=503, detail="Active persona is not ready")
-        record = await repo.get(persona_id)
+        record = (await repo.get(persona_id)).for_locale(ConversationLanguage.configured().locale)
         current_name = record.slug
 
         needs_bootstrap = False
@@ -219,7 +220,7 @@ async def get_personality(name: str = "default"):
         try:
             resolved = await legacy.resolve_persona_config(name)
             if resolved is not None:
-                config = PersonalityConfigModel.model_validate(resolved.to_dict())
+                config = PersonalityConfigModel.model_validate(ConversationLanguage.configured().project(resolved).to_dict())
             else:
                 config = None
         except Exception:
@@ -635,8 +636,9 @@ async def compare_personalities(from_name: str, to_name: str):
                     name=to_name,
                 ),
             )
-        from_model = PersonalityConfigModel.model_validate(from_config.to_dict())
-        to_model = PersonalityConfigModel.model_validate(to_config.to_dict())
+        language = ConversationLanguage.configured()
+        from_model = PersonalityConfigModel.model_validate(language.project(from_config).to_dict())
+        to_model = PersonalityConfigModel.model_validate(language.project(to_config).to_dict())
         diffs = legacy.build_personality_diffs(from_model.model_dump(), to_model.model_dump(), _field_labels())
 
         return PersonalityCompareResponse(

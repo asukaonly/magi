@@ -18,7 +18,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from ..config.models import LLMScenario
 from ..core.logger import get_logger
-from ..i18n import llm_language_label
+from ..i18n import llm_language_label, t
+from .communication import ConversationLanguage
 from ..llm import LLMProviderBridge, LLMRequestPriority
 from ..llm.provider import get_scenario_llm_pool
 from ..memory.history_imports.import_contracts import HISTORY_IMPORT_SOURCE
@@ -438,9 +439,8 @@ class BootstrapDialogueService:
         target_language: str | None = None,
     ) -> Optional[str]:
         """Generate a bootstrap opening line via LLM, falling back to static config."""
-        config = await resolve_persona_config(persona_name)
-        if config is None:
-            config = PersonalityConfig()
+        language = ConversationLanguage.configured()
+        config = language.project(await resolve_persona_config(persona_name) or PersonalityConfig())
         bootstrap = self._ensure_bootstrap_config(config)
 
         memory_snippet = None
@@ -463,7 +463,7 @@ class BootstrapDialogueService:
             memory_snippet,
             history_import_snippet=history_import_snippet,
             activity_snippet=activity_snippet,
-            target_language=target_language or llm_language_label(),
+            target_language=target_language or llm_language_label(language.locale),
         )
         if generated:
             return generated
@@ -612,7 +612,7 @@ class BootstrapDialogueService:
         target_language: str | None = None,
     ) -> Optional[str]:
         """Use LLM to generate a guided, in-character first-contact opening."""
-        resolved_target_language = target_language or llm_language_label()
+        resolved_target_language = target_language or llm_language_label(ConversationLanguage.configured().locale)
         logger.info(
             "Bootstrap opening prompt ready | has_memory_context=%s "
             "has_history_context=%s has_activity_context=%s",
@@ -713,9 +713,8 @@ class BootstrapDialogueService:
         Returns:
             The assistant reply text.
         """
-        config = await resolve_persona_config(persona_name)
-        if config is None:
-            config = PersonalityConfig()
+        language = ConversationLanguage.configured()
+        config = language.project(await resolve_persona_config(persona_name) or PersonalityConfig())
         bootstrap = self._ensure_bootstrap_config(config)
 
         max_rounds = bootstrap.max_rounds or 3
@@ -726,6 +725,12 @@ class BootstrapDialogueService:
             config, bootstrap, current_round, max_rounds, is_final_round
         )
 
+        instruction = (
+            "Follow the user's conversational language."
+            if language.preference == "auto"
+            else f"Default conversation language: {llm_language_label(language.locale)}."
+        )
+        system_prompt += f"\n{instruction} Respect explicit requests for this turn."
         messages = list(history) + [{"role": "user", "content": user_message}]
 
         try:
@@ -744,7 +749,7 @@ class BootstrapDialogueService:
             )
         except Exception as exc:
             logger.error("Bootstrap LLM call failed: %s", exc)
-            response = "Hi."
+            response = t("personality.bootstrap.fallback", language=language.locale)
 
         return response
 

@@ -412,7 +412,7 @@ class PersonaRepository:
         dossier = ReferenceDossier.model_validate_json(row["dossier_json"]) if row["dossier_json"] else None
         return self._row_to_record(row), dossier
 
-    async def list_all(self, *, include_deleted: bool = False) -> list[PersonaSummary]:
+    async def list_all(self, *, include_deleted: bool = False, locale: str | None = None) -> list[PersonaSummary]:
         """Return all personas in display order."""
         async with sqlite_connection_async(self._db_path) as db:
             sql = "SELECT * FROM personas"
@@ -420,7 +420,7 @@ class PersonaRepository:
                 sql += " WHERE deleted_at IS NULL"
             sql += " ORDER BY sort_order, created_at"
             rows = await db.execute_fetchall(sql)
-            return [self._row_to_summary(r) for r in rows]
+            return [self._row_to_summary(r, locale) for r in rows]
 
     # ---- update ----
 
@@ -642,17 +642,18 @@ class PersonaRepository:
         )
 
     @staticmethod
-    def _row_to_summary(row) -> PersonaSummary:
+    def _row_to_summary(row, locale: str | None) -> PersonaSummary:
+        translated = json.loads(row["translations_json"]).get(locale) if locale else None
         return PersonaSummary(
             persona_id=row["persona_id"],
-            name=row["name"],
+            name=translated["name"] if translated else row["name"],
             slug=row["slug"],
-            locale=row["locale"],
-            avatar_path=row["avatar_path"] or "",
+            locale=locale if translated and locale else row["locale"],
+            avatar_path=translated.get("avatar", "") if translated else row["avatar_path"] or "",
             group_name=row["group_name"],
             sort_order=row["sort_order"],
             is_builtin=bool(row["is_builtin"]),
             seed_slug=row["seed_slug"] if "seed_slug" in row.keys() else None,
-            description=row["description"] if "description" in row.keys() else "",
+            description=translated.get("description", "") if translated else row["description"],
             deleted_at=row["deleted_at"] if "deleted_at" in row.keys() else None,
         )

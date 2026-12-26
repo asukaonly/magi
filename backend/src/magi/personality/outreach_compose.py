@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from ..config.models import LLMScenario
 from ..core.logger import get_logger
+from ..i18n import llm_language_label, t
 from ..llm.provider import get_scenario_llm_pool
 from ..llm.provider_bridge import LLMProviderBridge
+from .communication import ConversationLanguage
 from .active_persona import get_current_personality_config, resolve_persona_config
 
 logger = get_logger(__name__)
@@ -33,13 +35,14 @@ _KIND_HINT = {
 
 
 def _fallback_template(*, kind: str, title: str, facts: str) -> str:
-    facts = (facts or "").strip() or "(no details)"
+    locale = ConversationLanguage.configured().locale
+    facts = (facts or "").strip() or t("personality.outreach.no_details", language=locale)
     if kind == "task_completed":
         return facts
     if kind == "task_failed":
-        return f"Background task failed: {facts}"
+        return t("personality.outreach.failed", language=locale, facts=facts)
     if kind == "task_cancelled":
-        return f"Background task cancelled: {facts}"
+        return t("personality.outreach.cancelled", language=locale, facts=facts)
     return facts
 
 
@@ -50,6 +53,7 @@ async def compose_outreach_line(
     facts: str,
     persona_name: str | None = None,
 ) -> str:
+    language = ConversationLanguage.configured()
     fallback = _fallback_template(kind=kind, title=title, facts=facts)
     try:
         # persona_name=None means "use the active persona". resolve_persona_config
@@ -66,12 +70,14 @@ async def compose_outreach_line(
     if config is None:
         return fallback
 
+    config = language.project(config)
     persona_desc = f"You are {getattr(config, 'name', None) or 'an assistant'}"
     description = getattr(config, "description", None)
     if description:
         persona_desc += f": {description}"
     identity = getattr(getattr(config, "identity_core", None), "identity_statement", "") or ""
-    system_prompt = "\n".join(p for p in [persona_desc, identity, _GROUNDING_GUARD] if p)
+    output_language = f"Write in {llm_language_label(language.locale)}. Keep source names and identifiers intact."
+    system_prompt = "\n".join(p for p in [persona_desc, identity, _GROUNDING_GUARD, output_language] if p)
 
     user_prompt = (
         f"{_KIND_HINT.get(kind, '')}\n"

@@ -41,6 +41,13 @@ a builtin applies to both languages, including after a restart.
 | `sichen_studio` | 司辰 | Iris |
 | `chichi` | 迟迟 | Cece |
 
+The picker preview, persona list, detail, greeting, opening fallback and proactive
+task messages use the selected conversation language. With automatic mode the
+center default provides an initial presentation. Device headers only affect
+interface copy. Locale views are read-only. Saving edits to a translated
+configuration makes that displayed version user-owned. It retains the same
+persona ID, journal and first-contact progress.
+
 May is first and recommended by default. The knowledge-partner quick setup
 selects Iris. Explicit choices take precedence. The older `sichen` preset
 keeps its own identity. On upgrade, if two languages of one preset were
