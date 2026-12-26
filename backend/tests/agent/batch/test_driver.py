@@ -48,7 +48,7 @@ async def _job(store, n, **over):
     handler_config = over.pop("handler_config", {"prompt": "PROMPT-X"})
     job = await store.create_job(
         title="movies", owner="alice", origin_session_id="s", origin_turn_id="u",
-        handler_ref="inline", handler_config=handler_config, seed_spec={}, **over,
+        handler_ref="inline", handler_config=handler_config, seed_spec=over.pop("seed_spec", {}), **over,
     )
     await store.add_items(job.job_id, [{"path": f"/{i}.mkv"} for i in range(n)])
     await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
@@ -291,3 +291,21 @@ async def test_terminal_uses_persisted_trigger_despite_goal_markers(store):
     assert first_identity.lease_owner not in owners
     assert sibling_identity.lease_owner in owners
     assert len(manager.enqueued) == 3
+
+
+@pytest.mark.asyncio
+async def test_batch_workspace_remains_bound_to_persisted_seed(store, tmp_path):
+    root = tmp_path.resolve() / "workspace"
+    root.mkdir()
+    job = await _job(store, 1, seed_spec={"source": "fs", "root": str(root)})
+    manager = _Mgr()
+    driver = _driver(manager, store)
+    assert await driver.kickoff(job.job_id) == 1
+    spec = manager.enqueued[0]
+    assert spec.workspace_path == str(root)
+    task = SimpleNamespace(task_id=BatchRunIdentity.from_trigger(spec.trigger).lease_owner, spec=spec)
+    await driver.verify_lease(task)
+    root.rename(tmp_path / "original")
+    root.symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(PermissionError, match="workspace"):
+        await driver.verify_lease(task)

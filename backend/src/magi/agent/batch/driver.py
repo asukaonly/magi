@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+import asyncio
+from pathlib import Path
 from typing import Any
 
 from magi_plugin_sdk.run_trigger import RunTrigger
@@ -31,6 +33,11 @@ from .tool_selection import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _valid_workspace(root: str) -> bool:
+    path = Path(root)
+    return path.is_dir() and str(path.resolve()) == root
 
 
 class BatchDriver:
@@ -56,6 +63,7 @@ class BatchDriver:
             title=f"[batch:{job.job_id}] {job.title}",
             goal=build_batch_goal(prompt, job, items),
             selected_tools=tools,
+            workspace_path=job.seed_spec.get("root"),
             allow_memory_lookup=False,
             trigger_source=BackgroundTaskTriggerSource.RULE,
             trigger=RunTrigger(
@@ -119,6 +127,7 @@ class BatchDriver:
             and task.spec.user_id == job.owner
             and task.spec.session_id == job.origin_session_id
             and task.spec.origin_turn_id == job.origin_turn_id
+            and task.spec.workspace_path == job.seed_spec.get("root")
         )
 
     async def verify_lease(self, task: BackgroundTask) -> None:
@@ -126,6 +135,9 @@ class BatchDriver:
         identity = BatchRunIdentity.from_trigger(task.spec.trigger)
         store = self._store_factory()
         job = await store.get_job(identity.job_id) if identity else None
+        root = task.spec.workspace_path
+        if root and not await asyncio.to_thread(_valid_workspace, root):
+            raise PermissionError("Batch workspace has changed")
         if (
             not job or not identity or not self._owns(task, job, identity)
             or job.status is not BatchJobStatus.RUNNING

@@ -1,16 +1,26 @@
-"""Enumerators: expand a seed_spec into item inputs. Task-agnostic.
-
-MVP: 'fs' source (deterministic filesystem walk). 'prompt' seeder is Phase 2.
-The engine calls this in the planning phase to seed the manifest; what the
-inputs mean is the handler's business. Returns a LAZY iterator so a huge tree
-never materializes as one big list.
-"""
+"""Expand a validated seed into deterministic, workspace-local file inputs."""
 from __future__ import annotations
 
 import fnmatch
 import os
 from pathlib import Path
 from typing import Any, Iterator
+
+from magi.utils.path_utils import resolve_path_from_workspace
+from magi.utils.workspace_access import is_sensitive_user_path, workspace_error
+
+
+def scoped_seed(seed: dict[str, Any], workspace: str) -> dict[str, Any]:
+    """Persist a canonical filesystem root that can also scope later workers."""
+    if not isinstance(seed, dict) or seed.get("source") != "fs" or not seed.get("root"):
+        raise ValueError("A filesystem seed and root are required")
+    error = workspace_error("batch_create", {"seed_spec": seed}, workspace)
+    if error:
+        raise ValueError(error)
+    root = Path(resolve_path_from_workspace(seed["root"], workspace=workspace)).resolve()
+    if not root.is_dir():
+        raise ValueError("The seed root must be an existing directory")
+    return {**seed, "root": str(root)}
 
 
 def enumerate_seed(seed_spec: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -28,14 +38,18 @@ def _enumerate_fs(seed_spec: dict[str, Any]) -> Iterator[dict[str, Any]]:
     recursive = bool(seed_spec.get("recursive", True))
     if not root.exists():
         return
-    if recursive:
-        candidates = (
-            Path(dirpath) / fname
-            for dirpath, _dirs, fnames in os.walk(root)
-            for fname in fnames
+    for directory, dirs, files in os.walk(root):
+        base = Path(directory)
+        dirs[:] = sorted(
+            name for name in dirs
+            if recursive and not (base / name).is_symlink()
+            and not is_sensitive_user_path(str(base / name), str(root))
         )
-    else:
-        candidates = (p for p in root.iterdir() if p.is_file())
-    for p in sorted(candidates):
-        if any(fnmatch.fnmatch(p.name, pat) for pat in patterns):
-            yield {"path": str(p)}
+        for name in sorted(files):
+            path = base / name
+            if (
+                any(fnmatch.fnmatch(name, pat) for pat in patterns)
+                and not path.is_symlink() and path.is_file()
+                and not is_sensitive_user_path(str(path), str(root))
+            ):
+                yield {"path": str(path)}

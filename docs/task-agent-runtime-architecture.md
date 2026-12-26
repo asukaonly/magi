@@ -938,6 +938,14 @@ home, temporary files, platform services and locale. Shell commands may inherit
 a configured credential-free proxy. Authenticated proxy values are confined to
 the network transport. MCP stdio servers receive only their explicit connection
 settings on top of the same baseline. Environment filtering is not an OS sandbox.
+File reads, mutations, scans, explicit verification paths, attachment imports,
+batch seeds and shell working directories must resolve within the workspace.
+One host path policy is enforced on the final arguments and again at dispatch.
+Environment substitutions, traversal and protected application or credential
+paths cannot grant access. The managed chat workspace is the one usable
+subtree of application data. Shell directory checks do not confine arbitrary
+commands. A batch worker inherits its canonical seed directory and rechecks
+it against the persisted lease before starting.
 Child scan defaults
 skip large dependency trees and lockfiles only for broad scans; explicit targets
 and explicit exclusion lists take precedence while result limits remain bounded.

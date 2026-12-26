@@ -153,7 +153,8 @@ async def test_function_calling_orchestrator_uses_injected_active_model() -> Non
 )
 def test_child_glob_rules_bound_default_and_recursive_scans(arguments, pattern):
     guarded, error = _executor()._apply_execution_guardrails(
-        execution_preset="child_read_only", tool_name="glob", arguments=arguments
+        execution_preset="child_read_only", tool_name="glob", arguments=arguments,
+        execution_workspace="~/code/magi",
     )
     assert error is None
     assert guarded["pattern"] == pattern
@@ -225,8 +226,8 @@ def test_workspace_write_child_guardrail_rewrites_root_recursive_glob() -> None:
     guarded_args, error = executor._apply_execution_guardrails(
         execution_preset="child_workspace_write",
         tool_name="glob",
-        arguments={"pattern": "**/*", "path": "/tmp/repo", "recursive": True, "max_results": 5000},
         execution_workspace="/tmp/repo",
+        arguments={"pattern": "**/*", "path": "/tmp/repo", "recursive": True, "max_results": 5000},
     )
 
     assert error is None
@@ -256,7 +257,7 @@ def test_workspace_root_path_uses_managed_workspace_when_missing(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
 ) -> None:
-    from magi.agent.execution import function_calling as function_calling_module
+    from magi.agent.execution.function_calling import guardrails as function_calling_module
 
     fallback_cwd = tmp_path / "cwd"
     managed_workspace = tmp_path / "managed-chat-workspace"
@@ -292,13 +293,7 @@ def test_chat_guardrail_blocks_scan_outside_active_workspace(tmp_path) -> None:
     )
 
     assert guarded_args == {}
-    assert error == (
-        "File scan guardrail: glob and grep must stay within the active workspace. "
-        f"Requested path resolves to {outside.resolve()} while workspace is {workspace.resolve()}. "
-        "If the user explicitly asked to scan an external path, retry with "
-        "outside_workspace_allowed=true; otherwise ask the user for an explicit "
-        "path or use web-search first."
-    )
+    assert "Workspace guardrail" in error
 
 
 def test_chat_guardrail_allows_scan_within_active_workspace(tmp_path) -> None:
@@ -322,7 +317,7 @@ def test_chat_guardrail_allows_scan_within_active_workspace(tmp_path) -> None:
     }
 
 
-def test_chat_guardrail_outside_workspace_allowed_flag_unblocks_and_strips(tmp_path) -> None:
+def test_chat_guardrail_rejects_model_supplied_scope_override(tmp_path) -> None:
     executor = _executor()
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -340,10 +335,8 @@ def test_chat_guardrail_outside_workspace_allowed_flag_unblocks_and_strips(tmp_p
         execution_workspace=str(workspace),
     )
 
-    assert error is None
-    # Hint must be consumed by the guardrail and not forwarded to the tool.
-    assert "outside_workspace_allowed" not in guarded_args
-    assert guarded_args["path"] == str(outside)
+    assert guarded_args == {}
+    assert "Workspace guardrail" in error
 
 
 @pytest.mark.asyncio

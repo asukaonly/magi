@@ -1,10 +1,11 @@
 """Agent tool: create a long-running, manifest-driven batch job."""
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Dict
 
 from .. import BatchJobStatus
-from ..enumerator import enumerate_seed
+from ..enumerator import enumerate_seed, scoped_seed
 from ..store import default_batch_store
 from ..tool_selection import BatchToolSelectionError, resolve_batch_tool_names
 
@@ -111,6 +112,7 @@ class BatchCreateTool(Tool):
             )
 
         try:
+            seed_spec = await asyncio.to_thread(scoped_seed, seed_spec, context.workspace)
             inputs = enumerate_seed(seed_spec)
         except (ValueError, KeyError) as exc:
             return ToolResult(

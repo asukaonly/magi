@@ -26,7 +26,6 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
     skill_runner: Any
     tool_registry: _ToolRegistryProtocol
     _tool_invocation_service: Any
-    _FILE_SCAN_TOOLS: set[str]
     _SLOW_SCAN_WARNING_SECONDS: float
 
     def instruction_current(self) -> bool: ...

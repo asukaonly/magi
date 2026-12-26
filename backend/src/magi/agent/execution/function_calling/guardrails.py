@@ -7,17 +7,7 @@ import os
 from typing import Any
 
 from ....utils.runtime import get_default_chat_workspace_path
-
-
-def _resolve_default_chat_workspace_path() -> str:
-    try:
-        from . import get_default_chat_workspace_path as resolver
-
-        if callable(resolver):
-            return str(resolver())
-    except Exception:
-        pass
-    return str(get_default_chat_workspace_path())
+from ....utils.workspace_access import SCOPED_TOOLS, workspace_error
 
 
 class FunctionCallingGuardrailsMixin:
@@ -38,7 +28,6 @@ class FunctionCallingGuardrailsMixin:
         "uv.lock",
         "bun.lockb",
     ]
-    _FILE_SCAN_TOOLS = {"glob", "grep"}
 
     @staticmethod
     def _tool_call_fingerprint(tool_name: str, arguments: dict[str, Any]) -> str:
@@ -63,24 +52,11 @@ class FunctionCallingGuardrailsMixin:
     ) -> tuple[dict[str, Any], str | None]:
         """Apply workspace scope and bounded child-scan rules."""
         safe_args = dict(arguments)
-        # ``outside_workspace_allowed`` is a routing hint consumed by this
-        # guardrail only; never forward it to the underlying tool execute().
-        outside_workspace_allowed = bool(safe_args.pop("outside_workspace_allowed", False))
-        if tool_name in self._FILE_SCAN_TOOLS:
+        if tool_name in SCOPED_TOOLS:
             workspace_root = self._resolve_execution_workspace(execution_workspace)
-            scan_root = self._resolve_scan_root_path(safe_args.get("path"), execution_workspace)
-            if (
-                not execution_preset.startswith("child_")
-                and not self._path_within_root(scan_root, workspace_root)
-                and not outside_workspace_allowed
-            ):
-                return {}, (
-                    "File scan guardrail: glob and grep must stay within the active workspace. "
-                    f"Requested path resolves to {scan_root} while workspace is {workspace_root}. "
-                    "If the user explicitly asked to scan an external path, retry with "
-                    "outside_workspace_allowed=true; otherwise ask the user for an explicit "
-                    "path or use web-search first."
-                )
+            denied = workspace_error(tool_name, safe_args, workspace_root)
+            if denied:
+                return {}, denied
 
         if not execution_preset.startswith("child_"):
             return safe_args, None
@@ -153,25 +129,15 @@ class FunctionCallingGuardrailsMixin:
             return os.path.realpath(expanded)
         return os.path.realpath(os.path.join(workspace_root, expanded))
 
-    @staticmethod
-    def _path_within_root(candidate_path: str, root_path: str) -> bool:
-        """Return True when ``candidate_path`` is equal to or nested under ``root_path``."""
-        try:
-            return os.path.commonpath([candidate_path, root_path]) == root_path
-        except ValueError:
-            return False
-
     def _resolve_execution_workspace(self, execution_workspace: str | None) -> str:
         raw_workspace = (
-            str(execution_workspace or "").strip() or _resolve_default_chat_workspace_path()
+            str(execution_workspace or "").strip() or get_default_chat_workspace_path()
         )
         return os.path.realpath(os.path.expandvars(os.path.expanduser(raw_workspace)))
 
     @staticmethod
     def _classify_guardrail_error_code(*, tool_name: str, error_text: str) -> str:
-        if tool_name in {"glob", "grep"} and str(error_text or "").startswith(
-            "File scan guardrail:"
-        ):
+        if tool_name in SCOPED_TOOLS and error_text.startswith("Workspace guardrail:"):
             return "AMBIGUOUS_SCOPE"
 
         from ....tools.schema import ToolErrorCode

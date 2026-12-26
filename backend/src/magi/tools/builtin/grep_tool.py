@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from magi.utils.packaged_paths import get_repo_root
+from magi.utils.workspace_access import is_outside_workspace, is_sensitive_user_path, scan_exclusions
 from magi_plugin_sdk.subprocess import hidden_process_kwargs, minimal_process_env
 
 from ..schema import (
@@ -347,19 +348,6 @@ def _grep_scope_parameters() -> list[ToolParameter]:
             required=False,
             default=list(DEFAULT_EXCLUDE_PATTERNS),
         ),
-        ToolParameter(
-            name="outside_workspace_allowed",
-            type=ParameterType.BOOLEAN,
-            description=(
-                "Set to true ONLY when the user has explicitly asked to search "
-                "a path outside the active workspace (e.g. another repository, "
-                "an absolute system path, or a sibling directory). Defaults to "
-                "false; the worker guardrail will reject out-of-workspace "
-                "searches without this flag."
-            ),
-            required=False,
-            default=False,
-        ),
     ]
 
 
@@ -603,10 +591,12 @@ class GrepTool(Tool):
             argv.extend(["--max-depth", "1"])
         if search_is_dir:
             argv.extend(_ripgrep_glob_args(request.file_pattern, request.exclude_patterns))
+            for protected in scan_exclusions(request.search_path):
+                argv.extend(["--iglob", f"!**/{protected}", "--iglob", f"!**/{protected}/**"])
             run_cwd = request.search_path
-            argv.extend([request.pattern, "."])
+            argv.extend(["--", request.pattern, "."])
         else:
-            argv.extend([request.pattern, request.search_path])
+            argv.extend(["--", request.pattern, request.search_path])
         return _RipgrepPlan(argv=argv, run_cwd=run_cwd)
 
     async def _collect_ripgrep_matches(
@@ -700,6 +690,11 @@ class GrepTool(Tool):
             return None
         if run_cwd is not None and not os.path.isabs(path_text):
             path_text = os.path.join(run_cwd, path_text)
+        if (
+            os.path.islink(path_text) or is_sensitive_user_path(path_text, run_cwd)
+            or (run_cwd is not None and is_outside_workspace(path_text, run_cwd))
+        ):
+            return None
         return {
             "file": os.path.normpath(path_text),
             "line_number": line_number,
@@ -827,7 +822,10 @@ class GrepTool(Tool):
                 relative_path = os.path.relpath(file_path, search_path).replace(os.sep, "/")
                 if matches_exclude_path(relative_path, exclude_patterns):
                     continue
-                if _matches_file_glob(relative_path, filename, file_pattern):
+                if (
+                    not os.path.islink(file_path) and _matches_file_glob(relative_path, filename, file_pattern)
+                    and not is_sensitive_user_path(os.path.abspath(file_path), search_path)
+                ):
                     yield file_path
 
     @staticmethod
@@ -843,7 +841,10 @@ class GrepTool(Tool):
                 continue
             if not _matches_file_glob(relative_path, item, file_pattern):
                 continue
-            if os.path.isfile(file_path):
+            if (
+                not os.path.islink(file_path) and os.path.isfile(file_path)
+                and not is_sensitive_user_path(os.path.abspath(file_path), search_path)
+            ):
                 yield file_path
 
 

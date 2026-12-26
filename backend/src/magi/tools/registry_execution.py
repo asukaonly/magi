@@ -167,6 +167,12 @@ class ToolRegistryExecutionMixin:
             if blocked:
                 return blocked
 
+            from ..utils.workspace_access import workspace_error
+
+            scope_error = workspace_error(invocation.canonical_name, parameters, context.workspace)
+            if scope_error:
+                return _failure_result(error=scope_error, error_code=ToolErrorCode.POLICY_BLOCKED)
+
             invalid = await self._validate_invocation_parameters(invocation, parameters)
             if invalid:
                 return invalid

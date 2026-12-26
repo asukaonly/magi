@@ -46,9 +46,9 @@ def store(tmp_path, monkeypatch):
     return s
 
 
-def _ctx(task_id=None, **env):
+def _ctx(task_id=None, workspace="/tmp", **env):
     return ToolExecutionContext(
-        agent_id="a", workspace="/tmp", task_id=task_id,
+        agent_id="a", workspace=str(workspace), task_id=task_id,
         env_vars={"user_id": "local_user", "session_id": "", **env},
     )
 
@@ -105,7 +105,7 @@ async def test_batch_create_persists_matching_seeds_and_reports_unavailable_kick
             "handler_ref": "movie-rename",
             "seed_spec": {"source": "fs", "root": str(tmp_path), "patterns": ["*.mkv"]},
         },
-        _ctx(user_id="local_user", session_id="s1", turn_id="u1"),
+        _ctx(workspace=tmp_path, user_id="local_user", session_id="s1", turn_id="u1"),
     )
     assert res.success
     job_id = res.data["job_id"]
@@ -195,7 +195,7 @@ async def test_batch_create_inline_handler_prompt(store, tmp_path):
     res = await tool.execute(
         {"handler_prompt": "Rename each file to 'Title (Year)'.",
          "seed_spec": {"source": "fs", "root": str(tmp_path), "patterns": ["*.mkv"]}},
-        _ctx(user_id="local_user"),
+        _ctx(workspace=tmp_path, user_id="local_user"),
     )
     assert res.success
     job = await store.get_job(res.data["job_id"])
@@ -223,7 +223,7 @@ async def test_batch_create_persists_default_or_explicit_concurrency(
     }
     if requested is not None:
         params["concurrency"] = requested
-    result = await _batch_create_tool().execute(params, _ctx(user_id="local_user"))
+    result = await _batch_create_tool().execute(params, _ctx(workspace=tmp_path, user_id="local_user"))
     assert result.success
     assert result.data["total_items"] == 1
     assert (await store.get_job(result.data["job_id"])).concurrency == expected
@@ -255,7 +255,7 @@ async def test_batch_create_rejects_unavailable_tool_override_before_persisting(
                 "patterns": ["*.txt"],
             },
         },
-        _ctx(user_id="local_user"),
+        _ctx(workspace=tmp_path, user_id="local_user"),
     )
 
     assert result.success is False
@@ -280,7 +280,7 @@ async def test_batch_create_persists_canonical_valid_tool_override(store, tmp_pa
                 "patterns": ["*.txt"],
             },
         },
-        _ctx(user_id="local_user"),
+        _ctx(workspace=tmp_path, user_id="local_user"),
     )
 
     assert result.success is True

@@ -18,6 +18,7 @@ from typing import Any, Dict
 
 from magi_plugin_sdk.command_risk import classify_powershell_command
 from magi_plugin_sdk.subprocess import BoundedSubprocessResult, run_bounded_subprocess
+from ...utils.path_utils import resolve_path_from_workspace
 from ._shell_jobs import ShellJobs
 from ..schema import (
     ParameterType,
@@ -139,7 +140,7 @@ def _powershell_request(
 ) -> _PowerShellRequest:
     return _PowerShellRequest(
         command=parameters["command"],
-        cwd=parameters.get("cwd", context.workspace),
+        cwd=resolve_path_from_workspace(parameters.get("cwd"), workspace=context.workspace),
         timeout=parameters.get("timeout", 30),
         prefer_pwsh=bool(parameters.get("prefer_pwsh", True)),
     )

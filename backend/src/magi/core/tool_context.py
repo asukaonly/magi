@@ -8,6 +8,7 @@ from pydantic import Field, InstanceOf, PrivateAttr
 from magi_plugin_sdk.capabilities import HostMethod
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
 
+from ..utils.path_utils import resolve_path_from_workspace
 from .tool_capabilities import ToolCapabilities
 
 
@@ -31,7 +32,10 @@ class ToolExecutionContext(PublicToolExecutionContext):
     def confirm_command(self, name: str, arguments: dict[str, Any]) -> None:
         """Bind the user's one-shot approval to the final command and directory."""
         if name in {"bash", "powershell"}:
-            self._confirmed_command = (name, arguments.get("command", ""), arguments.get("cwd", self.workspace))
+            self._confirmed_command = (
+                name, arguments.get("command", ""),
+                resolve_path_from_workspace(arguments.get("cwd"), workspace=self.workspace),
+            )
 
     def consume_confirmation(self, name: str, command: str, cwd: str) -> bool:
         """Reject missing, changed and reused command approvals."""

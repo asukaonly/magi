@@ -23,6 +23,7 @@ from ..schema import (
     ToolSchema,
 )
 from ..utils.batch_autodetect import suggest_batch
+from ...utils.workspace_access import is_sensitive_user_path
 from ...utils.path_utils import (
     DEFAULT_EXCLUDE_PATTERNS,
     has_hidden_path_component,
@@ -342,7 +343,10 @@ class FileListTool(Tool):
         relative_path = self._relative_path(entry, base_path)
         if not include_hidden and has_hidden_path_component(relative_path):
             return None
-        if matches_exclude_path(relative_path, exclude_patterns):
+        if (
+            matches_exclude_path(relative_path, exclude_patterns)
+            or is_sensitive_user_path(os.path.abspath(entry.path), base_path)
+        ):
             return None
 
         try:

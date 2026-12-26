@@ -22,6 +22,7 @@ from ._tool_execution_contracts import (
 from .types import ToolCallResult
 
 logger = logging.getLogger(__name__)
+_SCAN_TOOLS = frozenset({"glob", "grep"})
 
 
 def _execution_task_id(request: _RegisteredToolExecutionRequest) -> str | None:
@@ -193,7 +194,7 @@ class _RegisteredToolExecutor:
                 sorted(arguments),
             )
             return
-        if request.tool_name in self._host._FILE_SCAN_TOOLS:
+        if request.tool_name in _SCAN_TOOLS:
             logger.info(
                 "[FunctionCalling] Executing scan tool: %s | workspace=%s | path=%s | args=%s",
                 request.tool_name,
@@ -311,7 +312,7 @@ class _RegisteredToolExecutor:
         execution_time: float,
     ) -> None:
         if (
-            request.tool_name not in self._host._FILE_SCAN_TOOLS
+            request.tool_name not in _SCAN_TOOLS
             or execution_time < self._host._SLOW_SCAN_WARNING_SECONDS
         ):
             return

@@ -25,6 +25,7 @@ from ..schema import (
     ToolErrorCode,
 )
 from magi_plugin_sdk.command_risk import classify_command
+from ...utils.path_utils import resolve_path_from_workspace
 from ._shell_jobs import ShellJobs
 
 # The bounded runner can spend up to 18 seconds terminating the process tree
@@ -142,7 +143,7 @@ def _bash_request(
 ) -> _BashRequest:
     return _BashRequest(
         command=parameters["command"],
-        cwd=parameters.get("cwd", context.workspace),
+        cwd=resolve_path_from_workspace(parameters.get("cwd"), workspace=context.workspace),
         timeout=parameters.get("timeout", 30),
     )
 
