@@ -162,7 +162,6 @@ agent:
   background_tasks:
     enabled: true
     max_concurrent: 2
-    queue_when_full: true
     default_task_timeout_seconds: 1800
     history_retention_days: 30
 

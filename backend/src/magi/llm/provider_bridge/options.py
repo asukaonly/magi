@@ -37,7 +37,6 @@ from ..reasoning_dialect import (
     resolve_dialect,
 )
 from ...config import get_config
-from ...config.constants import DEFAULT_MAX_TOKENS
 from ...config.loader import get_llm_provider_registry_file
 from ...config.llm_registry import (
     LLMProviderRegistryModel,
@@ -49,6 +48,7 @@ from ...config.models import ModelVendor, ThinkingDepth
 from ...config.vendor_detection import detect_vendor_from_hints
 
 DEFAULT_CHAT_CONCURRENCY_FALLBACK = 4
+_THINKING_ANSWER_RESERVE = 4096
 T = TypeVar("T")
 
 
@@ -253,13 +253,13 @@ class ProviderBridgeOptionsMixin:
             return kwargs
         max_tokens = kwargs.get("max_tokens")
         if isinstance(max_tokens, int) and budget >= max_tokens:
-            kwargs["max_tokens"] = budget + DEFAULT_MAX_TOKENS
+            kwargs["max_tokens"] = budget + _THINKING_ANSWER_RESERVE
         profile = getattr(self.llm, "model_context", None)
         if profile is not None and profile.max_output_tokens:
             kwargs["max_tokens"] = min(kwargs["max_tokens"], profile.max_output_tokens)
             if kwargs["max_tokens"] <= 1_024:
                 raise ValueError("Model output capacity cannot fit the minimum thinking budget")
-            budget = min(budget, max(1_024, kwargs["max_tokens"] - DEFAULT_MAX_TOKENS))
+            budget = min(budget, max(1_024, kwargs["max_tokens"] - _THINKING_ANSWER_RESERVE))
         kwargs["thinking"] = {"type": "enabled", "budget_tokens": budget}
         return kwargs
 

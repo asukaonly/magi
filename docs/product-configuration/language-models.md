@@ -1,5 +1,11 @@
 # LLM Configuration
 
+The request owner supplies generation options. Provider capabilities and the
+model's output ceiling constrain them. A thinking budget can reserve room for
+a visible answer. Existing top-level temperature and max_tokens keys in
+llm.yaml have no runtime effect and may be removed. Model-specific limits and
+explicit request parameters remain active.
+
 [Product Configuration Guide](../product-configuration-guide.md)
 
 The local embedding idle timeout keeps blank input as an invalid draft instead

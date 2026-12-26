@@ -402,3 +402,23 @@ def test_write_yaml_file_cleans_only_its_temp_file_when_replace_fails(
     assert len(staged_paths) == 1
     assert not staged_paths[0].exists()
     assert unrelated_temp.read_text(encoding="utf-8") == "owned elsewhere"
+
+
+def test_obsolete_queue_and_generation_settings_have_no_runtime_or_discovery_contract(tmp_path, monkeypatch):
+    from magi.config.introspection import list_app_config_specs
+
+    _patch_config_paths(monkeypatch, tmp_path)
+    loader = ConfigLoader()
+    loader.load()
+    directory = tmp_path / "config"
+    (directory / "agent.yaml").write_text(
+        "agent:\n  background_tasks:\n    max_concurrent: 3\n    queue_when_full: false\n"
+    )
+    (directory / "llm.yaml").write_text("temperature: 1.5\nmax_tokens: 5\ntimeout: 32\n")
+    config = ConfigLoader().load()
+    assert config.agent.background_tasks.max_concurrent == 3
+    assert config.llm.timeout == 32
+    assert "queue_when_full" not in config.agent.background_tasks.model_dump()
+    assert {"temperature", "max_tokens"}.isdisjoint(config.llm.model_dump())
+    specs = {spec.path for spec in list_app_config_specs(prefix="")}
+    assert {"llm.temperature", "llm.max_tokens", "agent.background_tasks.queue_when_full"}.isdisjoint(specs)

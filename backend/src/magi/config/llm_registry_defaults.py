@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from .constants import DEFAULT_MAX_TOKENS
 from .models import LLMCapabilitiesSettings, LLMLimitsSettings
 from .llm_registry_models import (
     LLMAudioGenerationModelMetaModel,
@@ -193,8 +192,6 @@ def build_runtime_llm_defaults(registry: LLMProviderRegistryModel) -> Dict[str, 
             "image_generation": image_generation_selection,
         },
         "model_runtime_overrides": {},
-        "temperature": 0.7,
-        "max_tokens": DEFAULT_MAX_TOKENS,
         "timeout": 60,
     }
 

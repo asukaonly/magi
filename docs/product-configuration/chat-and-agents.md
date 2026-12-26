@@ -65,6 +65,10 @@ Current product expectations:
 - Magi does not run a separate long-task classifier or expose an automatic-routing threshold; the active agent may request typed detach during execution when the task, remaining budget, and available background runtime justify it
 - users can move an eligible active task to the background manually from the chat surface; both model-requested and user-requested detach pass through the same deterministic governance path
 
+When all background slots are occupied, admitted task IDs wait in the manager
+queue. They do not consume foreground execution. An existing `queue_when_full`
+key is inert and can be removed from local configuration.
+
 For background agent attempts, `agent.background_tasks.default_task_timeout_seconds`
 sets the default duration in whole seconds (minimum 1, default 1,800). A task or
 schedule may set its own positive `timeout_seconds`. Omit it to use the runtime

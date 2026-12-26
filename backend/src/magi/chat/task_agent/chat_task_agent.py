@@ -1026,12 +1026,6 @@ class ChatTaskAgent(
     def clear_conversation_history(self, user_id: str, session_id: str) -> None:
         self._context_assembler.clear_conversation_history(user_id, session_id)
 
-    def get_llm_max_tokens(self) -> int:
-        try:
-            return int(get_config().llm.max_tokens)
-        except Exception:
-            return 4096
-
 
 def _latest_runtime_fact(base_context: Any) -> FactRecord | None:
     if not isinstance(base_context, TaskAgentRuntimeContext):

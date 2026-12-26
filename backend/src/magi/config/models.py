@@ -13,7 +13,6 @@ from urllib.parse import quote
 from .storage_models import StructuredStorageSettings
 from .speech import SpeechSettings
 from .pricing_models import LLMModelCostModel as LLMModelCostModel
-from .constants import DEFAULT_MAX_TOKENS, MIN_MAX_TOKENS
 from .memory_models import (
     CrossEncoderSettings as CrossEncoderSettings,
     EmbeddingBackend as EmbeddingBackend,
@@ -333,8 +332,6 @@ class LLMSettings(BaseModel):
             ),
         }
     )
-    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
-    max_tokens: int = Field(default=DEFAULT_MAX_TOKENS, ge=MIN_MAX_TOKENS)
     timeout: int = Field(default=60, ge=1)
     model_runtime_overrides: Dict[str, LLMConcurrencyOverrideSettings] = Field(default_factory=dict)
 
@@ -420,10 +417,6 @@ class BackgroundTasksSettings(BaseModel):
     enabled: bool = Field(default=True, description="Feature flag; default on.")
     max_concurrent: int = Field(
         default=2, ge=1, description="Hard cap on simultaneously running tasks."
-    )
-    queue_when_full: bool = Field(
-        default=True,
-        description="Queue tasks when at cap; when false, falls back to foreground.",
     )
     default_task_timeout_seconds: int = Field(
         default=1800,

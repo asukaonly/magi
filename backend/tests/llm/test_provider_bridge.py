@@ -763,7 +763,7 @@ class TestAnthropicThinkingOptions:
 
     def test_budgeted_model_strips_sampling_and_bumps_max_tokens(self) -> None:
         host = self._anthropic_host("claude-opus-4-6")
-        # 4096 is the DEFAULT_MAX_TOKENS, below MEDIUM budget (8192).
+        # An explicit limit of 4096 is below the medium thinking budget (8192).
         kwargs = {
             "max_tokens": 4096,
             "temperature": 0.7,
