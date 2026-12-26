@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import getpass
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 import pytest
@@ -405,8 +404,5 @@ async def test_execute_skill_passes_execution_workspace_to_skill_runner(tmp_path
     assert recorded_call["context"]["user_id"] == "user-1"
     assert recorded_call["context"]["session_id"] == "actual"
     assert recorded_call["context"]["workspace"] == str(workspace.resolve())
-    assert recorded_call["context"]["env_vars"] == {
-        "user": getpass.getuser(),
-        "HOME": os.path.expanduser("~"),
-        "PWD": str(workspace.resolve()),
-    }
+    assert "env_vars" not in recorded_call["context"]
+    assert "HOME" not in recorded_call["context"]

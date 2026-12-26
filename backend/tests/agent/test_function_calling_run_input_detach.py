@@ -32,7 +32,9 @@ class _FakeToolRegistry:
     def is_skill(self, _tool_name: str) -> bool:
         return False
 
-    def get_tool_info(self, _tool_name: str):  # type: ignore[no-untyped-def]
+    def get_tool_info(self, name: str):
+        if name == "noop_tool":
+            return {"name": name, "description": "Test tool", "parameters": []}
         return None
 
 
@@ -202,6 +204,7 @@ async def test_execute_with_tools_returns_detached_with_snapshot(monkeypatch) ->
     async def _fake_call_llm_with_tools(*, messages, **_kwargs):  # type: ignore[no-untyped-def]
         iteration_counter["value"] += 1
         if iteration_counter["value"] == 1:
+            assert any(tool["function"]["name"] == "noop_tool" for tool in _kwargs["tools"])
             # First iteration: model asks for a tool. Detach is flipped
             # *after* the tool batch so the second iteration's boundary
             # observes the signal and exits.
