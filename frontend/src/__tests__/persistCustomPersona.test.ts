@@ -39,6 +39,31 @@ describe('custom persona save points', () => {
     await expect(persistCustomPersona({ ...draft, saved: undefined })).rejects.toMatchObject({ status: 409 });
   });
 
+  it('accepts registry defaults and cleaned interim lines but still detects changed content', async () => {
+    const proposed = {
+      ...config, idiolect: { ...config.idiolect, chattiness: undefined },
+      bootstrap: { style_instruction: '', opening_line: 'Hello', max_rounds: 3 },
+      interim_lines: { waiting: [' Hold on ', ''], unused: [] },
+    };
+    const stored = {
+      ...config, bootstrap: { ...proposed.bootstrap, opening_examples: [] },
+      interim_lines: { waiting: ['Hold on'] },
+    };
+    const create = vi.spyOn(personasApi, 'create').mockResolvedValue({
+      ...response, data: { ...snapshot, config: stored },
+    });
+    const submitted = { ...draft, config: proposed, saved: undefined };
+    await expect(persistCustomPersona(submitted)).resolves.toMatchObject({ config: stored });
+    for (const changed of [
+      { ...stored, interim_lines: { waiting: ['Wait'] } },
+      { ...stored, idiolect: { ...stored.idiolect, chattiness: 0 } },
+      { ...stored, bootstrap: { ...stored.bootstrap, opening_examples: ['Another'] } },
+    ]) {
+      create.mockResolvedValueOnce({ ...response, data: { ...snapshot, config: changed } });
+      await expect(persistCustomPersona(submitted)).rejects.toMatchObject({ status: 409 });
+    }
+  });
+
   it('rejects a malformed saved revision before writing', async () => {
     const update = vi.spyOn(personasApi, 'update');
     await expect(persistCustomPersona({ ...draft, saved: { ...saved, updatedAt: NaN } })).rejects.toThrow('save point');

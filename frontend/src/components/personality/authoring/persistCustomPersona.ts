@@ -1,5 +1,5 @@
 import type { LanguageCode } from '@/api/modules/config';
-import { personasApi, type PersonaDetail, type PersonaReferenceDossier, type PersonalityConfig } from '@/api/modules/personas';
+import { personasApi, personalityConfigSchema, type PersonaDetail, type PersonaReferenceDossier, type PersonalityConfig } from '@/api/modules/personas';
 
 export interface PersonaSavePoint {
   revision: number;
@@ -28,10 +28,24 @@ function canonical(value: unknown): string {
   });
 }
 
+// Compare the public registry representation, including the loader's optional defaults.
+function storedConfig(config: PersonalityConfig): string {
+  const interim = Object.entries(config.interim_lines)
+    .map(([key, lines]) => [key, lines.map((line) => line.trim()).filter(Boolean)] as const)
+    .filter(([, lines]) => lines.length);
+  return canonical({
+    ...config,
+    idiolect: { ...config.idiolect, chattiness: config.idiolect.chattiness ?? 0.5 },
+    bootstrap: config.bootstrap && { ...config.bootstrap, opening_examples: config.bootstrap.opening_examples ?? [] },
+    interim_lines: Object.fromEntries(interim),
+  });
+}
+
 function matches(snapshot: PersonaDetail | null | undefined, draft: CustomPersonaWrite): snapshot is PersonaDetail {
   return Boolean(snapshot && snapshot.persona_id === draft.personaId && !snapshot.is_builtin &&
     !snapshot.deleted_at && Number.isFinite(snapshot.updated_at) && snapshot.updated_at >= 0 &&
-    snapshot.locale === draft.locale && canonical(snapshot.config) === canonical(draft.config) &&
+    snapshot.locale === draft.locale && personalityConfigSchema.safeParse(snapshot.config).success &&
+    storedConfig(snapshot.config) === storedConfig(draft.config) &&
     canonical(snapshot.reference_dossier ?? null) === canonical(draft.referenceDossier ?? null));
 }
 
