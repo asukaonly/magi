@@ -72,11 +72,11 @@ async def memory(tmp_path, monkeypatch):
         await store.shutdown()
 
 
-async def _turn(store, turn, text, *, owner="u", private=False):
+async def _turn(store, turn, text, *, owner="u", private=False, reply="不可靠的助手假设。"):
     bus = AsyncMock()
     projector = ChatProjector(event_bus=bus)
     for offset, (project, content) in enumerate((
-        (projector.project_user_message, text), (projector.project_assistant_message, "不可靠的助手假设。"),
+        (projector.project_user_message, text), (projector.project_assistant_message, reply),
     )):
         await project(
             user_id=owner, session_id="old", turn_id=str(turn), message_id=f"m-{turn}-{offset}",
@@ -329,7 +329,7 @@ async def previous_chat(tmp_path, ensure_db_schema):
     return chat
 
 
-async def _with_persona(memory, chat, *, persona_id="one", delivery=True, allow=True, query=_QUERY):
+async def _with_persona(memory, chat, *, persona_id="one", delivery=True, allow=True, query=_QUERY, excluded=("current",)):
     lookup = ContextRetrievalService(memory, verify_exchange=partial(owns_exchange, chat))
     service = ContextAssemblyService(
         agent_id="u", agent_type="chat", prompt_context_assembler=PromptContextAssembler(),
@@ -339,7 +339,7 @@ async def _with_persona(memory, chat, *, persona_id="one", delivery=True, allow=
     )
     return await service.build_prompt_package(
         user_id="u", session_id="new", user_message=query, task_category="general", persona_id=persona_id,
-        chat_association=ChatAssociationRequest(frozenset({"current"}), AsyncMock(return_value=delivery)),
+        chat_association=ChatAssociationRequest(frozenset(excluded), AsyncMock(return_value=delivery)),
         allow_implicit_memory=allow,
     )
 
@@ -570,3 +570,91 @@ async def test_old_owner_note_has_no_conversation_credit(tmp_path, monkeypatch):
     finally:
         await memory.shutdown()
         await options["embedding_service"]._get_local_manager().shutdown()
+
+
+async def _continue_chat(memory, chat, index, text, *bubbles, persona="one", earlier=None, private=False):
+    await _turn(memory, index, text, reply="\n".join(bubbles), private=private)
+    await chat.upsert_turn(ChatTurnRecord(
+        turn_id=str(index), session_id="old", user_id="u", status="completed", trace_id=None,
+        response_mode="final_only", execution_mode="agent_run", ux_plan_json="{}",
+        created_at_ms=index * 10, updated_at_ms=index * 10 + 9, completed_at_ms=index * 10 + 9,
+        error_text=None,
+    ))
+    for n, content in enumerate((text, *bubbles)):
+        kind = "assistant_rhythm_segment" if len(bubbles) > 1 else "assistant_final"
+        await chat.append_message(ChatMessageRecord(
+            message_id=f"m-{index}-{n}", turn_id=str(index), user_id="u", session_id="old",
+            message_kind=kind if n else "user_text", role="assistant" if n else "user",
+            content_text=content, payload_json="{}", is_final=True, is_visible=True, sequence_no=10 * index + n,
+            replaces_message_id=None, replaced_by_message_id=None, persona_id=persona, created_at_ms=10 * index + n,
+        ))
+    if earlier:
+        assert await memory.store_chat_turn_links(
+            user_id="u", session_id="old", links=[ChatTurnLink(str(index), str(earlier), "continues")],
+        ) == 1
+
+
+@pytest.mark.parametrize("anchor", [1, 2, 4])
+async def test_restore_an_incident_with_real_replies_and_later_feedback(memory, previous_chat, monkeypatch, anchor):
+    await _turn(memory, 1, _FIRST)
+    await _continue_chat(memory, previous_chat, 2, _LATER, "不急。", "等修好吧。", earlier=1)
+    await _continue_chat(memory, previous_chat, 3, "我开心的是师傅还认得我。", "原来是这件事。", earlier=2)
+    await _continue_chat(memory, previous_chat, 4, "是啊，和相机没关系。", "我刚才光顾着想相机了。", earlier=3)
+    rows = await memory.l1.local_chat_candidates(query=_QUERY, user_id="u")
+    assert len(rows) == 4
+    for row in rows:
+        row["cosine"] = .91 if row["turn_id"] == str(anchor) else .89
+    monkeypatch.setattr(memory.l1, "local_chat_candidates", AsyncMock(return_value=rows))
+
+    package = await _with_persona(memory, previous_chat)
+    state = package.prompt_context.self_memory
+    exchange = state.retrieval_memory.previous_exchange
+    assert exchange and exchange.user_statements == (_FIRST, _LATER, "我开心的是师傅还认得我。", "是啊，和相机没关系。")
+    assert exchange.following[0].your_reply == "不急。\n等修好吧。"
+    assert exchange.following[-1].your_reply == "我刚才光顾着想相机了。"
+    assert not state.retrieval_memory.related_user_quotes
+    assert not state.retrieval_memory.owner_record
+    assert all(package.working_context.count(text) == 1 for text in exchange.user_statements)
+    assert exchange.following[-1].your_reply not in package.system_prompt
+    await state.before_dispatch()
+    for other in [{"persona_id": "two"}, {"excluded": ("3",)}, {"delivery": False}, {"allow": False}]:
+        context = await _with_persona(memory, previous_chat, **other)
+        assert "原来是这件事。" not in context.working_context
+        assert "我刚才光顾着想相机了。" not in context.working_context
+    await previous_chat.hide_message(session_id="old", message_id="m-2-2")
+    with pytest.raises(RuntimeError, match="expired"):
+        await state.before_dispatch()
+    assert "我刚才光顾着想相机了。" not in (await _with_persona(memory, previous_chat)).working_context
+
+
+@pytest.mark.parametrize("obstacle", ["foreign", "withdrawn", "private", "branch", "oversize", "overlong", "sequence", "rival"])
+async def test_incomplete_or_ambiguous_incident_cannot_restore_an_assistant_claim(memory, previous_chat, obstacle):
+    await _turn(memory, 1, _FIRST)
+    await _continue_chat(memory, previous_chat, 2, _LATER, "旧判断", earlier=1)
+    ref = (await _with_persona(memory, previous_chat)).prompt_context.self_memory
+    assert ref.retrieval_memory.previous_exchange
+    await _continue_chat(
+        memory, previous_chat, 3, "我开心的是师傅还认得我。", "原来如此。" if obstacle != "oversize" else "回" * 220,
+        persona="other" if obstacle == "foreign" else "one", private=obstacle == "private",
+        earlier=1 if obstacle == "branch" else 2,
+    )
+    if obstacle in {"overlong", "oversize"}:
+        await _continue_chat(memory, previous_chat, 4, "补" * 215, "有补充", earlier=3)
+        if obstacle == "overlong":
+            await _continue_chat(memory, previous_chat, 5, "后来见到了。", "见到了。", earlier=4)
+    if obstacle == "sequence":
+        async with aiosqlite.connect(memory.memory_db_path) as db:
+            await db.execute("UPDATE chat_turn_links SET source_seq=source_seq+1")
+            await db.commit()
+    if obstacle == "rival":
+        await _turn(memory, 4, _RIVAL)
+    if obstacle == "withdrawn":
+        await memory.forget_chat_message_source(
+            user_id="u", session_id="old", turn_id="2", message_id="m-2-1", source="chat", event_type="AIResponse",
+        )
+    with pytest.raises(RuntimeError, match="expired"):
+        await ref.before_dispatch()
+    package = await _with_persona(memory, previous_chat)
+    assert "旧判断" not in package.working_context
+    if obstacle != "withdrawn":
+        assert not package.prompt_context.self_memory.retrieval_memory.previous_exchange

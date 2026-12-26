@@ -10,7 +10,7 @@ import math
 from typing import Any
 
 from ..core.sqlite import sqlite_connection_async
-from .chat_turn_links import ExchangeVerifier, chat_turn_pairs, governed_chat_ids, is_chat_original
+from .chat_turn_links import ExchangeVerifier, governed_chat_ids, is_chat_original, read_active_dialogue
 from .clear_generation import memory_clear_generation_on_connection
 from .evidence.recall import select_evidence
 from .hybrid_retrieval.answerability import extract_query_tokens
@@ -28,12 +28,23 @@ _MIN_CORROBORATED_COSINE = 0.65
 
 
 @dataclass(frozen=True, slots=True, repr=False)
-class PreviousExchange:
-    """One dated conversation, with the original authors kept separate."""
+class ExchangeTurn:
+    """One dated conversation turn with its original authors."""
 
     started_on: str
     user: str
     your_reply: str
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class PreviousExchange(ExchangeTurn):
+    """Keep verified feedback in chronological order without inferring agreement."""
+
+    following: tuple[ExchangeTurn, ...] = ()
+
+    @property
+    def user_statements(self) -> tuple[str, ...]:
+        return (self.user, *(turn.user for turn in self.following))
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -140,41 +151,44 @@ class _Exchange:
 
     async def read(
         self, memory: Any, user_id: str, anchor: _QuoteSource,
-    ) -> tuple[tuple[_QuoteSource, ...], int] | None:
-        """Reconstruct one original turn by ID. Never search by assistant text."""
-        ids = await memory.l1.list_active_event_ids_by_chat_sources(
-            user_id=user_id, turn_ids=[anchor.turn_id], limit=3,
+    ) -> tuple[tuple[_QuoteSource, ...], int, tuple[str, ...]] | None:
+        """Match an entire verified incident. Never select it by assistant text."""
+        dialogue = await read_active_dialogue(
+            memory, user_id=user_id, session_id=anchor.session_id, turn_id=anchor.turn_id, event_id=anchor.event_id,
         )
-        if len(ids) != 2:
+        if dialogue is None:
             return None
-        rows = await memory.l1.fetch_events(
-            ids, user_id=user_id, session_id=anchor.session_id, source_filters=["chat"],
-        )
-        pair = chat_turn_pairs(rows, user_id=user_id, session_id=anchor.session_id).get(anchor.turn_id)
-        if pair is None:
-            return None
-        user, reply = pair
         scope = current_retained_scope()
-        if (
-            user["event_id"] != anchor.event_id or user.get("embedding_status") != "ready"
-            or user.get("cognition_eligible") is not True
-            or user.get("evidence_class") not in {"user_self_report", "user_question", "user_request"}
-            or reply.get("evidence_class") != "assistant_freeform"
-            or reply.get("l1_retrieval_scope") != "conversation_only"
-            or any(not _visible_chat(r, user_id) or len(r["content"]) > _MAX_CHARS
-                   or (scope and not scope.allows(r)) for r in pair)
-        ):
-            return None
         egress = MemoryModelEgress(is_local=False, settings=resolve_privacy_filter_settings())
-        sources = _sources([user, reply], egress)
-        if not sources or sources[0] != anchor:
+        rows = [row for pair in dialogue.turns for row in pair]
+        if any(
+            not _visible_chat(row, user_id) or len(row["content"]) > _MAX_CHARS
+            or (scope and not scope.allows(row)) for row in rows
+        ) or sum(len(row["content"]) for row in rows) > 2 * _MAX_CHARS:
             return None
-        allowed, generation = await _authorization(memory, rows)
-        if not all(item.event_id in allowed for item in sources):
+        sources = _sources(rows, egress)
+        if not sources or anchor not in sources[::2]:
             return None
-        if not await self.verify(self.persona_id, user, reply) or memory.memory_clear_in_progress():
+        for user, reply in dialogue.turns:
+            if (
+                (user["event_id"] == anchor.event_id and user.get("embedding_status") != "ready")
+                or user.get("cognition_eligible") is not True
+                or user.get("evidence_class") not in {"user_self_report", "user_question", "user_request"}
+                or reply.get("evidence_class") != "assistant_freeform"
+                or reply.get("l1_retrieval_scope") != "conversation_only"
+                or not await self.verify(self.persona_id, user, reply)
+            ):
+                return None
+        if memory.memory_clear_in_progress():
             return None
-        return sources, generation
+        return sources, dialogue.generation, dialogue.relations
+
+
+@dataclass(frozen=True, slots=True)
+class _ExchangeProof:
+    reader: _Exchange
+    anchor: _QuoteSource
+    relations: tuple[str, ...]
 
 
 async def _match_exchange(
@@ -193,43 +207,46 @@ async def _match_exchange(
     best = ranked[0]
     if len(best["content"]) > _MAX_CHARS or _identity(best["content"]) == _identity(query):
         return None
-    strong = best["cosine"] >= _MIN_COSINE
-    if len(ranked) > 1 and best["cosine"] - ranked[1]["cosine"] < _MIN_LEAD:
-        return None
     anchor = _sources([best], egress)
     if not anchor:
-        return None
-    if not strong:
-        rivals = tuple(row["content"][:_MAX_CHARS] for row in ranked[1:])
-        if not await asyncio.to_thread(_corroborated, query, anchor[0].text, rivals):
-            return None
-    # A linked correction or continuation takes priority over the isolated earlier answer.
-    links = await memory.linked_chat_events(
-        user_id=user_id, event_ids=[best["event_id"]], limit_per_event=1, is_local_llm=egress.is_local,
-    )
-    if links.get(best["event_id"]):
         return None
     result = await exchange.read(memory, user_id, anchor[0])
     if result is None:
         return None
-    sources, generation = result
-    return _association(memory, user_id, sources, scope, generation, exchange)
+    sources, generation, relations = result
+    if any(source.turn_id in excluded for source in sources):
+        return None
+    # The user's own follow-up is part of this incident, not competing evidence.
+    members = {(s.event_id, s.source_item_id, s.session_id, s.turn_id) for s in sources[::2]}
+    rivals = [
+        row for row in ranked[1:]
+        if (row["event_id"], row["source_item_id"], row["session_id"], row["turn_id"]) not in members
+    ]
+    if rivals and best["cosine"] - rivals[0]["cosine"] < _MIN_LEAD:
+        return None
+    if best["cosine"] < _MIN_COSINE:
+        other_texts = tuple(row["content"][:_MAX_CHARS] for row in rivals)
+        user_text = "\n".join(source.text for source in sources[::2])
+        if not await asyncio.to_thread(_corroborated, query, user_text, other_texts):
+            return None
+    return _association(
+        memory, user_id, sources, scope, generation, _ExchangeProof(exchange, anchor[0], relations),
+    )
 
 
 async def _still_authorized(
     memory: Any, user_id: str, expected: tuple[_QuoteSource, ...], generation: int,
-    exchange: _Exchange | None,
+    exchange: _ExchangeProof | None,
 ) -> bool:
     """Re-read exact originals and the selected edge after the provider queue."""
     async with memory.memory_operation_guard():
         if memory.memory_clear_in_progress() or memory.l1 is None:
             return False
-        anchor = expected[0]
         if exchange is not None:
-            links = await memory.linked_chat_events(
-                user_id=user_id, event_ids=[anchor.event_id], limit_per_event=1, is_local_llm=False,
+            return await exchange.reader.read(memory, user_id, exchange.anchor) == (
+                expected, generation, exchange.relations,
             )
-            return not links.get(anchor.event_id) and await exchange.read(memory, user_id, anchor) == (expected, generation)
+        anchor = expected[0]
         rows = await memory.l1.fetch_events(
             [anchor.event_id], user_id=user_id, session_id=anchor.session_id,
             source_filters=["chat"], l1_retrieval_scopes=["fact_authoritative"],
@@ -255,7 +272,7 @@ async def _still_authorized(
 
 def _association(
     memory: Any, user_id: str, sources: tuple[_QuoteSource, ...], scope: RetainedSourceScope | None, generation: int,
-    exchange: _Exchange | None = None,
+    exchange: _ExchangeProof | None = None,
 ) -> ChatAssociation:
     # The callback retains only the selected source identities and the same
     # cloud-safe text that is already in the prompt. It never re-encodes a query.
@@ -276,9 +293,12 @@ def _association(
         raise RuntimeError("Chat reference authorization expired")
 
     if exchange is not None:
-        user, reply = sources
-        date = datetime.fromtimestamp(user.timestamp).date().isoformat()
-        return ChatAssociation((), before_dispatch, PreviousExchange(date, user.text, reply.text))
+        first, *following = (
+            ExchangeTurn(datetime.fromtimestamp(user.timestamp).date().isoformat(), user.text, reply.text)
+            for user, reply in zip(sources[::2], sources[1::2], strict=True)
+        )
+        previous = PreviousExchange(first.started_on, first.user, first.your_reply, tuple(following))
+        return ChatAssociation((), before_dispatch, previous)
     ordered = sorted(sources, key=lambda item: item.session_seq)
     return ChatAssociation(tuple(dict.fromkeys(item.text for item in ordered)), before_dispatch)
 

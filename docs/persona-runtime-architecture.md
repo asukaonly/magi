@@ -519,8 +519,11 @@ A shared name, avatar or builtin slot cannot establish authorship.
 
 In plain native chat with persona state memory enabled, [bounded L1
 retrieval](./memory-system/retrieval.md) may return one verified earlier
-exchange with this persona. The dynamic context separates the user's words
-from the persona's earlier reply. That reply can ground an earlier opinion,
+exchange with this persona. Up to four linked turns fit the same original
+text budget. The dynamic context separates each user's words from the
+persona's earlier reply and keeps subsequent feedback in time order.
+An experience consists of the conversation about the event. The persona
+cannot claim to have attended the event the user described. That reply can ground an earlier opinion,
 without establishing a user preference, agreement or completed action. The
 chat and memory owners verify both sides again before provider dispatch.
 There is no background reflection requirement, additional model decision,

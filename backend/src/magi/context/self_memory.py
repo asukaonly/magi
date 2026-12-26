@@ -109,7 +109,7 @@ class PromptSelfMemoryMixin:
                     if scenario == Scenario.CHAT and session_id:
                         associated = association.quotes if association else ()
                         if association and association.exchange:
-                            associated = (*associated, association.exchange.user)
+                            associated = (*associated, *association.exchange.user_statements)
                         hints = ReflectionHints.from_turn(
                             user_id=user_id, session_id=session_id, exchanges=recent_exchanges,
                             workbench=retrieval_memory.l0_workbench, associated=associated,

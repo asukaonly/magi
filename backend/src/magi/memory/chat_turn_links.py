@@ -12,6 +12,7 @@ import aiosqlite
 from ..core.sqlite import sqlite_connection_async
 from ..events.events import EventTypes
 from .archives.models import ArchivedL1Evidence
+from .clear_generation import memory_clear_generation_on_connection
 from .hybrid_retrieval.retained_scope import current_retained_scope
 from .privacy_filter import should_exclude_event_from_llm
 from .retained_governance import blocked_source_references, history_references, source_forget_ranges
@@ -111,6 +112,93 @@ def _ordered(source: Pair, target: Pair) -> bool:
         and len({row["source_item_id"] for row in (*source, *target)}) == 4
         and len({row["event_id"] for row in (*source, *target)}) == 4
     )
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ActiveDialogue:
+    """Chronological, complete L1 pairs. Chat must still attest the precise persona and transcript."""
+
+    turns: tuple[Pair, ...]
+    relations: tuple[str, ...]
+    generation: int
+
+
+_MAX_DIALOGUE_TURNS = 4
+
+
+async def _linear_edges(db: aiosqlite.Connection, anchor: str) -> list[aiosqlite.Row] | None:
+    """Read raw edges first. A hidden continuation must not turn into a standalone answer."""
+    pending = [anchor]
+    seen = {anchor}
+    links: dict[tuple[str, str], aiosqlite.Row] = {}
+    while pending:
+        current = pending.pop()
+        neighbors = list(await db.execute_fetchall(_NEIGHBORS, {"anchor": current, "count": 3}))
+        if len(neighbors) > 2:
+            return None
+        for row in neighbors:
+            key = row["source_user"], row["target_user"]
+            if current not in key or row["relation"] not in _RELATIONS:
+                return None
+            links[key] = row
+            for endpoint in key:
+                if endpoint not in seen:
+                    if len(seen) >= _MAX_DIALOGUE_TURNS:
+                        return None
+                    seen.add(endpoint)
+                    pending.append(endpoint)
+    ordered = sorted(links.values(), key=lambda link: link["source_seq"])
+    if len(ordered) + 1 != len(seen) or any(
+        earlier["source_user"] != later["target_user"] for earlier, later in zip(ordered[:-1], ordered[1:], strict=True)
+    ):
+        return None
+    return ordered
+
+
+async def read_active_dialogue(
+    memory: Any, *, user_id: str, session_id: str, turn_id: str, event_id: str,
+) -> ActiveDialogue | None:
+    """Resolve one bounded chain using only explicit links and unique active originals."""
+    async with sqlite_connection_async(memory.memory_db_path, profile="readonly") as db:
+        db.row_factory = aiosqlite.Row
+        await db.execute("BEGIN")
+        links = await _linear_edges(db, event_id)
+        if links is None:
+            return None
+        count = (len(links) + 1) * 2
+        if links:
+            ids = list(dict.fromkeys(link[key] for link in links for key in _ENDPOINTS))
+        else:
+            ids = await memory.l1.list_active_event_ids_by_chat_sources(
+                user_id=user_id, turn_ids=[turn_id], limit=count + 1,
+            )
+        if len(ids) != count or event_id not in ids:
+            return None
+        rows = await memory.l1.fetch_events(ids, user_id=user_id, session_id=session_id, source_filters=["chat"])
+        if len(rows) != count or len({row.get("source_item_id") for row in rows}) != count:
+            return None
+        pairs = chat_turn_pairs(rows, user_id=user_id, session_id=session_id)
+        if (len(pairs) != len(links) + 1 or turn_id not in pairs or pairs[turn_id][0]["event_id"] != event_id):
+            return None
+        if links:
+            active = await memory.l1.list_active_event_ids_by_chat_sources(
+                user_id=user_id, turn_ids=list(pairs), limit=count + 1,
+            )
+            if set(active) != set(ids):
+                return None
+        turns = tuple(sorted(pairs.values(), key=lambda pair: pair[0]["session_seq"]))
+        for link, source, target in zip(links, turns[1:], turns[:-1], strict=True):
+            if (
+                not _ordered(source, target)
+                or tuple(row["event_id"] for row in (*source, *target)) != tuple(link[key] for key in _ENDPOINTS)
+                or source[0]["session_seq"] != link["source_seq"] or target[0]["session_seq"] != link["target_seq"]
+            ):
+                return None
+        if not (await governed_chat_ids(db, rows)).issuperset(ids):
+            return None
+        return ActiveDialogue(
+            turns, tuple(link["relation"] for link in links), await memory_clear_generation_on_connection(db),
+        )
 
 
 class ChatTurnLinkMixin:

@@ -526,23 +526,31 @@ reference separately from dialogue and checks them again before dispatch.
 The record cannot seed a shared turn, reflection or conversation counter.
 
 With persona state memory enabled, the same local search can instead supply
-one historical exchange. Only the user's side can trigger a match, including a
-question or request. The best distinct original must lead by 0.05. Below 0.80
-it must reach 0.65 and cover at least half of the current message's distinct
-content terms. Two independent shared terms are required. A single repeated
-two-token phrase is insufficient, as is a match where a rival also shares
-two of those terms. Exact repeats and linked follow-ups are
-excluded from this path. A linked update still uses the user-statement path.
+one historical exchange. Only a user original can lead the match, including
+a question or request. Exact repeats are excluded. A verified connected
+incident competes as one candidate. It must lead unrelated candidates by 0.05.
+Below 0.80 the anchor must reach 0.65 and the user's statements must cover at
+least half the current message's distinct content terms. Two independent
+shared terms are required. A repeated two-token phrase or another distinct
+candidate sharing two of those terms is insufficient.
 
-The exchange needs exactly two active L1 originals of at most 240 characters
-each. Chat verifies the user and complete freeform reply against the available,
-completed, unreplaced transcript, including all visible reply segments and the
-same persistent persona ID on both sides. Both originals must pass scope,
-governance and cloud egress checks. A miss can still yield eligible user
-statements under the original thresholds. The assistant text stays
-`conversation_only` and is labeled separately in the dynamic prompt. The
-exchange includes the original user message's local calendar date. Dispatch
-checks both source timestamps alongside the text.
+An exchange has one to four complete turns in the same session. For a longer
+incident the host reads the entire bounded, linear chain of accepted links
+in both directions. Each edge must match the stored four endpoints, sequence
+numbers, direction and earlier timestamp order. No temporal adjacency or
+assistant similarity can create an edge. Missing originals, ambiguity,
+branching, over-budget chains and overlap with current context disqualify
+the whole exchange. The original budget remains 240 characters per message,
+480 characters total. An eligible user statement can still be selected
+independently, without transferring an assistant reply.
+
+Chat verifies the user and full freeform reply against every completed,
+visible and unreplaced transcript, including all bubbles and the persistent
+persona ID on both sides. Each original passes scope, governance and cloud
+egress checks. Entries carry their local calendar date. Later user statements
+can change the meaning of earlier turns. Assistant statements remain
+conversation-only history. Only the user side can support reflection cues.
+The host neither infers feedback nor writes an extra copy of the incident.
 
 Before adding any quote, the host resolves inherited delivery preferences and
 pins a native-only plan for the same conversation through response persistence.
@@ -553,8 +561,8 @@ After waiting for each provider slot, the runtime re-reads the selected L1
 original and any linked turn by ID. It rechecks ownership, exact source
 identity, quoted wording, retained scope, cloud privacy, withdrawal,
 correction and the durable memory-clear generation without embedding again.
-For an exchange this also rechecks both originals, the chat transcript,
-persona ownership, the state memory setting and absence of new links.
+For an exchange this also rechecks every original, the chat transcript,
+persona ownership, the state memory setting and the exact chain of links.
 A changed or unverifiable source blocks the prepared request before dispatch.
 The callback and its source identities stay out of prompt and trace snapshots.
 An empty lookup installs no check.
