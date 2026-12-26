@@ -99,7 +99,7 @@ class PersonaReferenceModel(BaseModel):
     work_title: Optional[str] = Field(default=None, max_length=240)
     version: Optional[str] = Field(default=None, max_length=240)
     context: Optional[str] = Field(default=None, max_length=1000)
-    user_confirmed: bool = True
+    user_confirmed: bool = Field(strict=True)
 
 
 class PersonaResearchOptionsModel(BaseModel):
@@ -196,6 +196,8 @@ class PersonaIdentityVerifyRequest(BaseModel):
 
     @model_validator(mode="after")
     def _validate_public_reference(self) -> "PersonaIdentityVerifyRequest":
+        if not self.reference.user_confirmed:
+            raise ValueError("Identity verification requires a confirmed reference")
         if self.reference.source_kind == "private_person_reference":
             raise ValueError("private-person references cannot use identity verification")
         validated = PersonaResearchOptionsModel(reference_urls=self.reference_urls)
