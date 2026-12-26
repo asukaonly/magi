@@ -3,8 +3,17 @@
 from collections.abc import Iterable
 from typing import Any
 
+from ..context_scope import normalize_context_scope
 from ..model_egress import MemoryModelEgress
-from ..privacy_filter import is_local_llm_endpoint, redact_structured_for_cloud
+from ..privacy_filter import (
+    is_active_chat_llm_local,
+    is_excluded_from_llm,
+    is_local_llm_endpoint,
+    redact_structured_for_cloud,
+    resolve_privacy_filter_settings,
+    should_exclude_event_from_llm,
+)
+from .models import RetrievalPayload, RetrievalQuery
 
 
 def is_local_retrieval_model(bridge: Any) -> bool:
@@ -46,3 +55,135 @@ def redact_recall_record(
             clean[scope_field] = {"all_of": verified}
             return clean, changed
     return redact_structured_for_cloud(value)
+
+
+def apply_llm_egress_privacy(
+    *,
+    request: RetrievalQuery,
+    payload: RetrievalPayload,
+) -> RetrievalPayload:
+    """Apply the same recipient policy to originals, bundled evidence, summaries and traces."""
+    is_local = (
+        bool(request.is_local_llm)
+        if request.is_local_llm is not None
+        else is_active_chat_llm_local()
+    )
+    if is_local:
+        payload.trace["egress_privacy"] = {
+            "is_local_provider": True,
+            "excluded_local_only_count": 0,
+            "redacted": False,
+        }
+        return payload
+
+    excluded_ids: set[str] = set()
+    kept_events: list[dict[str, Any]] = []
+    for event in payload.l1_events:
+        if isinstance(event, dict) and should_exclude_event_from_llm(
+            event,
+            is_local_provider=False,
+        ):
+            event_id = str(event.get("event_id") or "").strip()
+            if event_id:
+                excluded_ids.add(event_id)
+            continue
+        kept_events.append(event)
+    excluded_count = len(payload.l1_events) - len(kept_events)
+    payload.l1_events = kept_events
+
+    if payload.l1_evidence_bundles:
+        filtered_bundles: list[dict[str, Any]] = []
+        for bundle in payload.l1_evidence_bundles:
+            if not isinstance(bundle, dict):
+                continue
+            next_bundle = dict(bundle)
+            for key in ("events", "answer_events"):
+                items = next_bundle.get(key)
+                if isinstance(items, list):
+                    kept_items = []
+                    for item in items:
+                        if isinstance(item, dict) and (
+                            str(item.get("event_id") or "").strip() in excluded_ids
+                            or should_exclude_event_from_llm(item, is_local_provider=False)
+                        ):
+                            item_id = str(item.get("event_id") or "").strip()
+                            if item_id and item_id not in excluded_ids:
+                                excluded_ids.add(item_id)
+                                excluded_count += 1
+                            continue
+                        kept_items.append(item)
+                    next_bundle[key] = kept_items
+            hit_ids = next_bundle.get("hit_event_ids")
+            if isinstance(hit_ids, list):
+                next_bundle["hit_event_ids"] = [
+                    eid for eid in hit_ids if str(eid or "").strip() not in excluded_ids
+                ]
+            if (
+                next_bundle.get("events")
+                or next_bundle.get("answer_events")
+                or next_bundle.get("hit_event_ids")
+            ):
+                filtered_bundles.append(next_bundle)
+        payload.l1_evidence_bundles = filtered_bundles
+
+    if payload.l1_timeline_summary:
+        filtered_timeline: list[dict[str, Any]] = []
+        for entry in payload.l1_timeline_summary:
+            if not isinstance(entry, dict):
+                continue
+            entry_id = str(entry.get("event_id") or "").strip()
+            if entry_id and entry_id in excluded_ids:
+                continue
+            supporting = entry.get("supporting_event_ids")
+            if isinstance(supporting, list) and supporting and all(
+                str(eid or "").strip() in excluded_ids for eid in supporting
+            ):
+                continue
+            if should_exclude_event_from_llm(
+                {"content": str(entry.get("summary") or entry.get("content") or "")},
+                is_local_provider=False,
+            ):
+                excluded_count += 1
+                continue
+            filtered_timeline.append(entry)
+        payload.l1_timeline_summary = filtered_timeline
+
+    privacy_cfg = resolve_privacy_filter_settings()
+    mask = privacy_cfg.enabled and privacy_cfg.redact_cloud_egress
+    resolved_conditions = normalize_context_scope(request.context_scope).get("all_of", []) if mask else []
+    any_redacted = False
+    for attr in (
+        "l0_workbench", "l1_events", "l1_evidence_bundles", "l1_timeline_summary",
+        "l2_entity_cards", "l2_relationships", "l2_assertions", "l2_episodes",
+        "l2_experiences", "l2_state_facts", "l2_state_history", "l3_reflections",
+        "l4_procedures", "structured_results",
+    ):
+        rows = getattr(payload, attr)
+        if not rows:
+            continue
+        scope_field = "scope" if attr in {"l2_relationships", "l2_assertions"} else None
+        permitted = []
+        for row in rows:
+            if is_excluded_from_llm(row):
+                excluded_count += 1
+                continue
+            if mask:
+                row, changed = redact_recall_record(
+                    row, scope_field=scope_field, resolved_conditions=resolved_conditions,
+                )
+                any_redacted = any_redacted or changed
+            permitted.append(row)
+        setattr(payload, attr, permitted)
+    if mask and payload.trace:
+        payload.trace, trace_changed = redact_recall_record(
+            payload.trace, scope_field="context_scope", resolved_conditions=resolved_conditions,
+        )
+        any_redacted = any_redacted or trace_changed
+
+    pre_dropped = int(payload.trace.get("l1_egress_privacy_dropped_count") or 0)
+    payload.trace["egress_privacy"] = {
+        "is_local_provider": False,
+        "excluded_local_only_count": excluded_count + pre_dropped,
+        "redacted": any_redacted,
+    }
+    return payload

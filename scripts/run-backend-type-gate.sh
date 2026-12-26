@@ -309,7 +309,7 @@ BOUNDARY_TARGETS=(
   magi/memory/evidence/models.py magi/memory/forgetting/models.py
   magi/memory/experience_evidence.py magi/memory/forgetting/cleanup.py
   magi/memory/personal_history.py magi/memory/privacy_filter.py magi/memory/use_context.py magi/memory/statements.py
-  magi/memory/hybrid_retrieval/statement_governance.py
+  magi/memory/hybrid_retrieval/model_egress.py magi/memory/hybrid_retrieval/statement_governance.py
   magi/memory/chat_association.py magi/memory/chat_turn_links.py
   magi/memory/history_imports/models.py magi/memory/hybrid_retrieval/evidence
   magi/memory/history_discovery.py magi/memory/history_scan.py magi/memory/history_ranking.py
