@@ -503,7 +503,7 @@ export const personasApi = {
       slug?: string;
       avatar_path?: string;
       sort_order?: number;
-      reference_dossier?: PersonaReferenceDossier;
+      reference_dossier?: PersonaReferenceDossier | null;
     },
   ) => api.put<PersonaDetail>('/personas/' + personaId, payload),
 

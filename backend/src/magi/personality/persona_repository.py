@@ -168,15 +168,24 @@ class PersonaRepository:
             if persona_id is not None:
                 await db.execute("BEGIN IMMEDIATE")
                 existing = await db.execute_fetchall(
-                    "SELECT deleted_at FROM personas WHERE persona_id = ?",
+                    """SELECT p.deleted_at, p.is_builtin, p.locale, p.config_json, d.dossier_json
+                       FROM personas p LEFT JOIN persona_reference_dossiers d USING (persona_id)
+                       WHERE p.persona_id = ?""",
                     (persona_id,),
                 )
                 if existing:
-                    if existing[0]["deleted_at"] is None:
-                        await db.commit()
-                        return persona_id
-                    await db.rollback()
-                    raise ValueError(f"Persona ID belongs to a deleted persona: {persona_id}")
+                    prior = existing[0]
+                    if prior["deleted_at"] is not None:
+                        raise PersonaConflictError(f"Persona ID belongs to a deleted persona: {persona_id}")
+                    if (
+                        bool(prior["is_builtin"]) != is_builtin
+                        or prior["locale"] != locale
+                        or json.loads(prior["config_json"]) != data
+                        or json.loads(prior["dossier_json"] or "null") != json.loads(reference_dossier_json or "null")
+                    ):
+                        raise PersonaConflictError("Persona ID already belongs to a different draft")
+                    await db.commit()
+                    return persona_id
 
             base_slug = final_slug
             attempt = 0
@@ -439,6 +448,7 @@ class PersonaRepository:
         group_name: str | None = None,
         sort_order: int | None = None,
         reference_dossier: ReferenceDossier | None = None,
+        clear_reference_dossier: bool = False,
         expected_updated_at: float | None = None,
         presentation_locale: str | None = None,
         before_commit: Callable[[PersonaRecord], Awaitable[None]] | None = None,
@@ -494,7 +504,7 @@ class PersonaRepository:
                 changes["group_name"] = group_name
             if sort_order is not None:
                 changes["sort_order"] = sort_order
-            if changes or reference_dossier is not None:
+            if changes or reference_dossier is not None or clear_reference_dossier:
                 if current.is_builtin:
                     changes["seed_user_modified"] = 1
                 changes["updated_at"] = now
@@ -505,6 +515,8 @@ class PersonaRepository:
                 )
                 if reference_dossier is not None:
                     await self._upsert_reference_dossier(db, persona_id, reference_dossier.model_dump_json())
+                elif clear_reference_dossier:
+                    await db.execute("DELETE FROM persona_reference_dossiers WHERE persona_id = ?", (persona_id,))
             snapshot = await self._read_snapshot(db, persona_id)
             if before_commit is not None:
                 await before_commit(snapshot[0])

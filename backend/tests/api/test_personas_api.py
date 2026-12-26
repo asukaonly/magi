@@ -488,6 +488,46 @@ def test_create_persona_with_same_id_is_idempotent(tmp_path, monkeypatch) -> Non
     assert asyncio.run(repo.count()) == 1
 
 
+def test_revised_custom_draft_requires_update_and_can_drop_old_provenance(tmp_path, monkeypatch) -> None:
+    repo = PersonaRepository(str(tmp_path / "persona_registry.db"))
+    asyncio.run(repo.init())
+    client = _build_client(repo, monkeypatch)
+    persona_id = str(uuid.uuid4())
+    url = f"/api/personas/{persona_id}"
+    payload = {
+        "persona_id": persona_id,
+        "config_json": _SAMPLE_CONFIG,
+        "locale": "zh",
+        "reference_dossier": {
+            "reference_fingerprint": "reference",
+            "identity_status": "verified",
+            "grounding_status": "verified",
+            "research_level": "representative",
+            "canonical_identity": {"source_kind": "fictional_reference", "name": "Reference"},
+            "sufficient": True,
+        },
+    }
+    original = client.post("/api/personas/", json=payload).json()["data"]
+    revised = json.loads(_SAMPLE_CONFIG)
+    revised["idiolect"] = {"sentence_style": "shorter and more direct"}
+    assert client.post("/api/personas/", json={**payload, "config_json": json.dumps(revised)}).status_code == 409
+    assert client.post("/api/personas/", json={**payload, "locale": "en"}).status_code == 409
+    assert client.post("/api/personas/", json={**payload, "reference_dossier": None}).status_code == 409
+    assert client.get(url).json()["data"] == original
+
+    edit = {"config_json": json.dumps(revised), "expected_updated_at": original["updated_at"]}
+    saved = client.put(url, json=edit).json()["data"]
+    assert saved["reference_dossier"] == original["reference_dossier"]
+    assert saved["config"]["idiolect"]["sentence_style"] == "shorter and more direct"
+    assert client.put(url, json={**edit, "reference_dossier": None}).status_code == 409
+    assert client.get(url).json()["data"] == saved
+    cleared = client.put(url, json={"reference_dossier": None, "expected_updated_at": saved["updated_at"]})
+    assert cleared.status_code == 200
+    assert cleared.json()["data"]["reference_dossier"] is None
+    assert client.get(url).json()["data"]["reference_dossier"] is None
+    assert asyncio.run(repo.count()) == 1
+
+
 def test_delete_active_persona_returns_localized_conflict(tmp_path, monkeypatch) -> None:
     repo = PersonaRepository(str(tmp_path / "persona_registry.db"))
     asyncio.run(repo.init())

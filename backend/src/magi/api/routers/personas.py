@@ -332,17 +332,20 @@ async def create_persona(request: Request, payload: PersonaCreateRequest):
                 fallback="Invalid config_json",
             ),
         ) from None
-    persona_id = await repo.create(
-        config_json=payload.config_json,
-        locale=payload.locale,
-        slug=payload.slug,
-        persona_id=str(payload.persona_id) if payload.persona_id is not None else None,
-        reference_dossier_json=(
-            payload.reference_dossier.model_dump_json()
-            if payload.reference_dossier is not None
-            else None
-        ),
-    )
+    try:
+        persona_id = await repo.create(
+            config_json=payload.config_json,
+            locale=payload.locale,
+            slug=payload.slug,
+            persona_id=str(payload.persona_id) if payload.persona_id is not None else None,
+            reference_dossier_json=(
+                payload.reference_dossier.model_dump_json()
+                if payload.reference_dossier is not None
+                else None
+            ),
+        )
+    except PersonaConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     record, reference_dossier = await repo.get_snapshot(persona_id)
     return PersonaDetailResponse(
         data=PersonaDetailModel(
@@ -443,6 +446,7 @@ async def _update_persona_snapshot(
                 persona_id, name=payload.name, config_json=payload.config_json,
                 slug=payload.slug, avatar_path=payload.avatar_path, sort_order=payload.sort_order,
                 reference_dossier=payload.reference_dossier, expected_updated_at=payload.expected_updated_at,
+                clear_reference_dossier="reference_dossier" in payload.model_fields_set and payload.reference_dossier is None,
                 presentation_locale=presentation_locale, before_commit=refresh if active else None,
             )
         except (PersonaConflictError, KeyError):

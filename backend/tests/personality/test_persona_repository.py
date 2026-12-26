@@ -292,12 +292,13 @@ class TestPersonaRepository:
         assert stored.reference_fingerprint == "reference-fingerprint"
 
         refreshed = dossier.model_copy(update={"grounding_status": "insufficient", "sufficient": False})
-        await repo.create(
-            _SAMPLE_CONFIG,
-            slug="grounded",
-            persona_id=persona_id,
-            reference_dossier_json=refreshed.model_dump_json(),
-        )
+        with pytest.raises(PersonaConflictError, match="different draft"):
+            await repo.create(
+                _SAMPLE_CONFIG,
+                slug="grounded",
+                persona_id=persona_id,
+                reference_dossier_json=refreshed.model_dump_json(),
+            )
 
         stored = await repo.get_reference_dossier(persona_id)
         assert stored is not None
