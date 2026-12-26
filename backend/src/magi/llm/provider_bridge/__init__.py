@@ -9,6 +9,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, AsyncIterator, Dict, List, Optional
 
+from magi.core.deadline import current_deadline
 from ..base import LLMAdapter
 from ..output_limit import OutputLimitReached
 from ..request_budget import ModelWaitExpired, current_model_budget
@@ -385,7 +386,6 @@ class LLMProviderBridge:
                 thinking_depth=thinking_depth,
                 json_mode=json_mode,
                 timeout_seconds=timeout,
-                single_attempt=budget is not None,
                 event_context=event_context,
                 cache_system=cache_system,
                 before_dispatch=before_dispatch,
@@ -597,9 +597,18 @@ class _ProviderBridgeOperations(
     def __init__(self, host: LLMProviderBridge):
         self._host = host
 
-    async def check_dispatch(self) -> None:
+    async def dispatch_timeout(self, requested: float | None) -> float | None:
+        """Check authority and clamp I/O after queueing, preserving a shorter SDK default."""
         if self._host._before_dispatch is not None:
             await self._host._before_dispatch()
+        deadline = current_deadline()
+        if deadline is None:
+            return requested
+        remaining = deadline.remaining()
+        limit = requested if requested is not None else getattr(self.llm, "_timeout", None)
+        if isinstance(limit, (float, int)) and remaining >= limit:
+            return requested
+        return remaining
 
     @property
     def llm(self) -> LLMAdapter:

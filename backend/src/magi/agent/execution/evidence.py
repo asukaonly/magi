@@ -7,10 +7,11 @@ import json
 import re
 import time
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from .action_binding import ActionReceipt
 from .contracts import EvidenceRef
 
 
@@ -36,6 +37,7 @@ class ToolExecutionEvidence:
     tool_call_id: str | None = None
     created_at_ms: int = field(default_factory=lambda: int(time.time() * 1000))
     evidence_id: str = field(default_factory=lambda: uuid4().hex)
+    action_receipts: tuple[ActionReceipt, ...] = ()
 
     @property
     def uncertain(self) -> bool:
@@ -78,6 +80,7 @@ class ToolExecutionEvidence:
             "result": self.result,
             "tool_call_id": self.tool_call_id,
             "created_at_ms": self.created_at_ms,
+            "action_receipts": [asdict(receipt) for receipt in self.action_receipts],
         }
 
     @classmethod
@@ -94,6 +97,7 @@ class ToolExecutionEvidence:
                 str(value["tool_call_id"]) if value.get("tool_call_id") is not None else None
             ),
             created_at_ms=int(value["created_at_ms"]),
+            action_receipts=tuple(ActionReceipt(**row) for row in value["action_receipts"]),
         )
 
 

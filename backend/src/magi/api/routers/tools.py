@@ -184,18 +184,15 @@ def _build_tool_config_response(tool_name: str, tool) -> ToolConfigResponse:
     from ...config import get_config
     config = get_config()
 
-    # Get tool enabled status from config
-    tool_enabled = True
+    from ...tools.availability import tool_enabled
+
     if tool_name == "weather":
-        tool_enabled = config.tools.weather.enabled
         current_values["default_provider"] = config.tools.weather.default_provider
         current_values.update(_provider_current_values(config.tools.weather.providers, config_specs_raw))
     elif tool_name == "web-search":
-        tool_enabled = config.tools.web_search.enabled
         current_values["default_provider"] = config.tools.web_search.default_provider
         current_values.update(_provider_current_values(config.tools.web_search.providers, config_specs_raw))
     elif tool_name == "web-fetch":
-        tool_enabled = config.tools.web_fetch.enabled
         current_values.update({
             "allow_rfc2544_benchmark_range": config.tools.web_fetch.allow_rfc2544_benchmark_range,
             "allow_private_network": config.tools.web_fetch.allow_private_network,
@@ -210,7 +207,7 @@ def _build_tool_config_response(tool_name: str, tool) -> ToolConfigResponse:
         description=schema.description if schema else "",
         category=schema.category if schema else "general",
         version=schema.version if schema else "1.0.0",
-        enabled=tool_enabled,
+        enabled=tool_enabled(tool_name, config=config),
         is_ready=tool.is_ready(),
         is_multi_provider=is_multi_provider,
         providers=providers,

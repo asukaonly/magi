@@ -7,6 +7,9 @@ from collections.abc import Mapping
 from enum import Enum
 from typing import Any
 
+from magi.control.permission.classifier_rules import EXTERNAL_SEND_NAMES
+from magi.core.tool_scope import runs_project_code
+
 from .tool_effects import ToolEffectReplayPolicy
 
 
@@ -44,6 +47,16 @@ def resolve_tool_capability_metadata(
 ) -> ToolCapabilityMetadata:
     """Resolve declared tool effects, narrowing only for explicit read actions."""
 
+    if tool_name.startswith("skill_"):
+        metadata = tool_registry.get_skill_metadata(tool_name.removeprefix("skill_"))
+        if metadata is not None:
+            fork = metadata.context == "fork"
+            return ToolCapabilityMetadata(
+                name=tool_name,
+                effect_class=ToolEffectClass.EXTERNAL_WRITE if fork else ToolEffectClass.READ_ONLY,
+                replay_policy=ToolEffectReplayPolicy.NON_IDEMPOTENT if fork else ToolEffectReplayPolicy.READ_ONLY,
+                permission_class="authenticated",
+            )
     tool = None
     getter = getattr(tool_registry, "get_tool", None)
     if callable(getter):
@@ -87,6 +100,9 @@ def resolve_tool_capability_metadata(
     if isinstance(read_only_actions, list) and isinstance(action, str) and action in read_only_actions:
         effect_class = ToolEffectClass.READ_ONLY
         replay_policy = ToolEffectReplayPolicy.READ_ONLY
+    if tool_name in EXTERNAL_SEND_NAMES or runs_project_code(tool_name, arguments):
+        effect_class = ToolEffectClass.EXTERNAL_WRITE
+        replay_policy = ToolEffectReplayPolicy.NON_IDEMPOTENT
     raw_parameter = getattr(schema, "effect_idempotency_key_parameter", None)
     return ToolCapabilityMetadata(
         name=str(getattr(schema, "name", None) or tool_name),

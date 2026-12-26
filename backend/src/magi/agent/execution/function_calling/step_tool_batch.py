@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import re
 from contextlib import suppress
 from typing import Any, Coroutine
 
 from ....core.logger import get_logger
 from ....utils.model_context_messages import build_working_context_message
-from ...cancel import CancelToken
+from magi.control.cancel import CancelToken
+from ..plan_evidence import PlanEvidence
 from ..tool_effects import ToolEffectReplayPolicy
 from ..tool_metadata import ToolEffectClass
 from magi.runtime_trace.run_events import AgentRunEventType
@@ -82,7 +82,7 @@ class FunctionCallingToolBatchExecutor:
                 "save the usable draft before replying."
             )
             if guidance is not None:
-                self._driver._append_message(state.messages, guidance)
+                state.messages.append(guidance)
                 if state.model_context_port is not None:
                     await state.model_context_port.commit(
                         messages=state.messages,
@@ -113,7 +113,7 @@ class FunctionCallingToolBatchExecutor:
         if guidance is None:
             return
         state.tool_recovery_guidance_emitted = True
-        self._driver._append_message(state.messages, guidance)
+        state.messages.append(guidance)
         if state.model_context_port is not None:
             await state.model_context_port.commit(
                 messages=state.messages,
@@ -200,11 +200,6 @@ class FunctionCallingToolBatchExecutor:
                 iteration=iteration,
                 cancel_token=cancel_token,
             )
-            await self._apply_reasoning_depth_request(
-                state=state,
-                record=record,
-                iteration=iteration,
-            )
             records.append(record)
             terminal_outcome = await self._record_tool_execution(
                 state=state,
@@ -216,6 +211,9 @@ class FunctionCallingToolBatchExecutor:
             )
             if terminal_outcome is not None:
                 return records, terminal_outcome
+            await self._apply_reasoning_depth_request(
+                state=state, record=record, iteration=iteration,
+            )
         return records, None
 
     @staticmethod
@@ -309,7 +307,20 @@ class FunctionCallingToolBatchExecutor:
         raw_arguments = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
         fingerprint = self._driver._tool_call_fingerprint(tool_call.name, raw_arguments)
         if tool_call.name in state.suppressed_tool_names:
-            repeated_blocker = tool_call.name in state.repeated_blocker_tool_names
+            return ToolExecutionRecord(
+                tool_call=tool_call,
+                fingerprint=fingerprint,
+                result=ToolCallResult(
+                    tool_call_id=tool_call.id,
+                    tool_name=tool_call.name,
+                    success=False,
+                    error="Tool is unavailable for this run. Use only the evidence already gathered.",
+                    error_code="TOOL_SUPPRESSED",
+                ),
+            )
+        # Compare the provider name as sent, before resolving aliases. The
+        # registry may contain many more tools than this driver's surface.
+        if not any(tool["function"]["name"] == tool_call.name for tool in state.tools):
             return ToolExecutionRecord(
                 tool_call=tool_call,
                 fingerprint=fingerprint,
@@ -318,13 +329,10 @@ class FunctionCallingToolBatchExecutor:
                     tool_name=tool_call.name,
                     success=False,
                     error=(
-                        "Tool blocked after the same non-transient failure occurred "
-                        "multiple times in this run. Choose a different tool or finish "
-                        "with the evidence already gathered."
-                        if repeated_blocker
-                        else "Tool is unavailable for this run. Use only the evidence already gathered."
+                        "This function was not offered for the current decision. "
+                        "Use a supplied function or request discovery first."
                     ),
-                    error_code=("REPEATED_TOOL_BLOCKER" if repeated_blocker else "TOOL_SUPPRESSED"),
+                    error_code="TOOL_NOT_OFFERED",
                 ),
             )
         if fingerprint in state.failed_tool_call_fingerprints:
@@ -362,6 +370,12 @@ class FunctionCallingToolBatchExecutor:
                 execution_workspace=ctx.execution_workspace,
                 cancel_token=cancel_token,
                 recent_messages=state.messages,
+                allow_memory_lookup=state.allow_memory_lookup,
+                discovery_exclusions=frozenset(state.selected_tool_names) | state.suppressed_tool_names,
+                plan_evidence=(
+                    PlanEvidence.for_dispatch(state.tool_evidence, ctx.user_message or "")
+                    if tool_call.name == "todo_write" else None
+                ),
                 skill_preapproval_rules=ctx.skill_preapproval_rules,
             ),
         )
@@ -394,8 +408,8 @@ class FunctionCallingToolBatchExecutor:
             if tool_task in done:
                 return await tool_task
             tool_task.cancel()
-            with suppress(asyncio.CancelledError, Exception):
-                await tool_task
+            with suppress(asyncio.CancelledError):
+                return await tool_task
             return ToolCallResult(
                 tool_call_id=tool_call.id,
                 tool_name=tool_call.name,
@@ -425,6 +439,10 @@ class FunctionCallingToolBatchExecutor:
     ) -> FunctionCallingStepOutcome | None:
         result = record.result
         if result.error_code == "CANCELLED" or await cancel_token.is_cancelled():
+            if result.effect_state is not None:
+                await self._journal.record_execution(
+                    state=state, record=record, ctx=ctx, iteration=iteration, stopped=True,
+                )
             return await self._cancel_tool_batch(
                 ctx=ctx,
                 iteration=iteration,
@@ -437,9 +455,6 @@ class FunctionCallingToolBatchExecutor:
             # A successful mutation can repair the preconditions of earlier failures.
             # Authorization and the effect ledger still govern every new invocation.
             state.failed_tool_call_fingerprints.clear()
-            state.failure_signature_counts.clear()
-            state.suppressed_tool_names.difference_update(state.repeated_blocker_tool_names)
-            state.repeated_blocker_tool_names.clear()
         await self._journal.record_execution(
             state=state,
             record=record,
@@ -541,11 +556,7 @@ class FunctionCallingToolBatchExecutor:
         ]
         await self._driver._emit_loop_event(
             {
-                "stage": (
-                    "tools_suppressed_after_repeated_blocker"
-                    if newly_suppressed & state.repeated_blocker_tool_names
-                    else "tools_suppressed_after_terminal_error"
-                ),
+                "stage": "tools_suppressed_after_terminal_error",
                 "iteration": iteration,
                 "tool_names": sorted(newly_suppressed),
                 "error_codes": self._suppressed_error_codes(tool_results, newly_suppressed),
@@ -602,21 +613,15 @@ class FunctionCallingToolBatchExecutor:
         iteration_started_at_ms: int | None,
     ) -> FunctionCallingStepOutcome:
         state.consecutive_failed_tool_iterations += 1
-        repeated_blocker_detected = any(
-            result.tool_name in state.repeated_blocker_tool_names for result in tool_results
-        )
         replan_allowed = self._driver._should_allow_replan_after_failed_iteration(
             tool_results,
             consecutive_failed_tool_iterations=state.consecutive_failed_tool_iterations,
             available_tools=state.tools,
         )
-        if repeated_blocker_detected and not state.tools:
-            replan_allowed = False
         await self._emit_all_tools_failed_event(
             state=state,
             tool_results=tool_results,
             replan_allowed=replan_allowed,
-            repeated_blocker_detected=repeated_blocker_detected,
             ctx=ctx,
             iteration=iteration,
         )
@@ -636,7 +641,6 @@ class FunctionCallingToolBatchExecutor:
             ctx=ctx,
             iteration=iteration,
             iteration_started_at_ms=iteration_started_at_ms,
-            repeated_blocker_detected=repeated_blocker_detected,
         )
 
     async def _emit_all_tools_failed_event(
@@ -645,7 +649,6 @@ class FunctionCallingToolBatchExecutor:
         state: FunctionCallingStepState,
         tool_results: list[ToolCallResult],
         replan_allowed: bool,
-        repeated_blocker_detected: bool,
         ctx: StepExecutionContext,
         iteration: int,
     ) -> None:
@@ -655,7 +658,6 @@ class FunctionCallingToolBatchExecutor:
                 "iteration": iteration,
                 "replan_allowed": replan_allowed,
                 "consecutive_failed_iterations": state.consecutive_failed_tool_iterations,
-                "repeated_blocker_detected": repeated_blocker_detected,
                 "details": [build_tool_failure_summary(result) for result in tool_results],
                 "user_id": ctx.user_id,
                 "session_id": ctx.session_id,
@@ -689,7 +691,6 @@ class FunctionCallingToolBatchExecutor:
         ctx: StepExecutionContext,
         iteration: int,
         iteration_started_at_ms: int | None,
-        repeated_blocker_detected: bool,
     ) -> FunctionCallingStepOutcome:
         state.all_tools_failed = True
         await self._driver._complete_iteration_trace(
@@ -698,23 +699,12 @@ class FunctionCallingToolBatchExecutor:
             execution_agent_id=ctx.execution_agent_id,
             started_at_ms=iteration_started_at_ms,
             status="failed",
-            error_text=(
-                "Repeated tool blocker detected"
-                if repeated_blocker_detected
-                else "All requested tools failed"
-            ),
+            error_text="All requested tools failed",
         )
         return FunctionCallingStepOutcome(
             status="failed",
             iteration=iteration,
-            failure_reason=(
-                "REPEATED_TOOL_BLOCKER"
-                if repeated_blocker_detected
-                else self._driver._classify_final_failure(
-                    state.tool_failures,
-                    state.all_tools_failed,
-                )
-            ),
+            failure_reason=self._driver._classify_final_failure(state.tool_failures, state.all_tools_failed),
         )
 
     async def _cancel_tool_batch(
@@ -740,6 +730,11 @@ class FunctionCallingToolBatchExecutor:
         state: FunctionCallingStepState,
         record: ToolExecutionRecord,
     ) -> None:
+        if record.result.error_code == "TOOL_NOT_OFFERED":
+            # A later decision may legitimately request the same target and
+            # arguments after discovery. No execution has failed here.
+            state.tool_failures.append(build_tool_failure_summary(record.result))
+            return
         metadata = record.result.effect_metadata
         error_code = str(record.result.error_code or "").strip().upper()
         details = record.result.data if isinstance(record.result.data, dict) else {}
@@ -755,51 +750,5 @@ class FunctionCallingToolBatchExecutor:
         if not retryable_read:
             state.failed_tool_call_fingerprints.add(record.fingerprint)
         state.tool_failures.append(build_tool_failure_summary(record.result))
-        terminal_error_code = str(record.result.error_code or "").strip()
-        if terminal_error_code in self._driver._SUPPRESS_TOOL_AFTER_ERROR_CODES:
+        if error_code in self._driver._SUPPRESS_TOOL_AFTER_ERROR_CODES:
             state.suppressed_tool_names.add(record.result.tool_name)
-        self._record_repeated_blocker(state, record.result)
-
-    def _record_repeated_blocker(
-        self,
-        state: FunctionCallingStepState,
-        result: ToolCallResult,
-    ) -> None:
-        error_code = str(result.error_code or "").strip().upper()
-        # Invalid arguments do not make the tool unavailable. Exact failed-call
-        # fingerprints and the failed-iteration budget still bound repair attempts.
-        if error_code == "INVALID_PARAMETERS":
-            return
-        if error_code in self._driver._TRANSIENT_BLOCKER_ERROR_CODES or error_code in {
-            "REPEATED_FAILED_TOOL_CALL",
-            "REPEATED_TOOL_BLOCKER",
-            "TOOL_SUPPRESSED",
-        }:
-            return
-        signature = self._failure_signature(result)
-        count = state.failure_signature_counts.get(signature, 0) + 1
-        state.failure_signature_counts[signature] = count
-        if count < self._driver._REPEATED_BLOCKER_LIMIT:
-            return
-        state.repeated_blocker_tool_names.add(result.tool_name)
-        state.suppressed_tool_names.add(result.tool_name)
-
-    @classmethod
-    def _failure_signature(cls, result: ToolCallResult) -> str:
-        error_code = str(result.error_code or "UNKNOWN").strip().upper() or "UNKNOWN"
-        failure_reason = ""
-        if isinstance(result.data, dict):
-            failure_reason = str(result.data.get("failure_reason") or "").strip().upper()
-        detail = failure_reason or cls._normalize_failure_text(result.error)
-        return f"{result.tool_name.strip().lower()}|{error_code}|{detail}"
-
-    @staticmethod
-    def _normalize_failure_text(value: Any) -> str:
-        text = " ".join(str(value or "unknown error").lower().split())
-        text = re.sub(
-            r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
-            "<id>",
-            text,
-        )
-        text = re.sub(r"\b[0-9a-f]{16,}\b", "<id>", text)
-        return text[:240]

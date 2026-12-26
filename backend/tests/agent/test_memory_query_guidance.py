@@ -202,11 +202,15 @@ async def test_only_registered_guided_turns_request_a_written_reply(registered: 
 
 
 @pytest.mark.asyncio
-async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit_memory():
+@pytest.mark.parametrize("question,incident", [
+    ("What did I name the paper I submitted last week?", False),
+    ("My phone was stolen. Where did I put my watch?", True),
+])
+async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit_memory(question, incident):
     from magi.agent.task_agents.common import CapabilitySelection
     from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
 
-    context = _build_context("What did I name the paper I submitted last week?")
+    context = _build_context(question)
     admission = ChatTurnAdmissionService().resolve(context)
     handler = _build_handler()
     tools = ["current_time", "memory_query"]
@@ -214,7 +218,8 @@ async def test_personal_question_keeps_capabilities_but_skips_unrelated_implicit
         mode=None, context=context, admission=admission,
         capabilities=CapabilitySelection(tools=tools, reasoning="test"),
     ))
-    assert admission.verify_personal_fact and admission.required_memory_query is None
+    assert admission.reported_incident is incident
+    assert admission.verify_personal_fact is not incident and admission.required_memory_query is None
     assert handler._deps.context_service.calls[0]["allow_implicit_memory"] is False
     assert request.selected_tools == tools
     assert "without a completed query" in request.system_prompt

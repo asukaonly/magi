@@ -389,6 +389,12 @@ and commit of the staged databases and managed files. See the
 | `data/batch/batch.db` | batch | batch job and item manifests |
 | `data/memory/self_memory_v2.db` | (reserved) | — |
 
+Scheduler v7 disables user agent plans with caller or workspace information
+in mutable inputs and removes their scheduler bindings. Keep the definition
+and execution history for inspection. Recreate affected plans from an
+authorized conversation. Desktop plans without an attached conversation and
+system schedules retain their timing.
+
 Scheduler migration `v3` adds content-free creation receipts keyed by the client
 schedule identifier. A request fingerprint prevents identifier reuse with a
 different payload. Receipts survive schedule execution, deletion, and user-data
@@ -396,6 +402,14 @@ clear, so delayed retries cannot resurrect completed work; they contain no
 prompt or metadata text. Schedule read revisions use the definition's
 `updated_at` value. Runtime job binding changes leave that revision unchanged;
 conditional definition writes compare it inside an immediate SQLite transaction.
+
+Batch migration v3 removes the timer that could conflict with durable task
+ownership. It retains item evidence, attempts and decisions. In-flight items
+without reported outcomes move to review. Completed manifests remain closed.
+A resumable manifest requires a scoped owner, session, root and inline prompt.
+Those manifests pause for explicit resume. Incomplete plans and unsupported
+handlers fail closed. Former skill names remain historical metadata only.
+Downgrade restores columns without reviving leases or granting approval.
 
 ### Versioned startup work
 
@@ -798,7 +812,18 @@ body are frozen before delivery, and every attempt is claimed in the database.
 Pending rows are drained both after startup and by the bounded periodic
 outreach pass, so a live delivery failure does not require a process restart.
 Successful acknowledgement scrubs the private snapshot and removes it from
-pending work; retries retain the same task-attempt identity and wording.
+pending work. Retries retain the same task-attempt identity and wording.
+External background completion is limited to an accepted result or partial
+result of a verified external turn. Its private owner reference is part of
+the frozen intent fingerprint. Native tasks, failures and cancellations
+cannot acquire external recipients from a session lookup. A changed or
+revoked mapping drops the queued external delivery and scrubs its copy.
+Unbound pre-upgrade external rows cannot pass current identity validation.
+Each proactive send carries a deterministic delivery ID and uses the shared
+send timeout. The receipt must match the channel, delivery and session, carry
+a valid confirmation time and identify the provider message. A timeout or a
+mismatched receipt after dispatch leaves the attempt uncertain, with no
+automatic retry or delivery-log success.
 
 The relational reader delegates message and transcript deletion to
 [history cleanup](../chat-storage/src/magi_chat_storage/relational_read/history_cleanup.py)
@@ -947,7 +972,8 @@ The following revisions introduced the chat-clear, memory-projection and deliver
 |-------------|------|------------------------|
 | `chat` | `v21_outbound_redaction` | per-target delivery intents and content-scrubbing receipt retention |
 | `background_tasks` | `v4` | tool-effect intent/completion ledger with explicit uncertain crash recovery |
-| `batch` | `v2` | remove the unused inline-driver reconciliation limit while preserving job and item manifests |
+| `background_tasks` | `v6` | fence pre-upgrade work without a verifiable live grant. Preserve history and budgets, discard and scrub unbound completion snapshots, cancel protected pending rows on recovery and require a new request instead of retry |
+| `batch` | `v3` | retire handler aliases and item lease clocks, fence unfinished pre-upgrade work |
 | `channels` | `v3` | connection and thread scoped session bindings |
 | `runtime_trace` | `v12` | durable questions, atomic answer arbitration and frozen notification intents |
 | `message_queue` | `v7` | pending service full-clear transaction adopted before command recovery; success returns to an empty idle row |
@@ -1724,6 +1750,13 @@ modules. The import-linter chat-write-storage contract rejects application,
 agent, event, and outreach imports of concrete chat storage. Context assembly
 must use the injected reader; it cannot retarget a shared reader by mutating a
 database filename. Startup workspace claims consume a repository projection.
+
+Historical speech verification uses the transcript port's
+`load_completed_transcripts` with an explicit owner, session and turn IDs.
+The shared relational implementation checks session visibility and turn
+admission in the message query. The worker returns ordered message records
+grouped by turn, including replacement and visibility flags. A missing turn
+cannot prove authorship. Every verification pass reads current storage.
 
 Chat queries, session commands and delivery recovery use the same operation
 signatures for the bundled SQLite provider and external storage workers.

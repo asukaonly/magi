@@ -1,18 +1,16 @@
 """file_rollback - undo recent file_edit / file_write mutations."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
-from pathlib import Path
 from typing import Any, Dict
 
 from magi_plugin_sdk.workspace_cache import (
-    EditOp,
     EditRecord,
     SessionCache,
     SnapshotRef,
     resolve_session_cache,
 )
-from magi_plugin_sdk.fs import atomic_write_bytes
 from ...core.logger import get_logger
 from ..schema import (
     ParameterType,
@@ -23,7 +21,7 @@ from ..schema import (
     ToolResult,
     ToolSchema,
 )
-from ._file_validation import file_validation_target
+from ._file_mutation import FileRevision, publish_change
 
 logger = get_logger(__name__)
 
@@ -73,7 +71,6 @@ class FileRollbackTool(Tool):
                 ),
             ],
             timeout=10,
-            retry_on_failure=False,
             dangerous=True,
             effect_class="local_write",
             effect_replay_policy="reconcilable",
@@ -140,21 +137,30 @@ class FileRollbackTool(Tool):
 
         restored: list[dict[str, Any]] = []
         for rec in targets:
-            entry = self._restore_one(sc, rec, dry_run=dry_run)
+            entry = await self._restore_one(sc, rec, context, dry_run=dry_run)
             restored.append(entry)
             if not entry["ok"] and not dry_run:
                 break
 
+        failed = next((entry for entry in restored if not entry["ok"]), None)
+        uncertain = bool(failed and failed.get("uncertain"))
+        changed = not dry_run and any(entry["ok"] for entry in restored)
         return ToolResult(
-            success=True,
+            success=failed is None,
+            error=failed.get("error") if failed else None,
+            error_code=ToolErrorCode.WRITE_ERROR.value if failed else None,
+            operation_status="uncertain" if uncertain else None,
+            metadata={"effect_state": "committed" if changed else "none"},
             data={
                 "mode": mode,
                 "dry_run": dry_run,
                 "restored": restored,
                 "validation_targets": (
                     [
-                        file_validation_target(sc.root.workspace_root / path)
-                        for path in dict.fromkeys(entry["path"] for entry in restored if entry["ok"])
+                        {"path": str(sc.root.workspace_root / path), "content_sha256": digest}
+                        for path, digest in {
+                            row["path"]: row["restored_sha256"] for row in restored if row["ok"]
+                        }.items()
                     ]
                     if not dry_run else []
                 ),
@@ -198,67 +204,37 @@ class FileRollbackTool(Tool):
     @staticmethod
     def _relative_to_workspace(sc: SessionCache, file_path: str) -> str:
         return (
-            Path(file_path).resolve().relative_to(sc.root.workspace_root.resolve()).as_posix()
+            (sc.root.workspace_root / file_path).resolve().relative_to(sc.root.workspace_root.resolve()).as_posix()
         )
 
-    def _restore_one(
-        self,
-        sc: SessionCache,
-        rec: EditRecord,
-        *,
-        dry_run: bool,
+    async def _restore_one(
+        self, sc: SessionCache, rec: EditRecord, context: ToolExecutionContext, *, dry_run: bool,
     ) -> dict[str, Any]:
         absolute = sc.root.workspace_root / rec.path
+        details = {"path": rec.path, "before_op": rec.op}
         try:
-            snapshot_bytes = sc.read_snapshot(SnapshotRef(sha256=rec.snapshot_ref))
-        except Exception as exc:
-            logger.warning("file_rollback.snapshot_read_failed", exc_info=True)
-            return {
-                "path": rec.path,
-                "ok": False,
-                "error": f"snapshot unreadable: {exc}",
-                "before_op": rec.op,
-            }
-        if dry_run:
-            return {
-                "path": rec.path,
-                "ok": True,
-                "would_restore_bytes": len(snapshot_bytes),
-                "before_op": rec.op,
-            }
-        try:
-            current = absolute.read_bytes() if absolute.is_file() else b""
-            atomic_write_bytes(absolute, snapshot_bytes)
-            if absolute.read_bytes() != snapshot_bytes:
-                raise OSError("Restored content did not match the saved snapshot")
-        except Exception as exc:
-            logger.warning("file_rollback.write_failed", exc_info=True)
-            return {
-                "path": rec.path,
-                "ok": False,
-                "error": str(exc),
-                "before_op": rec.op,
-            }
-        try:
-            inverse_op: EditOp = "replace" if rec.op == "replace" else "write"
-            sha_before = hashlib.sha256(current).hexdigest()
-            new_ref = sc.write_snapshot(current)
-            sc.record_edit(
-                path=str(absolute),
-                op=inverse_op,
-                sha256_before=sha_before,
-                sha256_after=hashlib.sha256(snapshot_bytes).hexdigest(),
-                snapshot_ref=new_ref.sha256,
+            absolute.resolve().relative_to(sc.root.workspace_root.resolve())
+            data = await asyncio.to_thread(sc.read_snapshot, SnapshotRef(sha256=rec.snapshot_ref))
+            if rec.snapshot_ref != rec.sha256_before:
+                raise ValueError("Snapshot does not match the recorded source version")
+            if dry_run:
+                return {**details, "ok": True, "would_restore_bytes": len(data)}
+            revision = await asyncio.to_thread(
+                FileRevision.capture, absolute, context=context, require_read=False,
             )
-        except Exception:
-            logger.warning("file_rollback.audit_failed", exc_info=True)
+            if hashlib.sha256(revision.source or b"").hexdigest() != rec.sha256_after:
+                raise ValueError("File changed after the recorded edit. Inspect it before restoring.")
+            restored = await publish_change(
+                context, revision, data, op="replace" if rec.op == "replace" else "write", details={},
+            )
+            if not restored.success:
+                return {
+                    **details, "ok": False, "error": restored.error,
+                    "uncertain": restored.operation_status == "uncertain",
+                }
+        except Exception as exc:
+            logger.warning("file_rollback.restore_failed", exc_info=True)
+            return {**details, "ok": False, "error": str(exc)}
         return {
-            "path": rec.path,
-            "ok": True,
-            "restored_bytes": len(snapshot_bytes),
-            "restored_sha256": hashlib.sha256(snapshot_bytes).hexdigest(),
-            "before_op": rec.op,
+            **details, "ok": True, "restored_bytes": len(data), "restored_sha256": rec.sha256_before,
         }
-
-
-__all__ = ["FileRollbackTool"]

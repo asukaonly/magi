@@ -16,6 +16,8 @@ class BackgroundTaskFullClearOwner:
     owner deliberately has no execution API.
     """
 
+    accepting_work = False
+
     def __init__(self, *, store: Any) -> None:
         self._store = store
         self._boundary_lock = asyncio.Lock()

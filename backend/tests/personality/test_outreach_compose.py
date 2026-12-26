@@ -14,16 +14,16 @@ async def test_outreach_language_follows_center_preference_without_changing_the_
     bridge = MagicMock(chat=AsyncMock(return_value="Done."))
     monkeypatch.setattr(oc, "LLMProviderBridge", lambda _: bridge)
     monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: "en")
-    await oc.compose_outreach_line(kind="task_completed", title="检查", facts="OK")
+    await oc.compose_outreach_line(allow_model=True, kind="task_completed", title="检查", facts="OK")
     prompt = bridge.chat.await_args.kwargs["system_prompt"]
     assert "You are Iris" in prompt and "Write in English" in prompt
     assert source.name == "司辰"
     monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: "zh")
-    assert oc._fallback_template(kind="task_failed", title="name", facts="123") == "后台任务失败，123"
+    assert oc.render_outreach_line(kind="task_failed", facts="123") == "后台任务未能完成。"
 
 
 def _fallback_for(kind: str) -> str:
-    return oc._fallback_template(kind=kind, title="Find flights", facts="3 options")
+    return oc.render_outreach_line(kind=kind, facts="3 options")
 
 
 @pytest.mark.asyncio
@@ -33,6 +33,7 @@ async def test_fallback_when_persona_missing():
     with patch.object(oc, "get_current_personality_config", lambda: None), \
          patch.object(oc, "resolve_persona_config", AsyncMock(return_value=None)):
         out = await oc.compose_outreach_line(
+            allow_model=True,
             kind="task_completed", title="Find flights", facts="3 options", persona_name=None,
         )
     assert out == _fallback_for("task_completed")
@@ -47,9 +48,10 @@ async def test_fallback_when_llm_raises():
     with patch.object(oc, "resolve_persona_config", AsyncMock(return_value=cfg)), \
          patch.object(oc, "get_scenario_llm_pool", side_effect=RuntimeError("no pool")):
         out = await oc.compose_outreach_line(
-            kind="task_failed", title="Find flights", facts="rate limited", persona_name="Magi",
+            allow_model=True,
+            kind="task_completed", title="Find flights", facts="completed", persona_name="Magi",
         )
-    assert out == oc._fallback_template(kind="task_failed", title="Find flights", facts="rate limited")
+    assert out == oc.render_outreach_line(kind="task_completed", facts="completed")
 
 
 @pytest.mark.asyncio
@@ -66,6 +68,7 @@ async def test_uses_llm_output_when_available():
         oc, "get_scenario_llm_pool", return_value=pool
     ), patch.object(oc, "LLMProviderBridge", return_value=bridge):
         out = await oc.compose_outreach_line(
+            allow_model=True,
             kind="task_completed",
             title="机票",
             facts="3 个 < $400",
@@ -112,6 +115,7 @@ async def test_persona_name_none_uses_active_persona_not_fallback(monkeypatch):
     active_persona.set_current_personality("magi", cfg)
     try:
         out = await oc.compose_outreach_line(
+            allow_model=True,
             kind="task_completed", title="t", facts="f", persona_name=None,
         )
     finally:

@@ -342,3 +342,35 @@ async def test_dangerous_tool_allowed_by_gateway_runs(_stub_chat_store, resolver
     )
     assert result.success is True
     assert result.output_text == "wiped"
+
+
+@pytest.mark.asyncio
+async def test_native_command_needs_enablement_and_permission(tmp_path, monkeypatch):
+    from magi.config import get_config
+    from magi.tools.registry import ToolRegistry
+    from magi.tools.builtin.bash_tool import BashTool
+
+    path = tmp_path / "explicit.toml"
+    path.write_text('allow = ["bash"]')
+    registry = ToolRegistry()
+    registry.register(BashTool)
+    call = AsyncMock(return_value=ToolResult(success=True, data={"output": "ok"}))
+    monkeypatch.setattr(registry.get_tool("bash"), "execute", call)
+    gate = AsyncMock(wraps=_AllowingGateway().gate)
+    runner = CommandRunner(
+        registry=registry, resolver=UserInvocableResolver(whitelist_path=path),
+        permission_gateway_provider=lambda: SimpleNamespace(gate=gate),
+    )
+    request = dict(
+        user_id="user", session_id="session", tool_name="bash", arguments={"command": "echo ok"},
+        invocation_text="/bash echo ok", workspace=str(tmp_path),
+    )
+    assert not (await runner.run_tool_command(**request)).success
+    gate.assert_not_awaited()
+    call.assert_not_awaited()
+    monkeypatch.setattr(get_config().tools.bash, "enabled", True)
+    assert (await runner.run_tool_command(**request)).success
+    gate.assert_awaited_once()
+    call.assert_awaited_once()
+    context = call.await_args.args[1]
+    assert (context.env_vars["user_id"], context.env_vars["session_id"]) == ("user", "session")

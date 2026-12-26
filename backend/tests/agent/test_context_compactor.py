@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from magi.llm.provider_bridge import ProviderResponse
+from magi.agent.execution.compaction_prompt import render_summary_transcript
 from magi.agent.execution.context_compactor import (
     ContextCompactor,
     CompactionResult,
@@ -136,7 +138,7 @@ class TestGroupMessagesByUserTurn:
 
 def test_summary_renderer_replaces_inline_image_bytes_with_marker() -> None:
     image_data = "A" * 600_000
-    rendered = ContextCompactor._render_messages_for_summary(
+    rendered = render_summary_transcript(
         [
             {
                 "role": "user",
@@ -506,9 +508,9 @@ class TestRuleBasedCompact:
 class TestLLMCompact:
     @pytest.mark.asyncio
     async def test_llm_compact_success(self) -> None:
-        fake_response = SimpleNamespace(content="Primary request: inspect the repository.")
+        fake_response = ProviderResponse(content="Primary request: inspect the repository.")
         mock_bridge = AsyncMock()
-        mock_bridge.chat = AsyncMock(return_value=fake_response)
+        mock_bridge.chat_response = AsyncMock(return_value=fake_response)
 
         fake_adapter = SimpleNamespace()
         fake_pool = SimpleNamespace(get=lambda scenario: fake_adapter)
@@ -526,14 +528,14 @@ class TestLLMCompact:
         assert "[context compacted]" in result.messages[0]["content"]
         assert "Primary request" in result.summary_text
         assert c._consecutive_failures == 0
-        system_prompt = mock_bridge.chat.await_args.kwargs["system_prompt"]
+        system_prompt = mock_bridge.chat_response.await_args.kwargs["system_prompt"]
         assert "one structured plain-text summary only" in system_prompt
         assert "<analysis>" not in system_prompt
 
     @pytest.mark.asyncio
     async def test_initial_history_summary_keeps_recent_user_turns_complete(self) -> None:
         mock_bridge = AsyncMock()
-        mock_bridge.chat = AsyncMock(return_value=SimpleNamespace(content="summary"))
+        mock_bridge.chat_response = AsyncMock(return_value=ProviderResponse(content="summary"))
         fake_pool = SimpleNamespace(get=lambda scenario: SimpleNamespace())
         compactor = ContextCompactor(context_window=200_000, scenario_llm_pool=fake_pool)
         messages = _make_messages(10)
@@ -546,7 +548,7 @@ class TestLLMCompact:
 
         assert result.compacted is True
         assert result.messages[1:] == messages[-6:]
-        summary_prompt = mock_bridge.chat.await_args.kwargs["messages"][0]["content"]
+        summary_prompt = mock_bridge.chat_response.await_args.kwargs["messages"][0]["content"]
         assert "user message 0" in summary_prompt
         assert "assistant reply 3" in summary_prompt
         assert "user message 4" not in summary_prompt
@@ -554,7 +556,7 @@ class TestLLMCompact:
     @pytest.mark.asyncio
     async def test_llm_summary_retains_only_complete_rounds_that_fit_tail_budget(self) -> None:
         mock_bridge = AsyncMock()
-        mock_bridge.chat = AsyncMock(return_value=SimpleNamespace(content="summary"))
+        mock_bridge.chat_response = AsyncMock(return_value=ProviderResponse(content="summary"))
         fake_pool = SimpleNamespace(get=lambda scenario: SimpleNamespace())
         compactor = ContextCompactor(context_window=32_000, scenario_llm_pool=fake_pool)
         messages: list[dict[str, Any]] = [{"role": "user", "content": "inspect"}]
@@ -583,7 +585,7 @@ class TestLLMCompact:
         assert result.compacted is True
         assert result.messages[1] is messages[0]
         assert result.messages[2:] == messages[-2:]
-        summary_prompt = mock_bridge.chat.await_args.kwargs["messages"][0]["content"]
+        summary_prompt = mock_bridge.chat_response.await_args.kwargs["messages"][0]["content"]
         assert "result-3" in summary_prompt
         assert "result-4" not in summary_prompt
 
@@ -615,7 +617,7 @@ class TestLLMCompact:
     @pytest.mark.asyncio
     async def test_tool_round_summary_keeps_latest_user_request_verbatim(self) -> None:
         mock_bridge = AsyncMock()
-        mock_bridge.chat = AsyncMock(return_value=SimpleNamespace(content="summary"))
+        mock_bridge.chat_response = AsyncMock(return_value=ProviderResponse(content="summary"))
         fake_pool = SimpleNamespace(get=lambda scenario: SimpleNamespace())
         compactor = ContextCompactor(context_window=200_000, scenario_llm_pool=fake_pool)
         current_request = "inspect the repository exactly as requested"
@@ -647,13 +649,13 @@ class TestLLMCompact:
             for message in result.messages
             if message.get("content") == current_request
         ] == [current_request]
-        summary_prompt = mock_bridge.chat.await_args.kwargs["messages"][0]["content"]
+        summary_prompt = mock_bridge.chat_response.await_args.kwargs["messages"][0]["content"]
         assert current_request not in summary_prompt
 
     @pytest.mark.asyncio
     async def test_summary_never_absorbs_runtime_owned_context(self) -> None:
         mock_bridge = AsyncMock()
-        mock_bridge.chat = AsyncMock(return_value=SimpleNamespace(content="summary"))
+        mock_bridge.chat_response = AsyncMock(return_value=ProviderResponse(content="summary"))
         fake_pool = SimpleNamespace(get=lambda scenario: SimpleNamespace())
         compactor = ContextCompactor(context_window=200_000, scenario_llm_pool=fake_pool)
         runtime_state = build_runtime_world_state_message("Local date: 2026-08-26")
@@ -691,7 +693,7 @@ class TestLLMCompact:
         assert runtime_state in result.messages
         assert working_context in result.messages
         assert launch_context in result.messages
-        summary_prompt = mock_bridge.chat.await_args.kwargs["messages"][0]["content"]
+        summary_prompt = mock_bridge.chat_response.await_args.kwargs["messages"][0]["content"]
         assert runtime_state["content"] not in summary_prompt
         assert working_context["content"] not in summary_prompt
         assert launch_context["content"] not in summary_prompt
@@ -748,10 +750,10 @@ class TestLLMCompact:
             )
         )
         mock_bridge = AsyncMock()
-        mock_bridge.chat = AsyncMock(
+        mock_bridge.chat_response = AsyncMock(
             side_effect=[
-                SimpleNamespace(content="partial summary"),
-                SimpleNamespace(content="final cumulative summary"),
+                ProviderResponse(content="partial summary"),
+                ProviderResponse(content="final cumulative summary"),
             ]
         )
         compactor = ContextCompactor(
@@ -766,8 +768,8 @@ class TestLLMCompact:
             summary = await compactor._call_summariser("x" * 120_000)
 
         assert summary == "final cumulative summary"
-        assert mock_bridge.chat.await_count == 2
-        second_prompt = mock_bridge.chat.await_args_list[1].kwargs["messages"][0]["content"]
+        assert mock_bridge.chat_response.await_count == 2
+        second_prompt = mock_bridge.chat_response.await_args_list[1].kwargs["messages"][0]["content"]
         assert "partial summary" in second_prompt
 
     @pytest.mark.asyncio
@@ -785,7 +787,7 @@ class TestLLMCompact:
             )
         )
         mock_bridge = AsyncMock()
-        mock_bridge.chat = AsyncMock(return_value=SimpleNamespace(content="summary"))
+        mock_bridge.chat_response = AsyncMock(return_value=ProviderResponse(content="summary"))
         compactor = ContextCompactor(
             context_window=32_000,
             scenario_llm_pool=fake_pool,
@@ -798,15 +800,15 @@ class TestLLMCompact:
             summary = await compactor._call_summariser("conversation")
 
         assert summary == "summary"
-        assert mock_bridge.chat.await_args.kwargs["max_tokens"] == 4_096
-        assert "within 4096 tokens" in mock_bridge.chat.await_args.kwargs["system_prompt"]
+        assert mock_bridge.chat_response.await_args.kwargs["max_tokens"] == 4_096
+        assert "within 4096 tokens" in mock_bridge.chat_response.await_args.kwargs["system_prompt"]
 
     @pytest.mark.asyncio
     async def test_empty_summary_never_replaces_history(self) -> None:
         fake_adapter = SimpleNamespace()
         fake_pool = SimpleNamespace(get=lambda scenario: fake_adapter)
         mock_bridge = AsyncMock()
-        mock_bridge.chat = AsyncMock(return_value=SimpleNamespace(content="   "))
+        mock_bridge.chat_response = AsyncMock(return_value=ProviderResponse(content="   "))
         compactor = ContextCompactor(
             context_window=200_000,
             scenario_llm_pool=fake_pool,
@@ -819,7 +821,7 @@ class TestLLMCompact:
         ):
             result = await compactor.compact(messages)
 
-        mock_bridge.chat.assert_awaited_once()
+        mock_bridge.chat_response.assert_awaited_once()
         assert result.compacted is True
         assert "[context truncated]" in result.messages[0]["content"]
         assert result.messages[1:] == [messages[0], *messages[-9:]]
@@ -831,7 +833,7 @@ class TestLLMCompact:
         fake_adapter = SimpleNamespace()
         fake_pool = SimpleNamespace(get=lambda scenario: fake_adapter)
         mock_bridge = AsyncMock()
-        mock_bridge.chat = AsyncMock(return_value=SimpleNamespace(content="summary"))
+        mock_bridge.chat_response = AsyncMock(return_value=ProviderResponse(content="summary"))
         compactor = ContextCompactor(
             context_window=128_000,
             scenario_llm_pool=fake_pool,
@@ -849,7 +851,7 @@ class TestLLMCompact:
             result = await compactor.compact(messages)
 
         assert result.compacted is True
-        mock_bridge.chat.assert_not_awaited()
+        mock_bridge.chat_response.assert_not_awaited()
         assert "[context truncated]" in result.messages[0]["content"]
         assert result.messages[1:] == messages
 
@@ -875,11 +877,28 @@ class TestLLMCompact:
 
 
 class TestRenderMessagesForSummary:
+    def test_native_replay_and_nested_media_are_excluded(self) -> None:
+        messages = [
+            {"role": "assistant", "content": [
+                {"type": "thinking", "thinking": "secret draft", "signature": "secret signature"},
+                {"type": "output_text", "text": "visible answer"},
+                {"type": "provider_extension", "opaque": "secret bytes"},
+            ], "responses_replay": [{"encrypted_content": "secret replay"}]},
+            {"role": "user", "content": [{"type": "tool_result", "content": [
+                {"type": "image", "source": {"data": "secret image"}},
+                {"type": "text", "text": "visible result"},
+            ]}]},
+        ]
+
+        rendered = render_summary_transcript(messages)
+        assert "secret" not in rendered
+        assert "visible answer" in rendered and "visible result" in rendered
+        assert "[image input]" in rendered
+
     def test_tool_result_is_not_truncated_again_before_summary(self) -> None:
         long_content = "result-start-" + ("x" * 3000) + "-result-end"
         msgs = [{"role": "tool", "tool_call_id": "t1", "content": long_content}]
-        c = ContextCompactor()
-        rendered = c._render_messages_for_summary(msgs)
+        rendered = render_summary_transcript(msgs)
         assert long_content in rendered
         assert "result-start" in rendered
         assert "result-end" in rendered
@@ -898,9 +917,7 @@ class TestRenderMessagesForSummary:
                 ],
             }
         ]
-        c = ContextCompactor()
-
-        rendered = c._render_messages_for_summary(msgs)
+        rendered = render_summary_transcript(msgs)
 
         assert long_query in rendered
         assert "query-start" in rendered
@@ -924,9 +941,7 @@ class TestRenderMessagesForSummary:
                 ],
             }
         ]
-        c = ContextCompactor()
-
-        rendered = c._render_messages_for_summary(msgs)
+        rendered = render_summary_transcript(msgs)
 
         assert "search" in rendered
         assert "call-1" in rendered
@@ -949,7 +964,7 @@ class TestRenderMessagesForSummary:
         ],
     )
     def test_summary_renderer_preserves_roles_text_and_tool_arguments(self, message, expected):
-        assert ContextCompactor._render_messages_for_summary([message]) == expected
+        assert render_summary_transcript([message]) == expected
 
 
 # ---------------------------------------------------------------------------
@@ -976,16 +991,16 @@ class TestEventEmission:
             events.append(payload)
 
         callback = async_callback if callback_kind == "async" else sync_callback
-        bridge = SimpleNamespace(chat=AsyncMock(return_value=SimpleNamespace(content="summary")))
+        bridge = SimpleNamespace(chat_response=AsyncMock(return_value=ProviderResponse(content="summary")))
         pool = SimpleNamespace(get=lambda scenario: SimpleNamespace())
         monkeypatch.setattr(
-            "magi.agent.execution.context_compactor.LLMProviderBridge", lambda adapter: bridge
+            "magi.agent.execution.context_compactor.LLMProviderBridge", lambda adapter, before_dispatch: bridge
         )
         monkeypatch.setattr("magi.agent.execution.context_compactor.time.monotonic", lambda: 100.0)
         c = ContextCompactor(context_window=200_000, scenario_llm_pool=pool, on_event=callback)
         messages = _make_round_messages(6)
         result = await c.compact(messages)
-        bridge.chat.assert_awaited_once()
+        bridge.chat_response.assert_awaited_once()
         assert result.compacted is True and result.summary_text == "summary"
         assert result.messages[1:] == [messages[0], *messages[-5:]]
         assert events == [
@@ -1032,3 +1047,76 @@ class TestGetUsage:
         c.begin_run()
         assert c.get_usage() is None
         assert c.should_compact([]) is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("summary", [False, True])
+async def test_active_user_corrections_survive_under_pressure_and_repeated_compaction(summary):
+    pool = SimpleNamespace(get=lambda _: SimpleNamespace()) if summary else None
+    compactor = ContextCompactor(context_window=8192, scenario_llm_pool=pool)
+    active = [
+        {"role": "user", "content": "Keep originals. Analyze both months."},
+        {"role": "user", "content": "Only November."},
+        {"role": "user", "content": "No external delivery."},
+    ]
+    messages = [{"role": "user", "content": "Previous turn."}, {"role": "assistant", "content": "Earlier"}]
+    for index, entry in enumerate(active):
+        messages.append(entry)
+        messages.extend(_make_round_messages(9)[1:])
+    with patch.object(compactor, "_call_summariser", new_callable=AsyncMock, return_value="Old tools") as summarize:
+        result = await compactor.compact(messages, active_instruction_count=3)
+        again = await compactor.compact(result.messages + _make_round_messages(8)[1:], active_instruction_count=3)
+    for step in (result, again):
+        assert step.compacted
+        assert [m for m in step.messages if m in active] == active
+        assert all(any(m is expected for m in step.messages) for expected in active)
+        assert [m["tool_call_id"] for m in step.messages if m["role"] == "tool"] == [
+            c["id"] for m in step.messages for c in m.get("tool_calls", [])
+        ]
+    if summary:
+        assert summarize.await_count == 2
+        assert all(item["content"] not in str(summarize.await_args_list) for item in active)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("revoked", [False, True])
+async def test_summary_uses_real_bridge_with_authorization_and_budget(revoked):
+    from magi.agent.execution.journal import AgentRunJournal
+    from magi.agent.execution.model_attempt import ModelDecision
+    from magi.agent.execution.task_budget import task_execution_budget_scope
+
+    async def verify():
+        if revoked:
+            raise PermissionError("Source withdrawn")
+
+    adapter = SimpleNamespace(
+        model_name="offline", provider_name="test", chat=AsyncMock(return_value="SUMMARY of OLD_FACT"),
+    )
+    resolved = ResolvedModel(adapter, ModelContextProfile("test", "offline", 64_000, 8192))
+    events = []
+    compactor = ContextCompactor(
+        context_window=8192, scenario_llm_pool=SimpleNamespace(resolve=lambda _: resolved),
+        before_dispatch=verify, on_event=events.append,
+    )
+    messages = [
+        {"role": role, "content": f"turn{i}: " + ("OLD_FACT" if not i else "delivery ") + "go " * 800}
+        for i in range(10) for role in ("user", "assistant")
+    ]
+    messages.append({"role": "user", "content": "LATEST_QUESTION"})
+    journal = AgentRunJournal(run_id="run", turn_id="turn", session_id="session", user_id="owner")
+    async with task_execution_budget_scope() as budget:
+        for _ in range(4):
+            result = await compactor.compact(messages, decision=ModelDecision(journal, 4, 1, "context_compaction"))
+            assert result.compacted
+            assert result.messages[-1] is messages[-1]
+            if not revoked:
+                assert result.summary_text == "SUMMARY of OLD_FACT"
+        assert budget.llm_calls == 1 + len(journal.events)
+    if revoked:
+        adapter.chat.assert_not_awaited()
+        assert any(item["stage"] == "context_compaction_failed" for item in events)
+    else:
+        assert len(journal.events) == adapter.chat.await_count == 4
+        assert not compactor._consecutive_failures
+    assert all(event.payload["call_reason"] == "context_compaction" for event in journal.events)
+    assert "OLD_FACT" not in str(journal.events)

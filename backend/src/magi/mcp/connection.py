@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+from magi.core.deadline import Deadline
 import enum
 import itertools
 import json
 import logging
-import os
 from typing import Any, Callable
 
-from magi_plugin_sdk.subprocess import hidden_process_kwargs
+from magi_plugin_sdk.process_launch import minimal_process_env
+from magi_plugin_sdk.subprocess import ManagedSubprocess
 
 from .config import StdioTransport
 from .log_security import (
@@ -58,13 +59,19 @@ class MCPConnection:
 
     async def request(self, method: str, params: Any, *, timeout: float) -> Any:
         rid = next(self._id_seq)
-        fut: asyncio.Future = asyncio.get_event_loop().create_future()
-        self._pending[rid] = fut
-        await self._send_raw(JsonRpcRequest(id=rid, method=method, params=params))
-        try:
-            return await asyncio.wait_for(fut, timeout=timeout)
-        finally:
-            self._pending.pop(rid, None)
+        fut = asyncio.get_running_loop().create_future()
+
+        async def exchange() -> Any:
+            self._pending[rid] = fut
+            try:
+                await self._send_raw(JsonRpcRequest(id=rid, method=method, params=params))
+                return await fut
+            finally:
+                self._pending.pop(rid, None)
+                if not fut.done():
+                    fut.cancel()
+
+        return await Deadline.after(timeout, source="mcp_request").run(exchange)
 
     async def notify(self, method: str, params: Any = None) -> None:
         await self._send_raw(JsonRpcNotification(method=method, params=params))
@@ -86,7 +93,7 @@ class MCPConnection:
     async def _dispatch(self, msg: Message) -> None:
         if isinstance(msg, JsonRpcResponse):
             fut = self._pending.get(msg.id)
-            if fut is None:
+            if fut is None or fut.done():
                 logger.warning("MCP response for unknown id=%s", msg.id)
                 return
             if msg.error is not None:
@@ -122,7 +129,7 @@ class StdioConnection(MCPConnection):
         # backend startup can match orphaned MCP servers back to their
         # configured server.id.
         self._label = label
-        self._managed: Any = None  # ManagedSubprocess | None
+        self._managed: ManagedSubprocess | None = None
         self._proc: asyncio.subprocess.Process | None = None
         self._reader_task: asyncio.Task | None = None
         self._stderr_task: asyncio.Task | None = None
@@ -137,57 +144,28 @@ class StdioConnection(MCPConnection):
         ]
 
     async def _start_transport(self) -> None:
-        env = {**os.environ, **self._t.env}
-        argv = [self._t.command, *self._t.args]
-        try:
-            from magi_plugin_sdk.subprocess import ManagedSubprocess
-        except ImportError:
-            ManagedSubprocess = None  # type: ignore[assignment]
-
-        if ManagedSubprocess is not None:
-            self._managed = await ManagedSubprocess.spawn(
-                argv,
-                label=self._label,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                cwd=self._t.cwd or None,
-                env=env,
-            )
-            self._proc = self._managed.proc
-        else:
-            self._proc = await asyncio.create_subprocess_exec(
-                *argv,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                cwd=self._t.cwd or None,
-                env=env,
-                **hidden_process_kwargs(),
-            )
+        self._managed = await ManagedSubprocess.spawn(
+            [self._t.command, *self._t.args],
+            label=self._label,
+            cwd=self._t.cwd or None,
+            env={**minimal_process_env(), **self._t.env},
+        )
+        self._proc = self._managed.proc
         self.state = ConnectionState.CONNECTED
         self._reader_task = asyncio.create_task(self._read_loop())
         self._stderr_task = asyncio.create_task(self._stderr_loop())
 
     async def _stop_transport(self) -> None:
-        if self._proc is None:
+        if self._managed is None:
             return
         try:
-            if self._managed is not None:
-                # ManagedSubprocess owns the SIGTERM→SIGKILL escalation
-                # and removes the registry entry.
-                await self._managed.shutdown(
-                    sigterm_grace_seconds=2.0,
-                    sigkill_grace_seconds=1.0,
-                )
-            elif self._proc.returncode is None:
-                self._proc.terminate()
-                try:
-                    await asyncio.wait_for(self._proc.wait(), timeout=2.0)
-                except asyncio.TimeoutError:
-                    self._proc.kill()
-                    await self._proc.wait()
+            await self._managed.shutdown(
+                sigterm_grace_seconds=2.0,
+                sigkill_grace_seconds=1.0,
+            )
         finally:
+            self._managed = None
+            self._proc = None
             for t in (self._reader_task, self._stderr_task):
                 if t is not None:
                     t.cancel()
@@ -264,7 +242,6 @@ class HttpConnection(MCPConnection):
         self._client = None  # type: ignore[assignment]
         self._session_id: str | None = None
         self._listen_task: asyncio.Task | None = None
-        self._post_tasks: set[asyncio.Task] = set()
 
     async def _start_transport(self) -> None:
         import httpx
@@ -278,83 +255,38 @@ class HttpConnection(MCPConnection):
     async def _stop_transport(self) -> None:
         if self._listen_task is not None:
             self._listen_task.cancel()
-        for t in list(self._post_tasks):
-            t.cancel()
+            await asyncio.gather(self._listen_task, return_exceptions=True)
+            self._listen_task = None
         if self._client is not None:
             await self._client.aclose()
         self.state = ConnectionState.DISCONNECTED
 
     async def _send_raw(self, msg: Message) -> None:
-        # The base class invokes _send_raw inside request() and immediately
-        # awaits the pending future. Networking must therefore happen in a
-        # background task so that request()'s wait_for can observe the result.
-        task = asyncio.create_task(self._post(msg))
-        self._post_tasks.add(task)
-        task.add_done_callback(self._post_tasks.discard)
-
-    async def _post(self, msg: Message) -> None:
-        import httpx
-
+        """Own the inline POST and close the stream on reply, cancellation or timeout."""
         assert self._client is not None
         body = json.loads(encode_message(msg).rstrip(b"\n"))
-        headers = {
-            "Accept": "application/json, text/event-stream",
-            "Content-Type": "application/json",
-        }
+        headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
         if self._session_id is not None:
             headers["Mcp-Session-Id"] = self._session_id
-        try:
-            resp = await self._client.post(
-                self._t.url, json=body, headers=headers
-            )
-        except httpx.HTTPError as exc:
-            await self._fail_request(msg, exc)
-            return
-
-        sid = resp.headers.get("mcp-session-id")
-        if sid:
-            register_mcp_runtime_secrets([sid])
-            self._session_id = sid
-
-        if resp.status_code == 202:
-            await resp.aread()
-            return
-        if resp.status_code >= 400:
-            text = (await resp.aread()).decode("utf-8", errors="replace")
-            await self._fail_request(
-                msg, RuntimeError(f"HTTP {resp.status_code}: {text}")
-            )
-            return
-
-        ctype = resp.headers.get("content-type", "")
-        if ctype.startswith("application/json"):
-            raw = await resp.aread()
-            try:
-                await self._dispatch(parse_message(raw))
-            except Exception as exc:
-                logger.error(
-                    "invalid inline JSON response | traceback=%s",
-                    redact_mcp_traceback(exc),
-                )
-        elif ctype.startswith("text/event-stream"):
-            async for raw in _iter_sse_data(resp):
-                try:
-                    await self._dispatch(parse_message(raw))
-                except Exception as exc:
-                    logger.error(
-                        "invalid SSE event | traceback=%s",
-                        redact_mcp_traceback(exc),
-                    )
-        else:
-            await self._fail_request(
-                msg, RuntimeError(f"unexpected content-type: {ctype!r}")
-            )
-
-    async def _fail_request(self, msg: Message, exc: BaseException) -> None:
-        if isinstance(msg, JsonRpcRequest):
-            fut = self._pending.get(msg.id)
-            if fut is not None and not fut.done():
-                fut.set_exception(exc)
+        async with self._client.stream("POST", self._t.url, json=body, headers=headers) as response:
+            if sid := response.headers.get("mcp-session-id"):
+                register_mcp_runtime_secrets([sid])
+                self._session_id = sid
+            if response.status_code == 202:
+                return
+            if response.status_code >= 400:
+                raise RuntimeError(f"MCP HTTP {response.status_code}")
+            ctype = response.headers.get("content-type", "")
+            if ctype.startswith("application/json"):
+                await self._dispatch(parse_message(await response.aread()))
+            elif ctype.startswith("text/event-stream"):
+                async for raw in _iter_sse_data(response):
+                    event = parse_message(raw)
+                    await self._dispatch(event)
+                    if isinstance(msg, JsonRpcRequest) and isinstance(event, JsonRpcResponse) and event.id == msg.id:
+                        return
+            else:
+                raise RuntimeError(f"Unexpected MCP response content type: {ctype!r}")
 
     async def _listen_loop(self) -> None:
         """Open a GET SSE stream for server-initiated messages.

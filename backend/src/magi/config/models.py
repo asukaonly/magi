@@ -13,7 +13,6 @@ from urllib.parse import quote
 from .storage_models import StructuredStorageSettings
 from .speech import SpeechSettings
 from .pricing_models import LLMModelCostModel as LLMModelCostModel
-from .constants import DEFAULT_MAX_TOKENS, MIN_MAX_TOKENS
 from .memory_models import (
     CrossEncoderSettings as CrossEncoderSettings,
     EmbeddingBackend as EmbeddingBackend,
@@ -333,8 +332,6 @@ class LLMSettings(BaseModel):
             ),
         }
     )
-    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
-    max_tokens: int = Field(default=DEFAULT_MAX_TOKENS, ge=MIN_MAX_TOKENS)
     timeout: int = Field(default=60, ge=1)
     model_runtime_overrides: Dict[str, LLMConcurrencyOverrideSettings] = Field(default_factory=dict)
 
@@ -401,33 +398,22 @@ class RuntimeSettings(BaseModel):
 
     router_restart_backoff_seconds: float = Field(default=1.0, ge=0.1)
     task_agent_queue_maxsize: int = Field(default=100, ge=1)
-    task_agent_enqueue_timeout_ms: float = Field(default=100.0, ge=1.0)
+    task_agent_enqueue_timeout_ms: float = Field(default=100.0, ge=1.0, allow_inf_nan=False)
     task_agent_manager_idle_ttl_seconds: float = Field(default=1800.0, ge=60.0)
     task_agent_manager_max_dynamic_instances: int = Field(default=100, ge=1)
     chat_history_cache_max_sessions: int = Field(default=500, ge=1)
 
 
 class BackgroundTasksSettings(BaseModel):
-    """Background-task subsystem configuration.
+    """Runtime-wide admission and resource policy for background execution."""
 
-    Controls the detach-and-run pipeline that lets a chat session spawn
-    long-running work without blocking the foreground turn loop. The
-    ``enabled`` flag is a hard kill-switch: when ``false`` the dispatcher
-    short-circuits to a foreground decision and the manager is still
-    constructed but never receives work.
-    """
-
-    enabled: bool = Field(default=True, description="Feature flag; default on.")
+    enabled: bool = Field(default=True, description="Allow new background attempts and queued execution.")
     max_concurrent: int = Field(
         default=2, ge=1, description="Hard cap on simultaneously running tasks."
     )
-    queue_when_full: bool = Field(
-        default=True,
-        description="Queue tasks when at cap; when false, falls back to foreground.",
-    )
     default_task_timeout_seconds: int = Field(
         default=1800,
-        ge=60,
+        ge=1,
         description="Wall-clock timeout applied to each attempt.",
     )
     history_retention_days: int = Field(
@@ -572,9 +558,17 @@ class WebFetchToolSettings(BaseModel):
         return self.providers.get(provider_name, ProviderConfig())
 
 
+class NativeShellSettings(BaseModel):
+    """Host command execution requires an explicit user opt-in."""
+
+    enabled: bool = False
+
+
 class ToolsSettings(BaseModel):
     """Tools configuration."""
 
+    bash: NativeShellSettings = Field(default_factory=NativeShellSettings)
+    powershell: NativeShellSettings = Field(default_factory=NativeShellSettings)
     weather: WeatherToolSettings = Field(default_factory=WeatherToolSettings)
     web_search: WebSearchToolSettings = Field(default_factory=WebSearchToolSettings)
     web_fetch: WebFetchToolSettings = Field(default_factory=WebFetchToolSettings)

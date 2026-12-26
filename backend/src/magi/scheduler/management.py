@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
-from typing import Any
+from datetime import datetime
+from typing import Any, Literal
 from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .contracts import (
     ScheduleDefinition,
@@ -19,8 +21,10 @@ from .service import SchedulerService
 
 USER_SCHEDULE_OWNER_KIND = "agent_created"
 USER_AGENT_TARGET_KIND = "agent_task"
+SCOPE_FIELDS = frozenset({
+    "user_id", "session_id", "workspace_path", "created_by_agent", "owner_kind", "allow_memory_lookup",
+})
 MIN_INTERVAL_SECONDS = 60.0
-DEFAULT_TIMEOUT_SECONDS = 1800
 DEFAULT_MAX_ITERATIONS = 50
 MAX_PROMPT_LENGTH = 16000
 
@@ -33,14 +37,51 @@ class SchedulePermissionError(PermissionError):
     """Raised when a request tries to mutate a non-user schedule."""
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class ScheduleActorContext:
     """Actor metadata copied into agent-created schedules."""
 
-    agent_id: str = "agent"
-    user_id: str = "local_user"
-    session_id: str = ""
-    workspace_path: str | None = None
+    agent_id: str
+    user_id: str
+    session_id: str
+    workspace_path: str
+
+    def __post_init__(self) -> None:
+        if not self.user_id or not self.session_id or not self.workspace_path:
+            raise SchedulePermissionError("A foreground conversation and workspace are required")
+
+    @classmethod
+    def origin(cls, schedule: ScheduleDefinition) -> ScheduleActorContext | None:
+        """Only the host can attach a conversation to a scheduled execution."""
+        metadata = schedule.metadata
+        if SCOPE_FIELDS.intersection(schedule.target_payload):
+            raise SchedulePermissionError("Execution scope is not a target parameter")
+        if not SCOPE_FIELDS.intersection(metadata):
+            return None
+        if (
+            schedule.target_type is not ScheduledTargetType.USER_AGENT_TASK
+            or schedule.schedule_id != schedule.target_key
+            or metadata.get("owner_kind") != USER_SCHEDULE_OWNER_KIND
+            or not all(isinstance(metadata.get(key), str) and metadata[key].strip()
+                       for key in ("user_id", "session_id", "workspace_path", "created_by_agent"))
+        ):
+            raise SchedulePermissionError("A valid schedule origin is required")
+        return cls(
+            agent_id=metadata["created_by_agent"], user_id=metadata["user_id"],
+            session_id=metadata["session_id"], workspace_path=metadata["workspace_path"],
+        )
+
+    def owns(self, schedule: ScheduleDefinition) -> bool:
+        if schedule.target_type is not ScheduledTargetType.USER_AGENT_TASK:
+            return False
+        try:
+            origin = self.origin(schedule)
+        except SchedulePermissionError:
+            return False
+        return bool(
+            origin and origin.user_id == self.user_id and origin.session_id == self.session_id
+            and origin.workspace_path == self.workspace_path
+        )
 
 
 def _string_value(value: Any, default: str = "") -> str:
@@ -60,17 +101,29 @@ def _finite_float(value: Any, *, field_name: str) -> float:
     return number
 
 
-def _optional_positive_int(value: Any, *, field_name: str, default: int) -> int:
-    if value is None:
-        return default
-    number = int(_finite_float(value, field_name=field_name))
-    if number < 1:
-        raise ScheduleManagementError(f"{field_name} must be >= 1")
-    return number
+class AgentTaskTarget(BaseModel):
+    """The same editable payload is checked before saving and before dispatch."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
+    kind: Literal["agent_task"] = "agent_task"
+    prompt: str = Field(min_length=1, max_length=MAX_PROMPT_LENGTH)
+    title: str | None = None
+    selected_tools: list[str] = Field(default_factory=list)
+    timeout_seconds: int | None = Field(default=None, gt=0)
+    max_iterations: int = Field(default=DEFAULT_MAX_ITERATIONS, gt=0)
+
+    @classmethod
+    def parse(cls, payload: dict[str, Any]) -> AgentTaskTarget:
+        try:
+            return cls.model_validate(payload)
+        except ValidationError as exc:
+            raise ScheduleManagementError(
+                "Use a valid agent task prompt, declared fields, and positive integer limits"
+            ) from exc
 
 
 def _parse_run_at(value: Any) -> float:
-    if isinstance(value, (int, float)):
+    if type(value) in {int, float}:
         return _finite_float(value, field_name="run_at")
     text = _string_value(value)
     if not text:
@@ -80,8 +133,8 @@ def _parse_run_at(value: Any) -> float:
         dt = datetime.fromisoformat(normalized)
     except ValueError as exc:
         raise ScheduleManagementError("run_at must be a Unix timestamp or ISO-8601 datetime") from exc
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
+    if dt.utcoffset() is None:
+        raise ScheduleManagementError("ISO-8601 times must include a timezone offset")
     return dt.timestamp()
 
 
@@ -114,119 +167,42 @@ def _cron_config_from_expression(expr: str, timezone_name: str | None = None) ->
 
 
 def _normalize_trigger(raw: dict[str, Any]) -> TriggerDefinition:
-    trigger_raw = raw.get("trigger") if isinstance(raw.get("trigger"), dict) else {}
-    trigger_type_raw = (
-        trigger_raw.get("trigger_type")
-        or trigger_raw.get("type")
-        or trigger_raw.get("kind")
-        or raw.get("trigger_type")
-        or raw.get("type")
-        or raw.get("schedule_kind")
-    )
-    if not trigger_type_raw:
-        if raw.get("run_at") is not None or raw.get("at") is not None:
-            trigger_type_raw = TriggerType.ONCE.value
-        elif raw.get("seconds") is not None or raw.get("interval_seconds") is not None or raw.get("every_seconds") is not None:
-            trigger_type_raw = TriggerType.INTERVAL.value
-        elif raw.get("cron") is not None or raw.get("expr") is not None:
-            trigger_type_raw = TriggerType.CRON.value
+    trigger = raw.get("trigger") or {}
     try:
-        trigger_type = TriggerType(str(trigger_type_raw or ""))
+        kind = TriggerType(trigger.get("trigger_type"))
     except ValueError as exc:
-        raise ScheduleManagementError("trigger type must be one of once, interval, cron") from exc
-
-    config_raw = trigger_raw.get("config") if isinstance(trigger_raw.get("config"), dict) else {}
-    if trigger_type is TriggerType.ONCE:
-        run_at = (
-            config_raw.get("run_at")
-            or trigger_raw.get("run_at")
-            or trigger_raw.get("at")
-            or raw.get("run_at")
-            or raw.get("at")
-        )
-        return TriggerDefinition(trigger_type, {"run_at": _parse_run_at(run_at)})
-
-    if trigger_type is TriggerType.INTERVAL:
-        seconds_value = (
-            config_raw.get("seconds")
-            or trigger_raw.get("seconds")
-            or trigger_raw.get("interval_seconds")
-            or raw.get("seconds")
-            or raw.get("interval_seconds")
-            or raw.get("every_seconds")
-        )
-        seconds = _finite_float(seconds_value, field_name="seconds")
+        raise ScheduleManagementError("trigger_type must be once, interval or cron") from exc
+    config = trigger.get("config") or {}
+    if kind is TriggerType.ONCE and set(config) == {"run_at"}:
+        return TriggerDefinition(kind, {"run_at": _parse_run_at(config["run_at"])})
+    if kind is TriggerType.INTERVAL and set(config) == {"seconds"}:
+        seconds = _finite_float(config["seconds"], field_name="seconds")
         if seconds < MIN_INTERVAL_SECONDS:
             raise ScheduleManagementError(f"interval schedules must be at least {int(MIN_INTERVAL_SECONDS)} seconds")
-        return TriggerDefinition(trigger_type, {"seconds": seconds})
-
-    cron_expr = config_raw.get("expr") or config_raw.get("cron") or trigger_raw.get("expr") or trigger_raw.get("cron") or raw.get("expr") or raw.get("cron")
-    timezone_name = _string_value(
-        config_raw.get("timezone") or config_raw.get("tz") or trigger_raw.get("timezone") or trigger_raw.get("tz") or raw.get("timezone") or raw.get("tz"),
-        default="",
-    )
-    if cron_expr:
-        return TriggerDefinition(trigger_type, _cron_config_from_expression(str(cron_expr).strip(), timezone_name or None))
-    config = dict(config_raw or trigger_raw.get("config") or {})
-    if not config:
-        for key in ("year", "month", "day", "week", "day_of_week", "hour", "minute", "second", "start_date", "end_date", "timezone", "jitter"):
-            if raw.get(key) is not None:
-                config[key] = raw[key]
-    if timezone_name and "timezone" not in config:
-        config["timezone"] = timezone_name
-    if not config:
-        raise ScheduleManagementError("cron schedules require expr/cron or cron field config")
-    return TriggerDefinition(trigger_type, config)
+        return TriggerDefinition(kind, {"seconds": seconds})
+    if kind is TriggerType.CRON and set(config) == {"expr", "timezone"}:
+        zone = _string_value(config["timezone"])
+        if zone:
+            return TriggerDefinition(kind, _cron_config_from_expression(_string_value(config["expr"]), zone))
+    raise ScheduleManagementError("Invalid configuration for the selected trigger")
 
 
-def _normalize_tools(value: Any) -> list[str]:
-    if value is None:
-        return []
-    if isinstance(value, str):
-        return [item.strip() for item in value.replace(" ", ",").split(",") if item.strip()]
-    if isinstance(value, list):
-        return [str(item).strip() for item in value if str(item).strip()]
-    raise ScheduleManagementError("tools_allow must be an array or comma-separated string")
-
-
-def _normalize_target(raw: dict[str, Any], actor: ScheduleActorContext, existing: dict[str, Any] | None = None) -> dict[str, Any]:
-    target_raw = raw.get("target") if isinstance(raw.get("target"), dict) else {}
-    merged = dict(existing or {})
-    merged.update(target_raw)
-    for key in ("kind", "prompt", "message", "goal", "title", "tools_allow", "selected_tools", "timeout_seconds", "max_iterations", "workspace_path", "user_id", "session_id"):
-        if raw.get(key) is not None:
-            merged[key] = raw[key]
-    kind = _string_value(merged.get("kind"), USER_AGENT_TARGET_KIND)
-    if kind != USER_AGENT_TARGET_KIND:
-        raise ScheduleManagementError("target.kind currently supports only agent_task")
-    prompt = _string_value(merged.get("prompt") or merged.get("message") or merged.get("goal"))
-    if not prompt:
-        raise ScheduleManagementError("target.prompt is required")
-    if len(prompt) > MAX_PROMPT_LENGTH:
-        raise ScheduleManagementError(f"target.prompt must be <= {MAX_PROMPT_LENGTH} characters")
-    selected_tools = _normalize_tools(merged.get("tools_allow") if merged.get("tools_allow") is not None else merged.get("selected_tools"))
-    return {
-        "kind": USER_AGENT_TARGET_KIND,
-        "prompt": prompt,
-        "title": _string_value(merged.get("title") or raw.get("title") or raw.get("name"), prompt.splitlines()[0][:80]),
-        "selected_tools": selected_tools,
-        "workspace_path": _string_value(merged.get("workspace_path"), actor.workspace_path or "") or None,
-        "user_id": _string_value(merged.get("user_id"), actor.user_id),
-        "session_id": _string_value(merged.get("session_id"), actor.session_id),
-        "timeout_seconds": _optional_positive_int(merged.get("timeout_seconds"), field_name="timeout_seconds", default=DEFAULT_TIMEOUT_SECONDS),
-        "max_iterations": _optional_positive_int(merged.get("max_iterations"), field_name="max_iterations", default=DEFAULT_MAX_ITERATIONS),
-    }
+def _normalize_target(
+    raw: dict[str, Any], existing: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    target = raw.get("target") or {}
+    if set(raw) - {"schedule_id", "title", "trigger", "target", "enabled"} or set(target) - {
+        "prompt", "kind", "selected_tools", "timeout_seconds", "max_iterations",
+    }:
+        raise SchedulePermissionError("Only declared schedule fields can be modified")
+    merged = {**(existing or {}), **target}
+    if "title" in raw:
+        merged["title"] = raw["title"]
+    return AgentTaskTarget.parse(merged).model_dump()
 
 
 def serialize_schedule(schedule: ScheduleDefinition, state: ScheduledTargetState | None = None) -> dict[str, Any]:
     metadata = dict(schedule.metadata or {})
-    owner_kind = metadata.get("owner_kind")
-    if schedule.target_type is ScheduledTargetType.SOURCE_SYNC:
-        owner_kind = "source_settings"
-    elif schedule.target_type is ScheduledTargetType.USER_AGENT_TASK:
-        owner_kind = USER_SCHEDULE_OWNER_KIND
-    else:
-        owner_kind = owner_kind or "system"
     return {
         "schedule_id": schedule.schedule_id,
         "target_type": schedule.target_type.value,
@@ -239,8 +215,7 @@ def serialize_schedule(schedule: ScheduleDefinition, state: ScheduledTargetState
         "enabled": schedule.enabled,
         "metadata": metadata,
         "job_id": schedule.job_id,
-        "editable": schedule.target_type is ScheduledTargetType.USER_AGENT_TASK,
-        "owner_kind": owner_kind,
+        "owner_kind": USER_SCHEDULE_OWNER_KIND,
         "target_state": {
             "target_type": state.target_type.value,
             "target_key": state.target_key,
@@ -261,41 +236,46 @@ def serialize_schedule(schedule: ScheduleDefinition, state: ScheduledTargetState
 class ScheduleManagementService:
     """Create and mutate user-owned schedule definitions."""
 
-    def __init__(self, scheduler_service: SchedulerService) -> None:
+    def __init__(self, scheduler_service: SchedulerService, actor: ScheduleActorContext) -> None:
         self._scheduler = scheduler_service
+        self._actor = actor
 
     @property
     def repository(self) -> ScheduleRepository:
         return self._scheduler.repository
 
-    async def list_schedules(self, *, include_disabled: bool = False, include_system: bool = True) -> list[dict[str, Any]]:
-        await self.repository.initialize()
-        schedules = await self.repository.list_schedules(enabled_only=not include_disabled)
-        items: list[dict[str, Any]] = []
-        for schedule in schedules:
-            if not include_system and schedule.target_type is not ScheduledTargetType.USER_AGENT_TASK:
-                continue
-            # Use get_schedule_runtime_state to populate next_run_at from jobstore (#89).
-            state = await self.repository.get_schedule_runtime_state(schedule)
-            items.append(serialize_schedule(schedule, state))
-        return items
-
-    async def get_schedule(self, schedule_id: str) -> dict[str, Any] | None:
+    async def _owned(self, schedule_id: str) -> ScheduleDefinition:
         await self.repository.initialize()
         schedule = await self.repository.get_schedule(schedule_id)
-        if schedule is None:
-            return None
-        # Use get_schedule_runtime_state to populate next_run_at from jobstore (#89).
-        state = await self.repository.get_schedule_runtime_state(schedule)
-        return serialize_schedule(schedule, state)
+        if not schedule or not self._actor.owns(schedule):
+            raise SchedulePermissionError("Schedule unavailable to this conversation")
+        return schedule
 
-    async def create_user_agent_task_schedule(self, raw: dict[str, Any], actor: ScheduleActorContext) -> dict[str, Any]:
-        title = _string_value(raw.get("title") or raw.get("name"), "Scheduled agent task")[:120]
+    async def _visible(self, include_disabled: bool) -> list[ScheduleDefinition]:
+        await self.repository.initialize()
+        schedules = await self.repository.list_schedules(enabled_only=not include_disabled)
+        return [schedule for schedule in schedules if self._actor.owns(schedule)]
+
+    async def list_schedules(self, *, include_disabled: bool = False) -> list[dict[str, Any]]:
+        return [
+            serialize_schedule(schedule, await self.repository.get_schedule_runtime_state(schedule))
+            for schedule in await self._visible(include_disabled)
+        ]
+
+    async def get_schedule(self, schedule_id: str) -> dict[str, Any]:
+        schedule = await self._owned(schedule_id)
+        return serialize_schedule(schedule, await self.repository.get_schedule_runtime_state(schedule))
+
+    async def create_user_agent_task_schedule(self, raw: dict[str, Any]) -> dict[str, Any]:
+        actor = self._actor
+        title = _string_value(raw.get("title"), "Scheduled agent task")[:120]
         trigger = _normalize_trigger(raw)
-        target_payload = _normalize_target({**raw, "title": title}, actor)
-        schedule_id = _string_value(raw.get("schedule_id") or raw.get("id")) or f"agent-task:{uuid4().hex[:16]}"
+        target_payload = _normalize_target({**raw, "title": title})
+        schedule_id = _string_value(raw.get("schedule_id")) or f"agent-task:{uuid4().hex[:16]}"
         if not schedule_id.startswith("agent-task:"):
             schedule_id = f"agent-task:{schedule_id}"
+        if len(schedule_id) > 300:
+            raise ScheduleManagementError("Schedule ID is too long")
         definition = ScheduleDefinition(
             schedule_id=schedule_id,
             target_type=ScheduledTargetType.USER_AGENT_TASK,
@@ -308,31 +288,26 @@ class ScheduleManagementService:
                 "target_kind": USER_AGENT_TARGET_KIND,
                 "display_name": title,
                 "created_by_agent": actor.agent_id,
+                "workspace_path": actor.workspace_path,
                 "user_id": actor.user_id,
                 "session_id": actor.session_id,
             },
         )
-        saved = await self._scheduler.schedule(definition)
+        saved = await self._scheduler.schedule(definition, create_only=True)
+        if not self._actor.owns(saved):
+            raise SchedulePermissionError("Schedule unavailable to this conversation")
         # Use get_schedule_runtime_state to populate next_run_at from jobstore (#89).
         state = await self.repository.get_schedule_runtime_state(saved)
         return serialize_schedule(saved, state)
 
-    async def update_user_schedule(self, schedule_id: str, raw_patch: dict[str, Any], actor: ScheduleActorContext) -> dict[str, Any]:
-        await self.repository.initialize()
-        existing = await self.repository.get_schedule(schedule_id)
-        if existing is None:
-            raise ScheduleManagementError("schedule not found")
-        if existing.target_type is not ScheduledTargetType.USER_AGENT_TASK:
-            raise SchedulePermissionError("only agent-created schedules can be modified by this tool")
-        patch = raw_patch.get("schedule") if isinstance(raw_patch.get("schedule"), dict) else raw_patch
-        trigger = _normalize_trigger(patch) if any(key in patch for key in ("trigger", "trigger_type", "type", "schedule_kind", "run_at", "at", "seconds", "interval_seconds", "every_seconds", "cron", "expr")) else existing.trigger
-        target_payload = (
-            _normalize_target(patch, actor, existing=dict(existing.target_payload or {}))
-            if any(key in patch for key in ("target", "prompt", "message", "goal", "tools_allow", "selected_tools", "timeout_seconds", "max_iterations", "workspace_path"))
-            else dict(existing.target_payload or {})
-        )
+    async def update_user_schedule(self, schedule_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+        existing = await self._owned(schedule_id)
+        if not patch:
+            raise ScheduleManagementError("A non-empty patch is required")
+        trigger = _normalize_trigger(patch) if "trigger" in patch else existing.trigger
+        target_payload = _normalize_target(patch, existing=existing.target_payload)
         metadata = dict(existing.metadata or {})
-        title = _string_value(patch.get("title") or patch.get("name"))
+        title = _string_value(patch.get("title"))
         if title:
             metadata["display_name"] = title[:120]
             target_payload["title"] = title[:120]
@@ -346,36 +321,26 @@ class ScheduleManagementService:
             metadata=metadata,
             job_id=existing.job_id,
         )
-        saved = await self._scheduler.schedule(next_schedule)
+        saved = await self._scheduler.schedule(next_schedule, expected_revision=existing.revision)
         # Use get_schedule_runtime_state to populate next_run_at from jobstore (#89).
         state = await self.repository.get_schedule_runtime_state(saved)
         return serialize_schedule(saved, state)
 
     async def remove_user_schedule(self, schedule_id: str) -> dict[str, Any]:
-        await self.repository.initialize()
-        existing = await self.repository.get_schedule(schedule_id)
-        if existing is None:
-            raise ScheduleManagementError("schedule not found")
-        if existing.target_type is not ScheduledTargetType.USER_AGENT_TASK:
-            raise SchedulePermissionError("only agent-created schedules can be removed by this tool")
-        await self._scheduler.unschedule(schedule_id)
+        existing = await self._owned(schedule_id)
+        await self._scheduler.unschedule(schedule_id, expected_revision=existing.revision)
         return {"removed": True, "schedule_id": schedule_id}
 
     async def run_user_schedule(self, schedule_id: str) -> dict[str, Any]:
-        await self.repository.initialize()
-        existing = await self.repository.get_schedule(schedule_id)
-        if existing is None:
-            raise ScheduleManagementError("schedule not found")
-        if existing.target_type is not ScheduledTargetType.USER_AGENT_TASK:
-            raise SchedulePermissionError("only agent-created schedules can be run by this tool")
-        result = await self._scheduler.execute_schedule(schedule_id, manual=True)
+        existing = await self._owned(schedule_id)
+        result = await self._scheduler.execute_schedule(
+            schedule_id, manual=True, expected_revision=existing.revision,
+        )
         return {"schedule_id": schedule_id, "result": asdict(result)}
 
     async def list_activity(self, *, schedule_id: str | None = None, limit: int = 20) -> dict[str, Any]:
-        await self.repository.initialize()
-        return {
-            "executions": await self.repository.list_executions(
-                schedule_id=schedule_id,
-                limit=max(1, min(int(limit), 100)),
-            )
-        }
+        allowed = [await self._owned(schedule_id)] if schedule_id else await self._visible(include_disabled=True)
+        return {"executions": await self.repository.list_executions(
+            schedule_id=schedule_id, limit=max(1, min(int(limit), 100)),
+            allowed_agent_schedules=[schedule.schedule_id for schedule in allowed],
+        )}

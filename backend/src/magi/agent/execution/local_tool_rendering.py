@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from .tool_output_text import TextBudget, clip_text, one_line
@@ -10,13 +11,13 @@ from .tool_output_text import TextBudget, clip_text, one_line
 def render_local_result(
     tool_name: str, data: dict[str, Any], *, success: bool, error_code: str | None,
     max_items: int, max_text_chars: int, max_chars: int,
-) -> str | None:
+) -> str | ObservedPage | None:
     if tool_name in {"bash", "powershell", "shell_job"} and "return_code" in data:
         return _shell(data, success=success, error_code=error_code, max_chars=max_chars)
     if not success:
         return None
     if tool_name == "file_read":
-        return _file_read(data, max_chars=max_chars)
+        return render_file_page(data, max_chars=max_chars)
     if tool_name in {"file_list", "glob"}:
         return _paths(tool_name, data, max_items=max_items, max_chars=max_chars)
     if tool_name == "grep":
@@ -58,18 +59,33 @@ def _shell(data: dict[str, Any], *, success: bool, error_code: str | None, max_c
     return out.render()
 
 
-def _file_read(data: dict[str, Any], *, max_chars: int) -> str:
-    out = TextBudget(max_chars)
+@dataclass(frozen=True, slots=True)
+class ObservedPage:
+    """The exact exclusive end of text delivered on the model channel."""
+
+    text: str
+    end: int
+    complete: bool
+
+
+def render_file_page(data: dict[str, Any], *, max_chars: int) -> ObservedPage:
+    offset = int(data.get("offset") or 0)
+    start = int(data.get("content_offset", offset))
     header = f"File: {data.get('path') or '(unspecified)'}"
-    if not out.add(header, reserve=160):
-        return "File content omitted: its path exceeds the context budget."
-    if data.get("is_complete") is False:
-        out.add("The tool returned a partial file; use offset/limit for another range.", reserve=80)
+    # Keep the requested path in the tool call when repeating it would displace the body.
+    if len(header) + 200 >= max_chars:
+        header = "File: [see requested path]"
     text = str(data.get("content") or "")
-    complete = out.body(text or "[Empty file range]", reserve=100)
+    visible = text[:max(0, max_chars - len(header) - 180)]
+    end = start + len(visible.encode(data.get("encoding") or "utf-8"))
+    shortened = len(visible) < len(text)
+    complete = not shortened and data.get("is_complete") is True
+    note = f"Bytes {offset}..{end} (end exclusive)."
     if not complete:
-        out.add("Observation shortened; request a smaller file range with offset/limit.")
-    return out.render()
+        note += f" Read a partial file. Continue with offset={end}."
+    if shortened:
+        note += " [Content truncated.] Use offset/limit for smaller pages."
+    return ObservedPage(f"{header}\n{note}\n\n{visible or '[Empty file range]'}", end, complete)
 
 
 def _paths(tool_name: str, data: dict[str, Any], *, max_items: int, max_chars: int) -> str:
@@ -153,13 +169,13 @@ def _diff(data: dict[str, Any], *, max_items: int, max_chars: int) -> str:
     return out.render()
 
 
-def _attachment(data: dict[str, Any], *, max_chars: int) -> str:
+def _attachment(data: dict[str, Any], *, max_chars: int) -> ObservedPage:
     out = TextBudget(max_chars)
     attachment = data.get("attachment") or {}
     title = attachment.get("original_name") or attachment.get("attachment_id") or "attachment"
     header = f"Attachment: {title}\nattachment_id: {attachment.get('attachment_id') or '(unspecified)'}"
     if not out.add(header, reserve=240):
-        return "Attachment content omitted: its identifier exceeds the context budget."
+        out.add("Attachment: [see requested identifier]")
     if data.get("source_truncated"):
         out.add("The extracted source was truncated; later source content may be unavailable.", reserve=160)
     text = str(data.get("text") or "")
@@ -172,4 +188,7 @@ def _attachment(data: dict[str, Any], *, max_chars: int) -> str:
         note += f"\nPartial text; continue with offset={next_offset}."
     out.add(note)
     out.add(visible or "[Empty attachment range]")
-    return out.render()
+    return ObservedPage(
+        out.render(), next_offset,
+        len(visible) == len(text) and data.get("is_complete") is True and not data.get("source_truncated"),
+    )

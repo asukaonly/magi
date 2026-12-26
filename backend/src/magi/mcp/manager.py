@@ -5,10 +5,12 @@ import logging
 from contextlib import asynccontextmanager
 from typing import Any, Callable
 
+from magi.core.deadline import remaining_seconds
 from .config import HttpTransport, MCPServerConfig, StdioTransport
 from .connection import HttpConnection, MCPConnection, StdioConnection
 from .log_security import redact_mcp_log_text, register_mcp_transport_secrets
 from .tool_adapter import build_adapter_class
+from .transport_secrets import connection_config
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +55,9 @@ class MCPManager:
         self._operation_locks: dict[str, asyncio.Lock] = {}
         self._reconnect_backoff = list(reconnect_backoff or _DEFAULT_RECONNECT_BACKOFF)
 
+    def _new_connection(self, cfg: MCPServerConfig) -> MCPConnection:
+        return self._factory(connection_config(cfg))
+
     def add_config(self, cfg: MCPServerConfig) -> None:
         register_mcp_transport_secrets(cfg)
         self._configs[cfg.server.id] = cfg
@@ -90,17 +95,16 @@ class MCPManager:
         cfg = self._configs[server_id]
         if not cfg.server.enabled:
             raise RuntimeError(f"server {server_id!r} disabled")
-        conn = self._factory(cfg)
+        conn = self._new_connection(cfg)
         rt = _ServerRuntime(cfg, conn)
         self._runtimes[server_id] = rt
-        try:
+
+        async def initialize() -> None:
             await conn.start()
-            await self._handshake(rt)
-            await self._reconcile_tools(rt)
-            await self._reconcile_resources(rt)
-            await self._reconcile_resource_templates(rt)
-            await self._reconcile_prompts(rt)
-            self._wire_change_notifications(rt)
+            await self._refresh_runtime_bindings(rt)
+
+        try:
+            await asyncio.wait_for(initialize(), timeout=remaining_seconds(cfg.runtime.init_timeout_ms / 1000))
         except BaseException:
             await self.stop_server_in_operation(server_id)
             raise
@@ -133,14 +137,17 @@ class MCPManager:
         server_id: str,
         tool_name: str,
         args: dict,
-        timeout_ms: int,
     ) -> Any:
-        await self.start_server(server_id)
-        rt = self._runtimes[server_id]
+        rt = self._runtimes.get(server_id)
+        if (
+            rt is None or not rt.cfg.server.enabled
+            or f"mcp__{server_id}__{tool_name}" not in rt.registered_tool_names
+        ):
+            raise PermissionError("The approved remote tool is no longer active")
         return await rt.conn.request(
             "tools/call",
             {"name": tool_name, "arguments": args},
-            timeout=timeout_ms / 1000.0,
+            timeout=remaining_seconds(rt.cfg.runtime.call_timeout_ms / 1000.0),
         )
 
     async def list_resources(self) -> list[dict]:
@@ -208,25 +215,35 @@ class MCPManager:
                 rt.cfg.server.id,
                 redact_mcp_log_text(exc),
             )
-            rt.tools = []
+            if self._runtimes.get(rt.cfg.server.id) is rt:
+                self._unregister_runtime_tools(rt)
+                rt.tools = []
             return
         if self._runtimes.get(rt.cfg.server.id) is not rt:
             return
         self._unregister_runtime_tools(rt)
-        rt.tools = tools
+        rt.tools = []
         for remote in tools:
-            if not rt.cfg.tools.allows(remote["name"]):
+            name = remote.get("name") if isinstance(remote, dict) else None
+            if not isinstance(name, str) or not name.strip() or name != name.strip():
                 continue
-            override = rt.cfg.tool_overrides.get(remote["name"])
-            cls = build_adapter_class(
-                server_id=rt.cfg.server.id,
-                remote=remote,
-                manager=self,
-                call_timeout_ms=rt.cfg.runtime.call_timeout_ms,
-                override=override,
-            )
-            self._registry.register(cls)
-            rt.registered_tool_names.append(f"mcp__{rt.cfg.server.id}__{remote['name']}")
+            try:
+                cls = build_adapter_class(
+                    server_id=rt.cfg.server.id,
+                    remote=remote,
+                    manager=self,
+                    call_timeout_ms=rt.cfg.runtime.call_timeout_ms,
+                    override=rt.cfg.tool_overrides.get(name),
+                )
+                if rt.cfg.tools.allows(name):
+                    self._registry.register(cls)
+                    rt.registered_tool_names.append(f"mcp__{rt.cfg.server.id}__{name}")
+            except (ValueError, TypeError, RecursionError) as exc:
+                logger.warning(
+                    "Skipped invalid MCP tool on %s (%s)", rt.cfg.server.id, type(exc).__name__,
+                )
+                continue
+            rt.tools.append(remote)
 
     async def _reconcile_resources(self, rt: _ServerRuntime) -> None:
         if "resources" not in rt.server_capabilities:
@@ -390,18 +407,23 @@ class MCPManager:
         rt: _ServerRuntime,
         connection_state: Any,
     ) -> bool:
-        new_conn = self._factory(rt.cfg)
+        new_conn = self._new_connection(rt.cfg)
         try:
-            await new_conn.start()
-            if new_conn.state != connection_state.CONNECTED:
-                await new_conn.stop()
-                return False
-            rt.conn = new_conn
+            async def initialize() -> bool:
+                await new_conn.start()
+                if new_conn.state != connection_state.CONNECTED:
+                    await new_conn.stop()
+                    return False
+                rt.conn = new_conn
+                await self._refresh_runtime_bindings(rt)
+                return True
+
+            return await asyncio.wait_for(initialize(), timeout=remaining_seconds(rt.cfg.runtime.init_timeout_ms / 1000))
         except BaseException:
+            if self._runtimes.get(rt.cfg.server.id) is rt:
+                self._unregister_runtime_tools(rt)
             await _stop_connection_quietly(new_conn)
             raise
-        await self._refresh_runtime_bindings(rt)
-        return True
 
     async def _refresh_runtime_bindings(self, rt: _ServerRuntime) -> None:
         await self._handshake(rt)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -13,7 +14,8 @@ from agent.permission_helpers import AllowAllPermissionGateway
 from magi.agent.execution.capability_resolver import CapabilityResolver
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCallResult
 from magi.agent.execution.function_calling import required_recall
-from magi.agent.task_agents.common import IncomingFactKind, PreparedAgentRunRequest, UserMessagePayload
+from magi.agent.task_agents.common import IncomingFactKind, UserMessagePayload
+from magi.agent.task_agents.handlers.contracts import PreparedAgentRunRequest
 from magi.agent.task_agents.handlers.handlers import AgentRunHandler
 from magi.chat.task_agent.turn_admission_service import ChatTurnAdmissionService
 from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
@@ -390,6 +392,7 @@ async def run_owner_handler(runtime, question):
     ))
     assert "memory_query" in request.selected_tools
     context.active_run = None
+    context.control = null_run_control()
     context.active_persona_id = None
     with bind_use(await turn_memory_use(context, None)) as use:
         assert use.explicit_lookup
@@ -608,15 +611,17 @@ async def test_host_first_read_respects_denial_without_invoking_provider(runtime
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("special", ["crisis", "emotional", "no_tool", "ordinary"])
-async def test_no_forced_read_for_priority_turns_or_missing_capability(chat_runtime, special):
+@pytest.mark.parametrize("question,tools", [
+    ("My phone was stolen. Where did I leave my watch?", True),
+    ("我手机被盗了，我上次提交的累计金额是多少？", True),
+    ("How are you?", True),
+    ("Where did I leave my watch?", False),
+    ("Where did I leave my watch? Don't look through my records.", True),
+])
+async def test_no_forced_read_for_priority_turns_or_missing_capability(chat_runtime, question, tools):
     host, retrieve = chat_runtime
     host._call_llm_with_tools.return_value = {"content": "Hello."}
-    question = "How are you?" if special == "ordinary" else "Where did I leave my watch?"
-    result = await run(
-        chat_runtime, question, tools=special != "no_tool",
-        prompt_context=SimpleNamespace(self_memory=SimpleNamespace(persona_turn_plan=SimpleNamespace(register=special))),
-    )
+    result = await run(chat_runtime, question, tools=tools)
     assert result.content == "Hello."
     retrieve.assert_not_awaited()
     host._call_llm_with_tools.assert_awaited_once()
@@ -663,6 +668,61 @@ async def test_declined_lookup_rejects_absolute_history_without_reading_or_persi
     result = await run(chat_runtime, "别翻我的记录。你知道我喜欢什么吗？", tools=False)
     assert result.status == "blocked" and result.failure_reason == "insufficient_read_scope"
     assert "不能确定" in result.content and text not in result.content
-    assert all(message.get("content") != text for message in host._current_messages)
+    messages = host._call_llm_with_tools.await_args.kwargs["messages"]
+    assert all(message.get("content") != text for message in messages)
     retrieve.assert_not_awaited()
     host._call_llm_with_tools.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("register", ["chat", "emotional", "crisis"])
+async def test_register_alone_cannot_revoke_a_first_read(chat_runtime, register):
+    host, retrieve = chat_runtime
+    retrieve.return_value = recall("I left my watch at home.")
+    host._call_llm_with_tools.return_value = {"content": "You left your watch at home."}
+    result = await run(
+        chat_runtime, "Where did I leave my watch?",
+        prompt_context=SimpleNamespace(self_memory=SimpleNamespace(persona_turn_plan=SimpleNamespace(register=register))),
+    )
+    assert result.succeeded
+    retrieve.assert_awaited_once()
+    host._call_llm_with_tools.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("persona", sorted((Path(__file__).resolve().parents[2] / "personalities/zh").glob("*.json")),
+                         ids=lambda path: path.stem)
+@pytest.mark.parametrize("question", [
+    "我上次提交的金额是多少？", "我上次提交的累计金额是多少？", "我今天好累，我上次提交的金额是多少？",
+])
+async def test_all_builtin_personas_verify_eligible_facts_before_answering(chat_runtime, persona, question):
+    from magi.personality.loader import PersonalityConfig
+    from magi.personality.turn_planner import PersonaTurnPlanner
+
+    plan = PersonaTurnPlanner().build_plan(
+        config=PersonalityConfig.from_dict(json.loads(persona.read_text(encoding="utf-8"))),
+        user_message=question, scenario="chat", task_category="chat",
+    )
+    if "累计" in question:
+        assert plan.register != "emotional"
+    host, retrieve = chat_runtime
+    retrieve.return_value = recall("我上次提交的金额是 123 元。")
+    host._call_llm_with_tools.return_value = {"content": "你说过上次提交了 123 元。"}
+    result = await run(
+        chat_runtime, question,
+        prompt_context=SimpleNamespace(self_memory=SimpleNamespace(persona_turn_plan=plan)),
+    )
+    assert result.succeeded
+    retrieve.assert_awaited_once()
+    assert retrieve.await_args.args[0].query == question
+    host._call_llm_with_tools.assert_awaited_once()
+    assert any(item["role"] == "tool" for item in host._call_llm_with_tools.await_args.kwargs["messages"])
+
+
+@pytest.mark.parametrize("field", ["user_id", "session_id", "latest_user_message"])
+@pytest.mark.parametrize("question", [QUESTION, "Where did I leave my watch?"])
+def test_host_lookup_requires_an_exact_turn_binding(field, question):
+    context, _ = admit(question)
+    setattr(context, field, "different")
+    decision = ChatTurnAdmissionService().resolve(context)
+    assert decision.required_memory_query is None and not decision.verify_personal_fact

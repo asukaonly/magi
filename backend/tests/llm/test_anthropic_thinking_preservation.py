@@ -12,6 +12,8 @@ capture them; the converter must re-send them.
 from types import SimpleNamespace
 from typing import Any, AsyncIterator, Dict, List, Optional
 
+from contextlib import aclosing
+
 import pytest
 
 from magi.llm.base import LLMAdapter
@@ -81,7 +83,7 @@ class _StreamingMessagesClient:
             for event in self.events:
                 yield event
 
-        return _gen()
+        return aclosing(_gen())
 
 
 def _bridge(messages_client: Any) -> LLMProviderBridge:
@@ -207,6 +209,9 @@ async def test_tool_completion_preview_waits_for_successful_generation(monkeypat
     monkeypatch.setattr("magi.llm.provider_bridge.tool_streaming.emit_stream_event", record)
     canned = _thinking_then_tool_events()
     canned[-2].delta = SimpleNamespace(stop_reason=reason)
+    if reason == "max_tokens":
+        canned[-4].delta.partial_json = '{"command": "truncat'
+
     bridge = _bridge(_StreamingMessagesClient(canned))
     if reason == "max_tokens":
         with pytest.raises(OutputLimitReached):

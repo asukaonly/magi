@@ -5,7 +5,6 @@ from __future__ import annotations
 from ..anthropic import refusal_notice
 from ..output_limit import OutputLimitReached
 
-import json
 import logging
 import time
 import uuid
@@ -17,7 +16,9 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from ...utils.diagnostic_logging import usage_only_request_kind
 from ...utils.model_context_messages import strip_runtime_context_metadata
 
-from ..parsers import parse_legacy_tool_calls, sanitize_llm_text
+from ...core.chat_expression import is_memory_call_text
+from ..parsers import sanitize_llm_text
+from .tool_protocol import assistant_content, message_groups, openai_assistant_message, tool_arguments
 from .models import ProviderResponse, ProviderToolCall, ProviderUsage
 from ...config.models import ThinkingDepth
 
@@ -158,65 +159,21 @@ class ProviderBridgeResponseMixin:
     def resolve_effective_reasoning_depth(self, requested: ThinkingDepth) -> ThinkingDepth:
         raise NotImplementedError
 
-    @staticmethod
-    def _openai_usage_to_wire(usage_data: Any) -> dict[str, int] | None:
-        if usage_data is None:
-            return None
-        return {
-            "prompt_tokens": int(getattr(usage_data, "prompt_tokens", 0) or 0),
-            "completion_tokens": int(getattr(usage_data, "completion_tokens", 0) or 0),
-            "total_tokens": int(getattr(usage_data, "total_tokens", 0) or 0),
-            "reasoning_tokens": int(getattr(usage_data, "reasoning_tokens", 0) or 0),
-        }
-
-    @staticmethod
-    def _anthropic_usage_to_wire(usage_data: Any) -> dict[str, int] | None:
-        if usage_data is None:
-            return None
-        prompt_tokens = int(getattr(usage_data, "input_tokens", 0) or 0)
-        completion_tokens = int(getattr(usage_data, "output_tokens", 0) or 0)
-        return {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": prompt_tokens + completion_tokens,
-        }
-
     def _extract_anthropic_stream_usage(self, stream: Any, usage_data: Any) -> ProviderUsage | None:
-        """Extract usage from Anthropic streaming events."""
-        final_message = (
-            getattr(stream, "final_message", None) if hasattr(stream, "final_message") else None
-        )
-        if final_message is not None:
-            return self._extract_anthropic_usage(final_message)
-        if usage_data is None:
-            return None
-        input_tokens = int(getattr(usage_data, "input_tokens", 0) or 0)
-        cache_read_tokens = int(getattr(usage_data, "cache_read_input_tokens", 0) or 0)
-        cache_write_tokens = int(getattr(usage_data, "cache_creation_input_tokens", 0) or 0)
-        cache_write_1h_tokens = _nested_int(
-            usage_data, "cache_creation", "ephemeral_1h_input_tokens"
-        )
-        prompt_tokens = input_tokens + cache_read_tokens + cache_write_tokens
-        completion_tokens = int(getattr(usage_data, "output_tokens", 0) or 0)
-        return ProviderUsage(
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            total_tokens=prompt_tokens + completion_tokens,
-            reasoning_tokens=0,
-            cache_read_tokens=cache_read_tokens,
-            cache_write_tokens=cache_write_tokens,
-            cache_write_1h_tokens=cache_write_1h_tokens,
-            cache_fields_seen=_anthropic_cache_fields_seen(usage_data),
-        )
+        final_message = getattr(stream, "final_message", None)
+        usage = getattr(final_message, "usage", None)
+        return self._anthropic_counts(usage if usage is not None else usage_data)
 
     @staticmethod
     def _extract_openai_stream_usage(usage_data: Any) -> ProviderUsage | None:
-        if usage_data is None:
+        if getattr(usage_data, "prompt_tokens", None) is None or getattr(usage_data, "completion_tokens", None) is None:
             return None
+        prompt, completion = int(usage_data.prompt_tokens), int(usage_data.completion_tokens)
+        total = getattr(usage_data, "total_tokens", None)
         return ProviderUsage(
-            prompt_tokens=int(getattr(usage_data, "prompt_tokens", 0) or 0),
-            completion_tokens=int(getattr(usage_data, "completion_tokens", 0) or 0),
-            total_tokens=int(getattr(usage_data, "total_tokens", 0) or 0),
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            total_tokens=prompt + completion if total is None else int(total),
             reasoning_tokens=_nested_int(
                 usage_data, "completion_tokens_details", "reasoning_tokens"
             ),
@@ -231,36 +188,24 @@ class ProviderBridgeResponseMixin:
         self, messages: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
         converted: list[dict[str, Any]] = []
-        for message in messages:
-            if message.get("role") == "tool":
-                converted.append(
+        for group in message_groups(messages):
+            message = group[0]
+            role = message["role"]
+            content = message.get("content", "")
+            if role in {"tool", "tool_result"}:
+                role = "user"
+                content = [
                     {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "tool_result",
-                                "tool_use_id": message.get("tool_call_id"),
-                                "content": message.get("content", ""),
-                            }
-                        ],
+                        "type": "tool_result", "tool_use_id": result["tool_call_id"],
+                        "content": result.get("content", ""),
                     }
-                )
-            elif message.get("role") == "user" and isinstance(message.get("content"), list):
-                converted.append(
-                    {
-                        "role": "user",
-                        "content": self._convert_content_blocks_to_anthropic(message["content"]),
-                    }
-                )
-            elif message.get("role") == "assistant" and isinstance(message.get("content"), list):
-                converted.append({"role": "assistant", "content": message["content"]})
-            else:
-                converted.append(
-                    {
-                        "role": message.get("role"),
-                        "content": message.get("content", ""),
-                    }
-                )
+                    for result in group
+                ]
+            elif role == "user" and isinstance(content, list):
+                content = self._convert_content_blocks_to_anthropic(content)
+            elif role == "assistant":
+                content = assistant_content(message)
+            converted.append({"role": role, "content": content})
         return converted
 
     def _convert_messages_to_openai(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -275,7 +220,7 @@ class ProviderBridgeResponseMixin:
                     }
                 )
                 continue
-            converted.append(provider_message)
+            converted.append(openai_assistant_message(provider_message))
         return converted
 
     @staticmethod
@@ -354,13 +299,11 @@ class ProviderBridgeResponseMixin:
                     {"type": "redacted_thinking", "data": getattr(block, "data", None)}
                 )
             elif block.type == "tool_use":
-                tool_calls.append(
-                    ProviderToolCall(
-                        id=block.id,
-                        name=block.name,
-                        arguments=block.input,
-                    )
-                )
+                if getattr(response, "stop_reason", None) == "refusal":
+                    continue
+                if not isinstance(block.input, dict):
+                    raise ValueError("Expected object input for tool_use")
+                tool_calls.append(ProviderToolCall(id=block.id, name=block.name, arguments=tool_arguments(block.input)))
                 assistant_blocks.append(
                     {
                         "type": "tool_use",
@@ -392,14 +335,10 @@ class ProviderBridgeResponseMixin:
         tool_calls: list[ProviderToolCall] = []
         raw_tool_calls: list[dict[str, Any]] = []
         if hasattr(message, "tool_calls") and message.tool_calls:
+            if getattr(message, "refusal", None) or getattr(choice, "finish_reason", None) == "content_filter":
+                raise ValueError("Refused response contains tool calls")
             for tool_call in message.tool_calls:
-                arguments: dict[str, Any] = {}
-                if tool_call.function.arguments:
-                    try:
-                        arguments = json.loads(tool_call.function.arguments)
-                    except json.JSONDecodeError:
-                        arguments = {"raw": tool_call.function.arguments}
-
+                arguments = tool_arguments(tool_call.function.arguments)
                 tool_calls.append(
                     ProviderToolCall(
                         id=tool_call.id,
@@ -414,7 +353,7 @@ class ProviderBridgeResponseMixin:
                         "type": "function",
                         "function": {
                             "name": tool_call.function.name,
-                            "arguments": tool_call.function.arguments or "{}",
+                            "arguments": tool_call.function.arguments,
                         },
                     }
                 )
@@ -430,15 +369,15 @@ class ProviderBridgeResponseMixin:
                        if getattr(message, "reasoning_content", None) else {}),
                     **({"encrypted_content": message.encrypted_content}
                        if getattr(message, "encrypted_content", None) else {}),
-                    **({"responses_reasoning": message.responses_reasoning}
-                       if getattr(message, "responses_reasoning", None) else {}),
+                    **({"responses_replay": message.responses_replay}
+                       if getattr(message, "responses_replay", None) else {}),
                 },
                 metadata=self._build_openai_metadata(choice, message, raw_tool_calls),
                 usage=self._extract_openai_usage(response),
             )
 
         provider_response = self._build_content_response(content)
-        provider_response.metadata = self._build_openai_metadata(choice, message, raw_tool_calls)
+        provider_response.metadata.update(self._build_openai_metadata(choice, message, raw_tool_calls))
         if not content.strip() and getattr(choice, "finish_reason", None) == "stop" and is_blank_chat_part(response):
             provider_response.metadata["blank_chat_stop"] = True
         provider_response.usage = self._extract_openai_usage(response)
@@ -450,7 +389,7 @@ class ProviderBridgeResponseMixin:
         message: Any,
         raw_tool_calls: list[dict[str, Any]],
     ) -> dict[str, Any]:
-        metadata: dict[str, Any] = {
+        return {
             "provider": self._provider_name() or type(self.llm).__name__,
             "provider_plan": getattr(self.llm, "provider_plan", None),
             "model": getattr(self.llm, "model_name", "unknown"),
@@ -458,48 +397,16 @@ class ProviderBridgeResponseMixin:
             "tool_call_count": len(raw_tool_calls),
             "has_content": bool(getattr(message, "content", None)),
         }
-        if hasattr(message, "model_dump"):
-            try:
-                dumped = message.model_dump()
-                dumped.pop("responses_reasoning", None)
-                dumped.pop("encrypted_content", None)
-                metadata["raw_message"] = dumped
-            except Exception:
-                pass
-        else:
-            metadata["raw_message"] = {
-                "role": getattr(message, "role", None),
-                "content": getattr(message, "content", None),
-                "tool_calls": raw_tool_calls or None,
-            }
-        return metadata
 
     def normalize_content_response(self, content: Any) -> ProviderResponse:
-        """Normalize plain text content into ProviderResponse with legacy parsing fallback."""
+        """Normalize prose without granting it any execution authority."""
         return self._build_content_response(content)
 
     def _build_content_response(self, content: Any) -> ProviderResponse:
-        """Build provider response from plain text content with legacy tool-call fallback."""
-        raw_content = content if isinstance(content, str) else str(content or "")
-        normalized_content = sanitize_llm_text(raw_content)
-        parsed_tool_calls = [
-            ProviderToolCall(
-                id=parsed_call.id,
-                name=parsed_call.name,
-                arguments=parsed_call.arguments,
-            )
-            for parsed_call in parse_legacy_tool_calls(raw_content)
-        ]
-        if parsed_tool_calls:
-            return ProviderResponse(
-                content=normalized_content,
-                tool_calls=parsed_tool_calls,
-                assistant_message={
-                    "role": "assistant",
-                    "content": normalized_content,
-                },
-            )
-        return ProviderResponse(content=normalized_content)
+        raw = content if isinstance(content, str) else str(content or "")
+        if is_memory_call_text(raw):
+            return ProviderResponse(metadata={"printed_memory_lookup": True})
+        return ProviderResponse(content=sanitize_llm_text(raw))
 
     @staticmethod
     def _extract_openai_usage(response: Any) -> ProviderUsage | None:
@@ -510,10 +417,13 @@ class ProviderBridgeResponseMixin:
 
     @staticmethod
     def _extract_anthropic_usage(response: Any) -> ProviderUsage | None:
-        usage = getattr(response, "usage", None)
-        if usage is None:
+        return ProviderBridgeResponseMixin._anthropic_counts(getattr(response, "usage", None))
+
+    @staticmethod
+    def _anthropic_counts(usage: Any) -> ProviderUsage | None:
+        if getattr(usage, "input_tokens", None) is None or getattr(usage, "output_tokens", None) is None:
             return None
-        input_tokens = int(getattr(usage, "input_tokens", 0) or 0)
+        input_tokens = int(usage.input_tokens)
         cache_read_tokens = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
         cache_write_tokens = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
         # 1h-TTL writes are billed at 2x base input vs 1.25x for 5m; the API
@@ -544,18 +454,11 @@ class ProviderBridgeResponseMixin:
         thinking_depth = self.resolve_effective_reasoning_depth(thinking_depth)
         metadata = dict(provider_response.metadata or {})
         metadata["trace_metrics"] = {
+            "usage_available": usage is not None,
             "provider": self._provider_name() or type(self.llm).__name__,
             "provider_plan": getattr(self.llm, "provider_plan", None),
             "model": str(getattr(self.llm, "model_name", "unknown")),
-            "input_tokens": int(usage.prompt_tokens if usage else 0),
-            "output_tokens": int(usage.completion_tokens if usage else 0),
-            "total_tokens": int(usage.total_tokens if usage else 0),
-            "reasoning_tokens": int(usage.reasoning_tokens if usage else 0),
-            "cache_read_tokens": int(usage.cache_read_tokens if usage else 0),
-            "cache_write_tokens": int(usage.cache_write_tokens if usage else 0),
-            "cache_write_1h_tokens": int(usage.cache_write_1h_tokens if usage else 0),
-            "cache_write_12h_tokens": int(usage.cache_write_12h_tokens if usage else 0),
-            "cache_fields_seen": bool(usage.cache_fields_seen if usage else False),
+            **(usage or ProviderUsage()).trace_counts(),
             "thinking_enabled": thinking_depth != ThinkingDepth.NONE,
             "thinking_depth": thinking_depth.value,
             "duration_ms": int(latency_ms),
@@ -670,6 +573,12 @@ class ProviderBridgeResponseMixin:
             "provider_plan": provider_plan,
             "model": self._usage_event_model(),
             "request_kind": str(context.get("request_kind") or "chat"),
+            **{
+                key: context[key] for key in (
+                    "root_id", "branch_id", "decision_id", "step_index", "instruction_version",
+                    "call_reason", "attempt", "retry_reason", "root_charged", "branch_reserved",
+                ) if key in context
+            },
         }
 
     def _usage_token_attributes(

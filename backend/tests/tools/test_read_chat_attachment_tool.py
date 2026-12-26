@@ -219,3 +219,44 @@ async def test_cached_attachment_preserves_source_extraction_metadata() -> None:
     assert result.data["source_truncated"] is True
     assert result.data["page_count"] == 8
     assert result.data["parse_status"] == "parsed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["user_id", "session_id"])
+async def test_attachment_scope_cannot_be_overridden_in_model_arguments(field):
+    from magi.tools.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register(ReadChatAttachmentTool)
+    assert field not in registry.get_tool_info("read_chat_attachment")["input_schema"]["properties"]
+    context = ToolExecutionContext(
+        agent_id="chat", permissions=["authenticated"],
+        env_vars={"user_id": "local_user", "session_id": "session-1", "turn_id": "current"},
+        capabilities=ToolCapabilities(chat=_FakeChatPort(None)),
+    )
+    result = await registry.execute("read_chat_attachment", {"attachment_id": "att-1", field: "foreign"}, context)
+    assert not result.success and result.error_code == "INVALID_PARAMETERS"
+
+
+@pytest.mark.asyncio
+async def test_private_attachment_is_bound_to_invocation_and_only_current_upload_survives_opt_out():
+    from magi_plugin_sdk.runtime import InvocationIdentity
+
+    payload = {"attachment_id": "att-1", "kind": "image", "turn_id": "earlier", "original_name": "PRIVATE"}
+    identity = InvocationIdentity(
+        principal_id="local_user", session_id="session-1", trigger="model",
+        invocation_id="call", plugin_id="core-tools", connection_id="core",
+    )
+    context = ToolExecutionContext(
+        agent_id="chat", allow_memory_lookup=False,
+        env_vars={"user_id": "other", "session_id": "other", "turn_id": "current"},
+        capabilities=ToolCapabilities(chat=_FakeChatPort(payload)), invocation=identity,
+    )
+    tool = ReadChatAttachmentTool()
+    denied = await tool.execute({"attachment_id": "att-1"}, context)
+    assert not denied.success and "PRIVATE" not in str(denied)
+    payload["turn_id"] = "current"
+    result = await tool.execute({"attachment_id": "att-1"}, context)
+    assert result.success and result.data["attachment"]["original_name"] == "PRIVATE"
+    sessionless = context.model_copy(update={"invocation": identity.model_copy(update={"session_id": None})})
+    assert not (await tool.execute({"attachment_id": "att-1"}, sessionless)).success

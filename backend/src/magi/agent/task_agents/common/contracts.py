@@ -14,8 +14,6 @@ from ....events.first_context import (
     first_context_from_metadata,
 )
 from ....events.recall_feedback import RecallFeedbackRequest
-from ...execution.reasoning import ReasoningPolicy
-from magi.skills.allowed_tools_rules import ToolRule
 
 
 class IncomingFactKind(str, Enum):
@@ -217,20 +215,6 @@ class ExecutionRequest:
 
 
 @dataclass(slots=True)
-class PreparedAgentRunRequest(ExecutionRequest):
-    """Chat-prepared inputs used to build the engine-level AgentRunRequest."""
-
-    prompt_context: Optional[dict[str, Any]] = None
-    system_prompt: str = ""
-    runtime_world_state: str = ""
-    working_context: str = ""
-    selected_tools: list[str] = field(default_factory=list)
-    reasoning_policy: ReasoningPolicy = field(default_factory=ReasoningPolicy)
-    context_sources: tuple[dict[str, Any], ...] = ()
-    skill_preapproval_rules: tuple[ToolRule, ...] = ()
-
-
-@dataclass(slots=True)
 class AssistantResponseSegment:
     """One visible assistant message in a presentation plan."""
 
@@ -262,7 +246,6 @@ class ExecutionResult:
     skip_emit: bool = False
     root_user_message: str = ""
     correlation_id: Optional[str] = None
-    message_started_at: Optional[float] = None
     turn_id: Optional[str] = None
     llm_trace: dict[str, Any] = field(default_factory=dict)
     context_usage: dict[str, Any] | None = None

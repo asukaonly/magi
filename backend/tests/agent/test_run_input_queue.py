@@ -29,7 +29,9 @@ async def test_drain_injects_current_revision_inputs_once() -> None:
         on_consumed=_record,
     )
 
+    assert not queue.is_empty()
     first = await queue.drain()
+    assert queue.is_empty()
     second = await queue.drain()
 
     assert [item.content for item in first] == ["Use Python 3.10"]
@@ -63,6 +65,7 @@ async def test_stale_queue_does_not_consume_current_revision_input(mismatch):
         root_turn_id="turn-root",
         on_consumed=on_consumed,
     )
+    assert queue.is_empty()
     assert await queue.drain() == []
     assert store.get_active_run("session-1") == before
     on_consumed.assert_not_awaited()

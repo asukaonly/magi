@@ -14,7 +14,7 @@ from ...context.runtime_world_state import build_runtime_world_state
 from ...core.logger import get_logger
 from ...llm.streaming_events import stream_source
 from .worker_state import WorkerRunState
-from .child_result import ChildRunResult
+from ..execution.child_result import ChildRunResult, validate_child_result
 from .worker_prompting import WorkerPromptLayers
 
 logger = get_logger(__name__)
@@ -39,10 +39,6 @@ class _WorkerExecutionHostProtocol(Protocol):
         run_state: WorkerRunState,
         payload: Dict[str, Any],
     ) -> None: ...
-
-    def _validate_worker_result(self, preset: Any, content: str) -> ChildRunResult: ...
-
-    def _preview_worker_result(self, worker_result: ChildRunResult, limit: int = 400) -> str: ...
 
     async def _emit_worker_failed_trace(self, run_state: WorkerRunState) -> None: ...
 
@@ -136,9 +132,8 @@ class WorkerExecutionMixin:
     ) -> ChildRunResult | None:
         if not outcome.succeeded:
             return None
-        host = cast(_WorkerExecutionHostProtocol, self)
         try:
-            return host._validate_worker_result(
+            return validate_child_result(
                 preset=run_state.preset,
                 content=outcome.content,
             )
@@ -154,9 +149,8 @@ class WorkerExecutionMixin:
         outcome: Any,
         validated_result: ChildRunResult,
     ) -> None:
-        host = cast(_WorkerExecutionHostProtocol, self)
         run_state.result = validated_result.to_dict()
-        run_state.result_preview = host._preview_worker_result(validated_result)
+        run_state.result_preview = validated_result.summary[:400]
         if validated_result.result_status == "failed":
             await self._handle_reported_worker_failure(
                 run_state,
@@ -186,7 +180,7 @@ class WorkerExecutionMixin:
         run_state: WorkerRunState,
         validated_result: ChildRunResult,
     ) -> None:
-        run_state.status = "completed"
+        run_state.status = "partial" if validated_result.result_status == "partial" else "completed"
         host = cast(_WorkerExecutionHostProtocol, self)
         await host._emit_worker_completed_trace(run_state)
 
@@ -272,6 +266,8 @@ def _build_agent_run_request(
         final_response_json_mode=True,
         control=_worker_run_control(run_state),
         ephemeral_context=run_state.parent_context_summary,
+        before_dispatch=run_state.before_dispatch,
+        allow_memory_lookup=run_state.allow_memory_lookup,
     )
 
 

@@ -27,16 +27,13 @@ __all__ = [
 class PermissionMode(str, Enum):
     """Three-tier permission gating level.
 
-    * ``ALL``        — every ``dangerous=True`` tool invocation is asked.
+    * ``ALL``        — medium or higher risk and dangerous tools prompt.
     * ``HIGH_ONLY``  — default; ``high`` and ``destructive`` ask, lower
       levels pass silently.
-    * ``OFF``        — YOLO mode. Everything passes except entries on the
-      hardcoded kill-list (see :mod:`.permission.kill_list`).
+    * OFF — ordinary operations pass without an interactive prompt.
 
-    The ``destructive`` level is *only* asked under ``ALL`` and
-    ``HIGH_ONLY``; under ``OFF`` it collapses to an observational tag
-    (the gateway still records it in the trace). The kill-list applies
-    regardless of this mode.
+    Denials, the kill list and one-shot destructive confirmation apply
+    independently of the selected mode.
     """
 
     ALL = "all"

@@ -4,7 +4,8 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from typing import Mapping
+
+from magi_plugin_sdk.process_launch import minimal_process_env
 
 
 _ENV_NODE_SHEBANG_RE = re.compile(r"^#!\s*/usr/bin/env(?:\s+-S)?\s+node(?:\s|$)")
@@ -49,10 +50,8 @@ def discover_runtime_bin_dirs(binary_path: str | Path) -> list[str]:
 
 def build_exec_env(
     binary_path: str | Path,
-    *,
-    base_env: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
-    env = dict(base_env or os.environ)
+    env = minimal_process_env()
     runtime_bin_dirs = discover_runtime_bin_dirs(binary_path)
     if not runtime_bin_dirs:
         return env

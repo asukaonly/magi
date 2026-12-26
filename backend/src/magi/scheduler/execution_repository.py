@@ -8,7 +8,9 @@ from typing import Optional
 
 import aiosqlite
 
-from .contracts import ScheduleDefinition, ScheduledExecutionResult, ScheduledTargetState, ScheduledTargetType
+from .contracts import (
+    ScheduleConflictError, ScheduleDefinition, ScheduledExecutionResult, ScheduledTargetState, ScheduledTargetType,
+)
 
 
 class SchedulerExecutionRepositoryMixin:
@@ -59,6 +61,15 @@ class SchedulerExecutionRepositoryMixin:
     ) -> tuple[str, ScheduledTargetState] | None:
         """Claim the target and create its execution in the same transaction."""
         async with self._connect() as db:
+            if schedule.target_type is ScheduledTargetType.USER_AGENT_TASK:
+                await db.execute("BEGIN IMMEDIATE")
+                current = await db.execute_fetchall(
+                    "SELECT 1 FROM schedules WHERE schedule_id = ? AND target_type = ? "
+                    "AND target_key = ? AND updated_at = ? AND enabled = 1",
+                    (schedule.schedule_id, schedule.target_type.value, schedule.target_key, schedule.revision),
+                )
+                if not current:
+                    raise ScheduleConflictError("Schedule changed before execution")
             state = await self._lock_target(db, schedule.target_type, schedule.target_key, started_at)
             if state is None:
                 return None
@@ -215,25 +226,29 @@ class SchedulerExecutionRepositoryMixin:
         *,
         schedule_id: str | None = None,
         limit: int = 20,
+        allowed_agent_schedules: list[str] | None = None,
     ) -> list[dict[str, object]]:
-        """Return recent execution records, optionally filtered by schedule_id."""
+        """Apply the owning conversation's filter before pagination."""
+        query = (
+            "SELECT execution_id, schedule_id, target_type, target_key, manual, "
+            "status, started_at, finished_at, duration_ms, result_message, error, "
+            "stats_json, next_cursor, watermark_ts, scheduler_job_id, created_at "
+            "FROM schedule_executions WHERE 1=1"
+        )
+        params: list[object] = []
         if schedule_id:
-            query = (
-                "SELECT execution_id, schedule_id, target_type, target_key, manual, "
-                "status, started_at, finished_at, duration_ms, result_message, error, "
-                "stats_json, next_cursor, watermark_ts, scheduler_job_id, created_at "
-                "FROM schedule_executions WHERE schedule_id = ? "
-                "ORDER BY started_at DESC LIMIT ?"
+            query += " AND schedule_id = ?"
+            params.append(schedule_id)
+        if allowed_agent_schedules is not None:
+            if not allowed_agent_schedules:
+                return []
+            query += (
+                " AND target_type = ? AND target_key = schedule_id"
+                " AND schedule_id IN (SELECT value FROM json_each(?))"
             )
-            params: tuple[object, ...] = (schedule_id, limit)
-        else:
-            query = (
-                "SELECT execution_id, schedule_id, target_type, target_key, manual, "
-                "status, started_at, finished_at, duration_ms, result_message, error, "
-                "stats_json, next_cursor, watermark_ts, scheduler_job_id, created_at "
-                "FROM schedule_executions ORDER BY started_at DESC LIMIT ?"
-            )
-            params = (limit,)
+            params.extend([ScheduledTargetType.USER_AGENT_TASK.value, json.dumps(allowed_agent_schedules)])
+        query += " ORDER BY started_at DESC LIMIT ?"
+        params.append(limit)
         async with self._connect(profile="readonly") as db:
             cursor = await db.execute(query, params)
             rows = await cursor.fetchall()

@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..schema import ParameterType, Tool, ToolExecutionContext, ToolParameter, ToolResult, ToolSchema
+
+
+_TaskStatus = Literal[
+    "pending", "running", "cancelling", "cancelled", "succeeded", "partial", "failed",
+    "suspended_waiting_user",
+]
 
 
 class _TaskQuery(BaseModel):
@@ -14,10 +20,7 @@ class _TaskQuery(BaseModel):
 
     task_id: str | None = Field(default=None, min_length=1, max_length=128)
     scope: Literal["session", "user"] = "session"
-    status: Literal[
-        "pending", "running", "cancelling", "cancelled", "succeeded", "failed",
-        "suspended_waiting_user",
-    ] | None = None
+    status: _TaskStatus | None = None
     limit: int = Field(default=10, ge=1, le=20)
     offset: int = Field(default=0, ge=0)
 
@@ -42,8 +45,7 @@ class TaskQueryTool(Tool):
                               enum=["session", "user"], default="session",
                               description="Current conversation or all conversations of the current user."),
                 ToolParameter(name="status", type=ParameterType.STRING, required=False,
-                              enum=["pending", "running", "cancelling", "cancelled", "succeeded",
-                                    "failed", "suspended_waiting_user"],
+                              enum=list(get_args(_TaskStatus)),
                               description="Optional status filter for listing."),
                 ToolParameter(name="limit", type=ParameterType.INTEGER, required=False, default=10,
                               description="Page size from 1 to 20."),
@@ -58,9 +60,11 @@ class TaskQueryTool(Tool):
             request = _TaskQuery.model_validate(parameters)
         except ValidationError:
             return ToolResult(success=False, error="Invalid task query parameters", error_code="INVALID_PARAMETERS")
-        user_id = context.env_vars.get("user_id", "").strip()
-        session_id = context.env_vars.get("session_id", "").strip()
-        if not user_id or (request.scope == "session" and not session_id):
+        user_id = context.caller_user_id
+        session_id = context.caller_session_id
+        if not user_id or (request.scope == "session" and not session_id) or (
+            request.scope == "user" and not context.allow_memory_lookup
+        ):
             return ToolResult(success=False, error="Task query requires an active user and requested conversation scope",
                               error_code="TASK_SCOPE_UNAVAILABLE")
         port = context.capabilities.task_query if context.capabilities else None

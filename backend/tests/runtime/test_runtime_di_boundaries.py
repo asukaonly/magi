@@ -83,16 +83,16 @@ def test_runtime_services_follow_container_switches_and_do_not_reuse_unbound_ins
 
 
 @pytest.mark.asyncio
-async def test_independently_built_skill_runtimes_execute_their_own_loaded_content(monkeypatch):
+async def test_independently_built_skill_runtimes_execute_their_own_loaded_content(monkeypatch, tmp_path):
     from magi.skills import service_access
     from magi.skills.schema import SkillContent, SkillFrontmatter
 
-    monkeypatch.setattr(service_access, "_get_enabled_skill_names", lambda: {"shared"})
+    monkeypatch.setattr(service_access, "get_enabled_skill_names", lambda: {"shared"})
     runtimes = []
     registries = []
     loaders = []
     for label in ["first", "second"]:
-        metadata = object()
+        metadata = SimpleNamespace(context=None, directory=tmp_path / label)
         indexer = SimpleNamespace(
             scan_all=Mock(return_value={"shared": metadata, "disabled": object()})
         )
@@ -100,13 +100,13 @@ async def test_independently_built_skill_runtimes_execute_their_own_loaded_conte
             name="shared",
             frontmatter=SkillFrontmatter(name="shared", description=label),
             prompt_template=f"{label} content",
+            source_file=metadata.directory / "SKILL.md",
         )
         loader = SimpleNamespace(indexer=indexer, load_skill=Mock(return_value=skill))
-        registry = SimpleNamespace(bind_skill_indexer=Mock(), register_skill_index=Mock())
+        registry = SimpleNamespace(get_skill_metadata=Mock(return_value=metadata), register_skill_index=Mock())
         runtime = service_access.build_skills_runtime(
             tool_registry=registry, skill_indexer=indexer, skill_loader=loader
         )
-        registry.bind_skill_indexer.assert_called_once_with(indexer)
         registry.register_skill_index.assert_called_once_with({"shared": metadata})
         assert runtime.skill_indexer is indexer
         assert runtime.skill_loader is loader

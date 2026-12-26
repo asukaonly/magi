@@ -1,4 +1,4 @@
-"""bash tool must refuse destructive commands without confirm_destructive."""
+"""bash tool must refuse destructive commands without a one-shot host approval."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ async def test_destructive_blocked_without_confirm(tmp_path: Path) -> None:
     assert (target / "f").exists(), "must not have run"
     assert res.data["risk_level"] == "destructive"
     assert "destructive" in (res.error or "").lower()
-    assert "confirm_destructive" in (res.error or "").lower()
+    assert "approval" in (res.error or "").lower()
 
 
 @pytest.mark.asyncio
@@ -40,10 +40,13 @@ async def test_destructive_allowed_with_confirm(tmp_path: Path) -> None:
     target = tmp_path / "victim"
     target.mkdir()
     (target / "f").write_text("x")
-    res = await BashTool().execute(
-        {"command": f"rm -rf {target}", "confirm_destructive": True},
-        _ctx(tmp_path),
-    )
+    args = {"command": f"rm -rf {target}"}
+    ctx = _ctx(tmp_path)
+    assert not (await BashTool().execute({**args, "confirm_destructive": True}, ctx)).success
+    ctx.confirm_invocation("bash", args)
+    assert "confirm_destructive" not in {p.name for p in BashTool().schema.parameters}
+    res = await BashTool().execute(args, ctx)
+    assert not ctx.consume_confirmation("bash", args)
     assert res.success, res.error
     assert not target.exists()
     assert res.data["risk_level"] == "destructive"
@@ -83,3 +86,15 @@ async def test_chained_destructive_command_never_runs_any_stage(tmp_path):
     assert result.data["risk_level"] == "destructive"
     assert not marker.exists()
     assert (victim / "content").read_bytes() == b"keep this exact content"
+
+
+def test_approval_is_private_and_bound_to_exact_command_name_and_directory(tmp_path):
+    ctx = _ctx(tmp_path)
+    for name, command, cwd in [
+        ("powershell", "first", str(tmp_path)), ("bash", "second", str(tmp_path)),
+        ("bash", "first", str(tmp_path / "other")),
+    ]:
+        ctx.confirm_invocation("bash", {"command": "first", "cwd": str(tmp_path)})
+        assert "first" not in ctx.model_dump_json()
+        assert not ctx.consume_confirmation(name, {"command": command, "cwd": cwd})
+        assert not ctx.consume_confirmation("bash", {"command": "first", "cwd": str(tmp_path)})

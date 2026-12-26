@@ -378,9 +378,8 @@ class SessionRunLifecycleMixin:
     ) -> None:
         """Bind a live RunControl bundle to the (session_id, run_id) pair.
 
-        Called by ChatTaskAgent at turn start so external callers
-        (SessionRunCoordinator.request_retract, eventual cancel/detach
-        external APIs) can locate the bundle and fire its signals.
+        Chat registers the bundle at admission. Stop, retract and detach
+        target the same live controls for that exact run.
 
         The bundle contains asyncio Events and inboxes that cannot be
         persisted; the active run is therefore process-local too.

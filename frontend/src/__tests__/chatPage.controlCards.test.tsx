@@ -7,6 +7,7 @@ import {
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import { ControlStatusCard } from '@/components/chat/ControlStatusCard';
 import { ChatPage } from '@/pages/Chat';
 import { useConversationStore } from '@/stores/conversation-store';
 import { messagesApi } from '@/api';
@@ -21,6 +22,19 @@ import { personasApi } from '@/api/modules/personas';
 import { normalizeTraceSummary } from '@/domain/chat/state';
 
 defineChatPageSuite('ChatPage control cards', () => {
+  it('shows partial work using the shared localized task status and warning tone', () => {
+    render(<ControlStatusCard
+      shouldReduceMotion
+      message={{
+        id: 'bg-partial', kind: 'status', role: 'assistant', messageKind: 'background_task_completion',
+        timestamp: 1, content: 'Review', payload: { background_task_id: 'bg', background_task_status: 'partial' },
+      }}
+    />);
+
+    expect(screen.getByText('tasks.status.partial')).toHaveClass('dark:status-warning');
+    expect(screen.queryByText('tasks.status.succeeded')).not.toBeInTheDocument();
+  });
+
   it.each(['history', 'realtime'])('renders %s execution failure as one status card, not a reply', async (source) => {
     const store = useConversationStore.getState();
     store.hydrateSessions([{

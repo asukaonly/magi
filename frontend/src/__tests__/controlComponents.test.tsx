@@ -95,6 +95,7 @@ const baseRequest: PendingPermissionDTO = {
   tool_name: 'git_push',
   arguments: { remote: 'origin', branch: 'main' },
   risk_level: 'high',
+  allow_once_only: false,
   workspace: null,
   preview: null,
   signals: [],
@@ -129,6 +130,21 @@ const createDeferred = <T,>() => {
 describe('PermissionModal', () => {
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  it.each(['destructive', 'low'])('honors the host approval scope for %s risk', async (risk) => {
+    const { respondPermission } = await import('@/api/modules/control');
+    render(
+      <PermissionModal
+        request={{ ...baseRequest, risk_level: risk, allow_once_only: true }}
+        open
+        onOpenChange={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId('allow-scope-trigger')).toBeDisabled();
+    expect(screen.getByTestId('deny-scope-trigger')).toBeEnabled();
+    await userEvent.setup().click(screen.getByTestId('allow-btn'));
+    expect(respondPermission).toHaveBeenCalledWith('req-1', { outcome: 'allow', scope: 'one_shot' });
   });
 
   it('renders the pending tool and posts allow with the selected scope', async () => {

@@ -23,7 +23,6 @@ class ShellJobTool(Tool):
                               description="Wait at most 30 seconds per observation; the job keeps running."),
             ],
             timeout=50,
-            retry_on_failure=False,
             effect_class="local_write",
             effect_replay_policy="idempotent",
             metadata={"read_only_actions": ["list", "poll", "wait"], "domains": ["runtime"], "operations": ["inspect", "stop"]},

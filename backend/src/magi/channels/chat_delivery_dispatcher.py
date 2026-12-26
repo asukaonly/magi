@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 import time
 from typing import Any, AsyncIterator, AsyncContextManager
 
 from magi.config import get_user_preference
 from magi.llm.streaming_events import LLMStreamEvent
-from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent
+from magi_plugin_sdk.delivery import DeliveryChunk, DeliveryContent, DeliveryReceipt
 
 from ..core.logger import get_logger
 from ..delivery.contracts import DeliveryFailure, DeliveryFanoutResult
 from ..delivery.outbox import DeliveryOutbox
 from magi_plugin_sdk.channels import ChannelTarget
 from magi_plugin_sdk.endpoints import EndpointRef
-from .private_access import is_owner_binding
+from .private_access import is_owner_binding, owner_reference
 from ..delivery.routing import DeliveryPlan, build_delivery_plan
 from .delivery_router import (
     ChannelRegistryProtocol,
@@ -88,10 +88,13 @@ class ChatDeliveryDispatcher:
             outbox=outbox, notify_outbound=notify_outbound, delivery_boundary=delivery_boundary,
         )
 
-    async def verify_private_targets(self, plan: DeliveryPlan, *, origin: EndpointRef | None) -> bool:
-        """Require an active private binding for each external recipient, including the sender."""
+    async def private_target_bindings(
+        self, plan: DeliveryPlan, *, origin: EndpointRef | None,
+    ) -> tuple[str, ...] | None:
+        """Freeze the confirmed sender as well as each address in delivery order."""
         if not self._session_mapper or (origin is not None and origin not in plan.targets[1:]):
-            return False
+            return None
+        bindings = []
         for target in plan.targets[1:]:
             row = await self._session_mapper.lookup(
                 target.registry_key, target.target_id, external_thread_id=target.thread_id,
@@ -100,8 +103,12 @@ class ChatDeliveryDispatcher:
                     or row.channel_type != target.registry_key or row.external_chat_id != target.target_id
                     or row.external_thread_id != target.thread_id
                     or (target == origin and row.magi_session_id != plan.session_id)):
-                return False
-        return True
+                return None
+            binding = owner_reference(row)
+            if binding is None:
+                return None
+            bindings.append(binding)
+        return tuple(bindings)
 
     async def resolve_delivery_plan(self, context: Any) -> DeliveryPlan:
         user_prefs = await self._resolve_user_prefs(context.user_id)
@@ -120,53 +127,28 @@ class ChatDeliveryDispatcher:
 
     async def deliver_final_response(
         self,
-        request: Any,
         *,
-        response_text: str,
-        attachments: Any = (),
-        content: DeliveryContent | None = None,
+        session_id: str,
+        user_id: str,
+        session_run_id: str | None,
+        session_run_revision: int,
+        content: DeliveryContent,
         exclude_chat_sse: bool = False,
-        chat_sse_only: bool = False,
-        exclude_channel_types: Iterable[str] = (),
     ) -> DeliveryFanoutResult:
-        """Deliver a final assistant response to configured channel targets."""
-        context = getattr(request, "context", None)
-        session_id = getattr(context, "session_id", "") or ""
-        session_run_id = getattr(context, "session_run_id", "") or ""
-        user_id = getattr(context, "user_id", "") or ""
-
+        """Notify the native channel and read external delivery state from the outbox."""
         # External destinations were frozen with the accepted message transaction.
-        # Native conversation notifications remain hints over durable chat state.
-        targets = [ChannelTarget("chat_sse", "", magi_session_id=session_id, magi_user_id=user_id)]
-        if exclude_chat_sse:
-            targets = [target for target in targets if target.channel_type != "chat_sse"]
-        if chat_sse_only:
-            targets = [target for target in targets if target.channel_type == "chat_sse"]
-        excluded_channel_types = {
-            str(channel_type or "").strip()
-            for channel_type in exclude_channel_types
-            if str(channel_type or "").strip()
-        }
-        if excluded_channel_types:
-            targets = [
-                target
-                for target in targets
-                if target.channel_type not in excluded_channel_types
-            ]
-
-        delivery_content = content if content is not None else DeliveryContent(
-            text=response_text or "",
-            attachments=tuple(attachments or ()),
-        )
+        targets = [] if exclude_chat_sse else [
+            ChannelTarget("chat_sse", "", magi_session_id=session_id, magi_user_id=user_id),
+        ]
         logger.info(
-            "fanout_to_origin_channels text_len=%d attachments=%d targets=%s",
-            len(delivery_content.text or ""),
-            len(delivery_content.attachments or ()),
+            "chat.final_delivery text_len=%d attachments=%d targets=%s",
+            len(content.text or ""),
+            len(content.attachments or ()),
             [target.channel_type for target in targets],
         )
-        result = await self._delivery_router.fanout_deliver(content=delivery_content, targets=targets)
-        if not chat_sse_only and delivery_content.message_id and self._outbox is not None:
-            deliveries = await self._outbox.list_outbound_deliveries(message_id=delivery_content.message_id)
+        result = await self._delivery_router.fanout_deliver(content=content, targets=targets)
+        if content.message_id and self._outbox is not None:
+            deliveries = await self._outbox.list_outbound_deliveries(message_id=content.message_id)
             receipts = list(result.receipts)
             failures = list(result.failures)
             pending = []
@@ -191,7 +173,7 @@ class ChatDeliveryDispatcher:
                 await self._receipts_store.save_receipts(
                     session_id=session_id,
                     run_id=session_run_id,
-                    revision=int(context.session_run_revision or 0),
+                    revision=session_run_revision,
                     receipts=list(result.receipts),
                 )
             except Exception:
@@ -239,7 +221,7 @@ class ChatDeliveryDispatcher:
         if not session_id or not run_id:
             return
         async with self._delivery_boundary():
-            receipts = []
+            receipts: list[DeliveryReceipt] = []
             if self._outbox is not None:
                 await self._outbox.cancel_run_outbound_deliveries(
                     session_id=session_id, run_id=run_id, now_ms=int(time.time()*1000),

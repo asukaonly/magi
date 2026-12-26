@@ -7,9 +7,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
+from ..failures import execution_failure_code
 from ....config.models import ThinkingDepth
-from ...cancel import CancelToken, null_cancel_token
+from magi.control.cancel import CancelToken, null_cancel_token
 from magi.control.run_control import RunControl
+from magi.llm.cancellable_client import CancellationRaised, RetractRaised, pre_poll_run_control
+from ..model_attempt import ModelDecision
 from magi.runtime_trace.run_events import AgentRunEventType
 from ..context_fingerprint import effective_context_fingerprint
 from ..model_context_port import ModelContextRunClosedError
@@ -45,9 +48,8 @@ class FallbackHostProtocol(Protocol):
         execution_agent_id: str = "chat_agent",
         iteration: int | None = None,
         control: RunControl | None = None,
+        decision: ModelDecision | None = None,
     ) -> dict[str, Any]: ...
-
-    def _format_exception_trace_text(self, exc: Exception, *, max_length: int = 600) -> str: ...
 
     async def _complete_iteration_trace(
         self,
@@ -60,10 +62,6 @@ class FallbackHostProtocol(Protocol):
         result_preview: str | None = None,
         error_text: str | None = None,
     ) -> None: ...
-
-    def _classify_exception_failure(self, exc: Exception) -> str: ...
-
-    async def _persist_llm_trace(self, **kwargs: Any) -> None: ...
 
     def _classify_final_failure(
         self,
@@ -114,7 +112,7 @@ async def _record_fallback_call_failure(
     *,
     complete_iteration_trace: bool,
 ) -> ExecutionOutcome:
-    error_text = host._format_exception_trace_text(exc)
+    failure_code = execution_failure_code(exc)
     if complete_iteration_trace:
         await host._complete_iteration_trace(
             turn_id=context.turn_id,
@@ -122,13 +120,13 @@ async def _record_fallback_call_failure(
             execution_agent_id=context.execution_agent_id,
             started_at_ms=None,
             status="failed",
-            error_text=error_text,
+            error_text=failure_code,
         )
     return ExecutionOutcome(
         status="failed",
         content="",
-        failure_reason=host._classify_exception_failure(exc),
-        error_text=error_text,
+        failure_reason=failure_code,
+        error_text=failure_code,
         tool_failures=list(state.tool_failures),
         iterations=state.iteration,
     )
@@ -144,7 +142,7 @@ async def _run_fallback_step(
 ) -> tuple[_FallbackStepResult | None, ExecutionOutcome | None]:
     try:
         return await step(), None
-    except ModelContextRunClosedError:
+    except (ModelContextRunClosedError, CancellationRaised, RetractRaised):
         raise
     except Exception as exc:
         failure = await _record_fallback_call_failure(
@@ -212,28 +210,19 @@ async def _call_fallback_llm(
         execution_agent_id=context.execution_agent_id,
         iteration=state.iteration,
         control=context.control,
+        decision=state.decision(context.final_response_reason),
     )
+    await pre_poll_run_control(context.control)
     if context.execution_preset == "chat" and not context.final_response_json_mode:
         await guard_printed_lookup(response)
     if state.journal is not None:
-        assistant_message = response.get("assistant_message")
         await state.journal.append(
             AgentRunEventType.MODEL_OUTPUT,
             step_index=state.iteration,
             payload={
                 "mode": "fallback_finalization",
-                "assistant_message": (
-                    dict(assistant_message) if isinstance(assistant_message, dict) else None
-                ),
-                "content": response.get("content"),
-                "tool_calls": [
-                    {
-                        "id": getattr(tool_call, "id", None),
-                        "name": getattr(tool_call, "name", None),
-                        "arguments": getattr(tool_call, "arguments", None),
-                    }
-                    for tool_call in (response.get("tool_calls") or [])
-                ],
+                "content_chars": len(str(response.get("content") or "")),
+                "tool_call_count": len(response.get("tool_calls") or []),
                 "llm_trace": dict(response.get("llm_trace") or {}),
             },
         )
@@ -302,7 +291,6 @@ async def _completed_fallback_outcome(
         execution_agent_id=context.execution_agent_id,
         started_at_ms=None,
         status="completed",
-        result_preview=final_content[:240],
     )
     return ExecutionOutcome(
         status="completed",
@@ -386,27 +374,17 @@ async def _complete_fallback_response(
         _fallback_event_payload(
             context,
             stage="fallback_final_response",
-            response_preview=str(final_response.get("content", ""))[:500],
             llm_trace=final_response.get("llm_trace"),
         )
     )
-    await host._persist_llm_trace(
-        turn_id=context.turn_id,
-        iteration=state.iteration,
-        stage="fallback_final_response",
-        execution_agent_id=context.execution_agent_id,
-        llm_trace=final_response.get("llm_trace"),
-        response_preview=str(final_response.get("content", "")),
-    )
 
+    if context.control and not context.control.input_queue.is_empty():
+        # Leave pending inputs for the session completion handoff.
+        return ExecutionOutcome(
+            status="blocked", content="", iterations=state.iteration, failure_reason="instruction_changed",
+        )
     final_content = str(final_response.get("content", ""))
     if final_content.strip():
-        assistant_message = final_response.get("assistant_message")
-        state.messages.append(
-            dict(assistant_message)
-            if isinstance(assistant_message, dict)
-            else {"role": "assistant", "content": final_content}
-        )
         return await _completed_fallback_outcome(
             host,
             state,
@@ -457,6 +435,7 @@ async def execute_fallback_response_flow(
     assert retry_response is not None
     final_response = retry_response
 
+    await pre_poll_run_control(context.control)
     return await _complete_fallback_response(host, state, context, final_response)
 
 

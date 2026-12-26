@@ -300,3 +300,18 @@ async def test_budget_rejects_unknown_root_turn(chat_db_path: Path) -> None:
             store=store,
         ):
             pass
+
+
+@pytest.mark.asyncio
+async def test_rollback_only_restores_reserved_worker_capacity(chat_db_path):
+    store = ChatStore(db_path=str(chat_db_path))
+    await _create_root_turn(store)
+    async with task_execution_budget_scope(root_turn_id="turn-root", store=store) as budget:
+        await consume_task_llm_calls()
+        await budget.reserve_worker_launches(3)
+        await budget.release_worker_launches(2)
+        assert (budget.llm_calls, budget.worker_launches) == (1, 1)
+        with pytest.raises(ValueError):
+            await budget.release_worker_launches(2)
+    async with task_execution_budget_scope(root_turn_id="turn-root", store=ChatStore(db_path=str(chat_db_path))) as budget:
+        assert (budget.llm_calls, budget.worker_launches) == (1, 1)

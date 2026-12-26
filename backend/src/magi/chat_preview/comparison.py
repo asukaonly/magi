@@ -25,7 +25,7 @@ def model_key(llm: LLMSettings) -> str:
     provider = llm.providers.get(selection.provider_id) if selection else None
     return trial_key(
         "model", selection.model_dump(mode="json") if selection else None,
-        provider.model_dump(mode="json") if provider else None, llm.temperature,
+        provider.model_dump(mode="json") if provider else None,
     )
 
 

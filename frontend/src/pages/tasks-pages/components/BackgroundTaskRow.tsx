@@ -11,6 +11,7 @@ export const statusToneClass = (status: BackgroundTaskStatus): string => {
     case 'running':
       return 'bg-emerald-500/15 text-emerald-500';
     case 'suspended_waiting_user':
+    case 'partial':
     case 'pending':
       return 'bg-amber-500/15 text-amber-500';
     case 'cancelling':
@@ -53,9 +54,11 @@ export const BackgroundTaskRow: React.FC<BackgroundTaskRowProps> = ({ task, onSe
             {t(`tasks.status.${task.status}`)}
           </span>
         </div>
-        <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
-          {task.spec.goal}
-        </p>
+        {task.spec.goal ? (
+          <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">
+            {task.spec.goal}
+          </p>
+        ) : null}
         <div className="mt-1 flex items-center gap-3 text-[11px] text-muted-foreground">
           <span>{t('tasks.fields.created')}: {formatUnixSeconds(task.created_at)}</span>
           {task.started_at ? (

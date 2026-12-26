@@ -15,7 +15,7 @@ from magi.agent.background.executor import (
     BackgroundTaskExecutor,
     BackgroundTaskRunResult,
 )
-from magi.agent.cancel import EventCancelToken
+from magi.control.cancel import EventCancelToken
 
 
 def _spec() -> BackgroundTaskSpec:
@@ -171,6 +171,7 @@ async def test_cancel_wins_race_before_attempt_start_without_running_work(
         return BackgroundTaskRunResult()
 
     executor = BackgroundTaskExecutor(
+        default_timeout_seconds=60,
         store=store,
         run_fn=run_fn,
         clock=lambda: 101.0,

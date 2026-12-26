@@ -52,12 +52,6 @@ class PromptSelfMemoryMixin:
         recent_exchanges: tuple[AttentionExchange, ...] = (),
     ) -> SelfMemoryContext:
         payload = (retrieved_memory_payload or {}) if allow_implicit_memory else {}
-        preference_memory = payload.get("preference_memory", {})
-        if not isinstance(preference_memory, dict):
-            preference_memory = {}
-        preference_memory = dict(preference_memory)
-        preference_memory.pop("user_preferences", None)
-
         association = payload.get("chat_association")
         if not isinstance(association, ChatAssociation):
             association = None
@@ -70,7 +64,6 @@ class PromptSelfMemoryMixin:
             owner_record=association.record if association else None,
             l3_reflection_memory=list(payload.get("l3_reflection_memory", [])),
             l4_procedural_memory=list(payload.get("l4_procedural_memory", [])),
-            preference_memory=preference_memory,
         )
 
         recent_life_brief_entries: List[str] = []

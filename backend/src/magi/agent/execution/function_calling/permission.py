@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional, Protocol, cast
 
 from magi.control.permission import PermissionOutcome, ToolOrigin
-from magi.skills.active_restrictions import is_call_preapproved, matched_rule
+from magi.core.tool_context import ToolExecutionContext
 from magi.skills.allowed_tools_rules import ToolRule, any_rule_matches
 
 from ....tools.schema import ToolErrorCode
@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 class _ToolRegistryProtocol(Protocol):
+    def get_tool(self, tool_name: str) -> object | None: ...
     def get_tool_info(self, tool_name: str) -> dict[str, Any] | None: ...
 
 
@@ -69,6 +70,7 @@ class FunctionCallingPermissionMixin:
         execution_preset: str,
         start_time: float,
         skill_preapproval_rules: tuple[ToolRule, ...],
+        execution_context: ToolExecutionContext | None = None,
     ) -> Optional[ToolCallResult]:
         """Run the permission gateway; return a failure result if blocked."""
         host = cast(_PermissionHostProtocol, self)
@@ -83,6 +85,7 @@ class FunctionCallingPermissionMixin:
             execution_preset=execution_preset,
             start_time=start_time,
         )
+        target = host.tool_registry.get_tool(tool_name) if tool_name.startswith("mcp__") else None
         tool_info = host.tool_registry.get_tool_info(tool_name) or {}
         tool_metadata = tool_info.get("metadata") or {}
 
@@ -104,17 +107,15 @@ class FunctionCallingPermissionMixin:
                 tool_risk_authoritative=bool(
                     tool_metadata.get("permission_risk_authoritative", False)
                 ),
-                skill_preapproved=_is_skill_preapproved(
-                    tool_name,
-                    arguments,
-                    skill_preapproval_rules,
-                ),
+                skill_preapproved=any_rule_matches(skill_preapproval_rules, tool_name, arguments),
             )
         except Exception as exc:
-            logger.exception("[FunctionCalling] permission gateway raised")
+            logger.error("[FunctionCalling] Permission gateway failed | error_type=%s", type(exc).__name__)
             return _permission_error_result(request, exc)
 
         if decision.allowed:
+            if execution_context is not None and decision.source == "user":
+                execution_context.confirm_invocation(tool_name, arguments, target=target)
             return None
         return _blocked_tool_result(request, decision)
 
@@ -126,36 +127,9 @@ def _tool_origin(execution_preset: str) -> ToolOrigin:
         return ToolOrigin.SUBAGENT
     if execution_preset == "skill":
         return ToolOrigin.SKILL
-    if execution_preset == "background":
+    if execution_preset in {"background", "batch"}:
         return ToolOrigin.BACKGROUND
     return ToolOrigin.CHAT
-
-
-def _is_skill_preapproved(
-    tool_name: str,
-    arguments: Dict[str, Any],
-    run_rules: tuple[ToolRule, ...],
-) -> bool:
-    # A matching rule suppresses only the interactive prompt. The gateway still
-    # applies system safety, plan mode, and effect policy first.
-    matching_run_rule = next(
-        (
-            rule
-            for rule in run_rules
-            if any_rule_matches((rule,), tool_name, arguments)
-        ),
-        None,
-    )
-    if matching_run_rule is None and not is_call_preapproved(tool_name, arguments):
-        return False
-
-    rule = matching_run_rule or matched_rule(tool_name, arguments)
-    logger.info(
-        "[FunctionCalling] skill rule matched before permission gate tool=%s rule=%s",
-        tool_name,
-        rule.display if rule else "<unknown>",
-    )
-    return True
 
 
 def _permission_error_result(

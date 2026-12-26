@@ -2,6 +2,7 @@ from __future__ import annotations
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from magi.core.tool_context import ToolExecutionContext
 from magi.agent.execution.tool_invocation_service import (
     InvocationContext,
     ToolCall,
@@ -30,7 +31,7 @@ def ctx():
     return InvocationContext(
         tool_category="external_tool",
         task_context=TaskContext("s", "t", None, "u"),
-        execution_context=MagicMock(),
+        execution_context=ToolExecutionContext(agent_id="test-agent", workspace="."),
     )
 
 

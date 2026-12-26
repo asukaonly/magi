@@ -46,7 +46,7 @@ async def test_broadcast_swallows_store_errors(monkeypatch):
 
     monkeypatch.setattr(notifications_module, "resolve_runtime_trace_store", _raise)
     # Must not raise.
-    await broadcast_background_task_state_changed(_make_task(BackgroundTaskStatus.FAILED))
+    await broadcast_background_task_state_changed(_make_task(BackgroundTaskStatus.FAILED), can_retry=lambda _: False)
 
 
 @pytest.mark.asyncio
@@ -57,8 +57,5 @@ async def test_broadcast_swallows_serialization_errors(monkeypatch):
     class _Broken:
         spec = None
 
-        def to_dict(self):
-            raise ValueError("cannot serialize")
-
-    await broadcast_background_task_state_changed(_Broken())
+    await broadcast_background_task_state_changed(_Broken(), can_retry=lambda _: False)
     assert store.records == []

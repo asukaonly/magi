@@ -63,3 +63,19 @@ async def test_independent_repository_writers_cannot_overwrite_a_newer_definitio
     assert confirmed.enabled is False and confirmed.target_payload == {}
     await other.update_schedule_binding("shared", job_id="new-runtime-binding")
     assert (await repository.get_schedule("shared")).revision == confirmed.revision
+
+
+@pytest.mark.asyncio
+async def test_handler_admission_rejects_a_newer_disabled_definition(tmp_path):
+    path = tmp_path / "scheduler.db"
+    repository = ScheduleRepository(path)
+    await repository.initialize()
+    definition = ScheduleDefinition(
+        "user", ScheduledTargetType.USER_AGENT_TASK, "user", TriggerDefinition(TriggerType.INTERVAL, {"seconds": 600}),
+    )
+    await repository.upsert_schedule(definition)
+    before = await repository.get_schedule("user")
+    await repository.upsert_schedule(replace(before, enabled=False))
+    with pytest.raises(ScheduleConflictError):
+        await repository.begin_handler_execution(before, manual=True, started_at=1.0)
+    assert await repository.list_executions(schedule_id="user") == []

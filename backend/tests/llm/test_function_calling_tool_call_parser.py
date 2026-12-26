@@ -93,7 +93,7 @@ class _RecordingToolRegistry:
         return _read_only_tool(name)
 
     def get_tool_info(self, name: str) -> Dict[str, Any] | None:
-        if name in {"bash", "agent"}:
+        if name in {"bash", "agent", "grep"}:
             return {
                 "name": name,
                 "description": name,
@@ -162,13 +162,13 @@ def _read_only_tool(name: str) -> Any:
 
 
 @pytest.mark.asyncio
-async def test_execute_with_tools_runs_legacy_tool_call_blocks() -> None:
+async def test_printed_tool_examples_never_reach_the_registry() -> None:
     registry = _RecordingToolRegistry()
     llm = _DummyLLMAdapter(
         client=_DummyOpenAIClient(
             contents=[
                 (
-                    "<tool_call>bash"
+                    "Example only.\n<tool_call>bash"
                     "<arg_key>command</arg_key><arg_value>echo one</arg_value>"
                     "</tool_call>"
                     "<tool_call>agent"
@@ -186,7 +186,7 @@ async def test_execute_with_tools_runs_legacy_tool_call_blocks() -> None:
 
     result = await run_agent(executor,
         turn=UserTurnInput(
-            text="run legacy tool calls", attachments=[], user_id=None, session_id=None
+            text="show tool examples", attachments=[], user_id=None, session_id=None
         ),
         system_prompt="sys",
         selected_tools=["bash", "agent"],
@@ -195,16 +195,8 @@ async def test_execute_with_tools_runs_legacy_tool_call_blocks() -> None:
     )
 
     assert result.status == "completed"
-    assert result.content == "final answer"
-    assert len(registry.calls) == 2
-    assert registry.calls[0] == ("bash", {"command": "echo one"})
-    assert registry.calls[1] == (
-        "agent",
-        {
-            "timeout_seconds": 5,
-            "preset": "default",
-        },
-    )
+    assert result.content == "Example only."
+    assert registry.calls == []
 
 
 def test_build_tool_message_payload_compacts_glob_matches() -> None:
@@ -346,13 +338,13 @@ async def test_max_iterations_fallback_does_not_execute_tool_markup(with_memory)
     async def _fake_call_llm_without_tools(**kwargs):  # type: ignore[no-untyped-def]
         from copy import deepcopy
 
-        captured_calls.append(deepcopy(kwargs))
+        captured_calls.append({**kwargs, "messages": deepcopy(kwargs["messages"])})
         _fake_call_llm_without_tools.calls += 1
         if _fake_call_llm_without_tools.calls == 1:
             return {
                 "content": "",
                 "tool_calls": [
-                    ToolCall(id="legacy_call_1", name="agent", arguments={"timeout_seconds": 5})
+                    ToolCall(id="unsolicited_1", name="agent", arguments={"timeout_seconds": 5})
                 ],
             }
         return {"content": "final answer"}
@@ -417,7 +409,7 @@ async def test_max_iterations_fallback_fails_after_repeated_tool_markup() -> Non
             return {
                 "content": "",
                 "tool_calls": [
-                    ToolCall(id="legacy_call_1", name="agent", arguments={"timeout_seconds": 5})
+                    ToolCall(id="unsolicited_1", name="agent", arguments={"timeout_seconds": 5})
                 ],
             }
         if call_index == 2:
@@ -425,7 +417,7 @@ async def test_max_iterations_fallback_fails_after_repeated_tool_markup() -> Non
                 "content": "",
                 "tool_calls": [
                     ToolCall(
-                        id="legacy_call_2", name="grep", arguments={"pattern": "x", "path": "."}
+                        id="unsolicited_2", name="grep", arguments={"pattern": "x", "path": "."}
                     )
                 ],
             }
@@ -483,95 +475,6 @@ def test_build_tool_message_payload_compacts_agent_run_state() -> None:
     assert payload["data"]["child_result"] is None
     assert "created_at" not in payload["data"]
     assert "target_task_agent_id" not in payload["data"]
-
-
-def test_compact_message_history_preserves_protocol_for_multi_tool_blocks() -> None:
-    executor = FunctionCallingOrchestrator(
-        llm_adapter=_DummyLLMAdapter(),
-        tool_registry=_RecordingToolRegistry(),  # type: ignore[arg-type]
-    )
-    messages: List[Dict[str, Any]] = [{"role": "user", "content": "analyze repo"}]
-
-    # Enough completed tool blocks to cross the hysteresis high-water mark
-    # (_COMPACT_TRIGGER) so compaction actually fires (#100/P2b).
-    for index in range(1, 14):
-        tool_name = f"tool_{index}"
-        messages.append(
-            {
-                "role": "assistant",
-                "content": "",
-                "tool_calls": [
-                    {
-                        "id": f"call_{index}",
-                        "type": "function",
-                        "function": {"name": tool_name, "arguments": "{}"},
-                    }
-                ],
-            }
-        )
-        messages.append(
-            {
-                "role": "tool",
-                "tool_call_id": f"call_{index}",
-                "content": json.dumps(
-                    {"success": True, "data": {"result_summary": f"ok {index}"}, "error": None}
-                ),
-            }
-        )
-
-    messages.append(
-        {
-            "role": "assistant",
-            "content": "",
-            "tool_calls": [
-                {
-                    "id": "call_6_a",
-                    "type": "function",
-                    "function": {"name": "glob", "arguments": "{}"},
-                },
-                {
-                    "id": "call_6_b",
-                    "type": "function",
-                    "function": {"name": "grep", "arguments": "{}"},
-                },
-            ],
-        }
-    )
-    messages.append(
-        {
-            "role": "tool",
-            "tool_call_id": "call_6_a",
-            "content": json.dumps({"success": True, "data": {"count": 3}, "error": None}),
-        }
-    )
-
-    from copy import deepcopy
-    from magi.utils.tool_result_metadata import TOOL_RESULT_METADATA_KEY
-
-    for message in messages:
-        if message.get("role") == "tool":
-            message[TOOL_RESULT_METADATA_KEY] = {
-                "success": True,
-                "summary": f"evidence for {message['tool_call_id']}",
-                "evidence_ref": message["tool_call_id"],
-            }
-    original = deepcopy(messages)
-    assert executor._compact_message_history(messages) is True
-
-    assert messages[0]["role"] == "user"
-    assert messages[1]["role"] == "assistant"
-    assert messages[1]["content"].startswith("Previous tool activity summary:\n")
-
-    assert len(messages) < len(original)
-    retained = executor._RAW_TOOL_HISTORY_LIMIT
-    cutoff = 13 - retained
-    for index in range(1, cutoff + 1):
-        assert f"evidence for call_{index}" in messages[1]["content"]
-    assert messages[2:] == original[1 + 2 * cutoff :]
-    for index in range(2, len(messages) - 2, 2):
-        assert messages[index]["tool_calls"][0]["id"] == messages[index + 1]["tool_call_id"]
-    assert [call["id"] for call in messages[-2]["tool_calls"]] == ["call_6_a", "call_6_b"]
-    assert messages[-1]["tool_call_id"] == "call_6_a"
 
 
 def test_postprocessor_marks_memory_query_results_with_context_role() -> None:
@@ -948,7 +851,7 @@ async def test_execute_with_tools_replans_after_recoverable_tool_failure(error_c
     async def _fake_call_llm_with_tools(**kwargs):  # type: ignore[no-untyped-def]
         from copy import deepcopy
 
-        llm_calls.append(deepcopy(kwargs))
+        llm_calls.append({**kwargs, "messages": deepcopy(kwargs["messages"])})
         call_index = len(llm_calls)
         if call_index == 1:
             return {
@@ -1296,7 +1199,7 @@ def _parameter_repair_response(
 
 
 @pytest.mark.asyncio
-async def test_execute_with_tools_stops_repeated_blocker_across_success() -> None:
+async def test_same_failure_on_distinct_assignments_does_not_hide_the_tool() -> None:
     invalid_worker_result = ToolResult(
         success=False,
         data={"status": "failed", "failure_reason": "INVALID_WORKER_RESULT"},
@@ -1309,6 +1212,7 @@ async def test_execute_with_tools_stops_repeated_blocker_across_success() -> Non
                 invalid_worker_result,
                 ToolResult(success=True, data={"status": "completed"}),
                 invalid_worker_result,
+                ToolResult(success=True, data={"status": "completed"}),
             ],
         }
     )
@@ -1328,6 +1232,8 @@ async def test_execute_with_tools_stops_repeated_blocker_across_success() -> Non
         nonlocal llm_call_count
         _ = kwargs
         llm_call_count += 1
+        if llm_call_count == 5:
+            return {"content": "Two assignments succeeded, two had invalid results.", "tool_calls": []}
         call_id = f"call_agent_{llm_call_count}"
         arguments = {"description": f"worker attempt {llm_call_count}"}
         return {
@@ -1361,13 +1267,10 @@ async def test_execute_with_tools_stops_repeated_blocker_across_success() -> Non
         max_iterations=5,
     )
 
-    assert result.status == "failed"
-    assert result.failure_reason == "REPEATED_TOOL_BLOCKER"
-    assert len(registry.calls) == 3
-    assert any(
-        event["stage"] == "tools_suppressed_after_repeated_blocker"
-        for event in loop_events
-    )
+    assert len(registry.calls) == 4
+    assert llm_call_count == 5
+    assert not any(event["stage"].startswith("tools_suppressed") for event in loop_events)
+    assert sum(item["error_code"] == "EXECUTION_ERROR" for item in result.tool_failures) == 2
 
 
 @pytest.mark.asyncio
@@ -1572,13 +1475,14 @@ async def test_call_llm_without_tools_logs_provider_metadata(
     assert captured["fallback_reason"] == "function_calling_final_response_without_tools"
     assert captured["finish_reason"] == "length"
     assert captured["has_content"] is False
-    assert captured["raw_message"]["reasoning_content"] == "partial"
+    assert "raw_message" not in captured
+    assert "partial" not in str(captured)
     assert result["llm_trace"]["model"] == "dummy-model"
     assert result["llm_trace"]["thinking_enabled"] is True
 
 
 @pytest.mark.asyncio
-async def test_call_llm_with_tools_logs_json_response_without_ascii_escaping(
+async def test_tool_call_payload_reaches_execution_but_not_diagnostic_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     executor = FunctionCallingOrchestrator(
@@ -1626,7 +1530,7 @@ async def test_call_llm_with_tools_logs_json_response_without_ascii_escaping(
             response_max_length,
             metadata,
         )
-        captured["response"] = response
+        captured.update(metadata, response=response)
 
     executor.provider_bridge.chat_with_tools = _fake_chat_with_tools  # type: ignore[method-assign]
     monkeypatch.setattr(
@@ -1635,7 +1539,7 @@ async def test_call_llm_with_tools_logs_json_response_without_ascii_escaping(
         _fake_log_llm_response,
     )
 
-    await executor._call_llm_with_tools(
+    result = await executor._call_llm_with_tools(
         system_prompt="sys",
         messages=[{"role": "user", "content": "我喜欢什么天气"}],
         tools=[],
@@ -1643,13 +1547,8 @@ async def test_call_llm_with_tools_logs_json_response_without_ascii_escaping(
         timeout_seconds=30.0,
     )
 
-    assert '"assistant_message"' in captured["response"]
-    assert '"tool_calls"' in captured["response"]
-    assert "用户喜欢下雨天" in captured["response"]
-    assert "\\u7528\\u6237" not in captured["response"]
-
-    logged = json.loads(captured["response"])
-    calls = logged["assistant_message"]["tool_calls"]
+    assert captured == {"response": "", "tool_call_count": 1}
+    calls = result["assistant_message"]["tool_calls"]
     assert len(calls) == 1
     assert calls[0]["id"] == "call_1"
     assert calls[0]["function"]["name"] == "memory_query"

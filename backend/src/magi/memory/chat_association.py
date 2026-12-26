@@ -176,10 +176,9 @@ class _Exchange:
                 or user.get("evidence_class") not in {"user_self_report", "user_question", "user_request"}
                 or reply.get("evidence_class") != "assistant_freeform"
                 or reply.get("l1_retrieval_scope") != "conversation_only"
-                or not await self.verify(self.persona_id, user, reply)
             ):
                 return None
-        if memory.memory_clear_in_progress():
+        if not await self.verify(self.persona_id, dialogue.turns) or memory.memory_clear_in_progress():
             return None
         return sources, dialogue.generation, dialogue.relations
 

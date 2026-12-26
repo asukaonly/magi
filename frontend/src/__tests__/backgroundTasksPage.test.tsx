@@ -27,6 +27,26 @@ describe('BackgroundTasksPage read failures', () => {
     mocks.list.mockResolvedValue(snapshot);
   });
 
+  it('keeps suspended tasks active while waiting for user input', async () => {
+    mocks.list.mockResolvedValueOnce({
+      tasks: [{ ...eventExamples.task, status: 'suspended_waiting_user' }], total: 1, active_count: 1,
+    });
+    render(<MemoryRouter><BackgroundTasksPage /></MemoryRouter>);
+    await screen.findByText('tasks.status.suspended_waiting_user');
+    expect(screen.getByText(/tasks.sections.running/)).toBeInTheDocument();
+    expect(screen.queryByText(/tasks.sections.finished/)).not.toBeInTheDocument();
+  });
+
+  it('renders partial delivery as a distinct terminal state', async () => {
+    mocks.list.mockResolvedValueOnce({
+      tasks: [{ ...eventExamples.task, status: 'partial' }], total: 1, active_count: 0,
+    });
+    render(<MemoryRouter><BackgroundTasksPage /></MemoryRouter>);
+    await screen.findByText('tasks.status.partial');
+    expect(screen.getByText(/tasks.sections.finished/)).toBeInTheDocument();
+    expect(screen.queryByText('tasks.status.succeeded')).not.toBeInTheDocument();
+  });
+
   it('does not mistake a failed read for an empty list and supports retry', async () => {
     mocks.list.mockRejectedValueOnce(new TypeError('Offline'));
     render(<MemoryRouter><BackgroundTasksPage /></MemoryRouter>);

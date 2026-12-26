@@ -42,6 +42,7 @@ _METADATA_SEARCH_KEYS = (
     "domains",
     "operations",
     "query_shapes",
+    "search_terms",
     "tool_hint",
 )
 _MEMORY_QUERY_TOKENS = {
@@ -158,7 +159,7 @@ class ToolDiscoveryIndex:
                     description=str(info.get("description") or ""),
                     category=str(info.get("category") or ""),
                     tags=tuple(str(tag) for tag in (info.get("tags") or [])),
-                    parameters=_normalize_parameters(info.get("parameters")),
+                    parameters=_searchable_parameters(info),
                     examples=_normalize_examples(info.get("examples")),
                     metadata=dict(info.get("metadata") or {}),
                 )
@@ -197,14 +198,14 @@ class ToolDiscoveryIndex:
         *,
         query: str,
         limit: int,
-        current_tools: list[str] | None = None,
+        include_names: set[str] | None = None,
         excluded_names: set[str] | None = None,
     ) -> list[dict[str, Any]]:
         query_text = str(query or "").strip()
         query_lower = query_text.lower()
         query_token_list = tokenize_discovery_text(query_text)
         query_tokens = set(query_token_list)
-        excluded = set(current_tools or []) | set(excluded_names or set())
+        excluded = excluded_names or set()
         corpus = [
             (
                 index,
@@ -212,8 +213,13 @@ class ToolDiscoveryIndex:
                 tokenize_discovery_text(candidate.search_text, include_english_aliases=False),
             )
             for index, candidate in enumerate(self._candidates)
-            if candidate.name not in excluded
+            if candidate.name not in excluded and (include_names is None or candidate.name in include_names)
         ]
+        # An exact eligible identifier is unambiguous. Avoid recommending
+        # sibling operations that only share a namespace or parameter names.
+        exact = [row for row in corpus if row[1].name == query_text]
+        if exact:
+            corpus = exact
         stats = _build_bm25_stats([tokens for _, _, tokens in corpus])
         scored: list[tuple[float, int, ToolDiscoveryCandidate]] = []
 
@@ -455,6 +461,10 @@ def tokenize_discovery_text(text: str, *, include_english_aliases: bool = True) 
         token = match.lower().strip()
         if len(token) > 1:
             tokens.append(token)
+        # Unsegmented Han text needs overlapping words for BM25. Apply the
+        # same analyzer to user queries, skill text and tool metadata.
+        if len(token) > 2 and not token.isascii():
+            tokens.extend(token[i:i + 2] for i in range(len(token) - 1))
     return tokens
 
 
@@ -473,14 +483,16 @@ _ENGLISH_DISCOVERY_SYNONYMS: dict[str, tuple[str, ...]] = {
 }
 
 
-def _normalize_parameters(value: Any) -> tuple[dict[str, Any], ...]:
-    if not isinstance(value, list):
-        return ()
-    parameters: list[dict[str, Any]] = []
-    for item in value:
-        if isinstance(item, dict):
-            parameters.append(dict(item))
-    return tuple(parameters)
+def _searchable_parameters(info: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+    """Index property names and descriptions without changing the model contract."""
+    schema = info.get("input_schema")
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if isinstance(properties, dict):
+        return tuple(
+            {"name": name, "description": spec.get("description"), "type": spec.get("type")}
+            for name, spec in properties.items() if isinstance(spec, dict)
+        )
+    return tuple(item for item in info.get("parameters") or [] if isinstance(item, dict))
 
 
 def _normalize_examples(value: Any) -> tuple[dict[str, Any], ...]:

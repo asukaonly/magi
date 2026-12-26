@@ -5,8 +5,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Iterable
 from dataclasses import replace
-from types import SimpleNamespace
-from typing import Any, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
 from magi.core.logger import get_logger
 from magi.llm.streaming_events import LLMStreamEvent
@@ -15,10 +14,12 @@ from magi.agent.execution.capability_resolver import CapabilityResolver
 from magi.agent.task_agents.common import (
     CapabilitySelection,
     ExecutionHandlerRegistry,
-    ExecutionRequest,
+    ExecutionResult,
 )
 from magi.agent.task_agents.handlers.contracts import (
+    ChatExecutionRequest,
     ChatRuntimeContext,
+    PreparedAgentRunRequest,
     TurnAdmissionDecision,
 )
 from magi_plugin_sdk.delivery import DeliveryContent
@@ -34,6 +35,9 @@ from magi.memory.use_context import ChatReceipt, UseContext, current_use
 from .fact_classifier import ChatFactClassifier
 from .turn_admission_service import ChatTurnAdmissionService
 from magi.agent.response_rhythm import strip_segmentation_sentinel
+
+if TYPE_CHECKING:
+    from magi.agent.task_agents.handlers.handlers import AgentRunHandler
 
 logger = get_logger(__name__)
 
@@ -52,7 +56,7 @@ class ChatExecutionCoordinator:
         tool_registry: Any,
         fact_classifier: ChatFactClassifier,
         handler_registry: ExecutionHandlerRegistry,
-        agent_run_handler: Any,
+        agent_run_handler: AgentRunHandler,
         capability_trace_callback: CapabilityTraceCallback | None = None,
         delivery_dispatcher: ChatDeliveryDispatchPort | None = None,
         conversation_log: Any | None = None,
@@ -140,20 +144,30 @@ class ChatExecutionCoordinator:
         context: ChatRuntimeContext,
         admission: TurnAdmissionDecision,
         capabilities: CapabilitySelection,
-    ) -> ExecutionRequest:
-        request = ExecutionRequest(
+    ) -> ChatExecutionRequest:
+        request = ChatExecutionRequest(
             mode=admission.execution_mode,
             context=context,
             admission=admission,
             capabilities=capabilities,
         )
-        handler = self._resolve_handler(admission.execution_mode)
-        return await handler.build_request(request)
+        if request.mode is not None:
+            return request
+        return await self._agent_run_handler.build_request(request)
 
-    async def execute_request(self, request: ExecutionRequest):
-        session_id = getattr(getattr(request, "context", None), "session_id", "") or ""
-        session_run_id = getattr(getattr(request, "context", None), "session_run_id", "") or ""
+    async def execute_request(self, request: ChatExecutionRequest) -> ExecutionResult:
+        if request.mode is None:
+            if not isinstance(request, PreparedAgentRunRequest):
+                raise TypeError("An ordinary agent run requires a prepared request")
+            await self._record_consumed(request.context)
+            return await self._agent_run_handler.execute(request)
+        handler = self._handler_registry.get(request.mode)
+        await self._record_consumed(request.context)
+        return await handler.execute(request)
 
+    async def _record_consumed(self, context: ChatRuntimeContext) -> None:
+        session_id = context.session_id
+        session_run_id = context.session_run_id
         if self._conversation_log is not None and session_id and session_run_id:
             try:
                 message_ids = await self._conversation_log.list_visible_message_ids(
@@ -170,7 +184,7 @@ class ChatExecutionCoordinator:
                     await self._conversation_log.record_consumed(
                         session_id=session_id,
                         run_id=session_run_id,
-                        revision=int(getattr(request.context, "session_run_revision", 0) or 0),
+                        revision=context.session_run_revision,
                         message_ids=message_ids,
                     )
                 except Exception:
@@ -178,89 +192,28 @@ class ChatExecutionCoordinator:
                         "ConversationLog.record_consumed failed",
                         exc_info=True,
                     )
-        handler = self._resolve_handler(request.mode)
-        execution_outcome = await handler.execute(request)
-        # Final channel delivery belongs to chat post-processing. That seam runs
-        # only after the matching chat outcome is durable, so an interrupted
-        # execution cannot send an external reply that has no local record.
-        return execution_outcome
-
-    def _resolve_handler(self, mode: Any) -> Any:
-        if mode is None:
-            return self._agent_run_handler
-        return self._handler_registry.get(mode)
-
-    async def _fanout_to_origin_channels(
-        self,
-        request: ExecutionRequest,
-        *,
-        response_text: str,
-        attachments=(),
-        content: DeliveryContent | None = None,
-        exclude_chat_sse: bool = False,
-        exclude_channel_types: Iterable[str] = (),
-    ) -> DeliveryFanoutResult:
-        """Deliver a final assistant response to the user's configured +
-        originating delivery channels.
-
-        Chat post-processing uses this for every execution path, including
-        worker and explore results, so a durable reply reaches both the desktop
-        surface and its originating external channel. No-op when no delivery
-        dispatcher is wired.
-
-        Final responses are delivered from the postprocess seam after the chat
-        outcome is durable. ``exclude_chat_sse=True`` is used for streamed turns:
-        chat_sse already received chunks, while non-streaming external channels
-        still need the assembled final response.
-        ``content`` overrides the default bare-text DeliveryContent when supplied.
-        Returns the DeliveryReceipts so callers can chain if needed (receipts are
-        also persisted here as before).
-        """
-        if self._delivery_dispatcher is None:
-            return DeliveryFanoutResult()
-        response_text = strip_segmentation_sentinel(response_text)
-        if content is not None and content.text != response_text:
-            content = replace(content, text=response_text)
-        delivery_kwargs: dict[str, Any] = {
-            "response_text": response_text,
-            "attachments": attachments,
-            "content": content,
-            "exclude_chat_sse": exclude_chat_sse,
-        }
-        excluded_channel_types = tuple(exclude_channel_types)
-        if excluded_channel_types:
-            delivery_kwargs["exclude_channel_types"] = excluded_channel_types
-        return await self._delivery_dispatcher.deliver_final_response(
-            request,
-            **delivery_kwargs,
-        )
 
     async def deliver_final_chat_response(
         self,
-        context,
+        context: ChatRuntimeContext,
         *,
         content: DeliveryContent,
         exclude_chat_sse: bool = False,
         exclude_channel_types: Iterable[str] = (),
     ) -> DeliveryFanoutResult:
-        """Deliver one durable final chat response to its channel targets.
-
-        Invoked from postprocess, where the persisted message identity and rich
-        delivery metadata are available. Non-streamed turns fan out to every
-        configured/origin channel. Streamed turns exclude chat_sse because its
-        chunk stream already rendered the response there.
-
-        ``context`` is the postprocess ``ChatRuntimeContext``; the fanout helper
-        only reads ``request.context``, so a thin shim is sufficient.
-        """
-        request = SimpleNamespace(context=context)
-        return await self._fanout_to_origin_channels(
-            request,
-            response_text=content.text,
-            attachments=content.attachments,
+        """Notify the native surface and collect receipts after durable acceptance."""
+        if self._delivery_dispatcher is None:
+            return DeliveryFanoutResult()
+        text = strip_segmentation_sentinel(content.text)
+        if text != content.text:
+            content = replace(content, text=text)
+        return await self._delivery_dispatcher.deliver_final_response(
+            session_id=context.session_id,
+            user_id=context.user_id,
+            session_run_id=context.session_run_id,
+            session_run_revision=context.session_run_revision,
             content=content,
-            exclude_chat_sse=exclude_chat_sse,
-            exclude_channel_types=exclude_channel_types,
+            exclude_chat_sse=exclude_chat_sse or "chat_sse" in exclude_channel_types,
         )
 
     async def dispatch_stream_chunk(

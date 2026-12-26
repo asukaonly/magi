@@ -10,6 +10,7 @@ from magi.agent.task_agents.handlers.contracts import (
     TurnUXPlan,
 )
 from magi.agent.execution.reasoning import ReasoningPreference
+from magi.core.incident_policy import reports_incident
 from magi.core.memory_lookup_policy import declines_record_lookup
 from magi.events.explicit_memory import explicit_forget_topic, explicit_memory_request
 
@@ -30,6 +31,7 @@ class ChatTurnAdmissionService:
         required_memory_query = None
         verify_personal_fact = False
         payload = context.latest_payload
+        incident = isinstance(payload, UserMessagePayload) and reports_incident(payload.content)
         allow_memory_lookup = getattr(context, "recall_feedback", None) is None and not (
             isinstance(payload, UserMessagePayload)
             and (payload.recall_feedback is not None or declines_record_lookup(payload.content))
@@ -48,14 +50,15 @@ class ChatTurnAdmissionService:
                     "memory_withdrawal", ExecutionMode.FORGET,
                     "The user requested withdrawal of a named personal memory.",
                 )
-            if allow_memory_lookup:
+            if (
+                allow_memory_lookup and not incident
+                and payload.user_id == context.user_id
+                and payload.session_id == context.session_id
+                and payload.content == context.latest_user_message
+            ):
                 required_memory_query = explicit_record_query(payload)
-                verify_personal_fact = (
-                    required_memory_query is None
-                    and payload.user_id == context.user_id
-                    and payload.session_id == context.session_id
-                    and payload.content == context.latest_user_message
-                    and (asks_personal_fact(payload) or asks_own_reply(payload))
+                verify_personal_fact = required_memory_query is None and (
+                    asks_personal_fact(payload) or asks_own_reply(payload)
                 )
         return _decision(
             "unified_agent_run",
@@ -65,6 +68,7 @@ class ChatTurnAdmissionService:
             required_memory_query=required_memory_query,
             allow_memory_lookup=allow_memory_lookup,
             verify_personal_fact=verify_personal_fact,
+            reported_incident=incident,
             ux_plan=TurnUXPlan(trace_display_mode=TraceDisplayMode.COLLAPSIBLE),
         )
 
@@ -78,6 +82,7 @@ def _decision(
     required_memory_query: str | None = None,
     allow_memory_lookup: bool = True,
     verify_personal_fact: bool = False,
+    reported_incident: bool = False,
 ) -> TurnAdmissionDecision:
     return TurnAdmissionDecision(
         run_kind=run_kind,
@@ -85,6 +90,7 @@ def _decision(
         required_memory_query=required_memory_query,
         allow_memory_lookup=allow_memory_lookup,
         verify_personal_fact=verify_personal_fact,
+        reported_incident=reported_incident,
         reasoning=reasoning,
         reasoning_preference=reasoning_preference,
         ux_plan=ux_plan or TurnUXPlan(),

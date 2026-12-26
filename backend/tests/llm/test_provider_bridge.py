@@ -685,7 +685,7 @@ async def test_chat_response_exposes_openai_metadata_for_empty_content():
     assert result.metadata["finish_reason"] == "stop"
     assert result.metadata["has_content"] is False
     assert result.metadata["provider"] == "glm"
-    assert result.metadata["raw_message"]["content"] == ""
+    assert "raw_message" not in result.metadata
     assert result.usage is not None
     assert result.usage.prompt_tokens == 12
     assert result.usage.completion_tokens == 4
@@ -720,15 +720,15 @@ async def test_chat_response_exposes_trace_metrics() -> None:
 
 
 @pytest.mark.asyncio
-async def test_openai_content_parses_legacy_tool_call_blocks() -> None:
-    legacy_content = (
+async def test_openai_content_cannot_grant_tool_authority() -> None:
+    printed_content = (
         "<tool_call>agent"
         "<arg_key>timeout_seconds</arg_key><arg_value>30</arg_value>"
         "<arg_key>run_in_background</arg_key><arg_value>false</arg_value>"
         "<arg_key>description</arg_key><arg_value>analyze repo</arg_value>"
         "</tool_call>"
     )
-    message = SimpleNamespace(content=legacy_content, tool_calls=[])
+    message = SimpleNamespace(content=printed_content, tool_calls=[])
     response = SimpleNamespace(choices=[SimpleNamespace(message=message)])
     client = DummyOpenAIClient(response=response)
     llm = DummyLLMAdapter(provider="openai", client=client)
@@ -740,11 +740,10 @@ async def test_openai_content_parses_legacy_tool_call_blocks() -> None:
         tools=[{"type": "function", "function": {"name": "agent"}}],
     )
 
-    assert len(result.tool_calls) == 1
-    assert result.tool_calls[0].name == "agent"
-    assert result.tool_calls[0].arguments["timeout_seconds"] == 30
-    assert result.tool_calls[0].arguments["run_in_background"] is False
-    assert result.tool_calls[0].arguments["description"] == "analyze repo"
+    assert result.tool_calls == []
+    assert result.content == ""
+    assert result.assistant_message is None
+    assert not result.metadata.get("blank_chat_stop")
 
 
 class TestAnthropicThinkingOptions:
@@ -764,7 +763,7 @@ class TestAnthropicThinkingOptions:
 
     def test_budgeted_model_strips_sampling_and_bumps_max_tokens(self) -> None:
         host = self._anthropic_host("claude-opus-4-6")
-        # 4096 is the DEFAULT_MAX_TOKENS, below MEDIUM budget (8192).
+        # An explicit limit of 4096 is below the medium thinking budget (8192).
         kwargs = {
             "max_tokens": 4096,
             "temperature": 0.7,
@@ -1012,3 +1011,35 @@ async def test_tool_signature_survives_followup_request(stream):
     outbound = ops._convert_messages_to_openai([result.assistant_message])[0]["tool_calls"]
     assert "extra_content" not in outbound[0]
     assert outbound[1]["extra_content"] == extra
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("call_id", "name", "arguments"), [
+    ("a", "tool", "{}"), ("", "tool", "{}"), ("b", " ", "{}"), ("b", "tool", ""),
+    ("b", "tool", '{"x":'), ("b", "tool", '{"x":1,"x":2}'), ("b", "tool", '[]'),
+    ("b", "tool", '{"size":NaN}'),
+])
+async def test_malformed_tool_batch_does_not_publish_any_completed_call(monkeypatch, call_id, name, arguments):
+    from magi.llm.provider_bridge.tool_streaming import _OpenAIToolStreamState
+
+    emitted = []
+
+    async def record(event):
+        emitted.append(event)
+
+    monkeypatch.setattr("magi.llm.provider_bridge.tool_streaming.emit_stream_event", record)
+    bridge = LLMProviderBridge(DummyLLMAdapter(provider="openai"))
+    state = _OpenAIToolStreamState()
+    calls = []
+    for index, (identifier, tool_name, raw) in enumerate([("a", "ask_user_question", "{}"), (call_id, name, arguments)]):
+        calls.append(SimpleNamespace(id=identifier, function=SimpleNamespace(name=tool_name, arguments=raw)))
+        state.tool_calls_by_index[index] = {"id": identifier, "name": tool_name, "arguments_parts": [raw]}
+    state.has_tool_calls = True
+    response = SimpleNamespace(choices=[
+        SimpleNamespace(message=SimpleNamespace(content="", tool_calls=calls), finish_reason="tool_calls"),
+    ])
+    with pytest.raises(ValueError):
+        bridge._operations._parse_openai_response(response)
+    with pytest.raises(ValueError):
+        await bridge._operations._build_openai_tool_stream_result(bridge._operations, state)
+    assert not any(event.kind == "tool_call_end" for event in emitted)

@@ -58,8 +58,8 @@ def _exported_name(tool_registry: Any, name: str, *, skill: bool = False) -> str
 
 def _skill_tool_definition(tool_registry: Any, tool_name: str) -> dict[str, Any] | None:
     skill_name = tool_name.lstrip("/")
-    skill = tool_registry._skills.get(skill_name)
-    if not skill or not hasattr(skill, "description"):
+    skill = tool_registry.get_skill_metadata(skill_name)
+    if skill is None:
         return None
     return {
         "type": "function",

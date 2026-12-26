@@ -1808,6 +1808,12 @@ channel, lifecycle or memory-projection ownership.
 - [Plugin Development Guide](./plugin-development-guide.md)
 - [Memory System Design](./memory-system-design.md)
 
+SDK bounded and managed subprocesses default to a minimal environment, with
+absolute PATH entries and OS, home, temporary directory and locale settings.
+When a child needs additional configuration, pass an explicit environment
+built from `magi_plugin_sdk.process_launch.minimal_process_env()` and only
+that child's settings. Bounded and managed launchers validate the executable
+and pass the argument vector verbatim, including empty string arguments.
 Managed subprocess orphan cleanup requires a live matching process identity.
 If the operating system cannot provide that identity, the SDK keeps the registry
 entry for a later check and does not terminate the process.

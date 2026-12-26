@@ -1,23 +1,30 @@
 """Agent tool: write item outcomes back to the batch manifest (array)."""
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
-from .. import BatchItemStatus, ItemOutcome
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from magi.core.tool_context import ToolExecutionContext
+
+from ..contracts import ItemOutcome
 from ..store import default_batch_store
 
 # agent.batch.tools is host runtime-control code (L12). Import the Tool base +
 # schema helpers straight from the SDK (downward, legal), mirroring how
 # magi.agent.runtime_tools.agent_tool imports its contracts.
 from magi_plugin_sdk import (
-    ParameterType,
     Tool,
     ToolErrorCode,
-    ToolExecutionContext,
-    ToolParameter,
     ToolResult,
     ToolSchema,
 )
+
+
+class _Report(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    job_id: str = Field(min_length=1)
+    updates: list[ItemOutcome] = Field(min_length=1)
 
 
 class BatchItemUpdateTool(Tool):
@@ -29,50 +36,41 @@ class BatchItemUpdateTool(Tool):
             description=(
                 "Write outcomes for one or more batch items back to the manifest. "
                 "Call incrementally as you finish items. Each update needs item_id + "
-                "status (done|failed|needs_review|skipped); optional result, "
-                "review_reason, error. Items not currently 'running' are left untouched."
+                "status (done|failed|needs_review|skipped), optional result object, "
+                "review_reason, error. All items must belong to this run."
             ),
-            category="automation",
-            parameters=[
-                ToolParameter(
-                    name="job_id", type=ParameterType.STRING, required=True,
-                    description="The batch job id.",
-                ),
-                ToolParameter(
-                    name="updates", type=ParameterType.ARRAY, required=True,
-                    array_item_type=ParameterType.OBJECT,
-                    description="List of {item_id, status, result?, review_reason?, error?}.",
-                ),
-            ],
+            category="automation", effect_class="local_write", effect_replay_policy="reconcilable",
+            input_schema=_Report.model_json_schema(),
         )
 
-    async def execute(
-        self, parameters: Dict[str, Any], context: ToolExecutionContext
-    ) -> ToolResult:
-        job_id = parameters.get("job_id")
-        raw = parameters.get("updates") or []
-        if not job_id or not isinstance(raw, list):
-            return ToolResult(
-                success=False, error="job_id and updates[] are required",
-                error_code=ToolErrorCode.INVALID_PARAMETERS.value,
-            )
+    async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:
         try:
-            outcomes = [
-                ItemOutcome(
-                    item_id=u["item_id"],
-                    status=BatchItemStatus(u["status"]),
-                    result=u.get("result"),
-                    review_reason=u.get("review_reason"),
-                    error=u.get("error"),
-                )
-                for u in raw
-            ]
-        except (KeyError, ValueError) as exc:
+            _Report.model_validate(parameters)
+        except ValidationError:
+            return False, "Use the declared update fields, status and result object"
+        return True, None
+
+    async def execute(self, parameters: dict[str, Any], context: ToolExecutionContext) -> ToolResult:
+        try:
+            report = _Report.model_validate(parameters)
+        except ValidationError:
             return ToolResult(
-                success=False, error=f"bad update entry: {exc}",
+                success=False, error="Use the declared update fields, status and result object",
                 error_code=ToolErrorCode.INVALID_PARAMETERS.value,
             )
-
+        job_id = report.job_id
         store = default_batch_store()
-        applied = await store.update_items(job_id, outcomes)
+        job = await store.get_job(job_id)
+        if (
+            job is None or not context.task_id or context.execution_preset != "batch"
+            or context.caller_user_id != job.owner
+            or context.caller_session_id != job.origin_session_id
+        ):
+            return ToolResult(success=False, error="Batch owner mismatch", error_code="PERMISSION_DENIED")
+        applied = await store.update_items(job_id, report.updates, lease_owner=context.task_id)
+        if not applied:
+            return ToolResult(
+                success=False, error="The batch lease or item status changed", error_code="STALE_BATCH_LEASE",
+                metadata={"effect_state": "none"},
+            )
         return ToolResult(success=True, data={"applied": applied})

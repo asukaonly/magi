@@ -68,7 +68,6 @@ class SkillContent:
     name: str
     frontmatter: SkillFrontmatter
     prompt_template: str  # processed template with resolved references
-    supporting_data: Dict[str, Any] = field(default_factory=dict)
     source_file: Optional[Path] = None
 
 

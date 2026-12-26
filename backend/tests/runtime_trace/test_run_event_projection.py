@@ -37,6 +37,10 @@ def test_projection_builds_plan_worker_validation_repair_and_metrics() -> None:
         _event(1, AgentRunEventType.RUN_STARTED),
         _event(2, AgentRunEventType.STEP_STARTED, step_index=1),
         _event(
+            3, AgentRunEventType.MODEL_ATTEMPT, step_index=1,
+            payload={"usage_available": True, "input_tokens": 10, "output_tokens": 4, "reasoning_tokens": 2},
+        ),
+        _event(
             3,
             AgentRunEventType.MODEL_OUTPUT,
             step_index=1,
@@ -126,6 +130,7 @@ def test_projection_builds_plan_worker_validation_repair_and_metrics() -> None:
         "runtime_latency_ms": 1200,
         "first_action_latency_ms": 200,
         "model_calls": 1,
+        "model_calls_without_usage": 0,
         "tool_calls": 1,
         "tool_failures": 0,
         "tool_recovery_expansions": 0,

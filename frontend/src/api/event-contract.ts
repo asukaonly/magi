@@ -4,7 +4,7 @@ import type { ChatHistoryMessage, ChatSessionListItem, ChatAttachment, Conversat
 import type { BackgroundTaskDTO } from './modules/backgroundTasks';
 import {
   validateChatDisplayMessage, validateChatSessionSummary,
-  validateBackgroundTask, validateRunEvent, validateHistoryPageResponse, validateSessionPageResponse,
+  validateBackgroundTaskView, validateRunEvent, validateHistoryPageResponse, validateSessionPageResponse,
 } from './generated/events-validators';
 
 const record = z.record(z.string(), z.unknown());
@@ -47,7 +47,7 @@ export function parseChatSession(value: unknown): ChatSessionListItem {
 }
 
 export function parseBackgroundTask(value: unknown): BackgroundTaskDTO {
-  if (!validateBackgroundTask(value)) throw new ApiContractError('Invalid background task response');
+  if (!validateBackgroundTaskView(value)) throw new ApiContractError('Invalid background task response');
   return value;
 }
 

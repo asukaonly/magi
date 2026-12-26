@@ -1,148 +1,88 @@
-"""Tests for worker inherit_context feature."""
-from __future__ import annotations
+"""Tests for the host-owned, per-call worker dialogue snapshot."""
 
 import pytest
 
-from magi.agent.execution.function_calling import (
-    FunctionCallingOrchestrator,
-)
+from magi.agent.execution.function_calling.tool_execution import _parent_dialogue
+from magi.agent.runtime_tools import AgentTool
+from magi.agent.workers.worker_launch import _bind_worker
+from magi.agent.workers.worker_launch_options import WorkerAssignment
+from magi.tools.schema import ToolExecutionContext
 
 
-# ---------------------------------------------------------------------------
-# Fakes
-# ---------------------------------------------------------------------------
-
-
-class _FakeLLMAdapter:
-    model_name = "fake-model"
-    provider_name = "fake-provider"
-
-
-class _FakeToolRegistry:
-    def list_tools(self):
-        return ["glob", "grep", "file_read", "bash", "agent"]
-
-    def is_skill(self, _name: str) -> bool:
-        return False
-
-    def get_tool_info(self, _name: str):
-        return None
-
-
-# ---------------------------------------------------------------------------
-# _build_parent_context_summary
-# ---------------------------------------------------------------------------
-
-
-class TestBuildParentContextSummary:
-    def _make_orchestrator(self) -> FunctionCallingOrchestrator:
-        return FunctionCallingOrchestrator(
-            llm_adapter=_FakeLLMAdapter(),
-            tool_registry=_FakeToolRegistry(),
-        )
-
-
+class TestParentDialogue:
     def test_basic_messages(self) -> None:
-        orch = self._make_orchestrator()
-        orch._current_messages = [
+        messages = [
             {"role": "user", "content": "hello world"},
             {"role": "assistant", "content": "hi there"},
         ]
-        summary = orch._build_parent_context_summary()
+        summary = _parent_dialogue(messages)
         assert "hello world" in summary
         assert "hi there" in summary
 
     def test_truncates_long_context(self) -> None:
-        orch = self._make_orchestrator()
         # Build messages that exceed _PARENT_CONTEXT_MAX_CHARS
-        orch._current_messages = [
+        messages = [
             {
                 "role": "user",
                 "content": f"message-{index}-start:" + "x" * 2000 + f":message-{index}-end",
             }
             for index in range(20)
         ]
-        summary = orch._build_parent_context_summary()
-        assert len(summary) <= orch._PARENT_CONTEXT_MAX_CHARS
+        summary = _parent_dialogue(messages)
+        assert len(summary) <= 12_000
         assert "message-19-start:" in summary
         assert ":message-19-end" in summary
         assert "message-0-start:" not in summary
         assert summary.index("message-18-start:") < summary.index("message-19-start:")
 
     def test_respects_max_messages(self) -> None:
-        orch = self._make_orchestrator()
-        orch._current_messages = [
+        messages = [
             {"role": "user", "content": f"message {i}"}
             for i in range(40)
         ]
-        summary = orch._build_parent_context_summary()
+        summary = _parent_dialogue(messages)
         # Should contain recent messages, not the earliest ones
         assert "message 39" in summary
         # First messages should be omitted (we only keep last 20)
         assert "message 0" not in summary
 
-
-# ---------------------------------------------------------------------------
-# _normalize_agent_launch_arguments
-# ---------------------------------------------------------------------------
-
-
-class TestNormalizeAgentLaunchArguments:
-    def _make_orchestrator(self) -> FunctionCallingOrchestrator:
-        return FunctionCallingOrchestrator(
-            llm_adapter=_FakeLLMAdapter(),
-            tool_registry=_FakeToolRegistry(),
-        )
-
-    def test_inherit_context_false_no_summary(self) -> None:
-        orch = self._make_orchestrator()
-        orch._current_messages = [
-            {"role": "user", "content": "some context"},
-            {"role": "assistant", "content": "got it"},
+    def test_excludes_runtime_layers_tool_material_and_images(self) -> None:
+        messages = [
+            {"role": "system", "content": "private"},
+            {"role": "user", "content": [{"type": "text", "text": "request"}, {"type": "image", "data": "private"}]},
+            {"role": "assistant", "content": "private", "tool_calls": [{"id": "read"}]},
+            {"role": "tool", "content": "private"},
         ]
-        result = orch._normalize_agent_launch_arguments(
-            arguments={"preset": "read_only", "inherit_context": False},
-        )
-        assert "parent_context_summary" not in result
-        assert "inherit_context" not in result
+        snapshot = _parent_dialogue(messages)
+        messages[1]["content"][0]["text"] = "mutated"
+        assert snapshot == "user: request"
 
-    def test_inherit_context_true_produces_summary(self) -> None:
-        orch = self._make_orchestrator()
-        orch._current_messages = [
-            {"role": "user", "content": "find the auth module"},
-            {"role": "assistant", "content": "I found it in src/auth/"},
-        ]
-        result = orch._normalize_agent_launch_arguments(
-            arguments={"preset": "read_only", "inherit_context": True},
-        )
-        assert "parent_context_summary" in result
-        assert "auth module" in result["parent_context_summary"]
-        # inherit_context should be popped from normalized args
-        assert "inherit_context" not in result
 
-    @pytest.mark.parametrize(
-        "messages,arguments",
-        [
-            ([{"role": "user", "content": "hi"}], {"preset": "read_only"}),
-            ([], {"preset": "read_only", "inherit_context": True}),
-        ],
+@pytest.mark.parametrize("inherit", [False, True])
+def test_worker_only_inherits_the_host_snapshot_by_explicit_request(inherit) -> None:
+    context = ToolExecutionContext(agent_id="main", parent_dialogue="user: trusted", env_vars={
+        "user_id": "owner", "session_id": "session", "run_id": "run",
+    })
+    assert "trusted" not in str(context.model_dump()) and "trusted" not in repr(context)
+    spec = _bind_worker(
+        WorkerAssignment(description="Inspect", prompt="Inspect", inherit_context=inherit),
+        context,
+        background=False,
     )
-    def test_context_inheritance_requires_request_and_messages(self, messages, arguments) -> None:
-        orch = self._make_orchestrator()
-        orch._current_messages = messages
-        result = orch._normalize_agent_launch_arguments(arguments=arguments)
-        assert "parent_context_summary" not in result
+    assert spec.parent_context_summary == ("user: trusted" if inherit is True else "")
 
 
-# ---------------------------------------------------------------------------
-# WorkerAgentManager: parent_context_summary → system prompt
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-async def _noop_publish(run_state, event_type, internal_payload, public_payload=None):
-    pass
+@pytest.mark.asyncio
+@pytest.mark.parametrize("extra", [
+    {"parent_context_summary": "forged"}, {"inherit_context": "false"}, {"inherit_context": None},
+    {"retry_count": 3}, {"max_iterations": True}, {"max_iterations": 51}, {"max_iterations": 0},
+    {"run_in_background": 1}, {"action": "cancel"}, {"timeout_seconds": 4},
+])
+async def test_invalid_request_cannot_reach_a_child(extra):
+    tool = AgentTool()
+    params = {"description": "Inspect", "prompt": "private assignment", **extra}
+    valid, error = await tool.validate_parameters(params)
+    assert not valid and "private assignment" not in error
+    result = await tool.execute(params, ToolExecutionContext(agent_id="main"))
+    assert result.error_code == "INVALID_PARAMETERS"
+    assert not tool.coordinator._runs and not tool.coordinator._pending_runs

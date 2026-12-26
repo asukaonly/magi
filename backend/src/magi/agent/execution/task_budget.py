@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import AsyncIterator, Iterator, Protocol
+from uuid import uuid4
 
 DEFAULT_TASK_MAX_LLM_CALLS = 30
 DEFAULT_TASK_MAX_WORKER_LAUNCHES = 8
@@ -54,10 +55,11 @@ class TaskExecutionBudgetStore(Protocol):
         max_worker_launches: int,
     ) -> tuple[bool, int, int, int, int]: ...
 
-    async def release_task_execution_llm_calls(
+    async def release_task_execution_budget(
         self,
         *,
         root_turn_id: str,
+        resource: str,
         count: int,
     ) -> tuple[int, int, int, int] | None: ...
 
@@ -72,6 +74,7 @@ class TaskExecutionBudget:
     worker_launches: int = 0
     root_turn_id: str | None = None
     store: TaskExecutionBudgetStore | None = field(default=None, repr=False)
+    trace_id: str = field(default_factory=lambda: uuid4().hex, init=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     async def initialize(self) -> None:
@@ -104,20 +107,27 @@ class TaskExecutionBudget:
 
     async def release_llm_calls(self, count: int = 1) -> None:
         """Release capacity reserved for calls that will no longer run."""
+        await self._release("llm_calls", count)
+
+    async def release_worker_launches(self, count: int) -> None:
+        """Release a rejected group before any of its child runs became visible."""
+        await self._release("worker_launches", count)
+
+    async def _release(self, resource: str, count: int) -> None:
         if count < 1:
             raise ValueError("Task budget releases must be positive")
         async with self._lock:
             if self.store is not None and self.root_turn_id is not None:
-                state = await self.store.release_task_execution_llm_calls(
-                    root_turn_id=self.root_turn_id,
-                    count=count,
+                state = await self.store.release_task_execution_budget(
+                    root_turn_id=self.root_turn_id, resource=resource, count=count,
                 )
                 if state is not None:
                     self._apply_state(state)
                 return
-            if count > self.llm_calls:
-                raise ValueError("Cannot release more LLM calls than are reserved")
-            self.llm_calls -= count
+            used = int(getattr(self, resource))
+            if count > used:
+                raise ValueError("Cannot release more capacity than was reserved")
+            setattr(self, resource, used - count)
 
     async def _reserve(
         self,
@@ -322,6 +332,23 @@ async def consume_task_llm_calls(count: int = 1) -> None:
         )
 
 
+def task_budget_snapshot() -> dict[str, int | str]:
+    """Separate durable root charges from the current branch's unused reservations."""
+    budget = current_task_budget()
+    if budget is None:
+        return {}
+    frames = _TASK_LLM_RESERVATION_FRAMES.get()
+    index = _find_owned_frame(frames, asyncio.current_task())
+    return {
+        "root_id": budget.root_turn_id or budget.trace_id,
+        "root_call_limit": budget.max_llm_calls,
+        "root_charged": budget.llm_calls,
+        "branch_reserved": frames[index].prepaid_calls if index is not None else 0,
+        "worker_launches": budget.worker_launches,
+        "worker_limit": budget.max_worker_launches,
+    }
+
+
 async def release_prepaid_task_llm_calls() -> int:
     """Release the innermost unused reservation owned by this asyncio task."""
     budget = current_task_budget()
@@ -406,5 +433,6 @@ __all__ = [
     "release_prepaid_task_llm_calls",
     "reserve_task_llm_calls",
     "reserve_task_worker_launches",
+    "task_budget_snapshot",
     "task_execution_budget_scope",
 ]

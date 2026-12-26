@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, replace
 
 from magi.core.memory_lookup_policy import declines_record_lookup
 from magi.i18n import catalog_reply_locale, get_current_language, t
+
+from .action_binding import Action
+from .action_time import replace_time_constraints
 
 # Limit matching to explicit requests. Quoted examples, drafts and explanations
 # must remain speakable, including a verbatim confirmation the user supplied.
@@ -14,18 +18,27 @@ _DRAFT = re.compile(
     r"|^(?:please |can you |could you )*(?:write|draft|translate|explain|rewrite|how |quote|pretend)\b",
     re.I,
 )
-_REQUESTS = {
+_REQUESTS: dict[Action, re.Pattern[str]] = {
     "reminder": re.compile(
-        r"(?:提醒我|(?:设(?:置)?|加|创建|安排|订|建|定).{0,28}?(?:提醒|闹钟|日程|日历))"
+        r"(?:(?:^|[\s，,。!！]|天|点|钟|请|你|时|再|我|后|半|[0-9])提醒我|(?:设(?:置)?|加|创建|安排|订|建|定).{0,80}?(?:提醒|闹钟|日程|日历))"
         r"|\b(?:remind me|(?:set|add|create|schedule)\b.{0,42}?\b(?:alarm|reminder|calendar|event)\b)", re.I,
     ),
     "send": re.compile(
-        r"(?:帮我|替我|请|麻烦你|给).{0,30}?(?:发给|发(?:一?[条个封])?(?:邮件|消息|微信|短信)|发送)"
+        r"(?:发给|发(?:一?[条个封])?(?:邮件|消息|微信|短信)|发送)"
         r"|\bsend\b.{0,48}\b(?:email|message|text|mail)\b", re.I,
     ),
     "file": re.compile(
-        r"(?:读取|打开|查看|查一下|看一下|读一下).{0,60}(?:文件|桌面|本地|\.[a-z0-9]{1,8}\b)"
-        r"|\b(?:read|open|inspect)\b.{0,60}(?:\bfile\b|\.[a-z0-9]{1,8}\b)", re.I,
+        r"(?:读取|打开|查看|查一下|看一下|读一下).{0,100}(?:文件|附件|桌面|本地|\.[a-z0-9]{1,8}(?![a-z0-9]))"
+        r"|\b(?:read|open|inspect)\b.{0,60}(?:\b(?:files?|attachments?)\b|\.[a-z0-9]{1,8}\b)", re.I,
+    ),
+    "save": re.compile(
+        r"(?:保存|写入|写到|另存|存为|修改|编辑|追加|新建).{0,100}(?:文件|桌面|本地|\.[a-z0-9]{1,8}(?![a-z0-9]))"
+        r"|\b(?:save|append|edit|write|create)\b.{0,100}(?:\bfiles?\b|\.[a-z0-9]{1,8}\b)", re.I,
+    ),
+    "task": re.compile(
+        r"(?:新建|创建|添加|加个|记个|更新|修改|完成|删除|取消|标记|记录).{0,48}?(?:待办|任务)"
+        r"|(?:待办|任务).{0,48}?(?:改为|标记|设为|更新|删除|完成|取消)"
+        r"|\b(?:create|add|mark|update|complete|cancel|delete)\b.{0,48}?\b(?:tasks?|to-?dos?)\b", re.I,
     ),
 }
 # Scope verbs to their own domain. Looking something up is not a claim
@@ -63,6 +76,12 @@ _CONFIRMATIONS = {
     "file": _confirmation(
         "文件", "(?:读(?:取)?|打开|查看|看)",
         r"i(?:['’]ve| have| just)? (?:opened|read|checked)",
+    ),
+    "save": _confirmation(
+        "文件", "(?:保存|写入|存|修改|编辑|追加)", r"(?:i(?:['’]ve| have)? )?(?:saved|wrote|edited|updated the file)",
+    ),
+    "task": _confirmation(
+        "待办|任务", "(?:删除|标记|更新|创建|添加|取消|完成)", r"(?:i(?:['’]ve| have)? )?(?:marked|deleted|completed|updated|added|created)",
     ),
 }
 _PROMISES = {
@@ -113,9 +132,117 @@ _PLAN_DENIAL = re.compile(
 )
 
 
+
+@dataclass(frozen=True, slots=True)
+class ActionGoal:
+    """Explicit user constraints for checking outcomes. Never used for admission."""
+
+    kind: Action
+    clause: str
+    target: str = ""
+
+
+_PATH = re.compile(
+    r'(?P<quote>[\x60"“「])(?P<path>[^\x60"”」\n]{1,400}\.[a-zA-Z0-9]{1,12})[\x60"”」]'
+    r"|(?:[a-zA-Z]:)?(?:[~./\\a-zA-Z0-9_-]{1,512}[/\\])?[a-zA-Z0-9_~.-]{1,255}\.[a-zA-Z][a-zA-Z0-9]{0,11}(?![a-zA-Z0-9])"
+)
+_ADDRESS = re.compile(r"[\w.+-]{1,100}@[\w.-]{1,250}\.[a-zA-Z]{2,32}")
+_RECIPIENT = re.compile(
+    r"(?:发给|(?:消息|短信|邮件|微信)给|给(?=.{1,20}发))\s*([\w·-]{1,36}?)(?=发|说|了(?:[\s。!！]|$)|[，,：:。！!、\s]|$)"
+    r"|\bsend\s+([\w.-]+)\s+(?:an? |the )?(?:message|email|text|mail)\b"
+    r"|\b(?:message|email|text|mail|sent)\s+to\s+([\w.-]+)", re.I,
+)
+_TASK_ID = re.compile(r"(?:任务|待办|\btask\b|\bto-?do\b)\s*(?:ID\s*[:：=]?\s*|#)([a-zA-Z0-9_-]+)", re.I)
+_NEGATIVE = re.compile(
+    r"(?:[?？]|(?:未|无法|不能|没法|没能|失败|不确定|找不到|打不开|没有找到|你可以|就能|如果|上传后|请上传))"
+    r"|\b(?:cannot|can['’]t|couldn['’]t|unable|failed|not|haven['’]t|didn['’]t|if|once|after you|please provide)\b",
+    re.I,
+)
+_DATA_ANSWER = re.compile(r"(?:第[一二三\d]+行|内容是|文件里|first line|file contains)", re.I)
+
+
+def explicit_targets(kind: Action, text: str) -> tuple[str, ...]:
+    """Unquoted names with spaces and ambiguous pronouns stay unspecified."""
+    if kind in {"file", "save"}:
+        values = [m["path"] or m[0] for m in _PATH.finditer(_ADDRESS.sub("", text))]
+    elif kind == "send":
+        values = _ADDRESS.findall(text) or [
+            next(part for part in m.groups() if part) for m in _RECIPIENT.finditer(text)
+        ]
+        values = [s.rstrip(".") for s in values if s.lower() not in {"me", "a", "an", "the", "我", "她", "他", "他们"}]
+    elif kind == "task":
+        values = _TASK_ID.findall(text)
+    else:
+        values = []
+    return tuple(dict.fromkeys(values))
+
+
+def _line_actions(text: str) -> tuple[ActionGoal, ...]:
+    """Collect each direct obligation. The model need not first admit it acted."""
+    if _draft(text):
+        return ()
+    goals: list[ActionGoal] = []
+    for clause in re.split(r"[\n。；;!?！？]|(?<!\.)\.\s+|[，,]\s*(?=(?:再|然后|并|同时|帮我|请|and |then ))", text):
+        clause = clause.strip()
+        if not clause or _draft(clause) or re.match(r"^(?:不要|别|不用|无需|do not |don['’]t )", clause, re.I):
+            continue
+        verbs = sorted(
+            (match.start(), kind) for kind, pattern in _REQUESTS.items()
+            if (match := pattern.search(clause))
+        )
+        for i, (start, kind) in enumerate(verbs):
+            end = verbs[i + 1][0] if i + 1 < len(verbs) else len(clause)
+            part = clause[start if i else 0:end]
+            # A path after both verbs can refer to both operations.
+            targeted = clause[start:end] if kind == "save" else part
+            targets = explicit_targets(kind, targeted) or explicit_targets(kind, clause) or ("",)
+            goals.extend(ActionGoal(kind, part, target) for target in targets)
+    return tuple(dict.fromkeys(goals))
+
+
+_CORRECTION = re.compile(r"^(?:不对[，,]?\s*|(?:请|还是|那就)?改(?:成|为|到|读|看)|换成|更正|actually\b|instead\b)", re.I)
+
+
+def requested_actions(text: str) -> tuple[ActionGoal, ...]:
+    """Apply explicit replacements while retaining independent outstanding work."""
+    goals: list[ActionGoal] = []
+    for line in text.splitlines():
+        line = line.strip()
+        incoming = _line_actions(line)
+        if _CORRECTION.search(line):
+            replaced = {item.kind for item in incoming}
+            if not incoming and goals:
+                previous = goals[-1]
+                targets = explicit_targets(previous.kind, line)
+                if targets:
+                    goals.pop()
+                    incoming = tuple(replace(previous, target=target) for target in targets)
+                elif previous.kind == "reminder":
+                    goals[-1] = replace(previous, clause=replace_time_constraints(previous.clause, line))
+            else:
+                goals = [g for g in goals if g.kind not in replaced]
+        goals.extend(incoming)
+    return tuple(dict.fromkeys(goals))
+
+
 def requires_claim_review(text: str) -> bool:
     """Hold replies that need an evidence check before displaying any tokens."""
-    return not _draft(text) and bool(requested_action(text) or declines_record_lookup(text) or _PLAN_SCOPE.search(text))
+    return bool(requested_actions(text)) or any(
+        not _draft(line) and (declines_record_lookup(line) or _PLAN_SCOPE.search(line)) for line in text.splitlines()
+    )
+
+
+def disclaims_action(goals: tuple[ActionGoal, ...], reply: str) -> bool:
+    """Permit limitations and questions, without overriding positive claims."""
+    if _DONE.search(reply) or _RETRY.search(reply):
+        return False
+    for goal in goals:
+        promise = _PROMISES.get(goal.kind)
+        if _CONFIRMATIONS[goal.kind].search(reply) or (promise and promise.search(reply)):
+            return False
+        if goal.kind == "file" and _DATA_ANSWER.search(reply) and not re.search(r"无法|没能|没有|cannot", reply):
+            return False
+    return bool(_NEGATIVE.search(reply))
 
 
 def unsupported_read_claim(text: str, reply: str, *, tasks_only: bool) -> str | None:
@@ -131,26 +258,11 @@ def unsupported_read_claim(text: str, reply: str, *, tasks_only: bool) -> str | 
 
 def _draft(text: str) -> bool:
     start = text.strip()[:160]
+    if _REQUESTS["save"].search(start) and re.match(
+        r"^(?:请|帮我|给我|麻烦你|please )*(?:写(?:入|到)|write\b)", start, re.I,
+    ):
+        return False
     return bool(_DRAFT.search(start) or start.startswith(('“', '「', '"', '`')))
-
-
-def requested_action(text: str) -> str | None:
-    """Identify human-facing receipt domains without changing tool exposure."""
-    start = text.strip()[:160]
-    if _draft(start):
-        return None
-    return next((key for key, pattern in _REQUESTS.items() if pattern.search(start)), None)
-
-
-def claimed_action(user_input: str, reply: str) -> str | None:
-    """Limit receipt enforcement to an affirmative answer to a direct request."""
-    action = requested_action(user_input)
-    if not action:
-        return None
-    promise = _PROMISES.get(action)
-    if _DONE.search(reply) or _CONFIRMATIONS[action].search(reply) or _RETRY.search(reply):
-        return action
-    return action if promise and promise.search(reply) else None
 
 
 def unconfirmed_message(user_input: str, *, key: str = "unconfirmed", locale: str | None = None) -> str:

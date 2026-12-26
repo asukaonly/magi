@@ -5,6 +5,19 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 
+def declared_tool_calls(message: Mapping[str, Any]) -> list[Any]:
+    """Read call identifiers from the provider's actual assistant message."""
+    if message.get("role") != "assistant":
+        return []
+    calls = message.get("tool_calls")
+    if isinstance(calls, list) and calls:
+        return calls
+    content = message.get("content")
+    if not isinstance(content, list):
+        return []
+    return [block for block in content if isinstance(block, Mapping) and block.get("type") == "tool_use"]
+
+
 def protocol_complete_message_indexes(
     messages: Sequence[Mapping[str, Any]],
 ) -> tuple[int, ...]:
@@ -21,8 +34,8 @@ def protocol_complete_message_indexes(
     while index < len(messages):
         message = messages[index]
         role = str(message.get("role") or "").strip()
-        tool_calls = message.get("tool_calls")
-        if role == "assistant" and isinstance(tool_calls, list) and tool_calls:
+        tool_calls = declared_tool_calls(message)
+        if tool_calls:
             call_ids = _tool_call_ids(tool_calls)
             next_index = index + 1
             tool_indexes: list[int] = []
@@ -41,8 +54,7 @@ def protocol_complete_message_indexes(
                 next_index += 1
 
             if (
-                call_ids
-                and len(call_ids) == len(tool_calls)
+                all(call_ids)
                 and len(set(call_ids)) == len(call_ids)
                 and len(tool_result_ids) == len(call_ids)
                 and len(set(tool_result_ids)) == len(tool_result_ids)

@@ -2,27 +2,29 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import nullcontext
-
+from copy import deepcopy
 from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any, Callable
 
-from ....agent.cancel import CancelToken, SessionRunCancelToken, null_cancel_token
 from ....utils.message_images import with_image_references
 from ....utils.model_context_messages import runtime_message_provenance
 from ....core.logger import get_logger
 from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
-from magi.control.run_control import null_run_control
+from magi.control.run_control import DetachSignal, RunControl
 from ....agent.turn_input import UserTurnInput
 from ....agent.execution.action_claims import requires_claim_review
-from ....agent.execution.function_calling import AgentRunRequest
+from ....agent.execution.function_calling import AgentRunRequest, ExecutionOutcome, FunctionCallingOrchestrator
+from ....llm.cancellable_client import pre_poll_run_control
+from magi.i18n import catalog_reply_locale, get_current_language, t
 from ....llm.streaming_events import stream_scope
 from ....agent.execution.reasoning import ReasoningPolicy
 from ....agent.execution.run_plan_port import BoundRunPlanReader
 from ....agent.execution.model_context_port import ModelContextPort
-from ....context.contracts import ChatAssociationRequest
+from ....context.contracts import ChatAssociationRequest, PromptPackage
 from ....context.retrieval import recent_attention_exchanges
 from ....context.service import ContextAssemblyService
 from ....context.scenarios import Scenario
@@ -33,19 +35,16 @@ from ....runtime_trace.context_sent import (
     get_context_sent_store,
 )
 from ..common import (
-    BaseExecutionHandler,
-    CommonHandlerDependencies,
     ExecutionRequest,
     ExecutionResult,
     IncomingFactKind,
     UserMessagePayload,
     AgentRunExecutionResult,
-    PreparedAgentRunRequest,
 )
+from .contracts import ChatExecutionRequest, PreparedAgentRunRequest
 from ..common.service_protocols import (
     PromptServiceProtocol,
 )
-from .runtime_control import FunctionCallingRuntimeControlMixin
 from .handler_helpers import (
     MEMORY_QUERY_GUIDANCE_BLOCK,
     MEMORY_CHANGE_GUIDANCE,
@@ -57,7 +56,6 @@ from .handler_helpers import (
     build_scope_guidance_block as _build_scope_guidance_block,
     resolve_execution_workspace as _resolve_execution_workspace,
     resolve_turn_workspace_path as _resolve_turn_workspace_path,
-    serialize_ux_plan as _serialize_ux_plan,
 )
 from .attachment_context import resolve_effective_turn_attachments
 from .recall_feedback import (
@@ -65,7 +63,6 @@ from .recall_feedback import (
     build_recall_feedback_prompt,
 )
 from ...execution.attachment_resolver import AttachmentResolverPort, NullAttachmentResolver
-from ....llm.model_context import ModelContextProfile
 from ....memory.use_context import current_use
 from ....skills.allowed_tools_rules import ToolRule, parse_allowed_tools
 
@@ -194,7 +191,7 @@ def _build_context_sources(
     sources.append(
         {
             "provider": "memory",
-            "snapshot": asdict(retrieval) if is_dataclass(retrieval) else {},
+            "snapshot": asdict(retrieval) if is_dataclass(retrieval) and not isinstance(retrieval, type) else {},
             "availability": resolved_memory_availability,
             "implicit_retrieval": memory_retrieval_status,
             "query_capability": (
@@ -207,7 +204,7 @@ def _build_context_sources(
         sources.append(
             {
                 "provider": "persona",
-                "snapshot": asdict(persona_plan) if is_dataclass(persona_plan) else {},
+                "snapshot": asdict(persona_plan) if is_dataclass(persona_plan) and not isinstance(persona_plan, type) else {},
             }
         )
     sources.append(
@@ -245,23 +242,13 @@ class ChatHandlerDependencies:
     """Shared dependencies passed to chat execution handlers."""
 
     context_service: ContextAssemblyService
-    # Ring-2 protocols (see common.service_protocols): the generic handlers
-    # only touch a small, stable surface of these collaborators, so the bundle
-    # is typed against the protocol rather than the concrete chat service. The
-    # concrete ``ChatPromptService`` / ``ChatContextAssembler`` still satisfy
-    # these structurally and are passed unchanged at construction sites.
     prompt_service: PromptServiceProtocol
-    # Not touched by ring-2 handler code (only carried for other consumers);
-    # left untyped so the bundle stays free of concrete chat service classes.
-    function_calling_orchestrator: Any
-    agent_id: str
-    model_context_provider: Callable[[], ModelContextProfile]
+    function_calling_orchestrator: FunctionCallingOrchestrator
     run_plan_store: Any
     # Resolves managed attachment payloads for a turn. Chat wires a
     # chat-backed resolver; defaults to a null resolver so tests / non-chat
     # callers can build dependencies without a chat read service.
     attachment_resolver: AttachmentResolverPort = field(default_factory=NullAttachmentResolver)
-    session_run_coordinator: Any | None = None
     background_launch_service: BackgroundLaunchService | None = None
     model_context_port_factory: Callable[[str, int, str | None], ModelContextPort] | None = None
     # Set immediately after coordinator construction because the streaming
@@ -269,36 +256,11 @@ class ChatHandlerDependencies:
     coordinator: Any | None = None
 
 
-def build_common_handler_dependencies(
-    deps: ChatHandlerDependencies,
-):
-    return CommonHandlerDependencies(
-        build_cancel_token=lambda request: _build_common_cancel_token(deps, request),
-    )
-
-
-def _build_common_cancel_token(
-    deps: ChatHandlerDependencies,
-    request: ExecutionRequest,
-) -> CancelToken:
-    coordinator = deps.session_run_coordinator
-    session_id = str(request.context.session_id or "").strip()
-    run_id = str(getattr(request.context, "session_run_id", None) or "").strip()
-    if coordinator is None or not session_id or not run_id:
-        return null_cancel_token()
-    revision = int(getattr(request.context, "session_run_revision", 0) or 0)
-    return SessionRunCancelToken(
-        coordinator=coordinator,
-        session_id=session_id,
-        run_id=run_id,
-        revision=revision,
-    )
-
-
-class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
+class AgentRunHandler:
     """Prepare and execute every ordinary user turn through the unified loop."""
 
-    mode = None
+    def __init__(self, deps: ChatHandlerDependencies) -> None:
+        self._deps = deps
 
     @property
     def _attachment_resolver(self) -> AttachmentResolverPort:
@@ -308,7 +270,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         resolver = getattr(self._deps, "attachment_resolver", None)
         return resolver if resolver is not None else NullAttachmentResolver()
 
-    async def build_request(self, request: ExecutionRequest) -> PreparedAgentRunRequest:
+    async def build_request(self, request: ChatExecutionRequest) -> PreparedAgentRunRequest:
         selected_tools = list(request.capabilities.tools)
         if not _allows_memory_lookup(request):
             selected_tools = [name for name in selected_tools if name != "memory_query"]
@@ -407,12 +369,13 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         return _append_static_blocks_before_cache_boundary(system_prompt, static_blocks)
 
     async def _build_prompt_package(
-        self, request: ExecutionRequest, selected_tools: list[str], *, require_text_reply: bool = False
-    ) -> Any:
+        self, request: ChatExecutionRequest, selected_tools: list[str], *, require_text_reply: bool = False
+    ) -> PromptPackage:
         allow_implicit = (
             _allows_memory_lookup(request)
             and getattr(request.admission, "required_memory_query", None) is None
             and not getattr(request.admission, "verify_personal_fact", False)
+            and not getattr(request.admission, "reported_incident", False)
         )
         context = request.context
         payload = context.latest_payload
@@ -524,50 +487,53 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
                     working_context=request.working_context,
                 ),
             )
-        detach_signal = self._build_detach_signal(session_id=session_id)
-        cancel_token = self._build_cancel_token(request)
-        context_control = request.context.control if hasattr(request.context, "control") else None
-        control = self._build_run_control(
-            context_control,
-            cancel_token,
-            detach_signal=detach_signal,
-        )
+        control: RunControl = request.context.control
+        launch = self._deps.background_launch_service
+        active = request.context.active_run
+        trigger = deepcopy(active.trigger) if launch is not None and active is not None else None
+        control.detach_signal = DetachSignal() if trigger is not None else None
         try:
             async with stream_scope(None) if guarded else nullcontext():
-                execution_outcome = await self._execute_orchestrator_run(
-                    request,
-                    execution_workspace=execution_workspace,
-                    turn_id=turn_id,
-                    control=control,
+                outcome = await self._execute_orchestrator_run(
+                    request, execution_workspace=execution_workspace, turn_id=turn_id, control=control,
                 )
-
-            fc_result = self._build_execution_result(
-                request=request,
-                execution_outcome=execution_outcome,
-                turn_id=turn_id,
-                streamed=streaming_enabled and execution_outcome.status == "completed",
-            )
-            handoff = await self._maybe_handoff_detached_outcome(request, fc_result)
-            if handoff is not None:
-                return handoff
-            return fc_result
         finally:
-            self._release_detach_signal(session_id=session_id, detach_signal=detach_signal)
+            control.detach_signal = None
 
-    @staticmethod
-    def _build_run_control(
-        context_control: Any,
-        cancel_token: CancelToken,
-        *,
-        detach_signal: Any = None,
-    ) -> Any:
-        """Overlay live controls while preserving the context-owned input queue."""
-
-        control = context_control if context_control is not None else null_run_control()
-        control.cancel_token = cancel_token
-        if detach_signal is not None:
-            control.detach_signal = detach_signal
-        return control
+        if outcome.detached:
+            if launch is not None and trigger is not None and outcome.snapshot is not None:
+                language = get_current_language(default="") or catalog_reply_locale(request.context.latest_user_message)
+                receipt = ExecutionResult(
+                    mode=request.mode, response_text=t("chat.run.detach.queued", language=language),
+                    root_user_message=request.context.latest_user_message, turn_id=turn_id,
+                    ux_plan=request.admission.ux_plan.to_dict(),
+                )
+                try:
+                    task = await launch.enqueue_from_request(
+                        request, checkpoint=outcome.snapshot, trigger=trigger, cancel_token=control.abort_token,
+                    )
+                except asyncio.CancelledError:
+                    await pre_poll_run_control(control)
+                    raise
+                except Exception as exc:
+                    logger.warning("Chat handoff failed", error_type=type(exc).__name__)
+                else:
+                    receipt.message_payload = {
+                        "background_task_id": task.task_id,
+                        "background_task_title": task.spec.title,
+                        "background_task_attempt": task.attempt_index,
+                    }
+                    return receipt
+            await pre_poll_run_control(control)
+            outcome = ExecutionOutcome(
+                status="failed", content="", failure_reason="handoff_failed", iterations=outcome.iterations,
+            )
+        return self._build_execution_result(
+            request=request,
+            execution_outcome=outcome,
+            turn_id=turn_id,
+            streamed=streaming_enabled and outcome.succeeded and not outcome.streaming_held,
+        )
 
     async def _execute_orchestrator_run(
         self,
@@ -575,8 +541,8 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         *,
         execution_workspace: str | None,
         turn_id: str | None,
-        control: Any,
-    ) -> Any:
+        control: RunControl,
+    ) -> ExecutionOutcome:
         return await self._deps.function_calling_orchestrator.run(
             self._build_agent_run_request(
                 request,
@@ -592,13 +558,12 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
         *,
         execution_workspace: str | None,
         turn_id: str | None,
-        control: Any,
+        control: RunControl,
     ) -> AgentRunRequest:
         run_id = str(request.context.session_run_id or "").strip()
         if not run_id:
             raise RuntimeError("Chat agent run requires a canonical run_id")
         self_memory = getattr(request.prompt_context, "self_memory", None)
-        plan = getattr(self_memory, "persona_turn_plan", None)
         attachments = resolve_effective_turn_attachments(request.context, resolver=self._attachment_resolver)
         text = request.context.latest_user_message
         if not text and not attachments and getattr(request.context.latest_payload, "attachments", None):
@@ -616,10 +581,7 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             working_context=request.working_context,
             selected_tools=request.selected_tools,
             required_memory_query=getattr(request.admission, "required_memory_query", None),
-            verify_personal_fact=(
-                getattr(request.admission, "verify_personal_fact", False)
-                and getattr(plan, "register", None) not in {"emotional", "crisis"}
-            ),
+            verify_personal_fact=getattr(request.admission, "verify_personal_fact", False),
             allow_memory_lookup=_allows_memory_lookup(request),
             user_id=request.context.user_id,
             run_id=run_id,
@@ -680,6 +642,6 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
             root_user_message=request.context.latest_user_message,
             execution_outcome=execution_outcome.to_dict(),
             turn_id=turn_id,
-            ux_plan=_serialize_ux_plan(request.admission),
+            ux_plan=request.admission.ux_plan.to_dict(),
             streamed=streamed,
         )

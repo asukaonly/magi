@@ -1,12 +1,4 @@
-"""Regression tests for SKILL.md loader hardening.
-
-Covers:
-
-- The path-traversal guard on ``[](...)`` file references.
-- The default-off behaviour of ``!`command``` auto-execution.
-- The body size cap.
-- The corrected ``yaml.YAMLError`` exception type.
-"""
+"""Skill loading is declarative, bounded and scoped to the owning directory."""
 
 from __future__ import annotations
 
@@ -107,30 +99,23 @@ def test_file_reference_rejected_on_symlink_escape(tmp_path, loader_with_root):
             pass
 
 
-def test_command_resolution_disabled_by_default(loader_with_root, monkeypatch):
+@pytest.mark.parametrize("enabled", [None, "1"])
+def test_commands_remain_literal_during_loading(loader_with_root, monkeypatch, enabled):
     from unittest.mock import Mock
 
-    monkeypatch.delenv("MAGI_SKILLS_ALLOW_COMMAND_RESOLUTION", raising=False)
+    if enabled:
+        monkeypatch.setenv("MAGI_SKILLS_ALLOW_COMMAND_RESOLUTION", enabled)
+    else:
+        monkeypatch.delenv("MAGI_SKILLS_ALLOW_COMMAND_RESOLUTION", raising=False)
     root, indexer = loader_with_root
     _write_skill(root, "cmd-skill", "Tag: !`echo SHOULD-NOT-RUN`")
     indexer.scan_all()
     subprocess_run = Mock(side_effect=AssertionError("Unexpected shell execution"))
-    monkeypatch.setattr("magi.skills.loader.subprocess.run", subprocess_run)
+    monkeypatch.setattr("subprocess.run", subprocess_run)
     skill = SkillLoader(indexer).load_skill("cmd-skill")
     assert skill is not None
     assert "!`echo SHOULD-NOT-RUN`" in skill.prompt_template
     subprocess_run.assert_not_called()
-
-
-def test_command_resolution_runs_when_opted_in(loader_with_root, monkeypatch):
-    monkeypatch.setenv("MAGI_SKILLS_ALLOW_COMMAND_RESOLUTION", "1")
-    root, indexer = loader_with_root
-    _write_skill(root, "cmd-skill-on", "Tag: !`echo magi-cmd-ran`")
-    indexer.scan_all()
-    skill = SkillLoader(indexer).load_skill("cmd-skill-on")
-    assert skill is not None
-    assert "magi-cmd-ran" in skill.prompt_template
-    assert "!`echo magi-cmd-ran`" not in skill.prompt_template
 
 
 def test_body_truncated_when_oversize(loader_with_root, caplog):
@@ -146,7 +131,7 @@ def test_body_truncated_when_oversize(loader_with_root, caplog):
     assert "truncated at" in skill.prompt_template
 
 
-def test_yaml_error_after_indexing_preserves_body_and_warns(loader_with_root, caplog):
+def test_unreadable_policy_after_indexing_fails_closed(loader_with_root):
     root, indexer = loader_with_root
     directory = _write_skill(root, "changed-yaml", "original body")
     indexer.scan_all()
@@ -156,13 +141,35 @@ def test_yaml_error_after_indexing_preserves_body_and_warns(loader_with_root, ca
         encoding="utf-8",
     )
     skill = SkillLoader(indexer).load_skill("changed-yaml")
-    assert skill is not None
-    assert skill.source_file == skill_file
-    assert skill.prompt_template == "retained body\n"
-    assert skill.frontmatter.name == "" and skill.frontmatter.description == ""
-    warnings = [
-        record.getMessage()
-        for record in caplog.records
-        if record.name == "magi.skills.loader" and record.levelname == "WARNING"
-    ]
-    assert len(warnings) == 1 and "Failed to parse frontmatter" in warnings[0]
+    assert skill is None
+
+
+def test_reference_expansion_is_bounded_and_never_loads_unreferenced_files(loader_with_root, monkeypatch):
+    root, indexer = loader_with_root
+    directory = _write_skill(root, "bounded", "[one](data.md) [two](data.md)")
+    (directory / "data.md").write_text("字" * (MAX_SKILL_BODY_BYTES // 4))
+    (directory / "examples").mkdir()
+    (directory / "examples" / "unused.txt").write_text("private")
+    indexer.scan_all()
+    opened = []
+    read_text = Path.read_text
+
+    def read(path, *args, **kwargs):
+        opened.append(path.name)
+        return read_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read)
+    skill = SkillLoader(indexer).load_skill("bounded")
+    assert skill and "字" in skill.prompt_template and "[two](data.md)" in skill.prompt_template
+    assert len(skill.prompt_template.encode()) <= MAX_SKILL_BODY_BYTES
+    assert opened == ["SKILL.md", "data.md"]
+
+
+@pytest.mark.parametrize("policy", [
+    "disable-model-invocation: 'no'", "user-invocable: 1",
+    "disable-model-invocation: true\ndisable_model_invocation: false",
+])
+def test_invalid_invocation_policy_is_not_indexed(loader_with_root, policy):
+    root, indexer = loader_with_root
+    _write_skill(root, "bad", "body", policy)
+    assert not indexer.scan_all()

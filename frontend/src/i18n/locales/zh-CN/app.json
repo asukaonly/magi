@@ -260,6 +260,7 @@
       "description": "当规划器判断某个回合应该放到后台执行时，任务会出现在这里。"
     },
     "status": {
+      "partial": "部分完成",
       "suspended_waiting_user": "等待你的回答",
       "pending": "排队中",
       "running": "运行中",
@@ -278,10 +279,23 @@
       "tools": "工具",
       "summary": "结果摘要",
       "finalOutput": "最终输出",
-      "executionResult": "执行结果元数据",
+      "executionResult": "执行情况",
+      "iterations": "执行轮次",
+      "toolFailures": "工具失败次数",
+      "attachments": "附件数",
+      "progress": "进度",
       "error": "错误信息",
       "cancelReason": "取消原因",
       "events": "事件日志"
+    },
+    "problems": {
+      "timeout": "任务超时。请先核对已执行的操作，再决定是否重试。",
+      "backend_restart": "服务在保存任务结果前重启了。",
+      "uncertain": "操作结果尚未确认。请先在目标位置核对，避免重复执行。",
+      "failed": "任务未能完成。",
+      "authorization_expired": "授权已失效。如需继续，请在原会话重新发起任务。",
+      "background_disabled": "后台任务已关闭。",
+      "cancelled": "任务已停止。"
     },
     "actions": {
       "cancel": "取消任务",
@@ -497,12 +511,7 @@
       "eyebrow": "后台任务",
       "defaultTitle": "后台任务",
       "viewDetails": "查看详情",
-      "status": {
-        "succeeded": "已完成",
-        "failed": "已失败",
-        "cancelled": "已取消",
-        "unknown": "已结束"
-      }
+      "unknownStatus": "已结束"
     }
   },
   "timeline": {
@@ -1838,7 +1847,7 @@
     "conversationDesc": "配置新对话默认使用的工作目录",
     "codeAgent": {
       "loadFailed": "无法加载代码工具设置。",
-      "userScope": "这里编辑用户默认设置；项目内的配置可以覆盖这些默认值。",
+      "userScope": "只有你可以启用外部编程工具。项目配置可以覆盖默认工具、模型和超时时间。",
       "invalidTimeout": "请输入 60 到 3600 之间的整数秒数。",
       "saved": "已保存",
       "unsaved": "有未保存的修改",
@@ -2051,7 +2060,8 @@
         "autostart": "启动时自动连接",
         "transport": "传输方式：",
         "command": "可执行命令",
-        "args": "参数（空格分隔）",
+        "args": "参数（JSON 字符串数组）",
+        "cwd": "工作目录（可选）",
         "env": "环境变量（每行一个 KEY=VALUE）",
         "url": "接入端点 URL",
         "headers": "请求头（每行一个 HEADER=VALUE）",
@@ -2069,13 +2079,16 @@
         "toolUnavailable": "当前服务器未提供这个已配置工具",
         "toolsUnavailableHint": "启动服务器并刷新后，可以在这里选择它实际提供的工具。",
         "toolOverrides": "工具覆盖（JSON）",
-        "toolOverridesHint": "用 {risk: low|medium|high|destructive} 覆盖本地风险分类。",
+        "toolOverridesHint": "每个工具可设置 risk 为 low、medium、high 或 destructive。仅对已核实的低、中风险只读工具设置 effect 为 read_only。每次调用仍需确认。",
         "save": "保存",
         "cancel": "取消",
         "errors": {
           "command": "stdio 传输需要填写命令。",
           "url": "HTTP 传输需要填写 URL。",
-          "tool_overrides": "工具覆盖必须是合法的 JSON。",
+          "args": "请用 JSON 字符串数组填写参数。",
+          "fields": "请每行填写一组 KEY=VALUE，键名不能重复。",
+          "target": "仅环境变量值和 HTTP 请求头可引用系统环境变量。",
+          "tool_overrides": "请检查工具覆盖 JSON，仅支持 risk 和 effect。",
           "missingServer": "此 MCP 服务已从中心删除。"
         }
       },
@@ -2870,6 +2883,14 @@
         "l3_retention_days": {
           "label": "回顾总结保留天数",
           "description": "普通回顾总结超过该天数后会进入清理；用户确认过、待确认或与经历相关的总结会被保留。"
+        },
+        "l4_skill_extraction_enabled": {
+          "label": "让模型总结执行经验",
+          "description": "关闭后仍记录执行情况，并保留已学到的策略。重新开启后，下次执行会一并考虑保留的记录。"
+        },
+        "l4_strategy_extraction_threshold": {
+          "label": "首次总结所需的执行次数",
+          "description": "可设为 1 到 50 次。常用技能会逐渐延长总结间隔，连续失败可能提前触发总结。"
         },
         "l4_inactive_skill_retention_days": {
           "label": "低活跃技能保留天数",

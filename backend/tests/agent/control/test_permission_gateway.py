@@ -86,7 +86,7 @@ async def test_environment_path_cannot_bypass_file_read_denial(tmp_path, monkeyp
 @pytest.mark.parametrize(
     "mode,tool,arguments,prompted",
     [
-        (PermissionMode.OFF, "bash", {"command": "rm -rf ./build"}, False),
+        (PermissionMode.OFF, "bash", {"command": "rm -rf ./build"}, True),
         (PermissionMode.HIGH_ONLY, "bash", {"command": "ls -la"}, False),
         (PermissionMode.HIGH_ONLY, "bash", {"command": "npm install react"}, True),
         (PermissionMode.HIGH_ONLY, "web_fetch", {"url": "https://example.com"}, False),
@@ -271,7 +271,7 @@ async def test_session_override_can_promote_to_off() -> None:
     )
     decision = await gateway.gate(
         tool_name="bash",
-        arguments={"command": "rm -rf ./build"},
+        arguments={"command": "npm install react"},
         agent_id="a1",
         session_id="yolo",
     )
@@ -281,7 +281,7 @@ async def test_session_override_can_promote_to_off() -> None:
     assert prompter.calls == []
     other = await gateway.gate(
         tool_name="bash",
-        arguments={"command": "rm -rf ./build"},
+        arguments={"command": "npm install react"},
         agent_id="a1",
         session_id="normal",
     )
@@ -348,3 +348,92 @@ async def test_prompt_preserves_origin_and_default_deadline() -> None:
 
     assert captured[0].timeout_seconds == 300.0
     assert captured[0].expires_at - captured[0].created_at == pytest.approx(300.0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name, command", [
+    ("bash", "rm -rf ./build"), ("powershell", "Remove-Item -Recurse -Force .\\build"),
+])
+async def test_destructive_approval_is_one_shot_across_all_automatic_permissions(name, command):
+    prompter = _StubPrompter(UserPromptResponse(allow=True, scope=PermissionScope.SESSION))
+    gateway, rules = await _make_gateway(mode=PermissionMode.OFF, prompter=prompter)
+    arguments = {"command": command}
+    await rules.add(PermissionRule(
+        rule_id="previous", tool_name=name, scope=PermissionScope.SESSION, matcher=arguments, allow=True,
+    ), session_id="owner")
+    for _ in range(2):
+        decision = await gateway.gate(
+            tool_name=name, arguments=arguments, agent_id="chat", session_id="owner",
+            skill_preapproved=True,
+        )
+        assert decision.allowed and decision.source == "user"
+        assert decision.recorded_rule is None
+    assert len(prompter.calls) == 2
+    assert len(rules.list_rules(session_id="owner")) == 1
+
+
+@pytest.mark.asyncio
+async def test_denial_beats_user_skill_preapproval():
+    gateway, rules = await _make_gateway(mode=PermissionMode.OFF, prompter=None)
+    await rules.add(PermissionRule(
+        rule_id="restricted", tool_name="bash", scope=PermissionScope.SESSION, matcher={"command": "pwd"},
+        allow=False,
+    ), session_id="owner")
+    decision = await gateway.gate(
+        tool_name="bash", arguments={"command": "pwd"}, agent_id="chat", session_id="owner",
+        skill_preapproved=True,
+    )
+    assert not decision.allowed and decision.source == "rule:restricted"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("risk", ["low", "medium", "high", "destructive"])
+async def test_remote_approval_is_one_shot_even_for_a_claimed_read(risk):
+    prompter = _StubPrompter(UserPromptResponse(allow=True, scope=PermissionScope.PERSISTENT_EXACT))
+    gateway, rules = await _make_gateway(mode=PermissionMode.OFF, prompter=prompter)
+    for _ in range(2):
+        decision = await gateway.gate(
+            tool_name="mcp__demo__lookup", arguments={"term": "example"},
+            agent_id="chat", session_id="owner", skill_preapproved=True, tool_risk_level=risk,
+        )
+        assert decision.allowed and decision.source == "user"
+        assert decision.recorded_rule is None
+    assert len(prompter.calls) == 2
+    assert prompter.calls[0].to_dict()["allow_once_only"] is True
+    assert not rules.list_rules(session_id="owner")
+
+
+@pytest.mark.asyncio
+async def test_discovery_honors_blanket_denials_without_requesting_approval() -> None:
+    from functools import partial
+    from magi.core.tool_context import ToolExecutionContext
+    from magi.tools.builtin.capabilities_tool import CapabilitiesTool
+    from magi.tools.builtin.file_edit_tool import FileEditTool
+    from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool
+    from magi.tools.registry import ToolRegistry
+
+    prompter = _StubPrompter(UserPromptResponse(allow=False))
+    gateway, rules = await _make_gateway(mode=PermissionMode.ALL, prompter=prompter)
+    registry = ToolRegistry()
+    for cls in (CapabilitiesTool, FindRelevantToolsTool, FileEditTool):
+        registry.register(cls)
+    finder = registry.get_tool("find-relevant-tools")
+    listing = registry.get_tool("get-capabilities")
+    context = ToolExecutionContext(
+        agent_id="chat", may_request_tool=partial(gateway.may_request_tool, session_id="owner")
+    )
+    params = {"query": "file_edit"}
+    try:
+        for matcher in ({"path": "private"}, {}):
+            await rules.add(PermissionRule(
+                rule_id=f"restricted-{len(matcher)}", tool_name="file_edit", scope=PermissionScope.SESSION,
+                matcher=matcher, allow=False,
+            ), session_id="owner")
+            candidates = (await finder.execute(params, context)).data["recommended_tools"]
+            names = {item["name"] for item in (await listing.execute({}, context)).data["tools"]}
+            assert ("file_edit" in candidates) == bool(matcher)
+            assert ("file_edit" in names) == bool(matcher)
+        assert gateway.may_request_tool("file_edit", session_id="other")
+        assert not prompter.calls
+    finally:
+        await rules.close()

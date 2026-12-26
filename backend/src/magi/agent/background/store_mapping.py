@@ -21,11 +21,8 @@ class BackgroundTaskRowMappingMixin:
     @staticmethod
     def _row_to_task(row: aiosqlite.Row) -> BackgroundTask:
         spec_data: dict[str, Any] = json.loads(str(row["spec_json"] or "{}"))
-        spec_data.setdefault("user_id", str(row["user_id"]))
-        spec_data.setdefault("session_id", str(row["session_id"]))
-        spec_data.setdefault("origin_turn_id", str(row["origin_turn_id"]))
-        spec_data.setdefault("title", str(row["title"]))
-        spec_data.setdefault("goal", str(row["goal"]))
+        if any(spec_data[key] != row[key] for key in ("user_id", "session_id", "origin_turn_id")):
+            raise ValueError("Background task scope differs from its persisted owner")
         task_data = {
             "task_id": str(row["task_id"]),
             "spec": spec_data,

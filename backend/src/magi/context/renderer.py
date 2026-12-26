@@ -139,15 +139,12 @@ class PromptContextRenderer:
             self._render_active_attachments(context.runtime_system.active_attachments)
         )
         selected = context.tool_catalog.selected_tools or [] if include_tool_catalog else []
-        register = getattr(plan, "register", None)
-        if register in {"emotional", "crisis"} and any(str(tool).strip() for tool in selected):
-            # Keep # Tool Use Guidance byte-stable in the cached system head;
-            # emotional / crisis registers suppress task imperatives with a compact
-            # per-turn steer note below the cache boundary.
+        incident = bool(plan and plan.situation_strength == "crisis")
+        if incident and any(str(tool).strip() for tool in selected):
             working_lines.extend(
                 [
                     "## Turn Tool Guidance Override",
-                    "* This turn is in an emotional or crisis register: prioritize direct presence and safety over tool imperatives unless a tool is strictly necessary.",
+                    "* Respond to the immediate incident first. Use tools only when necessary.",
                     "",
                 ]
             )
@@ -155,7 +152,7 @@ class PromptContextRenderer:
         working_lines.extend(self._render_persona_turn_steer(plan, cjk=cjk))
         if plan and plan.conversation_language:
             working_lines.extend(["", render_conversation_language(plan, cjk=cjk)])
-        if plan and register not in {"emotional", "crisis"} and "memory_query" in selected:
+        if plan and not incident and "memory_query" in selected:
             working_lines.extend(["", personal_recall_guidance(cjk=cjk)])
 
         return RenderedPromptLayers(
@@ -553,15 +550,6 @@ class PromptContextRenderer:
                 sections.append(f"## {heading}")
                 sections.extend(f"* {self._format_memory_item(item)}" for item in items)
                 sections.append("")
-
-        pref = retrieval.preference_memory or {}
-        user_pref = pref.get("user_preferences", {}) if isinstance(pref, dict) else {}
-        if user_pref:
-            sections.append("## Preference Memory")
-            sections.append("### User Preferences")
-            for key, value in user_pref.items():
-                sections.append(f"* {key}: {value}")
-            sections.append("")
 
         if not sections:
             return []

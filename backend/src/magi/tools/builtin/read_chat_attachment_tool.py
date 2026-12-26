@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from typing import Any
 
 from magi.core.chat_assets.io import (
@@ -13,7 +14,6 @@ from magi.core.chat_assets.paths import (
     build_chat_derived_path,
     normalize_chat_asset_component,
 )
-from ...identity import CANONICAL_LOCAL_USER as DEFAULT_USER_ID
 from ..schema import (
     ParameterType,
     Tool,
@@ -101,18 +101,6 @@ class ReadChatAttachmentTool(Tool):
                     description="Attachment id from the session attachment references.",
                 ),
                 ToolParameter(
-                    name="session_id",
-                    type=ParameterType.STRING,
-                    required=False,
-                    description="Session id. Defaults to the active chat session.",
-                ),
-                ToolParameter(
-                    name="user_id",
-                    type=ParameterType.STRING,
-                    required=False,
-                    description="User id. Defaults to the active user.",
-                ),
-                ToolParameter(
                     name="offset",
                     type=ParameterType.INTEGER,
                     required=False,
@@ -130,7 +118,6 @@ class ReadChatAttachmentTool(Tool):
                 ),
             ],
             timeout=20,
-            retry_on_failure=False,
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["chat", "attachment", "read"],
@@ -173,6 +160,12 @@ class ReadChatAttachmentTool(Tool):
         if isinstance(attachment, ToolResult):
             return attachment
 
+        if attachment.get("attachment_id") != request.attachment_id:
+            return _file_not_found_result("Attachment not found in the current session.")
+        if not context.allow_memory_lookup and (
+            not context.env_vars.get("turn_id") or attachment.get("turn_id") != context.env_vars["turn_id"]
+        ):
+            return _file_not_found_result("Attachment not found in the current turn.")
         metadata = _public_metadata(attachment)
         if _attachment_kind(attachment) == "image":
             return self._image_result(metadata)
@@ -207,13 +200,13 @@ class ReadChatAttachmentTool(Tool):
         if not attachment_id:
             return _missing_value_result("attachment_id is required.")
 
-        session_id = str(
-            parameters.get("session_id") or context.env_vars.get("session_id") or ""
-        ).strip()
+        if "user_id" in parameters or "session_id" in parameters:
+            return _invalid_parameters_result("Attachment scope is set by the host.")
+        session_id = context.caller_session_id
         if not session_id:
-            return _missing_value_result(
-                "session_id is required in parameters or tool execution context."
-            )
+            return _missing_value_result("session_id is required in the tool execution context.")
+        if not context.caller_user_id:
+            return _missing_value_result("user_id is required in the tool execution context.")
         try:
             attachment_id = normalize_chat_asset_component(
                 attachment_id,
@@ -241,9 +234,7 @@ class ReadChatAttachmentTool(Tool):
         return _AttachmentReadRequest(
             attachment_id=attachment_id,
             session_id=session_id,
-            user_id=str(
-                parameters.get("user_id") or context.env_vars.get("user_id") or DEFAULT_USER_ID
-            ).strip(),
+            user_id=context.caller_user_id,
             offset=offset,
             limit=limit,
         )
@@ -303,6 +294,8 @@ class ReadChatAttachmentTool(Tool):
             return self._text_read_error(metadata, prepared_payload)
 
         total_chars = len(text)
+        if request.offset > total_chars:
+            return _invalid_parameters_result("Attachment offset exceeds the available text.")
         visible_text = text[request.offset : request.offset + request.limit]
         next_offset = request.offset + len(visible_text)
         is_complete = next_offset >= total_chars
@@ -316,6 +309,7 @@ class ReadChatAttachmentTool(Tool):
                 "limit": request.limit,
                 "returned_chars": len(visible_text),
                 "total_chars": total_chars,
+                "version": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                 "is_complete": is_complete,
                 "next_offset": None if is_complete else next_offset,
                 "source_truncated": bool(prepared_payload.get("truncated")),

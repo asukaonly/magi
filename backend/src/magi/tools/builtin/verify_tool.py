@@ -10,6 +10,7 @@ from typing import Any, Dict
 from magi_plugin_sdk.workspace_cache import resolve_session_cache
 from magi_plugin_sdk.fs import append_jsonl
 from ...core.logger import get_logger
+from ...utils.workspace_access import is_sensitive_user_path
 from ..schema import (
     ParameterType,
     Tool,
@@ -30,7 +31,8 @@ class VerifyTool(Tool):
 
     MODE_PATHS = "paths"
     MODE_CHANGED = "changed"
-    _MODES = (MODE_PATHS, MODE_CHANGED)
+    MODE_PROJECT = "project"
+    _MODES = (MODE_PATHS, MODE_CHANGED, MODE_PROJECT)
 
     def _init_schema(self) -> None:
         self.schema = ToolSchema(
@@ -39,9 +41,9 @@ class VerifyTool(Tool):
                 "Run a file or project sanity check (compile / parse / "
                 "typecheck), or read back plain documents and confirm their content identity. "
                 "YAML and CSV receive format checks; Markdown and plain text receive "
-                "readback checks, not syntax or semantic validation. TypeScript and JSX use the "
-                "project configuration and installed local compiler. This "
-                "does not run package scripts, builds, tests, or visual checks. Use after a file_edit or "
+                "readback checks. TypeScript and JSX require mode=project with explicit paths. "
+                "That mode executes the workspace compiler with host access after user approval. "
+                "Other modes never load project code. Use after a file_edit or "
                 "file_write to confirm the saved content and applicable syntax before "
                 "claiming the task is done. mode=changed verifies every file "
                 "edited in this session; mode=paths verifies an explicit list. "
@@ -52,7 +54,6 @@ class VerifyTool(Tool):
             author="Magi Team",
             parameters=self._schema_parameters(),
             timeout=180,
-            retry_on_failure=False,
             dangerous=False,
             effect_class="read_only",
             effect_replay_policy="read_only",
@@ -65,7 +66,7 @@ class VerifyTool(Tool):
             ToolParameter(
                 name="mode",
                 type=ParameterType.STRING,
-                description="One of: changed, paths",
+                description="changed or paths for static checks, project for executing the local compiler",
                 required=False,
                 default="changed",
                 enum=list(VerifyTool._MODES),
@@ -74,7 +75,7 @@ class VerifyTool(Tool):
                 name="paths",
                 type=ParameterType.ARRAY,
                 array_item_type=ParameterType.STRING,
-                description="Files to verify. Required when mode=paths.",
+                description="Files to verify. Required for paths and project modes.",
                 required=False,
             ),
             ToolParameter(
@@ -116,7 +117,7 @@ class VerifyTool(Tool):
         parameters: Dict[str, Any],
         context: ToolExecutionContext,
     ) -> ToolResult:
-        mode = str(parameters.get("mode") or "changed").strip()
+        mode = str(parameters.get("mode") or "changed")
         timeout_s = int(parameters.get("timeout_s", 30))
         expected_state = str(parameters.get("expected_state") or "present")
 
@@ -134,6 +135,13 @@ class VerifyTool(Tool):
                 error_code=ToolErrorCode.INVALID_MODE.value,
             )
 
+        if mode == self.MODE_PROJECT and (
+            context.execution_preset != "chat" or not context.consume_confirmation("verify", parameters)
+        ):
+            return ToolResult(
+                success=False, error_code=ToolErrorCode.POLICY_BLOCKED.value,
+                error="Running a workspace compiler requires a fresh, interactive user approval.",
+            )
         sid = str((context.env_vars or {}).get("session_id") or "").strip()
         sc = self._resolve_cache(context, sid)
         paths_result = await asyncio.to_thread(self._resolve_verify_paths, mode=mode, parameters=parameters, sc=sc)
@@ -145,6 +153,7 @@ class VerifyTool(Tool):
             workspace_root=workspace_root,
             timeout_s=timeout_s,
             expected_state=expected_state,
+            project_approved=mode == self.MODE_PROJECT,
         )
         await asyncio.to_thread(self._append_verify_log, sc=sc, outcomes=outcomes)
         return ToolResult(
@@ -153,7 +162,9 @@ class VerifyTool(Tool):
                 "mode": mode,
                 "results": [o.to_dict() for o in outcomes],
                 "summary": self._summary(outcomes),
-                "validation_status": "inconclusive" if not outcomes else "checked",
+                "validation_status": (
+                    "checked" if any(o.status in {"pass", "fail"} for o in outcomes) else "inconclusive"
+                ),
             },
         )
 
@@ -164,7 +175,7 @@ class VerifyTool(Tool):
         parameters: Dict[str, Any],
         sc: Any,
     ) -> list[str] | ToolResult:
-        if mode == self.MODE_PATHS:
+        if mode in {self.MODE_PATHS, self.MODE_PROJECT}:
             paths_param = parameters.get("paths")
             if not isinstance(paths_param, list) or not paths_param:
                 return ToolResult(
@@ -182,15 +193,26 @@ class VerifyTool(Tool):
         workspace_root: Path,
         timeout_s: int,
         expected_state: str = "present",
+        project_approved: bool = False,
     ) -> list[VerifyOutcome]:
         outcomes: list[VerifyOutcome] = []
         if expected_state == "absent":
             return await asyncio.to_thread(self._verify_absent_paths, paths, workspace_root)
         resolved, project_digests = await asyncio.to_thread(self._prepare_present_paths, paths, workspace_root)
         project_paths = list(project_digests)
-        project_results = await verify_typescript_projects(
-            project_paths, workspace_root=workspace_root, timeout_s=timeout_s,
-        ) if project_paths else []
+        if project_approved and project_paths:
+            project_results = await verify_typescript_projects(
+                project_paths, workspace_root=workspace_root, timeout_s=timeout_s,
+            )
+        else:
+            project_results = [
+                VerifyOutcome(
+                    path=str(path), verifier="(none)", status="skipped", exit_code=-1, stdout="", stderr="",
+                    reason="Use mode=project with explicit paths and user approval for TypeScript or JSX.",
+                    duration_ms=0,
+                )
+                for path in project_paths
+            ]
         projects = dict(zip(project_paths, project_results, strict=True))
         for raw, absolute in resolved:
             if absolute is None:
@@ -313,6 +335,8 @@ class VerifyTool(Tool):
         try:
             resolved.relative_to(workspace_root)
         except ValueError:
+            return None
+        if is_sensitive_user_path(str(resolved), str(workspace_root)):
             return None
         return resolved
 

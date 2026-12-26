@@ -10,7 +10,7 @@ from magi.core.logger import get_logger
 from magi.core.chat_expression import parse_chat_expression
 from magi.core.chat_assets.mutations import run_chat_asset_mutation
 from magi.chat.stickers import ChatStickerLibrary
-from magi.agent.execution.task_budget import TaskBudgetExceeded
+from magi.agent.execution.failures import execution_failure_code
 from magi.agent.runtime.contracts import FactRecord
 from magi.agent.trace import (
     now_wall_ms,
@@ -22,7 +22,6 @@ from magi.chat.rhythm_completion import complete_visible_rhythm_segments
 from magi.chat.terminal_outcomes import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
 from magi.events.events import EventTypes
 from magi.events.first_context import FIRST_CONTEXT_STORY_INTERACTION_KIND
-from magi.i18n import t
 from magi.runtime_trace import (
     RuntimeTraceStore,
 )
@@ -41,7 +40,8 @@ from .postprocess.outcomes import ChatPostprocessOutcomeMixin
 from .postprocess.session import ChatPostprocessSessionMixin
 from .postprocess.tool_events import ChatPostprocessToolEventMixin
 from .postprocess.trace import ChatPostprocessTraceMixin
-from magi.agent.response_rhythm import strip_segmentation_sentinel
+from .postprocess.utils import resolve_started_at_ms
+from .postprocess.terminal import TerminalReply, failure_notice, terminal_reply
 from .session_run_decisions import TurnSupersession
 
 if TYPE_CHECKING:
@@ -197,19 +197,7 @@ class ChatPostProcessService:
         ):
             return False
 
-        if isinstance(error, TaskBudgetExceeded):
-            failure_message = t(
-                "chat.delivery.execution_limit_reached",
-                fallback=(
-                    "This task reached its execution limit and was stopped to "
-                    "avoid an unbounded loop. Narrow the request or start a new task."
-                ),
-            )
-        else:
-            failure_message = t(
-                "chat.delivery.execution_failed",
-                fallback="I couldn't finish this message. Send it again to retry.",
-            )
+        failure_message = failure_notice(execution_failure_code(error))
         result = await self._chat_store.finalize_user_turn_delivery_failure(
             turn_id=turn_id,
             delivery_attempt_no=int(source_fact.delivery_attempt_no),
@@ -433,8 +421,8 @@ class ChatPostProcessService:
             return preflight
         event_emitter, latest_fact, ux_plan = preflight
 
-        raw_response_text, response_text = self._resolve_visible_response_text(result)
-        if not response_text and not result.attachments:
+        reply = terminal_reply(result, user_input=context.latest_user_message)
+        if not reply.text and not result.attachments:
             if await self._complete_turn_without_visible_response(
                 context=context,
                 result=result,
@@ -452,8 +440,7 @@ class ChatPostProcessService:
             event_emitter=event_emitter,
             latest_fact=latest_fact,
             ux_plan=ux_plan,
-            raw_response_text=raw_response_text,
-            response_text=response_text,
+            reply=reply,
         )
 
     async def _preflight_chat_postprocess(
@@ -468,13 +455,14 @@ class ChatPostProcessService:
         if context.incoming_fact_kind is not IncomingFactKind.USER_MESSAGE:
             return ChatParseOutcome(False, False, False, False)
         ux_plan = result.ux_plan if isinstance(result.ux_plan, dict) else {}
-        if await self._session_run_status(context) in {
-            "cancelling",
-            "cancelled",
-        }:
-            await self._finalize_session_run(context)
+        execution_status = (
+            result.execution_outcome.get("status")
+            if isinstance(result, AgentRunExecutionResult) else "completed"
+        )
+        stopped = execution_status in {"cancelled", "retracted"}
+        if stopped or await self._session_run_status(context) in {"cancelling", "cancelled"}:
+            await self._finalize_session_run(context, stopped=stopped)
             return ChatParseOutcome(False, False, False, False)
-        execution_status = (getattr(result, "execution_outcome", None) or {}).get("status", "completed")
         if execution_status == "completed":
             expression = parse_chat_expression(result.response_text or "")
             if expression is not None and expression.sticker_id is not None:
@@ -522,24 +510,23 @@ class ChatPostProcessService:
         event_emitter: Any,
         latest_fact: FactRecord,
         ux_plan: dict[str, Any],
-        raw_response_text: str,
-        response_text: str,
+        reply: TerminalReply,
     ) -> _PreparedChatPostprocess:
         correlation_id = result.correlation_id or latest_fact.correlation_id
         turn_id = result.turn_id or self._resolve_turn_id(
             context, latest_fact.payload if isinstance(latest_fact.payload, dict) else {}
         )
-        started_at_ms = self._resolve_started_at_ms(result, latest_fact)
-        terminal_status, terminal_error = self._resolve_execution_terminal(result)
+        started_at_ms = resolve_started_at_ms(latest_fact)
+        response_text = reply.text
         rhythm_started_at_ms = now_wall_ms()
         response_plan = (
             await self._build_response_rhythm_plan(
                 context=context,
                 result=result,
-                response_text=raw_response_text,
+                response_text=reply.raw_text,
                 ux_plan=ux_plan,
             )
-            if terminal_status == "completed" and response_text
+            if reply.status == "completed" and response_text
             else None
         )
         rhythm_ended_at_ms = now_wall_ms()
@@ -551,7 +538,7 @@ class ChatPostProcessService:
             event_emitter=event_emitter,
             latest_fact=latest_fact,
             ux_plan=ux_plan,
-            raw_response_text=raw_response_text,
+            raw_response_text=reply.raw_text,
             response_text=response_text,
             user_message=result.root_user_message or context.latest_user_message,
             correlation_id=correlation_id,
@@ -560,51 +547,9 @@ class ChatPostProcessService:
             response_plan=response_plan,
             rhythm_started_at_ms=rhythm_started_at_ms,
             rhythm_ended_at_ms=rhythm_ended_at_ms,
-            terminal_status=terminal_status,
-            terminal_error=terminal_error,
+            terminal_status=reply.status,
+            terminal_error=reply.error,
         )
-
-    @staticmethod
-    def _resolve_execution_terminal(
-        result: ExecutionResult,
-    ) -> tuple[str, str | None]:
-        if not isinstance(result, AgentRunExecutionResult):
-            return "completed", None
-        outcome = result.execution_outcome
-        if not isinstance(outcome, dict):
-            return "completed", None
-        status = str(outcome.get("status") or "").strip().lower()
-        if status not in {"blocked", "failed"}:
-            return "completed", None
-        error = str(
-            outcome.get("failure_reason")
-            or outcome.get("error_text")
-            or status
-        ).strip()
-        return status, error or status
-
-    def _resolve_visible_response_text(self, result: ExecutionResult) -> tuple[str, str]:
-        raw_response_text = str(result.response_text or "").strip()
-        response_text = strip_segmentation_sentinel(raw_response_text)
-        if response_text:
-            return raw_response_text, response_text
-
-        execution_outcome = (
-            result.execution_outcome if isinstance(result, AgentRunExecutionResult) else {}
-        )
-        if isinstance(execution_outcome, dict) and execution_outcome.get("status") == "failed":
-            failure_reason = str(execution_outcome.get("failure_reason") or "EXECUTION_ERROR")
-            response_text = f"Execution failed: {failure_reason}"
-            return response_text, response_text
-        if isinstance(execution_outcome, dict) and execution_outcome.get("status") == "blocked":
-            detail = str(execution_outcome.get("error_text") or "").strip()
-            reason = str(execution_outcome.get("failure_reason") or "completion blocked")
-            response_text = detail or f"The task could not complete safely: {reason}"
-            return response_text, response_text
-        if isinstance(execution_outcome, dict) and execution_outcome.get("status") == "detached":
-            response_text = "Failed to move this task to the background."
-            return response_text, response_text
-        return raw_response_text, response_text
 
     async def _record_chat_history_and_memory(
         self,
@@ -983,7 +928,7 @@ class ChatPostProcessService:
             latest_fact.payload if isinstance(latest_fact.payload, dict) else {},
         )
         now_ms = now_wall_ms()
-        started_at_ms = self._resolve_started_at_ms(result, latest_fact)
+        started_at_ms = resolve_started_at_ms(latest_fact)
         outcome_kwargs = {
             "turn_id": turn_id,
             "response_text": "",

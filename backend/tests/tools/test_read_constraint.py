@@ -36,7 +36,7 @@ def test_missing_session_skips_both_cache_recording_and_guard(tmp_path, session_
     resolver = Mock(side_effect=AssertionError("No cache should be created"))
     monkeypatch.setattr(_read_constraint, "resolve_session_cache", resolver)
     ctx = _ctx(tmp_path, session_id=session_id)
-    record_read_in_session(ctx, str(target))
+    record_read_in_session(ctx, str(target), offset=0, data=b"hello", observed=target.stat())
     assert require_prior_read(ctx, str(target)) is None
     resolver.assert_not_called()
     assert sorted(path.name for path in tmp_path.iterdir()) == ["f.txt"]
@@ -48,7 +48,7 @@ def test_external_path_is_not_cached_or_authorized_by_attempted_read(tmp_path):
     outside = tmp_path / "outside.txt"
     outside.write_text("external")
     ctx = _ctx(workspace)
-    record_read_in_session(ctx, str(outside))
+    record_read_in_session(ctx, str(outside), offset=0, data=b"external", observed=outside.stat())
     assert list(resolve_session_cache(workspace, "s1").iter_reads()) == []
     message = require_prior_read(ctx, str(outside))
     assert message is not None and str(outside) in message

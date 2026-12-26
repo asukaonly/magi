@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -145,7 +144,7 @@ class CodexAdapter:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(cwd),
-            env=self._build_env(binary_path),
+            env=build_exec_env(binary_path),
         )
         return _SpawnedProcess(process=managed.proc, managed=managed)
 
@@ -301,11 +300,6 @@ class CodexAdapter:
             argv += ["--model", req.model]
         argv.append("-")
         return argv
-
-    def _build_env(self, binary_path: str) -> dict[str, str]:
-        env = build_exec_env(binary_path, base_env=os.environ.copy())
-        env.setdefault("PYTHONIOENCODING", "utf-8")
-        return env
 
     def _compose_stdin(self, req: DelegateRequest) -> str:
         bundle_hint = (

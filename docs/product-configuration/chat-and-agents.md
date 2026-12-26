@@ -65,6 +65,22 @@ Current product expectations:
 - Magi does not run a separate long-task classifier or expose an automatic-routing threshold; the active agent may request typed detach during execution when the task, remaining budget, and available background runtime justify it
 - users can move an eligible active task to the background manually from the chat surface; both model-requested and user-requested detach pass through the same deterministic governance path
 
+The service reads `agent.background_tasks.enabled` at startup. Disabled startup
+keeps history and cancellation available, settles unstarted attempts as
+cancelled with reason `background_disabled` and pauses unfinished batch jobs.
+It starts no dispatcher. New work and retries are refused. Enabling the
+service later does not resubmit cancelled work or resume a paused batch.
+
+When all background slots are occupied, admitted task IDs wait in the manager
+queue. They do not consume foreground execution. An existing `queue_when_full`
+key is inert and can be removed from local configuration.
+
+For background agent attempts, `agent.background_tasks.default_task_timeout_seconds`
+sets the default duration in whole seconds (minimum 1, default 1,800). A task or
+schedule may set its own positive `timeout_seconds`. Omit it to use the runtime
+default. Time waiting for a free slot is excluded. Execution and user input
+waits count toward the same limit.
+
 ### Looking up a saved record
 
 Ask a standalone question such as “Search my records for the winter ferry”
@@ -128,7 +144,15 @@ The code agent settings area controls whether Magi may hand larger code changes 
 Expected behavior:
 
 - this screen edits user defaults independently of the selected chat workspace;
-  project TOML overrides still take precedence when a task uses that project
+  project TOML may override the default adapter, model and task timeout.
+  Execution is off until enabled by the user. Only user settings can enable
+  delegation, change executable paths, add arguments, set approval policy or
+  grant automatic application. Invalid project options are rejected before use.
+  Passive detection while disabled does not execute a CLI. An explicit rescan
+  can run the version probe. Project settings cannot point to a different owner.
+  The registry checks user enablement for discovery and again at execution.
+  The service checks before registering work and after asynchronous admission,
+  and rechecks the current user preference before automatically applying a diff.
 - changes stay in an editable draft until Save; failure retains the draft and
   successful saves display the validated canonical response
 - code tool settings return a revision covering user defaults, project overrides,

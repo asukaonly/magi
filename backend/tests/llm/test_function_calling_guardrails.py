@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import getpass
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 import pytest
@@ -153,7 +152,8 @@ async def test_function_calling_orchestrator_uses_injected_active_model() -> Non
 )
 def test_child_glob_rules_bound_default_and_recursive_scans(arguments, pattern):
     guarded, error = _executor()._apply_execution_guardrails(
-        execution_preset="child_read_only", tool_name="glob", arguments=arguments
+        execution_preset="child_read_only", tool_name="glob", arguments=arguments,
+        execution_workspace="~/code/magi",
     )
     assert error is None
     assert guarded["pattern"] == pattern
@@ -225,8 +225,8 @@ def test_workspace_write_child_guardrail_rewrites_root_recursive_glob() -> None:
     guarded_args, error = executor._apply_execution_guardrails(
         execution_preset="child_workspace_write",
         tool_name="glob",
-        arguments={"pattern": "**/*", "path": "/tmp/repo", "recursive": True, "max_results": 5000},
         execution_workspace="/tmp/repo",
+        arguments={"pattern": "**/*", "path": "/tmp/repo", "recursive": True, "max_results": 5000},
     )
 
     assert error is None
@@ -256,7 +256,7 @@ def test_workspace_root_path_uses_managed_workspace_when_missing(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
 ) -> None:
-    from magi.agent.execution import function_calling as function_calling_module
+    from magi.agent.execution.function_calling import guardrails as function_calling_module
 
     fallback_cwd = tmp_path / "cwd"
     managed_workspace = tmp_path / "managed-chat-workspace"
@@ -292,13 +292,7 @@ def test_chat_guardrail_blocks_scan_outside_active_workspace(tmp_path) -> None:
     )
 
     assert guarded_args == {}
-    assert error == (
-        "File scan guardrail: glob and grep must stay within the active workspace. "
-        f"Requested path resolves to {outside.resolve()} while workspace is {workspace.resolve()}. "
-        "If the user explicitly asked to scan an external path, retry with "
-        "outside_workspace_allowed=true; otherwise ask the user for an explicit "
-        "path or use web-search first."
-    )
+    assert "Workspace guardrail" in error
 
 
 def test_chat_guardrail_allows_scan_within_active_workspace(tmp_path) -> None:
@@ -322,7 +316,7 @@ def test_chat_guardrail_allows_scan_within_active_workspace(tmp_path) -> None:
     }
 
 
-def test_chat_guardrail_outside_workspace_allowed_flag_unblocks_and_strips(tmp_path) -> None:
+def test_chat_guardrail_rejects_model_supplied_scope_override(tmp_path) -> None:
     executor = _executor()
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -340,10 +334,8 @@ def test_chat_guardrail_outside_workspace_allowed_flag_unblocks_and_strips(tmp_p
         execution_workspace=str(workspace),
     )
 
-    assert error is None
-    # Hint must be consumed by the guardrail and not forwarded to the tool.
-    assert "outside_workspace_allowed" not in guarded_args
-    assert guarded_args["path"] == str(outside)
+    assert guarded_args == {}
+    assert "Workspace guardrail" in error
 
 
 @pytest.mark.asyncio
@@ -383,17 +375,24 @@ async def test_execute_tool_call_marks_ambiguous_scope_for_workspace_escape(tmp_
 async def test_execute_skill_passes_execution_workspace_to_skill_runner(tmp_path) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
+    from agent.permission_helpers import AllowAllPermissionGateway
+    from magi.skills.schema import SkillMetadata
+    from magi.tools.registry import ToolRegistry
+
     skill_runner = _RecordingSkillRunner()
+    registry = ToolRegistry()
+    registry.register_skill_index({"demo": SkillMetadata(name="demo", description="Demo", directory=workspace)})
     executor = FunctionCallingOrchestrator(
         llm_adapter=_DummyLLMAdapter(),
-        tool_registry=_DummyToolRegistry(),  # type: ignore[arg-type]
+        tool_registry=registry,
         skill_runner=skill_runner,
+        permission_gateway=AllowAllPermissionGateway(),
     )
 
-    result = await executor._execute_skill(
-        skill_name="demo",
-        arguments={"path": "src"},
-        user_id="user-1",
+    result = await executor._execute_tool_call(
+        tool_call=ToolCall(id="demo-call", name="skill_demo", arguments={"path": "src"}),
+        user_message="demo", user_id="user-1", session_id="actual", turn_id="turn",
+        execution_preset="chat", execution_agent_id="agent", run_id="run",
         execution_workspace=str(workspace),
     )
 
@@ -403,10 +402,7 @@ async def test_execute_skill_passes_execution_workspace_to_skill_runner(tmp_path
     assert recorded_call["skill_name"] == "demo"
     assert recorded_call["arguments"] == ["src"]
     assert recorded_call["context"]["user_id"] == "user-1"
-    assert recorded_call["context"]["session_id"] == "session_user-1"
+    assert recorded_call["context"]["session_id"] == "actual"
     assert recorded_call["context"]["workspace"] == str(workspace.resolve())
-    assert recorded_call["context"]["env_vars"] == {
-        "user": getpass.getuser(),
-        "HOME": os.path.expanduser("~"),
-        "PWD": str(workspace.resolve()),
-    }
+    assert "env_vars" not in recorded_call["context"]
+    assert "HOME" not in recorded_call["context"]

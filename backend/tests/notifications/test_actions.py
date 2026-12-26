@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.api.routers.notifications_routes import build_default_notifications_router
+from magi.i18n import language_context
 from magi.notifications.actions import materialize_event, notification_target
 from magi.notifications.service import NotificationService
 from magi.notifications.store import NotificationRow, NotificationStore
@@ -30,6 +31,32 @@ def test_inbox_destinations_and_lifecycle(tmp_path):
     payload = {"task_id": "task", "status": "succeeded", "attempt_index": 1, "spec": {"title": "Research"}}
     assert materialize_event(store, channel="background_task_state_changed", **dict(event, payload=payload))
     assert len(store.push_feed("local_user", 0)["items"]) == 1
+
+
+@pytest.mark.parametrize(("language", "titles"), [
+    ("en", ["Task needs attention", "Task partially completed", "Task completed"]),
+    ("zh-CN", ["任务需要处理", "任务部分完成", "任务已完成"]),
+])
+def test_inbox_distinguishes_partial_work_and_deduplicates_each_attempt(tmp_path, language, titles):
+    store = NotificationStore(tmp_path / "inbox.db")
+    store.ensure_schema()
+    with language_context(language):
+        for task, attempt, status in (("a", 0, "failed"), ("a", 1, "partial"), ("b", 0, "succeeded")):
+            event = dict(
+                channel="background_task_state_changed", user_id="local_user", session_id="s",
+                payload={"task_id": task, "status": status, "attempt_index": attempt,
+                         "spec": {"title": "Research"}, "summary": "private findings"},
+            )
+            for _ in range(2):
+                assert materialize_event(store, **event)
+        for status in ("pending", "cancelled", "running", "suspended_waiting_user"):
+            assert not materialize_event(
+                store, channel="background_task_state_changed", user_id="local_user", session_id="s",
+                payload={"task_id": "ignored", "status": status},
+            )
+    rows = store.list_for_user("local_user")
+    assert [item.title for item in reversed(rows)] == titles
+    assert all(item.body == "Research" and json.loads(item.payload_json) == {"session_id": "s"} for item in rows)
 
 
 def test_feed_expiry_and_public_notification_read(tmp_path):

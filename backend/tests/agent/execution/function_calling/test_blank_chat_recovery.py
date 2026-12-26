@@ -104,12 +104,9 @@ async def test_only_one_extra_generation_for_a_blank_stop(monkeypatch, streaming
     ({"content": None}, "content_filter", {}),
     ({"content": None}, "stop", {"content_filter_results": {"blocked": True}}),
     ({"content": None, "safety": "blocked"}, "stop", {}),
-    ({"content": None, "responses_reasoning": []}, "stop", {}),
+    ({"content": None, "responses_replay": {}}, "stop", {}),
     ({"content": "<think>scrubbed</think>"}, "stop", {}),
     ({"content": None, "function_call": {"name": "lookup", "arguments": "{"}}, "stop", {}),
-    ({"content": None, "tool_calls": [{
-        "index": 0, "id": "call", "type": "function", "function": {"name": "lookup", "arguments": "{"},
-    }]}, "stop", {}),
     ({"content": None}, "tool_calls", {}),
 ])
 async def test_do_not_retry_other_completions(streaming, message, finish, extra):
@@ -143,3 +140,14 @@ async def test_blank_retry_preserves_final_reservation_and_observes_cancellation
 async def test_workers_do_not_retry_blank_stops():
     _, requests, _, calls = await _chat(False, {"content": None}, preset="worker_agent")
     assert len(requests) == calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_incomplete_native_arguments_are_neither_executed_nor_retried(streaming):
+    attempts = []
+    with pytest.raises(ValueError):
+        await _chat(streaming, {"content": None, "tool_calls": [{
+            "index": 0, "id": "call", "type": "function", "function": {"name": "lookup", "arguments": "{"},
+        }]}, on_call=lambda: attempts.append(True))
+    assert attempts == [True]

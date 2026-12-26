@@ -135,8 +135,12 @@ class TraceQueryTool(Tool):
         parameters: Dict[str, Any],
         context: ToolExecutionContext,
     ) -> _TraceQueryRequest | ToolResult:
-        user_id = str(parameters.get("user_id") or context.env_vars.get("user_id") or "").strip()
-        session_id = str(parameters.get("session_id") or context.env_vars.get("session_id") or "").strip()
+        if "user_id" in parameters or "session_id" in parameters:
+            return ToolResult(success=False, error="Trace scope is set by the host.", error_code="INVALID_PARAMETERS")
+        if not context.allow_memory_lookup:
+            return ToolResult(success=False, error="Trace lookup is disabled for this run.", error_code="POLICY_BLOCKED")
+        user_id = context.caller_user_id
+        session_id = context.caller_session_id
         if not user_id or not session_id:
             return ToolResult(
                 success=False,

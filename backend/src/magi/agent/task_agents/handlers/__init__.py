@@ -1,6 +1,7 @@
 """Generic, domain-agnostic handlers shared by task-agent drivers."""
 
 from .contracts import (
+    ChatExecutionRequest,
     ChatParseOutcome,
     ChatReplyContext,
     ChatRuntimeContext,
@@ -22,6 +23,7 @@ from ..common import (
 __all__ = [
     "AssistantResponsePlan",
     "AssistantResponseSegment",
+    "ChatExecutionRequest",
     "ChatParseOutcome",
     "ChatReplyContext",
     "ChatRuntimeContext",

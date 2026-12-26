@@ -18,8 +18,8 @@ def test_packaged_skill_load_refresh_unload_and_owner_isolation(tmp_path):
     )
     indexer = SkillIndexer(skill_locations=[tmp_path / "empty"])
     loader = SkillLoader(indexer)
-    tools = ToolRegistry(skill_indexer=indexer)
-    registry = PluginSkillRegistry(tools, indexer, loader)
+    tools = ToolRegistry()
+    registry = PluginSkillRegistry(tools, indexer)
     old = registry.register(
         "package",
         "summarize",
@@ -32,7 +32,7 @@ def test_packaged_skill_load_refresh_unload_and_owner_isolation(tmp_path):
     alias = build_tools_parameter(tools, ["/conn_a:summarize"])[0]["function"]["name"]
     assert ":" not in alias and len(alias) <= 64
     assert tools.resolve_tool_name(alias) == "skill_conn_a:summarize"
-    tools.refresh_skills()
+    tools.register_skill_index({})
     assert tools.is_skill("conn_a:summarize")
     with pytest.raises(ValueError):
         registry.register("package", "summarize", skill, plugin_dir=root, connection_id="conn_a")

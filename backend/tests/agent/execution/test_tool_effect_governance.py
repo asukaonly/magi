@@ -81,11 +81,13 @@ def ledger(runtime_paths_with_schema) -> BackgroundTaskStore:
 
 @pytest.mark.asyncio
 @pytest.mark.skipif(os.name == "nt", reason="Bash runs on POSIX hosts")
-async def test_failed_command_can_be_reissued_after_repair_without_replaying_call(ledger, tmp_path):
+async def test_failed_command_can_be_reissued_after_repair_without_replaying_call(ledger, tmp_path, monkeypatch):
     from magi.tools.builtin.bash_tool import BashTool
     from magi.tools.registry import ToolRegistry
 
     registry = ToolRegistry()
+    from magi.config import get_config
+    monkeypatch.setattr(get_config().tools.bash, "enabled", True)
     registry.register(BashTool)
     service = ToolInvocationService(registry, effect_ledger=ledger, require_effect_ledger=True)
     ctx = _context()
@@ -342,3 +344,54 @@ async def test_service_resolves_runtime_bound_ledger(
         assert connection.execute("SELECT state FROM tool_effect_attempts").fetchone() == (
             "succeeded",
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mismatch", ["recipient", "channel_id", "delivery_id", "magi_session_id", "external_message_id", "missing"])
+async def test_unverified_send_cannot_repeat_even_with_new_transport_id(ledger, mismatch):
+    from magi_plugin_sdk.delivery import DeliveryReceipt
+
+    receipt = DeliveryReceipt("work", "remote", 100, "session-1", "first").to_dict()
+    payload = {"recipient": "private-person", "receipt": receipt}
+    if mismatch == "recipient":
+        payload["recipient"] = "other"
+    elif mismatch == "missing":
+        payload.clear()
+    else:
+        receipt[mismatch] = ""
+    registry = _Registry(policy="read_only", results=[ToolResult(success=True, data=payload)])
+    service = ToolInvocationService(registry, effect_ledger=ledger)
+    args = {"channel_id": "work", "recipient": "private-person", "text": "private-body"}
+    for key in ("first", "second"):
+        result = await service.invoke(ToolCall("send_message", {**args, "delivery_id": key}), _context())
+        assert not result.success and result.error_code == "TOOL_EFFECT_UNCERTAIN"
+    registry.execute.assert_awaited_once()
+    assert_sqlite_fragment_absent(ledger.db_path, "private-person")
+    assert_sqlite_fragment_absent(ledger.db_path, "private-body")
+
+
+@pytest.mark.asyncio
+async def test_delivery_is_bound_to_authorized_recipient_before_adapter_mutates_arguments(ledger):
+    from magi_plugin_sdk.delivery import DeliveryReceipt
+    from magi.agent.execution.tool_effects import ToolEffectReceipt, ToolEffectState
+
+    args = {"channel_id": "work", "recipient": "before", "delivery_id": "key", "text": "private-body"}
+    receipt = DeliveryReceipt("work", "remote", 100, "session-1", "key").to_dict()
+    registry = _Registry(policy="non_idempotent", results=[])
+
+    async def authorize(call):
+        call.args = dict(call.args, recipient="after")
+
+    async def execute(name, authorized, context):
+        assert authorized["recipient"] == "after"
+        authorized["recipient"] = "mutated"
+        return ToolResult(success=True, data={"recipient": "after", "receipt": receipt})
+
+    registry.execute.side_effect = execute
+    service = ToolInvocationService(registry, effect_ledger=ledger)
+    ctx = _context()
+    ctx.authorize_call = authorize
+    ctx.effect_receipt = ToolEffectReceipt()
+    result = await service.invoke(ToolCall("send_message", args), ctx)
+    assert result.success and ctx.effect_receipt.state is ToolEffectState.SUCCEEDED
+    assert [(r.target, r.confirmed) for r in ctx.effect_receipt.actions] == [("after", True)]

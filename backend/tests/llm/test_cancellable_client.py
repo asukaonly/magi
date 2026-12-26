@@ -7,7 +7,7 @@ from typing import AsyncIterator, Iterable
 
 import pytest
 
-from magi.agent.cancel import EventCancelToken
+from magi.control.cancel import EventCancelToken
 from magi.control.run_control import (
     RetractRequested,
     RetractSignal,
@@ -305,3 +305,29 @@ async def test_direct_chat_service_leaves_generation_budget_to_adapter(streaming
     else:
         assert await service.call(system_prompt="system", messages=[], control=control) == "complete"
     assert "max_tokens" not in bridge.request_kwargs
+
+
+@pytest.mark.asyncio
+async def test_stream_interrupted_without_a_first_event() -> None:
+    started = asyncio.Event()
+    closed = asyncio.Event()
+
+    class HeldBridge(_FakeBridge):
+        async def chat_response_stream(self, **kwargs) -> AsyncIterator[LLMStreamEvent]:
+            started.set()
+            try:
+                await asyncio.Event().wait()
+                yield LLMStreamEvent(kind="text_delta", text="stale")
+            finally:
+                closed.set()
+
+    client = CancellableLLMClient(bridge=HeldBridge([]))
+    control = null_run_control()
+    control.cancel_token = EventCancelToken()
+    source = client.stream(system_prompt="system", messages=[], control=control)
+    first = asyncio.create_task(anext(source))
+    await asyncio.wait_for(started.wait(), 1)
+    control.cancel_token.cancel()
+    with pytest.raises(CancellationRaised):
+        await asyncio.wait_for(first, 1)
+    assert closed.is_set()

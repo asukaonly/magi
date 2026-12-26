@@ -180,7 +180,7 @@ class TestMemoryQueryTool:
         fake_mq = _make_fake_mq(fake_service)
         fake_mq.get_canonical_names = AsyncMock(return_value={"weather_state:humid": "潮湿天气"})
         tool = MemoryQueryTool()
-        context = _make_context(fake_mq=fake_mq, task_id="test-task")
+        context = _make_context(fake_mq=fake_mq, task_id="test-task", env_vars={"user_id": "local_user"})
 
         result = await tool.execute({"query": "test query", "query_mode": "exact_fact"}, context)
 
@@ -304,8 +304,8 @@ class TestMemoryQueryTool:
         assert request.context_signals.workspace_path is None
 
     @pytest.mark.asyncio
-    async def test_tool_execution_passes_explicit_session_when_provided(self):
-        """Should preserve an explicitly requested session-local lookup."""
+    async def test_tool_rejects_unadvertised_session_override(self):
+        """A query must not override the caller scope."""
         from magi.tools.builtin.memory_query_tool import MemoryQueryTool
 
         fake_service = MagicMock(name="retrieval_service")
@@ -337,9 +337,8 @@ class TestMemoryQueryTool:
             context,
         )
 
-        assert result.success is True
-        request = fake_mq.query.await_args.args[0]
-        assert request.session_id == "session-explicit"
+        assert not result.success and result.error_code == "INVALID_PARAMETERS"
+        fake_mq.query.assert_not_awaited()
 
 
     @pytest.mark.asyncio

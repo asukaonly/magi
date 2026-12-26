@@ -6,12 +6,12 @@ from typing import Any, Dict
 
 from magi.control.provider import resolve_control_session_store
 from magi.core.logger import get_logger
+from magi.core.tool_context import ToolExecutionContext
 from magi.control.session_store import ControlSessionClearedError
 from magi.control.run_plan import RunPlanError
 from magi_plugin_sdk.tools import (
     ParameterType,
     Tool,
-    ToolExecutionContext,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -39,6 +39,7 @@ class TodoWriteTool(Tool):
             ),
             category="control",
             effect_class="external_write",
+            effect_replay_policy="reconcilable",
             parameters=[
                 ToolParameter(
                     name="plan_id",
@@ -138,6 +139,7 @@ class TodoWriteTool(Tool):
                     ),
                     status=str(parameters.get("status") or "").strip() or None,
                     item_mutations=[dict(item) for item in raw_items],
+                    verify_item=context.verify_plan_item,
                 )
                 logger.info(
                     "todo_write.mutated",

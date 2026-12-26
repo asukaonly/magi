@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from typing import Any, Protocol
 
 from magi.delivery.contracts import DeliveryFanoutResult
@@ -17,20 +16,21 @@ class ChatDeliveryDispatchPort(Protocol):
 
     async def resolve_delivery_plan(self, context: Any) -> DeliveryPlan: ...
 
-    async def verify_private_targets(self, plan: DeliveryPlan, *, origin: EndpointRef | None) -> bool: ...
+    async def private_target_bindings(
+        self, plan: DeliveryPlan, *, origin: EndpointRef | None,
+    ) -> tuple[str, ...] | None: ...
 
     async def deliver_final_response(
         self,
-        request: Any,
         *,
-        response_text: str,
-        attachments: Any = (),
-        content: DeliveryContent | None = None,
+        session_id: str,
+        user_id: str,
+        session_run_id: str | None,
+        session_run_revision: int,
+        content: DeliveryContent,
         exclude_chat_sse: bool = False,
-        chat_sse_only: bool = False,
-        exclude_channel_types: Iterable[str] = (),
     ) -> DeliveryFanoutResult:
-        """Deliver a final assistant response to configured channel targets."""
+        """Notify the native channel and read external delivery state from the outbox."""
 
     async def dispatch_stream_chunk(
         self,

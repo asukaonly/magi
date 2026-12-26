@@ -19,7 +19,7 @@ class SkillsRuntimeBindings:
     skill_runner: Any
 
 
-def _get_enabled_skill_names() -> set[str]:
+def get_enabled_skill_names() -> set[str]:
     try:
         skills = get_config().tools.skills
         if isinstance(skills, list):
@@ -29,35 +29,17 @@ def _get_enabled_skill_names() -> set[str]:
     return set()
 
 
-def get_enabled_skill_names() -> set[str]:
-    """Get enabled skill names configured in runtime config."""
-
-    return _get_enabled_skill_names()
-
-
 def register_enabled_skills(
     skills: dict[str, Any], *, tool_registry: ToolRegistryPort
 ) -> dict[str, Any]:
     """Register only enabled skills into the shared tool registry."""
 
-    return register_enabled_skills_with_indexer(
-        skills=skills, skill_indexer=None, tool_registry=tool_registry
-    )
-
-
-def register_enabled_skills_with_indexer(
-    *, skills: dict[str, Any], skill_indexer: Any, tool_registry: ToolRegistryPort
-) -> dict[str, Any]:
-    """Register only enabled skills into the shared tool registry."""
-
-    enabled_skills = _get_enabled_skill_names()
+    enabled_skills = get_enabled_skill_names()
     filtered_skills = (
         {name: metadata for name, metadata in skills.items() if name in enabled_skills}
         if enabled_skills
         else {}
     )
-    if skill_indexer is not None:
-        tool_registry.bind_skill_indexer(skill_indexer)
     tool_registry.register_skill_index(filtered_skills)
     logger.info(
         "Registered enabled skills into tool registry | indexed=%s enabled=%s registered=%s",
@@ -109,9 +91,7 @@ def build_skills_runtime(
     )
 
     skills = skill_indexer.scan_all()
-    registered_skills = register_enabled_skills_with_indexer(
-        skills=skills, skill_indexer=skill_indexer, tool_registry=tool_registry
-    )
+    registered_skills = register_enabled_skills(skills, tool_registry=tool_registry)
     logger.info(
         "Skills module initialized | indexed=%s registered=%s",
         len(skills),

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..cancel import EventCancelToken
+from magi.control.cancel import EventCancelToken
 from ..execution.reasoning import ReasoningPolicy
-from .child_preset import ChildRunPreset
+from ..execution.child_preset import ChildRunPreset
 
 DEFAULT_WORKER_MAX_ITERATIONS = 20
 MAX_WORKER_MAX_ITERATIONS = 50
@@ -47,11 +48,12 @@ class WorkerRunState:
     result_preview: str | None = None
     error: str | None = None
     failure_reason: str | None = None
-    retry_count: int = 0
     task: asyncio.Task | None = None
     cancel_token: EventCancelToken | None = None
     selected_tools: list[str] = field(default_factory=list)
     parent_context_summary: str = ""
+    before_dispatch: Callable[[], Awaitable[None]] | None = field(default=None, repr=False)
+    allow_memory_lookup: bool = True
     started_at_ms: int = 0
     started_monotonic: float = 0.0
     startup_committed: bool = False

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from magi.agent.cancel import EventCancelToken
+from magi.control.cancel import EventCancelToken
 from magi.agent.execution.function_calling.step_models import (
     FunctionCallingStepState,
     StepExecutionContext,
@@ -20,7 +20,8 @@ def _state() -> FunctionCallingStepState:
     return FunctionCallingStepState(
         messages=[],
         effective_system_prompt="system",
-        tools=[],
+        selected_tool_names=["long_tool", "fast_tool"],
+        tools=[{"function": {"name": name}} for name in ("long_tool", "fast_tool")],
     )
 
 
@@ -70,7 +71,7 @@ async def test_cancellation_stops_in_flight_tool_and_waits_for_cleanup() -> None
         )
     )
 
-    await started.wait()
+    await asyncio.wait_for(started.wait(), timeout=3)
     cancel_token.cancel(reason="user_cancelled")
     record = await asyncio.wait_for(execution, timeout=1.0)
 

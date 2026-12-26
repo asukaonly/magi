@@ -1,0 +1,223 @@
+"""Exercise child admission through the public agent tool and the real SQLite queue."""
+
+from __future__ import annotations
+
+from magi.config.models import BackgroundTasksSettings
+import asyncio
+
+import pytest
+
+from magi.agent.background import (
+    BackgroundTaskManager, BackgroundTaskSpec, BackgroundTaskStatus, BackgroundTaskStore,
+)
+from magi.agent.background.executor import BackgroundTaskRunResult
+from magi.agent.execution.task_budget import task_execution_budget_scope
+from magi.agent.runtime_tools.agent_tool import AgentTool
+from magi.tools.schema import ToolExecutionContext
+
+
+def _pair(manager, *, parallel=False):
+    tool = AgentTool()
+    tool.coordinator._background_task_manager = manager
+    return tool.execute(
+        {
+            "action": "launch", "run_in_background": True, "parallel": parallel,
+            "workers": [{"description": f"check {key}", "prompt": key, "preset": "review"} for key in ("A", "B")],
+        },
+        ToolExecutionContext(
+            agent_id="chat:test", workspace=".",
+            env_vars={"user_id": "test", "session_id": "demo", "run_id": "parent", "run_revision": "1"},
+        ),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail", ["budget", "storage"])
+async def test_rejected_group_never_dispatches_or_spends_a_slot(runtime_paths_with_schema, monkeypatch, fail):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    starts = []
+
+    async def run(task, token):
+        starts.append(task.task_id)
+        return BackgroundTaskRunResult()
+
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=2))
+    await manager.start()
+    original = store._insert_event_row
+    inserted = []
+
+    async def fail_second(db, event):
+        inserted.append(event.task_id)
+        if len(inserted) == 2:
+            raise RuntimeError("Second insert rejected")
+        await original(db, event)
+
+    if fail == "storage":
+        monkeypatch.setattr(store, "_insert_event_row", fail_second)
+    try:
+        async with task_execution_budget_scope(max_worker_launches=8) as budget:
+            used = 7 if fail == "budget" else 6
+            await budget.reserve_worker_launches(used)
+            if fail == "budget":
+                result = await _pair(manager)
+                assert not result.success
+                assert result.error_code == "POLICY_BLOCKED" and result.data["requested"] == 2
+            else:
+                with pytest.raises(RuntimeError, match="Second insert rejected"):
+                    await _pair(manager)
+                assert len(inserted) == 2
+                assert not await store.list_events(inserted[0])
+            assert budget.worker_launches == used
+        assert await store.count_tasks() == 0
+        assert starts == []
+    finally:
+        await manager.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("parallel", [False, True])
+async def test_launch_group_is_manageable_before_first_execution(runtime_paths_with_schema, parallel):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    starts, visible = [], []
+    gates = {name: asyncio.Event() for name in ("A", "B")}
+    release = asyncio.Event()
+
+    async def run(task, token):
+        visible.append(await store.count_tasks())
+        starts.append(task.spec.goal)
+        gates[task.spec.goal].set()
+        await release.wait()
+        return BackgroundTaskRunResult()
+
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=2))
+    await manager.start()
+    try:
+        async with task_execution_budget_scope() as budget:
+            result = await _pair(manager, parallel=parallel)
+            assert budget.worker_launches == 2
+        assert result.success and result.data["parallel"] is parallel
+        first, second = result.data["worker_ids"]
+        assert (await manager.get_task(first)).task_id == first
+        assert (await manager.get_task(second)).task_id == second
+        await asyncio.wait_for(gates["A"].wait(), 3)
+        if parallel:
+            await asyncio.wait_for(gates["B"].wait(), 3)
+        else:
+            assert (await manager.get_task(second)).status is BackgroundTaskStatus.PENDING
+            assert starts == ["A"]
+        release.set()
+        await asyncio.wait_for(gates["B"].wait(), 3)
+        assert visible == [2, 2]
+        assert (await manager.await_terminal(second, timeout_seconds=3)).status is BackgroundTaskStatus.SUCCEEDED
+    finally:
+        release.set()
+        await manager.stop()
+
+
+@pytest.mark.asyncio
+async def test_serial_order_survives_restart_and_cancelling_a_middle_member(runtime_paths_with_schema):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    started, release = asyncio.Event(), asyncio.Event()
+    order = []
+
+    async def run(task, token):
+        order.append(task.spec.goal)
+        started.set()
+        await release.wait()
+        return BackgroundTaskRunResult()
+
+    def spec(goal):
+        return BackgroundTaskSpec(user_id="u", session_id="s", origin_turn_id="t", title=goal, goal=goal)
+
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=1))
+    await manager.start()
+    try:
+        await manager.enqueue(spec("blocker"))
+        await asyncio.wait_for(started.wait(), 3)
+        first, middle, last = await manager.enqueue_group(
+            [spec("one"), spec("two"), spec("three")], parallel=False, cancel_token=None,
+        )
+        assert await manager.cancel(middle.task_id)
+    finally:
+        await manager.stop()
+    started.clear()
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=3))
+    await manager.start()
+    try:
+        await asyncio.wait_for(started.wait(), 3)
+        assert order == ["blocker", "one"]
+        assert (await manager.get_task(first.task_id)).status is BackgroundTaskStatus.RUNNING
+        assert (await manager.get_task(last.task_id)).status is BackgroundTaskStatus.PENDING
+        release.set()
+        assert (await manager.await_terminal(last.task_id, timeout_seconds=3)).status is BackgroundTaskStatus.SUCCEEDED
+        assert order == ["blocker", "one", "three"]
+    finally:
+        release.set()
+        await manager.stop()
+
+
+@pytest.mark.asyncio
+async def test_stop_during_group_inserts_rolls_back_before_publication(runtime_paths_with_schema, monkeypatch):
+    from magi.control.cancel import EventCancelToken
+    from unittest.mock import AsyncMock
+
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    run = AsyncMock()
+    token = EventCancelToken()
+    manager = BackgroundTaskManager(store=store, run_fn=run)
+    await manager.start()
+    original = store._insert_event_row
+
+    async def stop(db, event):
+        await original(db, event)
+        token.cancel()
+
+    monkeypatch.setattr(store, "_insert_event_row", stop)
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await manager.enqueue_group([
+                BackgroundTaskSpec(user_id="u", session_id="s", origin_turn_id="t", title=goal, goal=goal)
+                for goal in ("a", "b")
+            ], parallel=True, cancel_token=token)
+        assert await store.count_tasks() == 0
+        run.assert_not_awaited()
+    finally:
+        await manager.stop()
+
+
+@pytest.mark.asyncio
+async def test_background_group_cannot_delegate_a_wider_write_authority():
+    tool = AgentTool()
+    result = await tool.execute(
+        {
+            "action": "launch", "run_in_background": True,
+            "workers": [
+                {"description": "read", "prompt": "inspect", "preset": "read_only"},
+                {"description": "write", "prompt": "edit", "preset": "workspace_write"},
+            ],
+        },
+        ToolExecutionContext(
+            agent_id="background:test", workspace=".", execution_preset="background",
+            env_vars={"user_id": "test", "session_id": "demo", "run_id": "parent"},
+        ),
+    )
+    assert not result.success and "workspace edits" in result.error
+
+
+@pytest.mark.asyncio
+async def test_disabled_manager_rejects_child_group_and_returns_reserved_launches(runtime_paths_with_schema):
+    from unittest.mock import AsyncMock
+
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    run = AsyncMock()
+    manager = BackgroundTaskManager(store=store, run_fn=run, settings=BackgroundTasksSettings(enabled=False))
+    await manager.start()
+    try:
+        async with task_execution_budget_scope(max_worker_launches=2) as budget:
+            result = await _pair(manager)
+            assert not result.success and result.error_code == "POLICY_BLOCKED"
+            assert budget.worker_launches == 0
+        assert not await store.list_tasks()
+        run.assert_not_awaited()
+    finally:
+        await manager.stop()

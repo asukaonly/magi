@@ -72,6 +72,7 @@ async def detach_session_run(session_id: str, request: DetachSessionRunRequest):
             raise RuntimeError(t("chat.run.detach.unsupported", fallback="Chat task agent does not support explicit session detaching."))
         outcome = await detach_handler(
             session_id=session_id,
+            user_id=request.user_id,
             requested_by=request.requested_by,
             reason=request.reason,
             anchor_turn_id=request.turn_id,

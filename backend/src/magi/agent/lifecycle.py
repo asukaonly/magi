@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -137,7 +139,7 @@ class AgentRuntimeModule(LifecycleModule):
         )
         self._publish_agent_runtime(task_agent_manager, agent_runtime)
         self._configure_agent_tool(deps, task_agent_manager)
-        await self._start_runtime_services(deps, agent_runtime, background_wiring)
+        await self._start_runtime_services(agent_runtime, background_wiring)
 
     async def _prepare_full_clear_dependencies(self) -> None:
         """Expose durable clear ownership without constructing execution services."""
@@ -172,7 +174,7 @@ class AgentRuntimeModule(LifecycleModule):
             runtime_trace_store=deps.runtime_trace_store,
             chat_task_budget_store=deps.chat_store,
             run_plan_store=resolve_control_session_store(),
-            max_concurrent=bg_settings.max_concurrent,
+            settings=bg_settings,
             permission_gateway_provider=get_permission_gateway,
         )
         return background_wiring
@@ -186,18 +188,10 @@ class AgentRuntimeModule(LifecycleModule):
 
     @staticmethod
     def _register_batch_driver(background_wiring: BackgroundTaskWiring) -> None:
-        # Batch orchestrator (W2): drive manifest jobs via the same manager —
-        # each finished background run fires this listener, which continues the
-        # batch (next slice) or finalizes it. Non-batch runs are ignored.
         from .batch.driver import BatchDriver
         from ..tools import tool_registry
 
-        background_wiring.manager.add_listener(
-            BatchDriver(
-                background_wiring.manager,
-                tool_registry=tool_registry,
-            ).on_terminal
-        )
+        BatchDriver(background_wiring.manager, tool_registry=tool_registry).attach()
 
     @staticmethod
     def _register_background_attempt_listener(
@@ -255,7 +249,6 @@ class AgentRuntimeModule(LifecycleModule):
         background_wiring: BackgroundTaskWiring,
         post_turn_understanding_service: PostTurnUnderstandingService,
     ) -> Callable[[str], "TaskAgent"]:
-        bg_settings = deps.config.agent.background_tasks
         return self._create_chat_agent_factory(
             llm_adapter=deps.llm_adapter,
             llm_pool=deps.llm_pool,
@@ -271,7 +264,7 @@ class AgentRuntimeModule(LifecycleModule):
             chat_read_service_factory=self._chat_read_service_factory,
             config=deps.config,
             background_launch_service=(
-                background_wiring.launch_service if bg_settings.enabled else None
+                background_wiring.launch_service if background_wiring.manager.enabled else None
             ),
             permission_gateway_provider=get_permission_gateway,
             delivery_dispatcher_resolver=self._resolve_delivery_dispatcher,
@@ -338,7 +331,6 @@ class AgentRuntimeModule(LifecycleModule):
 
     async def _start_runtime_services(
         self,
-        deps: _AgentRuntimeDependencies,
         agent_runtime: AgentRuntime,
         background_wiring: BackgroundTaskWiring,
     ) -> None:
@@ -346,18 +338,17 @@ class AgentRuntimeModule(LifecycleModule):
             logger.warning("Agent and background task execution held for full-clear recovery")
             return
         await agent_runtime.start()
-        background_wiring.manager.add_listener(broadcast_background_task_state_changed)
-        await background_wiring.manager.start()
-        await self._resume_batch_jobs(
-            background_wiring,
-            global_clear_pending=self._global_clear_pending,
+        background_wiring.manager.add_listener(partial(broadcast_background_task_state_changed, can_retry=background_wiring.manager.can_retry))
+        await background_wiring.manager.start(
+            reconcile=lambda: self._resume_batch_jobs(
+                background_wiring, global_clear_pending=self._global_clear_pending,
+            ),
         )
 
-        bg_settings = deps.config.agent.background_tasks
         logger.info(
             "AgentRuntime started (L11)",
-            background_tasks_enabled=bg_settings.enabled,
-            background_tasks_max_concurrent=bg_settings.max_concurrent,
+            background_tasks_enabled=background_wiring.manager.enabled,
+            background_tasks_max_concurrent=background_wiring.manager.max_concurrent,
         )
 
     @staticmethod
@@ -366,8 +357,6 @@ class AgentRuntimeModule(LifecycleModule):
         *,
         global_clear_pending: Callable[[], Awaitable[bool]],
     ) -> None:
-        # Batch restart-recovery: pick up RUNNING batch jobs left by a previous
-        # process (manager._running is empty after restart) and refill their runs.
         from .batch.driver import BatchDriver
         from .batch.store import default_batch_store
         from ..tools import tool_registry

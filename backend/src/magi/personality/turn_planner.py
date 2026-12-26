@@ -7,41 +7,15 @@ from dataclasses import asdict, dataclass, field, is_dataclass
 from datetime import datetime
 from typing import Any, Literal
 
+from ..core.incident_policy import reports_incident
 from .communication import ConversationLanguage
 from .loader import PersonalityConfig, Register
 from .session_state import SESSION_STATE_TAGS
 
-# Match a report about an affected asset, rather than a general security topic.
-_SECURITY_ASSET_ZH = r"(?:账号|账户|密码|凭据|密钥|令牌|个人信息|隐私|客户数据|数据库|手机|服务器)"
-_SECURITY_ASSET_EN = r"(?:accounts?|passwords?|credentials?|tokens?|api keys?|private keys?|customer data|phones?|servers?)"
-_INCIDENT_REPORT = re.compile(
-    r"^(?:紧急|救命|emergency|urgent)(?:[：:]|$)"
-    rf"|{_SECURITY_ASSET_ZH}(?:可能|好像|刚刚?|已经|意外|全都)?(?:被盗|被黑|被入侵|被公开|泄[露漏])"
-    rf"|(?:我|我们)(?:刚刚?|不小心|意外|误|已经)*(?:把|将){_SECURITY_ASSET_ZH}"
-    r"(?:发到|贴到|发错|公开|泄[露漏])"
-    r"|(?:发生了|刚发现|确认发生)(?:数据泄[露漏]|安全事故|入侵事件)"
-    rf"|\b(?:my|our) {_SECURITY_ASSET_EN} (?:was |were |got |is |has been |have been |may have been )?"
-    r"(?:hacked|stolen|leaked|compromised|exposed)\b"
-    r"|\b(?:i|we) (?:just |accidentally |mistakenly |have )*(?:leaked|posted|exposed|published|pasted) "
-    rf"(?:(?:my|our|the|an?|production) )*{_SECURITY_ASSET_EN}\b"
-    r"|\b(?:i|we) (?:just |have )*(?:found|detected|discovered|suffered) (?:an? )?(?:data breach|data leak)\b"
-    r"|\b(?:i was|we were|i got|we got) hacked\b"
-    r"|\b(?:we are|we're|I'm|I am|this is|there is) (?:in |an? )?(?:immediate danger|emergency|crisis)\b",
-    re.IGNORECASE,
+_FATIGUE_CUE = re.compile(
+    r"(?:^|[。！？…，、,.!?~\s]|我|好|真|太|很|挺|有点|特别|非常|感觉)"
+    r"累(?=[了得死坏啊呀透到。！？…，、,.!?~\s]|$)"
 )
-_INCIDENT_DISCUSSION = re.compile(
-    r"假如|假设|如果|解释|什么是|举例|\b(?:if|what is|explain|suppose|imagine)\b", re.IGNORECASE,
-)
-
-
-def _reports_incident(message: str) -> bool:
-    for clause in re.split(r"[。！？.!?，,；;\n]+", message):
-        clause = clause.strip()
-        report = _INCIDENT_REPORT.search(clause)
-        if report and not _INCIDENT_DISCUSSION.search(clause[:report.start()]):
-            return True
-    return False
-
 
 _EMOTIONAL_TERMS = (
     "sad",
@@ -52,7 +26,6 @@ _EMOTIONAL_TERMS = (
     "难受",
     "崩溃",
     "焦虑",
-    "累",
     "疲惫",
     "心情",
     "撑不住",
@@ -154,6 +127,7 @@ class PersonaTurnPlan:
 class _TurnPlanningContext:
     config: PersonalityConfig
     user_message: str
+    reported_incident: bool
     tools: list[str]
     relationship: dict[str, Any]
     milestones: list[dict[str, Any]]
@@ -317,6 +291,7 @@ class PersonaTurnPlanner:
         turn = _TurnPlanningContext(
             config=source,
             user_message=str(user_message or ""),
+            reported_incident=reports_incident(str(user_message or "")),
             tools=_normalized_tools(tools),
             relationship=relationship or {},
             milestones=milestones or [],
@@ -324,6 +299,7 @@ class PersonaTurnPlanner:
         register_name = self._select_register(
             config=turn.config,
             user_message=turn.user_message,
+            reported_incident=turn.reported_incident,
             scenario=scenario,
             task_category=task_category,
             tools=turn.tools,
@@ -378,7 +354,7 @@ class PersonaTurnPlanner:
             register=register_name,
             quiet_hours=quiet_hours,
         )
-        situation_strength = "crisis" if register_name == "crisis" else "ordinary"
+        situation_strength = "crisis" if turn.reported_incident else "ordinary"
         return _TurnPlanState(
             register_name=register_name,
             register=register,
@@ -401,6 +377,7 @@ class PersonaTurnPlanner:
         register_names, register_is_hard_clamp = self._select_register_candidates(
             config=turn.config,
             user_message=turn.user_message,
+            reported_incident=turn.reported_incident,
             fallback_register=state.register_name,
         )
         effective_carryover = self._resolve_effective_carryover(
@@ -450,9 +427,10 @@ class PersonaTurnPlanner:
         *,
         config: PersonalityConfig,
         user_message: str,
+        reported_incident: bool,
         fallback_register: str,
     ) -> tuple[list[str], bool]:
-        if _reports_incident(user_message):
+        if reported_incident:
             return [fallback_register], True
         if _SERIOUS_REQUEST.search(user_message):
             return [fallback_register], True
@@ -471,11 +449,12 @@ class PersonaTurnPlanner:
         *,
         config: PersonalityConfig,
         user_message: str,
+        reported_incident: bool,
         scenario: str,
         task_category: str,
         tools: list[str],
     ) -> str:
-        if _reports_incident(user_message):
+        if reported_incident:
             return self._first_available(config, ("crisis", "task", "analysis", "chat", "casual"))
         normalized_scenario = str(scenario or "").lower()
         normalized_task_category = str(task_category or "").lower()
@@ -489,7 +468,7 @@ class PersonaTurnPlanner:
             )
         ):
             return self._first_available(config, ("task", "analysis", "chat", "casual"))
-        if self._contains_any(user_message, _EMOTIONAL_TERMS):
+        if _FATIGUE_CUE.search(user_message) or self._contains_any(user_message, _EMOTIONAL_TERMS):
             return self._first_available(config, ("emotional", "chat", "casual"))
         if _SERIOUS_REQUEST.search(user_message):
             return self._first_available(config, ("analysis", "task", "chat", "casual"))

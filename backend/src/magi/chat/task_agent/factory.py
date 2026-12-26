@@ -39,6 +39,8 @@ def create_chat_agent_factory(
 ) -> Callable[[str], ChatTaskAgent]:
     """Return a factory callable that creates ChatTaskAgent instances."""
 
+    settings = config.agent.runtime.model_copy()
+
     def _create(agent_id: str) -> ChatTaskAgent:
         return ChatTaskAgent(
             agent_id=agent_id,
@@ -50,7 +52,7 @@ def create_chat_agent_factory(
             post_turn_understanding_service=post_turn_understanding_service,
             hybrid_retrieval_service=hybrid_retrieval_service,
             memory_integration=memory_integration,
-            history_cache_max_sessions=config.agent.runtime.chat_history_cache_max_sessions,
+            runtime_settings=settings,
             skill_runner=skill_runner,
             runtime_trace_store=runtime_trace_store,
             chat_store=chat_store,

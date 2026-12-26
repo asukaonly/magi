@@ -10,6 +10,9 @@ Tasks UI.
 
 from __future__ import annotations
 
+from functools import partial
+
+from magi.config.models import BackgroundTasksSettings
 import asyncio
 import json
 
@@ -26,7 +29,7 @@ from magi.agent.background import (
 from magi.agent.background import notifications as notifications_module
 from magi.agent.background.executor import BackgroundTaskRunResult
 from magi.agent.background.manager import BackgroundTaskManager
-from magi.agent.cancel import CancelToken
+from magi.control.cancel import CancelToken
 
 
 class _RecordingTraceStore:
@@ -83,10 +86,10 @@ async def test_background_task_end_to_end_pipeline(
             result_payload={"word_count": 512},
         )
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=2)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=2))
 
     # Register the production terminal-state listener.
-    manager.add_listener(broadcast_background_task_state_changed)
+    manager.add_listener(partial(broadcast_background_task_state_changed, can_retry=manager.can_retry))
 
     await manager.start()
     try:
@@ -138,6 +141,10 @@ async def test_background_task_end_to_end_pipeline(
     assert payload["task_id"] == task.task_id
     assert payload["status"] == "succeeded"
     assert payload["summary"] == "Proposal draft ready."
+    assert "result_payload" not in payload and "word_count" not in record.payload_json
+    assert "system_prompt" not in payload["spec"]
+    assert "origin_owner_ref" not in payload["spec"]
+    assert payload["can_retry"] is False
 
 
 @pytest.mark.asyncio
@@ -155,8 +162,8 @@ async def test_background_task_failure_broadcasts(
     async def run_fn(task: BackgroundTask, token: CancelToken) -> BackgroundTaskRunResult:
         raise RuntimeError("network timeout")
 
-    manager = BackgroundTaskManager(store=store, run_fn=run_fn, max_concurrent=1)
-    manager.add_listener(broadcast_background_task_state_changed)
+    manager = BackgroundTaskManager(store=store, run_fn=run_fn, settings=BackgroundTasksSettings(max_concurrent=1))
+    manager.add_listener(partial(broadcast_background_task_state_changed, can_retry=manager.can_retry))
 
     await manager.start()
     try:
@@ -177,9 +184,11 @@ async def test_background_task_failure_broadcasts(
     persisted = await store.get_task(task.task_id)
     assert persisted is not None
     assert persisted.status is BackgroundTaskStatus.FAILED
-    assert persisted.error and "network timeout" in persisted.error
+    assert persisted.error == "WORKER_TIMEOUT"
 
     assert len(trace_store.records) == 1
     payload = json.loads(trace_store.records[0].payload_json)
     assert payload["status"] == "failed"
-    assert "network timeout" in (payload["error"] or "")
+    assert payload["error"] == "timeout"
+    assert payload["can_retry"] is True
+    assert "network timeout" not in trace_store.records[0].payload_json

@@ -275,7 +275,7 @@ def test_create_and_update_preserve_toml_keys_and_risk_overrides(client, tmp_pat
         "tool_overrides": {
             "search.web": {"risk": "high"},
             'lookup"item': {"risk": "medium"},
-            "查找文档": {"dangerous": False},
+            "查找文档": {"risk": "low", "effect": "read_only"},
         },
     }
     loader = MCPConfigLoader(tmp_path / "config" / "mcp")
@@ -495,6 +495,36 @@ def test_patch_preserves_masked_http_header_values(client, tmp_path):
     assert 'Authorization = "***"' not in config_text
 
 
+def test_masked_edit_after_restart_keeps_header_reference(client, tmp_path, monkeypatch):
+    from magi.mcp.loader import MCPConfigLoader
+
+    c, mgr = client
+    secret = "private-service-token"
+    monkeypatch.setenv("MAGI_TEST_SERVICE", secret)
+    reference = "Bearer ${env:MAGI_TEST_SERVICE}"
+    server = {"id": "header-ref", "name": "Initial", "autostart": False}
+    original = c.post("/api/mcp/servers", json={
+        "server": server,
+        "transport": {"kind": "http", "url": "https://example.test", "headers": {"Authorization": reference}},
+    })
+    assert original.status_code == 201
+    config_dir = tmp_path / "config" / "mcp"
+    [from_disk] = MCPConfigLoader(config_dir).load_all()
+    mgr.add_config(from_disk)
+    response = c.get("/api/mcp/servers")
+    [reloaded] = response.json()["data"]
+    assert reloaded["transport"]["headers"] == {"Authorization": "***"}
+    edited = c.patch("/api/mcp/servers/header-ref", json={
+        "expected_revision": reloaded["revision"],
+        "server": {**server, "name": "Revised"},
+        "transport": reloaded["transport"],
+    })
+    assert edited.status_code == 200
+    persisted = (config_dir / "header-ref.toml").read_text()
+    assert reference in persisted
+    assert secret not in persisted + original.text + response.text + edited.text
+
+
 def test_stdio_transport_credentials_are_write_only(client, tmp_path):
     c, mgr = client
     secrets = {
@@ -558,6 +588,15 @@ def test_stdio_transport_credentials_are_write_only(client, tmp_path):
     rejected = c.patch("/api/mcp/servers/stdio-secrets", json=changed_target)
     assert rejected.status_code == 400
     assert "must be re-entered" in rejected.text
+
+    changed_directory = {
+        **changed_target,
+        "transport": {**transport, "cwd": "/another/working/directory"},
+    }
+    rejected = c.patch("/api/mcp/servers/stdio-secrets", json=changed_directory)
+    assert rejected.status_code == 400
+    assert config.transport.cwd == ""
+    assert all(secret not in rejected.text for secret in secrets.values())
 
     replacement = {
         **round_trip,

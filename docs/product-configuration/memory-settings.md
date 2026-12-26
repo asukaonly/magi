@@ -175,6 +175,11 @@ Product expectations:
 The current settings surface should support at least:
 
 - enable or disable `L0` through `L4`
+- turn L4 strategy extraction on or off separately and choose its initial
+  sample size (1–50 attempts, default 5). Saving other settings preserves
+  the current choice. Changes apply at the next learning boundary. See
+  [procedural memory](../memory-system/procedures.md) for how recording,
+  breaker transitions and adaptive sampling interact.
 - configure how many newly accepted complete turns trigger an L0 attention
   update; the default is 3, with an allowed range of 1 through 20
 - configure the conversational idle delay before pending accepted turns are

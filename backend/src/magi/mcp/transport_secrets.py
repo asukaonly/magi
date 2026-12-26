@@ -3,15 +3,45 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import os
 import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from ..utils.log_redaction import is_sensitive_log_field
+from .config import MCPServerConfig, StdioTransport
+from .log_security import register_mcp_transport_secrets
+
+_ENV_REFERENCE = re.compile(r"\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}")
 
 MASKED_MCP_SECRET = "***"
 _HEADER_OPTIONS = frozenset({"h", "header"})
 _ENV_OPTIONS = frozenset({"e", "env"})
+
+
+def _environment_value(match: re.Match[str]) -> str:
+    value = os.getenv(match.group(1))
+    if not value:
+        raise ValueError("MCP transport requires an unset or empty environment variable")
+    return value
+
+
+def connection_config(source: MCPServerConfig) -> MCPServerConfig:
+    """Resolve write-only values exactly once on a private connection copy."""
+    resolved = source.model_copy(deep=True)
+    transport = resolved.transport
+    if isinstance(transport, StdioTransport):
+        target = (transport.command, *transport.args, transport.cwd)
+        values = transport.env
+    else:
+        target = (transport.url,)
+        values = transport.headers
+    if any(_ENV_REFERENCE.search(part) for part in target):
+        raise ValueError("Only MCP environment and header values support environment references")
+    for name, value in values.items():
+        values[name] = _ENV_REFERENCE.sub(_environment_value, value)
+    register_mcp_transport_secrets(resolved)
+    return resolved
 
 
 class MaskedMCPSecretError(ValueError):
@@ -107,9 +137,10 @@ def _restore_stdio_transport(incoming: dict[str, Any], existing: dict[str, Any])
 
     same_command = str(incoming.get("command") or "") == str(existing.get("command") or "")
     same_masked_args = incoming_args == _mask_args(existing_args)
-    if not same_command or not same_masked_args:
+    same_directory = str(incoming.get("cwd") or "") == str(existing.get("cwd") or "")
+    if not same_command or not same_masked_args or not same_directory:
         raise MaskedMCPSecretError(
-            "MCP stdio credentials must be re-entered after changing the command or arguments"
+            "MCP stdio credentials must be re-entered after changing the command, arguments or working directory"
         )
     if has_arg_sentinel:
         incoming["args"] = existing_args
@@ -238,6 +269,7 @@ def _reject_sentinels(value: Any) -> None:
 __all__ = [
     "MASKED_MCP_SECRET",
     "MaskedMCPSecretError",
+    "connection_config",
     "mask_mcp_transport",
     "reject_masked_mcp_transport",
     "restore_masked_mcp_transport",

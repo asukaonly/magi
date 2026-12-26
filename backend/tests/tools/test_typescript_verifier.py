@@ -30,10 +30,10 @@ def project(tmp_path: Path) -> Path:
 
 
 async def check(root: Path, *files: Path) -> dict:
-    result = await VerifyTool().execute(
-        {"mode": "paths", "paths": [str(file) for file in files], "timeout_s": 20},
-        ToolExecutionContext(agent_id="test", workspace=str(root), env_vars={}),
-    )
+    args = {"mode": "project", "paths": [str(file) for file in files], "timeout_s": 20}
+    context = ToolExecutionContext(agent_id="test", workspace=str(root))
+    context.confirm_invocation("verify", args)
+    result = await VerifyTool().execute(args, context)
     assert result.success, result.error
     return result.data
 
@@ -182,7 +182,12 @@ async def test_changed_project_input_invalidates_evidence(project: Path, monkeyp
         f"if (!changed && String(file) === {json.dumps(str(project / relative))}) {{ "
         "changed = true; fs.appendFileSync(file, '\\n'); } return result; };\n"
     )
-    monkeypatch.setenv("NODE_OPTIONS", f"--require={hook}")
+    run = _verifiers._run_subprocess
+
+    async def mutate_input(label, argv, **kwargs):
+        return await run(label, [argv[0], "--require", str(hook), *argv[1:]], **kwargs)
+
+    monkeypatch.setattr(_verifiers, "_run_subprocess", mutate_input)
     result = await check(project, target)
     assert result["summary"]["skipped"] == 1, result
     assert "inputs changed" in result["results"][0]["reason"]
@@ -244,3 +249,43 @@ async def test_cancelled_checker_process_is_terminated(project: Path, monkeypatc
     with pytest.raises(asyncio.CancelledError):
         await task
     assert processes[0].returncode is not None
+
+
+@pytest.mark.asyncio
+async def test_project_dependencies_are_never_loaded_by_a_read_only_check(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    compiler = AsyncMock()
+    monkeypatch.setattr("magi.tools.builtin.verify_tool.verify_typescript_projects", compiler)
+    target = tmp_path / "demo.ts"
+    target.write_text("export const name = 'demo'")
+    args = {"mode": "project", "paths": ["demo.ts"]}
+    tool = VerifyTool()
+    context = ToolExecutionContext(agent_id="test", workspace=str(tmp_path))
+    checked = await tool.execute({**args, "mode": "paths"}, context)
+    assert checked.success and checked.data["validation_status"] == "inconclusive"
+    assert "mode=project" in checked.data["results"][0]["reason"]
+    assert not (await tool.execute(args, context)).success
+    context.confirm_invocation("verify", args)
+    assert not (await tool.execute({**args, "paths": ["other.ts"]}, context)).success
+    assert not (await tool.execute(args, context)).success
+    delegated = ToolExecutionContext(agent_id="test", workspace=str(tmp_path), execution_preset="child_review")
+    delegated.confirm_invocation("verify", args)
+    assert not (await tool.execute(args, delegated)).success
+    compiler.assert_not_awaited()
+
+
+def test_project_execution_is_neither_read_only_nor_automatically_replayable():
+    from magi.agent.execution.tool_metadata import resolve_tool_capability_metadata
+    from magi.control.permission.classifier import RiskClassifier
+    from magi.control.permission.contracts import RiskLevel
+    from magi.tools.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register(VerifyTool)
+    args = {"mode": "project", "paths": ["demo.ts"]}
+    metadata = resolve_tool_capability_metadata(registry, "verify", arguments=args)
+    assert metadata.effect_class.value == "external_write"
+    assert metadata.replay_policy.value == "non_idempotent"
+    assert RiskClassifier().classify(tool_name="verify", arguments=args).level == RiskLevel.DESTRUCTIVE
+    assert resolve_tool_capability_metadata(registry, "verify").effect_class.value == "read_only"

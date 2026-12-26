@@ -7,6 +7,8 @@ import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from contextlib import aclosing
+
 import pytest
 from anthropic.types import Message, RawMessageStreamEvent
 from openai.types.chat import ChatCompletion, ChatCompletionChunk
@@ -154,7 +156,7 @@ async def test_stream_logs_sdk_chunks_before_reasoning_separation(
     raw_records, protocol, with_tools,
 ):
     events = _stream_events(protocol)
-    bridge = _bridge(_stream(events), protocol)
+    bridge = _bridge(aclosing(_stream(events)) if protocol == "anthropic" else _stream(events), protocol)
     kwargs = {
         "system_prompt": "system", "messages": [{"role": "user", "content": "hello"}],
         "event_context": {"request_id": "req-stream", "session_id": "session-raw"},

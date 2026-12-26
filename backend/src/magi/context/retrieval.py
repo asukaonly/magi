@@ -107,7 +107,6 @@ class ContextRetrievalService:
                 **({"chat_association": association} if association else {}),
                 "l3_reflection_memory": [],
                 "l4_procedural_memory": task_preferences,
-                "preference_memory": {},
             }
 
         if self._retrieval_service is None:
@@ -140,7 +139,6 @@ class ContextRetrievalService:
                 payload.l4_procedures if "L4" in normalized_layers else [],
                 task_preferences,
             ),
-            "preference_memory": {},
         }
 
     async def _chat_quotes(
@@ -164,7 +162,6 @@ class ContextRetrievalService:
             "person_references": [],
             "l3_reflection_memory": [],
             "l4_procedural_memory": [],
-            "preference_memory": {},
         }
 
     @staticmethod

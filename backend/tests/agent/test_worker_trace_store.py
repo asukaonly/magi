@@ -13,8 +13,9 @@ from magi.runtime_trace.store import RuntimeTraceStore
 from magi.runtime_trace.subscribers.runtime_trace_subscriber import (
     RuntimeTraceSubscriber,
 )
-from magi.agent.runtime_tools import AgentTool, WorkerRunState
-from magi.agent.workers.child_preset import ChildRunPreset
+from magi.agent.runtime_tools import AgentTool
+from magi.agent.workers import WorkerRunState
+from magi.agent.execution.child_preset import ChildRunPreset
 from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
 
 
@@ -83,7 +84,7 @@ async def test_worker_trace_store_persists_dispatch_and_worker_spans(
     trace_bus_and_subscriber,
 ) -> None:
     bus, subscriber, flush = trace_bus_and_subscriber
-    manager = AgentTool()._manager
+    manager = AgentTool().coordinator
     manager.configure(
         llm_adapter=object(),
         runtime_trace_store=runtime_trace_store,
@@ -117,7 +118,7 @@ async def test_worker_trace_store_persists_llm_and_tool_rows(
     trace_bus_and_subscriber,
 ) -> None:
     bus, subscriber, flush = trace_bus_and_subscriber
-    manager = AgentTool()._manager
+    manager = AgentTool().coordinator
     manager.configure(
         llm_adapter=object(),
         runtime_trace_store=runtime_trace_store,
@@ -226,7 +227,7 @@ async def test_worker_run_marks_stream_events_as_worker_source(
                 ),
             )
 
-    manager = AgentTool()._manager
+    manager = AgentTool().coordinator
     manager.configure(llm_adapter=object())
     manager._emit_worker_completed_trace = AsyncMock()
     manager._emit_worker_failed_trace = AsyncMock()

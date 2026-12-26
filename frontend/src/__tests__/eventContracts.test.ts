@@ -26,6 +26,11 @@ describe('production chat and task serialization contracts', () => {
     expect(parseChatMessage(examples.message).content).toBe('Hello');
     expect(parseChatSession(examples.session).history_version).toBe(0);
     expect(parseBackgroundTask(examples.task).status).toBe('suspended_waiting_user');
+    expect(() => parseBackgroundTask({ ...examples.task, result_payload: {} })).toThrow();
+    expect(() => parseBackgroundTask({ ...examples.task, can_retry: 'yes' })).toThrow();
+    expect(() => parseBackgroundTask({
+      ...examples.task, spec: { ...examples.task.spec, agent_run_checkpoint: {} },
+    })).toThrow();
     expect(validateRunEvent(examples.runEvent)).toBe(true);
     expect(executionControlSchema.safeParse(examples.control).success).toBe(true);
     expect(applyRealtimeStoreProjection({ event: 'chat_message_upserted', data: examples.upsert })).toBe(true);

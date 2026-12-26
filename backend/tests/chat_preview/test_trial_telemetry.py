@@ -11,6 +11,7 @@ from magi.api.routers import personality_config
 from magi.api.routers.chat_preview_routes import _default_llm_call_dep, build_default_chat_preview_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.config import get_config
+from magi.llm.provider_bridge import ProviderUsage
 from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, stream_scope
 from magi.personality.persona_seed import load_preset
 from magi.utils import diagnostic_logging
@@ -31,7 +32,8 @@ async def test_preview_is_isolated_from_formal_stream_and_trace_even_with_full_l
         yield LLMStreamEvent(kind="text_delta", text="private model output")
         if failure:
             raise RuntimeError("private upstream error")
-        yield LLMStreamEvent(kind="usage", usage={"input_tokens": 42, "output_tokens": 8})
+        usage = ProviderUsage(prompt_tokens=42, completion_tokens=8, total_tokens=50)
+        yield LLMStreamEvent(kind="usage", usage=usage.stream_counts())
 
     adapter = SimpleNamespace(
         provider_name="custom", model_name="test-model", base_url="https://test.invalid",
@@ -63,6 +65,8 @@ async def test_preview_is_isolated_from_formal_stream_and_trace_even_with_full_l
     assert "private" not in str(record) and record["attributes"]["request_kind"] == "personality:preview"
     if not failure:
         assert record["attributes"]["usage_available"]
+        assert record["attributes"]["input_tokens"] == 42
+        assert record["attributes"]["output_tokens"] == 8
 
 
 async def test_adjustment_also_detaches_trial_samples_from_diagnostics(monkeypatch):

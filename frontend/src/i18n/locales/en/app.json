@@ -260,6 +260,7 @@
       "description": "When the planner decides a turn should run in the background, it will appear here."
     },
     "status": {
+      "partial": "Partially completed",
       "suspended_waiting_user": "Waiting for your answer",
       "pending": "Queued",
       "running": "Running",
@@ -278,10 +279,23 @@
       "tools": "Tools",
       "summary": "Summary",
       "finalOutput": "Final Output",
-      "executionResult": "Execution Metadata",
+      "executionResult": "Execution details",
+      "iterations": "Iterations",
+      "toolFailures": "Tool failures",
+      "attachments": "Attachments",
+      "progress": "Progress",
       "error": "Error",
       "cancelReason": "Cancel reason",
       "events": "Event log"
+    },
+    "problems": {
+      "timeout": "The task timed out. Check its effects before trying again.",
+      "backend_restart": "The service restarted before the result was saved.",
+      "uncertain": "The result is uncertain. Check the destination before repeating the action.",
+      "failed": "The task could not be completed.",
+      "authorization_expired": "Authorization expired. Start a new request in the original conversation.",
+      "background_disabled": "Background tasks are disabled.",
+      "cancelled": "The task was stopped."
     },
     "actions": {
       "cancel": "Cancel",
@@ -497,12 +511,7 @@
       "eyebrow": "Background task",
       "defaultTitle": "Background task",
       "viewDetails": "View details",
-      "status": {
-        "succeeded": "Succeeded",
-        "failed": "Failed",
-        "cancelled": "Cancelled",
-        "unknown": "Finished"
-      }
+      "unknownStatus": "Finished"
     }
   },
   "timeline": {
@@ -1839,7 +1848,7 @@
     "conversationDesc": "Configure the default workspace used for new conversations",
     "codeAgent": {
       "loadFailed": "Unable to load code tool settings.",
-      "userScope": "User defaults. A project configuration can override these settings for that project.",
+      "userScope": "Only you can enable external coding tools. Projects can override the default tool, model and timeout.",
       "invalidTimeout": "Enter a whole number from 60 to 3600 seconds.",
       "saved": "Saved",
       "unsaved": "Unsaved changes",
@@ -2052,7 +2061,8 @@
         "autostart": "Start on launch",
         "transport": "Transport:",
         "command": "Command",
-        "args": "Arguments (space-separated)",
+        "args": "Arguments (JSON array of strings)",
+        "cwd": "Working directory (optional)",
         "env": "Environment (KEY=VALUE per line)",
         "url": "Endpoint URL",
         "headers": "Headers (HEADER=VALUE per line)",
@@ -2070,13 +2080,16 @@
         "toolUnavailable": "This configured tool is not currently advertised by the server",
         "toolsUnavailableHint": "Start the server and refresh to select the tools it actually provides.",
         "toolOverrides": "Tool overrides (JSON)",
-        "toolOverridesHint": "Map tool names to {risk: low|medium|high|destructive} to override the local risk classification.",
+        "toolOverridesHint": "Set risk to low, medium, high or destructive. Set effect to read_only only for verified reads with low or medium risk. Every call still needs approval.",
         "save": "Save",
         "cancel": "Cancel",
         "errors": {
           "command": "Command is required for stdio transport.",
           "url": "URL is required for HTTP transport.",
-          "tool_overrides": "Tool overrides must be valid JSON.",
+          "args": "Enter arguments as a JSON array of strings.",
+          "fields": "Enter one unique KEY=VALUE pair per line.",
+          "target": "Environment references are allowed only in environment values and HTTP headers.",
+          "tool_overrides": "Check the tool overrides JSON. Only risk and effect are supported.",
           "missingServer": "This MCP server no longer exists on the center."
         }
       },
@@ -2871,6 +2884,14 @@
         "l3_retention_days": {
           "label": "Review summary retention (days)",
           "description": "Ordinary review summaries older than this are eligible for cleanup; user-confirmed, pending, or experience-related summaries are kept."
+        },
+        "l4_skill_extraction_enabled": {
+          "label": "Learn strategies from execution history",
+          "description": "When off, Magi still records attempts and keeps learned strategies. When you turn it back on, the next attempt can use retained history."
+        },
+        "l4_strategy_extraction_threshold": {
+          "label": "Attempts before the first summary",
+          "description": "Choose 1–50. Frequent use can increase the interval. Repeated failures can trigger an earlier summary."
         },
         "l4_inactive_skill_retention_days": {
           "label": "Low-activity skill retention (days)",

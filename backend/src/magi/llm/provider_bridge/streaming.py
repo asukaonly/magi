@@ -20,6 +20,7 @@ from .streaming_core import ProviderBridgeStreamingHostProtocol, ThinkTagScrubbe
 from .tool_streaming import ProviderBridgeToolStreamingMixin
 from .billing import capture_billing_context
 from .logging import RawProviderResponseLogger
+from .models import ProviderUsage
 from ...config.models import ThinkingDepth
 from ...runtime_trace import enrich_event_context_with_turn_trace
 
@@ -46,8 +47,7 @@ class _ChatStreamState:
     stop_reason: str | None = None
     message_stopped: bool = False
     usage_data: Any = None
-    usage_payload: dict[str, int] | None = None
-    usage_for_trace: Any = None
+    usage: ProviderUsage | None = None
     response_preview_parts: list[str] = field(default_factory=list)
 
 
@@ -82,7 +82,7 @@ class ProviderBridgeChatStreamingMixin:
             request_family="chat",
             priority=priority,
         ):
-            await host.check_dispatch()
+            timeout_seconds = await host.dispatch_timeout(timeout_seconds)
             if getattr(host.llm, "is_plugin_provider", False) is True:
                 async for event_payload in host.llm.stream_response(
                     system_prompt=system_prompt,
@@ -98,7 +98,7 @@ class ProviderBridgeChatStreamingMixin:
                     if event_payload.kind == "text_delta":
                         state.response_preview_parts.append(event_payload.text or "")
                     if event_payload.kind == "usage":
-                        state.usage_payload = event_payload.usage
+                        state.usage = ProviderUsage.from_stream(event_payload.usage)
                     await emit_stream_event(event_payload)
                     yield event_payload
             elif host.is_anthropic():
@@ -165,22 +165,23 @@ class ProviderBridgeChatStreamingMixin:
         stream = await host.llm._client.messages.create(**anthropic_kwargs)
         in_thinking = False
         raw_logger = RawProviderResponseLogger(host.llm, event_context)
-        async for event in stream:
-            raw_logger.log_chunk(event)
-            event_payload, in_thinking = self._anthropic_chat_event_to_payload(
-                event,
-                state=state,
-                in_thinking=in_thinking,
-            )
-            if event_payload is not None:
-                await emit_stream_event(event_payload)
-                yield event_payload
+        async with stream as events:
+            async for event in events:
+                raw_logger.log_chunk(event)
+                event_payload, in_thinking = self._anthropic_chat_event_to_payload(
+                    event,
+                    state=state,
+                    in_thinking=in_thinking,
+                )
+                if event_payload is not None:
+                    await emit_stream_event(event_payload)
+                    yield event_payload
 
-        state.usage_for_trace = host._extract_anthropic_stream_usage(
+        state.usage = host._extract_anthropic_stream_usage(
             stream, state.usage_data
         )
         if state.stop_reason == "max_tokens":
-            raise OutputLimitReached(state.usage_for_trace)
+            raise OutputLimitReached(state.usage)
         if not state.message_stopped or state.stop_reason is None:
             raise IncompleteStreamError("Anthropic stream ended before completion")
         if state.stop_reason == "refusal":
@@ -189,9 +190,8 @@ class ProviderBridgeChatStreamingMixin:
             event = LLMStreamEvent(kind="text_delta", text=notice)
             await emit_stream_event(event)
             yield event
-        state.usage_payload = host._anthropic_usage_to_wire(state.usage_data)
-        if state.usage_payload is not None:
-            usage_event = LLMStreamEvent(kind="usage", usage=state.usage_payload)
+        if state.usage is not None:
+            usage_event = LLMStreamEvent(kind="usage", usage=state.usage.stream_counts())
             await emit_stream_event(usage_event)
             yield usage_event
 
@@ -333,7 +333,9 @@ class ProviderBridgeChatStreamingMixin:
         event_context: Optional[Dict[str, Any]] = None,
     ) -> AsyncIterator[LLMStreamEvent]:
         capture_billing_context(event_context, chat_kwargs)
-        stream = await create_completion(host.llm._client,**chat_kwargs)
+        stream = await create_completion(
+            host.llm._client, provider=getattr(host.llm, "provider_name", ""), **chat_kwargs
+        )
         scrubber = ThinkTagScrubber()
         raw_logger = RawProviderResponseLogger(host.llm, event_context)
         async with aclosing(stream):
@@ -348,10 +350,9 @@ class ProviderBridgeChatStreamingMixin:
         for event_payload in _flush_openai_scrubber(scrubber, state):
             await emit_stream_event(event_payload)
             yield event_payload
-        state.usage_for_trace = host._extract_openai_stream_usage(state.usage_data)
-        state.usage_payload = host._openai_usage_to_wire(state.usage_data)
-        if state.usage_payload is not None:
-            usage_event = LLMStreamEvent(kind="usage", usage=state.usage_payload)
+        state.usage = host._extract_openai_stream_usage(state.usage_data)
+        if state.usage is not None:
+            usage_event = LLMStreamEvent(kind="usage", usage=state.usage.stream_counts())
             await emit_stream_event(usage_event)
             yield usage_event
 
@@ -428,7 +429,7 @@ class ProviderBridgeChatStreamingMixin:
         await host._emit_usage_event(
             success=True,
             latency_ms=int((time.time() - state.started_at) * 1000),
-            usage=state.usage_for_trace or state.usage_payload,
+            usage=state.usage,
             event_context=event_context,
         )
         return event_context

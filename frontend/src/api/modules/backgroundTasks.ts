@@ -1,8 +1,7 @@
 import { api } from '../client';
 import { z } from 'zod';
 import type { components } from '../generated/events-types';
-import { validateBackgroundTask, validateBackgroundTaskEvent } from '../generated/events-validators';
-import { parseBackgroundTask } from '../event-contract';
+import { validateBackgroundTaskView, validateBackgroundTaskEventView } from '../generated/events-validators';
 
 /** Lifecycle status for a single background task. */
 export type BackgroundTaskStatus = components['schemas']['BackgroundTaskStatus'];
@@ -10,12 +9,9 @@ export type BackgroundTaskStatus = components['schemas']['BackgroundTaskStatus']
 /** Which upstream signal caused a task to be spawned in the background. */
 export type BackgroundTaskTriggerSource = components['schemas']['BackgroundTaskTriggerSource'];
 
-/** Fields the task view consumes; the full wire record is checked at the API boundary. */
-export type BackgroundTaskSpecDTO = Pick<components['schemas']['BackgroundTaskSpec'],
-  'user_id' | 'session_id' | 'origin_turn_id' | 'title' | 'goal' | 'selected_tools' |
-  'workspace_path' | 'trigger_source' | 'priority' | 'max_iterations' | 'timeout_seconds'>;
-export type BackgroundTaskDTO = Omit<components['schemas']['BackgroundTask'], 'spec'> & { spec: BackgroundTaskSpecDTO };
-export type BackgroundTaskEventDTO = components['schemas']['BackgroundTaskEvent'];
+export type BackgroundTaskSpecDTO = components['schemas']['BackgroundTaskDetails'];
+export type BackgroundTaskDTO = components['schemas']['BackgroundTaskView'];
+export type BackgroundTaskEventDTO = components['schemas']['BackgroundTaskEventView'];
 
 export interface ListBackgroundTasksResponse {
   tasks: BackgroundTaskDTO[];
@@ -49,8 +45,8 @@ export interface ListBackgroundTasksParams {
   offset?: number;
 }
 
-const taskSchema = z.custom<components['schemas']['BackgroundTask']>(validateBackgroundTask).transform(parseBackgroundTask);
-const eventSchema = z.custom<components['schemas']['BackgroundTaskEvent']>(validateBackgroundTaskEvent);
+const taskSchema = z.custom<BackgroundTaskDTO>(validateBackgroundTaskView);
+const eventSchema = z.custom<BackgroundTaskEventDTO>(validateBackgroundTaskEventView);
 const listTasksSchema = z.object({ tasks: z.array(taskSchema), active_count: z.number().int().nonnegative(), total: z.number().int().nonnegative() });
 const getTaskSchema = z.object({ task: taskSchema, events: z.array(eventSchema) });
 

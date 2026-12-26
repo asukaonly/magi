@@ -62,8 +62,9 @@ describe('control API routes', () => {
             turn_id: 'turn-1',
             agent_id: 'chat',
             origin: 'subagent',
-            tool: 'bash',
-            tool_args: { command: 'pwd' },
+            tool_name: 'bash',
+            arguments: { command: 'pwd' },
+            allow_once_only: true,
             risk_level: 'medium',
             preview: null,
             created_at_ms: 1,
@@ -72,8 +73,16 @@ describe('control API routes', () => {
       } as any);
 
     await expect(listPendingPermissions('session-1')).resolves.toEqual([
-      expect.objectContaining({ request_id: 'perm-1', tool: 'bash', tool_name: 'bash' }),
+      expect.objectContaining({ request_id: 'perm-1', allow_once_only: true, tool_name: 'bash' }),
     ]);
+  });
+
+  it('rejects invalid approval scope data from the host', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({
+      success: true, message: 'OK',
+      data: { items: [{ tool_name: 'verify', arguments: {}, allow_once_only: 'false' }] },
+    });
+    await expect(listPendingPermissions('s')).rejects.toThrow();
   });
 
   it('normalizes legacy ask state fields into the frontend contract', async () => {

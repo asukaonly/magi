@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from magi.i18n import catalog_reply_locale, get_current_language, t
+
 from ....utils.model_context_messages import build_working_context_message
 from ...asset_refs import normalize_asset_ref_payload
 from ..action_claims import unconfirmed_message
-from ..action_receipts import receipt_gap
+from ..action_receipts import action_coverage, receipt_gap
 from ..contracts import CompletionDecision
 from ..evidence import ToolExecutionEvidence
 from .postprocessor import FunctionCallingPostprocessor, has_reviewed_recall
@@ -18,19 +20,21 @@ def blocked_outcome_message(
     decision: CompletionDecision, content: str, *, user_input: str, evidence: list[ToolExecutionEvidence],
 ) -> str:
     """Never append an unsupported claim as a partial result, even on other failures."""
+    if decision.reason_code in {"uncertain_effect", "unverified_effect"}:
+        return unconfirmed_message(user_input, key="uncertain")
     gap = receipt_gap(user_input, content, evidence)
+    if gap == "partial":
+        return action_coverage(user_input, evidence, reply=content).partial_message(user_input)
     if gap:
         return unconfirmed_message(user_input, key=gap)
-    detail = " ".join(item.strip() for item in decision.observations if item.strip())
-    return partial_outcome_message(
-        detail or f"The runtime blocked completion: {decision.reason_code}.", content
-    )
-
-
-def partial_outcome_message(reason: str, content: str) -> str:
+    language = get_current_language(default="") or catalog_reply_locale(user_input)
+    if decision.reason_code == "plan_governance_unavailable":
+        return t("chat.action.plan_unavailable", language=language)
+    if decision.reason_code == "shell_job_pending":
+        return t("chat.action.command_pending", language=language)
     if not content.strip():
-        return reason
-    return f"{reason}\n\nPartial result (completion not verified):\n{content}"
+        return t("chat.action.unconfirmed", language=language)
+    return t("chat.action.unverified_result", language=language, content=content)
 
 
 class FunctionCallingResponseMixin:
@@ -39,9 +43,6 @@ class FunctionCallingResponseMixin:
     _FAILED_ITERATION_REPLAN_LIMIT: int
     _NON_REPLAN_ERROR_CODES: set[str]
     _TERMINAL_TOOL_ERROR_CODES: set[str]
-    _PARENT_CONTEXT_MAX_MESSAGES: int
-    _PARENT_CONTEXT_MAX_CHARS: int
-    _current_messages: list[dict[str, Any]]
     postprocessor: FunctionCallingPostprocessor
 
     def _build_tool_recovery_guidance(self) -> str:
@@ -368,35 +369,3 @@ class FunctionCallingResponseMixin:
         if all_tools_failed and tool_failures:
             return "ALL_TOOLS_FAILED"
         return "EMPTY_FINAL_RESPONSE"
-
-    def _normalize_agent_launch_arguments(
-        self,
-        arguments: dict[str, Any],
-    ) -> dict[str, Any]:
-        normalized = dict(arguments)
-        action = str(normalized.get("action", "launch"))
-        if action != "launch":
-            return normalized
-        if normalized.pop("inherit_context", False) and self._current_messages:
-            normalized["parent_context_summary"] = self._build_parent_context_summary()
-
-        if not str(normalized.get("preset", "")).strip():
-            normalized["preset"] = "default"
-        return normalized
-
-    def _build_parent_context_summary(self) -> str:
-        """Build a concise summary of the current conversation for a child worker."""
-        from ..context_compactor import ContextCompactor
-
-        messages = self._current_messages
-        if not messages:
-            return ""
-
-        recent = messages[-self._PARENT_CONTEXT_MAX_MESSAGES :]
-        rendered = str(ContextCompactor._render_messages_for_summary(recent))
-        if len(rendered) > self._PARENT_CONTEXT_MAX_CHARS:
-            rendered = rendered[-self._PARENT_CONTEXT_MAX_CHARS :]
-            newline_index = rendered.find("\n")
-            if newline_index > 0:
-                rendered = rendered[newline_index + 1 :]
-        return rendered

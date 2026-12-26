@@ -11,6 +11,16 @@
   },
   "chat": {
     "action": {
+      "plan_unavailable": "I couldn't read the task plan to verify that each step was complete.",
+      "command_pending": "The command has no final result yet. Check its status before running it again.",
+      "unverified_result": "Partial result (completion not verified)\n\n{content}",
+      "uncertain": "I couldn’t verify the effect of this operation. Check the destination before retrying.",
+      "kind_file": "file read",
+      "kind_save": "file saved",
+      "kind_task": "task change",
+      "kind_reminder": "reminder",
+      "kind_send": "message sent",
+      "partial": "I verified {verified}. I couldn’t confirm {missing}.",
       "file": "I couldn’t read the file. You can upload it here or paste the relevant text.",
       "history": "I’m not sure, and I can’t tell whether you mentioned it before.",
       "tasks_only": "I found no matching to-dos. I can’t confirm any other plans.",
@@ -60,7 +70,19 @@
       "execution_failed_generic": "The exploration stopped before it could produce a result."
     },
     "delivery": {
-      "execution_failed": "I couldn't finish this message. Send it again to retry.",
+      "execution_failed": "I couldn't finish this message. Check any actions already taken before trying again.",
+      "execution_blocked": "I couldn't verify completion. Please check the existing results.",
+      "rate_limit": "The AI service is rate-limited. Please wait a moment.",
+      "auth_failed": "Authentication failed. Please check your API key configuration.",
+      "service_unavailable": "The AI service is temporarily unavailable.",
+      "timed_out": "The request timed out. Check any actions already taken before trying again.",
+      "image_unsupported": "This model cannot inspect images. Choose a vision model or describe the image in text.",
+      "image_failed": "I couldn't read the image. Please check the attachment and model configuration.",
+      "tool_unsupported": "This model cannot use the required set of tools. Choose a model that supports them.",
+      "tool_unavailable": "A required tool or verification step is unavailable. Check the tool settings and permissions.",
+      "authorization_changed": "Authorization changed. I stopped the task. Check the current permissions.",
+      "instruction_changed": "The instructions changed. The previous answer was withheld.",
+      "handoff_failed": "I couldn't confirm the background handoff. Check the background task list.",
       "execution_limit_reached": "This task reached its execution limit and was stopped to avoid an unbounded loop. Narrow the request or start a new task.",
       "recovery_failed": "This message could not continue after the last interruption. Please send it again."
     },
@@ -121,6 +143,7 @@
         "requested": "Run cancellation requested"
       },
       "detach": {
+        "queued": "Queued for background work. I’ll let you know when it finishes.",
         "unsupported": "Chat task agent does not support explicit session detaching.",
         "no_active": "No active run to detach",
         "requested": "Run detach requested"
@@ -347,8 +370,14 @@
       "cold": "{name} is still getting to know you."
     },
     "outreach": {
-      "failed": "Background task failed: {facts}",
-      "cancelled": "Background task cancelled: {facts}",
+      "batch": "{done} of {total} completed. Pending review {review}, failed {failed}, skipped {skipped}.",
+      "partial": "Background task partially completed. {facts}",
+      "failed": "Background task failed.",
+      "cancelled": "Background task cancelled.",
+      "timeout": "The background task timed out.",
+      "backend_restart": "The service restarted before the task finished.",
+      "authorization_expired": "The task was cancelled because its authorization expired.",
+      "background_disabled": "The task was cancelled because background work is disabled.",
       "no_details": "(no details)"
     },
     "bootstrap": {
@@ -522,7 +551,13 @@
     }
   },
   "background_tasks": {
+    "inbox": {
+      "succeeded": "Task completed",
+      "partial": "Task partially completed",
+      "failed": "Task needs attention"
+    },
     "errors": {
+      "admission_blocked": "Cannot start background work. Check background task settings and conversation status.",
       "manager_unavailable": "Background task manager unavailable",
       "invalid_status_filter": "Invalid status filter: {error}",
       "not_found": "Background task not found: {task_id}",

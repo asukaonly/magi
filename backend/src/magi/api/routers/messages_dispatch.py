@@ -10,6 +10,7 @@ from magi_plugin_sdk.endpoints import EndpointRef
 from ...core.logger import get_logger
 from ... import i18n as core_i18n
 from ...mcp.attachment_resolver import resolve_attachment_resources
+from ...skills.template import SkillTemplateError
 from ...skills.expander import expand_skill
 from ...skills.service_access import get_enabled_skill_names
 from ...core.runtime_namespace import DEFAULT_RUNTIME_NAMESPACE
@@ -210,6 +211,8 @@ def _build_inline_skill_context(request: UserMessageRequest) -> dict[str, object
             session_id=str(request.session_id or ""),
             workspace=request.workspace_path,
         )
+    except SkillTemplateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     if expansion is None:

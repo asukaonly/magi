@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from ..action_receipts import action_coverage
 from ....core.logger import get_logger
 from ..context_fingerprint import (
     context_source_refs,
@@ -16,6 +17,7 @@ from magi.runtime_trace.run_events import AgentRunEventType
 
 from ..contracts import RunContextManifest
 from ..journal import AgentRunJournal
+from ..task_budget import task_budget_snapshot
 from .run_input import AgentRunRequest
 from .step_models import FunctionCallingStepState
 from .types import ExecutionOutcome
@@ -72,6 +74,13 @@ class FunctionCallingRunJournal:
             store=getattr(self._host, "runtime_trace_store", None),
         )
         state.journal = journal
+        admission = {
+            **task_budget_snapshot(),
+            "branch_id": run_input.run_id,
+            "parent_run_id": run_input.parent_run_id,
+            "instruction_version": state.instruction_version,
+            "step_limit": run_input.max_iterations,
+        }
         if run_input.checkpoint is not None:
             await journal.resume()
             await journal.append(
@@ -79,7 +88,7 @@ class FunctionCallingRunJournal:
                 step_index=state.iteration,
                 payload={
                     "checkpoint_reason": run_input.checkpoint.reason,
-                    "checkpoint_note": run_input.checkpoint.note,
+                    **admission,
                     "reasoning_state": reasoning_state.to_dict(),
                     "repair_iterations": state.repair_iterations,
                     "evidence": [item.to_ref().to_dict() for item in state.tool_evidence],
@@ -116,7 +125,7 @@ class FunctionCallingRunJournal:
             AgentRunEventType.RUN_STARTED,
             payload={
                 "execution_preset": run_input.execution_preset,
-                "parent_run_id": run_input.parent_run_id,
+                **admission,
             },
         )
         await journal.append(
@@ -173,10 +182,42 @@ class FunctionCallingRunJournal:
         self,
         state: FunctionCallingStepState,
         outcome: ExecutionOutcome,
+        *,
+        released: int = 0,
     ) -> ExecutionOutcome:
+        if outcome.status in {"retracted", "cancelled"}:
+            outcome.stop_reason = outcome.status
+        else:
+            outcome.stop_reason = state.stop_reason or outcome.failure_reason or outcome.status
+        if any(item.uncertain for item in state.tool_evidence):
+            outcome.delivery_status = "uncertain"
+        elif outcome.status in {"detached", "suspended"}:
+            outcome.delivery_status = "pending"
+        elif outcome.status == "completed" and action_coverage(state.owner_input, state.tool_evidence).missing:
+            outcome.delivery_status = "partial" if any(item.success for item in state.tool_evidence) else "none"
+        elif outcome.status == "completed" and not state.stop_reason and not state.all_tools_failed:
+            outcome.delivery_status = "completed"
+        elif any(item.success for item in state.tool_evidence) or outcome.content.strip():
+            outcome.delivery_status = "partial"
+        else:
+            outcome.delivery_status = "none"
+        summary = {
+            **task_budget_snapshot(),
+            "branch_id": state.run_id,
+            "branch_released": released,
+            "branch_attempts": sum(
+                event.event_type is AgentRunEventType.MODEL_ATTEMPT
+                for event in state.journal.events
+            ) if state.journal else 0,
+            "instruction_version": state.instruction_version,
+            "stop_reason": outcome.stop_reason,
+            "delivery_status": outcome.delivery_status,
+            "resumable": outcome.resumable,
+        }
         reasoning_state = state.reasoning_state
         logger.info(
             "agent_run.terminal",
+            **summary,
             run_id=state.run_id,
             status=outcome.status,
             failure_reason=outcome.failure_reason,
@@ -200,6 +241,7 @@ class FunctionCallingRunJournal:
         event_type = {
             "completed": AgentRunEventType.RUN_COMPLETED,
             "cancelled": AgentRunEventType.RUN_CANCELLED,
+            "retracted": AgentRunEventType.RUN_CANCELLED,
             "suspended": AgentRunEventType.RUN_SUSPENDED,
             "detached": AgentRunEventType.RUN_SUSPENDED,
             "blocked": AgentRunEventType.RUN_BLOCKED,
@@ -208,6 +250,7 @@ class FunctionCallingRunJournal:
             event_type,
             step_index=state.iteration,
             payload={
+                **summary,
                 "status": outcome.status,
                 "failure_reason": outcome.failure_reason,
                 "evidence": [item.to_ref().to_dict() for item in state.tool_evidence],

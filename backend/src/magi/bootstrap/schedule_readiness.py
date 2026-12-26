@@ -1,6 +1,7 @@
 """Bind scheduled target execution to its owning runtime capability."""
 
 from ..core.container import get_container
+from .context import RuntimeBootstrapContext
 from ..scheduler.contracts import ScheduledTargetType
 
 _TARGET_MODULES = {
@@ -29,8 +30,12 @@ _TARGET_MODULES = {
 }
 
 
-def schedule_target_ready(target: ScheduledTargetType) -> bool:
+def schedule_target_ready(context: RuntimeBootstrapContext, target: ScheduledTargetType) -> bool:
     """Fail closed until the contributor and its dependency graph are ready."""
+    if target is ScheduledTargetType.USER_AGENT_TASK:
+        manager = context.agent_runtime.background_task_manager
+        if manager is None or not manager.accepting_work:
+            return False
     owner = get_container().runtime_orchestrator()
     module = _TARGET_MODULES.get(target)
     return module is not None and hasattr(owner, "is_ready") and owner.is_ready(module)

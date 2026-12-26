@@ -103,11 +103,10 @@ class WeatherTool(MultiProviderTool):
                 },
             ],
             timeout=15,
-            retry_on_failure=True,
-            max_retries=2,
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["weather", "information"],
+            metadata={"search_terms": ["气温", "温度", "降水概率", "空气湿度", "风力", "天气预报", "temperature", "precipitation"]},
         )
 
     def _register_providers(self) -> None:

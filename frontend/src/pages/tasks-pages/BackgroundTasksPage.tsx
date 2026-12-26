@@ -123,7 +123,7 @@ export const BackgroundTasksPage: React.FC = () => {
     const q: BackgroundTaskDTO[] = [];
     const f: BackgroundTaskDTO[] = [];
     for (const task of orderedTasks) {
-      if (task.status === 'running' || task.status === 'cancelling') r.push(task);
+      if (task.status === 'running' || task.status === 'cancelling' || task.status === 'suspended_waiting_user') r.push(task);
       else if (task.status === 'pending') q.push(task);
       else f.push(task);
     }

@@ -65,6 +65,7 @@ class AnthropicAdapter(LLMAdapter):
         client_kwargs: Dict[str, Any] = {
             "api_key": api_key,
             "timeout": timeout,
+            "max_retries": 0,
             "http_client": http_client,
         }
         if api_endpoint:

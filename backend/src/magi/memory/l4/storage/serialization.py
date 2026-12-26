@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
-import math
 from typing import Any, Mapping, Optional
 
+from pydantic import ValidationError
+
 from ...event_contracts import MemoryEvent
-from .schema import EMBEDDING_STATUS_DISABLED, _ADAPTIVE_MAX_THRESHOLD
+from ..learning.strategy import ExtractedStrategy
+from .schema import EMBEDDING_STATUS_DISABLED
 
 
 def truncate_value(value: Any, max_chars: int) -> Optional[str]:
@@ -23,22 +25,15 @@ def truncate_value(value: Any, max_chars: int) -> Optional[str]:
 def extract_strategy_hint(optimized_prompt: str | None) -> str | None:
     if not optimized_prompt:
         return None
-    text = str(optimized_prompt).strip()
     try:
-        data = json.loads(text)
-        if isinstance(data, dict):
-            approach = str(data.get("recommended_approach") or "").strip()
-            if approach:
-                return approach
-            cases = data.get("best_use_cases") or []
-            if cases:
-                return str(cases[0]).strip()
-            return None
-    except (json.JSONDecodeError, TypeError):
-        pass
-    if len(text) > 200:
-        return text[:197] + "..."
-    return text
+        strategy: ExtractedStrategy = ExtractedStrategy.model_validate_json(optimized_prompt)
+    except ValidationError:
+        return None
+    if "extracted_from_traces" not in strategy.model_fields_set:
+        return None
+    if strategy.recommended_approach:
+        return strategy.recommended_approach
+    return strategy.best_use_cases[0] if strategy.best_use_cases else None
 
 
 def compute_context_fit(
@@ -58,13 +53,6 @@ def compute_context_fit(
         if task_lower in str(key).lower() or str(key).lower() in task_lower:
             return float(score)
     return None
-
-
-def adaptive_extraction_threshold(base_threshold: int, total_attempts: int) -> int:
-    if total_attempts <= base_threshold:
-        return base_threshold
-    scaled = int(base_threshold * math.sqrt(total_attempts / base_threshold))
-    return max(base_threshold, min(scaled, _ADAPTIVE_MAX_THRESHOLD))
 
 
 def rolling_average(current_value: Any, current_count: int, next_value: float) -> float:
@@ -130,12 +118,10 @@ def row_to_execution_trace_dict(row: Mapping[str, Any]) -> dict[str, Any]:
 def extract_skill_identity(event: MemoryEvent) -> Optional[dict[str, Any]]:
     """Extract skill identity and trace data from a memory event."""
     if event.event_type == "ActionExecuted":
-        skill_name = str(event.source_item_id or event.content or "").strip()
+        skill_name = str(event.source_item_id or "").strip()
         if not skill_name:
             return None
         meta = event.metadata_json or {}
-        content_str = str(event.content or "").strip()
-        optimized_prompt = content_str if content_str and content_str != skill_name else None
         success = int(event.level) < 3
         return {
             "skill_name": skill_name,
@@ -144,7 +130,6 @@ def extract_skill_identity(event: MemoryEvent) -> Optional[dict[str, Any]]:
             "success": success,
             "duration_ms": float(meta.get("duration_ms", 0.0)),
             "error_summary": truncate_value(meta.get("error"), 500) if not success else None,
-            "optimized_prompt": optimized_prompt,
             "input_summary": truncate_value(meta.get("input") or meta.get("params"), 500),
             "output_summary": truncate_value(meta.get("output") or meta.get("result"), 500),
             "task_context": meta.get("task_category") or event.task_id,
@@ -160,7 +145,6 @@ def extract_skill_identity(event: MemoryEvent) -> Optional[dict[str, Any]]:
             "success": True,
             "duration_ms": 0.0,
             "error_summary": None,
-            "optimized_prompt": task_content_text,
             "input_summary": None,
             "output_summary": truncate_value(task_content_text, 500),
             "task_context": event.task_id,
@@ -176,7 +160,6 @@ def extract_skill_identity(event: MemoryEvent) -> Optional[dict[str, Any]]:
             "success": False,
             "duration_ms": 0.0,
             "error_summary": truncate_value(task_content_text, 500),
-            "optimized_prompt": task_content_text,
             "input_summary": None,
             "output_summary": None,
             "task_context": event.task_id,

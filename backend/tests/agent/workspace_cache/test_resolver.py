@@ -14,7 +14,7 @@ def test_resolving_existing_session_preserves_journals_and_snapshots(tmp_path):
     first = resolve_session_cache(tmp_path, "session-1")
     target = tmp_path / "file.txt"
     target.write_text("first content")
-    read = first.record_read(target)
+    read = first.record_read(target, offset=0, data=target.read_bytes(), observed=target.stat())
     snapshot = first.write_snapshot(target.read_bytes())
     edit = first.record_edit(
         path=target,

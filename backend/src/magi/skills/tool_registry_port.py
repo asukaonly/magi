@@ -34,8 +34,8 @@ class ToolRegistryPort(Protocol):
         """Register the enabled-skill metadata index alongside the tools."""
         ...
 
-    def bind_skill_indexer(self, skill_indexer: object) -> None:
-        """Bind the skill indexer used for refresh operations."""
+    def get_skill_metadata(self, name: str) -> "SkillMetadata | None":
+        """Return the policy approved for model invocation."""
         ...
 
 

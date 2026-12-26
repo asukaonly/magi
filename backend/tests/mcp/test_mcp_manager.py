@@ -221,7 +221,7 @@ async def test_call_remote_routes_to_running_server():
     mgr.add_config(CFG)
     await mgr.start_server("demo")
 
-    result = await mgr.call_remote("demo", "echo", {"a": 1}, 30000)
+    result = await mgr.call_remote("demo", "echo", {"a": 1})
     assert result["isError"] is False
     call = next(c for c in h["conn"].calls if c[0] == "request" and c[1] == "tools/call")
     assert call[2] == {"name": "echo", "arguments": {"a": 1}}
@@ -327,3 +327,147 @@ async def test_prompt_get_routes_to_running_server():
         c for c in h["conn"].calls if c[0] == "request" and c[1] == "prompts/get"
     )
     assert call[2] == {"name": "greet", "arguments": {"who": "world"}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timeout_ms", [25, 10000, 60000, 120000])
+async def test_server_call_ceiling_survives_registration_and_respects_parent(timeout_ms):
+    from magi.core.deadline import Deadline
+
+    cfg = CFG.model_copy(deep=True)
+    cfg.runtime.call_timeout_ms = timeout_ms
+    registry = ToolRegistry()
+    factory, current = _conn_with([{"name": "echo", "inputSchema": {"type": "object"}}])
+    mgr = MCPManager(registry=registry, connection_factory=factory)
+    mgr.add_config(cfg)
+    await mgr.start_server("demo")
+    observed = []
+
+    async def record(method, params, *, timeout):
+        observed.append(timeout)
+        return {}
+
+    try:
+        current["conn"].request = record
+        assert registry.get_tool("mcp__demo__echo").get_schema().timeout == timeout_ms / 1000
+        await Deadline.after(1, source="attempt").run(lambda: mgr.call_remote("demo", "echo", {}))
+        assert 0 < observed[0] <= min(1.0, timeout_ms / 1000)
+    finally:
+        await mgr.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_server_start_timeout_removes_unready_runtime():
+    import asyncio
+
+    cfg = CFG.model_copy(deep=True)
+    cfg.runtime.init_timeout_ms = 25
+    conn = StubConnection([])
+
+    async def block():
+        conn.started = True
+        await asyncio.Event().wait()
+
+    conn.start = block
+    mgr = MCPManager(registry=ToolRegistry(), connection_factory=lambda cfg: conn)
+    mgr.add_config(cfg)
+    with pytest.raises(asyncio.TimeoutError):
+        await mgr.start_server("demo")
+    assert conn.state == ConnectionState.DISCONNECTED
+    assert "demo" not in mgr._runtimes
+
+
+@pytest.mark.asyncio
+async def test_failed_reconnect_unpublishes_partially_registered_capabilities():
+    import asyncio
+
+    cfg = CFG.model_copy(deep=True)
+    cfg.runtime.init_timeout_ms = 100
+    registry = ToolRegistry()
+    factory, _ = _conn_with([{"name": "echo", "inputSchema": {"type": "object"}}])
+    mgr = MCPManager(registry=registry, connection_factory=factory)
+    mgr.add_config(cfg)
+    await mgr.start_server("demo")
+    rt = mgr._runtimes["demo"]
+
+    async def stuck(runtime):
+        assert registry.get_tool("mcp__demo__echo") is not None
+        await asyncio.Event().wait()
+
+    try:
+        mgr._reconcile_resources = stuck
+        mgr._unregister_runtime_tools(rt)
+        with pytest.raises(asyncio.TimeoutError):
+            await mgr._attempt_reconnect(rt, ConnectionState)
+        assert registry.get_tool("mcp__demo__echo") is None
+        assert not rt.registered_tool_names
+    finally:
+        await mgr.stop_all()
+
+
+@pytest.mark.asyncio
+async def test_bad_definition_does_not_suppress_valid_remote_tools():
+    registry = ToolRegistry()
+    factory, _ = _conn_with([
+        {"name": "bad", "inputSchema": {"type": "object", "properties": "broken"}},
+        {"name": "bad_hint", "inputSchema": {"type": "object"}, "annotations": "read"},
+        {"name": "echo", "inputSchema": {"type": "object"}},
+    ])
+    manager = MCPManager(registry=registry, connection_factory=factory)
+    manager.add_config(CFG)
+    await manager.start_server("demo")
+    assert registry.list_tools() == ["mcp__demo__echo"]
+    assert [tool["name"] for tool in manager._runtimes["demo"].tools] == ["echo"]
+    await manager.stop_server("demo")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("http", [True, False])
+async def test_start_uses_private_transport_copy_without_expanding_metadata(monkeypatch, http):
+    reference = "${env:MAGI_EXPLICIT}"
+    monkeypatch.setenv("MAGI_EXPLICIT", "start-credential")
+    transport = (
+        {"kind": "http", "url": "https://example.test", "headers": {"Authorization": "Bearer " + reference}}
+        if http else {"kind": "stdio", "command": "x", "env": {"TOKEN": reference}}
+    )
+    original = MCPServerConfig.model_validate({
+        "server": {"id": "demo", "name": reference}, "transport": transport,
+    })
+    active = []
+
+    def connect(config):
+        active.append(config)
+        return StubConnection([])
+
+    manager = MCPManager(registry=ToolRegistry(), connection_factory=connect)
+    manager.add_config(original)
+    try:
+        for credential in ("start-credential", "rotated-credential"):
+            monkeypatch.setenv("MAGI_EXPLICIT", credential)
+            await manager.start_server("demo")
+            assert active[-1].server.name == reference
+            assert credential in active[-1].transport.model_dump_json()
+            assert credential not in manager.list_configs()[0].model_dump_json()
+            await manager.stop_server("demo")
+        monkeypatch.delenv("MAGI_EXPLICIT")
+        with pytest.raises(ValueError, match="unset"):
+            await manager.start_server("demo")
+        assert not manager.is_running("demo") and len(active) == 2
+    finally:
+        await manager.stop_server("demo")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["args", "cwd", "command", "url"])
+async def test_environment_cannot_select_a_connection_target(monkeypatch, target):
+    monkeypatch.setenv("MAGI_EXPLICIT", "hidden destination")
+    placeholder = "${env:MAGI_EXPLICIT}"
+    payload = {"kind": "http", "url": placeholder} if target == "url" else {
+        "kind": "stdio", "command": "x", target: [placeholder] if target == "args" else placeholder,
+    }
+    cfg = MCPServerConfig.model_validate({"server": {"id": "demo", "name": "Demo"}, "transport": payload})
+    manager = MCPManager(registry=ToolRegistry(), connection_factory=lambda _: pytest.fail("unexpected start"))
+    manager.add_config(cfg)
+    with pytest.raises(ValueError, match="environment references"):
+        await manager.start_server("demo")
+    assert not manager.is_running("demo")

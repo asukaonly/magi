@@ -11,7 +11,8 @@ import pytest
 
 from magi.agent import message_utils
 from magi.agent.execution.function_calling.model_capability_flow import _messages_contain_images
-from magi.agent.task_agents.common import CapabilitySelection, PreparedAgentRunRequest
+from magi.agent.task_agents.common import CapabilitySelection
+from magi.agent.task_agents.handlers.contracts import PreparedAgentRunRequest
 from magi.agent.task_agents.handlers.contracts import ChatReplyContext
 from magi.agent.task_agents.handlers.handlers import AgentRunHandler
 from magi.chat.attachment_storage import LocalChatAttachmentStorage

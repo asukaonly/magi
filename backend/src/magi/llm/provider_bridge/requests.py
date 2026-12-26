@@ -16,6 +16,7 @@ from .logging import (
     summarize_raw_provider_response as _summarize_raw_provider_response,
     truncate_provider_response as _truncate_provider_response,
 )
+from .tool_protocol import anthropic_tool_options
 from .models import ProviderResponse
 from ..background_budget import (
     BackgroundBudgetExceededError,
@@ -34,7 +35,7 @@ class _PluginResponseProviderProtocol(Protocol):
 class _ProviderBridgeRequestHostProtocol(Protocol):
     llm: Any
 
-    async def check_dispatch(self) -> None: ...
+    async def dispatch_timeout(self, requested: float | None) -> float | None: ...
 
     def is_anthropic(self) -> bool: ...
 
@@ -84,11 +85,6 @@ class _ChatResponseRequest:
     timeout_seconds: Optional[float]
     event_context: Optional[Dict[str, Any]]
     cache_system: bool
-    single_attempt: bool
-
-    def sdk_client(self, client: Any) -> Any:
-        """Override retries for this request only, preserving the shared HTTP pool."""
-        return client.with_options(max_retries=0) if self.single_attempt else client
 
 
 def _log_provider_test_request(
@@ -187,7 +183,6 @@ class ProviderBridgeRequestMixin:
         timeout_seconds: Optional[float],
         event_context: Optional[Dict[str, Any]],
         cache_system: bool = False,
-        single_attempt: bool = False,
         before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> ProviderResponse:
         host = cast(_ProviderBridgeRequestHostProtocol, self)
@@ -203,7 +198,7 @@ class ProviderBridgeRequestMixin:
             raise BackgroundBudgetExceededError(budget_decision)
         if before_dispatch is not None:
             await before_dispatch()
-        await host.check_dispatch()
+        timeout_seconds = await host.dispatch_timeout(timeout_seconds)
         if getattr(host.llm, "is_plugin_provider", False) is True:
             return await cast(_PluginResponseProviderProtocol, host.llm).invoke_response(
                 system_prompt=system_prompt,
@@ -227,7 +222,6 @@ class ProviderBridgeRequestMixin:
             timeout_seconds=timeout_seconds,
             event_context=event_context,
             cache_system=cache_system,
-            single_attempt=single_attempt,
         )
         if host.is_anthropic():
             return await self._chat_response_anthropic(host, request)
@@ -246,7 +240,7 @@ class ProviderBridgeRequestMixin:
             request=anthropic_kwargs,
         )
         capture_billing_context(request.event_context, anthropic_kwargs)
-        response = await request.sdk_client(host.llm._client).messages.create(**anthropic_kwargs)
+        response = await host.llm._client.messages.create(**anthropic_kwargs)
         RawProviderResponseLogger(host.llm, request.event_context).log_response(response)
         if hasattr(response, "content"):
             parsed_response = host._parse_anthropic_response(response)
@@ -279,7 +273,9 @@ class ProviderBridgeRequestMixin:
             request=chat_kwargs,
         )
         capture_billing_context(request.event_context, chat_kwargs)
-        response = await create_completion(request.sdk_client(host.llm._client), **chat_kwargs)
+        response = await create_completion(
+            host.llm._client, provider=getattr(host.llm, "provider_name", ""), **chat_kwargs
+        )
 
         RawProviderResponseLogger(host.llm, request.event_context).log_response(response)
         raw_response_summary = _summarize_raw_provider_response(response)
@@ -392,7 +388,7 @@ class ProviderBridgeRequestMixin:
         )
         if not budget_decision.allowed:
             raise BackgroundBudgetExceededError(budget_decision)
-        await host.check_dispatch()
+        timeout_seconds = await host.dispatch_timeout(timeout_seconds)
         if getattr(host.llm, "is_plugin_provider", False) is True:
             return await cast(_PluginResponseProviderProtocol, host.llm).invoke_response(
                 system_prompt=system_prompt,
@@ -413,8 +409,7 @@ class ProviderBridgeRequestMixin:
                 "temperature": temperature,
                 "system": host._cache_marked_system(system_prompt),
                 "messages": api_messages,
-                "tools": tools if tools else None,
-                "timeout": timeout_seconds,
+                **anthropic_tool_options(tools, timeout_seconds),
             }
             anthropic_kwargs = host._apply_provider_options(
                 anthropic_kwargs, thinking_depth
@@ -444,6 +439,8 @@ class ProviderBridgeRequestMixin:
         kwargs = host._apply_cache_routing(kwargs, event_context)
 
         capture_billing_context(event_context, kwargs)
-        response = await create_completion(host.llm._client,**kwargs)
+        response = await create_completion(
+            host.llm._client, provider=getattr(host.llm, "provider_name", ""), **kwargs
+        )
         RawProviderResponseLogger(host.llm, event_context).log_response(response)
         return host._parse_openai_response(response)

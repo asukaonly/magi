@@ -73,6 +73,7 @@ class OpenAIAdapter(LLMAdapter):
         client_kwargs: Dict[str, Any] = {
             "api_key": api_key or "magi-keyless-custom",
             "timeout": timeout,
+            "max_retries": 0,
             "http_client": http_client,
         }
         if api_endpoint:
@@ -114,7 +115,8 @@ class OpenAIAdapter(LLMAdapter):
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
 
-        response = await create_completion(self._client,
+        response = await create_completion(
+            self._client, provider=self.provider_name,
             model=self._model,
             messages=messages,
             max_tokens=max_tokens,
@@ -141,7 +143,8 @@ class OpenAIAdapter(LLMAdapter):
         Yields:
             Text chunks
         """
-        stream = await create_completion(self._client,
+        stream = await create_completion(
+            self._client, provider=self.provider_name,
             model=self._model,
             messages=[{"role": "user", "content": prompt}],
             max_tokens=max_tokens,
@@ -181,7 +184,8 @@ class OpenAIAdapter(LLMAdapter):
         Returns:
             Assistant response
         """
-        response = await create_completion(self._client,
+        response = await create_completion(
+            self._client, provider=self.provider_name,
             model=self._model,
             messages=messages,
             max_tokens=max_tokens,
@@ -212,7 +216,8 @@ class OpenAIAdapter(LLMAdapter):
         Yields:
             Text chunks
         """
-        stream = await create_completion(self._client,
+        stream = await create_completion(
+            self._client, provider=self.provider_name,
             model=self._model,
             messages=messages,
             max_tokens=max_tokens,

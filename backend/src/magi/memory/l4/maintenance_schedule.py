@@ -23,6 +23,7 @@ from ...scheduler.contracts import (
 )
 from ...scheduler.service import SchedulerService
 from ..provider import get_unified_memory
+from .learning.extraction import adaptive_extraction_threshold
 from .source_event_governance import active_skill_predicate
 
 logger = get_logger(__name__)
@@ -44,7 +45,7 @@ class _MaintenanceStats:
 async def handle_l4_maintenance(context: ScheduledExecutionContext) -> ScheduledExecutionResult:
     _ = context
     cfg = get_config().agent.memory.l4
-    if not cfg.maintenance_enabled:
+    if not cfg.enabled or not cfg.maintenance_enabled:
         return ScheduledExecutionResult(
             success=True, message="l4_maintenance_disabled_skip", stats={}
         )
@@ -148,19 +149,23 @@ async def _decay_breakers(db, *, now, cfg, stats) -> None:
 
 
 async def _check_pending_traces(db, *, cfg, stats) -> None:
-    threshold = int(cfg.strategy_extraction_threshold) * 2
+    if not cfg.skill_extraction_enabled:
+        return
     async with db.execute(
         f"""
-        SELECT skills.skill_id, skills.skill_name, skills.pending_trace_count
+        SELECT skills.skill_id, skills.skill_name, skills.pending_trace_count, skills.total_attempts
         FROM procedural_skills AS skills
         WHERE skills.pending_trace_count > ?
           AND {active_skill_predicate("skills")}
         """,
-        (threshold,),
+        (cfg.strategy_extraction_threshold * 2,),
     ) as cur:
         rows = await cur.fetchall()
     for row in rows:
-        skill_id, skill_name, pending = row[0], row[1], row[2]
+        skill_id, skill_name, pending, attempts = row
+        threshold = adaptive_extraction_threshold(cfg.strategy_extraction_threshold, attempts) * 2
+        if pending <= threshold:
+            continue
         logger.warning(
             "L4 skill pending_trace_count is stuck above threshold",
             skill_id=skill_id,
@@ -194,7 +199,7 @@ class L4MaintenanceScheduleContrib:
     async def register_schedules(self, scheduler: SchedulerService) -> None:
         scheduler.register_handler(ScheduledTargetType.MEMORY_L4_MAINTENANCE, handle_l4_maintenance)
         cfg = get_config().agent.memory.l4
-        if cfg.maintenance_enabled:
+        if cfg.enabled and cfg.maintenance_enabled:
             await scheduler.schedule_interval(
                 schedule_id=SCHEDULE_ID_L4_MAINTENANCE,
                 target_type=ScheduledTargetType.MEMORY_L4_MAINTENANCE,

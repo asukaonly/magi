@@ -21,15 +21,10 @@ def _make_context_with_memory_query(memory_query_port=None, *, env_vars=None):
 
 class TestFindRelevantToolsTool:
     @pytest.mark.asyncio
-    async def test_tool_recommends_against_bound_registry_not_global(self, monkeypatch) -> None:
-        import magi.tools.builtin.find_relevant_tools_tool as find_tools_module
+    async def test_tool_recommends_against_bound_registry_not_global(self) -> None:
         from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool
         from magi.tools.builtin.weather_tool import WeatherTool
         from magi.tools.registry import ToolRegistry
-
-        # Keep the module-level singleton empty to prove the tool uses the
-        # registry instance it was registered into.
-        monkeypatch.setattr(find_tools_module, "tool_registry", ToolRegistry())
 
         registry = ToolRegistry()
         registry.register(FindRelevantToolsTool)
@@ -41,7 +36,6 @@ class TestFindRelevantToolsTool:
         result = await tool.execute(
             {
                 "query": "I already know the trip was in Hangzhou on 2025-05-01 and now I need the weather.",
-                "current_tools": ["memory_query"],
                 "limit": 1,
             },
             _make_context_with_memory_query(memory_query_port=None),
@@ -49,7 +43,6 @@ class TestFindRelevantToolsTool:
 
         assert result.success is True
         assert result.data["recommended_tools"] == ["weather"]
-        assert result.data["tool_expansion"]["append_tools"] == ["weather"]
 
     @pytest.mark.asyncio
     async def test_tool_discovers_english_calendar_skill_from_chinese_query(self, tmp_path) -> None:
@@ -78,7 +71,6 @@ class TestFindRelevantToolsTool:
         result = await tool.execute(
             {
                 "query": "帮我找能看日程空档和会议安排的能力，也可能需要天气",
-                "current_tools": [],
                 "limit": 2,
             },
             _make_context_with_memory_query(memory_query_port=None),
@@ -92,7 +84,6 @@ class TestFindRelevantToolsTool:
         }
 
         metrics = result.data["discovery_metrics"]
-        assert metrics["cache_hit"] is False
         assert metrics["candidate_count"] == 2
         assert metrics["recommended_count"] == 2
         assert metrics["candidate_source_counts"] == {"builtin": 1, "skill": 1}
@@ -151,7 +142,6 @@ class TestFindRelevantToolsTool:
         assert search.call_args.kwargs["query"] == "calendar slots"
         assert result.success
         assert result.data["recommended_tools"] == ["calendar-availability", "web-search"]
-        assert result.data["tool_expansion"]["append_tools"] == ["calendar-availability", "web-search"]
 
     @pytest.mark.asyncio
     async def test_advisory_both_reranks_available_candidates_and_excludes_open_breakers(self):
@@ -203,11 +193,16 @@ class TestFindRelevantToolsTool:
                     SimpleNamespace(get_tool_advisory=advisory), env_vars={"session_id": "advised"}
                 ),
             )
-        assert search.call_count == 2
+            opted_out = await tool.execute(
+                params, _make_context_with_memory_query(
+                    SimpleNamespace(get_tool_advisory=advisory), env_vars={"session_id": "advised"}
+                ).model_copy(update={"allow_memory_lookup": False}),
+            )
+        assert search.call_count == 3
+        assert opted_out.data["recommended_tools"] == baseline.data["recommended_tools"]
         assert baseline.success and result.success
         assert baseline.data["recommended_tools"] == ["web-search", "web-fetch"]
         assert result.data["recommended_tools"] == ["weather", "web-fetch"]
-        assert result.data["tool_expansion"]["append_tools"] == ["weather", "web-fetch"]
         advisory.assert_awaited_once_with(
             tool_names=["web-search", "web-fetch", "weather"], task_context="weather lookup"
         )
@@ -216,13 +211,15 @@ class TestFindRelevantToolsTool:
         assert winner["l4_advisory"]["context_fit"] == 0.92
 
     @pytest.mark.asyncio
-    async def test_tool_discovery_filters_tools_not_allowed_by_context_permissions(self) -> None:
+    async def test_requestable_tool_needs_no_finder_grant_and_policy_is_live(self, monkeypatch) -> None:
         from magi.tools.builtin.bash_tool import BashTool
         from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool
         from magi.tools.registry import ToolRegistry
 
         registry = ToolRegistry()
         registry.register(FindRelevantToolsTool)
+        from magi.config import get_config
+        monkeypatch.setattr(get_config().tools.bash, "enabled", True)
         registry.register(BashTool)
         tool = registry.get_tool("find-relevant-tools")
 
@@ -230,16 +227,21 @@ class TestFindRelevantToolsTool:
 
         params = {"query": "run a shell command to inspect the local project", "limit": 1}
         context = _make_context_with_memory_query(env_vars={"session_id": "permission-check"})
-        context.permissions.append("dangerous_tools")
         allowed = await tool.execute(params, context)
-        context.permissions.remove("dangerous_tools")
-        denied = await tool.execute(params, context)
-        assert allowed.success and denied.success
         assert allowed.data["recommended_tools"] == ["bash"]
-        assert denied.data["recommended_tools"] == []
-        assert denied.data["tool_expansion"]["append_tools"] == []
-        assert denied.data["discovery_metrics"]["cache_hit"] is False
-        assert denied.data["discovery_metrics"]["candidate_count"] == 1
+        assert context.permissions == ["authenticated"]
+        assert "current_tools" not in {param.name for param in tool.schema.parameters}
+
+        for policy in (
+            {"may_request_tool": lambda name: name != "bash"},
+            {"execution_preset": "background"},
+            {"discovery_exclusions": frozenset({"bash"})},
+        ):
+            denied = await tool.execute(params, context.model_copy(update=policy))
+            assert denied.data["recommended_tools"] == []
+        monkeypatch.setattr(get_config().tools.bash, "enabled", False)
+        disabled = await tool.execute(params, context)
+        assert disabled.data["recommended_tools"] == []
 
     @pytest.mark.asyncio
     async def test_tool_discovers_readonly_mcp_tool(self) -> None:
@@ -269,7 +271,6 @@ class TestFindRelevantToolsTool:
         result = await tool.execute(
             {
                 "query": "calendar meeting availability",
-                "current_tools": [],
                 "limit": 1,
             },
             _make_context_with_memory_query(memory_query_port=None),
@@ -281,7 +282,7 @@ class TestFindRelevantToolsTool:
 
 
     @pytest.mark.asyncio
-    async def test_tool_discovery_reuses_same_session_cache(self, monkeypatch) -> None:
+    async def test_tool_discovery_rechecks_role_on_every_request(self, monkeypatch) -> None:
         from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool
         from magi.tools.builtin.weather_tool import WeatherTool
         from magi.tools.discovery_index import ToolDiscoveryIndex
@@ -308,21 +309,19 @@ class TestFindRelevantToolsTool:
         )
         params = {
             "query": "weather forecast for a city",
-            "current_tools": [],
             "limit": 1,
         }
 
         first = await tool.execute(params, ctx)
+        monkeypatch.setattr(registry.get_tool("weather").get_schema(), "allowed_roles", ["admin"])
         second = await tool.execute(params, ctx)
 
         assert first.data["recommended_tools"] == ["weather"]
-        assert second.data["recommended_tools"] == ["weather"]
-        assert first.data["discovery_metrics"]["cache_hit"] is False
-        assert second.data["discovery_metrics"]["cache_hit"] is True
-        assert call_count == 1
+        assert second.data["recommended_tools"] == []
+        assert call_count == 2
 
     @pytest.mark.asyncio
-    async def test_tool_discovery_cache_invalidates_when_registry_changes(self, monkeypatch, tmp_path) -> None:
+    async def test_tool_discovery_observes_catalog_changes(self, monkeypatch, tmp_path) -> None:
         from magi.skills.schema import SkillMetadata
         from magi.tools.builtin.find_relevant_tools_tool import FindRelevantToolsTool
         from magi.tools.builtin.weather_tool import WeatherTool
@@ -350,7 +349,6 @@ class TestFindRelevantToolsTool:
         )
         params = {
             "query": "weather forecast",
-            "current_tools": [],
             "limit": 1,
         }
 
@@ -368,8 +366,7 @@ class TestFindRelevantToolsTool:
         )
         second = await tool.execute(params, ctx)
 
-        assert first.data["discovery_metrics"]["cache_hit"] is False
-        assert second.data["discovery_metrics"]["cache_hit"] is False
+        assert second.data["discovery_metrics"]["candidate_count"] > first.data["discovery_metrics"]["candidate_count"]
         assert call_count == 2
 
     @pytest.mark.asyncio
@@ -394,5 +391,4 @@ class TestFindRelevantToolsTool:
         )
 
         assert result.success is True
-        assert set(result.data["tool_expansion"]["append_tools"]) == set(names)
         assert result.data["discovery_metrics"]["recommended_count"] == 4

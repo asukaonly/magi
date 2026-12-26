@@ -85,15 +85,17 @@ def test_agent_formatter_preserves_actionable_worker_states_and_bounds_batch_siz
         },
         {"worker_id": "outside-limit", "status": "running"},
     ]
-    compact = formatter({"workers": workers, "parent_run_id": "parent-1", "parallel": True})
+    compact = formatter({"children": workers, "parent_run_id": "parent-1", "parallel": True})
     assert compact["worker_count"] == 4
+    assert compact["remaining_worker_ids"] == ["outside-limit"]
+    assert compact["needs_await"]
     assert compact["parent_run_id"] == "parent-1"
     assert compact["parallel"] is True
-    assert [row["worker_id"] for row in compact["workers"]] == ["complete", "pending", "failed"]
-    complete, pending, failed = compact["workers"]
+    assert [row["worker_id"] for row in compact["children"]] == ["complete", "pending", "failed"]
+    complete, pending, failed = compact["children"]
     assert complete["child_result"] == workers[0]["result"]
     assert complete["child_run_id"] == "child-1" and complete["preset"] == "read_only"
-    assert [row["needs_await"] for row in compact["workers"]] == [False, True, False]
+    assert [row["needs_await"] for row in compact["children"]] == [False, True, False]
     assert pending["child_result"] is None
     assert (failed["error"], failed["failure_reason"]) == (
         "Repository unavailable",

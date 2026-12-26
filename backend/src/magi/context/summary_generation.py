@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 
 from magi.llm.window_budget import estimate_context_tokens
 
@@ -63,7 +64,7 @@ async def generate_cumulative_summary(
             remaining,
             system_prompt=system_prompt,
             input_limit=safe_input_limit,
-            build_prompt=lambda candidate, previous=cumulative_summary: build_prompt(previous, candidate),
+            build_prompt=partial(build_prompt, cumulative_summary),
         )
         prompt = build_prompt(cumulative_summary, chunk)
         generated = await call_chunk(

@@ -283,6 +283,10 @@ class MemoryQueryTool(Tool):
             mq = self._resolve_memory_query_port(context)
             if isinstance(mq, ToolResult):
                 return mq
+            if "user_id" in parameters or "session_id" in parameters:
+                return ToolResult(success=False, error="Memory scope is set by the host.", error_code="INVALID_PARAMETERS")
+            if not context.caller_user_id or not context.allow_memory_lookup:
+                return ToolResult(success=False, error="Memory lookup is unavailable.", error_code="POLICY_BLOCKED")
             request = self._build_memory_query_request(mq, parameters, context)
             personal = context.capabilities.personal_retrieval
             if personal is None:
@@ -315,13 +319,11 @@ class MemoryQueryTool(Tool):
         parameters: Dict[str, Any],
         context: ToolExecutionContext,
     ) -> Any:
-        user_id = context.invocation.principal_id if context.invocation else context.env_vars.get("user_id")
-        session_id = parameters.get("session_id")
         current_user_text = context.env_vars.get("current_user_text") or None
         return mq.build_query(
             query=parameters["query"],
-            user_id=user_id,
-            session_id=session_id,
+            user_id=context.caller_user_id,
+            session_id=None,
             time_range=parameters.get("time_range", {}),
             query_mode=parameters.get("query_mode"),
             source_filters=[],

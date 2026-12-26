@@ -5,30 +5,24 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Dict, List, Protocol, cast
 
 from ...core.logger import get_logger
 from ...tools.schema import ToolErrorCode, ToolExecutionContext, ToolResult
-from ..background.contracts import BackgroundTaskSpec, BackgroundTaskTriggerSource
-from ..cancel import EventCancelToken
-from ..execution.task_budget import reserve_task_worker_launches
-from .child_preset import (
+from ..background.manager import BackgroundTaskAdmissionBlockedError
+from ..background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource
+from magi.control.cancel import EventCancelToken
+from ...core.async_cleanup import finish_cleanup
+from ..execution.task_budget import current_task_budget, reserve_task_worker_launches
+from ..execution.child_preset import (
     ChildRunPreset,
     parent_reasoning_policy_from_env,
     parent_reasoning_state_from_env,
-    parse_child_preset,
     resolve_child_reasoning_policy,
 )
-from .worker_launch_options import (
-    _build_batch_worker_params,
-    _invalid_start_spec,
-    _resolve_batch_options,
-    _resolve_max_iterations,
-    _resolve_retry_count,
-    _validated_batch_workers,
-    _WorkerBatchOptions,
-)
+from .worker_launch_options import LaunchGroup, LaunchWorker, WorkerAssignment
 from .worker_prompting import WorkerPromptLayers
 from .worker_state import (
     WorkerRunState,
@@ -52,8 +46,9 @@ class _WorkerStartSpec:
     description: str
     prompt: str
     max_iterations: int
-    retry_count: int
     parent_context_summary: str
+    before_dispatch: Callable[[], Awaitable[None]] | None
+    allow_memory_lookup: bool
     turn_id: str | None
     user_id: str
     session_id: str
@@ -80,14 +75,11 @@ class _WorkerLaunchHostProtocol(Protocol):
 
     async def _start_worker(
         self,
-        parameters: Dict[str, Any],
-        context: ToolExecutionContext,
+        spec: _WorkerStartSpec,
         *,
         start_gate: asyncio.Event | None = None,
         defer_commit: bool = False,
     ) -> WorkerRunState | ToolResult: ...
-
-    def _normalize_preset(self, preset: str) -> str: ...
 
     def _resolve_tools_for_preset(self, preset: str) -> List[str]: ...
 
@@ -143,14 +135,16 @@ class WorkerLaunchMixin:
 
     async def _launch_worker(
         self,
-        parameters: Dict[str, Any],
+        request: LaunchWorker,
         context: ToolExecutionContext,
     ) -> ToolResult:
         host = cast(_WorkerLaunchHostProtocol, self)
-        run_in_background = bool(parameters.get("run_in_background", False))
-        if run_in_background:
-            return await self._launch_background_child(parameters, context)
-        run_state = await host._start_worker(parameters, context)
+        spec = _bind_worker(request, context, background=request.run_in_background)
+        if isinstance(spec, ToolResult):
+            return spec
+        if request.run_in_background:
+            return await self._launch_background([spec], context=context, parallel=True, single=True)
+        run_state = await host._start_worker(spec)
         if isinstance(run_state, ToolResult):
             return run_state
 
@@ -158,22 +152,8 @@ class WorkerLaunchMixin:
             await _await_foreground_worker(host, run_state)
         return host._build_run_result(run_state)
 
-    async def _launch_background_child(
-        self,
-        parameters: Dict[str, Any],
-        context: ToolExecutionContext,
-    ) -> ToolResult:
+    def _background_spec(self, spec: _WorkerStartSpec) -> BackgroundTaskSpec:
         host = cast(_WorkerLaunchHostProtocol, self)
-        manager = host._background_task_manager
-        if manager is None:
-            return ToolResult(
-                success=False,
-                error="Background child runtime is unavailable",
-                error_code=ToolErrorCode.EXECUTION_ERROR.value,
-            )
-        spec = _resolve_worker_start_spec(host, parameters, context)
-        if isinstance(spec, ToolResult):
-            return spec
         selected_tools = host._resolve_tools_for_preset(spec.preset.value)
         prompt_layers = host._build_worker_prompt_layers(
             worker_id="background",
@@ -181,39 +161,75 @@ class WorkerLaunchMixin:
             description=spec.description,
             selected_tools=selected_tools,
         )
-        await reserve_task_worker_launches(1)
-        task = await manager.enqueue(
-            BackgroundTaskSpec(
-                user_id=spec.user_id,
-                session_id=spec.session_id,
-                origin_turn_id=spec.turn_id or "",
-                title=spec.description,
-                goal=spec.prompt,
-                selected_tools=selected_tools,
-                system_prompt=prompt_layers.system_prompt,
-                working_context=prompt_layers.working_context,
-                ephemeral_context=spec.parent_context_summary or None,
-                execution_preset=f"child_{spec.preset.value}",
-                reasoning_policy=spec.reasoning_policy.to_dict(),
-                parent_run_id=spec.parent_run_id,
-                final_response_json_mode=True,
-                workspace_path=spec.execution_workspace,
-                trigger_source=BackgroundTaskTriggerSource.RULE,
-                max_iterations=spec.max_iterations,
-                task_budget_root_turn_id=spec.turn_id,
-                context_sources=(
-                    {
-                        "provider": "child_run",
-                        "preset": spec.preset.value,
-                        "parent_run_id": spec.parent_run_id,
-                        "ownership": "background",
-                    },
-                ),
-            )
+        return BackgroundTaskSpec(
+            user_id=spec.user_id,
+            session_id=spec.session_id,
+            origin_turn_id=spec.turn_id or "",
+            title=spec.description,
+            goal=spec.prompt,
+            selected_tools=selected_tools,
+            system_prompt=prompt_layers.system_prompt,
+            working_context=prompt_layers.working_context,
+            ephemeral_context=spec.parent_context_summary or None,
+            before_dispatch=spec.before_dispatch,
+            allow_memory_lookup=spec.allow_memory_lookup,
+            execution_preset=f"child_{spec.preset.value}",
+            reasoning_policy=spec.reasoning_policy.to_dict(),
+            parent_run_id=spec.parent_run_id,
+            final_response_json_mode=True,
+            workspace_path=spec.execution_workspace,
+            trigger_source=BackgroundTaskTriggerSource.RULE,
+            max_iterations=spec.max_iterations,
+            task_budget_root_turn_id=spec.turn_id,
+            context_sources=(
+                {
+                    "provider": "child_run",
+                    "preset": spec.preset.value,
+                    "parent_run_id": spec.parent_run_id,
+                    "ownership": "background",
+                },
+            ),
         )
-        return ToolResult(
-            success=True,
-            data={
+
+    async def _launch_background(
+        self,
+        specs: list[_WorkerStartSpec],
+        *,
+        context: ToolExecutionContext,
+        parallel: bool,
+        single: bool,
+    ) -> ToolResult:
+        manager = cast(_WorkerLaunchHostProtocol, self)._background_task_manager
+        if manager is None:
+            return ToolResult(
+                success=False, error="Background child runtime is unavailable",
+                error_code=ToolErrorCode.EXECUTION_ERROR.value,
+            )
+        prepared = [self._background_spec(spec) for spec in specs]
+
+        async def admit() -> list[BackgroundTask]:
+            budget = current_task_budget()
+            if budget is not None:
+                await budget.reserve_worker_launches(len(prepared))
+            try:
+                admitted: list[BackgroundTask] = await manager.enqueue_group(
+                    prepared, parallel=parallel, cancel_token=context.cancellation,
+                )
+                return admitted
+            except BaseException:
+                if budget is not None:
+                    await budget.release_worker_launches(len(prepared))
+                raise
+
+        try:
+            tasks = await finish_cleanup(admit())
+        except BackgroundTaskAdmissionBlockedError as exc:
+            return ToolResult(
+                success=False, error=str(exc), error_code=ToolErrorCode.POLICY_BLOCKED.value,
+                metadata={"effect_state": "none"},
+            )
+        children = [
+            {
                 "worker_id": task.task_id,
                 "child_run_id": task.task_id,
                 "status": task.status.value,
@@ -223,13 +239,20 @@ class WorkerLaunchMixin:
                 "needs_await": True,
                 "ownership": "background",
                 "parent_run_id": spec.parent_run_id,
-            },
-        )
+            }
+            for spec, task in zip(specs, tasks, strict=True)
+        ]
+        if single:
+            return ToolResult(success=True, data=children[0])
+        return ToolResult(success=True, data={
+            "status": "pending", "children": children, "needs_await": True,
+            "worker_ids": [task.task_id for task in tasks], "worker_count": len(tasks),
+            "run_in_background": True, "parallel": parallel,
+        })
 
     async def _start_worker(
         self,
-        parameters: Dict[str, Any],
-        context: ToolExecutionContext,
+        spec: _WorkerStartSpec,
         *,
         start_gate: asyncio.Event | None = None,
         defer_commit: bool = False,
@@ -241,10 +264,6 @@ class WorkerLaunchMixin:
                 error="Agent tool is not configured with an LLM adapter",
                 error_code=ToolErrorCode.EXECUTION_ERROR.value,
             )
-
-        spec = _resolve_worker_start_spec(host, parameters, context)
-        if isinstance(spec, ToolResult):
-            return spec
 
         run_state = _build_worker_run_state(spec)
 
@@ -296,82 +315,38 @@ class WorkerLaunchMixin:
 
     async def _launch_workers_batch(
         self,
-        parameters: Dict[str, Any],
+        options: LaunchGroup,
         context: ToolExecutionContext,
     ) -> ToolResult:
         host = cast(_WorkerLaunchHostProtocol, self)
-        workers = _validated_batch_workers(parameters)
-        if isinstance(workers, ToolResult):
-            return workers
-        options = _resolve_batch_options(parameters)
-        worker_params = _preflight_batch_workers(
-            host,
-            workers,
-            parameters=parameters,
-            context=context,
-            options=options,
-        )
-        if isinstance(worker_params, ToolResult):
-            return worker_params
+        specs: list[_WorkerStartSpec] = []
+        for assignment in options.assignments():
+            spec = _bind_worker(assignment, context, background=options.run_in_background)
+            if isinstance(spec, ToolResult):
+                return spec
+            specs.append(spec)
         if options.run_in_background:
-            return await self._launch_background_batch(worker_params, context)
-        run_states = await self._start_batch_workers(
-            worker_params,
-            context=context,
-            options=options,
-        )
+            return await self._launch_background(specs, context=context, parallel=options.parallel, single=False)
+        run_states = await self._start_batch_workers(specs, options=options)
         if isinstance(run_states, ToolResult):
             return run_states
         await _await_parallel_batch_if_needed(host, run_states, options)
         return _build_batch_result(host, run_states, options)
 
-    async def _launch_background_batch(
-        self,
-        worker_params: List[Dict[str, Any]],
-        context: ToolExecutionContext,
-    ) -> ToolResult:
-        launched: list[dict[str, Any]] = []
-        for parameters in worker_params:
-            result = await self._launch_background_child(parameters, context)
-            if not result.success:
-                host = cast(_WorkerLaunchHostProtocol, self)
-                manager = host._background_task_manager
-                for child in launched:
-                    await manager.cancel(
-                        str(child["child_run_id"]),
-                        reason="background_child_batch_rollback",
-                    )
-                return result
-            if isinstance(result.data, dict):
-                launched.append(dict(result.data))
-        return ToolResult(
-            success=True,
-            data={
-                "status": "pending",
-                "children": launched,
-                "worker_ids": [item["worker_id"] for item in launched],
-                "worker_count": len(launched),
-                "run_in_background": True,
-                "parallel": True,
-            },
-        )
-
     async def _start_batch_workers(
         self,
-        worker_params: List[Dict[str, Any]],
+        specs: list[_WorkerStartSpec],
         *,
-        context: ToolExecutionContext,
-        options: _WorkerBatchOptions,
+        options: LaunchGroup,
     ) -> List[WorkerRunState] | ToolResult:
         host = cast(_WorkerLaunchHostProtocol, self)
         run_states: List[WorkerRunState] = []
         start_gates: List[asyncio.Event] = []
         try:
-            for parameters in worker_params:
+            for spec in specs:
                 start_gate = asyncio.Event()
                 run_state = await host._start_worker(
-                    parameters,
-                    context,
+                    spec,
                     start_gate=start_gate,
                     defer_commit=True,
                 )
@@ -400,7 +375,7 @@ class WorkerLaunchMixin:
             )
             raise
 
-        if options.run_in_background or options.parallel:
+        if options.parallel:
             for start_gate in start_gates:
                 start_gate.set()
             return run_states
@@ -419,42 +394,38 @@ class WorkerLaunchMixin:
         return run_states
 
 
-def _resolve_worker_start_spec(
-    host: _WorkerLaunchHostProtocol,
-    parameters: Dict[str, Any],
+def _bind_worker(
+    assignment: WorkerAssignment,
     context: ToolExecutionContext,
+    *,
+    background: bool,
 ) -> _WorkerStartSpec | ToolResult:
-    preset = parse_child_preset(parameters.get("preset", ChildRunPreset.DEFAULT.value))
-    if preset is None:
+    preset = assignment.preset
+    if context.execution_preset != "chat" and preset is ChildRunPreset.WORKSPACE_WRITE:
         return ToolResult(
             success=False,
-            error="Unsupported preset. Expected default, read_only, workspace_write, or review",
+            error="A delegated run cannot grant workspace edits to another run",
+            error_code=ToolErrorCode.POLICY_BLOCKED.value,
+        )
+    user_id = str(context.env_vars.get("user_id") or "").strip()
+    parent_type, parent_id = _resolve_parent_task_agent(context, user_id)
+    parent_run_id, run_revision = _resolve_run_identity(context)
+    if background and not (
+        user_id and parent_run_id and str(context.env_vars.get("session_id") or "").strip()
+    ):
+        return ToolResult(
+            success=False, error="Background children require an authenticated parent run",
             error_code=ToolErrorCode.INVALID_PARAMETERS.value,
         )
 
-    user_id = str(context.env_vars.get("user_id", "unknown"))
-    parent_type, parent_id = _resolve_parent_task_agent(context, user_id)
-    parent_run_id, run_revision = _resolve_run_identity(context)
-    max_iterations = _resolve_max_iterations(parameters.get("max_iterations"))
-    if isinstance(max_iterations, ToolResult):
-        return max_iterations
-    retry_count = _resolve_retry_count(parameters.get("retry_count"))
-    if isinstance(retry_count, ToolResult):
-        return retry_count
-    description = parameters.get("description")
-    prompt = parameters.get("prompt")
-    if not isinstance(description, str) or not description.strip():
-        return _invalid_start_spec("description must be a non-empty string")
-    if not isinstance(prompt, str) or not prompt.strip():
-        return _invalid_start_spec("prompt must be a non-empty string")
-
     return _WorkerStartSpec(
         preset=preset,
-        description=description.strip(),
-        prompt=prompt.strip(),
-        max_iterations=max_iterations,
-        retry_count=retry_count,
-        parent_context_summary=str(parameters.get("parent_context_summary", "")).strip(),
+        description=assignment.description,
+        prompt=assignment.prompt,
+        max_iterations=assignment.max_iterations,
+        before_dispatch=context.before_dispatch,
+        allow_memory_lookup=context.allow_memory_lookup,
+        parent_context_summary=context.parent_dialogue if assignment.inherit_context else "",
         turn_id=optional_string(context.env_vars.get("turn_id")),
         user_id=user_id,
         session_id=str(context.env_vars.get("session_id", "")),
@@ -464,12 +435,8 @@ def _resolve_worker_start_spec(
         target_task_agent_id=parent_id,
         parent_run_id=parent_run_id,
         run_revision=run_revision,
-        ownership=("background" if bool(parameters.get("run_in_background", False)) else "parent"),
-        owner_run_id=(
-            None
-            if bool(parameters.get("run_in_background", False))
-            else parent_run_id
-        ),
+        ownership="background" if background else "parent",
+        owner_run_id=None if background else parent_run_id,
         reasoning_policy=resolve_child_reasoning_policy(
             preset=preset,
             parent_policy=parent_reasoning_policy_from_env(context.env_vars),
@@ -550,8 +517,9 @@ def _build_worker_run_state(spec: _WorkerStartSpec) -> WorkerRunState:
         user_message_generation=spec.user_message_generation,
         created_at=created_at,
         updated_at=created_at,
-        retry_count=spec.retry_count,
         parent_context_summary=spec.parent_context_summary,
+        before_dispatch=spec.before_dispatch,
+        allow_memory_lookup=spec.allow_memory_lookup,
         started_at_ms=int(created_at * 1000),
         started_monotonic=time.monotonic(),
         cancel_token=EventCancelToken(),
@@ -877,32 +845,12 @@ def _mark_cancelled_worker_state(run_state: WorkerRunState) -> None:
     run_state.completed_at = run_state.updated_at
 
 
-def _preflight_batch_workers(
-    host: _WorkerLaunchHostProtocol,
-    workers: List[Any],
-    *,
-    parameters: Dict[str, Any],
-    context: ToolExecutionContext,
-    options: _WorkerBatchOptions,
-) -> List[Dict[str, Any]] | ToolResult:
-    prepared: List[Dict[str, Any]] = []
-    for index, worker in enumerate(workers):
-        if not isinstance(worker, dict):
-            return _invalid_start_spec(f"workers[{index}] must be an object")
-        worker_params = _build_batch_worker_params(worker, parameters, options)
-        resolved = _resolve_worker_start_spec(host, worker_params, context)
-        if isinstance(resolved, ToolResult):
-            return _invalid_start_spec(f"workers[{index}]: {resolved.error}")
-        prepared.append(worker_params)
-    return prepared
-
-
 async def _await_parallel_batch_if_needed(
     host: _WorkerLaunchHostProtocol,
     run_states: List[WorkerRunState],
-    options: _WorkerBatchOptions,
+    options: LaunchGroup,
 ) -> None:
-    if options.run_in_background or not options.parallel:
+    if not options.parallel:
         return
     tasks = [state.task for state in run_states if state.task is not None]
     if tasks:
@@ -923,31 +871,19 @@ async def _await_parallel_batch_if_needed(
 def _build_batch_result(
     host: _WorkerLaunchHostProtocol,
     run_states: List[WorkerRunState],
-    options: _WorkerBatchOptions,
+    options: LaunchGroup,
 ) -> ToolResult:
-    data = _build_batch_result_data(run_states, options)
-    if options.run_in_background:
-        data["status"] = "running"
-        data["worker_ids"] = [state.worker_id for state in run_states]
-        return ToolResult(success=True, data=data)
-
-    data["workers"] = [host._serialize_run_state(state) for state in run_states]
+    data = {
+        "worker_count": len(run_states),
+        "run_in_background": False,
+        "parallel": options.parallel,
+        "worker_ids": [state.worker_id for state in run_states],
+        "children": [host._serialize_run_state(state) for state in run_states],
+    }
     all_success = all(state.status == "completed" for state in run_states)
     return ToolResult(
         success=all_success,
         data=data,
-        error=None if all_success else "Some workers failed",
+        error=None if all_success else "Some children did not complete",
         error_code=None if all_success else ToolErrorCode.EXECUTION_ERROR.value,
     )
-
-
-def _build_batch_result_data(
-    run_states: List[WorkerRunState],
-    options: _WorkerBatchOptions,
-) -> Dict[str, Any]:
-    data: Dict[str, Any] = {
-        "worker_count": len(run_states),
-        "run_in_background": options.run_in_background,
-        "parallel": options.parallel,
-    }
-    return data

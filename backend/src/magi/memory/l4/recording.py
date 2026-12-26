@@ -8,10 +8,13 @@ from typing import Any, Dict, List, Optional
 
 import aiosqlite
 
+from ...config.memory_models import MemoryL4Settings
 from ...core.sqlite import sqlite_connection_async
 from ..event_contracts import MemoryEvent
 from ..source_event_governance import govern_source_events_by_time_range
+from .learning.extraction import extraction_due
 from .learning.updates import (
+    NewSkillRecordState,
     UpdatedSkillRecordState,
     build_new_skill_record_state,
     build_updated_skill_record_state,
@@ -21,14 +24,14 @@ from .source_event_governance import (
     link_skill_source_event,
     skill_accepts_source_event,
 )
-from .storage.schema import MAX_TRACES_PER_SKILL
 from .storage.records import (
     insert_new_skill_record,
     sync_skill_fts,
     update_skill_record,
 )
-from .storage.serialization import adaptive_extraction_threshold, extract_skill_identity
-from .strategy_extraction import ExtractedStrategy, L4StrategyExtractor
+from .storage.serialization import extract_skill_identity
+from .learning.strategy import ExtractedStrategy
+from .strategy_extraction import L4StrategyExtractor
 from .strategy_operations import (
     enrich_with_recovery,
     get_duration_baseline,
@@ -46,7 +49,7 @@ class L4ProceduralRecordingMixin:
     db_path: str
     breaker_failure_threshold: int
     breaker_recovery_successes: int
-    _strategy_extraction_threshold: int
+    _memory_config_getter: Any | None
     _strategy_extractor: L4StrategyExtractor | None
 
     async def initialize(self) -> None:
@@ -62,8 +65,18 @@ class L4ProceduralRecordingMixin:
     ) -> None:
         raise NotImplementedError
 
+    def _learning_settings(self) -> MemoryL4Settings | None:
+        """An unavailable configured policy never grants permission to learn."""
+        if self._memory_config_getter is None:
+            return MemoryL4Settings()
+        config = self._current_memory_config()
+        return config.l4 if config is not None else None
+
     async def record_memory_event(self, event: MemoryEvent) -> Optional[str]:
         """Update procedural memory based on a normalized event."""
+        settings = self._learning_settings()
+        if settings is None or not settings.enabled:
+            return None
         identity = self._extract_skill_identity(event)
         if identity is None:
             return None
@@ -157,7 +170,6 @@ class L4ProceduralRecordingMixin:
         skill_id = f"skill_{uuid.uuid4().hex}"
         skill_name: str = identity["skill_name"]
         skill_category: str = identity["skill_category"]
-        optimized_prompt: Optional[str] = identity["optimized_prompt"]
         record_state = build_new_skill_record_state(
             success=identity["success"],
             duration_ms=identity["duration_ms"],
@@ -171,7 +183,6 @@ class L4ProceduralRecordingMixin:
             skill_category=skill_category,
             skill_type=identity["skill_type"],
             record_state=record_state,
-            optimized_prompt=optimized_prompt,
             event_id=event.event_id,
             event_timestamp=float(event.timestamp),
             now=now,
@@ -195,13 +206,16 @@ class L4ProceduralRecordingMixin:
             skill_id=skill_id,
             skill_name=skill_name,
             skill_category=skill_category,
-            optimized_prompt=optimized_prompt,
+            optimized_prompt=None,
             replace_existing=False,
         )
         await db.commit()
         await self._schedule_skill_embedding(
             skill_id=skill_id, skill_name=skill_name,
-            skill_category=skill_category, optimized_prompt=optimized_prompt,
+            skill_category=skill_category, optimized_prompt=None,
+        )
+        await self._consider_strategy(
+            skill_id=skill_id, skill_name=skill_name, skill_category=skill_category, record_state=record_state,
         )
         return skill_id
 
@@ -227,13 +241,11 @@ class L4ProceduralRecordingMixin:
         skill_id = str(existing["skill_id"])
         skill_name: str = identity["skill_name"]
         skill_category: str = identity["skill_category"]
-        optimized_prompt: Optional[str] = identity["optimized_prompt"]
-        effective_prompt = optimized_prompt or existing["optimized_prompt"]
+        effective_prompt = existing["optimized_prompt"]
         await update_skill_record(
             db,
             skill_id=skill_id,
             record_state=record_state,
-            optimized_prompt=optimized_prompt,
             event_timestamp=float(event.timestamp),
             now=now,
         )
@@ -264,7 +276,7 @@ class L4ProceduralRecordingMixin:
             skill_id=skill_id, skill_name=skill_name,
             skill_category=skill_category, optimized_prompt=effective_prompt,
         )
-        await self._maybe_extract_updated_strategy(
+        await self._consider_strategy(
             skill_id=skill_id,
             skill_name=skill_name,
             skill_category=skill_category,
@@ -272,38 +284,27 @@ class L4ProceduralRecordingMixin:
         )
         return skill_id
 
-    async def _maybe_extract_updated_strategy(
-        self,
-        *,
-        skill_id: str,
-        skill_name: str,
-        skill_category: str,
-        record_state: UpdatedSkillRecordState,
+    async def _consider_strategy(
+        self, *, skill_id: str, skill_name: str, skill_category: str,
+        record_state: NewSkillRecordState | UpdatedSkillRecordState,
     ) -> None:
-        adaptive_threshold = self._adaptive_extraction_threshold(
-            self._strategy_extraction_threshold,
-            record_state.total_attempts,
-        )
-        if (
-            record_state.pending_trace_count < adaptive_threshold
-            and not record_state.breaker_just_opened
-        ):
-            return
-        await self._maybe_extract_strategy(
-            skill_id=skill_id,
-            skill_name=skill_name,
-            skill_category=skill_category,
-            total_attempts=record_state.total_attempts,
-            success_rate=record_state.success_rate,
-        )
+        def permitted() -> bool:
+            return extraction_due(
+                self._learning_settings(), attempts=record_state.total_attempts,
+                pending=record_state.pending_trace_count, breaker_opened=record_state.breaker_just_opened,
+            )
 
-    @staticmethod
-    def _adaptive_extraction_threshold(
-        base_threshold: int,
-        total_attempts: int,
-    ) -> int:
-        """Scale extraction threshold with usage volume."""
-        return min(MAX_TRACES_PER_SKILL, adaptive_extraction_threshold(base_threshold, total_attempts))
+        if not self._strategy_extractor or not permitted():
+            return
+        published = await maybe_extract_strategy(
+            db_path=self.db_path, strategy_extractor=self._strategy_extractor, permitted=permitted,
+            skill_id=skill_id, skill_name=skill_name, skill_category=skill_category,
+            total_attempts=record_state.total_attempts, success_rate=record_state.success_rate,
+        )
+        if published:
+            await self._schedule_skill_embedding(
+                skill_id=skill_id, skill_name=skill_name, skill_category=skill_category, optimized_prompt=None,
+            )
 
     async def _stratified_traces(
         self,
@@ -320,31 +321,6 @@ class L4ProceduralRecordingMixin:
         event: MemoryEvent,
     ) -> Optional[Dict[str, Any]]:
         return extract_skill_identity(event)
-
-    async def _maybe_extract_strategy(
-        self,
-        *,
-        skill_id: str,
-        skill_name: str,
-        skill_category: str,
-        total_attempts: int,
-        success_rate: float,
-    ) -> None:
-        """Conditionally run LLM strategy extraction and persist the result."""
-        published = await maybe_extract_strategy(
-            db_path=self.db_path,
-            strategy_extractor=self._strategy_extractor,
-            skill_id=skill_id,
-            skill_name=skill_name,
-            skill_category=skill_category,
-            total_attempts=total_attempts,
-            success_rate=success_rate,
-        )
-        if published:
-            await self._schedule_skill_embedding(
-                skill_id=skill_id, skill_name=skill_name,
-                skill_category=skill_category, optimized_prompt=None,
-            )
 
     async def _get_duration_baseline(self, skill_id: str) -> Dict[str, float]:
         """Return avg and p95 execution times for a skill."""
@@ -369,7 +345,13 @@ class L4ProceduralRecordingMixin:
         strategy: ExtractedStrategy,
     ) -> None:
         """Write extracted strategy to the procedural_skills row and reset pending count."""
-        published = await persist_strategy(db_path=self.db_path, skill_id=skill_id, strategy=strategy)
+        def permitted() -> bool:
+            settings = self._learning_settings()
+            return bool(settings and settings.enabled and settings.skill_extraction_enabled)
+
+        published = await persist_strategy(
+            db_path=self.db_path, skill_id=skill_id, strategy=strategy, permitted=permitted,
+        )
         if published:
             snapshot = await self._skill_embedding_snapshot(skill_id=skill_id, display_skill_name="")
             if snapshot is not None:

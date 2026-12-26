@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from magi.control.run_control import RunControl
 from magi.core.chat_expression import is_memory_call_text
+from magi.llm.provider_bridge.tool_protocol import discard_narration
 from magi.i18n import t
 from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, get_stream_sink
 from magi.memory.evidence.recall import requests_prior_reply
@@ -38,8 +39,8 @@ _PROTOCOL_TEXT = re.compile(
 )
 
 
-def _message(key: str, **values: object) -> str:
-    return str(t(f"chat.lookup.{key}", **values))
+def _message(key: str, *, excerpt: str = "", count: int = 0) -> str:
+    return t(f"chat.lookup.{key}", excerpt=excerpt, count=count)
 
 
 def _recall(result: ToolCallResult) -> dict[str, Any]:
@@ -77,23 +78,16 @@ async def guard_printed_lookup(response: dict[str, Any]) -> None:
     """Sanitize a printed invocation before the transcript, journal and final reply."""
     assistant = response.get("assistant_message")
     content = response.get("content") or (assistant.get("content") if isinstance(assistant, dict) else "")
-    # The plain-text provider parser assigns these IDs to XML-shaped output.
-    # It cannot grant permission to turn an example into a personal data read.
-    synthetic = any(
-        str(getattr(call, "id", "")).startswith("legacy_call_")
-        and getattr(call, "name", "") == "memory_query"
-        for call in response.get("tool_calls") or []
-    ) and not (isinstance(assistant, dict) and assistant.get("tool_calls"))
-    if synthetic:
-        response.pop("tool_calls")
-    elif not isinstance(content, str) or not is_memory_call_text(content):
+    if not response.pop("printed_memory_lookup", False) and not (
+        isinstance(content, str) and is_memory_call_text(content)
+    ):
         return
     # A provider-native call still has to execute through the governed path.
     # Drop any duplicate narration containing its raw arguments.
     text = "" if response.get("tool_calls") else _message("unverified")
     response["content"] = text
     if isinstance(assistant, dict):
-        response["assistant_message"] = {**assistant, "content": text}
+        response["assistant_message"] = discard_narration(assistant)
     if text:
         await _replace_stream(text)
 
@@ -266,7 +260,7 @@ async def _attempt(
         return await asyncio.wait_for(
             FunctionCallingToolBatchExecutor._execute_tool_call_until_cancelled(
                 tool_call=call,
-                cancel_token=control.cancel_token,
+                cancel_token=control.abort_token,
                 invocation=host._execute_tool_call(
                     tool_call=call,
                     user_message=request.turn.text,
@@ -281,8 +275,9 @@ async def _attempt(
                     execution_agent_id=request.execution_agent_id,
                     iteration=state.iteration,
                     execution_workspace=request.execution_workspace,
-                    cancel_token=control.cancel_token,
+                    cancel_token=control.abort_token,
                     recent_messages=state.messages,
+                    allow_memory_lookup=state.allow_memory_lookup,
                 ),
             ),
             timeout=remaining,
@@ -348,7 +343,7 @@ async def execute_required_recall(
 
     deadline = time.monotonic() + _LOOKUP_BUDGET_SECONDS
     for attempt in range(2):
-        if await control.cancel_token.is_cancelled():
+        if await control.abort_token.is_cancelled():
             return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
         call = ToolCall(uuid4().hex, "memory_query", {"query": query, "retrieval_policy": "memory_only"})
         if state.journal:
@@ -364,7 +359,7 @@ async def execute_required_recall(
             return complete(_message("timeout"))
         result = await _attempt(host, state, request, control, call, deadline - started)
         finished = time.monotonic()
-        if await control.cancel_token.is_cancelled() or result.error_code == "CANCELLED":
+        if await control.abort_token.is_cancelled() or result.error_code == "CANCELLED":
             return FunctionCallingStepOutcome(status="cancelled", iteration=state.iteration)
         if finished >= deadline:
             result = ToolCallResult(call.id, call.name, False, error_code="TIMEOUT")

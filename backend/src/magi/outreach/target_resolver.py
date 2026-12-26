@@ -5,6 +5,7 @@ from typing import Any, Callable
 
 from magi_plugin_sdk.channels import ChannelTarget
 
+from ..channels.private_access import is_owner_binding, owner_reference
 from ..core.logger import get_logger
 from .contracts import OutreachIntent, ResolvedTargets
 
@@ -12,9 +13,7 @@ logger = get_logger(__name__)
 
 
 class TargetResolver:
-    """Desktop = origin session if it still exists; external = origin
-    external channel (via reverse session mapping), if any. No presence
-    signal exists, so routing is origin + validity only (see spec D3)."""
+    """A live mapping may confirm the original recipient, never add a new one."""
 
     def __init__(self, *, read_service_factory: Callable[[], Any], session_mapper: Any) -> None:
         self._read_service_factory = read_service_factory
@@ -39,21 +38,19 @@ class TargetResolver:
         if desktop_session_id is None:
             return ResolvedTargets()
 
-        external: ChannelTarget | None = None
-        try:
-            mapping = await self._session_mapper.lookup_by_session(session_id)
-        except Exception:
-            logger.warning("outreach: session mapping lookup failed", exc_info=True)
-            raise
-        if mapping is not None and getattr(mapping, "channel_type", None) and mapping.channel_type != "chat_sse":
+        if not intent.origin_owner_ref:
+            return ResolvedTargets(desktop_session_id=desktop_session_id)
+
+        mapping = await self._session_mapper.lookup_by_session(session_id)
+        external = None
+        if (is_owner_binding(mapping) and mapping.channel_type != "chat_sse"
+                and mapping.magi_session_id == session_id and mapping.magi_user_id == intent.user_id
+                and owner_reference(mapping) == intent.origin_owner_ref):
             external = ChannelTarget(
                 channel_type=mapping.channel_type,
-                # Leave empty: external channels resolve their chat_id from
-                # magi_session_id via session_mapper at deliver time (matches the
-                # proven interactive-reply path in channels/delivery_prefs.py).
-                external_chat_id="",
-                magi_session_id=session_id,
-                magi_user_id=intent.user_id,
+                external_chat_id=mapping.external_chat_id,
+                external_thread_id=mapping.external_thread_id,
+                magi_session_id=session_id, magi_user_id=intent.user_id,
             )
 
         return ResolvedTargets(desktop_session_id=desktop_session_id, external=external)

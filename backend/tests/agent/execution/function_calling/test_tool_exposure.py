@@ -280,10 +280,11 @@ async def test_checkpoint_preserves_discovery_and_refreshes_contextual_controls(
         host, request, selected=["enter_plan_mode", "exit_plan_mode", "trace_query", "task_query"]
     )
     checkpoint = AgentRunCheckpoint(
+        user_id="alice", session_id="session-a", turn_id=None,
+        requires_authorization=False, allow_memory_lookup=True,
         run_id="restored-run",
         messages=[],
         effective_system_prompt=request.system_prompt,
-        tools=state.tools,
         selected_tool_names=state.selected_tool_names,
         iteration=2,
         reasoning_policy=state.reasoning_policy,
@@ -337,7 +338,6 @@ async def test_deferred_tools_can_be_discovered_sequentially_in_one_run(runtime,
             name="find-relevant-tools",
             arguments={
                 "query": query,
-                "current_tools": sorted(names),
                 "limit": 1,
             },
         )
@@ -371,3 +371,242 @@ async def test_deferred_tools_can_be_discovered_sequentially_in_one_run(runtime,
     assert not {"trace_query", "batch_create"} & snapshots[0]
     assert "trace_query" in snapshots[1]
     assert {"trace_query", "batch_create"}.issubset(snapshots[2])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preset", ["skill", "child_review", "batch", "background"])
+async def test_unattended_scope_filters_resumed_and_expanded_names(runtime, preset):
+    from magi.agent.execution.checkpoint import AgentRunCheckpoint
+    from magi.agent.execution.function_calling.loop_runner import FunctionCallingLoopRunner
+
+    host, _, _ = runtime
+    request = _request()
+    policy = request.reasoning_policy
+    restricted = ["bash", "file_write", "shell_job", "skill_test", "mcp__x__list", "system_settings"]
+    checkpoint = AgentRunCheckpoint(
+        user_id="alice", session_id="session-a", turn_id=None,
+        requires_authorization=False, allow_memory_lookup=False,
+        run_id="resumed-child", messages=[], effective_system_prompt=request.system_prompt,
+        selected_tool_names=restricted + ["file_read", "memory_query"], iteration=1,
+        reasoning_policy=policy, reasoning_state=ReasoningState.start(policy),
+    )
+    child = AgentRunRequest.headless(
+        turn=request.turn, user_id="alice", session_id="session-a", selected_tools=[],
+        execution_preset=preset, checkpoint=checkpoint,
+    )
+    runtime_host = FunctionCallingOrchestrator(
+        tool_registry=host.tool_registry, llm_adapter=SimpleNamespace(model_name="offline", provider_name="test"),
+    )
+    state = FunctionCallingLoopRunner(runtime_host)._build_initial_state(child)
+    assert state.selected_tool_names == ["file_read"]
+    assert [tool["function"]["name"] for tool in state.tools] == ["file_read"]
+    state.selected_tool_names.extend(restricted + ["memory_query"])
+    assert await refresh_contextual_tools(host, state=state, run_input=child)
+    assert state.selected_tool_names == ["file_read"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [1, 2, 3])
+async def test_explicit_write_and_verifier_travel_together_at_the_provider(runtime, limit):
+    host, _, _ = runtime
+    registry = host.tool_registry
+    resolution = CapabilityResolver(registry).resolve(pinned_tools=["file_write"])
+    runner = FunctionCallingOrchestrator(
+        tool_registry=registry,
+        llm_adapter=SimpleNamespace(model_name="offline", provider_name="test"),
+        permission_gateway=AllowAllPermissionGateway(),
+    )
+    seen = []
+
+    async def reply(**kwargs):
+        seen.append({item["function"]["name"] for item in kwargs["tools"]})
+        return {"content": "The capabilities are ready."}
+
+    runner._call_llm_with_tools = reply
+    result = await run_agent(
+        runner, turn=UserTurnInput(text="Check your capabilities."), user_id="alice",
+        system_prompt="Test", session_id="session-a",
+        selected_tools=list(resolution.initial_exposed_tools),
+        capability_resolution=resolution.to_event_payload(),
+        model_capabilities=ModelCapabilityProfile(max_tool_schemas=limit),
+    )
+    if limit == 1:
+        assert result.failure_reason == "tool_schema_limit_exceeded"
+        assert seen == []
+    else:
+        assert result.status == "completed"
+        assert seen == [{"file_write", "verify"} | ({"find-relevant-tools"} if limit == 3 else set())]
+
+
+@pytest.mark.asyncio
+async def test_missing_attachment_and_disappearing_verifier_fail_closed(runtime):
+    from magi.agent.execution.checkpoint import AgentRunCheckpoint
+    from magi.agent.execution.function_calling.loop_runner import FunctionCallingLoopRunner
+
+    host, _, _ = runtime
+    registry = host.tool_registry
+    executor = FunctionCallingOrchestrator(
+        tool_registry=registry,
+        llm_adapter=SimpleNamespace(model_name="offline", provider_name="test"),
+        permission_gateway=AllowAllPermissionGateway(),
+    )
+
+    async def no_provider(**_kwargs):
+        pytest.fail("Missing pinned capabilities must fail before model dispatch")
+
+    executor._call_llm_with_tools = no_provider
+    missing = CapabilityResolver(registry).resolve(required_tools=["missing_asset_resolver"])
+    assert missing.required_tools == ("missing_asset_resolver",)
+    outcome = await run_agent(
+        executor, turn=UserTurnInput(text="Inspect this file."), user_id="alice", session_id="session-a",
+        selected_tools=list(missing.initial_exposed_tools), system_prompt="Test",
+        capability_resolution=missing.to_event_payload(),
+    )
+    assert outcome.failure_reason == "required_tool_unavailable"
+
+    resolution = CapabilityResolver(registry).resolve(pinned_tools=["file_edit"])
+    request = _request()
+    request.capability_resolution = resolution.to_event_payload()
+    request.selected_tools = list(resolution.initial_exposed_tools)
+    state = FunctionCallingLoopRunner(executor)._build_initial_state(request)
+    state.reasoning_state = ReasoningState.start(request.reasoning_policy)
+    checkpoint = executor._build_checkpoint(state, reason="suspend", note="")
+    request.checkpoint = AgentRunCheckpoint.from_dict(checkpoint.to_dict())
+    request.capability_resolution = {}
+    assert request.checkpoint.required_tool_names == {"file_edit", "verify"}
+    assert registry.unregister("verify")
+    outcome = await executor.run(request)
+    assert outcome.failure_reason == "required_tool_unavailable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window", [8192, 16384, 128000])
+@pytest.mark.parametrize("allow_write", [True, False])
+async def test_discover_then_request_and_verify_real_workspace_write(runtime, tmp_path, window, allow_write):
+    import json
+    from agent.control.test_permission_gateway import _make_gateway, UserPromptResponse
+    from magi.control.settings import PermissionMode
+    from magi.llm.model_context import ModelContextProfile, ResolvedModel
+
+    registry = runtime[0].tool_registry
+    prompts = []
+    target = tmp_path / "sample.json"
+
+    async def decide(request, **_kwargs):
+        prompts.append(request.tool_name)
+        return UserPromptResponse(allow=allow_write or request.tool_name != "file_write")
+
+    gateway, rules = await _make_gateway(mode=PermissionMode.ALL, prompter=decide)
+    model = ResolvedModel(
+        SimpleNamespace(model_name="offline", provider_name="test"),
+        ModelContextProfile("test", "offline", window, 2048),
+    )
+    runner = FunctionCallingOrchestrator(
+        tool_registry=registry, active_model_provider=lambda: model, permission_gateway=gateway,
+    )
+    seen = []
+
+    async def reply(**kwargs):
+        seen.append({tool["function"]["name"] for tool in kwargs["tools"]})
+        if len(seen) == 1:
+            name, params = "find-relevant-tools", {"query": "file_write", "limit": 1}
+            assert "file_write" not in seen[0]
+        elif len(seen) == 2:
+            assert {"file_write", "verify"}.issubset(seen[1])
+            assert "file_write" not in prompts
+            name, params = "file_write", {"path": str(target), "content": '{"ready":true}'}
+        elif len(seen) == 3 and allow_write:
+            name, params = "verify", {"mode": "paths", "paths": [str(target)]}
+        else:
+            return {"content": "Verified." if allow_write else "Permission denied."}
+        assert name in seen[-1]
+        call = ToolCall(id=f"call-{len(seen)}", name=name, arguments=params)
+        return {
+            "assistant_message": {"role": "assistant", "content": "", "tool_calls": [{
+                "id": call.id, "type": "function",
+                "function": {"name": name, "arguments": json.dumps(params)},
+            }]},
+            "tool_calls": [call],
+        }
+
+    runner._call_llm_with_tools = reply
+    resolution = CapabilityResolver(registry).resolve()
+    try:
+        result = await run_agent(
+            runner, turn=UserTurnInput(text="Write sample.json and verify it."), user_id="alice",
+            system_prompt="Test discovery", session_id="session-a",
+            execution_workspace=str(tmp_path), selected_tools=list(resolution.initial_exposed_tools),
+            capability_resolution=resolution.to_event_payload(),
+            model_capabilities=ModelCapabilityProfile(max_tool_schemas=3),
+            max_iterations=5,
+        )
+        assert prompts.count("file_write") == 1
+        if allow_write:
+            assert target.read_bytes() == b'{"ready":true}'
+            assert result.status == "completed", result
+            assert len(seen) == 4
+        else:
+            assert not target.exists()
+            assert result.status != "completed"
+        assert all(len(tools) <= 3 for tools in seen)
+    finally:
+        await rules.close()
+
+
+@pytest.mark.asyncio
+async def test_discovery_does_not_authorize_a_call_in_the_same_model_decision(runtime, tmp_path):
+    import json
+
+    class Gateway(AllowAllPermissionGateway):
+        def __init__(self):
+            self.seen = []
+
+        async def gate(self, **kwargs):
+            self.seen.append(kwargs["tool_name"])
+            return await super().gate(**kwargs)
+
+    gateway = Gateway()
+    runner = FunctionCallingOrchestrator(
+        tool_registry=runtime[0].tool_registry, permission_gateway=gateway,
+        llm_adapter=SimpleNamespace(model_name="offline", provider_name="test"),
+    )
+    source = tmp_path / "input.txt"
+    source.write_text("Example")
+    decisions = 0
+
+    async def reply(**kwargs):
+        nonlocal decisions
+        decisions += 1
+        names = {item["function"]["name"] for item in kwargs["tools"]}
+        if decisions == 1:
+            assert "file_read" not in names
+            calls = [
+                ToolCall("discover", "find-relevant-tools", {"query": "file_read", "limit": 1}),
+                ToolCall("premature", "file_read", {"path": str(source)}),
+            ]
+        elif decisions == 2:
+            assert gateway.seen == ["find-relevant-tools"]
+            assert "file_read" in names
+            assert "TOOL_NOT_OFFERED" in str(kwargs["messages"])
+            calls = [ToolCall("admitted", "file_read", {"path": str(source)})]
+        else:
+            assert "Example" in str(kwargs["messages"])
+            return {"content": "Example"}
+        return {
+            "assistant_message": {"role": "assistant", "content": "", "tool_calls": [
+                {"id": call.id, "type": "function",
+                 "function": {"name": call.name, "arguments": json.dumps(call.arguments)}}
+                for call in calls
+            ]},
+            "tool_calls": calls,
+        }
+
+    runner._call_llm_with_tools = reply
+    outcome = await run_agent(
+        runner, turn=UserTurnInput(text="Inspect the sample."), user_id="alice", session_id="session-a",
+        system_prompt="Test", selected_tools=["find-relevant-tools"],
+        execution_workspace=str(tmp_path), max_iterations=4,
+    )
+    assert outcome.status == "completed", outcome
+    assert gateway.seen == ["find-relevant-tools", "file_read"]
+    assert decisions == 3

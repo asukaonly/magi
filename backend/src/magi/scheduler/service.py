@@ -24,6 +24,7 @@ from ..core.logger import get_logger
 from .contracts import (
     ScheduleDefinition,
     ScheduleConflictError,
+    ScheduleTargetUnavailableError,
     interval_cadence_hash,
     schedule_creation_fingerprint,
     ScheduledExecutionContext,
@@ -51,8 +52,8 @@ class SchedulerDataClearInProgressError(RuntimeError):
 class _ExecutionPrep:
     """Shared output of the prep phase between sync + async execute paths.
 
-    Either ``early_result`` is set (short-circuit; caller returns it as-is)
-    OR the remaining fields are populated for the handler phase.
+    Busy targets keep the exact schedule snapshot for a guarded retry.
+    Other early results carry no schedule and cannot mutate the job.
     """
 
     early_result: ScheduledExecutionResult | None = None
@@ -122,7 +123,6 @@ class SchedulerService:
         self._executor: RuntimeLoopExecutor | None = None
         self._scheduler = ResilientBackgroundScheduler(
             jobstores={"default": SQLAlchemyJobStore(engine=self._jobstore_engine)},
-            job_defaults={"coalesce": True, "max_instances": 1, "misfire_grace_time": 120},
             timezone=ZoneInfo("UTC"),
         )
         self._interval_deadlines: dict[str, float] = {}
@@ -260,11 +260,16 @@ class SchedulerService:
                 raise ScheduleConflictError("Schedule changed on the center")
             if create_only and existing is not None:
                 raise ScheduleConflictError("Schedule identifier is already in use")
-            if existing is not None and _same_schedule_definition(existing, definition):
+            if existing is not None and existing.same_configuration_as(definition):
                 job_id = existing.job_id or existing.schedule_id
                 if existing.enabled and (await self._scheduler_call(self._scheduler.get_job, job_id)) is None:
                     await self._upsert_job(existing)
                 return existing
+            if (
+                definition.enabled and definition.target_type is ScheduledTargetType.USER_AGENT_TASK
+                and not self._target_ready(definition.target_type)
+            ):
+                raise ScheduleConflictError("Scheduled agent tasks are unavailable")
             self._build_trigger(definition.trigger)
             await self._repository.upsert_schedule(definition, expected_revision=expected_revision, create_only=create_only)
             if existing is not None and (not definition.enabled or existing.trigger != definition.trigger):
@@ -440,6 +445,7 @@ class SchedulerService:
         *,
         manual: bool = False,
         override_payload: dict[str, Any] | None = None,
+        expected_revision: float | None = None,
     ) -> ScheduledExecutionResult:
         """Run a schedule once and block until it completes.
 
@@ -461,6 +467,7 @@ class SchedulerService:
                 schedule_id,
                 manual=manual,
                 override_payload=override_payload,
+                expected_revision=expected_revision,
             )
             tracks_user_execution = bool(
                 prep.early_result is None
@@ -474,7 +481,7 @@ class SchedulerService:
             if prep.early_result is None and current_task is not None:
                 self._execution_tasks.add(current_task)
         if prep.early_result is not None:
-            await self._reschedule_busy_once(schedule_id, prep.early_result)
+            await self._reschedule_busy_once(prep.schedule)
             return prep.early_result
         try:
             return await self._run_handler_phase(
@@ -559,7 +566,7 @@ class SchedulerService:
                 self._execution_tasks.add(task)
                 task.add_done_callback(self._execution_tasks.discard)
         if early_result is not None:
-            await self._reschedule_busy_once(schedule_id, early_result)
+            await self._reschedule_busy_once(prep.schedule)
             return early_result
 
         return ScheduledExecutionResult(
@@ -573,16 +580,15 @@ class SchedulerService:
 
     async def _reschedule_busy_once(
         self,
-        schedule_id: str,
-        result: ScheduledExecutionResult,
+        busy: ScheduleDefinition | None,
     ) -> None:
-        """Keep a busy one-off target durable without leaving an orphan row."""
-        if result.message != "target_busy":
+        """Reschedule only the unchanged firing that failed to acquire the target."""
+        if busy is None or busy.trigger.trigger_type is not TriggerType.ONCE:
             return
         async with self._data_clear_lock:
             async with self._schedule_lock:
-                schedule = await self._repository.get_schedule(schedule_id)
-                if schedule is None or schedule.trigger.trigger_type is not TriggerType.ONCE:
+                schedule = await self._repository.get_schedule(busy.schedule_id)
+                if schedule is None or not schedule.enabled or schedule.revision != busy.revision:
                     return
                 self._assert_schedule_mutation_admitted()
 
@@ -610,6 +616,7 @@ class SchedulerService:
         *,
         manual: bool,
         override_payload: dict[str, Any] | None,
+        expected_revision: float | None = None,
     ) -> "_ExecutionPrep":
         """Prepare an execution while the data-clear admission lock is held."""
         if not self._running or self._stopping:
@@ -621,6 +628,8 @@ class SchedulerService:
         if early_result is not None:
             return early_result
         assert schedule is not None
+        if expected_revision is not None and schedule.revision != expected_revision:
+            raise ScheduleConflictError("Schedule changed on the center")
         if self._data_clear_active:
             return self._early_execution_prep("data_clear_in_progress")
         if not self._target_ready(schedule.target_type):
@@ -635,11 +644,14 @@ class SchedulerService:
                 started_at=started_at,
             )
 
-        admission = await self._repository.begin_handler_execution(
-            schedule, manual=effective_manual, started_at=started_at,
-        )
+        try:
+            admission = await self._repository.begin_handler_execution(
+                schedule, manual=effective_manual, started_at=started_at,
+            )
+        except ScheduleConflictError:
+            return self._early_execution_prep("schedule_changed")
         if admission is None:
-            return self._early_execution_prep("target_busy")
+            return _ExecutionPrep(schedule=schedule, early_result=ScheduledExecutionResult(False, "target_busy"))
         execution_id, state = admission
         return _ExecutionPrep(
             schedule=schedule,
@@ -659,6 +671,11 @@ class SchedulerService:
         schedule = await self._repository.get_schedule(schedule_id)
         if schedule is None:
             return None, self._early_execution_prep("schedule_not_found")
+        if schedule.target_type is ScheduledTargetType.USER_AGENT_TASK:
+            if not schedule.enabled:
+                return None, self._early_execution_prep("schedule_disabled")
+            if override_payload:
+                return None, self._early_execution_prep("agent_task_override_forbidden")
         if override_payload:
             schedule = dataclasses.replace(
                 schedule,
@@ -681,7 +698,7 @@ class SchedulerService:
             started_at=started_at,
         )
         if admitted is None:
-            return self._early_execution_prep("target_busy")
+            return _ExecutionPrep(schedule=schedule, early_result=ScheduledExecutionResult(False, "target_busy"))
         if schedule.trigger.trigger_type == TriggerType.ONCE:
             await self._repository.delete_schedule(schedule.schedule_id)
         return self._early_execution_prep(
@@ -727,16 +744,16 @@ class SchedulerService:
         try:
             if handler is None:
                 raise RuntimeError(f"Unhandled schedule target: {schedule.target_type.value}")
-            result = await handler(
-                ScheduledExecutionContext(
-                    schedule=schedule,
-                    target_state=state,
-                    runtime_dir=self._runtime_dir,
-                    triggered_at=started_at,
-                    manual=manual,
-                    data_generation=data_generation,
-                )
+            context = ScheduledExecutionContext(
+                schedule=schedule, target_state=state, runtime_dir=self._runtime_dir,
+                triggered_at=started_at, manual=manual, data_generation=data_generation,
             )
+            deferred = False
+            try:
+                result = await handler(context)
+            except ScheduleTargetUnavailableError:
+                deferred = True
+                result = ScheduledExecutionResult(False, "capability_unavailable")
             async with self._data_clear_lock:
                 await self._assert_execution_settlement_current(
                     schedule,
@@ -750,7 +767,7 @@ class SchedulerService:
                     finished_at=time.time(),
                 )
             if schedule.trigger.trigger_type == TriggerType.ONCE:
-                await self._consume_once_schedule(schedule)
+                await self._settle_once_schedule(schedule, deferred=deferred)
             return result
         except (Exception, asyncio.CancelledError) as exc:
             error = "execution_cancelled" if isinstance(exc, asyncio.CancelledError) else str(exc)
@@ -767,7 +784,7 @@ class SchedulerService:
                     finished_at=time.time(),
                 )
             if schedule.trigger.trigger_type == TriggerType.ONCE and not isinstance(exc, asyncio.CancelledError):
-                await self._consume_once_schedule(schedule)
+                await self._settle_once_schedule(schedule, deferred=False)
             raise
 
     @asynccontextmanager
@@ -818,13 +835,23 @@ class SchedulerService:
 
     async def run_user_agent_effect(
         self,
-        data_generation: int,
+        context: ScheduledExecutionContext,
         operation: Callable[[], Awaitable[_T]],
     ) -> _T:
-        """Commit one user-agent side effect only in its admitted generation."""
+        """Serialize dispatch with changes to the admitted schedule and data generation."""
 
         async with self._data_clear_lock:
-            self._assert_execution_generation(data_generation)
+            self._assert_execution_generation(context.data_generation)
+            admitted = context.schedule
+            current = await self._repository.get_schedule(admitted.schedule_id)
+            if (
+                current is None or not current.enabled
+                or current.target_type is not ScheduledTargetType.USER_AGENT_TASK
+                or current.revision != admitted.revision or not current.same_configuration_as(admitted)
+            ):
+                raise ScheduleConflictError("Schedule changed before dispatch")
+            if not self._target_ready(current.target_type):
+                raise ScheduleTargetUnavailableError("Agent schedule lost readiness")
             return await operation()
 
     def _assert_schedule_mutation_admitted(self) -> None:
@@ -851,22 +878,19 @@ class SchedulerService:
             )
             raise
 
-    async def _consume_once_schedule(self, executed: ScheduleDefinition) -> None:
-        """Delete only the exact one-off definition that just finished.
-
-        A handler may schedule the same identifier for a future retry before it
-        returns.  In that case the replacement must survive completion of the
-        currently executing definition.
-        """
+    async def _settle_once_schedule(self, executed: ScheduleDefinition, *, deferred: bool) -> None:
+        """Only the admitted revision can be consumed or re-armed."""
         async with self._schedule_lock:
-            current = await self._repository.get_schedule(executed.schedule_id)
-            if current is None or not _same_once_trigger(current, executed):
+            if deferred:
+                current = await self._repository.get_schedule(executed.schedule_id)
+                if current and current.enabled and current.revision == executed.revision:
+                    await self._upsert_job(current)
                 return
             try:
-                await self._scheduler_call(self._scheduler.remove_job, current.job_id or current.schedule_id)
-            except Exception:
-                pass
-            await self._repository.delete_schedule(executed.schedule_id)
+                await self._unschedule_locked(executed.schedule_id, expected_revision=executed.revision)
+            except ScheduleConflictError:
+                # The attempt owns no subsequent revision or job binding.
+                return
 
     async def get_schedule(self, schedule_id: str) -> ScheduleDefinition | None:
         """Read a schedule definition without exposing the scheduler repository."""
@@ -980,29 +1004,3 @@ class SchedulerService:
         if isinstance(value, datetime):
             return value
         return datetime.fromtimestamp(float(value), tz=timezone.utc)
-
-
-def _same_once_trigger(left: ScheduleDefinition, right: ScheduleDefinition) -> bool:
-    """Return whether two definitions represent the same one-off firing."""
-    return (
-        left.trigger.trigger_type is TriggerType.ONCE
-        and right.trigger.trigger_type is TriggerType.ONCE
-        and left.trigger.config == right.trigger.config
-    )
-
-
-def _same_schedule_definition(
-    left: ScheduleDefinition,
-    right: ScheduleDefinition,
-) -> bool:
-    """Return whether persisting ``right`` would leave the schedule unchanged."""
-    return (
-        left.schedule_id == right.schedule_id
-        and left.target_type is right.target_type
-        and left.target_key == right.target_key
-        and left.trigger == right.trigger
-        and left.target_payload == right.target_payload
-        and left.enabled == right.enabled
-        and left.metadata == right.metadata
-        and (left.job_id or left.schedule_id) == (right.job_id or right.schedule_id)
-    )

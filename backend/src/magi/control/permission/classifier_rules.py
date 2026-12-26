@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-import os
 from typing import Any
 
-from magi_plugin_sdk.runtime_paths import get_magi_home
-from magi.utils.path_utils import expand_input_path, resolve_path_from_workspace
+from magi.core.tool_scope import runs_project_code
+from magi.utils.workspace_access import is_outside_workspace, is_sensitive_user_path
 
 from .classifier_models import ClassificationResult, RiskSignal
 from .contracts import RiskLevel
@@ -43,14 +42,14 @@ def _classify_file_write(
     path = arguments.get("path") or arguments.get("file_path") or ""
     path_text = str(path)
     signals = [RiskSignal(key="fs_write", description="filesystem write")]
-    if path_text and _is_sensitive_user_path(path_text, workspace):
+    if path_text and is_sensitive_user_path(path_text, workspace):
         signals.append(
             RiskSignal(key="sensitive_user_path", description="writes to user-sensitive path")
         )
         return ClassificationResult(
             level=RiskLevel.DESTRUCTIVE, signals=signals, preview=path_text[:200]
         )
-    if path_text and _is_outside_workspace(path_text, workspace):
+    if path_text and is_outside_workspace(path_text, workspace):
         signals.append(
             RiskSignal(key="outside_workspace", description="writes outside active workspace")
         )
@@ -70,14 +69,14 @@ def _classify_file_edit(
     path = arguments.get("path") or arguments.get("file_path") or ""
     path_text = str(path)
     signals = [RiskSignal(key="fs_edit", description="filesystem edit")]
-    if path_text and _is_sensitive_user_path(path_text, workspace):
+    if path_text and is_sensitive_user_path(path_text, workspace):
         signals.append(
             RiskSignal(key="sensitive_user_path", description="edits user-sensitive path")
         )
         return ClassificationResult(
             level=RiskLevel.DESTRUCTIVE, signals=signals, preview=path_text[:200]
         )
-    if path_text and _is_outside_workspace(path_text, workspace):
+    if path_text and is_outside_workspace(path_text, workspace):
         signals.append(
             RiskSignal(key="outside_workspace", description="edits outside active workspace")
         )
@@ -155,7 +154,7 @@ def _classify_file_read(
     path_text = str(path)
     signals = [RiskSignal(key="fs_read", description="filesystem read")]
 
-    if _is_sensitive_user_path(path_text, workspace):
+    if is_sensitive_user_path(path_text, workspace):
         signals.append(
             RiskSignal(key="sensitive_user_path", description="reads user-sensitive path")
         )
@@ -165,7 +164,7 @@ def _classify_file_read(
             preview=path_text[:200] if path_text else None,
         )
 
-    if _is_outside_workspace(path_text, workspace):
+    if is_outside_workspace(path_text, workspace):
         signals.append(
             RiskSignal(key="outside_workspace", description="reads outside active workspace")
         )
@@ -182,71 +181,22 @@ def _classify_file_read(
     )
 
 
-_SENSITIVE_USER_PATH_SUFFIXES: tuple[str, ...] = (
-    "/.ssh/",
-    "/.aws/credentials",
-    "/.gnupg/",
-    "/.config/gh/hosts.yml",
-    "/.netrc",
-    "/.magi/",
-    "/library/launchagents/",
-    "/library/launchdaemons/",
-    "/.bashrc",
-    "/.zshrc",
-    "/.profile",
-    "/.kube/",
-    "/.npmrc",
-    "/.pypirc",
-    "/.docker/config.json",
-)
+def _classify_verify(
+    arguments: dict[str, Any], *, workspace: str | None = None,
+) -> ClassificationResult:
+    if not runs_project_code("verify", arguments):
+        return ClassificationResult(level=RiskLevel.LOW, signals=[], preview=None)
+    return ClassificationResult(
+        level=RiskLevel.DESTRUCTIVE,
+        signals=[RiskSignal(key="project_code", description="loads executable project dependencies")],
+        preview=f"Execute the workspace TypeScript compiler with host access in {workspace}",
+    )
 
 
-def _is_env_secret_file(normalized_path: str) -> bool:
-    basename = normalized_path.rsplit("/", 1)[-1]
-    return basename == ".env" or basename.startswith(".env.")
-
-
-def _is_under_magi_home(resolved_path: str) -> bool:
-    try:
-        magi_home = os.path.realpath(str(get_magi_home()))
-    except Exception:
-        return False
-    try:
-        return os.path.commonpath([resolved_path, magi_home]) == magi_home
-    except ValueError:
-        return False
-
-
-def _is_sensitive_user_path(path: str, workspace: str | None) -> bool:
-    try:
-        resolved = os.path.realpath(resolve_path_from_workspace(path, workspace=workspace))
-    except ValueError:
-        return True
-    if _is_under_magi_home(resolved):
-        return True
-    for candidate in (path, resolved):
-        normalized = "/" + candidate.replace("\\", "/").lstrip("/").lower()
-        if _is_env_secret_file(normalized):
-            return True
-        if any(marker in normalized for marker in _SENSITIVE_USER_PATH_SUFFIXES):
-            return True
-    return False
-
-
-def _is_outside_workspace(path: str, workspace: str | None) -> bool:
-    if not path:
-        return False
-    try:
-        expanded_path = expand_input_path(path)
-        if workspace:
-            resolved_target = os.path.realpath(
-                resolve_path_from_workspace(path, workspace=workspace)
-            )
-            resolved_workspace = os.path.realpath(expand_input_path(workspace))
-            return os.path.commonpath([resolved_target, resolved_workspace]) != resolved_workspace
-        return os.path.isabs(expanded_path) or path.strip().startswith("~")
-    except ValueError:
-        return True
+EXTERNAL_SEND_NAMES = frozenset({
+    "send_message", "send_email", "telegram_send", "email_send", "post_message",
+    "publish_message", "notify_user", "notification_send", "sms_send", "send_sms", "send_notification",
+})
 
 
 RULES: dict[str, Callable[..., ClassificationResult]] = {
@@ -255,6 +205,7 @@ RULES: dict[str, Callable[..., ClassificationResult]] = {
     "shell": _classify_shell,
     "execute_command": _classify_shell,
     "run_command": _classify_shell,
+    "verify": _classify_verify,
     "file_write": _classify_file_write,
     "write_file": _classify_file_write,
     "file_edit": _classify_file_edit,
@@ -270,15 +221,7 @@ RULES: dict[str, Callable[..., ClassificationResult]] = {
     "web-search": _classify_web_search,
     "web_search": _classify_web_search,
     "search_web": _classify_web_search,
-    "send_message": _classify_send_message,
-    "send_email": _classify_send_message,
-    "telegram_send": _classify_send_message,
-    "email_send": _classify_send_message,
-    "post_message": _classify_send_message,
-    "publish_message": _classify_send_message,
-    "notify_user": _classify_send_message,
-    "notification_send": _classify_send_message,
-    "sms_send": _classify_send_message,
+    **dict.fromkeys(EXTERNAL_SEND_NAMES, _classify_send_message),
     "image-generation": _classify_image_generation,
     "image_generation": _classify_image_generation,
 }
@@ -298,4 +241,4 @@ def classify_external_send(arguments: dict[str, Any]) -> ClassificationResult:
     return _classify_send_message(arguments)
 
 
-__all__ = ["EXTERNAL_SEND_SUBSTRINGS", "RULES", "classify_external_send"]
+__all__ = ["EXTERNAL_SEND_NAMES", "EXTERNAL_SEND_SUBSTRINGS", "RULES", "classify_external_send"]

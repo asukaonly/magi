@@ -1,26 +1,8 @@
-"""Runtime-singleton scheduler for background tasks.
+"""Schedule background attempts under one concurrency cap.
 
-The manager owns the in-memory concurrency primitives (semaphore, pending
-queue, task table) and drives :class:`BackgroundTaskExecutor` instances.
-It is the single external entry-point used by chat handlers, the REST
-router, and the periodic recovery hook.
-
-Lifecycle:
-
-1. Call :meth:`start` once at bootstrap. It runs restart recovery
-   (``running`` / ``cancelling`` / ``suspended_waiting_user`` rows become
-   ``failed(reason="backend_restart")``), rehydrates any leftover
-   ``pending`` rows into the in-memory queue, and spawns the dispatcher
-   loop.
-2. During normal operation callers use :meth:`enqueue`, :meth:`cancel`,
-   :meth:`retry`, :meth:`list_active`.
-3. On shutdown call :meth:`stop`: the dispatcher loop exits, all
-   in-flight asyncio tasks are cancelled, and the manager waits for
-   them to unwind gracefully.
-
-The executor is pluggable so phase 3 can swap in the concrete
-``FunctionCallingOrchestrator``-backed run function without changing
-this module.
+Startup settles interrupted attempts and lost grants, then reconciles trigger
+owners before dispatching any pending rows. Shutdown stops admission and
+joins all live attempts, including their terminal notifications.
 """
 
 from __future__ import annotations
@@ -30,12 +12,16 @@ import time
 from collections.abc import AsyncIterator
 from copy import deepcopy
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import replace
 from typing import Awaitable, Callable
 
 import structlog
 
-from ..cancel import EventCancelToken
+from magi.control.cancel import CancelToken, EventCancelToken
+from magi.core.async_cleanup import finish_cleanup
+from magi.config.models import BackgroundTasksSettings
+from .admission import ConversationScope
+from .authorization import DispatchAuthority, LiveGrant
 from .contracts import (
     BackgroundTask,
     BackgroundTaskEvent,
@@ -55,13 +41,7 @@ __all__ = [
 
 #: Statuses that represent a run-to-completion outcome worth notifying
 #: external observers about (completion handshake, UI refresh, etc.).
-TERMINAL_BACKGROUND_TASK_STATUSES: frozenset[BackgroundTaskStatus] = frozenset(
-    {
-        BackgroundTaskStatus.SUCCEEDED,
-        BackgroundTaskStatus.FAILED,
-        BackgroundTaskStatus.CANCELLED,
-    }
-)
+TERMINAL_BACKGROUND_TASK_STATUSES = BackgroundTaskStatus.terminal()
 
 #: Callback invoked after a background task reaches a terminal status.
 #: Implementations must be coroutine functions; raised exceptions are
@@ -74,47 +54,7 @@ logger = structlog.get_logger(__name__)
 
 
 class BackgroundTaskAdmissionBlockedError(RuntimeError):
-    """Raised when destructive conversation work rejects a new task."""
-
-
-@dataclass(frozen=True, slots=True)
-class _BackgroundTaskAdmissionScope:
-    user_id: str | None
-    session_id: str | None
-    origin_turn_ids: frozenset[str] | None
-    task_ids: frozenset[str] | None
-    pending_message_ids: frozenset[str] | None
-
-    @property
-    def is_global(self) -> bool:
-        return (
-            self.user_id is None
-            and self.session_id is None
-            and self.origin_turn_ids is None
-            and self.task_ids is None
-            and self.pending_message_ids is None
-        )
-
-    def matches(self, *, task_id: str | None, spec: BackgroundTaskSpec) -> bool:
-        if self.user_id is not None and spec.user_id != self.user_id:
-            return False
-        if self.session_id is not None and spec.session_id != self.session_id:
-            return False
-        identifiers = (
-            self.origin_turn_ids,
-            self.task_ids,
-            self.pending_message_ids,
-        )
-        if all(values is None for values in identifiers):
-            return True
-        return bool(
-            (self.origin_turn_ids is not None and spec.origin_turn_id in self.origin_turn_ids)
-            or (self.task_ids is not None and task_id is not None and task_id in self.task_ids)
-            or (
-                self.pending_message_ids is not None
-                and str(spec.pending_message_id or "").strip() in self.pending_message_ids
-            )
-        )
+    """Raised when runtime or conversation policy prevents task admission."""
 
 
 class BackgroundTaskManager:
@@ -125,14 +65,14 @@ class BackgroundTaskManager:
         *,
         store: BackgroundTaskStore,
         run_fn: BackgroundTaskRunFn,
-        max_concurrent: int = 2,
+        settings: BackgroundTasksSettings | None = None,
         clock: Callable[[], float] | None = None,
     ) -> None:
-        if max_concurrent <= 0:
-            raise ValueError("max_concurrent must be >= 1")
+        self._settings = (settings or BackgroundTasksSettings()).model_copy()
         self._store = store
         self._run_fn = run_fn
-        self._max_concurrent = max_concurrent
+        self._authority = DispatchAuthority()
+        self._dispatch_checks: dict[str, LiveGrant] = {}
         self._clock = clock
         self._executor: BackgroundTaskExecutor | None = None
         self._queue: asyncio.Queue[str] | None = None
@@ -154,7 +94,7 @@ class BackgroundTaskManager:
         self._stopping = False
         self._lock = asyncio.Lock()
         self._admission_lock = asyncio.Lock()
-        self._admission_scopes: dict[object, _BackgroundTaskAdmissionScope] = {}
+        self._admission_scopes: dict[object, ConversationScope] = {}
 
     # ------------------------------------------------------------------
     # Accessors
@@ -168,29 +108,50 @@ class BackgroundTaskManager:
     @property
     def max_concurrent(self) -> int:
         """Hard cap on simultaneously running background tasks (read-only)."""
-        return self._max_concurrent
+        return self._settings.max_concurrent
 
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
 
-    async def start(self) -> None:
+    @property
+    def enabled(self) -> bool:
+        """The background execution policy of this runtime generation."""
+        return self._settings.enabled
+
+    @property
+    def accepting_work(self) -> bool:
+        return self.enabled and self._started and not self._stopping
+
+    def _require_accepting_work(self) -> None:
+        self._require_started()
+        if not self.accepting_work:
+            raise BackgroundTaskAdmissionBlockedError("Background task execution is disabled or stopping")
+
+    def register_trigger_guard(
+        self, trigger_type: str, guard: Callable[[BackgroundTask], Awaitable[None]],
+    ) -> None:
+        """Give the durable trigger owner control of admission and retries."""
+        self._authority.register(trigger_type, guard)
+
+    async def start(
+        self, *, reconcile: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
         """Idempotent: safe to call multiple times. Second call is a noop."""
         if self._started:
             return
         await self._store.initialize()
-        executor_kwargs: dict[str, object] = {
-            "store": self._store,
-            "run_fn": self._run_fn,
-            "on_attempt_started": self._schedule_attempt_notification,
-        }
-        if self._clock is not None:
-            executor_kwargs["clock"] = self._clock
-        self._executor = BackgroundTaskExecutor(**executor_kwargs)  # type: ignore[arg-type]
+        self._executor = BackgroundTaskExecutor(
+            store=self._store,
+            run_fn=self._run_fn,
+            default_timeout_seconds=self._settings.default_task_timeout_seconds,
+            on_attempt_started=self._schedule_attempt_notification,
+            clock=self._clock or time.time,
+        )
         self._queue = asyncio.Queue()
-        self._semaphore = asyncio.Semaphore(self._max_concurrent)
+        self._semaphore = asyncio.Semaphore(self._settings.max_concurrent)
 
-        recovered = await self._store.recover_stale_running()
+        recovered = await self._store.recover_interrupted_tasks(cancel_pending=not self.enabled)
         if recovered:
             logger.info(
                 "background tasks recovered from restart",
@@ -204,15 +165,24 @@ class BackgroundTaskManager:
         for task_id in pending:
             self._queue.put_nowait(task_id)
 
-        self._dispatcher_task = asyncio.create_task(
-            self._dispatch_loop(), name="background-task-dispatcher"
-        )
         self._started = True
+        try:
+            # Rehydrated work and new claims stay queued until every owner has reconciled.
+            if reconcile is not None:
+                await reconcile()
+        except BaseException:
+            await self.stop()
+            raise
+        if self.enabled:
+            self._dispatcher_task = asyncio.create_task(
+                self._dispatch_loop(), name="background-task-dispatcher"
+            )
         logger.info(
             "background task manager started",
-            max_concurrent=self._max_concurrent,
+            max_concurrent=self._settings.max_concurrent,
+            enabled=self.enabled,
             pending_rehydrated=len(pending),
-            failed_on_restart=len(recovered),
+            settled_on_restart=len(recovered),
         )
 
     async def stop(self) -> None:
@@ -220,9 +190,12 @@ class BackgroundTaskManager:
         if not self._started or self._stopping:
             return
         self._stopping = True
+        # Drain a durable admission and its handle publication before teardown.
+        async with self._admission_lock:
+            if self._dispatcher_task is not None:
+                self._dispatcher_task.cancel()
 
         if self._dispatcher_task is not None:
-            self._dispatcher_task.cancel()
             try:
                 await self._dispatcher_task
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
@@ -253,6 +226,7 @@ class BackgroundTaskManager:
             await asyncio.gather(*attempt_notifications, return_exceptions=True)
         self._attempt_notifications.clear()
         self._running.clear()
+        self._dispatch_checks.clear()
         self._started = False
         self._stopping = False
         logger.info("background task manager stopped")
@@ -261,31 +235,66 @@ class BackgroundTaskManager:
     # Public API
     # ------------------------------------------------------------------
 
-    async def enqueue(self, spec: BackgroundTaskSpec) -> BackgroundTask:
-        """Persist a new pending task and queue it for execution."""
-        self._require_started()
-        async with self._admission_lock:
-            self._assert_admitted(task_id=None, spec=spec)
-            task = BackgroundTask.new(spec)
-            await self._store.create_task(task)
-            await self._store.append_event(
-                BackgroundTaskEvent.transition(
-                    task_id=task.task_id,
-                    attempt_index=task.attempt_index,
-                    from_status=None,
-                    to_status=BackgroundTaskStatus.PENDING,
-                    message=spec.trigger_source.value,
-                )
-            )
-            assert self._queue is not None
-            self._queue.put_nowait(task.task_id)
-        logger.info(
-            "background task enqueued",
-            bg_task_id=task.task_id,
-            trigger=spec.trigger_source.value,
-            title=spec.title,
-        )
+    async def enqueue(
+        self,
+        spec: BackgroundTaskSpec,
+        *,
+        task_id: str | None = None,
+        cancel_token: CancelToken | None = None,
+        on_admitted: Callable[[str], Awaitable[None]] | None = None,
+    ) -> BackgroundTask:
+        """Publish a durable handle before allowing the dispatcher to run."""
+        task = BackgroundTask.new(spec, task_id=task_id)
+        await self._admit_tasks([task], cancel_token=cancel_token, on_admitted=on_admitted)
         return task
+
+    async def enqueue_group(
+        self, specs: list[BackgroundTaskSpec], *, parallel: bool, cancel_token: CancelToken | None,
+    ) -> list[BackgroundTask]:
+        """Validate the entire group before any member becomes visible to the dispatcher."""
+        if not specs:
+            raise ValueError("An empty background group cannot be launched")
+        ids = tuple(BackgroundTask.allocate_id() for _ in specs)
+        tasks = [
+            BackgroundTask.new(replace(spec, serial_task_ids=() if parallel else ids), task_id=task_id)
+            for spec, task_id in zip(specs, ids, strict=True)
+        ]
+        await self._admit_tasks(tasks, cancel_token=cancel_token)
+        return tasks
+
+    async def _admit_tasks(
+        self, tasks: list[BackgroundTask], *, cancel_token: CancelToken | None,
+        on_admitted: Callable[[str], Awaitable[None]] | None = None,
+    ) -> None:
+        async with self._admission_lock:
+            self._require_accepting_work()
+            grants: dict[str, LiveGrant] = {}
+            for task in tasks:
+                self._assert_admitted(task_id=task.task_id, spec=task.spec)
+                grant = await self._authority.admit(task)
+                if grant is not None:
+                    grants[task.task_id] = grant
+            if cancel_token and await cancel_token.is_cancelled():
+                raise asyncio.CancelledError
+            self._require_accepting_work()
+            assert self._queue is not None
+            queue = self._queue
+
+            async def commit() -> None:
+                await self._store.create_pending_group(tasks, cancel_token=cancel_token)
+                if on_admitted is not None:
+                    try:
+                        await on_admitted(tasks[0].task_id)
+                    except BaseException:
+                        await self.cancel(tasks[0].task_id, reason="admission_publication_failed")
+                        raise
+                self._dispatch_checks.update(grants)
+                for task in tasks:
+                    if not task.spec.serial_task_ids or task.spec.serial_task_ids[0] == task.task_id:
+                        queue.put_nowait(task.task_id)
+                logger.info("Background tasks admitted", count=len(tasks), serial=bool(tasks[0].spec.serial_task_ids))
+
+            await finish_cleanup(commit())
 
     @asynccontextmanager
     async def conversation_scope_boundary(
@@ -302,7 +311,7 @@ class BackgroundTaskManager:
         """Seal one scope against enqueue, then drain all existing work."""
 
         self._require_started()
-        scope = self._normalized_admission_scope(
+        scope = ConversationScope.from_selectors(
             user_id=user_id,
             session_id=session_id,
             origin_turn_ids=origin_turn_ids,
@@ -357,48 +366,24 @@ class BackgroundTaskManager:
         ``False`` if the task is unknown or already terminal.
         """
         self._require_started()
-        terminal_task: BackgroundTask | None = None
         async with self._lock:
+            task = await self._store.persist_cancellation_request(
+                task_id=task_id, reason=reason,
+                updated_at=self._clock() if self._clock is not None else time.time(),
+            )
+            if task is None:
+                return False
             entry = self._running.get(task_id)
             if entry is not None:
                 token, _ = entry
-                task = await self._store.persist_cancellation_request(
-                    task_id=task_id,
-                    reason=reason,
-                    updated_at=(self._clock() if self._clock is not None else time.time()),
-                )
-                if task is None:
-                    return False
                 token.cancel(reason=reason)
-                return True
-
-            task = await self._store.get_task(task_id)
-            if task is None:
-                return False
-            if task.status != BackgroundTaskStatus.PENDING:
-                return False
-            # Pending task has not been dispatched yet; flip straight to
-            # cancelled. The dispatcher loop observes the new status when
-            # it finally pulls the task off the queue and skips it.
-            previous = task.status
-            task.status = BackgroundTaskStatus.CANCELLED
-            task.cancel_reason = reason
-            task.finished_at = self._clock() if self._clock is not None else time.time()
-            task.updated_at = task.finished_at
-            await self._store.persist_terminal_transition(
-                task,
-                BackgroundTaskEvent.transition(
-                    task_id=task.task_id,
-                    attempt_index=task.attempt_index,
-                    from_status=previous,
-                    to_status=BackgroundTaskStatus.CANCELLED,
-                    message=reason,
-                ),
-            )
-            terminal_task = task
-        if terminal_task is not None:
-            self._schedule_terminal_notification(terminal_task)
-        return terminal_task is not None
+            if task.status is BackgroundTaskStatus.CANCELLED:
+                self._dispatch_checks.pop(task_id, None)
+                # A registered attempt owns its own terminal notification, including
+                # the race before its first transition to running.
+                if entry is None:
+                    self._schedule_terminal_notification(task)
+            return True
 
     async def get_task(self, task_id: str) -> BackgroundTask | None:
         """Read one durable task for child status and await projections."""
@@ -411,14 +396,17 @@ class BackgroundTaskManager:
         task_id: str,
         *,
         timeout_seconds: float,
+        return_on_input: bool = False,
     ) -> BackgroundTask | None:
-        """Wait for one durable background task without taking ownership."""
+        """Wait until the task finishes or the caller must supply user input."""
 
         loop = asyncio.get_running_loop()
         deadline = loop.time() + max(0.0, timeout_seconds)
         while True:
             task = await self.get_task(task_id)
-            if task is None or task.status.is_terminal:
+            if task is None or task.status.is_terminal or (
+                return_on_input and task.status is BackgroundTaskStatus.SUSPENDED_WAITING_USER
+            ):
                 return task
             remaining = deadline - loop.time()
             if remaining <= 0:
@@ -640,56 +628,41 @@ class BackgroundTaskManager:
         expected to continue awaiting their broker/response signal and
         then call :meth:`resume_from_wait` once the user has replied.
         """
-        self._require_started()
-        task = await self._store.get_task(task_id)
-        if task is None:
-            return False
-        if task.status != BackgroundTaskStatus.RUNNING:
-            return False
-        previous = task.status
-        task.status = BackgroundTaskStatus.SUSPENDED_WAITING_USER
-        now = self._clock() if self._clock is not None else task.created_at
-        task.updated_at = now
-        await self._store.update_task(task)
-        await self._store.append_event(
-            BackgroundTaskEvent.transition(
-                task_id=task.task_id,
-                attempt_index=task.attempt_index,
-                from_status=previous,
-                to_status=BackgroundTaskStatus.SUSPENDED_WAITING_USER,
-                message=reason,
-            )
-        )
-        return True
+        return await self._set_waiting(task_id, waiting=True, reason=reason)
 
     async def resume_from_wait(self, task_id: str) -> bool:
-        """Transition a suspended task back to ``RUNNING``.
+        """Resume only while the same attempt is still waiting for input."""
+        return await self._set_waiting(task_id, waiting=False, reason="resumed_from_wait")
 
-        Symmetric to :meth:`suspend_waiting_user`. Returns ``True`` on
-        a successful transition, ``False`` when the task is unknown or
-        not in ``SUSPENDED_WAITING_USER``.
-        """
+    async def _set_waiting(self, task_id: str, *, waiting: bool, reason: str) -> bool:
         self._require_started()
+        if not self.accepting_work:
+            return False
         task = await self._store.get_task(task_id)
-        if task is None:
+        running = BackgroundTaskStatus.RUNNING
+        suspended = BackgroundTaskStatus.SUSPENDED_WAITING_USER
+        previous, target = (running, suspended) if waiting else (suspended, running)
+        if task is None or task.status is not previous:
             return False
-        if task.status != BackgroundTaskStatus.SUSPENDED_WAITING_USER:
-            return False
-        previous = task.status
-        task.status = BackgroundTaskStatus.RUNNING
-        now = self._clock() if self._clock is not None else task.created_at
-        task.updated_at = now
-        await self._store.update_task(task)
-        await self._store.append_event(
+        task.status = target
+        task.updated_at = self._clock() if self._clock is not None else time.time()
+        return await self._store.persist_attempt_transition(
+            task,
             BackgroundTaskEvent.transition(
-                task_id=task.task_id,
-                attempt_index=task.attempt_index,
-                from_status=previous,
-                to_status=BackgroundTaskStatus.RUNNING,
-                message="resumed_from_wait",
-            )
+                task_id=task_id, attempt_index=task.attempt_index,
+                from_status=previous, to_status=target, message=reason,
+            ),
         )
-        return True
+
+    def can_retry(self, task: BackgroundTask) -> bool:
+        """Only the owner can reauthorize a protected run or reconcile an uncertain effect."""
+        return (
+            self.accepting_work
+            and task.status in {BackgroundTaskStatus.FAILED, BackgroundTaskStatus.CANCELLED}
+            and not task.spec.requires_authorization
+            and not self._authority.is_managed(task.spec)
+            and not task.needs_reconciliation
+        )
 
     async def retry(self, task_id: str) -> BackgroundTask | None:
         """Re-queue a terminal task as a new attempt.
@@ -699,15 +672,10 @@ class BackgroundTaskManager:
         Returns the updated task, or ``None`` if the task is unknown or
         not in a retriable state.
         """
-        self._require_started()
         async with self._admission_lock:
+            self._require_accepting_work()
             task = await self._store.get_task(task_id)
-            if task is None:
-                return None
-            if task.status not in (
-                BackgroundTaskStatus.FAILED,
-                BackgroundTaskStatus.CANCELLED,
-            ):
+            if task is None or not self.can_retry(task):
                 return None
             self._assert_admitted(task_id=task.task_id, spec=task.spec)
             previous = task.status
@@ -719,17 +687,18 @@ class BackgroundTaskManager:
             task.result_payload = {}
             task.started_at = None
             task.finished_at = None
-            task.updated_at = self._clock() if self._clock is not None else task.created_at
-            await self._store.update_task(task)
-            await self._store.append_event(
+            task.updated_at = self._clock() if self._clock is not None else time.time()
+            if not await self._store.persist_attempt_transition(
+                task,
                 BackgroundTaskEvent.transition(
                     task_id=task.task_id,
                     attempt_index=task.attempt_index,
                     from_status=previous,
                     to_status=BackgroundTaskStatus.PENDING,
                     message="retry",
-                )
-            )
+                ),
+            ):
+                return None
             assert self._queue is not None
             self._queue.put_nowait(task.task_id)
         return task
@@ -746,30 +715,6 @@ class BackgroundTaskManager:
             raise BackgroundTaskAdmissionBlockedError(
                 "Background task belongs to a conversation being deleted"
             )
-
-    @staticmethod
-    def _normalized_admission_scope(
-        *,
-        user_id: str | None,
-        session_id: str | None,
-        origin_turn_ids: set[str] | None,
-        task_ids: set[str] | None,
-        pending_message_ids: set[str] | None,
-    ) -> _BackgroundTaskAdmissionScope:
-        def normalized(values: set[str] | None) -> frozenset[str] | None:
-            if values is None:
-                return None
-            return frozenset(
-                value for raw_value in values if (value := str(raw_value or "").strip())
-            )
-
-        return _BackgroundTaskAdmissionScope(
-            user_id=str(user_id or "").strip() or None,
-            session_id=str(session_id or "").strip() or None,
-            origin_turn_ids=normalized(origin_turn_ids),
-            task_ids=normalized(task_ids),
-            pending_message_ids=normalized(pending_message_ids),
-        )
 
     def list_active(self) -> list[str]:
         """Return task ids currently occupying a concurrency slot."""
@@ -810,6 +755,10 @@ class BackgroundTaskManager:
             if latest.task_id in self._running:
                 self._semaphore.release()
                 continue
+            group = latest.spec.serial_task_ids
+            if group and await self._store.next_serial_task(group) != task_id:
+                self._semaphore.release()
+                continue
             task = latest
             cancel_token = EventCancelToken()
             attempt_task = asyncio.create_task(
@@ -826,6 +775,7 @@ class BackgroundTaskManager:
         assert self._executor is not None
         assert self._semaphore is not None
         try:
+            self._authority.bind(task, grant=self._dispatch_checks.pop(task.task_id, None))
             finished = await self._executor.execute(task, cancel_token)
             if finished.status in TERMINAL_BACKGROUND_TASK_STATUSES:
                 await self._notify_listeners(finished)
@@ -943,6 +893,11 @@ class BackgroundTaskManager:
                 )
 
     async def _notify_listeners(self, task: BackgroundTask) -> None:
+        group = task.spec.serial_task_ids
+        if group and self.accepting_work and self._queue is not None:
+            next_id = await self._store.next_serial_task(group)
+            if next_id is not None:
+                self._queue.put_nowait(next_id)
         for listener in list(self._listeners):
             try:
                 await listener(task)

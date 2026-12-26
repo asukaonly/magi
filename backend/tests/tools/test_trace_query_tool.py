@@ -176,3 +176,17 @@ class TestTraceQueryTool:
             assert row["arguments"] == {"query": "x"}
         assert "unrelated" not in result.data["summary_markdown"]
         assert "web-search" not in result.data["summary_markdown"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["user_id", "session_id"])
+async def test_trace_query_cannot_select_a_different_caller_or_escape_history_opt_out(field):
+    from magi.tools.builtin.trace_query_tool import TraceQueryTool
+    from magi.tools.schema import ToolExecutionContext
+
+    tool = TraceQueryTool()
+    context = ToolExecutionContext(agent_id="chat", env_vars={"user_id": "owner", "session_id": "s"})
+    result = await tool.execute({"query": "why?", field: "other"}, context)
+    assert not result.success and result.error_code == "INVALID_PARAMETERS"
+    result = await tool.execute({"query": "why?"}, context.model_copy(update={"allow_memory_lookup": False}))
+    assert not result.success and result.error_code == "POLICY_BLOCKED"

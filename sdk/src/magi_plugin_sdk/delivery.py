@@ -40,6 +40,15 @@ class DeliveryReceipt:
     delivery_id: str | None = None
     playback: AudioPlaybackReceipt | None = None
 
+    def confirms(self, *, channel_id: str, session_id: str, delivery_id: str) -> bool:
+        """Identify one durable delivery, independently of provider retry support."""
+        return bool(
+            channel_id and session_id and delivery_id
+            and self.channel_id == channel_id and self.magi_session_id == session_id
+            and self.delivery_id == delivery_id
+            and type(self.delivered_at_ms) is int and self.delivered_at_ms > 0
+        )
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "channel_id": self.channel_id,

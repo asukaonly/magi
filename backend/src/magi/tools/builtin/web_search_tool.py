@@ -168,8 +168,6 @@ class WebSearchTool(MultiProviderTool):
             parameters=_web_search_parameters(),
             examples=_web_search_examples(),
             timeout=30,
-            retry_on_failure=False,
-            max_retries=0,
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["web", "search", "information"],

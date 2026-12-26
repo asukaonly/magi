@@ -23,9 +23,6 @@ interface SettingsToolsSectionProps {
   onSelectedSkillsChange: (skills: string[]) => void;
 }
 
-const toolHasEditableConfig = (tool: ToolConfig): boolean =>
-  tool.config_specs.some((spec) => !spec.read_only);
-
 export function SettingsToolsSection({
   view,
   tools,
@@ -55,10 +52,10 @@ export function SettingsToolsSection({
 
   const filteredVisibleTools = useMemo(() => {
     if (configFilter === 'with-config') {
-      return visibleTools.filter(toolHasEditableConfig);
+      return visibleTools.filter((tool) => tool.configurable);
     }
     if (configFilter === 'without-config') {
-      return visibleTools.filter((tool) => !toolHasEditableConfig(tool));
+      return visibleTools.filter((tool) => !tool.configurable);
     }
     return visibleTools;
   }, [configFilter, visibleTools]);

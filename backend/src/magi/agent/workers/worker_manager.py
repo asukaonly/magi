@@ -11,17 +11,13 @@ from typing import Any, Callable, Dict, Optional
 from ...core.logger import get_logger
 from ...runtime_trace import RuntimeTraceStore
 from ...tools.registry import ToolRegistry, tool_registry
-from .child_preset import ChildRunPreset
 from .worker_actions import WorkerActionMixin
 from .worker_execution import WorkerExecutionMixin
 from .worker_launch import WorkerLaunchMixin
 from .worker_prompting import WorkerPromptMixin
-from .worker_result_validation import WorkerResultValidationMixin
-from .worker_schema import WorkerSchemaMixin
 from .worker_state import WorkerRunState
 from .worker_status import WorkerStatusMixin
 from .worker_trace import WorkerTraceMixin
-from ...tools.schema import Tool
 
 logger = get_logger(__name__)
 
@@ -31,23 +27,10 @@ class ChildRunCoordinator(
     WorkerLaunchMixin,
     WorkerExecutionMixin,
     WorkerTraceMixin,
-    WorkerResultValidationMixin,
     WorkerPromptMixin,
     WorkerStatusMixin,
-    WorkerSchemaMixin,
-    Tool,
 ):
     """Manage bounded child-run lifecycle, ownership, budgets, and cancellation."""
-
-    ACTION_LAUNCH = "launch"
-    ACTION_STATUS = "status"
-    ACTION_AWAIT = "await"
-    ACTION_CANCEL = "cancel"
-
-    PRESET_DEFAULT = ChildRunPreset.DEFAULT.value
-    PRESET_READ_ONLY = ChildRunPreset.READ_ONLY.value
-    PRESET_WORKSPACE_WRITE = ChildRunPreset.WORKSPACE_WRITE.value
-    PRESET_REVIEW = ChildRunPreset.REVIEW.value
 
     def __init__(self) -> None:
         self._llm_adapter = None

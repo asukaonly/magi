@@ -2,7 +2,8 @@
 File write tool
 """
 
-import os
+import asyncio
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Dict, Any
 
@@ -15,9 +16,8 @@ from ..schema import (
     ToolResult,
     ToolSchema,
 )
-from ._edit_journal import record_edit_after, snapshot_before_edit
-from ._read_constraint import require_prior_read
-from ._file_validation import file_validation_target
+from ...utils.path_utils import resolve_path_from_workspace
+from ._file_mutation import FileConflict, FileRevision, publish_change, rejected
 
 
 @dataclass(frozen=True)
@@ -43,26 +43,36 @@ class FileWriteTool(Tool):
     async def execute(
         self, parameters: Dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
-        """Write to file"""
+        """Stage the intended bytes and return their verified content identity."""
         request = _parse_file_write_request(parameters)
-        blocked_result = _require_prior_read_for_overwrite(context, request)
-        if blocked_result is not None:
-            return blocked_result
-
-        snapshot_ctx = _snapshot_for_overwrite(context, request)
-
+        if request.mode not in {"overwrite", "append"}:
+            return rejected("Unknown file write mode")
+        path = Path(resolve_path_from_workspace(request.path, workspace=context.workspace))
         try:
-            bytes_written = _write_file(request)
-            if snapshot_ctx is not None:
-                record_edit_after(context, request.path, snapshot_ctx, op="write")
-            return _success_result(request, bytes_written)
-
+            if request.create_dirs and not await context.is_cancelled():
+                await asyncio.to_thread(path.parent.mkdir, parents=True, exist_ok=True)
+            revision = await asyncio.to_thread(
+                FileRevision.capture, path, context=context,
+                require_read=request.mode == "overwrite", allow_create=True,
+            )
+            data = request.content.encode(request.encoding)
+            if request.mode == "append" and revision.source:
+                # Preserve an existing byte order mark only at the beginning of the file.
+                signature = "".encode(request.encoding)
+                data = revision.source + data.removeprefix(signature)
+            written = len(data) - (len(revision.source or b"") if request.mode == "append" else 0)
+            return await publish_change(
+                context, revision, data, op="write" if request.mode == "overwrite" else None,
+                details={"mode": request.mode, "encoding": request.encoding, "bytes_written": written},
+            )
         except PermissionError:
-            return _permission_denied_result(request.path)
+            return rejected(f"Permission denied writing to file: {path}", ToolErrorCode.PERMISSION_DENIED)
         except IsADirectoryError:
-            return _is_directory_result(request.path)
-        except Exception as e:
-            return _write_error_result(e)
+            return rejected(f"Path is a directory: {path}", ToolErrorCode.IS_DIRECTORY)
+        except (FileConflict, UnicodeError, LookupError) as exc:
+            return rejected(str(exc))
+        except OSError as exc:
+            return ToolResult(success=False, error=str(exc), error_code=ToolErrorCode.WRITE_ERROR.value)
 
 
 def _build_file_write_schema() -> ToolSchema:
@@ -79,7 +89,6 @@ def _build_file_write_schema() -> ToolSchema:
         parameters=_file_write_parameters(),
         examples=_file_write_examples(),
         timeout=10,
-        retry_on_failure=False,
         dangerous=True,
         effect_class="local_write",
         effect_replay_policy="reconcilable",
@@ -179,77 +188,4 @@ def _parse_file_write_request(parameters: Dict[str, Any]) -> _FileWriteRequest:
         encoding=parameters.get("encoding", "utf-8"),
         mode=parameters.get("mode", "overwrite"),
         create_dirs=parameters.get("create_dirs", False),
-    )
-
-
-def _require_prior_read_for_overwrite(
-    context: ToolExecutionContext,
-    request: _FileWriteRequest,
-) -> ToolResult | None:
-    if request.mode != "overwrite" or not os.path.exists(request.path):
-        return None
-    block_msg = require_prior_read(context, request.path)
-    if block_msg is None:
-        return None
-    return ToolResult(
-        success=False,
-        error=block_msg,
-        error_code=ToolErrorCode.INVALID_PARAMETERS.value,
-    )
-
-
-def _snapshot_for_overwrite(
-    context: ToolExecutionContext,
-    request: _FileWriteRequest,
-) -> Any:
-    if request.mode == "overwrite" and os.path.exists(request.path):
-        return snapshot_before_edit(context, request.path)
-    return None
-
-
-def _write_file(request: _FileWriteRequest) -> int:
-    directory = os.path.dirname(request.path)
-    if directory and request.create_dirs and not os.path.exists(directory):
-        os.makedirs(directory, exist_ok=True)
-
-    file_mode = "w" if request.mode == "overwrite" else "a"
-    with open(request.path, file_mode, encoding=request.encoding) as f:
-        return f.write(request.content)
-
-
-def _success_result(request: _FileWriteRequest, bytes_written: int) -> ToolResult:
-    return ToolResult(
-        success=True,
-        data={
-            "path": request.path,
-            "bytes_written": bytes_written,
-            "file_size": os.path.getsize(request.path),
-            "mode": request.mode,
-            "encoding": request.encoding,
-            "validation_targets": [file_validation_target(request.path)],
-        },
-    )
-
-
-def _permission_denied_result(file_path: str) -> ToolResult:
-    return ToolResult(
-        success=False,
-        error=f"Permission denied writing to file: {file_path}",
-        error_code=ToolErrorCode.PERMISSION_DENIED.value,
-    )
-
-
-def _is_directory_result(file_path: str) -> ToolResult:
-    return ToolResult(
-        success=False,
-        error=f"path is a directory, not a file: {file_path}",
-        error_code=ToolErrorCode.IS_DIRECTORY.value,
-    )
-
-
-def _write_error_result(error: Exception) -> ToolResult:
-    return ToolResult(
-        success=False,
-        error=str(error),
-        error_code=ToolErrorCode.WRITE_ERROR.value,
     )

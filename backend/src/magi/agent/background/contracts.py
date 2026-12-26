@@ -7,14 +7,19 @@ behavior — the store owns IO, the manager owns lifecycle transitions.
 
 from __future__ import annotations
 
+from magi.core.deadline import remaining_seconds
+from magi.core.tool_scope import scoped_tools
+
+from collections.abc import Awaitable, Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
 from time import time
 from typing import Any
+from uuid import uuid4
 
 from magi_plugin_sdk.run_trigger import RunTrigger
-from uuid import uuid4
+from pydantic.json_schema import SkipJsonSchema
 
 
 class BackgroundTaskStatus(str, Enum):
@@ -23,14 +28,14 @@ class BackgroundTaskStatus(str, Enum):
     The valid transitions are:
 
     * ``pending`` → ``running`` (slot acquired) | ``cancelled``
-    * ``running`` → ``cancelling`` | ``succeeded`` | ``failed``
+    * ``running`` → ``cancelling`` | ``succeeded`` | ``partial`` | ``failed``
       | ``suspended_waiting_user``
     * ``suspended_waiting_user`` → ``running`` (user answered the prompt)
       | ``cancelling``
     * ``cancelling`` → ``cancelled``
     * ``failed`` / ``cancelled`` → ``pending`` on retry (new ``attempt_index``)
 
-    Succeeded tasks are terminal.
+    Succeeded and partial tasks are terminal.
     """
 
     PENDING = "pending"
@@ -38,12 +43,13 @@ class BackgroundTaskStatus(str, Enum):
     CANCELLING = "cancelling"
     CANCELLED = "cancelled"
     SUCCEEDED = "succeeded"
+    PARTIAL = "partial"
     FAILED = "failed"
     SUSPENDED_WAITING_USER = "suspended_waiting_user"
 
     @classmethod
     def terminal(cls) -> frozenset["BackgroundTaskStatus"]:
-        return frozenset({cls.SUCCEEDED, cls.FAILED, cls.CANCELLED})
+        return frozenset({cls.SUCCEEDED, cls.PARTIAL, cls.FAILED, cls.CANCELLED})
 
     @property
     def is_terminal(self) -> bool:
@@ -119,6 +125,7 @@ class BackgroundTaskSpec:
     execution_preset: str = "background"
     reasoning_policy: dict[str, Any] = field(default_factory=dict)
     parent_run_id: str | None = None
+    serial_task_ids: tuple[str, ...] = ()
     final_response_json_mode: bool = False
     context_sources: tuple[dict[str, Any], ...] = ()
     workspace_path: str | None = None
@@ -129,7 +136,7 @@ class BackgroundTaskSpec:
     trigger: RunTrigger | None = None
     priority: int = 0
     max_iterations: int = 50
-    timeout_seconds: int | None = 1800
+    timeout_seconds: int | None = None
     task_budget_root_turn_id: str | None = None
     """Root chat turn whose durable execution budget this task continues.
 
@@ -137,6 +144,10 @@ class BackgroundTaskSpec:
     batch, and manually-created tasks leave it unset and use ``task_id`` as
     their background-owned budget identity.
     """
+    before_dispatch: SkipJsonSchema[Callable[[], Awaitable[None]] | None] = field(default=None, repr=False, compare=False)
+    requires_authorization: bool = False
+    origin_owner_ref: str | None = None
+    allow_memory_lookup: bool = True
     agent_run_checkpoint: dict[str, Any] | None = None
     """Complete unified-loop checkpoint used for foreground handoff."""
     pending_message_id: str | None = None
@@ -150,6 +161,14 @@ class BackgroundTaskSpec:
     """
 
     def __post_init__(self) -> None:
+        if type(self.max_iterations) is not int or self.max_iterations <= 0:
+            raise ValueError("Background iteration limit must be a positive integer")
+        if self.timeout_seconds is not None and (type(self.timeout_seconds) is not int or self.timeout_seconds <= 0):
+            raise ValueError("Background timeout must be a positive integer")
+        if self.execution_preset == "chat":
+            raise ValueError("A background task cannot run as an interactive chat")
+        self.selected_tools = scoped_tools(self.execution_preset, self.selected_tools, memory=self.allow_memory_lookup)
+        self.requires_authorization = self.requires_authorization or self.before_dispatch is not None
         checkpoint = self.agent_run_checkpoint
         if checkpoint is None:
             return
@@ -157,8 +176,19 @@ class BackgroundTaskSpec:
         if not checkpoint_run_id or checkpoint_run_id != self.run_id:
             raise ValueError("Background checkpoint must match the spec run_id")
 
+    async def verify_access(self) -> None:
+        """Never resume protected model input using a serialized grant."""
+        remaining_seconds()
+        if self.requires_authorization and self.before_dispatch is None:
+            raise PermissionError("Background authorization expired")
+        if self.before_dispatch is not None:
+            await self.before_dispatch()
+
     def to_dict(self) -> dict[str, Any]:
         return {
+            "requires_authorization": self.requires_authorization,
+            "origin_owner_ref": self.origin_owner_ref,
+            "allow_memory_lookup": self.allow_memory_lookup,
             "user_id": self.user_id,
             "session_id": self.session_id,
             "origin_turn_id": self.origin_turn_id,
@@ -173,6 +203,7 @@ class BackgroundTaskSpec:
             "execution_preset": self.execution_preset,
             "reasoning_policy": deepcopy(self.reasoning_policy),
             "parent_run_id": self.parent_run_id,
+            "serial_task_ids": list(self.serial_task_ids),
             "final_response_json_mode": self.final_response_json_mode,
             "context_sources": [deepcopy(item) for item in self.context_sources],
             "workspace_path": self.workspace_path,
@@ -195,6 +226,9 @@ class BackgroundTaskSpec:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "BackgroundTaskSpec":
         return cls(
+            requires_authorization=data["requires_authorization"] is not False,
+            origin_owner_ref=data.get("origin_owner_ref"),
+            allow_memory_lookup=data["allow_memory_lookup"] is True,
             user_id=str(data["user_id"]),
             session_id=str(data["session_id"]),
             origin_turn_id=str(data["origin_turn_id"]),
@@ -229,10 +263,9 @@ class BackgroundTaskSpec:
                 RunTrigger.from_dict(data["trigger"]) if data.get("trigger") is not None else None
             ),
             priority=int(data.get("priority") or 0),
-            max_iterations=int(data.get("max_iterations") or 20),
-            timeout_seconds=(
-                int(data["timeout_seconds"]) if data.get("timeout_seconds") is not None else None
-            ),
+            serial_task_ids=tuple(data["serial_task_ids"]),
+            max_iterations=data["max_iterations"],
+            timeout_seconds=data.get("timeout_seconds"),
             task_budget_root_turn_id=(
                 str(data["task_budget_root_turn_id"])
                 if data.get("task_budget_root_turn_id") is not None
@@ -275,12 +308,21 @@ class BackgroundTask:
     finished_at: float | None = None
     updated_at: float = field(default_factory=time)
 
+    @property
+    def needs_reconciliation(self) -> bool:
+        return self.error in {"uncertain_effect", "unverified_effect", "shell_job_pending"}
+
+    @staticmethod
+    def allocate_id() -> str:
+        """Allocate the durable identity before acquiring work on behalf of this task."""
+        return f"bg_{uuid4().hex[:16]}"
+
     @classmethod
-    def new(cls, spec: BackgroundTaskSpec) -> "BackgroundTask":
+    def new(cls, spec: BackgroundTaskSpec, *, task_id: str | None = None) -> "BackgroundTask":
         """Build a fresh task in ``pending`` state."""
         now = time()
         return cls(
-            task_id=f"bg_{uuid4().hex[:16]}",
+            task_id=task_id or cls.allocate_id(),
             spec=spec,
             status=BackgroundTaskStatus.PENDING,
             attempt_index=0,

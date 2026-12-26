@@ -1,6 +1,6 @@
 # MCP Client Integration
 
-Magi can connect to external [Model Context Protocol](https://modelcontextprotocol.io) servers as a client. Their tools are wrapped as Magi `Tool`s and registered into the runtime tool registry; their resources are exposed for chat attachment via the `@`-picker (when wired). Permission gating reuses the existing brokered prompter / risk classifier — no MCP-specific gateway logic.
+Magi can connect to external [Model Context Protocol](https://modelcontextprotocol.io) servers as a client. Their tools are wrapped as Magi `Tool`s and registered into the runtime tool registry; their resources are exposed for chat attachment via the `@`-picker (when wired). The shared permission gateway requires fresh user approval for each remote call.
 
 This document is the maintainer-facing reference.
 
@@ -10,7 +10,7 @@ This document is the maintainer-facing reference.
   - `protocol.py` — JSON-RPC types + newline-delimited frame decoder
   - `connection.py` — `MCPConnection` base, `StdioConnection`, `HttpConnection` (Streamable HTTP, MCP 2025-03-26)
   - `config.py` — pydantic models (`MCPServerConfig`, transports, runtime, `ToolOverride`)
-  - `loader.py` — TOML loader for `~/.magi/config/mcp/<id>.toml` with `${env:VAR}` expansion
+  - `loader.py` — TOML loader for `~/.magi/config/mcp/<id>.toml` with literal references
   - `tool_adapter.py` — `build_adapter_class` wraps a remote tool into a `Tool` subclass named `mcp__<server>__<tool>`
   - `manager.py` — `MCPManager`: lifecycle, handshake (`initialize` → `initialized`), `tools/list` / `resources/list` reconciliation, change notifications, exponential-backoff reconnect watchdog
   - `lifecycle.py` — `MCPModule` registered after `runtime_tools` in the worker bootstrap
@@ -23,7 +23,7 @@ There are two paths: the settings UI and editing TOML directly.
 
 ### Settings UI (recommended)
 
-Settings → MCP Servers → **Add server**. Choose `stdio` (the default; runs a subprocess) or `http` (Streamable HTTP). For stdio, fill in `command` plus space-separated `args` and optional `KEY=VALUE` env lines. Toggle **Start on launch** if the server should boot automatically. Save persists `~/.magi/config/mcp/<id>.toml` and starts the server immediately if `enabled` and `autostart` are on.
+Settings → MCP Servers → **Add server**. Choose `stdio` (the default; runs a subprocess) or `http` (Streamable HTTP). For stdio, fill in `command` plus arguments as a JSON string array, the working directory if needed, and one `KEY=VALUE` per environment entry. Arguments keep their exact boundaries, including spaces and empty strings. Toggle **Start on launch** if the server should boot automatically. Save persists `~/.magi/config/mcp/<id>.toml` and starts the server immediately if `enabled` and `autostart` are on.
 
 ### TOML directly
 
@@ -56,13 +56,13 @@ url = "https://example.com/mcp"
 Authorization = "Bearer ${env:REMOTE_TOKEN}"
 ```
 
-`${env:VAR}` expansion happens at load time and is applied to every string anywhere in the document. Missing env vars expand to the empty string.
+`${env:VAR}` resolves only in explicit stdio environment and HTTP header values, on a private copy at each connection attempt. Loading, editing and saving keep the original reference. A missing or empty variable stops that connection. Move existing references out of executable names, arguments, working directories and URLs before starting the server. Those targets must be literal. Descriptive fields never expand.
 
 The settings API treats transport credentials as write-only. HTTP headers,
 stdio environment values, sensitive command arguments, URL user-info, and
 sensitive URL query values are returned only as `***`. Sending the unchanged
 masked transport preserves stored values; non-empty input replaces them and an
-explicit empty value deletes them. If the command, arguments, or HTTP origin
+explicit empty value deletes them. If the command, arguments, working directory, or HTTP origin
 changes, masked credentials are rejected and must be entered again so an old
 secret cannot be transferred silently to a new process or server.
 
@@ -97,15 +97,24 @@ checklist after the server has connected and completed `tools/list` discovery.
 risk = "high"
 ```
 
-Accepted levels are `low`, `medium`, `high`, and `destructive`. The older
-`dangerous = true|false` form remains accepted and maps to `high|low`; when both
-fields are present, `risk` wins.
+Accepted risk levels are `low`, `medium`, `high` and `destructive`. Remove
+the old `dangerous` key from existing TOML before loading. Unknown keys fail
+validation. A low risk label alone cannot certify that a tool only reads.
+For a locally reviewed tool with a trusted read contract, set
+`effect = "read_only"` and a low or medium risk. Higher risk operations
+always retain unknown effects. A remote hint cannot grant this contract.
 
 Quote remote tool names that contain dots or other TOML key punctuation, for
 example `[tool_overrides."search.web"]`. Settings saves quote these keys
 automatically so reloading preserves the exact tool name and risk override.
 
 ## Tool naming and permission gating
+
+The adapter publishes the full object inputSchema in both provider formats.
+The registry validates arguments against that same schema before the remote call,
+including nested constraints, arrays, enums and local references. Schema resolution
+cannot fetch external resources. Invalid definitions are skipped independently.
+Settings still shows valid disabled tools so the user can enable them.
 
 Remote tools are exposed as `mcp__<server-id>__<remote-name>` in the registry, in a synthetic `mcp` category. MCP annotations are descriptive hints rather than authorization. The adapter translates them into the existing four-level permission vocabulary:
 
@@ -114,20 +123,17 @@ Remote tools are exposed as `mcp__<server-id>__<remote-name>` in the registry, i
 - `destructiveHint: true` → `destructive`
 - absent, ambiguous, or contradictory annotations → `high`
 
-Local `tool_overrides.<name>.risk` values are authoritative. Remote hints are
-not: deterministic host rules may still promote a remotely declared risk, for
-example when an MCP tool name identifies an external-send operation. The
-existing risk classifier and permission gateway consume the translated level;
-there is no MCP-specific approval code path.
+The local risk level controls classification. Every remote invocation also
+requires fresh user approval bound to the registered adapter and exact arguments.
+A rule, a skill preapproval, an automatic channel or permission mode cannot grant
+this approval. On reconnect the new adapter requires a new decision. Unattended
+runs cannot call MCP tools. Unknown effects cannot be treated as completed or
+safely retried based on an unrelated local check.
 
-## Surfacing in the `/`-picker
+## Surfacing in the `/` picker
 
-The chat composer's `/`-picker only lists *user-invocable* tools — i.e. tools the user can run directly without going through the LLM. MCP tools are user-invocable when **either** rule fires:
-
-1. The remote server marked the tool `annotations.readOnlyHint: true` in its `tools/list` response. The adapter then writes `metadata.user_invocable = true` on the wrapped `ToolSchema` automatically.
-2. The fully-qualified tool name (`mcp__<server>__<remote>`) appears in the user-invocable whitelist file at `~/.magi/config/user_invocable_tools.toml`.
-
-The whitelist is the only way to expose a tool that the server didn't annotate (or that you marked as destructive but still want to run from `/`). It is **not surfaced in the settings UI** — edit the file directly:
+To expose a command in the picker, explicitly add its qualified name to the
+local list. The server cannot enroll its tools by advertising a read hint.
 
 ```toml
 # ~/.magi/config/user_invocable_tools.toml
@@ -139,7 +145,7 @@ allow = [
 
 The file is hot-reloaded on `mtime` change; no restart needed. A missing or unreadable file is treated as an empty whitelist (not an error). Built-in tools that are user-invocable by design (e.g. `web-search`) ship that flag in code and don't need an entry here.
 
-When a tool runs via `/`, permission gating still applies normally — `dangerous` flag and `tool_overrides` behave identically to LLM-initiated calls.
+Direct commands and model requests use the same approval rule.
 
 ## Transports
 
@@ -161,9 +167,9 @@ Each running server has a watchdog task. When `conn.state` becomes `DISCONNECTED
 
 **Server won't connect.** stdio: confirm the `command` is on PATH and the package can run; e.g. `npx -y @modelcontextprotocol/server-everything` from a terminal. HTTP: confirm `Accept: application/json, text/event-stream` is supported by the server.
 
-**Tool runs without prompting that should require approval.** Check the tool's `annotations.readOnlyHint`/`destructiveHint`; force the host policy with `tool_overrides.<name>.risk`.
+**A tool prompts every time.** Remote approval always applies to one invocation.
 
-**MCP tool not in the `/`-picker.** Either the server didn't mark it `readOnlyHint`, or you haven't added it to the whitelist. See *Surfacing in the `/`-picker* above.
+**Missing command.** Check the local user-invocable list and the server tool selection.
 
 **Config not loading.** Filename stem must match `server.id`. The loader skips `index.toml`. Errors are logged with the file path.
 

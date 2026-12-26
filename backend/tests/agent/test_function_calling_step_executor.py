@@ -30,8 +30,8 @@ class _FakeToolRegistry:
     def is_skill(self, _tool_name: str) -> bool:
         return False
 
-    def get_tool_info(self, _tool_name: str):  # type: ignore[no-untyped-def]
-        return None
+    def get_tool_info(self, name: str):  # type: ignore[no-untyped-def]
+        return {"name": name, "description": name, "parameters": []}
 
     def get_tool(self, tool_name: str):  # type: ignore[no-untyped-def]
         schema = SimpleNamespace(
@@ -77,7 +77,7 @@ async def test_tool_call_draft_visibility_is_explained_after_results(monkeypatch
         tool_call_id=call.id, tool_name=call.name, success=True, data={"saved": True},
     )))
     for name in ("_start_iteration_trace", "_complete_iteration_trace", "_emit_loop_event",
-                 "_emit_tool_result", "_persist_llm_trace", "_persist_tool_trace"):
+                 "_emit_tool_result", "_persist_tool_trace"):
         monkeypatch.setattr(orchestrator, name, AsyncMock())
     outcome = await orchestrator.step_executor.execute_step(
         state=state, user_message="Prepare an agenda", user_id="user", session_id="session",
@@ -213,7 +213,7 @@ async def test_transient_read_retries_remain_bounded(monkeypatch) -> None:
     host = _build_orchestrator()
     state = host.build_step_state(
         turn=UserTurnInput(text="Fetch", attachments=[], user_id=None, session_id=None),
-        system_prompt="system", selected_tools=[], conversation_history=[],
+        system_prompt="system", selected_tools=["web-fetch"], conversation_history=[],
     )
     invoke = AsyncMock(return_value=ToolCallResult(
         tool_call_id="call", tool_name="web-fetch", success=False, error="Timeout", error_code="TIMEOUT",
@@ -464,6 +464,8 @@ def test_checkpoint_resume_refreshes_dynamic_context_layers() -> None:
     assert old_working_context is not None
     assert old_launch_context is not None
     checkpoint = AgentRunCheckpoint(
+        user_id="user-1", session_id=None, turn_id=None,
+        requires_authorization=False, allow_memory_lookup=True,
         run_id="run-resumed",
         messages=[
             old_runtime_state,
@@ -478,7 +480,6 @@ def test_checkpoint_resume_refreshes_dynamic_context_layers() -> None:
             {"role": "tool", "tool_call_id": "call-1", "content": "done"},
         ],
         effective_system_prompt=f"stable head\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
-        tools=[],
         iteration=1,
         reasoning_policy=policy,
         reasoning_state=ReasoningState.start(policy),
@@ -607,6 +608,7 @@ def test_build_step_state_tracks_selected_tool_names() -> None:
 @pytest.mark.asyncio
 async def test_execute_with_tools_drops_ephemeral_context_after_first_tool_loop(monkeypatch) -> None:
     orchestrator = _build_orchestrator()
+    orchestrator.tool_registry = _MemoryToolRegistry()
     llm_message_snapshots: list[str] = []
 
     async def _fake_call_llm_with_tools(**kwargs):  # type: ignore[no-untyped-def]
@@ -649,7 +651,6 @@ async def test_execute_with_tools_drops_ephemeral_context_after_first_tool_loop(
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await run_agent(orchestrator,
@@ -776,7 +777,6 @@ async def test_step_executor_executes_one_llm_decision_and_one_tool_batch(monkey
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -870,7 +870,6 @@ async def test_step_executor_injects_tool_recovery_guidance_once_on_tool_failure
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -948,7 +947,6 @@ async def test_step_executor_serializes_tool_messages_without_ascii_escaping(mon
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -981,6 +979,8 @@ async def test_step_executor_appends_tools_recommended_by_find_relevant_tools(mo
         get_tool_info=lambda name: {"name": name, "description": f"{name} desc", "category": "test", "parameters": []}
         if name in {"memory_query", "find-relevant-tools", "weather"}
         else None,
+        requestable_names=lambda context: {"memory_query", "find-relevant-tools", "weather"},
+        get_tool=_FakeToolRegistry().get_tool,
         is_skill=lambda _name: False,
     )
     monkeypatch.setattr(
@@ -1024,10 +1024,7 @@ async def test_step_executor_appends_tools_recommended_by_find_relevant_tools(mo
             success=True,
             data={
                 "recommendations": [{"name": "weather", "type": "tool"}],
-                "tool_expansion": {
-                    "append_tools": ["weather"],
-                    "reason": "Need historical weather lookup after memory recall.",
-                },
+                "recommended_tools": ["weather"],
             },
             execution_time=0.01,
         )
@@ -1042,7 +1039,6 @@ async def test_step_executor_appends_tools_recommended_by_find_relevant_tools(mo
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -1126,7 +1122,6 @@ async def test_step_executor_collects_attachments_and_conditionally_adds_groundi
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -1210,7 +1205,6 @@ async def test_step_executor_collects_assistant_message_payload_from_tool_result
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -1296,7 +1290,6 @@ async def test_step_executor_collects_historical_recall_asset_refs_into_message_
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     outcome = await orchestrator.step_executor.execute_step(
@@ -1378,7 +1371,6 @@ async def test_step_executor_returns_control_after_one_step_until_called_again(m
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
     first_outcome = await orchestrator.step_executor.execute_step(
@@ -1442,7 +1434,7 @@ def test_provider_failure_replans_when_another_tool_is_available(
 
 
 @pytest.mark.parametrize("untried_available", [False, True])
-def test_nonterminal_blocker_can_replan_only_when_an_untried_tool_exists(untried_available) -> None:
+def test_target_denial_still_allows_a_different_target(untried_available) -> None:
     orchestrator = _build_orchestrator()
 
     results = [
@@ -1467,7 +1459,7 @@ def test_nonterminal_blocker_can_replan_only_when_an_untried_tool_exists(untried
         consecutive_failed_tool_iterations=1,
         available_tools=available_tools,
     )
-    assert allowed is untried_available
+    assert allowed is True
 
 
 @pytest.mark.asyncio

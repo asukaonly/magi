@@ -1,148 +1,94 @@
-"""Tool-surface expansion after runtime discovery results."""
+"""Admit independently usable tool groups after host-owned discovery."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from magi.llm.window_budget import estimate_context_tokens
+from magi.tools.system_tools import STATE_MANAGED_TOOLS
 from magi.utils.model_context_messages import build_working_context_message
 
+from ..capability_resolver import tool_dependencies
 from ..model_capabilities import ModelCapabilityProfile
-from ..tool_metadata import ToolEffectClass, resolve_tool_capability_metadata
 from .step_models import FunctionCallingStepState
+from .tool_exposure import requestable_tool_names
+from .tool_surface import fit_tool_surface
+from .types import ToolCallResult
+
+
+def _candidates(results: list[ToolCallResult]) -> tuple[list[str], bool]:
+    """Only the finder and live shell handles can change a run's surface."""
+    names: list[str] = []
+    needs_shell_observation = False
+    for result in results:
+        data = result.data
+        if not result.success or not isinstance(data, dict):
+            continue
+        if result.tool_name in {"bash", "powershell"} and data.get("job_id") and data.get("status") in (
+            "starting", "running",
+        ):
+            needs_shell_observation = True
+        if result.tool_name == "find-relevant-tools":
+            recommended = data.get("recommended_tools")
+            if isinstance(recommended, list):
+                names.extend(name for name in recommended if isinstance(name, str) and name)
+    if needs_shell_observation:
+        names.insert(0, "shell_job")
+    return list(dict.fromkeys(names)), needs_shell_observation
 
 
 def apply_tool_expansion_from_results(
     host: Any,
     *,
     state: FunctionCallingStepState,
-    tool_results: list[Any],
+    tool_results: list[ToolCallResult],
 ) -> list[str]:
-    raw_append_tools = _collect_requested_tool_names(tool_results)
-    if not raw_append_tools:
+    """Admit each ranked candidate and its dependencies together, or explain why."""
+    candidates, needs_shell_observation = _candidates(tool_results)
+    if not candidates:
         return []
-
-    additions = _filter_known_additions(
-        host,
-        raw_append_tools=raw_append_tools,
-        known_names=set(state.selected_tool_names) | state.suppressed_tool_names,
-    )
-    additions = _ensure_validation_companion(
-        host,
-        additions=additions,
-        selected_names=set(state.selected_tool_names),
-    )
-    if not additions:
-        return []
-
-    selected = [*state.selected_tool_names, *additions]
-    tools = host._build_tools_parameter(selected)
+    eligible = requestable_tool_names(
+        host, preset=state.execution_preset, agent_id=state.execution_agent_id,
+        session_id=state.session_id, memory=state.allow_memory_lookup,
+    ) - state.suppressed_tool_names - STATE_MANAGED_TOOLS
     profile = state.model_capabilities or ModelCapabilityProfile.from_model_context(
         getattr(host, "_active_model_context", None)
     )
-    issue = profile.validate_run(
-        has_images=False, tool_count=len(tools), schema_tokens=estimate_context_tokens(tools)
-    )
-    if issue is not None:
-        _record_rejection(state, f"The expanded tool set exceeds model capabilities: {issue}.")
-        return []
-    state.selected_tool_names = selected
-    state.tools = tools
-    state.tool_expansion_count += 1
-    return additions
-
-
-def _record_rejection(state: FunctionCallingStepState, reason: str) -> None:
-    message = build_working_context_message(
-        f"Tool discovery admission: {reason} No additional tools were loaded. "
-        "Continue with the tools already available; do not repeat this expansion."
-    )
-    if message is not None:
-        state.messages.append(message)
-
-
-def _collect_requested_tool_names(tool_results: list[Any]) -> list[str]:
-    raw_append_tools: list[str] = []
-    for result in tool_results:
-        if not getattr(result, "success", False):
+    added: list[str] = []
+    rejected: list[str] = []
+    for name in candidates:
+        if name in state.selected_tool_names:
             continue
-        data = getattr(result, "data", None)
-        if not isinstance(data, dict):
+        if name not in eligible:
+            rejected.append(f"{name} (unavailable)")
             continue
-        expansion = data.get("tool_expansion")
-        if not isinstance(expansion, dict):
+        # Polling an in-flight job is itself the verification path. Any
+        # stop request will still pass its own argument-specific gate.
+        observing = needs_shell_observation and name == "shell_job"
+        group = (name,) if observing else (name, *tool_dependencies(host.tool_registry, name))
+        if not eligible.issuperset(group):
+            rejected.append(f"{name} (verification unavailable)")
             continue
-        append_tools = expansion.get("append_tools")
-        if isinstance(append_tools, list):
-            raw_append_tools.extend(str(item or "").strip() for item in append_tools)
-    return raw_append_tools
-
-
-def _ensure_validation_companion(
-    host: Any,
-    *,
-    additions: list[str],
-    selected_names: set[str],
-) -> list[str]:
-    if not additions or "verify" in selected_names:
-        return additions
-    validation_required = {
-        name
-        for name in additions
-        if resolve_tool_capability_metadata(host.tool_registry, name).effect_class
-        in {ToolEffectClass.LOCAL_WRITE, ToolEffectClass.UNKNOWN}
-    }
-    if not validation_required:
-        return additions
-    verify_name = _normalize_known_tool_name(host, "verify")
-    if verify_name is None or verify_name in additions:
-        return additions
-    return [*additions, verify_name]
-
-
-def _filter_known_additions(
-    host: Any,
-    *,
-    raw_append_tools: list[str],
-    known_names: set[str],
-) -> list[str]:
-    additions: list[str] = []
-    for raw_name in raw_append_tools:
-        normalized = _normalize_known_tool_name(host, raw_name)
-        if normalized is None or normalized in known_names:
+        surface = fit_tool_surface(
+            host, state, profile=profile, additions=group,
+            fits_context=lambda tools: host._tool_context_fits(state, tools),
+        )
+        if surface.issue:
+            rejected.append(f"{name} ({surface.issue})")
             continue
-        known_names.add(normalized)
-        additions.append(normalized)
-    return additions
+        added.extend(item for item in group if item not in state.selected_tool_names)
+        surface.apply(state)
+        state.pending_tool_names.update(group)
 
-
-def _normalize_known_tool_name(host: Any, raw_name: str) -> str | None:
-    name = str(raw_name or "").strip()
-    if not name:
-        return None
-    skill_name = name.lstrip("/")
-    resolve_tool_name = getattr(host.tool_registry, "resolve_tool_name", None)
-    normalized = (
-        resolve_tool_name(name)
-        if callable(resolve_tool_name) and not name.startswith("/")
-        else skill_name
-    )
-    if _is_registered_tool_or_skill(host, normalized=normalized, skill_name=skill_name):
-        return normalized
-    return None
-
-
-def _is_registered_tool_or_skill(
-    host: Any,
-    *,
-    normalized: str,
-    skill_name: str,
-) -> bool:
-    get_tool_info = getattr(host.tool_registry, "get_tool_info", None)
-    is_skill = getattr(host.tool_registry, "is_skill", None)
-    known_tool = callable(get_tool_info) and get_tool_info(normalized) is not None
-    known_skill = callable(is_skill) and is_skill(skill_name)
-    return bool(known_tool or known_skill)
+    if rejected:
+        message = build_working_context_message(
+            "Tool discovery could not load " + ", ".join(rejected) +
+            ". Only the currently supplied schemas can be called. Do not repeat the same search."
+        )
+        if message is not None:
+            state.messages.append(message)
+    if added:
+        state.tool_expansion_count += 1
+    return added
 
 
 __all__ = ["apply_tool_expansion_from_results"]

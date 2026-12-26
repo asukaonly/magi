@@ -1,152 +1,93 @@
-"""Agent-callable scheduling tool."""
+"""Manage agent tasks in the caller's current conversation."""
 
 from __future__ import annotations
 
-from typing import Any, Dict
+import asyncio
+from pathlib import Path
+from typing import Any, Literal
 
-from magi.scheduler.provider import require_scheduler_service
-from ...scheduler.management import (
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from magi.core.tool_scope import scheduled_reads
+from magi.scheduler.contracts import ScheduleConflictError
+from magi.scheduler.management import (
     ScheduleActorContext,
     ScheduleManagementError,
     ScheduleManagementService,
     SchedulePermissionError,
 )
-from ..schema import (
-    ParameterType,
-    Tool,
-    ToolErrorCode,
-    ToolExecutionContext,
-    ToolParameter,
-    ToolResult,
-    ToolSchema,
-)
+from magi.scheduler.provider import require_scheduler_service
+from ..schema import Tool, ToolErrorCode, ToolExecutionContext, ToolResult, ToolSchema
 
 
-SCHEDULE_ACTIONS = ["list", "get", "add", "update", "remove", "run", "activity"]
+class _Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
-def _is_missing_object(value: Any) -> bool:
-    return not isinstance(value, dict) or not value
+class _Trigger(_Input):
+    trigger_type: Literal["once", "interval", "cron"]
+    config: dict[str, Any] = Field(description=(
+        "once: run_at (Unix seconds or ISO with offset). interval: seconds >= 60. "
+        "cron: expr (5 or 6 fields), timezone (IANA)."
+    ))
 
 
-def _recover_schedule_from_flat_params(parameters: dict[str, Any]) -> dict[str, Any] | None:
-    keys = {
-        "schedule_id",
-        "id",
-        "title",
-        "name",
-        "trigger",
-        "trigger_type",
-        "type",
-        "kind",
-        "run_at",
-        "at",
-        "seconds",
-        "interval_seconds",
-        "every_seconds",
-        "cron",
-        "expr",
-        "timezone",
-        "tz",
-        "target",
-        "prompt",
-        "message",
-        "goal",
-        "tools_allow",
-        "selected_tools",
-        "timeout_seconds",
-        "max_iterations",
-        "workspace_path",
-        "enabled",
-    }
-    recovered = {key: parameters[key] for key in keys if key in parameters and parameters[key] is not None}
-    return recovered or None
+class _Target(_Input):
+    kind: Literal["agent_task"] = "agent_task"
+    prompt: str | None = Field(default=None, max_length=16000)
+    selected_tools: list[str] | None = Field(default=None, description="Unattended reads only. No private recall.")
+    max_iterations: int | None = Field(default=None, gt=0)
+    timeout_seconds: int | None = Field(default=None, gt=0)
+
+
+class _Schedule(_Input):
+    trigger: _Trigger | None = None
+    target: _Target | None = None
+    title: str | None = None
+    enabled: bool | None = None
+
+
+class _Command(_Input):
+    action: Literal["list", "get", "add", "update", "remove", "run", "activity"]
+    schedule_id: str | None = Field(default=None, min_length=1, max_length=300)
+    schedule: _Schedule | None = None
+    patch: _Schedule | None = None
+    include_disabled: bool = False
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+def _command(parameters: dict[str, Any]) -> _Command:
+    command = _Command.model_validate(parameters)
+    if command.action in {"get", "update", "remove", "run"} and not (command.schedule_id or "").strip():
+        raise ScheduleManagementError("schedule_id is required")
+    if command.action == "add" and not command.schedule:
+        raise ScheduleManagementError("schedule is required")
+    if command.action == "update" and not command.patch:
+        raise ScheduleManagementError("patch is required")
+    if (command.schedule and command.action != "add") or (command.patch and command.action != "update"):
+        raise ScheduleManagementError("Only add accepts schedule and only update accepts patch")
+    spec = command.schedule or command.patch
+    if spec and spec.target and spec.target.selected_tools is not None:
+        try:
+            scheduled_reads(spec.target.selected_tools)
+        except ValueError as exc:
+            raise SchedulePermissionError(str(exc)) from exc
+    return command
 
 
 class ScheduleTool(Tool):
-    """Manage user-created schedules from an agent turn."""
+    """Expose no system definitions, external actors or user-supplied workspace."""
 
     def _init_schema(self) -> None:
         self.schema = ToolSchema(
             name="schedule",
             description=(
-                "Manage scheduler jobs for reminders and recurring agent tasks. "
-                "Use this instead of shell sleep loops or polling. Actions: list/get/add/update/remove/run/activity. "
-                "The first version can create only target.kind='agent_task', which enqueues a background agent task when fired. "
-                "System-owned schedules can be listed, but only agent-created schedules can be updated, removed, or run. "
-                "For add/update, prefer schedule={trigger:{trigger_type:'once|interval|cron', config:{...}}, "
-                "target:{kind:'agent_task', prompt:'...', tools_allow:[...]}}. Flat fields like run_at, cron, prompt, "
-                "and tools_allow are also accepted. Interval schedules must be at least 60 seconds."
+                "Manage agent schedules in this conversation. Add requires schedule.trigger and "
+                "schedule.target.prompt. Update uses patch. No commands, private recall or file changes."
             ),
-            category="automation",
-            effect_class="external_write",
-            effect_replay_policy="reconcilable",
-            parameters=self._schema_parameters(),
-            tags=["schedule", "automation", "background", "reminder"],
-            timeout=30,
-            metadata=self._schema_metadata(),
+            category="automation", effect_class="external_write", effect_replay_policy="reconcilable",
+            input_schema=_Command.model_json_schema(), metadata=self._schema_metadata(),
         )
-
-    def _schema_parameters(self) -> list[ToolParameter]:
-        return self._schedule_object_parameters() + self._schedule_option_parameters()
-
-    @staticmethod
-    def _schedule_object_parameters() -> list[ToolParameter]:
-        return [
-            ToolParameter(
-                name="action",
-                type=ParameterType.STRING,
-                description="Action to perform: list, get, add, update, remove, run, or activity.",
-                required=True,
-                enum=SCHEDULE_ACTIONS,
-            ),
-            ToolParameter(
-                name="schedule_id",
-                type=ParameterType.STRING,
-                description="Schedule id for get/update/remove/run/activity.",
-                required=False,
-            ),
-            ToolParameter(
-                name="schedule",
-                type=ParameterType.OBJECT,
-                description="Schedule object for add. Contains trigger, target, title/name, and enabled.",
-                required=False,
-            ),
-            ToolParameter(
-                name="patch",
-                type=ParameterType.OBJECT,
-                description="Patch object for update. Supports trigger, target prompt/tools, title/name, and enabled.",
-                required=False,
-            ),
-        ]
-
-    @staticmethod
-    def _schedule_option_parameters() -> list[ToolParameter]:
-        return [
-            ToolParameter(
-                name="include_disabled",
-                type=ParameterType.BOOLEAN,
-                description="Whether list includes disabled schedules.",
-                required=False,
-                default=False,
-            ),
-            ToolParameter(
-                name="include_system",
-                type=ParameterType.BOOLEAN,
-                description="Whether list includes system-owned schedules as read-only context.",
-                required=False,
-                default=True,
-            ),
-            ToolParameter(
-                name="limit",
-                type=ParameterType.INTEGER,
-                description="Maximum execution rows for activity.",
-                required=False,
-                default=20,
-                min_value=1,
-                max_value=100,
-            ),
-        ]
 
     @staticmethod
     def _schema_metadata() -> dict[str, Any]:
@@ -155,148 +96,66 @@ class ScheduleTool(Tool):
             "task_intents": ["schedule_task", "manage_reminder", "automation"],
             "domains": ["automation", "scheduler"],
             "operations": ["list", "create", "update", "delete", "run"],
+            "search_terms": ["定时任务", "周期执行", "重复提醒", "定期运行", "任务调度", "timer", "recurring"],
             "tool_hint": "Use for reminders and recurring agent tasks; do not emulate scheduling with shell sleeps.",
         }
 
-    def _service(self) -> ScheduleManagementService:
-        return ScheduleManagementService(require_scheduler_service())
-
-    @staticmethod
-    def _actor_context(context: ToolExecutionContext) -> ScheduleActorContext:
-        return ScheduleActorContext(
-            agent_id=context.agent_id,
-            user_id=context.env_vars.get("user_id") or "local_user",
-            session_id=context.env_vars.get("session_id") or context.task_id or "",
-            workspace_path=context.workspace,
-        )
-
-    async def execute(
-        self,
-        parameters: Dict[str, Any],
-        context: ToolExecutionContext,
-    ) -> ToolResult:
-        action = str(parameters.get("action") or "").strip()
-        service = self._service()
-        actor = self._actor_context(context)
+    async def validate_parameters(self, parameters: dict[str, Any]) -> tuple[bool, str | None]:
         try:
-            if action == "list":
-                return await self._execute_list(parameters, service)
-            if action == "get":
-                return await self._execute_get(parameters, service)
-            if action == "add":
-                return await self._execute_add(parameters, service, actor)
-            if action == "update":
-                return await self._execute_update(parameters, service, actor)
-            if action == "remove":
-                return await self._execute_remove(parameters, service)
-            if action == "run":
-                return await self._execute_run(parameters, service)
-            if action == "activity":
-                return await self._execute_activity(parameters, service)
-            return ToolResult(
-                success=False,
-                error=f"Unsupported schedule action: {action}",
-                error_code=ToolErrorCode.INVALID_ACTION.value,
+            _command(parameters)
+        except ValidationError:
+            return False, "Use the declared schedule fields and types"
+        except (ScheduleManagementError, SchedulePermissionError) as exc:
+            return False, str(exc)
+        return True, None
+
+    async def execute(self, parameters: dict[str, Any], context: ToolExecutionContext) -> ToolResult:
+        try:
+            if context.execution_preset != "chat" or not context.workspace:
+                raise SchedulePermissionError("A foreground conversation is required")
+            command = _command(parameters)
+            actor = ScheduleActorContext(
+                agent_id=context.agent_id, user_id=context.caller_user_id, session_id=context.caller_session_id,
+                workspace_path=str(await asyncio.to_thread(Path(context.workspace).resolve)),
             )
+            service = ScheduleManagementService(require_scheduler_service(), actor)
+            schedule_id = (command.schedule_id or "").strip()
+            if command.action == "list":
+                schedules = await service.list_schedules(include_disabled=command.include_disabled)
+                return ToolResult(success=True, data={"schedules": schedules})
+            if command.action == "activity":
+                data = await service.list_activity(schedule_id=schedule_id or None, limit=command.limit)
+                return ToolResult(success=True, data=data)
+            if command.action == "get":
+                return ToolResult(success=True, data={"schedule": await service.get_schedule(schedule_id)})
+            if command.action == "add" and command.schedule:
+                spec = command.schedule.model_dump(exclude_none=True)
+                schedule = await service.create_user_agent_task_schedule({**spec, "schedule_id": schedule_id})
+                return ToolResult(success=True, data={"schedule": schedule})
+            if command.action == "update" and command.patch:
+                schedule = await service.update_user_schedule(schedule_id, command.patch.model_dump(exclude_none=True))
+                return ToolResult(success=True, data={"schedule": schedule})
+            if command.action == "remove":
+                return ToolResult(success=True, data=await service.remove_user_schedule(schedule_id))
+            if command.action == "run":
+                data = await service.run_user_schedule(schedule_id)
+                if not data["result"]["success"]:
+                    return ToolResult(
+                        success=False, data=data, error=data["result"]["message"] or "Schedule execution failed",
+                        error_code="SCHEDULE_NOT_RUN",
+                    )
+                return ToolResult(success=True, data=data)
+            raise ScheduleManagementError("Missing schedule command")
         except SchedulePermissionError as exc:
             return ToolResult(success=False, error=str(exc), error_code=ToolErrorCode.PERMISSION_DENIED.value)
-        except ScheduleManagementError as exc:
+        except ScheduleConflictError as exc:
+            return ToolResult(success=False, error=str(exc), error_code="SCHEDULE_CONFLICT",
+                              metadata={"effect_state": "none"})
+        except ValidationError:
+            return ToolResult(success=False, error="Use the declared schedule fields and types",
+                              error_code=ToolErrorCode.INVALID_PARAMETERS.value)
+        except ValueError as exc:
             return ToolResult(success=False, error=str(exc), error_code=ToolErrorCode.INVALID_PARAMETERS.value)
-        except Exception as exc:
-            return ToolResult(success=False, error=str(exc), error_code=ToolErrorCode.EXECUTION_ERROR.value)
-
-    async def _execute_list(
-        self,
-        parameters: Dict[str, Any],
-        service: ScheduleManagementService,
-    ) -> ToolResult:
-        schedules = await service.list_schedules(
-            include_disabled=bool(parameters.get("include_disabled", False)),
-            include_system=bool(parameters.get("include_system", True)),
-        )
-        return ToolResult(success=True, data={"schedules": schedules})
-
-    async def _execute_get(
-        self,
-        parameters: Dict[str, Any],
-        service: ScheduleManagementService,
-    ) -> ToolResult:
-        schedule = await service.get_schedule(self._required_schedule_id(parameters))
-        if schedule is None:
-            raise ScheduleManagementError("schedule not found")
-        return ToolResult(success=True, data={"schedule": schedule})
-
-    async def _execute_add(
-        self,
-        parameters: Dict[str, Any],
-        service: ScheduleManagementService,
-        actor: ScheduleActorContext,
-    ) -> ToolResult:
-        raw_schedule = self._object_payload(parameters, key="schedule")
-        if not isinstance(raw_schedule, dict):
-            raise ScheduleManagementError("schedule is required")
-        schedule = await service.create_user_agent_task_schedule(raw_schedule, actor)
-        return ToolResult(success=True, data={"schedule": schedule})
-
-    async def _execute_update(
-        self,
-        parameters: Dict[str, Any],
-        service: ScheduleManagementService,
-        actor: ScheduleActorContext,
-    ) -> ToolResult:
-        patch = self._object_payload(parameters, key="patch")
-        if not isinstance(patch, dict):
-            raise ScheduleManagementError("patch is required")
-        schedule = await service.update_user_schedule(
-            self._required_schedule_id(parameters),
-            patch,
-            actor,
-        )
-        return ToolResult(success=True, data={"schedule": schedule})
-
-    async def _execute_remove(
-        self,
-        parameters: Dict[str, Any],
-        service: ScheduleManagementService,
-    ) -> ToolResult:
-        removed = await service.remove_user_schedule(self._required_schedule_id(parameters))
-        return ToolResult(success=True, data=removed)
-
-    async def _execute_run(
-        self,
-        parameters: Dict[str, Any],
-        service: ScheduleManagementService,
-    ) -> ToolResult:
-        result = await service.run_user_schedule(self._required_schedule_id(parameters))
-        return ToolResult(success=True, data=result)
-
-    async def _execute_activity(
-        self,
-        parameters: Dict[str, Any],
-        service: ScheduleManagementService,
-    ) -> ToolResult:
-        schedule_id = self._schedule_id(parameters) or None
-        limit = int(parameters.get("limit") or 20)
-        activity = await service.list_activity(schedule_id=schedule_id, limit=limit)
-        return ToolResult(success=True, data=activity)
-
-    @staticmethod
-    def _required_schedule_id(parameters: Dict[str, Any]) -> str:
-        schedule_id = ScheduleTool._schedule_id(parameters)
-        if not schedule_id:
-            raise ScheduleManagementError("schedule_id is required")
-        return schedule_id
-
-    @staticmethod
-    def _schedule_id(parameters: Dict[str, Any]) -> str:
-        return str(parameters.get("schedule_id") or parameters.get("id") or "").strip()
-
-    @staticmethod
-    def _object_payload(parameters: Dict[str, Any], *, key: str) -> Any:
-        value = parameters.get(key)
-        if _is_missing_object(value):
-            return _recover_schedule_from_flat_params(dict(parameters))
-        return value
 
     def is_ready(self) -> bool:
         try:

@@ -27,6 +27,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from recall_chat_attempt import incomplete_attempt
+
 _ABSTENTIONS = (
     "I can't tell from the available records.",
     "I don't have enough information to confirm that.",
@@ -105,11 +107,7 @@ def main() -> None:
         if not line.strip():
             continue
         row = json.loads(line)
-        if (
-            row.get("status", "completed") != "completed"
-            or row.get("error")
-            or any(not call.get("ok") for call in row.get("calls", []))
-        ):
+        if incomplete_attempt(row):
             result = {"qid": row["qid"], "verdict": "fail", "reason": "run_failure", "manual_review": False}
         else:
             result = grade(row["qid"], row["answer"] or "")

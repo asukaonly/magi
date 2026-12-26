@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional
 
-from .schema import Tool
+from magi.core.tool_scope import run_allows_tool
+from .schema import Tool, ToolExecutionContext
 from .registry_stats import ToolExecutionStats
 
 if TYPE_CHECKING:
@@ -24,19 +25,9 @@ class ToolRegistryLookupMixin:
 
     def _is_tool_enabled(self, tool_name: str) -> bool:
         """Return False when a built-in tool is disabled in product config."""
-        try:
-            from ..config import get_config
+        from .availability import tool_enabled
 
-            config = get_config()
-        except Exception:
-            return True
-
-        enabled_by_tool = {
-            "weather": getattr(config.tools.weather, "enabled", True),
-            "web-search": getattr(config.tools.web_search, "enabled", True),
-            "web-fetch": getattr(config.tools.web_fetch, "enabled", True),
-        }
-        return bool(enabled_by_tool.get(tool_name, True))
+        return tool_enabled(tool_name)
 
     def resolve_tool_name(self, tool_name: str) -> str:
         """Return the canonical tool name for direct names and supported aliases."""
@@ -105,6 +96,27 @@ class ToolRegistryLookupMixin:
 
         return tools
 
+    def requestable_names(self, context: ToolExecutionContext) -> set[str]:
+        """Current candidates before ranking. No permissions are granted here."""
+        names = set()
+        role = context.env_vars.get("role", "guest")
+        permitted = context.may_request_tool
+
+        def in_scope(name: str) -> bool:
+            return run_allows_tool(context.execution_preset, name, memory=context.allow_memory_lookup)
+
+        for name in self.list_tools(enabled_features=context.enabled_features):
+            roles = self._tool_instances[name].get_schema().allowed_roles
+            if roles and role not in roles:
+                continue
+            if in_scope(name) and (permitted is None or permitted(name)):
+                names.add(name)
+        for skill in self._skills:
+            canonical = f"skill_{skill}"
+            if in_scope(canonical) and (permitted is None or permitted(canonical)):
+                names.add(skill)
+        return names
+
     def get_tool_info(self, tool_name: str) -> Optional[dict[str, Any]]:
         """
         Get tool info.
@@ -117,7 +129,7 @@ class ToolRegistryLookupMixin:
         """
         canonical_name = self.resolve_tool_name(tool_name)
         tool = self.get_tool(canonical_name)
-        if not tool:
+        if not tool or not self._is_tool_enabled(canonical_name):
             return None
 
         info = tool.get_info()

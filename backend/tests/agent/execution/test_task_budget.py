@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-from magi.agent.execution.function_calling.failures import FunctionCallingFailureMixin
+from magi.agent.execution.failures import execution_failure_code
 from magi.agent.execution.function_calling.llm import _prepare_llm_call
 from magi.agent.execution.function_calling.orchestrator import (
     FunctionCallingOrchestrator,
@@ -153,7 +153,8 @@ async def test_exhausting_one_concurrent_root_does_not_consume_another_roots_bud
 
 
 @pytest.mark.asyncio
-async def test_unconfigured_launch_does_not_consume_worker_budget() -> None:
+@pytest.mark.parametrize(("parent", "code"), [("", "INVALID_PARAMETERS"), ("parent", "EXECUTION_ERROR")])
+async def test_unconfigured_launch_does_not_consume_worker_budget(parent: str, code: str) -> None:
     from magi.agent.runtime_tools import AgentTool
     from magi.tools.schema import ToolExecutionContext
 
@@ -161,7 +162,7 @@ async def test_unconfigured_launch_does_not_consume_worker_budget() -> None:
     context = ToolExecutionContext(
         agent_id="chat:u-chat",
         workspace="/tmp",
-        env_vars={"user_id": "u-chat", "session_id": "s-chat"},
+        env_vars={"user_id": "u-chat", "session_id": "s-chat", "run_id": parent},
         permissions=["authenticated"],
     )
 
@@ -179,7 +180,7 @@ async def test_unconfigured_launch_does_not_consume_worker_budget() -> None:
         await budget.reserve_worker_launches()
 
     assert result.success is False
-    assert result.error_code == "EXECUTION_ERROR"
+    assert result.error_code == code
     assert budget.worker_launches == 1
 
 
@@ -256,7 +257,7 @@ async def test_ambiguous_durable_refund_is_not_retried() -> None:
             self.llm_calls += int(kwargs["count"])
             return (True, 2, self.llm_calls, 8, 0)
 
-        async def release_task_execution_llm_calls(self, **kwargs):  # type: ignore[no-untyped-def]
+        async def release_task_execution_budget(self, **kwargs):  # type: ignore[no-untyped-def]
             self.release_calls += 1
             self.llm_calls -= int(kwargs["count"])
             raise RuntimeError("connection closed after commit")
@@ -291,7 +292,7 @@ async def test_common_llm_prepare_boundary_reserves_calls() -> None:
             await _prepare_llm_call(_Owner(), None)
 
     assert (
-        FunctionCallingFailureMixin()._classify_exception_failure(error.value)
+        execution_failure_code(error.value)
         == "TASK_BUDGET_EXCEEDED"
     )
 
@@ -528,12 +529,12 @@ async def test_context_compactor_reserves_each_summary_chunk(monkeypatch) -> Non
     from magi.llm.model_context import ModelContextProfile
 
     class _Bridge:
-        def __init__(self, adapter) -> None:  # type: ignore[no-untyped-def]
+        def __init__(self, adapter, before_dispatch=None) -> None:  # type: ignore[no-untyped-def]
             _ = adapter
 
-        async def chat(self, **kwargs):  # type: ignore[no-untyped-def]
+        async def chat_response(self, **kwargs):  # type: ignore[no-untyped-def]
             _ = kwargs
-            return SimpleNamespace(content="summary")
+            return ProviderResponse(content="summary")
 
     async def _two_chunk_summary(**kwargs):  # type: ignore[no-untyped-def]
         call_chunk = kwargs["call_chunk"]
@@ -575,14 +576,14 @@ async def test_context_compactor_preserves_main_call_headroom(monkeypatch) -> No
     bridge_calls = 0
 
     class _Bridge:
-        def __init__(self, adapter) -> None:  # type: ignore[no-untyped-def]
+        def __init__(self, adapter, before_dispatch=None) -> None:  # type: ignore[no-untyped-def]
             _ = adapter
 
-        async def chat(self, **kwargs):  # type: ignore[no-untyped-def]
+        async def chat_response(self, **kwargs):  # type: ignore[no-untyped-def]
             nonlocal bridge_calls
             _ = kwargs
             bridge_calls += 1
-            return SimpleNamespace(content="summary")
+            return ProviderResponse(content="summary")
 
     async def _one_chunk_summary(**kwargs):  # type: ignore[no-untyped-def]
         return await kwargs["call_chunk"](

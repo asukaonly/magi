@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from magi.control.run_control import DetachRequested, DetachSignal
+from magi.control.run_control import DetachRequested
 from magi.agent.task_agents.handlers.run_contracts import AgentRun, PendingTurn
 
 if TYPE_CHECKING:
@@ -15,35 +15,13 @@ class SessionRunTurnQueueMixin:
     """Control helpers for :class:`SessionRunCoordinator`."""
 
     _run_store: "SessionRunStore"
-    _detach_signals: dict[str, DetachSignal]
-
-    def bind_detach_signal(self, session_id: str, signal: DetachSignal) -> None:
-        """Expose the active run's detach signal for out-of-band user requests."""
-        normalized_session_id = str(session_id or "").strip()
-        if not normalized_session_id:
-            return
-        self._detach_signals[normalized_session_id] = signal
-
-    def release_detach_signal(
-        self,
-        session_id: str,
-        signal: DetachSignal | None = None,
-    ) -> None:
-        """Drop the registered detach signal once the foreground run exits."""
-        normalized_session_id = str(session_id or "").strip()
-        if not normalized_session_id:
-            return
-        current = self._detach_signals.get(normalized_session_id)
-        if current is None:
-            return
-        if signal is not None and current is not signal:
-            return
-        self._detach_signals.pop(normalized_session_id, None)
 
     def request_detach(
         self,
         session_id: str,
         *,
+        user_id: str,
+        anchor_turn_id: str | None,
         requested_by: str,
         reason: str = "user_detach",
         note: str = "",
@@ -53,9 +31,16 @@ class SessionRunTurnQueueMixin:
         if not normalized_session_id:
             return None
         active_run = self._run_store.get_active_run(normalized_session_id)
-        signal = self._detach_signals.get(normalized_session_id)
-        if active_run is None or signal is None or active_run.status != "running":
+        if (
+            active_run is None or active_run.status != "running"
+            or active_run.trigger is None or active_run.trigger.requester != user_id
+            or (anchor_turn_id is not None and active_run.root_turn_id != anchor_turn_id)
+        ):
             return None
+        control = self._run_store.get_active_run_control(normalized_session_id, active_run.run_id)
+        if control is None or control.detach_signal is None or control.retract_signal.is_requested():
+            return None
+        signal = control.detach_signal
         if not signal.is_requested():
             signal.request(
                 DetachRequested(

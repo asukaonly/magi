@@ -44,7 +44,6 @@ def _patch_trace_and_event_helpers(monkeypatch, orchestrator: FunctionCallingOrc
     monkeypatch.setattr(orchestrator, "_complete_iteration_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_loop_event", _noop_async)
     monkeypatch.setattr(orchestrator, "_emit_tool_result", _noop_async)
-    monkeypatch.setattr(orchestrator, "_persist_llm_trace", _noop_async)
     monkeypatch.setattr(orchestrator, "_persist_tool_trace", _noop_async)
 
 
@@ -120,10 +119,7 @@ async def test_execute_loop_returns_suspended_outcome_when_suspend_signal_set(
 async def test_execute_loop_returns_retracted_when_retract_fires_during_llm_call(
     monkeypatch,
 ) -> None:
-    """When RetractSignal is set DURING the LLM call (not at iteration
-    boundary), CancellableLLMClient raises RetractRaised, step_executor
-    converts to status='aborted', and the orchestrator's next iteration
-    polls control and returns ExecutionOutcome(status='retracted')."""
+    """Withdrawal during the provider call must win at this step."""
     orchestrator = _build_orchestrator()
     _patch_trace_and_event_helpers(monkeypatch, orchestrator)
 
@@ -217,3 +213,69 @@ async def test_execute_loop_repairs_incomplete_history_before_model_call(
         "[Runtime outcome] Run cancelled.",
     ]
     assert captured_contents[-1] == "continue"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("fallback", [False, True])
+@pytest.mark.parametrize("retract", [False, True])
+async def test_stopped_provider_is_interrupted_before_first_byte(monkeypatch, stream, fallback, retract):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from magi.agent.execution.task_budget import task_execution_budget_scope
+    from magi.control.cancel import EventCancelToken
+    from magi.llm.provider_bridge import LLMProviderBridge, ProviderResponse, ProviderToolCall, ToolStreamResult
+    from magi.llm.streaming_events import LLMStreamEvent, stream_scope
+
+    started, release, closed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    host = _build_orchestrator()
+    _patch_trace_and_event_helpers(monkeypatch, host)
+    invoke_tool = AsyncMock()
+    monkeypatch.setattr(host, "_execute_tool_call", invoke_tool)
+    control = null_run_control()
+    control.cancel_token = EventCancelToken()
+    late = "late withheld response"
+
+    async def hold(bridge, **kwargs):
+        started.set()
+        try:
+            await release.wait()
+        finally:
+            closed.set()
+        return ProviderResponse(content=late, tool_calls=[] if fallback else [ProviderToolCall("a", "agent", {})])
+
+    async def tool_stream(bridge, **kwargs):
+        return ToolStreamResult(provider_response=await hold(bridge, **kwargs), has_tool_calls=True)
+
+    async def plain_stream(bridge, **kwargs):
+        yield LLMStreamEvent(kind="text_delta", text=(await hold(bridge, **kwargs)).content)
+
+    monkeypatch.setattr(LLMProviderBridge, "chat_with_tools", hold)
+    monkeypatch.setattr(LLMProviderBridge, "chat_response", hold)
+    monkeypatch.setattr(LLMProviderBridge, "chat_with_tools_stream", tool_stream)
+    monkeypatch.setattr(LLMProviderBridge, "chat_response_stream", plain_stream)
+    sink = AsyncMock()
+    async with task_execution_budget_scope(max_llm_calls=1 if fallback else 30), stream_scope(sink if stream else None):
+        pending = asyncio.create_task(run_agent(
+            host, turn=UserTurnInput(text="check"), selected_tools=[], user_id="test",
+            system_prompt="task", control=control, max_iterations=1,
+        ))
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            if retract:
+                control.retract_signal.request()
+            else:
+                control.cancel_token.cancel()
+            done, _ = await asyncio.wait({pending}, timeout=0.5)
+            assert done and closed.is_set()
+            result = await pending
+            assert result.status == ("retracted" if retract else "cancelled")
+            assert result.content == "" and late not in str(result.to_dict())
+            assert result.stop_reason == result.status
+            assert not result.resumable
+            assert late not in str(sink.await_args_list)
+            invoke_tool.assert_not_awaited()
+        finally:
+            release.set()
+            await asyncio.wait_for(pending, 3)

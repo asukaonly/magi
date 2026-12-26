@@ -1,5 +1,6 @@
 """SDK-backed stream completion and refusal boundaries without network calls."""
 
+import asyncio
 import json
 from unittest.mock import AsyncMock
 
@@ -202,3 +203,77 @@ async def test_anthropic_adapter_sends_single_versioned_messages_path(monkeypatc
         assert paths == [path]
     finally:
         await adapter._client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("tools", [False, True])
+async def test_stop_closes_inflight_sdk_stream(provider, tools):
+    from magi.control.cancel import EventCancelToken
+    from magi.control.run_control import null_run_control
+    from magi.llm.cancellable_client import RetractRaised, run_interruptible
+
+    opened, closed = asyncio.Event(), asyncio.Event()
+
+    class HeldStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            opened.set()
+            await asyncio.Event().wait()
+            yield b""
+
+        async def aclose(self):
+            closed.set()
+
+    def handle(request):
+        return httpx.Response(200, stream=HeldStream(), headers={"content-type": "text/event-stream"})
+
+    client_type = AsyncAnthropic if provider == "anthropic" else AsyncOpenAI
+    control = null_run_control()
+    control.cancel_token = EventCancelToken()
+    async with client_type(
+        api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    ) as client:
+        bridge = _bridge(client, provider)
+        pending = asyncio.create_task(run_interruptible(control, lambda: _invoke(bridge, tools=tools)))
+        try:
+            await asyncio.wait_for(opened.wait(), 3)
+            control.cancel_token.cancel()
+            control.retract_signal.request()
+            with pytest.raises(RetractRaised):
+                await asyncio.wait_for(pending, 1)
+            assert closed.is_set()
+        finally:
+            pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tools", [False, True])
+async def test_cache_tokens_are_not_lost_between_message_start_and_stop(tools):
+    payload = [
+        {"type": "message_start", "message": {
+            "type": "message", "id": "msg", "role": "assistant", "model": "claude-sonnet-4-6",
+            "content": [], "stop_reason": None, "usage": {
+                "input_tokens": 3, "output_tokens": 1,
+                "cache_read_input_tokens": 6, "cache_creation_input_tokens": 4,
+            },
+        }},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ok"}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 5}},
+        {"type": "message_stop"},
+    ]
+    captured = []
+
+    async def record(event):
+        captured.append(event)
+
+    async with _client("anthropic", payload) as client, stream_scope(record):
+        result = await _invoke(_bridge(client, "anthropic"), tools=tools)
+    usage, = [event.usage for event in captured if event.kind == "usage"]
+    assert usage["prompt_tokens"] == 13
+    assert usage["total_tokens"] == 18
+    assert usage["cache_read_tokens"] == 6 and usage["cache_write_tokens"] == 4
+    if tools:
+        assert result.usage.stream_counts() == usage

@@ -459,7 +459,13 @@ scheduled target is mapped to its lifecycle contributor in
 and the L1 and L2 stores. It remains available while model selection is pending
 and through changes of the core model. Unavailable targets keep paused jobs and
 reject manual execution without consuming a persisted one-off task. After
-capabilities resume, the scheduler re-arms those jobs. Source synchronization
+capabilities resume, the scheduler re-arms those jobs. A user-agent firing
+checks the exact schedule revision and origin again under the mutation
+lock immediately before admission. A one-off firing consumes only its own
+revision, even when the replacement has an identical trigger. A late busy
+retry also checks that revision. Loss of readiness before dispatch preserves
+the original job, paused until the capability returns. A task already
+admitted has an independent background identity. Source synchronization
 retains its dedicated execution thread. The desktop never decides Python module
 activation from which onboarding page happens to be visible.
 
@@ -553,10 +559,38 @@ Slash recognition is owned before the model-facing run:
   text. The model may interpret its meaning, but cannot turn it into a privileged
   command.
 
+The command catalog checks enabled and user-invocable skills independently of
+the model registry. A model-disabled skill never appears in discovery, exported
+schemas or dispatch, including plugin contributions. Model skill calls pass
+through the permission gateway and revalidate the registered owner, source,
+invocation mode and current policy before use. A model selecting a skill cannot
+grant itself permissions. Only explicit user invocations supply run-scoped rules.
+
+Skill indexing and loading share one validated frontmatter parser. A missing or
+malformed policy invalidates the document. Loading a skill cannot execute a
+shell command. Shell examples remain literal text. Only explicit file links
+within the skill directory are expanded, within one 256 KiB UTF-8 budget.
+Each invocation reads the current document without caching authorization or
+scanning unrelated resource folders.
+
+Slash expansion and model execution use one pass over the original template.
+`$ARGUMENTS` and `$@` join the arguments, `$#` counts them, and `$0`, `$1` through
+multi-digit indices select individual arguments. `${user_id}`, `${session_id}` and
+`${PWD}` come from the host. Substituted text, unknown tokens and environment
+variables stay literal. Expanded content must fit the same UTF-8 budget.
+
 Every command invocation/result written to chat uses the chat-owned surface
 writer. Commands do not assemble transcript rows directly.
 
 ## Deterministic Turn Admission
+
+The chat, timeline and default factories snapshot `agent.runtime` at startup.
+Each actor bounds its waiting facts with `task_agent_queue_maxsize`. The one
+`task_agent_enqueue_timeout_ms` deadline includes transfer-lock contention and
+waiting for free capacity. Rejection happens before durable admission. Once
+that write starts, publication settles even if the caller cancels. A store
+timeout remains a store failure. Active-run input and cancellation keep their
+own control path.
 
 The chat execution scope pins the resolved reply plan before admission. It
 binds a host-owned memory use across admission, prompt assembly, the model loop
@@ -567,7 +601,11 @@ output (including an audio device) disables private memory lookup and automatic
 recall for that turn. It cannot activate the required personal fact check.
 The stricter native-only rule still applies to cross-session quotations and
 automatic fact verification. Private results reuse the pinned plan when the
-outcome is committed. External sends verify the recipient again.
+outcome is committed. Private target identity includes the confirmed sender,
+connection, address and thread. A second approved sender at the same address
+does not inherit a live grant. A detached external turn keeps only its
+original owner reference for completion routing. The reference cannot
+authorize access to the checkpoint. External sends verify the recipient again.
 
 The generic `TaskAgent` pipeline names its stages after their actual runtime
 responsibilities: `admit_context`, `resolve_capabilities`,
@@ -684,12 +722,10 @@ skill, current/replied-to attachments, bounded failed-tool continuity, model or
 feature availability, registry/configuration changes, or the authoritative state
 conditions described below.
 
-The stable chat core contains nine registered tools: `enter_plan_mode`,
-`todo_write`, `ask_user_question`, `detach_to_background`, `agent`,
-`find-relevant-tools`, `memory_query`, `current_time`, and `environment_query`.
-With both default web capabilities enabled, ordinary chat starts with eleven
-schemas before contextual additions or explicit pins. A new tool defaults to
-discovery even if its category is `control`; category does not grant residency.
+The stable chat core follows the [exposure table](../backend/src/magi/tools/system_tools.py).
+It includes plan controls, questions, delegation, discovery, memory, personal
+tasks, attention and runtime facts. The default web capabilities are added
+separately. A new tool defaults to discovery even if its category is `control`.
 `trace_query` and `batch_create` are deferred capabilities.
 
 At run start and subsequent model boundaries, the host refreshes three contextual
@@ -701,8 +737,10 @@ reasoning controls are host-managed and excluded from discovery; task history
 queries remain discoverable. Children retain their driver's selected capabilities
 and do not automatically gain root-chat controls. Resumed runs keep discovered
 capabilities and their expansion counter but recompute state-dependent controls.
-Contextual controls are protected during optional-schema compaction, and changed
-surfaces are revalidated against model limits before the next model request.
+At every boundary the host rechecks live registrations and authorization,
+rebuilds schemas, preserves the active plan exit and prioritizes contextual
+controls when fitting the prompt. If a declared model limit or the actual
+window cannot fit a minimal tool path, admission stops before the request.
 The run manifest and capability event record the effective initial catalog;
 subsequent model-context events record the actual schemas at each boundary.
 
@@ -719,12 +757,12 @@ or bypass provider configuration, permission checks, or fetch network policy.
 search is not a prerequisite. The model should fetch when page details,
 verification, or source text are needed.
 
-A local-write or unknown-effect pinned capability also causes `verify` to be
-exposed when available. It is a policy companion and cannot be silently removed
-to satisfy a soft count target; declared model schema limits fail closed instead.
-
-Pinned skill tools are optional capabilities, not hard run requirements. A model
-without tool calling may still execute the skill instructions without them.
+An enabled explicit skill pin on a tool-capable model stays in the catalog
+through compaction and checkpoint recovery. Local-write and unknown-effect pins
+travel with `verify`. Losing a required registration or its verification companion
+blocks the run. Historical continuity hints remain optional. A skill's
+`allowed-tools` list does not force a text-only model to use tools or grant
+permission to execute a call.
 Attachment resolver tools are hard requirements because the current message
 cannot be grounded without resolving its managed assets. Patterned rules such as
 `bash(git diff *)` pin only `bash`; the full pattern travels separately on the
@@ -744,17 +782,33 @@ measures provider messages and reserves generation space for chat, task executio
 
 If the first surface is insufficient, the model may use the resident,
 bounded `find-relevant-tools` capability during the loop. Metadata retrieval and
-L4 advisory reranking happen only inside that explicit discovery step. The
-runtime admits expansions within the model's schema capacity and the shared task
-budget, without a separate fixed expansion count. Discovery defaults to two
-recommendations but accepts larger requests. It adds `verify` alongside discovered
-local-write or unknown-effect capabilities without displacing a requested tool,
-and records `CAPABILITIES_EXPANDED`; it does not restart semantic
-routing. This intentionally changes the tool-schema prefix only for a run that
-has produced evidence that its stable initial surface is insufficient.
-Each expansion preserves previously admitted tools and checks the active model's
-schema count and token limits before changing the surface. Rejected expansions
-leave the surface unchanged and report the reason in typed Working Context.
+L4 advisory reranking happen only inside that explicit discovery step.
+Search indexes local descriptions and optional `metadata.search_terms` without
+putting those terms into provider schemas. It tokenizes contiguous Han text
+with overlapping character pairs on both sides. Exact eligible identifiers
+resolve to their own entry, avoiding unrelated sibling operations.
+The registry filters candidates before scoring using the live run scope,
+model visibility, role, feature flags and blanket denials. The host supplies
+loaded and suppressed names. Neither a prior success rate nor the privileges
+of the search invocation determine target permissions. No query or final
+recommendation cache survives the search, and a run without memory access
+does not consult L4. A recommendation is only a requestable candidate.
+A model call must use an exact function name offered to that decision.
+A discovery result can only affect a later decision. Premature calls return
+`TOOL_NOT_OFFERED` without executing, requesting approval or poisoning a
+legitimate later attempt. Every admitted invocation still passes the
+argument-specific permission gate and the registry's live execution checks.
+
+Discovery defaults to two recommendations and accepts larger requests. The host
+accepts ranked recommendations from the finder and the fixed job-management
+capability for a running shell handle. Other tool results cannot expand the
+catalog. Each candidate travels with its verification dependency. The host
+checks schema count, schema tokens and remaining prompt space for each group.
+It can evict optional schemas under pressure. A rejected group leaves other
+groups intact and gives a reason in typed Working Context. Newly admitted
+groups stay protected until a model decision sees them, including across a
+checkpoint. `CAPABILITIES_EXPANDED` records the additions and effective catalog.
+The shared task budget continues to govern model calls.
 
 ## `AgentRunRequest`
 
@@ -793,6 +847,22 @@ safe-boundary control/input drain
        blocked   -> finish with a governed blocked outcome
 ```
 
+The inbox has one consuming boundary. Before committing a provider decision
+and immediately before dispatch after permission waits, the host checks for
+newer inputs without consuming them. A stale decision owns no new effect. The
+next boundary injects each correction once. A late input during no-tools
+finalization stays with the session handoff. Explicit user constraints and the
+memory-lookup grant travel in private checkpoints. Runtime repair instructions
+remain in working context but cannot become user-authored proof. An opt-out is
+inherited by following children. The current instruction revision determines
+claim checks and streaming holds even when the initial turn needed neither.
+After any stateful or uncertain tool attempt, final tokens wait for completion
+review. Ordinary and no-tools steps return answer candidates to the same gate.
+Neither writes a standalone assistant draft to a Working Surface or publishes
+its text on a loop progress event. Native tool calls still require their
+assistant envelope. Only the visible-outcome transaction promotes the accepted
+answer. The provider owns session-scoped model diagnostics.
+
 The runtime owns maximum iterations, model/worker reservations, timeouts,
 permission waits, effect identities, repair bounds, context compaction, and
 cancellation checks. The model owns semantic decomposition and the choice of
@@ -811,6 +881,13 @@ attachments and explicit reply targets use this decision. Historical messages
 and serialized detach checkpoints carry text references only. The generic
 execution loop and provider adapters receive the resulting inputs and never
 consult chat preferences.
+
+Host invocation identity owns the caller and session. Model arguments cannot
+override either identifier for attachment, trace or memory queries. Memory
+retrieval across conversations is governed by the active owner and audience
+grant. A lookup opt-out excludes historical traces, older attachments and
+cross-conversation task queries while retaining the current upload and the
+current session's task handles.
 
 Tool execution results and model observations are separate projections.
 `ToolCallResult` and journal evidence retain structured results for permissions,
@@ -840,6 +917,23 @@ errors, and explicit omission notices. Attachment continuation offsets refer to
 the text actually exposed to the model, including any observation-budget cut.
 Image attachment references remain structured and do not imply pixel inspection.
 
+For local text files, offset, limit, size, total_size and next_offset use bytes.
+A page returns at most 16 KiB of encoded text, stopping at a character boundary
+or completing the first character for a smaller requested limit. An initial byte
+order mark consumed by the selected codec counts toward the byte position. CRLF
+is preserved. The next page starts at next_offset, which is null at EOF.
+The model sees the continuation of the actual displayed prefix if observation
+rendering must shorten a page. A file range journal records revision identity
+and the SHA-256 of those file bytes from the original descriptor. Checking edit
+eligibility compares both. A prior whole-file journal cannot authorize edits
+after this change. Session cleanup removes the entire derived cache directory.
+
+Whole-file completion uses the continuous union of **displayed** ranges from
+one revision, starting at zero through EOF. Local files use byte ranges.
+Text attachments use character ranges bound to the extracted text digest.
+A truncated extraction is insufficient for a full read. A plan item must
+cite the ranges it relies on. Superseding writes retire earlier read evidence.
+
 Control plans, child/background/scheduled task handles, tool discovery,
 memory/trace queries, settings, weather/time/file metadata, write/rollback
 receipts, validation reports, and generated asset references remain JSON because
@@ -850,17 +944,21 @@ the original structured output regardless of model presentation.
 Tool messages carry a small runtime-only `ToolResultMetadata` record with
 success, a bounded activity summary, and the evidence reference. Chat persists
 it in model-context item metadata and restores it only for runtime reuse;
-provider requests exclude it. Historical tool-block compaction reads this
-record instead of parsing externally sourced observation text as JSON. Missing
+provider requests exclude it. The Working Surface stays append-only while the
+measured prompt fits. Tool round count alone never discards an intervening
+user correction. Only the context window owner compacts history, keeping
+complete call/result groups and the active instructions together. Missing
 status remains unknown and cannot be promoted to success or failure by text
-inside a web page. The exact model observation is still journaled for replay.
+inside a web page. The chat Model Context Log owns the exact observation for replay. The run journal keeps a scoped digest and size.
 
 An `INVALID_PARAMETERS` result rejects that invocation, not the tool for the
 whole run. Corrected arguments remain eligible even when several calls in one
 model response fail validation before the model can see the errors. Identical
 failed calls are blocked while their preconditions remain unchanged. A successful
-mutation clears failed-call and repeated-error suppression, allowing the model to
-recheck repaired state. Permission denials and ambiguous effect replay remain
+mutation clears failed-call digests so the model can recheck repaired
+state. A target failure never disables an entire tool based on repeated error
+text. Changing the file, assignment or other input permits a new check. Run
+checkpoints track deterministic invocation digests for exact failed retries. Permission denials and ambiguous effect replay remain
 governed by their owning boundaries; consecutive failed model iterations and the
 run budget bound further repair attempts.
 Provider challenges and missing provider configuration suppress the affected
@@ -900,11 +998,40 @@ fallback.
 
 Plan mode evaluates the final operation's declared effect, including mixed-action
 tools' read actions, rather than maintaining a second tool-name read allowlist.
+Existing denials take precedence over pre-approvals. Destructive actions
+require a fresh user decision regardless of ordinary prompt mode, remembered
+allow rules, binding preferences or skill rules. Positive decisions cannot be
+persisted for this risk class. The host binds a shell approval to one exact
+command, dialect and directory. Model parameters cannot grant approval.
 Hard shell denials inspect destructive targets and copy/link write destinations,
 without treating every absolute path or read source as a protected destination.
+Tool subprocesses start with a minimal environment for executable lookup,
+home, temporary files, platform services and locale. Shell commands may inherit
+a configured credential-free proxy. Authenticated proxy values are confined to
+the network transport. MCP stdio servers receive only their explicit connection
+settings on top of the same baseline. Environment filtering is not an OS sandbox.
+File reads, mutations, scans, explicit verification paths, attachment imports,
+batch seeds and shell working directories must resolve within the workspace.
+One host path policy is enforced on the final arguments and again at dispatch.
+Environment substitutions, traversal and protected application or credential
+paths cannot grant access. The managed chat workspace is the one usable
+subtree of application data. Shell directory checks do not confine arbitrary
+commands. A batch worker inherits its canonical seed directory and rechecks
+it against the persisted lease before starting.
 Child scan defaults
 skip large dependency trees and lockfiles only for broad scans; explicit targets
 and explicit exclusion lists take precedence while result limits remain bounded.
+
+Without an isolated process sandbox, unattended runs use the host allowlist in
+`core/tool_scope.py`. A checkpoint stores tool names and rebuilds schemas from
+the live registry. The host rechecks the ceiling after expansion and at dispatch.
+Background parents may manage their own children and delegate reads. Only an
+interactive parent may launch a workspace-write child. A batch may report item
+results against its lease. Shell, external coding, remote tools, arbitrary plugin
+tools and forked skills cannot be added by a model or a restored selection.
+Unattended web fetch uses direct HTTP to checked public addresses, including
+after redirects. A configured proxy prevents this operation, and private-network
+exceptions and browser rendering are confined to interactive requests.
 
 Tool results become `ToolExecutionEvidence`. The completion gate consumes this
 normalized evidence instead of trusting a model claim that work succeeded.
@@ -913,12 +1040,20 @@ authorization, effect admission, and completion evidence use the final executed
 arguments after hooks: reading settings, listing stickers, or inspecting
 schedules does not create a write-validation obligation, while mutations retain
 their declared effect and replay restrictions.
+A registry invocation dispatches once. Tool schemas have no implicit retry
+settings. Providers can fall back within the tool's deadline. A subsequent
+agent request requires a new effect and budget decision.
 Exact failed-call suppression exempts transient failures only when the executed
 operation is explicitly read-only and safely replayable. Terminal/non-retryable
 results, writes, unknown effects, and invalid arguments retain suppression until
 a successful mutation changes the execution state. The
 failed-iteration and task budgets still bound read retries; execution guidance
 uses the same distinction.
+
+Native shell execution requires the user's opt-in in the host dialect's tool
+settings. The live registry checks enablement for discovery, direct selection
+and execution. Job control remains separate so disabling new work never
+prevents a user from stopping an existing job.
 
 Native shell commands with a normal exit return a successful tool observation
 containing `return_code` and `command_succeeded`, including nonzero exits. Test
@@ -959,7 +1094,12 @@ It enforces these current invariants:
   evidence from the current run. Analysis and writing may cite `user_input` or
   `final_response` when that material actually exists; these references prove
   textual delivery, not external execution. Permission, discovery, ask, and
-  plan-maintenance calls cannot prove task completion;
+  plan-maintenance calls cannot prove task completion. The caller supplies a
+  frozen set of eligible observations to `todo_write`. The control store checks
+  each newly completed or changed item before persisting the version, so an
+  invalid reference leaves the previous plan editable. Final delivery checks
+  the same rule again, this time requiring actual nonempty text. A terminal
+  plan stays immutable;
 - a read-only inspection may complete with a failed diagnostic result without
   changing the inspected file. In mixed checks, each target retains its own
   outcome: pre-existing failures outside the run's declared mutations do not
@@ -982,12 +1122,12 @@ It enforces these current invariants:
   byte readback matched to the written content version. Document readback proves
   persistence and integrity, not syntax or semantic correctness; it can satisfy
   a document-save task without a code syntax checker;
-- `verify` explicitly declares read-only effect and replay metadata, so the
-  validation call itself does not introduce another effect requiring validation;
-- TypeScript and JSX verification uses the installed project compiler, its
-  actual configuration and source project references. A batch checks each
-  selected project once without emitting build outputs or running package
-  scripts; a successful result must include the target in the compiler program.
+- Static checks in `verify` do not execute workspace code. `mode=project`
+  requires explicit paths and a fresh, one-shot user approval in an interactive
+  run. Its effect ledger treats local compiler execution as non-idempotent.
+  TypeScript and JSX use the installed project compiler and actual source
+  references. Without approval, a static check returns an inconclusive result
+  for these files. A successful result must include the target in the program.
   The packaged sidecar carries the checker, but Node and TypeScript belong to
   the user's development environment and missing dependencies are inconclusive.
   Read inputs and project membership are checked for changes before producing
@@ -996,10 +1136,21 @@ It enforces these current invariants:
 - file writes and edits require current verification of their final content
   version. A later mutation may replace an earlier version, but a check must
   follow that mutation and confirm the same target's stable contents;
+- file changes resolve paths against the tool workspace. An overwrite or edit
+  in a session requires a read of the current bytes. Replacement counts and
+  output use the same contiguous source spans, including CRLF and repeated
+  matches on one line. Preserve surrounding bytes and the target file mode.
+  Stage changes in the same directory, reject unchanged bytes and stale
+  versions, then read back the published digest. A mismatch is an uncertain
+  effect and has no passing receipt. The process lock serializes Magi's final
+  check and rename. External writers do not share the lock, so the tool still
+  checks the path identity and contents before and after publication;
 - explicit deletion verification checks absence after a successful mutation;
   a missing file in an ordinary check never implicitly passes. A rollback's
   own byte readback proves restoration to its snapshot, even if the restored
-  original would fail a syntax checker;
+  original would fail a syntax checker. Restore uses the same publication
+  path, requires the recorded post-edit digest and stops at the first
+  conflict. Retain the receipts from successful earlier restorations;
 - settings mutations verify their saved values by reading them back. Their
   scoped receipts cannot validate unrelated files or unknown effects;
 - a native command's normal exit proves execution ended, without requiring an
@@ -1010,17 +1161,40 @@ It enforces these current invariants:
   while potentially mutating execution failure remains an uncertain effect.
   Explicit background startup or stop proves only the requested process-control
   state, not successful command completion;
-- other local-write and unknown-effect work retains its validation requirements;
+- local writes require declared targets. An unknown effect without a trusted
+  terminal contract blocks delivery directly, even if the tool returns a
+  purported file target. A subsequent filesystem check cannot settle an
+  unrelated effect. Entering and leaving plan mode and updating the run plan
+  are reconcilable control-store writes, with no file verification obligation;
 - repair cannot exceed the configured budget.
 
-On direct Chinese or English requests for reminders, sending messages or
-reading local files, the chat handler holds the reply until the gate has run.
-A bounded check rejects recognized success assertions or promises without a
-matching current-run receipt. A due date alone, a read-only schedule lookup
-and a pending reminder registration are insufficient. A rejected claim is
-never included as a partial deliverable, and the gate does not replay a write.
-This safeguard covers common explicit phrasings and native receipt shapes.
-It does not infer authorization or verify arbitrary prose, recipients or dates.
+The invocation service binds authorized arguments after hooks and permission
+checks to domain readbacks before settling the effect ledger. The host retains
+only the resulting action identities and confirmation state alongside private
+checkpoint evidence. Trace references and the ledger contain no action fields.
+File identity, the task owner and resulting version, and the exact scheduled
+instant have separate checks. Saving a task and synchronizing its reminder
+produce distinct facts. A send must bind the recipient to a channel receipt
+with the same session, channel and delivery ID and a remote message ID.
+Missing or mismatched proof after a reported send leaves the durable effect
+uncertain. A different transport ID cannot authorize replay of that same send.
+
+For direct file reads and saves, personal-task changes, reminders and sends,
+the host holds the reply until it has checked each requested action separately.
+Concrete paths, recipients, task IDs and requested status, quoted content and
+explicit clock or timezone constraints must match current-run evidence. A
+verified interaction clock takes precedence over the service clock. The same
+policy applies to the cited evidence for a completed plan objective. Reading
+a different object, citing proposed prose and looking up an existing schedule
+cannot prove a change. An unverified proposal is discarded. A compound request
+can return a bounded account of verified and outstanding targets. The gate
+never repeats a write to obtain proof. A pending registration can prove the
+task was saved without proving its reminder was scheduled.
+
+The language boundary recognizes common explicit Chinese and English requests,
+including compound requests. Questions, explanations and refusals can still be
+delivered. This does not establish the meaning of arbitrary prose or infer a
+recipient from a pronoun. These checks do not decide access or choose tools.
 
 The same check withholds a standalone promise to inspect a file without a
 read receipt. On a record-lookup opt-out, an admission of uncertainty is
@@ -1035,7 +1209,20 @@ rejection emits a repair observation for the next model step. If the repair or
 task budget is exhausted, the journal emits `REPAIR_EXHAUSTED` and the run ends
 with the real blocked/unverified state; it does not disappear as a generic
 finalization failure. Any partial explanation is retained with an explicit
-unverified-completion marker rather than discarded.
+unverified-completion marker. A pending foreground command instead yields a
+localized pending notice without the proposed answer, internal job IDs or
+repair instructions. Finalization checks the same gate, but cannot start a
+repair, advance its counter or inject an instruction for an unfunded step.
+
+An accepted response and a failed attempt are different chat records. Only a
+completed run or a separate successful launch acknowledgement can be stored
+as a successful answer. When a suspended run reaches chat without a handoff,
+it is blocked. An unconfirmed detach is a failed handoff. Neither enters
+assistant memory. In-flight cancellation and retraction are silent. Execution
+exceptions use stable failure categories in the trace and model context. Chat
+renders a localized notice from that category and never uses upstream
+diagnostics as the reply. A verified partial explanation from the completion
+gate can still be shown without recording a successful turn.
 
 Gate rejection is not a hidden fixed workflow such as “always plan, then act,
 then validate.” Simple conversation skips plans, tools, and validation. The
@@ -1105,6 +1292,19 @@ per-turn blob:
   skill instructions, and capability guidance. It is visible and reconstructible
   for every call in the run, but is removed when the run is promoted to the
   Session Accepted Surface.
+
+Chat admission owns the first evidence read. An eligible owner question
+keeps its verification requirement across persona registers, including an
+emotional reply. The current payload must match the user, session and input.
+A reported incident is detected independently of style. It defers automatic
+verification and implicit retrieval so the model can address the immediate
+situation. Explicit opt-outs and audience restrictions still take precedence.
+An incident may change working guidance without changing the cached system head.
+
+The verified profile projection is the only source for preferred names,
+forms of address and other profile fields in the working context.
+Retrieved payloads cannot supply a second profile. Task-specific working
+preferences still enter through the L4 procedural section.
 
 For an explicit retained lookup, a first personal fact check, an opt-out
 such as “不要查我的记录”, or feedback on a prior answer, `allow_implicit_memory=False` skips memory
@@ -1194,6 +1394,19 @@ also use typed Working Context, so no runtime path appends instructions beyond
 the stable cache boundary.
 
 A chat-derived background run is only created by detaching a live unified run.
+Only a foreground root with a launch service owns a detach signal. Its tool
+is contextual and cannot be discovered through expansion. A run without an
+owner masks the enclosing signal, including during child execution. Disabling
+background work therefore leaves the foreground task running in place.
+Manual detach resolves the registered control by session and run ID, checks
+the original requester and any supplied root turn, and acknowledges the
+actual root. The client clears pending state for a rejected or mismatched
+acknowledgement. A later run cannot consume an earlier turn's button click.
+The handler captures the admitted trigger before execution. Handoff checks
+the speaker, session, root turn, run ID, revision and trigger against the
+admission snapshot and forwards the live abort token through the pending
+task transaction. The chat handler acknowledges queue admission only after
+the manager returns the task ID. The acknowledgement omits the user's prompt. It never looks up a new recipient by session after running.
 Its launch service requires the complete `AgentRunCheckpoint`; it never rebuilds
 a chat prompt from a goal string or silently falls back to a generic headless
 prompt. Scheduled, batch, and other standalone background work construct their
@@ -1302,7 +1515,26 @@ truth outside `run_plans`.
 
 ## Child Runs
 
-For batched launches, [worker launch options](../backend/src/magi/agent/workers/worker_launch_options.py) resolve per-worker overrides and validate iteration and retry limits before dispatch.
+The root budget has two independent counters. The storage port uses
+`reserve_task_execution_budget` and `release_task_execution_budget` with an
+explicit resource (`llm_calls` or `worker_launches`). Releasing a rejected
+reservation must leave the other counter unchanged. Started children consume
+their launch even if they later fail or are cancelled.
+
+The coordinator validates each child once and reserves the entire group before
+publication. Background admission commits all pending rows and initial events
+together, then exposes their IDs and wakes the dispatcher. A rejected group has
+no executable subset. Serial groups carry their ordered task IDs in the stored
+spec. Only the earliest unfinished member may start, including after a restart
+or cancellation of a queued member. Foreground starts use per-run gates.
+
+The agent tool owns one public schema. The coordinator accepts validated
+[single, group and management requests](../backend/src/magi/agent/workers/worker_launch_options.py).
+A group may supply a preset, iteration bound and context opt-in as defaults.
+Children can override those fields within the parent capability ceiling.
+Background ownership and serial ordering belong to the group. A caller
+cannot set a retry count or an attempt number. An individual child launch
+has one attempt. Provider attempts are metered within its run.
 
 The parent model decides whether decomposition is useful by calling the `agent`
 tool. Its model-facing description recommends delegation for a concrete,
@@ -1316,7 +1548,19 @@ for external research or code exploration.
 Assignments must include their goal, context, scope, and expected output. The
 parent should avoid duplicating the delegated work and review the evidence
 before integrating the result. Children receive no parent conversation by
-default; `inherit_context=true` adds a bounded summary, not the full history.
+default. With `inherit_context=true`, the host passes a bounded, immutable
+snapshot of the caller's dialogue through its private tool context. It excludes
+runtime layers, tool exchanges and binary blocks. There is no orchestrator-wide
+conversation pointer. Model arguments cannot supply the snapshot.
+
+A checkpoint binds the authenticated user, session and turn. A child cannot
+widen its parent's memory permission. Derived work carries the parent's live
+source and audience checks through permission waits and model dispatch, and
+checks again before accepting results. A protected background attempt binds
+those checks to its exact durable spec. Only the obligation to check is
+serialized. Process restart or retry without the original live grant fails
+closed; a fresh authorized request is required. Unprotected scheduled and
+standalone tasks keep normal recovery semantics.
 Foreground launch waits for results. Background launch returns child IDs and is
 appropriate when the parent can continue useful independent work before using
 `status`, `await`, or `cancel`.
@@ -1329,6 +1573,26 @@ appropriate when the parent can continue useful independent work before using
 - shared task-level model/worker budgets;
 - bounded iteration/await timeouts;
 - cancellation propagation and structured result validation.
+
+A registry-wide user content clear reaches the coordinator through the
+registered agent tool. The clear drains live workers and discards both
+pending and published runs, including retained prompts and results, before
+the registry resumes admission.
+
+Foreground and background children use the same typed result validator in
+`agent/execution/child_result.py`. A completed model call still needs a valid
+business result. Invalid and reported failures end as failed. Partial delivery
+is a distinct terminal state in storage, notifications and the task view.
+Preserve structured findings and gaps on partial or reported failure. Only a
+successful business result can satisfy the parent as a completed child.
+
+All child actions require the same user, session and parent run. A handle is
+an identifier, never a grant. The parent can request cancellation through the
+background manager. A later run can query task summaries via the scoped task
+query tool. All group responses use `children` and keep accessible results even
+when another handle is missing, failed or cancelled. Waiting for input returns
+control immediately. Only pending, running or cancelling children need a wait.
+A durable cancellation request takes precedence over a late terminal result.
 
 Presets are capability policies, not semantic task classes:
 
@@ -1363,7 +1627,8 @@ not encoded as an in-flight run signal.
 Structured interactions that must start a new root turn remain separate from
 in-flight text injection. They are not flattened into arbitrary user prose.
 
-Cancellation has two explicit paths:
+The control plane owns [cancellation tokens](../backend/src/magi/control/cancel.py).
+All runtime consumers import them directly. Two inputs can request cancellation.
 
 - structured `/cancel` or UI cancellation;
 - a narrow exact-phrase fallback checked by `cancel_protocol.py` against the
@@ -1374,6 +1639,18 @@ not semantically classify normal text. Durable turn cancellation and active-run
 cancellation share the same ownership boundary, so cancellation can win before
 admission or stop the exact already-created run. Tools, child launches, model
 steps, and final delivery recheck the cancel token at side-effect boundaries.
+Provider dispatch, streaming, backoff, summary and final-answer calls race
+cancellation and withdrawal through the same run control. The owner drains the
+interrupted operation and closes open streams before returning. Withdrawal wins
+over concurrent cancellation. Suspend and detach remain graceful step boundaries.
+The run owner records one terminal outcome, releases reservations and discards
+late output. Stopped turns do not commit a response or enqueue post-turn learning.
+A withdrawal keeps an internal rollback snapshot and is never resumable.
+The invocation service settles each admitted effect before yielding cancellation.
+Stopping before dispatch leaves no effect. A dispatched action without a receipt
+remains uncertain under the ledger's replay policy. A known receipt survives
+cancellation as status-only evidence without the tool payload, model messages,
+or follow-up actions.
 The chat projection exposes at most one execution placeholder per turn. A
 running, cancelling, or detaching placeholder may stay at the visible timeline
 tail while work is active; once terminal, the same placeholder returns to its
@@ -1417,6 +1694,29 @@ terminal chat transactions; those remain required for consistent execution.
 - `run_plans` — versioned plan snapshots;
 - normalized spans/tool/model rows for lower-level tracing;
 - runtime notifications and plugin ingress records.
+
+Each model attempt has a request ID shared with its usage span. Generation
+retries share a decision ID and step index, with a distinct attempt number and
+reason. Compaction uses the structured provider response, charges every summary
+chunk separately and reuses the active dispatch authorization. Empty or failed
+summaries emit a fallback event and keep active constraints verbatim.
+A root budget can serve concurrent branches. Its charge includes
+prepayments, while branch reservations describe only the active frame.
+Count attempts from MODEL_ATTEMPT events, never from the root charge. The
+attempt is a host invocation, not proof of network delivery or billing.
+Each native completion normalizes provider token counts once. Streaming
+notifications, final-answer context accounting and run events use these counts,
+including cache input and nested reasoning tokens. Missing input or output is
+unknown, while an explicit zero remains a measurement. Token totals cover reported calls only, with
+`model_calls_without_usage` counting the remainder. Terminal events record
+unused releases, instruction version, stop reason, resumability and delivery
+independently. A resource-limited answer may end the loop with partial
+delivery. An execution result does not prove external delivery.
+
+The run journal keeps call IDs, run-scoped digests, counts and evidence
+references. It omits tool arguments, model text, tool observations, steer
+content and checkpoint notes. Conversation and turn deletion remove events
+through the owning manifest. Operational GC expires these events with it.
 
 Important run events include model output, tool request/result/effect admission,
 capability expansion, plan version notification, child lifecycle, validation,
@@ -1480,7 +1780,10 @@ grounding outcomes. Context-layer breadcrumbs report only whether world state
 was emitted and the character counts of the runtime/working layers. These
 records include stable IDs, reason codes, counts, tool names, and policy state,
 but never user message bodies, tool arguments, tool results, prompts, or
-attachment observations.
+attachment observations. Ordinary failure logs use error types and counts.
+Function-calling diagnostics never serialize the execution or replay envelope.
+Provider payload inspection belongs to the separate opt-in raw logger, while
+authenticated trace details keep their own session-scoped projection.
 
 ## Persistence Boundaries
 
@@ -1538,11 +1841,12 @@ stay in the unchanged request history. Truncated attempts retain usage in failed
 provider errors are not treated as output exhaustion, and exhausted recovery
 must not be accepted as a completed answer.
 
-Generation recovery also retries interrupted stream reads at most twice and
-rate limits with bounded 1/2/4/8-second backoff. All retries share task accounting,
-new request IDs and preview resets; backoff checks cancellation. Generic HTTP
-and connection failures already handled by SDK request retries are not retried
-again here. Tool-generation retries reserve additional capacity without spending
+Built-in SDK clients disable implicit retries. The generation loop owns bounded
+recovery for interrupted streams and transient transport failures (up to two
+retries), and rate limits (1/2/4/8-second backoff). All causes share the attempt
+index. Retries consume task capacity, carry a fresh request ID and reset the
+preview. Backoff checks cancellation. The host never retries an entire tool step
+or a local deadline as a network failure. Tool-generation retries reserve additional capacity without spending
 the prepaid final-answer call. If no retry capacity remains, the run uses that
 reserved call for a no-tools final response instead of executing another tool
 decision with no capacity left to explain its result. In the chat tool loop,
@@ -1552,6 +1856,23 @@ bridge checks the original response or every stream chunk. A refusal, filter
 signal, tool fragment, nonblank text removed by sanitization or unrecognized
 extension prevents this retry. The warning reason is `blank_chat_retry`.
 Another blank response remains a generation failure.
+
+Only native structured provider calls or explicitly governed host operations can
+enter the dispatcher. A batch needs unique, nonempty IDs, named calls and
+complete object arguments before any call is announced as complete. Truncation
+and refusal take precedence over executing partial arguments. Printed XML and JSON calls are text. Suppressed printed
+memory lookups produce a non-executable signal with no arguments. Models without
+native tool capability receive no functions and cannot satisfy tool-required
+requests via examples or a prose fallback.
+
+The OpenAI provider requests [streamed usage](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/)
+for Chat Completions. Other compatible endpoints can supply usage without
+receiving unsupported flags. A missing usage trailer is unknown. For
+[stateless Responses](https://developers.openai.com/api/docs/guides/reasoning),
+the transport sends `store=false` and replays returned encrypted reasoning,
+assistant commentary and function calls in their original order. A model or
+endpoint change drops the private continuation. An item ID alone cannot
+reference an unstored reasoning item.
 
 Stream completion must be explicit: Chat Completions requires a finish reason,
 Anthropic requires its stop reason and message-stop event, and Responses requires
@@ -1620,7 +1941,14 @@ local status subsets.
 Terminal promotion canonicalizes the provider-neutral
 transcript at this ownership boundary: an assistant tool-call message survives
 only when the immediately following tool results answer every declared call ID
-exactly once. An incomplete assistant/tool group and any orphan tool result are
+exactly once. Both function calls and native assistant tool-use blocks declare
+IDs. The provider boundary translates tools, groups parallel results into one
+Messages user turn and maps cache positions after grouping. Native response
+blocks retain their order and signatures across replays. Private reasoning
+stays out of summaries and cross-provider requests. See the Messages
+[tool definitions](https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools)
+and [result ordering](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls).
+An incomplete assistant/tool group and any orphan tool result are
 removed before the runtime outcome is appended. The model boundary enforces the
 same invariant defensively before every provider call and records only privacy-
 safe repair counts, so an interrupted historical run cannot poison a later
@@ -1647,7 +1975,10 @@ Display-history pagination never defines model context. Under pressure, the
 runtime compactor creates a new immutable Working Surface revision while the
 prior revision and its model-call boundary remain readable until governed
 deletion. Compaction keeps complete protocol groups and tool-call identifiers.
-It excludes runtime-owned context envelopes from summary input, retains only the
+The compaction prompt renderer includes visible text, tool calls and results.
+Native reasoning, signatures and opaque extension data stay out of summary
+requests. Inline images become markers, including inside native tool results.
+The runtime compactor owns retention and summary budgets. It excludes runtime-owned context envelopes from summary input, retains only the
 latest Runtime World State, current Working Context, and active launch-only
 context as raw typed messages, and places them after the new compaction boundary.
 Before each ordinary model boundary, a changed Runtime World State replaces all
@@ -1689,6 +2020,43 @@ fallback that would create two competing prompt histories.
 
 ## Background And Scheduled Execution
 
+The background manager owns the enabled policy for the lifetime of the
+service. Disabled startup settles queued attempts as cancelled in the same
+transaction as recovery of lost attempts. It reconciles and pauses batch
+manifests without starting a dispatcher. History and cleanup remain available.
+Admission, grouped launches and retry all require an accepting manager.
+A protected run cannot be retried with only a persisted grant marker.
+Restart cancels queued attempts whose in-process grant has expired before
+notifying any attempt listeners. Batch and scheduled runs require a matching
+trigger, origin, preset and live authority at admission and dispatch. An
+absent authority blocks the attempt and never enables manual task retry.
+A blocked completion preserves its category, any user-facing explanation
+and the number of iterations. The manager rejects direct retries for
+uncertain effects, effects without a trusted receipt and commands still
+running, including when finalization had no repair budget. Exception
+messages are not forwarded as task errors.
+
+The REST task list, item, cancel and retry responses and the terminal SSE
+notification use the same closed task view. Only the store and completion
+outbox serialize the recovery specification. The view exposes the manager's
+retry decision, visible task metadata, status and counts. It excludes
+checkpoints, host and skill prompts, raw tool failures, attachments, trigger
+payloads, authority references, paths and event payloads. It never uses
+assembled child, batch or skill instructions as a task goal. The task-query
+tool also withholds protected results that would reintroduce private material
+in a later model request. A new retry still requires a fresh admission check.
+A forked skill publishes one pending chat record with the durable task ID
+between admission and queue dispatch. A blocked admission cannot produce a
+placeholder. Publication failure cancels the admitted task before execution.
+Shutdown drains in-flight publication before disposing of the manager.
+A protected completion never authorizes another model call for notification
+wording. Failures, cancellations and partial outcomes use local language
+templates. Raw errors and cancellation reasons stay outside notification
+text. The inbox records a single item per successful, partial or failed
+attempt. Chat and task details share the same status labels. Partial work
+retains its warning and cannot appear as a successful completion.
+Terminal notices close task attention without creating a chat turn.
+
 Background tasks, scheduled agent tasks, fork-context skills, and child runs all
 call the unified loop with explicit presets and durable budgets. A fork-context
 skill is a background root task so the foreground chat remains available; it is
@@ -1697,6 +2065,19 @@ lineage is reserved for work launched by a parent through the `agent` tool.
 Child environment prompts follow the same clock rule: they carry local date and
 timezone, while exact wall-clock time comes from the resident `current_time`
 tool.
+Each attempt takes an explicit positive `timeout_seconds` from its target, or
+inherits `agent.background_tasks.default_task_timeout_seconds` (1,800 seconds
+by default). The executor starts one monotonic deadline at the durable running
+transition. Queueing consumes no attempt time. Dispatch, model and tool waits,
+questions and backoff share that deadline. Expiry cancels the running body and
+persists failure with `timeout` after cleanup. A concurrent durable cancellation
+takes priority. Late returns cannot become successful delivery.
+
+User questions accept waits of 1–3,600 seconds, bounded by the remaining
+operation time. The control service supervises opening, publishing and waiting.
+Stopping during any of these stages removes both waiters and closes only the
+matching pending question.
+
 Background completion is stored before delivery fan-out so startup can resume
 pending completion intents without rerunning the model task.
 On worker restart, interrupted `running`, `cancelling`, and
@@ -1707,16 +2088,75 @@ Startup restores every pending task ID in FIFO order without a row-count cap.
 The in-memory queue holds IDs only; dispatch rereads durable state and still
 respects the configured concurrency limit.
 
+The model-facing schedule tool derives owner, session and resolved workspace
+from the host. The same scope restricts discovery, execution history, updates,
+manual runs and removal. Other conversations, system jobs and desktop-created
+definitions remain outside this tool. Creation uses a durable identifier
+receipt. Mutations compare revisions and handler admission checks the active
+revision inside the transaction. A manual run cannot override a user agent
+payload. A one-time ISO datetime must specify its offset.
+
+Only immutable scheduler metadata carries chat ownership. The task page can
+create local desktop plans without a conversation. The public API cannot
+supply a conversation or replace its workspace. Scheduled runs cannot inherit
+private recall or attachment access from a past turn. They use the unattended
+read set, rechecking the bound directory at dispatch. Recreate plans disabled
+by scheduler v7 from the intended conversation.
+
+Scheduler availability for user agent tasks includes live background
+admission. While unavailable, existing timing and definitions survive in a
+paused job, new enabled definitions are refused, and manual execution cannot
+report success. System reminders have their own readiness.
+
 Scheduler targets own timing and enqueueing. The background runtime owns model
 and tool execution. Successful user-facing results are projected back to the
 originating chat as ordinary assistant outcomes while background rows remain
 available for audit.
 
-Batch runs persist their job ID in the batch trigger's single correlation entry
-and their lease owner in its payload. Terminal listeners and completion outreach
-read that same identity after reload. Handler prompts and model instructions
-never determine job attribution or lease recovery; text that resembles a runtime
-marker remains ordinary task content.
+Batch work has one explicit per-item prompt. The optional tools list selects
+approved reads, with an empty list allowing only item reporting. The driver
+does not invoke skills. Each launch uses the background deadline and the
+durable task identity for ownership.
+
+Batch runs persist the job ID in the trigger's single correlation entry. The
+host allocates a background task ID before claiming items and uses that same ID
+as the lease owner. The manager rehydrates its pending queue, reconciles claims,
+then starts its dispatcher. A pending owner keeps its slot until its durable task is settled. Missing owners can be reclaimed. A terminal owner can
+settle only its own lease once. Inspection is read-only.
+
+The driver validates owner, session, origin turn and current lease before
+dispatch. Only the matching host task can submit item outcomes. A stale or mixed
+write is rejected atomically. Reported items keep the slot until the owner exits.
+The job is finalized only after all owners have released their claims. Explicit
+cancellation records unconfirmed items for review and prevents direct background
+retry. Interrupted cancellation stays cancelled after restart. Failed attempts
+still use the item retry budget. Handler prompts never determine ownership.
+
+Creating, reviewing or resuming a batch requires an accepting manager before
+any command is persisted. A dispatch failure returns the durable job ID and
+fences runnable work for inspection. An interrupted enqueue releases only
+claims without a durable task. Status remains available while disabled.
+
+Only the originating foreground conversation can inspect review payloads or
+change job state. The host registers `batch_control` for paged status, whole-job
+pause and explicit resume. A pause fences claims before cancelling current
+owners. Resume waits for them to drain and leaves unconfirmed items for review.
+`batch_review` applies approve, override or skip to the exact version shown by
+status. The transaction both records the decision and marks the job runnable,
+unless explicitly paused. The driver immediately replenishes or closes the job
+and recovers a missed wake from durable status on startup. The next handler
+receives the reviewed decision in the item payload.
+Item reports use one nested schema for model export and admission. They carry
+a native result object. Strings, control states and caller-provided lease
+owners invalidate the whole report before storage.
+Finalization checks that all owners have settled and retryable work is
+exhausted in the same transaction that decides the manifest status.
+Conflicting result keys identify items for versioned review with their
+reported results retained. Unresolved reviews stay in reconciliation.
+Exhausted failures yield a partial or failed job according to whether
+other items succeeded. A batch notification takes its version, owner and
+counts from one settled manifest snapshot. Reports awaiting review are
+partial. The local renderer shows the counts without invoking a model.
 
 `BatchDriver` and its event-driven runner are the only batch execution path.
 Each lease starts a bounded background run; the terminal listener replenishes

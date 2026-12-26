@@ -174,8 +174,7 @@ class WorkerTraceMixin:
             turn_id=trace_turn_id,
             result_preview=run_state.description[:240] or None,
             attributes={
-                "attempt_index": run_state.retry_count + 1,
-                "retry_count": run_state.retry_count,
+                "attempt_index": 1,
                 "execution_agent_id": run_state.worker_id,
             },
         )
@@ -186,7 +185,7 @@ class WorkerTraceMixin:
             return
 
         trace_key = self._worker_trace_key(run_state)
-        attempt_index = run_state.retry_count + 1
+        attempt_index = 1
         await publish_trace_span(
             event_bus=resolve_event_bus(fallback=self._message_bus),
             node_type="worker_attempt",
@@ -200,7 +199,6 @@ class WorkerTraceMixin:
             turn_id=trace_turn_id,
             attributes={
                 "attempt_index": attempt_index,
-                "retry_count": run_state.retry_count,
                 "execution_agent_id": run_state.worker_id,
             },
         )
@@ -211,7 +209,7 @@ class WorkerTraceMixin:
             return
 
         trace_key = self._worker_trace_key(run_state)
-        attempt_index = run_state.retry_count + 1
+        attempt_index = 1
         await publish_trace_span(
             event_bus=resolve_event_bus(fallback=self._message_bus),
             node_type="worker",
@@ -228,14 +226,13 @@ class WorkerTraceMixin:
             result_preview=run_state.description[:240] or None,
             attributes={
                 "attempt_index": attempt_index,
-                "retry_count": run_state.retry_count,
                 "execution_agent_id": run_state.worker_id,
             },
         )
 
     async def _emit_worker_completed_trace(self, run_state: WorkerRunState) -> None:
-        await self._emit_worker_terminal_trace(run_state=run_state, status="completed")
-        await self._emit_worker_attempt_terminal_trace(run_state=run_state, status="completed")
+        await self._emit_worker_terminal_trace(run_state=run_state, status=run_state.status)
+        await self._emit_worker_attempt_terminal_trace(run_state=run_state, status=run_state.status)
 
     async def _emit_worker_failed_trace(self, run_state: WorkerRunState) -> None:
         await self._emit_worker_terminal_trace(run_state=run_state, status="failed")
@@ -253,7 +250,7 @@ class WorkerTraceMixin:
             return
 
         trace_key = self._worker_trace_key(run_state)
-        attempt_index = run_state.retry_count + 1
+        attempt_index = 1
         timing = _worker_terminal_timing(run_state)
         output_payload = {
             "worker_id": run_state.worker_id,
@@ -287,7 +284,7 @@ class WorkerTraceMixin:
             return
 
         trace_key = self._worker_trace_key(run_state)
-        attempt_index = run_state.retry_count + 1
+        attempt_index = 1
         timing = _worker_terminal_timing(run_state)
         output_payload = {
             "result_preview": run_state.result_preview,
@@ -331,7 +328,7 @@ class WorkerTraceMixin:
         timing = _tool_trace_timing(payload)
         tool_name = _tool_name(payload)
         trace_key = self._worker_trace_key(run_state)
-        attempt_index = run_state.retry_count + 1
+        attempt_index = 1
         tool_span_id = self._build_worker_tool_span_id(
             turn_id=trace_turn_id,
             trace_key=trace_key,
@@ -446,7 +443,7 @@ def _worker_error_payload(
     error_type: str,
     fallback_message: str,
 ) -> ToolError | None:
-    if status == "completed":
+    if status in {"completed", "partial"}:
         return None
     error_text = run_state.error or run_state.failure_reason or fallback_message
     return ToolError(type=error_type, message=error_text)
@@ -458,7 +455,6 @@ def _worker_span_attributes(
 ) -> Dict[str, Any]:
     return {
         "attempt_index": attempt_index,
-        "retry_count": run_state.retry_count,
         "execution_agent_id": run_state.worker_id,
     }
 
@@ -496,8 +492,7 @@ def _worker_tool_attributes(
 ) -> Dict[str, Any]:
     error_message = str(payload.get("error") or "") or None
     return {
-        "attempt_index": run_state.retry_count + 1,
-        "retry_count": run_state.retry_count,
+        "attempt_index": 1,
         "execution_agent_id": run_state.worker_id,
         "tool_name": tool_name,
         "tool_call_id": str(payload.get("tool_call_id") or "") or None,

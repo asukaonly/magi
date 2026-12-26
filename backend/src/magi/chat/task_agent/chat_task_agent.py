@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, cast
 
-from magi.agent.cancel import SessionRunCancelToken
+from magi.control.cancel import SessionRunCancelToken
 from magi.agent.execution.task_budget import (
     TaskExecutionBudgetStore,
     fresh_task_execution_budget_context,
@@ -27,6 +27,7 @@ from magi.chat.terminal_outcomes import PRE_SUCCESS_TERMINAL_CHAT_STATUSES
 from magi.chat.user_turn_delivery import parse_user_turn_runtime_envelope
 from magi.delivery.contracts import DeliveryFanoutResult
 from magi.config import get_config, get_user_preference
+from magi.config.models import RuntimeSettings
 from magi.config.constants import DEFAULT_ALLOW_MEDIA_GROUNDING
 from magi.core.logger import get_logger
 from magi.events.events import EventTypes
@@ -46,7 +47,7 @@ from magi.agent.task_agents.handlers import (
     TurnAdmissionDecision,
     ChatRuntimeContext,
     CapabilitySelection,
-    ExecutionRequest,
+    ChatExecutionRequest,
     ExecutionResult,
 )
 from magi.agent.task_agents.common import AgentRunExecutionResult
@@ -59,10 +60,10 @@ from magi.i18n import language_context
 from magi.personality.communication import ConversationLanguage
 from magi.chat.task_agent.session_control import ChatSessionControlMixin
 from .memory_access import run_memory_scope
-from .streaming import (
-    ChatStreamingMixin,
-    format_llm_error as _format_llm_error,
-)
+from magi.agent.execution.failures import execution_failure_code
+from magi.llm.cancellable_client import CancellationRaised, RetractRaised
+from .postprocess.terminal import failure_notice
+from .streaming import ChatStreamingMixin
 from .runtime_dependencies import (
     ChatTaskAgentRuntimeCallbacks,
     ChatTaskAgentRuntimeConfig,
@@ -128,7 +129,7 @@ class ChatTaskAgent(
         ChatRuntimeContext,
         TurnAdmissionDecision,
         CapabilitySelection,
-        ExecutionRequest,
+        ChatExecutionRequest,
         ExecutionResult,
     ],
 ):
@@ -145,7 +146,7 @@ class ChatTaskAgent(
         post_turn_understanding_service=None,
         hybrid_retrieval_service=None,
         memory_integration=None,
-        history_cache_max_sessions: int = 500,
+        runtime_settings: RuntimeSettings | None = None,
         skill_runner=None,
         runtime_trace_store: RuntimeTraceStore | None = None,
         chat_store: ChatRepository | None = None,
@@ -161,8 +162,9 @@ class ChatTaskAgent(
             from magi.control.session_store import ControlSessionStore
 
             run_plan_store = ControlSessionStore()
-        super().__init__(agent_type=TaskAgentType.CHAT, agent_id=agent_id)
-        init_values = locals()
+        settings = runtime_settings or RuntimeSettings()
+        super().__init__(agent_type=TaskAgentType.CHAT, agent_id=agent_id, runtime_settings=settings)
+        init_values = {**locals(), "history_cache_max_sessions": settings.chat_history_cache_max_sessions}
         self._store_runtime_roots(init_values)
         runtime_parts = build_chat_task_agent_runtime_parts(
             self._build_runtime_config(init_values),
@@ -742,7 +744,7 @@ class ChatTaskAgent(
         required_methods = (
             "ensure_task_execution_budget",
             "reserve_task_execution_budget",
-            "release_task_execution_llm_calls",
+            "release_task_execution_budget",
         )
         if store is None or not all(
             callable(getattr(store, method, None)) for method in required_methods
@@ -761,7 +763,7 @@ class ChatTaskAgent(
         context: ChatRuntimeContext,
         admission,
         capabilities,
-    ) -> ExecutionRequest:
+    ) -> ChatExecutionRequest:
         await self._raise_if_execution_cancelled(context)
         result = await self._coordinator.build_execution_request(
             context,
@@ -772,7 +774,7 @@ class ChatTaskAgent(
         return result
 
     async def execute_request(
-        self, context: ChatRuntimeContext, request: ExecutionRequest
+        self, context: ChatRuntimeContext, request: ChatExecutionRequest
     ) -> ExecutionResult:
         await self._raise_if_execution_cancelled(context)
         sink = None
@@ -792,32 +794,37 @@ class ChatTaskAgent(
         try:
             async with stream_scope(sink, source="chat"):
                 return await self._coordinator.execute_request(request)
+        except TaskAgentBatchDiscarded:
+            raise
         except Exception as exc:
+            retracted = isinstance(exc, RetractRaised) or context.control.retract_signal.is_requested()
+            if retracted or isinstance(exc, CancellationRaised) or await context.control.cancel_token.is_cancelled():
+                return AgentRunExecutionResult(
+                    mode=request.mode,
+                    execution_outcome={"status": "retracted" if retracted else "cancelled"},
+                    root_user_message=context.latest_user_message,
+                    turn_id=turn_id,
+                )
+            await self._raise_if_execution_cancelled(context)
+            code = execution_failure_code(exc)
             logger.error(
                 "ChatTaskAgent LLM execution failed",
                 session_id=context.session_id,
                 turn_id=turn_id,
-                error=str(exc),
-                exc_info=True,
+                failure_code=code,
+                error_type=type(exc).__name__,
             )
+            error_text = failure_notice(code, user_input=context.latest_user_message)
             if sink is not None:
-                await self._emit_llm_error(context, exc)
-            correlation_id = (
-                str(context.latest_fact.correlation_id or "").strip()
-                if isinstance(context.latest_fact, FactRecord)
-                else None
-            )
-            error_text = _format_llm_error(exc)
+                await self._emit_llm_error(context, error_text)
             return AgentRunExecutionResult(
                 mode=request.mode,
                 response_text=error_text,
                 execution_outcome={
                     "status": "failed",
-                    "failure_reason": error_text,
+                    "failure_reason": code,
                 },
                 root_user_message=context.latest_user_message,
-                correlation_id=correlation_id,
-                message_started_at=getattr(request, "message_started_at", None),
                 turn_id=turn_id,
                 streamed=sink is not None,
             )
@@ -1025,12 +1032,6 @@ class ChatTaskAgent(
 
     def clear_conversation_history(self, user_id: str, session_id: str) -> None:
         self._context_assembler.clear_conversation_history(user_id, session_id)
-
-    def get_llm_max_tokens(self) -> int:
-        try:
-            return int(get_config().llm.max_tokens)
-        except Exception:
-            return 4096
 
 
 def _latest_runtime_fact(base_context: Any) -> FactRecord | None:

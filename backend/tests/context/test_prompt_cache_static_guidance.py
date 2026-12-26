@@ -140,7 +140,7 @@ async def test_consecutive_turns_have_identical_cached_head_and_reduced_working_
     assert reduction_ratio >= 0.55
 
 
-def test_emotional_register_suppresses_tool_imperatives_without_mutating_cached_head() -> None:
+def test_actual_incident_alone_changes_recall_guidance_in_the_working_context() -> None:
     def _ctx(register: str, *, name: str = "Seven") -> PromptAssemblyContext:
         return PromptAssemblyContext(
             identity_constraints=IdentityConstraintContext(
@@ -174,9 +174,15 @@ def test_emotional_register_suppresses_tool_imperatives_without_mutating_cached_
 
     assert casual_layers.system_prompt == emotional_layers.system_prompt
     assert "## Turn Tool Guidance Override" not in casual_layers.working_context
-    assert "## Turn Tool Guidance Override" in emotional_layers.working_context
+    assert "## Turn Tool Guidance Override" not in emotional_layers.working_context
     assert "check memory_query before replying in character" in casual_layers.working_context
-    assert "check memory_query" not in emotional_layers.working_context
+    assert "check memory_query" in emotional_layers.working_context
+    incident = _ctx("chat")
+    incident.self_memory.persona_turn_plan.situation_strength = "crisis"
+    incident_layers = renderer.render_prompt_layers(incident)
+    assert incident_layers.system_prompt == casual_layers.system_prompt
+    assert "## Turn Tool Guidance Override" in incident_layers.working_context
+    assert "check memory_query" not in incident_layers.working_context
     chinese = _ctx("chat", name="七号")
     text = renderer.render_prompt_layers(chinese).working_context
     assert text.index("# 本轮指引") < text.index("# 本轮先决定是否查记录")

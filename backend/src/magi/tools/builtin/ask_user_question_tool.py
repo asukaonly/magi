@@ -18,12 +18,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict
 
+from ...core.deadline import remaining_seconds
 from ...core.logger import get_logger
 
 from ..schema import (
     ParameterType,
     Tool,
     ToolExecutionContext,
+    ToolErrorCode,
     ToolParameter,
     ToolResult,
     ToolSchema,
@@ -85,7 +87,7 @@ def _parse_timeout_seconds(parameters: Dict[str, Any]) -> float:
         timeout_seconds = float(parameters.get("timeout_seconds", _DEFAULT_TIMEOUT_SECONDS))
     except (TypeError, ValueError):
         timeout_seconds = _DEFAULT_TIMEOUT_SECONDS
-    return max(1.0, min(timeout_seconds, 3600.0))
+    return remaining_seconds(max(1.0, min(timeout_seconds, 3600.0)))
 
 
 def _interaction_port(context: ToolExecutionContext) -> Any | None:
@@ -170,6 +172,7 @@ def _map_outcome(outcome: Any, timeout_seconds: float) -> ToolResult:
         return ToolResult(
             success=False,
             error=f"no answer within {timeout_seconds:.0f}s",
+            error_code=ToolErrorCode.TIMEOUT.value,
         )
     return ToolResult(success=True, data={"answer": outcome.answer or ""})
 
@@ -263,7 +266,7 @@ class AskUserQuestionTool(Tool):
             effect_replay_policy="non_idempotent",
             parameters=_ask_parameters(),
             tags=["control", "ask"],
-            timeout=600,
+            timeout=3600,
             metadata=_ask_metadata(),
         )
 

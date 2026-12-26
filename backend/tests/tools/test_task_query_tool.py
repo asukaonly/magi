@@ -67,6 +67,11 @@ async def test_status_pagination_and_live_updates(task_context):
     await _task(store, status=BackgroundTaskStatus.SUCCEEDED)
     running = [await _task(store, status=BackgroundTaskStatus.RUNNING) for _ in range(3)]
     tool = TaskQueryTool()
+    partial = await _task(store, status=BackgroundTaskStatus.PARTIAL)
+    status = next(p for p in tool.get_schema().parameters if p.name == "status")
+    assert set(status.enum) == {state.value for state in BackgroundTaskStatus}
+    delivered = await tool.execute({"status": "partial"}, context)
+    assert [item["task_id"] for item in delivered.data["tasks"]] == [partial.task_id]
     first = await tool.execute({"status": "running", "limit": 2}, context)
     assert len(first.data["tasks"]) == 2
     assert first.data["has_more"]
@@ -110,3 +115,30 @@ async def test_missing_identity_never_lists_all_users(task_context):
     result = await TaskQueryTool().execute({"scope": "user"}, context)
     assert not result.success
     assert result.error_code == "TASK_SCOPE_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_no_cross_session_task_read_when_private_lookup_is_disabled(task_context):
+    store, context = task_context
+    await _task(store, session="session-b")
+    limited = context.model_copy(update={"allow_memory_lookup": False})
+    denied = await TaskQueryTool().execute({"scope": "user"}, limited)
+    assert not denied.success and denied.error_code == "TASK_SCOPE_UNAVAILABLE"
+    assert (await TaskQueryTool().execute({}, limited)).success
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preset", ["batch", "child_explore", "skill", "scheduled", "background"])
+async def test_queries_do_not_replay_private_or_assembled_instructions(task_context, preset):
+    store, context = task_context
+    task = BackgroundTask.new(BackgroundTaskSpec(
+        user_id="alice", session_id="session-a", origin_turn_id="turn-a", title="Research",
+        execution_preset=preset, goal="PRIVATE prompt", requires_authorization=preset == "background",
+    ))
+    task.status = BackgroundTaskStatus.FAILED
+    task.error = "PRIVATE raw exception"
+    task.summary = "PRIVATE result" if preset in {"batch", "background"} else "Visible findings"
+    await store.create_task(task)
+    result = await TaskQueryTool().execute({"task_id": task.task_id}, context)
+    assert result.success and "PRIVATE" not in str(result.data)
+    assert result.data["tasks"][0]["error"] == "failed"

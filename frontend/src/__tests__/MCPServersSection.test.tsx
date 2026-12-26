@@ -27,6 +27,7 @@ vi.mock('react-i18next', async () => {
 });
 
 import { api } from '@/api/client';
+import { buildPayload, draftsFromImportJson } from '@/components/settings/mcpDraft';
 import { mcpApi } from '@/api/modules/mcp';
 import { MCPServersSection } from '@/components/settings/MCPServersSection';
 import { redactLogText } from '@/runtime/log-redaction';
@@ -277,14 +278,14 @@ describe('MCPServersSection', () => {
       description: '',
       enabled: true,
       autostart: true,
-      transport: { kind: 'stdio', command: 'npx', args: [], cwd: '', env: {} },
+      transport: { kind: 'stdio', command: 'npx', args: ['--root', 'Project files', ''], cwd: '/path with space', env: { TOKEN: '***' } },
       runtime: { call_timeout_ms: 60000, init_timeout_ms: 15000, max_restart_attempts: 5 },
       tools: { include: null },
       available_tools: [
         { name: 'read', description: 'Read data', enabled: true, available: true },
         { name: 'write', description: 'Write data', enabled: true, available: true },
       ],
-      tool_overrides: { write: { risk: 'high' } },
+      tool_overrides: { write: { risk: 'high' }, lookup: { effect: 'read_only', risk: 'low' } },
       state: 'connected',
       tool_count: 2,
       resource_count: 0,
@@ -301,13 +302,21 @@ describe('MCPServersSection', () => {
     await user.click(await screen.findByText('settings.mcp.actions.edit'));
     await user.click(await screen.findByText('settings.mcp.editor.advancedShow'));
 
+    const args = screen.getByRole('textbox', { name: /settings\.mcp\.editor\.args/ });
+    expect(args).toHaveValue('["--root","Project files",""]');
+    expect(screen.getByRole('textbox', { name: /settings\.mcp\.editor\.cwd/ })).toHaveValue('/path with space');
+    fireEvent.change(args, { target: { value: '["--root", 12]' } });
+    await user.click(screen.getByText('settings.mcp.editor.save'));
+    expect(await screen.findByText('settings.mcp.editor.errors.args')).toBeTruthy();
+    expect(api.patch).not.toHaveBeenCalled();
+    fireEvent.change(args, { target: { value: '["--root","Project files",""]' } });
     const overrides = screen.getByRole('textbox', { name: /settings\.mcp\.editor\.toolOverrides/ });
-    fireEvent.change(overrides, { target: { value: '{"write":{"dangerous":"false"}}' } });
+    fireEvent.change(overrides, { target: { value: '{"write":{"dangerous":false}}' } });
     await user.click(screen.getByText('settings.mcp.editor.save'));
     expect(await screen.findByText('settings.mcp.editor.errors.tool_overrides')).toBeTruthy();
     expect(api.patch).not.toHaveBeenCalled();
-    expect(overrides).toHaveValue('{"write":{"dangerous":"false"}}');
-    fireEvent.change(overrides, { target: { value: '{"write":{"risk":"high"}}' } });
+    expect(overrides).toHaveValue('{"write":{"dangerous":false}}');
+    fireEvent.change(overrides, { target: { value: '{"write":{"risk":"high"},"lookup":{"effect":"read_only","risk":"low"}}' } });
 
     const writeLabel = (await screen.findByText('write')).closest('label');
     const writeCheckbox = writeLabel?.querySelector('input[type="checkbox"]');
@@ -320,7 +329,8 @@ describe('MCPServersSection', () => {
         '/mcp/servers/demo',
         expect.objectContaining({
           tools: { include: ['read'] },
-          tool_overrides: { write: { risk: 'high' } },
+          transport: { kind: 'stdio', command: 'npx', args: ['--root', 'Project files', ''], cwd: '/path with space', env: { TOKEN: '***' } },
+          tool_overrides: { write: { risk: 'high' }, lookup: { effect: 'read_only', risk: 'low' } },
         }),
       );
     });
@@ -333,5 +343,28 @@ describe('MCPServersSection', () => {
       name: /settings\.mcp\.actions\.import/,
     });
     expect(importBtn).toBeTruthy();
+  });
+});
+
+describe('MCP import and editing', () => {
+  it('preserves the exact argument vector, working directory and values through import', () => {
+    const launch = {
+      command: 'server', args: ['--text', 'alpha beta', '', 'a"b', 'one\ntwo'], cwd: '/space here',
+      env: { TOKEN: '  value=with spaces  ' },
+    };
+    const [draft] = draftsFromImportJson({ mcpServers: { demo: { ...launch, autostart: true } } });
+    expect(draft.autostart).toBe(false);
+    expect(buildPayload(draft).payload?.transport).toEqual({ kind: 'stdio', ...launch });
+    expect(buildPayload({ ...draft, envText: 'A=one\nA=two' }).error).toBe('fields');
+  });
+
+  it('excludes invalid argument types, hidden destinations and malformed field maps', () => {
+    expect(draftsFromImportJson({ mcpServers: {
+      invalid: { command: 'cmd', args: [42] },
+      target: { command: 'cmd', cwd: '${env:WORKDIR}' },
+      ambiguous: { command: 'cmd', url: 'https://example.test' },
+      malformed: { command: 'cmd', env: { TAG: 'value\nOTHER=injected' } },
+      array: { url: 'https://example.test', headers: ['test'] },
+    } })).toEqual([]);
   });
 });

@@ -3,24 +3,18 @@
 The helpers here are intentionally narrow:
 
 * ``record_read_in_session`` - call after a successful ``file_read``. Stores
-  a ``ReadRecord`` (path + sha256 + size + line_count + mtime) in the session
+  a ``ReadRecord`` (path + revision + observed range digest) in the session
   cache so that subsequent edits can verify the file was inspected.
 * ``require_prior_read`` - call before any mutation of an existing file.
   Returns a human-readable error string the caller can put on a ``ToolResult``
   when the constraint blocks, or ``None`` when the mutation is allowed.
 
-Both helpers degrade gracefully:
-
-* If the context has no ``session_id``, the constraint is disabled. Some
-  callers (cron, bootstrap) execute file tools without a chat session and
-  must not be locked out.
-* If the workspace cache fails to initialize (disk full, permissions, etc.),
-  we fall through and allow the operation. The constraint is a safety overlay;
-  it must not break the underlying file ops when its own infrastructure is
-  broken.
+Without a session there is no session read log. With a session, a missing
+or unreadable log cannot prove the current bytes were inspected.
 """
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from magi_plugin_sdk.workspace_cache import SessionCache, resolve_session_cache
@@ -51,26 +45,27 @@ def _resolve_session_cache(context: Any) -> SessionCache | None:
         return None
 
 
-def record_read_in_session(context: Any, file_path: str) -> None:
+def record_read_in_session(
+    context: Any, file_path: str, *, offset: int, data: bytes, observed: os.stat_result,
+) -> None:
     """Record a successful read into the session cache, never raising."""
     sc = _resolve_session_cache(context)
     if sc is None:
         return
     try:
-        sc.record_read(file_path)
+        sc.record_read(file_path, offset=offset, data=data, observed=observed)
     except Exception:
         logger.debug("read_constraint.record_failed", exc_info=True)
 
 
 def require_prior_read(context: Any, file_path: str) -> str | None:
     """Return a block message when the edit must be refused, else ``None``."""
-    sc = _resolve_session_cache(context)
-    if sc is None:
+    if not str((getattr(context, "env_vars", None) or {}).get("session_id") or "").strip():
         return None
+    sc = _resolve_session_cache(context)
     try:
-        if sc.has_read(file_path):
+        if sc is not None and sc.has_read(file_path):
             return None
     except Exception:
         logger.warning("read_constraint.has_read_failed", exc_info=True)
-        return None
     return _BLOCK_TEMPLATE.format(path=file_path)

@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import json
 import time
+from functools import partial
 from dataclasses import replace
 from typing import Any
 
+from magi.core.tool_context import ToolExecutionContext
 from magi.tools.capabilities import build_tool_capabilities
 from magi.utils.diagnostic_logging import full_content_logging_enabled
+from ..tool_effects import ToolEffectReceipt, ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
 
 from ._tool_execution_contracts import (
@@ -19,6 +23,7 @@ from ._tool_execution_contracts import (
 from .types import ToolCallResult
 
 logger = logging.getLogger(__name__)
+_SCAN_TOOLS = frozenset({"glob", "grep"})
 
 
 def _execution_task_id(request: _RegisteredToolExecutionRequest) -> str | None:
@@ -39,8 +44,25 @@ class _RegisteredToolExecutor:
         context = self._build_execution_context(request)
         arguments = dict(request.arguments)
 
-        invocation_result = await self._invoke_tool(request, arguments, context)
-        return self._to_tool_call_result(request, arguments, invocation_result)
+        receipt = ToolEffectReceipt()
+        try:
+            invocation_result = await self._invoke_tool(request, arguments, context, receipt)
+        except asyncio.CancelledError:
+            if receipt.state is None or not await request.token.is_cancelled():
+                raise
+            return ToolCallResult(
+                tool_call_id=request.tool_call.id,
+                tool_name=request.tool_name,
+                success=receipt.state is ToolEffectState.SUCCEEDED,
+                effect_state=receipt.state,
+                effect_metadata=resolve_tool_capability_metadata(
+                    self._host.tool_registry, request.tool_name, arguments=arguments,
+                ),
+            )
+        result = self._to_tool_call_result(request, arguments, invocation_result)
+        result.effect_state = receipt.state
+        result.action_receipts = receipt.actions
+        return result
 
     def _apply_worker_guardrails(
         self, request: _RegisteredToolExecutionRequest
@@ -85,8 +107,7 @@ class _RegisteredToolExecutor:
             execution_time=time.time() - request.start_time,
         )
 
-    def _build_execution_context(self, request: _RegisteredToolExecutionRequest) -> Any:
-        from ....tools.schema import ToolExecutionContext
+    def _build_execution_context(self, request: _RegisteredToolExecutionRequest) -> ToolExecutionContext:
 
         tool_info = self._host.tool_registry.get_tool_info(request.tool_name)
         permissions = ["authenticated"]
@@ -113,7 +134,6 @@ class _RegisteredToolExecutor:
                 "user_id": request.user_id,
                 "session_id": request.session_id or "",
                 "turn_id": request.turn_id or "",
-                "execution_preset": request.execution_preset,
                 "run_id": request.run_id,
                 "run_revision": str(request.run_revision),
                 "parent_reasoning_policy": json.dumps(
@@ -132,20 +152,19 @@ class _RegisteredToolExecutor:
                 "current_user_text": request.user_message or "",
                 "memory_context_workspace": request.execution_workspace or "",
             },
+            execution_preset=request.execution_preset,
+            parent_dialogue=request.parent_dialogue,
+            discovery_exclusions=request.discovery_exclusions,
+            may_request_tool=(
+                partial(self._host._resolve_permission_gateway().may_request_tool, session_id=request.session_id)
+                if request.tool_name in {"find-relevant-tools", "get-capabilities"} else None
+            ),
+            verify_plan_item=request.verify_plan_item,
+            before_dispatch=self._host.dispatch_check if request.tool_name == "agent" else None,
+            allow_memory_lookup=request.allow_memory_lookup,
             permissions=permissions,
             cancellation=request.token,
             capabilities=build_tool_capabilities(),
-        )
-
-    def _normalize_launch_arguments(
-        self,
-        request: _RegisteredToolExecutionRequest,
-        arguments: dict[str, Any],
-    ) -> dict[str, Any]:
-        if request.tool_name != "agent":
-            return arguments
-        return self._host._normalize_agent_launch_arguments(
-            arguments=arguments,
         )
 
     async def _check_permission_gateway(
@@ -153,7 +172,7 @@ class _RegisteredToolExecutor:
         *,
         request: _RegisteredToolExecutionRequest,
         arguments: dict[str, Any],
-        workspace: str | None,
+        context: ToolExecutionContext,
     ) -> ToolCallResult | None:
         return await self._host._gate_tool_call(
             tool_call=request.tool_call,
@@ -162,7 +181,8 @@ class _RegisteredToolExecutor:
             agent_id=request.execution_agent_id,
             session_id=request.session_id,
             turn_id=request.turn_id,
-            workspace=workspace,
+            workspace=context.workspace,
+            execution_context=context,
             execution_preset=request.execution_preset,
             start_time=request.start_time,
             skill_preapproval_rules=request.skill_preapproval_rules,
@@ -180,7 +200,7 @@ class _RegisteredToolExecutor:
                 sorted(arguments),
             )
             return
-        if request.tool_name in self._host._FILE_SCAN_TOOLS:
+        if request.tool_name in _SCAN_TOOLS:
             logger.info(
                 "[FunctionCalling] Executing scan tool: %s | workspace=%s | path=%s | args=%s",
                 request.tool_name,
@@ -202,6 +222,7 @@ class _RegisteredToolExecutor:
         request: _RegisteredToolExecutionRequest,
         arguments: dict[str, Any],
         context: Any,
+        receipt: ToolEffectReceipt,
     ) -> Any:
         from ....events.domain_payloads import TaskContext
         from ...execution.tool_invocation_service import (
@@ -220,15 +241,17 @@ class _RegisteredToolExecutor:
             guarded = self._apply_worker_guardrails(final_request)
             if isinstance(guarded, ToolCallResult):
                 return guarded
-            final_arguments = self._normalize_launch_arguments(final_request, guarded)
             denied = await self._check_permission_gateway(
                 request=final_request,
-                arguments=final_arguments,
-                workspace=context.workspace,
+                arguments=guarded,
+                context=context,
             )
             if denied is not None:
                 return denied
-            call.args = dict(final_arguments)
+            # Permission prompts can outlive the original audience or a source grant.
+            if self._host.dispatch_check:
+                await self._host.dispatch_check()
+            call.args = dict(guarded)
             arguments.clear()
             arguments.update(call.args)
             self._log_tool_start(request, arguments)
@@ -246,6 +269,8 @@ class _RegisteredToolExecutor:
                 ),
                 execution_context=context,
                 authorize_call=authorize_final_call,
+                effect_receipt=receipt,
+                instruction_current=self._host.instruction_current,
             ),
         )
 
@@ -293,7 +318,7 @@ class _RegisteredToolExecutor:
         execution_time: float,
     ) -> None:
         if (
-            request.tool_name not in self._host._FILE_SCAN_TOOLS
+            request.tool_name not in _SCAN_TOOLS
             or execution_time < self._host._SLOW_SCAN_WARNING_SECONDS
         ):
             return

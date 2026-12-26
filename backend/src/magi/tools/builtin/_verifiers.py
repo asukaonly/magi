@@ -26,8 +26,10 @@ from typing import Awaitable, Callable, Literal, Optional
 
 import yaml
 
+from magi.core.deadline import Deadline
+from magi_plugin_sdk.process_launch import minimal_process_env
 from magi_plugin_sdk.subprocess import hidden_process_kwargs
-from .bash_tool import _build_subprocess_env, _decode_process_output_with_encoding
+from .bash_tool import _decode_process_output_with_encoding
 
 
 VerifyStatus = Literal["pass", "fail", "skipped", "timeout"]
@@ -67,13 +69,15 @@ async def _run_subprocess(
     input_text: str | None = None,
 ) -> VerifyOutcome:
     start = time.monotonic()
+    deadline = Deadline.after(timeout_s, source="verification")
+    deadline.remaining()
     try:
         process = await asyncio.create_subprocess_exec(
             *argv,
             stdin=asyncio.subprocess.PIPE if input_text is not None else None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            env=_build_subprocess_env(),
+            env=minimal_process_env(),
             cwd=cwd,
             **hidden_process_kwargs(),
         )
@@ -90,9 +94,8 @@ async def _run_subprocess(
         )
 
     try:
-        stdout, stderr = await asyncio.wait_for(
-            process.communicate(input_text.encode() if input_text is not None else None),
-            timeout=timeout_s,
+        stdout, stderr = await deadline.run(
+            lambda: process.communicate(input_text.encode() if input_text is not None else None),
         )
     except asyncio.CancelledError:
         if process.returncode is None:
@@ -100,7 +103,8 @@ async def _run_subprocess(
         await process.wait()
         raise
     except asyncio.TimeoutError:
-        process.kill()
+        if process.returncode is None:
+            process.kill()
         await process.wait()
         return VerifyOutcome(
             path=rel_path,
@@ -109,7 +113,7 @@ async def _run_subprocess(
             exit_code=-1,
             stdout="",
             stderr="",
-            reason=f"timeout after {timeout_s}s",
+            reason=f"{deadline.source} deadline expired",
             duration_ms=int((time.monotonic() - start) * 1000),
         )
 
@@ -149,18 +153,13 @@ def _check_python(path: Path, timeout_s: int) -> VerifyOutcome:
     )
 
 
-async def _verify_typescript(path: Path, timeout_s: int) -> VerifyOutcome:
-    outcomes = await verify_typescript_projects([path], workspace_root=Path(path.anchor), timeout_s=timeout_s)
-    return outcomes[0]
-
-
 async def verify_typescript_projects(
     paths: list[Path], *, workspace_root: Path, timeout_s: int,
 ) -> list[VerifyOutcome]:
-    """Check project-owned files once per project using local TypeScript."""
+    """Run the explicitly approved workspace compiler once per project."""
     from dataclasses import replace
 
-    node = shutil.which("node", path=_build_subprocess_env().get("PATH"))
+    node = shutil.which("node", path=minimal_process_env().get("PATH"))
     if node is None:
         return [VerifyOutcome(
             path=str(path), verifier="(none)", status="skipped", exit_code=-1,
@@ -313,10 +312,7 @@ def _check_document(path: Path, timeout_s: int) -> VerifyOutcome:
 
 _DISPATCH: dict[str, VerifierFn] = {
     ".py": _verify_python,
-    ".ts": _verify_typescript,
-    ".tsx": _verify_typescript,
     ".js": _verify_javascript,
-    ".jsx": _verify_typescript,
     ".mjs": _verify_javascript,
     ".cjs": _verify_javascript,
     ".json": _verify_json,

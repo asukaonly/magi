@@ -9,6 +9,9 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Generic, Optional, TypeVar, cast
 
+from magi_plugin_sdk.async_cleanup import finish_cleanup
+
+from ...config.models import RuntimeSettings
 from ...core.logger import get_logger
 from ..execution.task_budget import fresh_task_execution_budget_context
 from .contracts import FactRecord
@@ -24,8 +27,10 @@ class TaskAgentBatchDiscarded(Exception):
 class FactQueue:
     """Bounded FIFO queue with explicit inspection and filtering operations."""
 
-    def __init__(self, maxsize: int = 0) -> None:
-        self.maxsize = max(0, int(maxsize))
+    def __init__(self, maxsize: int) -> None:
+        if maxsize < 1:
+            raise ValueError("A fact queue needs a positive capacity")
+        self.maxsize = maxsize
         self._items: deque[FactRecord] = deque()
 
     def qsize(self) -> int:
@@ -41,7 +46,7 @@ class FactQueue:
     def full(self) -> bool:
         """Return whether the configured positive capacity is exhausted."""
 
-        return self.maxsize > 0 and len(self._items) >= self.maxsize
+        return len(self._items) >= self.maxsize
 
     def put_nowait(self, fact: FactRecord) -> None:
         """Append a fact or raise when the bounded queue is full."""
@@ -146,15 +151,15 @@ class TaskAgent(Generic[ContextT, AdmissionT, CapabilitiesT, RequestT, ResultT])
         self,
         agent_type: TaskAgentType | str,
         agent_id: str,
-        queue_maxsize: int = 100,
-        enqueue_timeout_ms: float = 100.0,
+        *,
+        runtime_settings: RuntimeSettings | None = None,
     ) -> None:
         self.agent_type = agent_type
         self.agent_id = agent_id
         self.runtime_key = build_task_agent_key(agent_type, agent_id)
-        self._queue_maxsize = queue_maxsize
-        self._enqueue_timeout_ms = enqueue_timeout_ms
-        self._fact_queue = FactQueue(maxsize=queue_maxsize)
+        settings = runtime_settings or RuntimeSettings()
+        self._enqueue_timeout_ms = settings.task_agent_enqueue_timeout_ms
+        self._fact_queue = FactQueue(maxsize=settings.task_agent_queue_maxsize)
         self._task: Optional[asyncio.Task] = None
         self._running = False
         self._event_emitter = None
@@ -219,54 +224,59 @@ class TaskAgent(Generic[ContextT, AdmissionT, CapabilitiesT, RequestT, ResultT])
         *,
         admit: Callable[[], Awaitable[bool]] | None = None,
     ) -> FactAdmissionResult:
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + (self._enqueue_timeout_ms / 1000.0)
-        try:
-            while True:
-                async with self._fact_transfer_lock:
-                    if self._fact_queue.full():
-                        self._queue_space_available.clear()
-                    else:
-                        admission_cancelled = False
-                        if admit is not None:
-                            admission_task = asyncio.ensure_future(admit())
-                            while not admission_task.done():
-                                try:
-                                    await asyncio.shield(admission_task)
-                                except asyncio.CancelledError:
-                                    if admission_task.cancelled():
-                                        break
-                                    admission_cancelled = True
-                                    if admission_task.done():
-                                        break
-                            if not admission_task.result():
-                                if admission_cancelled:
-                                    raise asyncio.CancelledError
-                                return FactAdmissionResult(
-                                    queued=False,
-                                    superseded=True,
-                                )
-                        self._fact_queue.put_nowait(fact)
-                        self._facts_available.set()
-                        if self._fact_queue.full():
-                            self._queue_space_available.clear()
-                        if admission_cancelled:
-                            raise asyncio.CancelledError
-                        return FactAdmissionResult(queued=True)
-                remaining = deadline - loop.time()
-                if remaining <= 0:
-                    raise asyncio.TimeoutError
-                await asyncio.wait_for(
-                    self._queue_space_available.wait(),
-                    timeout=remaining,
-                )
-        except (asyncio.TimeoutError, asyncio.QueueFull):
+        deadline = asyncio.get_running_loop().time() + self._enqueue_timeout_ms / 1000.0
+        if not await self._acquire_capacity(deadline):
             self._enqueue_rejected += 1
             logger.warning(
-                f"TaskAgent queue full, fact rejected | key={self.runtime_key} "
-                f"queue_size={self._fact_queue.qsize()} max={self._queue_maxsize}"
+                "Task agent queue admission timed out",
+                key=self.runtime_key, queue_size=self._fact_queue.qsize(), capacity=self._fact_queue.maxsize,
             )
             return FactAdmissionResult(queued=False)
+        try:
+            if admit is None:
+                return self._publish_fact(fact)
+
+            async def commit() -> FactAdmissionResult:
+                if not await admit():
+                    return FactAdmissionResult(queued=False, superseded=True)
+                return self._publish_fact(fact)
+
+            # The deadline covers waiting for capacity. Once admitted, the durable
+            # transition and insertion must settle together, including on cancellation.
+            return await finish_cleanup(commit())
+        finally:
+            self._fact_transfer_lock.release()
+
+    async def _acquire_capacity(self, deadline: float) -> bool:
+        """Return with the transfer lock held only when a queue slot is available."""
+        loop = asyncio.get_running_loop()
+        while (remaining := deadline - loop.time()) > 0:
+            try:
+                await asyncio.wait_for(self._fact_transfer_lock.acquire(), remaining)
+            except asyncio.TimeoutError:
+                return False
+            if loop.time() > deadline:
+                self._fact_transfer_lock.release()
+                return False
+            if not self._fact_queue.full():
+                return True
+            self._queue_space_available.clear()
+            self._fact_transfer_lock.release()
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                break
+            try:
+                await asyncio.wait_for(self._queue_space_available.wait(), remaining)
+            except asyncio.TimeoutError:
+                break
+        return False
+
+    def _publish_fact(self, fact: FactRecord) -> FactAdmissionResult:
+        self._fact_queue.put_nowait(fact)
+        self._facts_available.set()
+        if self._fact_queue.full():
+            self._queue_space_available.clear()
+        return FactAdmissionResult(queued=True)
 
     async def _run_loop(self) -> None:
         while self._running:
@@ -469,7 +479,8 @@ class TaskAgent(Generic[ContextT, AdmissionT, CapabilitiesT, RequestT, ResultT])
             "agent_id": self.agent_id,
             "runtime_key": self.runtime_key,
             "queue_size": self._fact_queue.qsize(),
-            "queue_maxsize": self._queue_maxsize,
+            "queue_maxsize": self._fact_queue.maxsize,
+            "enqueue_timeout_ms": self._enqueue_timeout_ms,
             "processed": self._processed,
             "failed": self._failed,
             "enqueue_rejected": self._enqueue_rejected,

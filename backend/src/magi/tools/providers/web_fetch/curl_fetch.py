@@ -3,9 +3,10 @@ Curl Fetch Provider
 
 Fallback fetch provider using curl command.
 """
-import os
 from typing import Any, Dict
 
+from magi.core.deadline import remaining_seconds
+from magi_plugin_sdk.process_launch import minimal_process_env
 from magi_plugin_sdk.subprocess import run_bounded_subprocess
 
 from ...utils.network_safety import WebFetchTargetPolicy, resolve_web_fetch_target
@@ -34,7 +35,7 @@ class CurlFetchProvider(Provider):
         url = str(params["url"]).strip()
         target = await resolve_web_fetch_target(url, WebFetchTargetPolicy.from_params(params))
         timeout_ms = int(params.get("timeout_ms", 15000))
-        timeout_sec = max(1, timeout_ms // 1000)
+        timeout_sec = remaining_seconds(timeout_ms / 1000)
         proxy_url = str(params.get("proxy_url") or "").strip()
         user_agent = str(
             params.get(
@@ -57,9 +58,10 @@ class CurlFetchProvider(Provider):
             "-A",
             user_agent,
         ]
+        env = minimal_process_env()
         if proxy_url:
-            # The configured proxy owns the upstream connection and its DNS resolution.
-            command.extend(["--proxy", proxy_url])
+            # Confine credentials to the transport and keep them out of argv.
+            env.update(http_proxy=proxy_url, https_proxy=proxy_url)
         else:
             command.extend(["--noproxy", "*"])
             # An IPv6 literal in the URL already names the approved address.
@@ -67,19 +69,6 @@ class CurlFetchProvider(Provider):
                 addresses = ",".join(f"[{ip}]" if ":" in ip else ip for ip in target.addresses)
                 command.extend(["--resolve", f"{target.host}:{target.port}:{addresses}"])
         command.extend(["--url", str(target.url)])
-
-        env = os.environ.copy()
-        for key in (
-            "HTTP_PROXY",
-            "HTTPS_PROXY",
-            "ALL_PROXY",
-            "NO_PROXY",
-            "http_proxy",
-            "https_proxy",
-            "all_proxy",
-            "no_proxy",
-        ):
-            env.pop(key, None)
 
         result = await run_bounded_subprocess(
             command,

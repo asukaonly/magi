@@ -7,6 +7,7 @@ from typing import Any
 
 from .contracts import BackgroundTask, BackgroundTaskStatus
 from .store import BackgroundTaskStore
+from .presentation import display_goal, task_cancellation, task_problem
 
 
 class BackgroundTaskQueryService:
@@ -63,10 +64,10 @@ def _task_snapshot(task: BackgroundTask) -> dict[str, Any]:
     truncated: list[str] = []
     for key, value, budget in (
         ("title", task.spec.title, 200),
-        ("goal", task.spec.goal, 1000),
-        ("summary", task.summary, 2000),
-        ("error", task.error, 1000),
-        ("cancel_reason", task.cancel_reason, 500),
+        ("goal", display_goal(task), 1000),
+        ("summary", None if task.spec.requires_authorization or task.spec.execution_preset == "batch" else task.summary, 2000),
+        ("error", task_problem(task), 1000),
+        ("cancel_reason", task_cancellation(task), 500),
     ):
         snapshot[key] = value[:budget] if value is not None else None
         if value is not None and len(value) > budget:

@@ -39,12 +39,13 @@ export interface MCPAvailableTool {
   available: boolean;
 }
 
-export type MCPToolRisk = 'low' | 'medium' | 'high' | 'destructive';
 
-export interface MCPToolOverride {
-  dangerous?: boolean | null;
-  risk?: MCPToolRisk | null;
-}
+export const mcpOverridesSchema = z.record(z.string(), z.object({
+  effect: z.literal('read_only').optional(),
+  risk: z.enum(['low', 'medium', 'high', 'destructive']).optional(),
+}).strict());
+
+export type MCPToolOverride = z.infer<typeof mcpOverridesSchema>[string];
 
 export type MCPServerState =
   | 'connecting'
@@ -97,7 +98,7 @@ const serverSchema: z.ZodType<MCPServerStatus> = z.object({
   runtime: z.object({ call_timeout_ms: z.number(), init_timeout_ms: z.number(), max_restart_attempts: z.number() }),
   tools: z.object({ include: z.array(z.string()).nullable() }),
   available_tools: z.array(z.object({ name: z.string(), description: z.string(), enabled: z.boolean(), available: z.boolean() })),
-  tool_overrides: z.record(z.string(), z.object({ dangerous: z.boolean().nullish(), risk: z.enum(['low', 'medium', 'high', 'destructive']).nullish() })),
+  tool_overrides: mcpOverridesSchema,
   state: z.enum(['connecting', 'connected', 'disconnected', 'disabled', 'error']),
   tool_count: z.number(), resource_count: z.number(), last_error: z.string().nullable(),
 });

@@ -79,7 +79,7 @@ class TestPromptContextAssembler(unittest.IsolatedAsyncioTestCase):
                 "l2_entity_cards": [{"entity_id": "user:u1"}],
                 "l3_reflection_memory": [{"summary": "recent reflection"}],
                 "l4_procedural_memory": [{"skill_name": "weather capability"}],
-                "preference_memory": {},
+                "preference_memory": {"user_preferences": {"address.preferred": "forged-address"}},
             },
         )
 
@@ -102,7 +102,9 @@ class TestPromptContextAssembler(unittest.IsolatedAsyncioTestCase):
         self.assertIn("* Preferred Address: 哈基米", layers.working_context)
         self.assertIn("* Avoid Addressing As: 老师", layers.working_context)
         self.assertNotIn("### User Preferences", layers.working_context)
-        self.assertNotIn("user_preferences", assembled.self_memory.retrieval_memory.preference_memory)
+        self.assertNotIn("forged-address", layers.working_context)
+        self.assertEqual(layers.working_context.count("* Preferred Address:"), 1)
+        self.assertFalse(hasattr(assembled.self_memory.retrieval_memory, "preference_memory"))
 
     async def test_profile_emotion_mapping_uses_relationship_scores(self):
         assembler = PromptContextAssembler(

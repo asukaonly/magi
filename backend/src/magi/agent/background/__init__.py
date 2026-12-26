@@ -24,7 +24,6 @@ from .launch import (
     BackgroundLaunchService,
     build_background_run_fn,
     build_spec_from_request,
-    default_ack_text,
 )
 from .manager import (
     BackgroundTaskAdmissionBlockedError,
@@ -68,7 +67,6 @@ __all__ = [
     "build_background_run_fn",
     "build_spec_from_request",
     "broadcast_background_task_state_changed",
-    "default_ack_text",
     "get_background_scope",
     "is_background_fact",
     "tag_fact",

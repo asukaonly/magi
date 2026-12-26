@@ -44,7 +44,8 @@ async def test_completion_routing_uses_trigger_instead_of_goal(monkeypatch, is_b
     await build_background_completion_producer(service)(task)
 
     if is_batch:
-        batch_intent.assert_awaited_once_with(task, "real-job")
+        from magi.agent.batch.contracts import BatchRunIdentity
+        batch_intent.assert_awaited_once_with(task, BatchRunIdentity("real-job", "real-lease"))
     else:
         batch_intent.assert_not_awaited()
     service.submit.assert_awaited_once_with(intent)
@@ -91,7 +92,7 @@ def _task(
             "",
             "boom",
             OutreachKind.TASK_FAILED,
-            "boom",
+            "",
             Urgency.HIGH,
         ),
         (
@@ -554,3 +555,46 @@ async def test_delete_waits_for_in_progress_completion_then_discards_failure(
     )
     assert await recovery.drain_pending() == 0
     assert recovered_submissions == []
+
+
+@pytest.mark.parametrize("status", [
+    BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL,
+    BackgroundTaskStatus.FAILED, BackgroundTaskStatus.CANCELLED,
+])
+def test_private_route_only_follows_an_authenticated_origin_and_accepted_result(status):
+    task = _task(status)
+    task.spec.origin_owner_ref = "a" * 64
+    assert task_to_intent(task).origin_owner_ref is None
+    task.spec.trigger = RunTrigger(
+        trigger_type="external_inbound", source_channel="personal:tg", requester="u1", priority="foreground",
+    )
+    assert task_to_intent(task).origin_owner_ref is None
+    task.spec.requires_authorization = True
+    expected = "a" * 64 if status in {BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL} else None
+    assert task_to_intent(task).origin_owner_ref == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, protected, expected", [
+    (BackgroundTaskStatus.SUCCEEDED, True, "confirmed only"),
+    (BackgroundTaskStatus.PARTIAL, False, "Background task partially completed. confirmed only"),
+    (BackgroundTaskStatus.CANCELLED, False, "Background task cancelled."),
+    (BackgroundTaskStatus.FAILED, False, "Background task failed."),
+])
+async def test_terminal_outreach_does_not_dispatch_a_new_model_request(monkeypatch, status, protected, expected):
+    from unittest.mock import Mock
+
+    from magi.outreach.contracts import OutreachIntent
+    from magi.outreach.lifecycle import OutreachModule
+
+    monkeypatch.setattr("magi.personality.communication.get_user_preference", lambda *_: "en")
+    model = Mock()
+    monkeypatch.setattr("magi.personality.outreach_compose.get_scenario_llm_pool", model)
+    task = _task(status, summary="confirmed only", error="private-exception")
+    task.cancel_reason = "private-cancellation"
+    task.spec.requires_authorization = protected
+    original = task_to_intent(task)
+    restored = OutreachIntent.from_dict(original.to_dict())
+    assert await OutreachModule._compose(restored) == expected
+    assert "private-" not in canonical_intent_json(restored)
+    model.assert_not_called()

@@ -3,74 +3,39 @@ export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * BackgroundTask
-         * @description Mutable runtime state for one background task.
-         *
-         *     ``task_id`` is stable across retries; each retry bumps ``attempt_index``
-         *     and clears ``started_at`` / ``finished_at`` / ``error`` / ``summary`` /
-         *     ``result_payload`` before transitioning back to
-         *     ``pending``.
-         */
-        BackgroundTask: {
-            /**
-             * Attempt Index
-             * @default 0
-             */
-            attempt_index: number;
-            /**
-             * Cancel Reason
-             * @default null
-             */
-            cancel_reason: string | null;
-            /** Created At */
-            created_at: number;
-            /**
-             * Error
-             * @default null
-             */
-            error: string | null;
-            /**
-             * Finished At
-             * @default null
-             */
-            finished_at: number | null;
-            /** Result Payload */
-            result_payload: {
-                [key: string]: unknown;
-            };
-            spec: components["schemas"]["BackgroundTaskSpec"];
-            /**
-             * Started At
-             * @default null
-             */
-            started_at: number | null;
-            /** @default pending */
-            status: components["schemas"]["BackgroundTaskStatus"];
-            /**
-             * Summary
-             * @default null
-             */
-            summary: string | null;
-            /** Task Id */
-            task_id: string;
-            /** Updated At */
-            updated_at: number;
-            /**
-             * User Task Id
-             * @default null
-             */
-            user_task_id: string | null;
+        /** BackgroundExecutionCounts */
+        BackgroundExecutionCounts: {
+            /** Attachments */
+            attachments: number;
+            /** Iterations */
+            iterations: number | null;
+            /** Tool Failures */
+            tool_failures: number;
         };
-        /**
-         * BackgroundTaskEvent
-         * @description An append-only entry in the task's event log.
-         *
-         *     Events are recorded for every state transition plus ad-hoc progress
-         *     notes. The store guarantees insertion order but does not enforce any
-         *     transition validity; the manager is the authority on legal transitions.
-         */
-        BackgroundTaskEvent: {
+        /** BackgroundTaskDetails */
+        BackgroundTaskDetails: {
+            /** Goal */
+            goal: string;
+            /** Max Iterations */
+            max_iterations: number;
+            /** Origin Turn Id */
+            origin_turn_id: string;
+            /** Priority */
+            priority: number;
+            /** Selected Tools */
+            selected_tools: string[];
+            /** Session Id */
+            session_id: string;
+            /** Timeout Seconds */
+            timeout_seconds: number | null;
+            /** Title */
+            title: string;
+            trigger_source: components["schemas"]["BackgroundTaskTriggerSource"];
+            /** User Id */
+            user_id: string;
+        };
+        /** BackgroundTaskEventView */
+        BackgroundTaskEventView: {
             /** Attempt Index */
             attempt_index: number;
             /** Created At */
@@ -80,128 +45,11 @@ export interface components {
             /** Event Type */
             event_type: string;
             from_status: components["schemas"]["BackgroundTaskStatus"] | null;
-            /**
-             * Message
-             * @default
-             */
+            /** Message */
             message: string;
-            /** Payload */
-            payload: {
-                [key: string]: unknown;
-            };
             /** Task Id */
             task_id: string;
             to_status: components["schemas"]["BackgroundTaskStatus"] | null;
-        };
-        /**
-         * BackgroundTaskSpec
-         * @description Immutable input used to (re-)launch a background task.
-         *
-         *     A spec is created once at dispatch time and is preserved verbatim across
-         *     retries; the mutable state lives on :class:`BackgroundTask`.
-         */
-        BackgroundTaskSpec: {
-            /**
-             * Agent Run Checkpoint
-             * @default null
-             */
-            agent_run_checkpoint: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Context Sources
-             * @default []
-             */
-            context_sources: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * Ephemeral Context
-             * @default null
-             */
-            ephemeral_context: string | null;
-            /**
-             * Execution Preset
-             * @default background
-             */
-            execution_preset: string;
-            /**
-             * Final Response Json Mode
-             * @default false
-             */
-            final_response_json_mode: boolean;
-            /** Goal */
-            goal: string;
-            /**
-             * Max Iterations
-             * @default 50
-             */
-            max_iterations: number;
-            /** Origin Turn Id */
-            origin_turn_id: string;
-            /**
-             * Parent Run Id
-             * @default null
-             */
-            parent_run_id: string | null;
-            /**
-             * Pending Message Id
-             * @default null
-             */
-            pending_message_id: string | null;
-            /**
-             * Priority
-             * @default 0
-             */
-            priority: number;
-            /** Reasoning Policy */
-            reasoning_policy: {
-                [key: string]: unknown;
-            };
-            /** Run Id */
-            run_id: string;
-            /** Selected Tools */
-            selected_tools: string[];
-            /** Session Id */
-            session_id: string;
-            /**
-             * Skill Preapproval Rules
-             * @default []
-             */
-            skill_preapproval_rules: string[];
-            /**
-             * System Prompt
-             * @default
-             */
-            system_prompt: string;
-            /**
-             * Task Budget Root Turn Id
-             * @default null
-             */
-            task_budget_root_turn_id: string | null;
-            /**
-             * Timeout Seconds
-             * @default 1800
-             */
-            timeout_seconds: number | null;
-            /** Title */
-            title: string;
-            /** @default null */
-            trigger: components["schemas"]["RunTrigger"] | null;
-            /** @default rule */
-            trigger_source: components["schemas"]["BackgroundTaskTriggerSource"];
-            /** User Id */
-            user_id: string;
-            /**
-             * Working Context
-             * @default
-             */
-            working_context: string;
-            /**
-             * Workspace Path
-             * @default null
-             */
-            workspace_path: string | null;
         };
         /**
          * BackgroundTaskStatus
@@ -210,23 +58,49 @@ export interface components {
          *     The valid transitions are:
          *
          *     * ``pending`` → ``running`` (slot acquired) | ``cancelled``
-         *     * ``running`` → ``cancelling`` | ``succeeded`` | ``failed``
+         *     * ``running`` → ``cancelling`` | ``succeeded`` | ``partial`` | ``failed``
          *       | ``suspended_waiting_user``
          *     * ``suspended_waiting_user`` → ``running`` (user answered the prompt)
          *       | ``cancelling``
          *     * ``cancelling`` → ``cancelled``
          *     * ``failed`` / ``cancelled`` → ``pending`` on retry (new ``attempt_index``)
          *
-         *     Succeeded tasks are terminal.
+         *     Succeeded and partial tasks are terminal.
          * @enum {string}
          */
-        BackgroundTaskStatus: "pending" | "running" | "cancelling" | "cancelled" | "succeeded" | "failed" | "suspended_waiting_user";
+        BackgroundTaskStatus: "pending" | "running" | "cancelling" | "cancelled" | "succeeded" | "partial" | "failed" | "suspended_waiting_user";
         /**
          * BackgroundTaskTriggerSource
          * @description How a task was launched. Used for auditing and dispatcher metrics.
          * @enum {string}
          */
         BackgroundTaskTriggerSource: "planner" | "classifier" | "user" | "manual" | "rule" | "schedule";
+        /** BackgroundTaskView */
+        BackgroundTaskView: {
+            /** Attempt Index */
+            attempt_index: number;
+            /** Can Retry */
+            can_retry: boolean;
+            /** Cancel Reason */
+            cancel_reason: ("authorization_expired" | "background_disabled" | "cancelled") | null;
+            /** Created At */
+            created_at: number;
+            /** Error */
+            error: ("timeout" | "backend_restart" | "uncertain" | "failed") | null;
+            execution: components["schemas"]["BackgroundExecutionCounts"] | null;
+            /** Finished At */
+            finished_at: number | null;
+            spec: components["schemas"]["BackgroundTaskDetails"];
+            /** Started At */
+            started_at: number | null;
+            status: components["schemas"]["BackgroundTaskStatus"];
+            /** Summary */
+            summary: string | null;
+            /** Task Id */
+            task_id: string;
+            /** Updated At */
+            updated_at: number;
+        };
         /**
          * ChatContextUsageResponse
          * @description Serialized usage for the latest accepted assistant answer.
@@ -465,28 +339,6 @@ export interface components {
             files_changed: number;
         };
         /**
-         * EndpointRef
-         * @description Address one contribution target without conflating it with a user/session.
-         */
-        EndpointRef: {
-            /** Connection Id */
-            connection_id: string | null;
-            /** Contribution Id */
-            contribution_id: string;
-            /**
-             * Device Id
-             * @default null
-             */
-            device_id: string | null;
-            /** Target Id */
-            target_id: string;
-            /**
-             * Thread Id
-             * @default null
-             */
-            thread_id: string | null;
-        };
-        /**
          * HistoryPageResponse
          * @description One chronological transcript page from a revision-bound snapshot.
          */
@@ -511,31 +363,6 @@ export interface components {
             /** User Id */
             user_id: string;
         };
-        /**
-         * IngressContext
-         * @description Host-validated provenance captured with the admitted input.
-         */
-        IngressContext: {
-            /**
-             * Channel Clear Generation
-             * @default null
-             */
-            channel_clear_generation: number | null;
-            /**
-             * Data Epoch
-             * @default null
-             */
-            data_epoch: string | null;
-            /** Event Id */
-            event_id: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "message" | "observation" | "command";
-            origin: components["schemas"]["EndpointRef"];
-            reply_to: components["schemas"]["EndpointRef"] | null;
-        };
         /** RunEvent */
         RunEvent: {
             /**
@@ -549,31 +376,6 @@ export interface components {
             };
             /** Ts Ms */
             ts_ms: number;
-        };
-        /**
-         * RunTrigger
-         * @description Describes how / why a run was started.
-         *
-         *     Carried on ``AgentRun.trigger`` so observability, delivery, and retract
-         *     propagation can preserve provenance.
-         */
-        RunTrigger: {
-            /** Correlation */
-            correlation: string[];
-            /** @default null */
-            ingress: components["schemas"]["IngressContext"] | null;
-            /** Payload */
-            payload: {
-                [key: string]: unknown;
-            };
-            /** Priority */
-            priority: string;
-            /** Requester */
-            requester: string;
-            /** Source Channel */
-            source_channel: string | null;
-            /** Trigger Type */
-            trigger_type: string;
         };
         /**
          * SessionPageResponse

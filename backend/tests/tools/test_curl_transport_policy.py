@@ -97,7 +97,9 @@ async def test_explicit_proxy_is_the_upstream_connection_owner(transfer, catalog
     await curl_fetch.CurlFetchProvider().execute(params, ProviderConfig())
     dns.assert_awaited_once()
     command, = run.await_args.args
-    assert command[command.index("--proxy") + 1] == params["proxy_url"]
+    assert params["proxy_url"] not in command
+    assert run.await_args.kwargs["env"]["https_proxy"] == params["proxy_url"]
+    assert run.await_args.kwargs["env"]["http_proxy"] == params["proxy_url"]
     assert "--resolve" not in command
     assert command[command.index("--url") + 1] == CATALOGUE_URL
 

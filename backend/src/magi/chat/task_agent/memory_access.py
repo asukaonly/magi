@@ -90,23 +90,47 @@ async def turn_memory_use(
             or (external and origin not in plan.targets)):
         return denied
 
-    async def verify() -> bool:
-        return bool(dispatcher and await dispatcher.verify_private_targets(
-            plan, origin=origin,
-        ))
+    source = payload.source if payload else None
+    turn_id = payload.turn_id if payload else None
+    destinations = tuple(payload.delivery_targets or ()) if payload else ()
 
-    if plan != native and not await verify():
+    async def resolve_bindings() -> tuple[str, ...] | None:
+        if plan == native:
+            return ()
+        if dispatcher is None:
+            return None
+        return await dispatcher.private_target_bindings(plan, origin=origin)
+
+    bindings = await resolve_bindings()
+    if bindings is None or len(bindings) != len(plan.targets) - 1:
         return denied
+    origin_ref = bindings[plan.targets[1:].index(origin)] if origin is not None else None
+
+    async def verify() -> bool:
+        return bool(
+            context.user_id == owner and context.session_id == plan.session_id
+            and context.active_persona_id == persona
+            and (dispatcher is None or (context.owner_recall_delivery_plan == plan
+                                        and context.origin_owner_ref == origin_ref))
+            and getattr(context.active_run, "trigger", None) == trigger
+            and (not payload or (context.latest_payload is payload and payload.user_id == owner
+                                 and payload.session_id == plan.session_id and payload.ingress == ingress
+                                 and payload.source == source and payload.turn_id == turn_id
+                                 and tuple(payload.delivery_targets or ()) == destinations))
+            and await resolve_bindings() == bindings
+        )
+
     # The postprocessor commits the very same plan, including inherited defaults.
     if dispatcher is not None:
         context.owner_recall_delivery_plan = plan
+        context.origin_owner_ref = origin_ref
     recipients = [target.to_dict() for target in plan.targets[1:]]
-    audience = sha256(json.dumps(recipients, sort_keys=True).encode()).hexdigest() if recipients else "local"
+    audience = sha256(json.dumps([recipients, bindings], sort_keys=True).encode()).hexdigest() if recipients else "local"
     return UseContext.capture(
         owner_id=owner, sender_ref=owner, persona_id=persona, purpose="chat",
         visibility_scope=OWNER_PRIVATE, audience=audience,
         explicit_lookup=bool(payload and payload.content == context.latest_user_message and (
             explicit_record_query(payload) or asks_personal_fact(payload)
         )),
-        verify_delivery=verify if plan != native else None, chat_receipt=chat_receipt,
+        verify_delivery=verify, chat_receipt=chat_receipt,
     )

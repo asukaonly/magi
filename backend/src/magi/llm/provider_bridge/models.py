@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -13,6 +13,12 @@ class ProviderToolCall:
     id: str
     name: str
     arguments: dict[str, Any]
+
+    def __post_init__(self) -> None:
+        if not all(isinstance(field, str) and field.strip() for field in (self.id, self.name)):
+            raise ValueError("Tool call requires an ID and name")
+        if not isinstance(self.arguments, dict):
+            raise ValueError("Tool arguments must be an object")
 
 
 @dataclass
@@ -34,22 +40,57 @@ class ProviderUsage:
     # report cache fields", which is essential for cache diagnostics.
     cache_fields_seen: bool = False
 
+    def stream_counts(self) -> dict[str, int]:
+        """Pass normalized counts to streaming consumers without provider payloads."""
+        return {
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.total_tokens,
+            "reasoning_tokens": self.reasoning_tokens,
+            "cache_read_tokens": self.cache_read_tokens,
+            "cache_write_tokens": self.cache_write_tokens,
+            "cache_write_1h_tokens": self.cache_write_1h_tokens,
+            "cache_write_12h_tokens": self.cache_write_12h_tokens,
+            "cache_fields_seen": self.cache_fields_seen,
+        }
+
+    @classmethod
+    def from_stream(cls, counts: dict[str, int] | None) -> ProviderUsage | None:
+        """A missing input/output breakdown cannot be counted as a zero-token response."""
+        if not counts or "prompt_tokens" not in counts or "completion_tokens" not in counts:
+            return None
+        return cls(
+            prompt_tokens=counts["prompt_tokens"],
+            completion_tokens=counts["completion_tokens"],
+            total_tokens=counts.get("total_tokens", counts["prompt_tokens"] + counts["completion_tokens"]),
+            reasoning_tokens=counts.get("reasoning_tokens", 0),
+            cache_read_tokens=counts.get("cache_read_tokens", 0),
+            cache_write_tokens=counts.get("cache_write_tokens", 0),
+            cache_write_1h_tokens=counts.get("cache_write_1h_tokens", 0),
+            cache_write_12h_tokens=counts.get("cache_write_12h_tokens", 0),
+            cache_fields_seen=bool(counts.get("cache_fields_seen", False)),
+        )
+
+    def trace_counts(self) -> dict[str, int]:
+        counts = self.stream_counts()
+        counts["input_tokens"] = counts.pop("prompt_tokens")
+        counts["output_tokens"] = counts.pop("completion_tokens")
+        return counts
+
 
 @dataclass
 class ProviderResponse:
     """Normalized response returned by a provider."""
 
     content: str = ""
-    tool_calls: list[ProviderToolCall] | None = None
+    tool_calls: list[ProviderToolCall] = field(default_factory=list)
     assistant_message: dict[str, Any] | None = None
-    metadata: dict[str, Any] | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
     usage: ProviderUsage | None = None
 
     def __post_init__(self) -> None:
-        if self.tool_calls is None:
-            self.tool_calls = []
-        if self.metadata is None:
-            self.metadata = {}
+        if len({call.id for call in self.tool_calls}) != len(self.tool_calls):
+            raise ValueError("Duplicate tool call ID in provider response")
 
 
 @dataclass

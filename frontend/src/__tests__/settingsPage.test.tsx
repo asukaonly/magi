@@ -1962,6 +1962,14 @@ describe('settings page draft saving', () => {
 
     await user.click(screen.getByRole('button', { name: 'settings.tabs.memorySkills' }));
     await screen.findByRole('heading', { name: 'settings.tabs.memorySkills' });
+    const strategyThreshold = await screen.findByLabelText('settings.memory.fields.l4_strategy_extraction_threshold.label');
+    expect(strategyThreshold).toHaveValue(5);
+    expect(strategyThreshold).toHaveAttribute('min', '1');
+    expect(strategyThreshold).toHaveAttribute('max', '50');
+    fireEvent.change(strategyThreshold, { target: { value: '12' } });
+    await user.click(screen.getByRole('switch', { name: 'settings.memory.fields.l4_skill_extraction_enabled.label' }));
+    expect(strategyThreshold).toBeDisabled();
+    expect(strategyThreshold).toHaveValue(12);
     const l4RetentionInput = await screen.findByLabelText('settings.memory.fields.l4_inactive_skill_retention_days.label');
     fireEvent.change(l4RetentionInput, { target: { value: '45' } });
     const l4MinAttemptsInput = await screen.findByLabelText('settings.memory.fields.l4_inactive_skill_min_attempts.label');
@@ -1986,6 +1994,8 @@ describe('settings page draft saving', () => {
               retention_days: 240,
             }),
             l4: expect.objectContaining({
+              skill_extraction_enabled: false,
+              strategy_extraction_threshold: 12,
               inactive_skill_retention_days: 45,
               inactive_skill_min_attempts: 9,
             }),
@@ -2522,7 +2532,15 @@ describe('settings page draft saving', () => {
     expect(await screen.findByText('browser')).toBeInTheDocument();
   });
 
-  it('filters tools by whether they expose configurable fields', async () => {
+  it('includes switch-only tools in the configurable tools filter', async () => {
+    const tools = structuredClone(toolsFixture);
+    const base = tools.tools[1];
+    tools.tools.push(
+      { ...base, name: 'bash', display_name: 'Bash', enabled: false, current_values: {} },
+      { ...base, name: 'file_read', display_name: 'File Read', configurable: false, current_values: {} },
+    );
+    tools.total = tools.tools.length;
+    vi.mocked(toolsApi.listWithConfig).mockResolvedValue(tools);
     const user = userEvent.setup();
     vi.mocked(configApi.get).mockResolvedValue({
       success: true,
@@ -2546,12 +2564,15 @@ describe('settings page draft saving', () => {
     await user.click(screen.getByRole('button', { name: 'settings.toolsFilter.withConfig' }));
 
     expect(screen.getByText('Weather')).toBeInTheDocument();
-    expect(screen.queryByText('Web Search')).not.toBeInTheDocument();
+    expect(screen.getByText('Web Search')).toBeInTheDocument();
+    expect(screen.getByText('Bash')).toBeInTheDocument();
+    expect(screen.queryByText('File Read')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'settings.toolsFilter.withoutConfig' }));
 
     expect(screen.queryByText('Weather')).not.toBeInTheDocument();
-    expect(screen.getByText('Web Search')).toBeInTheDocument();
+    expect(screen.queryByText('Bash')).not.toBeInTheDocument();
+    expect(screen.getByText('File Read')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'settings.toolsFilter.all' }));
 

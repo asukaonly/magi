@@ -5,6 +5,7 @@ Glob tool - Find files matching patterns
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from magi.utils.workspace_access import is_outside_workspace, is_sensitive_user_path, valid_scan_pattern
 from typing import Dict, Any, List
 from ..schema import (
     Tool,
@@ -102,19 +103,6 @@ def _glob_filter_parameters() -> list[ToolParameter]:
             min_value=1,
             max_value=10000,
         ),
-        ToolParameter(
-            name="outside_workspace_allowed",
-            type=ParameterType.BOOLEAN,
-            description=(
-                "Set to true ONLY when the user has explicitly asked to scan a "
-                "path outside the active workspace (e.g. another repository, "
-                "an absolute system path, or a sibling directory). Defaults to "
-                "false; the worker guardrail will reject out-of-workspace scans "
-                "without this flag."
-            ),
-            required=False,
-            default=False,
-        ),
     ]
 
 
@@ -174,7 +162,6 @@ class GlobTool(Tool):
             parameters=_glob_parameters(),
             examples=_glob_examples(),
             timeout=30,
-            retry_on_failure=False,
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["file", "find", "pattern", "glob"],
@@ -251,7 +238,14 @@ class GlobTool(Tool):
     def _collect_matches(self, request: _GlobRequest) -> List[Dict[str, Any]]:
         matches: List[Dict[str, Any]] = []
         seen_paths: set[str] = set()
+        if not valid_scan_pattern(request.pattern):
+            return []
         for item in Path(request.base_path).glob(self._effective_pattern(request)):
+            if (
+                item.is_symlink() or is_outside_workspace(str(item.absolute()), request.base_path)
+                or is_sensitive_user_path(str(item.absolute()), request.base_path)
+            ):
+                continue
             normalized_path = os.path.normpath(str(item))
             if normalized_path in seen_paths:
                 continue

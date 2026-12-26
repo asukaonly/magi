@@ -470,7 +470,7 @@ def test_focused_work_never_inherits_previous_topic(tag):
     expected = {"state_tag": "focused", "ttl_turns": 2} if tag == "focused" else None
     assert plan.session_carryover == expected
 
-@pytest.mark.parametrize("message", ["今天好累", "累死了", "我今天心情不好"])
+@pytest.mark.parametrize("message", ["今天好累", "累死了", "我今天心情不好", "我很累", "累"])
 def test_emotional_cue_does_not_infer_hostility(message: str) -> None:
     config = _make_config()
     config.situational_shifts = [
@@ -483,7 +483,7 @@ def test_emotional_cue_does_not_infer_hostility(message: str) -> None:
     assert not plan.active_shifts
 
 
-@pytest.mark.parametrize("message", ["I collect memory cards.", "我买了个模型", "I feel unsatisfied."])
+@pytest.mark.parametrize("message", ["I collect memory cards.", "我买了个模型", "I feel unsatisfied.", "我上次累计提交了多少？", "经验积累了很多"])
 def test_topic_words_alone_do_not_choose_a_task_or_emotion(message: str) -> None:
     plan = PersonaTurnPlanner().build_plan(
         config=_make_config(), user_message=message, scenario="chat", task_category="chat",

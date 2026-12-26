@@ -77,7 +77,6 @@ async def test_attachment_grounding_keeps_instruction_out_of_stable_system_promp
     recorded_call: dict[str, object] = {}
 
     class _GroundingHost(_Host):
-        _current_messages: list[dict[str, object]] = []
 
         async def _call_llm_without_tools(self, **kwargs):  # type: ignore[no-untyped-def]
             recorded_call.update(kwargs)
@@ -87,10 +86,6 @@ async def test_attachment_grounding_keeps_instruction_out_of_stable_system_promp
                     '"attachment_refs":[]}'
                 )
             }
-
-        @staticmethod
-        def _format_exception_trace_text(exc: Exception) -> str:
-            return str(exc)
 
     class _Journal:
         async def record_effective_context(self, *args, **kwargs):  # type: ignore[no-untyped-def]

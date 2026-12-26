@@ -156,13 +156,11 @@ agent:
     max_queue_size: 1000
     num_workers: 4
 
-  # Background tasks: detach long-running work from the foreground chat loop.
-  # The feature flag is a hard kill-switch; when disabled the dispatcher
-  # short-circuits to a foreground decision and never enqueues work.
+  # Runtime-wide background execution gate, applied at service startup.
+  # Disabled startup cancels pending attempts and pauses unfinished batches.
   background_tasks:
     enabled: true
     max_concurrent: 2
-    queue_when_full: true
     default_task_timeout_seconds: 1800
     history_retention_days: 30
 
@@ -178,6 +176,10 @@ features:
 # Tools Configuration
 # =============================================================================
 tools:
+  bash:
+    enabled: false
+  powershell:
+    enabled: false
   weather:
     enabled: true
     default_provider: "openmeteo"

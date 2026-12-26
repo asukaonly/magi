@@ -74,7 +74,6 @@ class _ShellJob:
             })
         if self.result is not None:
             return self.result.model_copy(update={"data": {**data, **(self.result.data or {})}})
-        data["tool_expansion"] = {"append_tools": ["shell_job"]}
         data["next_action"] = "Use shell_job to inspect, wait for, or stop this job. Do not rerun the command."
         return ToolResult(success=True, data=data)
 

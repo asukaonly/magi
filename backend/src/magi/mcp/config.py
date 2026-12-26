@@ -1,7 +1,7 @@
 from __future__ import annotations
 import re
 from typing import Annotated, Literal, Union
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -37,8 +37,8 @@ Transport = Annotated[
 ]
 
 class RuntimeSection(BaseModel):
-    call_timeout_ms: int = 60_000
-    init_timeout_ms: int = 15_000
+    call_timeout_ms: int = Field(default=60_000, gt=0)
+    init_timeout_ms: int = Field(default=15_000, gt=0)
     max_restart_attempts: int = 5
 
 
@@ -73,7 +73,9 @@ class ToolSelection(BaseModel):
 
 
 class ToolOverride(BaseModel):
-    dangerous: bool | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    effect: Literal["read_only"] | None = None
     risk: Literal["low", "medium", "high", "destructive"] | None = None
 
 

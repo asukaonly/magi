@@ -179,6 +179,9 @@ class CodeAgentService:
             session_id=req.session_id,
             delegation_id=req.delegation_id,
         )
+        paths.validate_existing_scopes()
+        if not load_settings(workspace_root=paths.workspace_root).enabled:
+            return self._unpersisted_failure(req, paths, start, "Code delegation is disabled")
         try:
             assert_git_repo(paths.workspace_root)
         except NotAGitRepoError as exc:
@@ -188,7 +191,6 @@ class CodeAgentService:
                 start,
                 str(exc),
             )
-        paths.validate_existing_scopes()
         if artifact_registry is None:
             raise RuntimeError("code-agent artifact registry is required")
         await artifact_registry.register(
@@ -208,6 +210,8 @@ class CodeAgentService:
         context.write_request()
         await context.broadcast_state_safely("started")
 
+        if not load_settings(workspace_root=paths.workspace_root).enabled:
+            return await context.finalize(self._fail(req, context, "Code delegation is disabled"))
         worktree, failure = self._create_worktree_or_failure(req, context)
         if failure is not None:
             return await context.finalize(failure)
@@ -478,7 +482,7 @@ class CodeAgentService:
             settings = load_settings(workspace_root=Path(req.workspace_root))
         except Exception:
             return result
-        if not settings.auto_apply:
+        if not settings.enabled or not settings.auto_apply:
             return result
         apply_outcome = apply_delegation(
             workspace_root=Path(req.workspace_root),

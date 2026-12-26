@@ -91,6 +91,7 @@ async def _dispatch_query(query_runtime, tmp_path, recent):
         execution_workspace=str(tmp_path),
         run_id="r1",
         recent_messages=recent,
+        allow_memory_lookup=True,
     )
     await drain_pending()
     assert result.success is True, result.error

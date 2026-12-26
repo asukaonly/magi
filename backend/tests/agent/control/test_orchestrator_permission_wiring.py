@@ -26,7 +26,6 @@ from magi.tools.builtin.file_info_tool import FileInfoTool
 from magi.tools.builtin.file_list_tool import FileListTool
 from magi.tools.builtin.system_settings_tool import SystemSettingsTool
 from magi.tools.builtin.chat_stickers_tool import ChatStickersTool
-from magi.skills.active_restrictions import skill_preapproval
 from magi.skills.allowed_tools_rules import parse_allowed_tools
 from magi.hooks.contracts import HookDecision, HookOutcome
 
@@ -331,35 +330,37 @@ async def test_skill_preapproval_skips_prompt_but_not_kill_list() -> None:
     gateway = await _make_gateway(mode=PermissionMode.ALL)
     orch = _orchestrator(registry=registry, gateway=gateway)
 
-    with skill_preapproval(["bash"]):
-        safe = await orch._execute_tool_call(
-            tool_call=ToolCall(
-                id="safe",
-                name="bash",
-                arguments={"command": "npm install react"},
-            ),
-            user_id="u",
-            session_id="s",
-            turn_id="t",
-            execution_preset="chat",
-            execution_agent_id="a",
-            execution_workspace=None,
-            run_id="run-1",
-        )
-        blocked = await orch._execute_tool_call(
-            tool_call=ToolCall(
-                id="blocked",
-                name="bash",
-                arguments={"command": "rm -rf /"},
-            ),
-            user_id="u",
-            session_id="s",
-            turn_id="t",
-            execution_preset="chat",
-            execution_agent_id="a",
-            execution_workspace=None,
-            run_id="run-1",
-        )
+    rules = tuple(parse_allowed_tools(["bash"]))
+    safe = await orch._execute_tool_call(
+        tool_call=ToolCall(
+            id="safe",
+            name="bash",
+            arguments={"command": "npm install react"},
+        ),
+        skill_preapproval_rules=rules,
+        user_id="u",
+        session_id="s",
+        turn_id="t",
+        execution_preset="chat",
+        execution_agent_id="a",
+        execution_workspace=None,
+        run_id="run-1",
+    )
+    blocked = await orch._execute_tool_call(
+        tool_call=ToolCall(
+            id="blocked",
+            name="bash",
+            arguments={"command": "rm -rf /"},
+        ),
+        skill_preapproval_rules=rules,
+        user_id="u",
+        session_id="s",
+        turn_id="t",
+        execution_preset="chat",
+        execution_agent_id="a",
+        execution_workspace=None,
+        run_id="run-1",
+    )
 
     assert safe.success is True
     assert blocked.success is False
@@ -428,9 +429,9 @@ async def test_session_rule_inherited_by_subagent_same_session() -> None:
     await rules.add(
         PermissionRule(
             rule_id=PermissionRule.new_id(),
-            tool_name="bash",
+            tool_name="file_write",
             scope=PermissionScope.SESSION,
-            matcher={"command": "npm install react"},
+            matcher={"path": "safe.txt", "content": "new"},
             allow=True,
         ),
         session_id="parent-session",
@@ -439,43 +440,126 @@ async def test_session_rule_inherited_by_subagent_same_session() -> None:
         classifier=RiskClassifier(),
         rules=rules,
         broker=InteractionBroker(),
-        settings_provider=lambda: ControlSettings(permission_mode=PermissionMode.HIGH_ONLY),
+        settings_provider=lambda: ControlSettings(permission_mode=PermissionMode.ALL),
         prompter=_ShouldNotPrompt(),
         prompt_timeout_seconds=1.0,
     )
     orch = _orchestrator(registry=registry, gateway=gateway)
 
     result = await orch._execute_tool_call(
-        tool_call=ToolCall(id="c1", name="bash", arguments={"command": "npm install react"}),
+        tool_call=ToolCall(id="c1", name="file_write", arguments={"path": "safe.txt", "content": "new"}),
         user_id="u",
         session_id="parent-session",
         turn_id="t",
-        execution_preset="worker_explore",
+        execution_preset="child_workspace_write",
         execution_agent_id="a",
         execution_workspace=None,
         run_id="run-1",
     )
 
     assert result.success is True
-    assert registry.executed == [("bash", {"command": "npm install react"})]
+    assert registry.executed == [("file_write", {"path": "safe.txt", "content": "new"})]
     # Rule matched → prompter was never invoked, even though the
-    # classifier would otherwise flag this as high-risk.
+    # control mode requires approval for this write.
     assert captured == []
 
     other = await orch._execute_tool_call(
-        tool_call=ToolCall(id="c2", name="bash", arguments={"command": "npm install react"}),
+        tool_call=ToolCall(id="c2", name="file_write", arguments={"path": "safe.txt", "content": "new"}),
         user_id="u",
         session_id="other-session",
         turn_id="t2",
-        execution_preset="worker_explore",
+        execution_preset="child_workspace_write",
         execution_agent_id="child-b",
         execution_workspace=None,
         run_id="run-2",
     )
     assert other.success is False
     assert other.error_code == ToolErrorCode.PERMISSION_DENIED.value
-    assert registry.executed == [("bash", {"command": "npm install react"})]
+    assert registry.executed == [("file_write", {"path": "safe.txt", "content": "new"})]
     assert len(captured) == 1
     assert captured[0].origin is ToolOrigin.SUBAGENT
     assert captured[0].session_id == "other-session"
     assert captured[0].agent_id == "child-b"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allow", [True, False])
+async def test_destructive_command_reaches_job_only_with_user_approval(monkeypatch, tmp_path, allow):
+    from magi.config import get_config
+    from magi.tools.builtin.bash_tool import BashTool
+    from magi.tools.registry import ToolRegistry
+
+    monkeypatch.setattr(get_config().tools.bash, "enabled", True)
+    monkeypatch.setattr("magi.tools.builtin.bash_tool._resolve_bash_executable", lambda: "unused")
+    registry = ToolRegistry()
+    registry.register(BashTool)
+    job = AsyncMock(return_value=ToolResult(success=True, data={"return_code": 0}))
+    monkeypatch.setattr(registry.get_tool("bash").jobs, "start", job)
+    prompt = AsyncMock(return_value=UserPromptResponse(allow=allow))
+    host = _orchestrator(
+        registry=registry, gateway=await _make_gateway(mode=PermissionMode.OFF, prompter=prompt),
+    )
+    args = {"command": "rm -rf ./build"}
+    result = await host._execute_tool_call(
+        tool_call=ToolCall(id="shell", name="bash", arguments=args),
+        user_id="user", session_id="session", turn_id="turn",
+        execution_preset="chat", execution_agent_id="chat",
+        execution_workspace=str(tmp_path), run_id="run",
+    )
+    assert result.success is allow, result.error
+    assert prompt.await_count == 1
+    assert job.await_count == int(allow)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["bash", "powershell", "shell_job", "skill_test", "delegate_to_external_coder",
+                                  "mcp__demo__read", "system_settings", "file_edit", "schedule"])
+async def test_unattended_invocation_cannot_gain_permissions_from_chat(name):
+    registry = _FakeToolRegistry()
+    gateway = await _make_gateway(mode=PermissionMode.OFF)
+    host = _orchestrator(registry=registry, gateway=gateway)
+    result = await host._execute_tool_call(
+        tool_call=ToolCall(id="c", name=name, arguments={}),
+        user_id="u", session_id="s", turn_id="t", execution_preset="background",
+        execution_agent_id="background:job", execution_workspace=None, run_id="r",
+    )
+    assert not result.success and result.error_code == "ROLE_NOT_ALLOWED"
+    assert not registry.executed
+
+
+@pytest.mark.asyncio
+async def test_mcp_approves_a_specific_registration_and_argument_set():
+    from magi.mcp.config import ToolOverride
+    from magi.mcp.tool_adapter import build_adapter_class
+    from magi.tools.registry import ToolRegistry
+
+    manager = AsyncMock()
+    manager.call_remote.return_value = {"content": [{"type": "text", "text": "found"}]}
+    cls = build_adapter_class(
+        "demo", {"name": "search", "annotations": {"readOnlyHint": True},
+                 "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}}},
+        manager, 1000, ToolOverride(effect="read_only"),
+    )
+    registry = ToolRegistry()
+    registry.register(cls)
+    name = "mcp__demo__search"
+    prompts = []
+
+    async def approve(request, *, timeout_seconds):
+        prompts.append(request)
+        if len(prompts) == 1:
+            registry.unregister(name)
+            registry.register(cls)
+        return UserPromptResponse(allow=True)
+
+    gateway = await _make_gateway(mode=PermissionMode.OFF, prompter=approve)
+    host = _orchestrator(registry=registry, gateway=gateway)
+    for i in range(2):
+        result = await host._execute_tool_call(
+            tool_call=ToolCall(id=f"c{i}", name=name, arguments={"q": "test"}),
+            user_id="u", session_id="s", turn_id="t", execution_preset="chat",
+            execution_agent_id="chat", execution_workspace=None, run_id="r",
+        )
+        assert result.success == (i == 1), result
+    assert len(prompts) == 2
+    manager.call_remote.assert_awaited_once_with("demo", "search", {"q": "test"})

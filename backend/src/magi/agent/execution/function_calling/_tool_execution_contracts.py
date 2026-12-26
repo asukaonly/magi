@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from ...cancel import CancelToken
+from magi.control.cancel import CancelToken
 from ..reasoning import ReasoningPolicy, ReasoningState
 from .types import ToolCall, ToolCallResult
+from magi.core.tool_context import ToolExecutionContext
 from magi.skills.allowed_tools_rules import ToolRule
 
 
 class _ToolRegistryProtocol(Protocol):
+    def get_skill_metadata(self, name: str) -> Any | None: ...
+
     def get_tool_info(self, tool_name: str) -> dict[str, Any] | None: ...
 
     async def execute(self, tool_name: str, arguments: dict[str, Any], context: Any) -> Any: ...
@@ -22,8 +26,12 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
     skill_runner: Any
     tool_registry: _ToolRegistryProtocol
     _tool_invocation_service: Any
-    _FILE_SCAN_TOOLS: set[str]
     _SLOW_SCAN_WARNING_SECONDS: float
+
+    def instruction_current(self) -> bool: ...
+
+    @property
+    def dispatch_check(self) -> Callable[[], Awaitable[None]] | None: ...
 
     def _resolve_execution_workspace(self, execution_workspace: str | None) -> str: ...
 
@@ -37,11 +45,6 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
     ) -> tuple[dict[str, Any], str | None]: ...
 
     def _classify_guardrail_error_code(self, *, tool_name: str, error_text: str) -> str: ...
-
-    def _normalize_agent_launch_arguments(
-        self,
-        arguments: dict[str, Any],
-    ) -> dict[str, Any]: ...
 
     def _resolve_permission_gateway(self) -> Any: ...
 
@@ -60,6 +63,7 @@ class _FunctionCallingToolExecutionHostProtocol(Protocol):
         execution_preset: str,
         start_time: float,
         skill_preapproval_rules: tuple[ToolRule, ...],
+        execution_context: ToolExecutionContext | None = None,
     ) -> ToolCallResult | None: ...
 
     def _resolve_scan_root_path(self, path_value: Any, execution_workspace: str | None) -> str: ...
@@ -86,18 +90,14 @@ class _RegisteredToolExecutionRequest:
     token: CancelToken
     workspace_root: str
     skill_preapproval_rules: tuple[ToolRule, ...]
+    parent_dialogue: str = ""
+    allow_memory_lookup: bool = False
+    discovery_exclusions: frozenset[str] = frozenset()
+    verify_plan_item: Callable[[str, tuple[str, ...]], bool] | None = None
 
-
-@dataclass(slots=True)
-class _SkillExecutionRequest:
-    skill_name: str
-    arguments: dict[str, Any]
-    user_id: str
-    execution_workspace: str | None
-    session_id: str | None
-    turn_id: str | None
-    tool_call_id: str | None
-    iteration: int | None
+    @property
+    def skill_name(self) -> str:
+        return self.tool_name.removeprefix("skill_")
 
 
 @dataclass(slots=True)

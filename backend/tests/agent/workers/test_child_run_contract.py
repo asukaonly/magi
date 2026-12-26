@@ -16,7 +16,8 @@ from magi.agent.execution.reasoning import (
     ReasoningState,
 )
 from magi.agent.runtime_tools.agent_tool import AgentTool
-from magi.agent.workers.child_preset import (
+from magi.agent.execution.child_result import validate_child_result
+from magi.agent.execution.child_preset import (
     ChildRunPreset,
     parse_child_preset,
     resolve_child_reasoning_policy,
@@ -51,8 +52,8 @@ class _Tool:
 class _Registry:
     def __init__(self) -> None:
         self._tools = {
-            "inspect": _Tool("inspect", "read_only"),
-            "write_file": _Tool("write_file", "local_write"),
+            "file_read": _Tool("file_read", "read_only"),
+            "file_write": _Tool("file_write", "local_write"),
             "publish": _Tool("publish", "external_write"),
             "delete": _Tool("delete", "destructive"),
             "unclassified": _Tool("unclassified", "unknown"),
@@ -100,7 +101,7 @@ def _context(*, run_id: str = "run-parent", session_id: str = "session-1"):
     return ToolExecutionContext(
         agent_id="chat:user-1",
         workspace="/workspace",
-        env_vars={"run_id": run_id, "session_id": session_id},
+        env_vars={"user_id": "user-1", "run_id": run_id, "session_id": session_id},
     )
 
 
@@ -118,11 +119,11 @@ def test_public_presets_are_exact_and_do_not_accept_retired_aliases() -> None:
 def test_child_tool_scope_is_derived_from_effect_metadata() -> None:
     registry = _Registry()
 
-    assert resolve_child_tools(registry, ChildRunPreset.READ_ONLY) == ["inspect"]
-    assert resolve_child_tools(registry, ChildRunPreset.REVIEW) == ["inspect"]
+    assert resolve_child_tools(registry, ChildRunPreset.READ_ONLY) == ["file_read"]
+    assert resolve_child_tools(registry, ChildRunPreset.REVIEW) == ["file_read"]
     assert resolve_child_tools(registry, ChildRunPreset.WORKSPACE_WRITE) == [
-        "inspect",
-        "write_file",
+        "file_read",
+        "file_write",
     ]
 
 
@@ -156,20 +157,25 @@ def test_child_prompt_separates_stable_rules_from_dynamic_assignment() -> None:
         worker_id="worker-1",
         preset="read_only",
         description="inspect runtime",
-        selected_tools=["inspect", "current_time"],
+        selected_tools=["file_read", "current_time"],
     )
 
     assert "worker-1" not in layers.system_prompt
     assert "inspect runtime" not in layers.system_prompt
-    assert "inspect, current_time" not in layers.system_prompt
+    assert "file_read, current_time" not in layers.system_prompt
     assert layers.system_prompt.endswith(SYSTEM_PROMPT_CACHE_BOUNDARY)
     assert "worker-1" in layers.working_context
     assert "inspect runtime" in layers.working_context
-    assert "inspect, current_time" in layers.working_context
+    assert "file_read, current_time" in layers.working_context
 
 
 def test_foreground_child_request_materializes_all_prompt_lifecycles() -> None:
     state = _state()
+    async def check():
+        raise PermissionError("Withdrawn")
+
+    state.before_dispatch = check
+    state.allow_memory_lookup = False
     state.parent_context_summary = "parent snapshot"
     request = _build_agent_run_request(
         state,
@@ -177,7 +183,7 @@ def test_foreground_child_request_materializes_all_prompt_lifecycles() -> None:
             system_prompt=f"stable child rules\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
             working_context="child assignment",
         ),
-        selected_tools=["inspect"],
+        selected_tools=["file_read"],
         max_iterations=5,
         execution_workspace="/workspace",
     )
@@ -187,6 +193,7 @@ def test_foreground_child_request_materializes_all_prompt_lifecycles() -> None:
     assert "worker-1" in request.runtime_world_state
     assert request.working_context == "child assignment"
     assert request.ephemeral_context == "parent snapshot"
+    assert request.before_dispatch is check and not request.allow_memory_lookup
 
 
 @pytest.mark.asyncio
@@ -196,19 +203,20 @@ async def test_targeted_cancel_requires_parent_ownership_and_lineage() -> None:
     running.task = asyncio.create_task(asyncio.sleep(60))
     coordinator._runs[running.worker_id] = running
 
-    wrong_parent = await coordinator._cancel_worker(
-        running.worker_id,
+    request = {"action": "cancel", "worker_id": running.worker_id}
+    wrong_parent = await coordinator.execute(
+        request,
         _context(run_id="other-run"),
     )
     assert not wrong_parent.success
     assert running.status == "running"
 
-    cancelled = await coordinator._cancel_worker(running.worker_id, _context())
+    cancelled = await coordinator.execute(request, _context())
     assert cancelled.success
     assert running.status == "cancelled"
     assert cancelled.data["evidence"]["evidence_id"] == "child:child-1"
 
-    repeated = await coordinator._cancel_worker(running.worker_id, _context())
+    repeated = await coordinator.execute(request, _context())
     assert repeated.success
     assert repeated.data["status"] == "cancelled"
 
@@ -219,11 +227,11 @@ async def test_background_child_launch_transfers_to_durable_runtime() -> None:
         def __init__(self) -> None:
             self.spec = None
 
-        async def enqueue(self, spec):
-            self.spec = spec
-            task = BackgroundTask.new(spec)
+        async def enqueue_group(self, specs, *, parallel, cancel_token):
+            self.spec, = specs
+            task = BackgroundTask.new(self.spec)
             task.status = BackgroundTaskStatus.PENDING
-            return task
+            return [task]
 
     manager = _BackgroundManager()
     coordinator = ChildRunCoordinator()
@@ -244,7 +252,7 @@ async def test_background_child_launch_transfers_to_durable_runtime() -> None:
         },
     )
 
-    result = await coordinator._launch_background_child(
+    result = await coordinator.execute(
         {
             "preset": "read_only",
             "description": "inspect runtime",
@@ -259,7 +267,7 @@ async def test_background_child_launch_transfers_to_durable_runtime() -> None:
     assert result.data["parent_run_id"] == "run-parent"
     assert manager.spec.execution_preset == "child_read_only"
     assert manager.spec.parent_run_id == "run-parent"
-    assert manager.spec.selected_tools == ["inspect"]
+    assert manager.spec.selected_tools == ["file_read"]
     assert manager.spec.final_response_json_mode is True
     assert "inspect runtime" not in manager.spec.system_prompt
     assert "inspect runtime" in manager.spec.working_context
@@ -310,12 +318,11 @@ def test_workspace_write_results_require_artifacts_verified_success_and_partial_
         base["gaps"] = []
     if case == "partial-no-next-steps":
         base["next_steps"] = []
-    coordinator = ChildRunCoordinator()
     if error:
         with pytest.raises(ValueError, match=error):
-            coordinator._validate_worker_result(ChildRunPreset.WORKSPACE_WRITE, json.dumps(base))
+            validate_child_result(ChildRunPreset.WORKSPACE_WRITE, json.dumps(base))
     else:
-        result = coordinator._validate_worker_result(
+        result = validate_child_result(
             ChildRunPreset.WORKSPACE_WRITE, json.dumps(base)
         )
         assert result.result_status == base["result_status"]
@@ -323,3 +330,63 @@ def test_workspace_write_results_require_artifacts_verified_success_and_partial_
         assert [v.status for v in result.verification] == ["passed"]
         assert result.gaps == tuple(base["gaps"])
         assert result.next_steps == tuple(base["next_steps"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "expected"), [
+    ("partial", "partial"), ("success", "completed"), ("failed", "failed"),
+])
+async def test_foreground_child_delivery(status, expected):
+    from magi.agent.execution.function_calling.types import ExecutionOutcome
+
+    run = _state()
+    coordinator = ChildRunCoordinator()
+    outcome = ExecutionOutcome(
+        status="completed", content=json.dumps({
+            "result_status": status, "summary": "Part one", "records": [{"id": 1}],
+            "findings": [], "evidence": [], "gaps": ["gap"], "next_steps": ["finish"],
+            "failure_reason": "NO_SOURCE" if status == "failed" else None,
+        }),
+    )
+    await coordinator._handle_worker_outcome(run, outcome)
+    delivered = coordinator._build_run_result(run)
+    assert delivered.success == (expected == "completed")
+    assert delivered.data["status"] == expected
+    assert delivered.data["result"]["records"] == [{"id": 1}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("params", [
+    {"workers": []},
+    {"workers": [{"prompt": "Check", "description": "Check", "retry_count": 1}]},
+    {"workers": [{"prompt": "Check", "description": "Check", "run_in_background": True}]},
+    {"workers": [{"prompt": "Check", "description": "Check", "max_iterations": False}]},
+    {"workers": [{"prompt": "Check", "description": "Check", "preset": "retired"}]},
+    {"action": "status", "worker_ids": ["one", " "]},
+    {"action": "cancel", "worker_id": "a", "worker_ids": ["b"]},
+    {"action": "await", "worker_ids": ["a"], "timeout_seconds": True},
+    {"action": "await", "worker_ids": ["a"], "timeout_seconds": 301},
+])
+async def test_worker_validation_and_execution_reject_the_same_invalid_inputs(params):
+    tool = AgentTool()
+    valid, error = await tool.validate_parameters(params)
+    result = await tool.execute(params, _context())
+    assert valid is False and result.error == error
+    assert result.error_code == "INVALID_PARAMETERS"
+    assert not tool.coordinator._runs and not tool.coordinator._pending_runs
+
+
+def test_group_defaults_do_not_override_explicit_child_options():
+    from magi.agent.workers.worker_launch_options import parse_worker_request
+
+    request = parse_worker_request({
+        "preset": "read_only", "max_iterations": 7, "inherit_context": True, "parallel": False,
+        "workers": [
+            {"description": "Inspect", "prompt": "First"},
+            {"description": "Review", "prompt": "Second", "max_iterations": 2,
+             "preset": "review", "inherit_context": False},
+        ],
+    })
+    assert [(item.max_iterations, item.preset, item.inherit_context) for item in request.assignments()] == [
+        (7, ChildRunPreset.READ_ONLY, True), (2, ChildRunPreset.REVIEW, False),
+    ]

@@ -78,9 +78,8 @@ class DeliveryWorker:
         try:
             remaining = max(0, (item.expires_at_ms - self._clock()) / 1000)
             receipt = await asyncio.wait_for(prepared.send(), timeout=min(self._timeout, remaining))
-            if not isinstance(receipt, DeliveryReceipt) or (
-                receipt.channel_id != target.channel_type or receipt.delivery_id != item.delivery_id
-                or receipt.magi_session_id != item.session_id
+            if not isinstance(receipt, DeliveryReceipt) or not receipt.confirms(
+                channel_id=target.channel_type, delivery_id=item.delivery_id, session_id=item.session_id,
             ):
                 raise ValueError("Delivery receipt does not identify the requested delivery")
         except DeliveryRejected as exc:

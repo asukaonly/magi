@@ -25,7 +25,9 @@ async def test_required_capability_fails_before_model_call_when_tools_are_unsupp
 
     class _Host:
         step_executor = _StepExecutor()
-        _current_messages: list[dict[str, object]] = []
+
+        async def apply_run_inputs(self, state: object, inbox: object) -> None:
+            return None
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -59,7 +61,9 @@ async def test_oversized_tool_schemas_fail_before_model_call() -> None:
 
     class _Host:
         step_executor = _StepExecutor()
-        _current_messages: list[dict[str, object]] = []
+
+        async def apply_run_inputs(self, state: object, inbox: object) -> None:
+            return None
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -105,13 +109,13 @@ async def test_compacts_before_first_model_request() -> None:
 
     class _Host:
         step_executor = _StepExecutor()
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
                 messages=[{"role": "user", "content": "hello"}],
                 effective_system_prompt="system",
                 tools=[{"type": "function", "function": {"name": "demo"}}],
+                selected_tool_names=["demo"],
             )
 
         async def apply_run_inputs(self, state: object, inbox: object) -> None:
@@ -153,7 +157,6 @@ async def test_context_failure_stops_before_model_request() -> None:
 
     class _Host:
         step_executor = _StepExecutor()
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -176,7 +179,7 @@ async def test_context_failure_stops_before_model_request() -> None:
             return ExecutionOutcome(
                 status="failed",
                 content="",
-                failure_reason="Context window exceeded",
+                failure_reason="context_window_exceeded",
                 iterations=state.iteration,
             )
 
@@ -191,7 +194,7 @@ async def test_context_failure_stops_before_model_request() -> None:
     outcome = await runner.run(run_input, control=null_run_control())
 
     assert outcome.status == "failed"
-    assert outcome.failure_reason == "Context window exceeded"
+    assert outcome.failure_reason == "context_window_exceeded"
     assert events == ["prepare"]
 
 
@@ -223,6 +226,8 @@ async def test_cancelled_terminal_does_not_recommit_sealed_model_context(
     async def _record_terminal(
         _state: FunctionCallingStepState,
         terminal: ExecutionOutcome,
+        *,
+        released: int,
     ) -> ExecutionOutcome:
         return terminal
 
@@ -240,7 +245,6 @@ async def test_closed_model_context_becomes_cancelled_when_cancel_owner_won(
             raise ModelContextRunClosedError("run already closed")
 
     class _Host:
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -275,7 +279,6 @@ async def test_closed_model_context_still_fails_without_cancellation() -> None:
             raise ModelContextRunClosedError("run already closed")
 
     class _Host:
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -310,7 +313,6 @@ async def test_plan_reader_failure_blocks_completion() -> None:
 
     class _Host:
         step_executor = _StepExecutor()
-        _current_messages: list[dict[str, object]] = []
 
         def build_step_state(self, **kwargs: object) -> FunctionCallingStepState:
             return FunctionCallingStepState(
@@ -344,4 +346,5 @@ async def test_plan_reader_failure_blocks_completion() -> None:
 
     assert outcome.status == "blocked"
     assert outcome.failure_reason == "plan_governance_unavailable"
-    assert "canonical run plan" in outcome.content
+    assert "task plan" in outcome.content and "done" not in outcome.content
+    assert "canonical run plan" in outcome.error_text

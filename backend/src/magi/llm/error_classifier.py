@@ -194,6 +194,16 @@ def classify_provider_payload(
     )
 
 
+def is_transient_transport_exception(exc: Exception) -> bool:
+    """Classify actual SDK/transport failures without retrying a local task deadline."""
+    if isinstance(exc, (OpenAIConnectionError, AnthropicConnectionError, httpx.TransportError)):
+        return classify_exception(exc).retryable
+    classification = classify_exception(exc)
+    return classification.status_code is not None and classification.kind in {
+        LLMErrorKind.TIMEOUT, LLMErrorKind.SERVICE_UNAVAILABLE,
+    }
+
+
 def is_rate_limit_exception(exc: Exception) -> bool:
     """Common ``except`` predicate used by retry loops."""
     return classify_exception(exc).kind == LLMErrorKind.RATE_LIMIT

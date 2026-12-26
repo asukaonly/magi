@@ -155,3 +155,33 @@ async def test_http_session_id_propagated(http_server_factory):
         assert seen_session["v"] == "sess-abc"
     finally:
         await conn.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("respond", [True, False])
+async def test_post_stream_is_closed_on_first_reply_or_timeout(respond):
+    import httpx
+
+    closed = asyncio.Event()
+
+    class Feed(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            if respond:
+                yield b'data: {"jsonrpc":"2.0","id":1,"result":{"ok":true}}\n\n'
+            await asyncio.Event().wait()
+
+        async def aclose(self):
+            closed.set()
+
+    def reply(request):
+        return httpx.Response(200, stream=Feed(), headers={"content-type": "text/event-stream"})
+
+    conn = HttpConnection(HttpTransport(url="https://mock.invalid/mcp"))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        conn._client = client
+        if respond:
+            assert await conn.request("echo", {}, timeout=1) == {"ok": True}
+        else:
+            with pytest.raises(asyncio.TimeoutError):
+                await conn.request("echo", {}, timeout=0.05)
+    assert closed.is_set() and not conn._pending

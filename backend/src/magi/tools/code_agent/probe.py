@@ -77,6 +77,7 @@ def probe_one(
     adapter: AdapterName,
     *,
     binary_path_override: Optional[str] = None,
+    run_version: bool = True,
 ) -> ProbeResult:
     detected_at = int(time.time() * 1000)
     binary_name = _BINARY_NAME[adapter]
@@ -96,6 +97,12 @@ def probe_one(
             detected_at=detected_at,
             error=f"{binary_name} not found on PATH or fallback locations",
             extras={},
+        )
+
+    if not run_version:
+        return ProbeResult(
+            name=adapter, installed=True, binary_path=str(binary), version=None,
+            detected_at=detected_at, error=None,
         )
 
     try:
@@ -169,11 +176,13 @@ def _cache_is_fresh(results: dict[AdapterName, ProbeResult]) -> bool:
     return all(now_ms - r.detected_at <= ttl_ms for r in results.values())
 
 
-def probe_all(*, force: bool = False) -> dict[AdapterName, ProbeResult]:
+def probe_all(*, force: bool = False, run_version: bool = True) -> dict[AdapterName, ProbeResult]:
     if not force:
         cached = load_probe_cache()
         if cached is not None and _cache_is_fresh(cached):
             return cached
+    if not run_version:
+        return {name: probe_one(name, run_version=False) for name in _BINARY_NAME}
     out: dict[AdapterName, ProbeResult] = {
         "claude_code": probe_one("claude_code"),
         "codex": probe_one("codex"),

@@ -198,7 +198,7 @@ async def test_cancellation_and_resources_are_not_reported_as_success(setup):
     registry.register(plugin_id="test", connection_id="conn_a", spec=spec(), handler=execute)
     identity = build_host_invocation(connections["conn_a"], trigger="user")
     task = asyncio.create_task(registry.invoke("conn_a", "send", {"payload": 1}, identity=identity))
-    await started.wait()
+    await asyncio.wait_for(started.wait(), 3)
     task.cancel()
     assert (await task).status == "uncertain"
     assert (
@@ -395,7 +395,7 @@ async def test_cooperative_cancellation_and_progress_are_revoked(setup, token_ki
             context=ToolExecutionContext(agent_id="test", cancellation=token),
         )
     )
-    await started.wait()
+    await asyncio.wait_for(started.wait(), 3)
     token.cancel()
     assert (await asyncio.wait_for(task, 1)).status == "uncertain"
     with pytest.raises(PermissionError):
@@ -525,7 +525,7 @@ async def test_model_text_survives_execution_without_bypassing_output_schema(set
     call_result = executor._to_tool_call_result(
         SimpleNamespace(start_time=0, tool_name=alias, tool_call=SimpleNamespace(id="call-1")), {}, result,
     )
-    message = FunctionCallingPostprocessor().build_tool_message(alias, call_result, evidence_ref="ev-1")
+    message = FunctionCallingPostprocessor().project_tool_result(alias, call_result, evidence_ref="ev-1").message
     if valid_data:
         assert call_result.data == value
         assert message["content"] == model_text

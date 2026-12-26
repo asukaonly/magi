@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 
 import aiosqlite
 
@@ -13,7 +13,8 @@ from ...core.sqlite import sqlite_connection_async
 from .source_event_governance import active_skill_predicate
 from .storage.schema import EXECUTION_TRACES_TABLE
 from .storage.records import sync_skill_fts
-from .strategy_extraction import ExtractedStrategy, L4StrategyExtractor
+from .learning.strategy import ExtractedStrategy
+from .strategy_extraction import L4StrategyExtractor
 from .traces.analysis import (
     apply_recovery_annotations,
     duration_baseline_from_row,
@@ -90,7 +91,8 @@ async def stratified_traces(
 async def maybe_extract_strategy(
     *,
     db_path: str,
-    strategy_extractor: L4StrategyExtractor | None,
+    strategy_extractor: L4StrategyExtractor,
+    permitted: Callable[[], bool],
     skill_id: str,
     skill_name: str,
     skill_category: str,
@@ -98,8 +100,6 @@ async def maybe_extract_strategy(
     success_rate: float,
 ) -> bool:
     """Conditionally run LLM strategy extraction and persist the result."""
-    if strategy_extractor is None:
-        return False
     async with sqlite_connection_async(db_path) as db:
         async with db.execute("SELECT strategy_revision FROM procedural_skills WHERE skill_id = ?", (skill_id,)) as cursor:
             snapshot = await cursor.fetchone()
@@ -112,7 +112,10 @@ async def maybe_extract_strategy(
     duration_baseline = await get_duration_baseline(db_path=db_path, skill_id=skill_id)
     await enrich_with_recovery(db_path=db_path, traces=traces, current_skill_id=skill_id)
 
+    if not permitted():
+        return False
     strategy = await strategy_extractor.extract_strategy(
+        permitted=permitted,
         skill_name=skill_name,
         skill_category=skill_category,
         total_attempts=total_attempts,
@@ -120,9 +123,10 @@ async def maybe_extract_strategy(
         traces=traces,
         duration_baseline=duration_baseline,
     )
-    if strategy is None:
+    if strategy is None or not permitted():
         return False
     return await persist_strategy(
+        permitted=permitted,
         db_path=db_path, skill_id=skill_id, strategy=strategy,
         expected_revision=int(snapshot[0]),
         covered_trace_ids=[str(trace["trace_id"]) for trace in traces],
@@ -185,12 +189,13 @@ async def persist_strategy(
     db_path: str,
     skill_id: str,
     strategy: ExtractedStrategy,
+    permitted: Callable[[], bool],
     expected_revision: int | None = None,
     covered_trace_ids: list[str] | None = None,
 ) -> bool:
     """Publish one strategy and mark only its sampled traces as consumed."""
     now = time.time()
-    strategy_json = strategy.to_json()
+    strategy_json = strategy.model_dump_json()
     async with sqlite_connection_async(db_path) as db:
         db.row_factory = aiosqlite.Row
         await db.execute("BEGIN IMMEDIATE")
@@ -199,7 +204,9 @@ async def persist_strategy(
             (skill_id,),
         ) as cursor:
             current = await cursor.fetchone()
-        if current is None or (expected_revision is not None and int(current["strategy_revision"]) != expected_revision):
+        if not permitted() or current is None or (
+            expected_revision is not None and int(current["strategy_revision"]) != expected_revision
+        ):
             await db.rollback()
             return False
         trace_ids = list(dict.fromkeys(covered_trace_ids or []))
@@ -223,6 +230,9 @@ async def persist_strategy(
             skill_category=str(current["skill_category"]), optimized_prompt=strategy_json,
             replace_existing=True,
         )
+        if not permitted():
+            await db.rollback()
+            return False
         await db.commit()
     logger.info("L4 strategy persisted for skill %s (confidence=%.2f)", skill_id, strategy.confidence)
     return True

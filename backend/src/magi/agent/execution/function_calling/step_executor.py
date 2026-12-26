@@ -6,10 +6,11 @@ from typing import Any, cast
 
 from magi.runtime_trace.run_events import AgentRunEventType
 
+from ..failures import execution_failure_code
 from ....config.models import ThinkingDepth
 from ....llm.cancellable_client import CancellationRaised, RetractRaised
-from ...cancel import CancelToken, null_cancel_token
-from ..action_receipts import receipt_gap
+from ....llm.streaming_events import LLMStreamEvent, emit_stream_event
+from magi.control.cancel import CancelToken, null_cancel_token
 from ..model_context_port import ModelContextRunClosedError
 from magi.control.run_control import RunControl
 from magi.skills.allowed_tools_rules import ToolRule
@@ -108,7 +109,7 @@ class FunctionCallingStepExecutor:
                 return FunctionCallingStepOutcome(status="aborted", iteration=iteration)
             # Keep the paired call/result in model context, never attribute a host
             # decision to the provider or emit speculative text before permission.
-            self._driver._append_message(state.messages, lookup["assistant_message"])
+            state.messages.append(lookup["assistant_message"])
             return await self._tool_batch_executor.handle_tool_call_response(
                 state=state, response=lookup, ctx=ctx, iteration=iteration,
                 iteration_started_at_ms=iteration_started_at_ms, cancel_token=cancel_token,
@@ -127,40 +128,31 @@ class FunctionCallingStepExecutor:
             return terminal_outcome
         if response is None:  # pragma: no cover - helper contract guard
             return FunctionCallingStepOutcome(status="aborted", iteration=iteration)
+        if control is not None and not control.input_queue.is_empty():
+            # This decision predates pending user input. It owns no tool effect,
+            # assistant history entry or deliverable. The loop owns the drain.
+            await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label="instruction_changed"))
+            return FunctionCallingStepOutcome(status="aborted", iteration=iteration)
         if isinstance(response.get("context_usage"), dict):
             state.latest_context_usage = dict(response["context_usage"])
 
         if ctx.execution_preset == "chat":
             await guard_printed_lookup(response)
-        # Keep a rejected assertion out of model history. The completion gate
-        # still sees the original candidate and records a blocked outcome.
-        if not response.get("tool_calls") and receipt_gap(
-            ctx.user_message, str(response.get("content") or ""), state.tool_evidence
-        ):
-            return FunctionCallingStepOutcome(status="completed", iteration=iteration, content=response["content"])
         assistant_message = response.get("assistant_message")
         if state.journal is not None:
             await state.journal.append(
                 AgentRunEventType.MODEL_OUTPUT,
                 step_index=iteration,
                 payload={
-                    "assistant_message": (
-                        dict(assistant_message) if isinstance(assistant_message, dict) else None
-                    ),
-                    "content": response.get("content"),
-                    "tool_calls": [
-                        {
-                            "id": getattr(tool_call, "id", None),
-                            "name": getattr(tool_call, "name", None),
-                            "arguments": getattr(tool_call, "arguments", None),
-                        }
-                        for tool_call in (response.get("tool_calls") or [])
-                    ],
+                    "content_chars": len(str(response.get("content") or "")),
+                    "tool_call_count": len(response.get("tool_calls") or []),
                     "llm_trace": dict(response.get("llm_trace") or {}),
                 },
             )
-        if assistant_message:
-            self._driver._append_message(state.messages, assistant_message)
+        # Only a native tool request belongs to an unfinished Working Surface.
+        # The outcome owner admits the final answer together with visible delivery.
+        if response.get("tool_calls") and assistant_message:
+            state.messages.append(assistant_message)
             if state.model_context_port is not None:
                 await state.model_context_port.commit(
                     messages=state.messages,
@@ -244,32 +236,33 @@ class FunctionCallingStepExecutor:
                 execution_agent_id=ctx.execution_agent_id,
                 iteration=iteration,
                 control=control,
+                decision=state.decision("repair" if state.repair_iterations else "tool_decision"),
             )
-        except ModelContextRunClosedError:
+        except (ModelContextRunClosedError, CancellationRaised, RetractRaised):
             raise
-        except (CancellationRaised, RetractRaised):
-            return None, FunctionCallingStepOutcome(status="aborted", iteration=iteration)
         except Exception as exc:
-            failure_reason = self._driver._classify_exception_failure(exc)
-            error_text = self._driver._format_exception_trace_text(exc)
+            failure_reason = execution_failure_code(exc)
             await self._driver._complete_iteration_trace(
                 turn_id=ctx.turn_id,
                 iteration=iteration,
                 execution_agent_id=ctx.execution_agent_id,
                 started_at_ms=iteration_started_at_ms,
                 status="failed",
-                error_text=error_text,
+                error_text=failure_reason,
             )
             return None, FunctionCallingStepOutcome(
                 status="failed",
                 iteration=iteration,
                 failure_reason=failure_reason,
-                error_text=error_text,
+                error_text=failure_reason,
             )
 
         if control is not None:
             if control.retract_signal.is_requested() or await control.cancel_token.is_cancelled():
                 return None, FunctionCallingStepOutcome(status="aborted", iteration=iteration)
+        # A real model decision consumed the new schemas. A host-only
+        # observation or a suspended step must leave this protection intact.
+        state.pending_tool_names.clear()
         return response, None
 
     async def _handle_non_tool_response(
@@ -306,11 +299,10 @@ class FunctionCallingStepExecutor:
             return FunctionCallingStepOutcome(
                 status="failed",
                 iteration=iteration,
-                failure_reason="Empty final response",
+                failure_reason="empty_final_response",
             )
         await self._record_final_response(
             response=response,
-            final_content=final_content,
             ctx=ctx,
             iteration=iteration,
             iteration_started_at_ms=iteration_started_at_ms,
@@ -325,24 +317,14 @@ class FunctionCallingStepExecutor:
         self,
         *,
         response: dict[str, Any],
-        final_content: str,
         ctx: StepExecutionContext,
         iteration: int,
         iteration_started_at_ms: int | None,
     ) -> None:
-        await self._driver._persist_llm_trace(
-            turn_id=ctx.turn_id,
-            iteration=iteration,
-            stage="final_response",
-            execution_agent_id=ctx.execution_agent_id,
-            llm_trace=response.get("llm_trace"),
-            response_preview=final_content,
-        )
         await self._driver._emit_loop_event(
             {
                 "stage": "final_response",
                 "iteration": iteration,
-                "response_preview": final_content[:500],
                 "llm_trace": response.get("llm_trace"),
                 "context_usage": response.get("context_usage"),
                 "user_id": ctx.user_id,
@@ -358,7 +340,6 @@ class FunctionCallingStepExecutor:
             execution_agent_id=ctx.execution_agent_id,
             started_at_ms=iteration_started_at_ms,
             status="completed",
-            result_preview=final_content[:240],
         )
 
     async def _handle_unexpected_response(
@@ -379,5 +360,5 @@ class FunctionCallingStepExecutor:
         return FunctionCallingStepOutcome(
             status="failed",
             iteration=iteration,
-            failure_reason="Unexpected function-calling response",
+            failure_reason="unexpected_model_response",
         )

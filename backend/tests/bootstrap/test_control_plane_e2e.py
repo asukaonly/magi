@@ -10,7 +10,7 @@ control-plane loop without any mock prompter. It validates:
   endpoint surfaces it, the REST response resolves the broker, and
   the gateway returns the user's decision.
 * Session-scope rule persisted by the gateway is found on a
-  subsequent ``gate()`` call — no second prompt.
+  subsequent reusable invocation. Destructive grants must prompt again.
 """
 
 from __future__ import annotations
@@ -42,7 +42,11 @@ class _FakeRuntimePaths:
 
 
 @pytest.mark.asyncio
-async def test_e2e_gate_prompts_then_rest_resolves_then_rule_cached(tmp_path) -> None:
+@pytest.mark.parametrize(("tool", "arguments", "once"), [
+    ("project_publish", {"id": "example"}, False),
+    ("bash", {"command": "rm -rf ~/tmp/project-x"}, True),
+])
+async def test_gate_reuses_session_rule_only_for_reusable_approval(tmp_path, tool, arguments, once) -> None:
     context = RuntimeBootstrapContext()
     context.core.runtime_paths = _FakeRuntimePaths(tmp_path)
     module = ControlPlaneModule(context)
@@ -62,18 +66,13 @@ async def test_e2e_gate_prompts_then_rest_resolves_then_rule_cached(tmp_path) ->
                 "/api/control/permission/does-not-exist/respond", json={"outcome": "allow"}
             )
             assert unknown.status_code == 404
-            # Kick off a gate() for a dangerous bash in the background.
-            gate_task = asyncio.create_task(
-                gateway.gate(
-                    tool_name="bash",
-                    arguments={"command": "rm -rf ~/tmp/project-x"},
-                    agent_id="chat",
-                    origin=ToolOrigin.CHAT,
-                    session_id="sess-e2e",
-                    tool_is_dangerous=True,
-                )
-            )
+            def prompt():
+                return asyncio.create_task(gateway.gate(
+                    tool_name=tool, arguments=arguments, agent_id="chat", origin=ToolOrigin.CHAT,
+                    session_id="sess-e2e", tool_is_dangerous=True,
+                ))
 
+            gate_task = prompt()
             # Wait up to 2s for the request to appear in the pending list.
             request_id: str | None = None
             for _ in range(200):
@@ -82,7 +81,8 @@ async def test_e2e_gate_prompts_then_rest_resolves_then_rule_cached(tmp_path) ->
                 items = resp.json()["items"]
                 if items:
                     request_id = items[0]["request_id"]
-                    assert items[0]["tool_name"] == "bash"
+                    assert items[0]["tool_name"] == tool
+                    assert items[0]["allow_once_only"] is once
                     assert items[0]["risk_level"] in {"high", "destructive"}
                     break
                 await asyncio.sleep(0.01)
@@ -99,24 +99,30 @@ async def test_e2e_gate_prompts_then_rest_resolves_then_rule_cached(tmp_path) ->
             decision = await asyncio.wait_for(gate_task, timeout=2.0)
             assert decision.outcome is PermissionOutcome.ALLOWED
             assert decision.source == "user"
-            assert decision.recorded_rule is not None
+            assert (decision.recorded_rule is None) is once
 
             # Registry was cleared after resolution.
             resp = await client.get("/api/control/sessions/sess-e2e/permissions")
             assert resp.json()["items"] == []
 
-            # Second gate() on the same tool+args reuses the cached rule —
-            # no prompt is shown, decision is immediate.
-            decision2 = await gateway.gate(
-                tool_name="bash",
-                arguments={"command": "rm -rf ~/tmp/project-x"},
-                agent_id="chat",
-                origin=ToolOrigin.CHAT,
-                session_id="sess-e2e",
-                tool_is_dangerous=True,
-            )
-            assert decision2.outcome is PermissionOutcome.ALLOWED
-            assert decision2.source.startswith("rule:")
+            second = prompt()
+            if once:
+                # A stale client selecting session scope cannot widen a destructive grant.
+                for _ in range(200):
+                    items = (await client.get("/api/control/sessions/sess-e2e/permissions")).json()["items"]
+                    if items:
+                        break
+                    await asyncio.sleep(0.01)
+                assert len(items) == 1 and items[0]["request_id"] != request_id
+                resp = await client.post(
+                    f"/api/control/permission/{items[0]['request_id']}/respond", json={"outcome": "deny"},
+                )
+                assert resp.status_code == 200
+                assert (await asyncio.wait_for(second, 2.0)).outcome is PermissionOutcome.DENIED
+            else:
+                decision2 = await asyncio.wait_for(second, 2.0)
+                assert decision2.outcome is PermissionOutcome.ALLOWED
+                assert decision2.source.startswith("rule:")
     finally:
         await module.shutdown()
 

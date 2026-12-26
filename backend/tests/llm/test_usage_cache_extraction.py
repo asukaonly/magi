@@ -113,6 +113,10 @@ def test_absent_usage_is_distinct_from_a_zero_token_record():
     assert M._extract_openai_stream_usage(None) is None
     assert M._extract_anthropic_usage(NS()) is None
     assert M()._extract_anthropic_stream_usage(NS(), None) is None
+    assert M()._extract_anthropic_stream_usage(NS(), NS(output_tokens=7)) is None
+    assert M._extract_openai_stream_usage(NS(prompt_tokens=7)) is None
+    zero = M._extract_openai_stream_usage(NS(prompt_tokens=0, completion_tokens=0))
+    assert zero is not None and zero.total_tokens == 0
 
 
 def test_cache_read_tokens_drive_cached_pricing_for_qwen() -> None:

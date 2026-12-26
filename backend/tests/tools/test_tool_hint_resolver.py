@@ -8,9 +8,7 @@ from magi.tools.builtin.glob_tool import GlobTool
 from magi.tools.builtin.grep_tool import GrepTool
 from magi.tools.builtin.web_fetch_tool import WebFetchTool
 from magi.tools.builtin.web_search_tool import WebSearchTool
-from magi.tools.recommender import ToolRecommender
 from magi.tools.registry import ToolRegistry
-from magi.tools.schema import ToolExecutionContext
 from magi.tools.tool_hint_resolver import ToolHintResolver
 
 
@@ -30,7 +28,9 @@ def _build_registry() -> ToolRegistry:
     return registry
 
 
-def test_tool_hint_resolver_ranks_file_tools_for_anchor_search() -> None:
+def test_tool_hint_resolver_ranks_file_tools_for_anchor_search(monkeypatch) -> None:
+    from magi.config import get_config
+    monkeypatch.setattr(get_config().tools.bash, "enabled", True)
     registry = _build_registry()
     resolver = ToolHintResolver(registry)
 
@@ -84,20 +84,3 @@ def test_tool_hint_resolver_marks_ambiguous_external_reference_for_mixed_researc
     assert hint["target_locality"] == "ambiguous_external_reference"
     assert hint["preferred_resolution_order"] == "ask_or_web_before_external_scan"
     assert hint["requires_clarification"] is True
-
-
-def test_tool_recommender_uses_task_hint_metadata_to_rank_tools() -> None:
-    registry = _build_registry()
-    recommender = ToolRecommender(registry)
-    context = ToolExecutionContext(agent_id="test-agent", workspace=".", permissions=["authenticated"])
-
-    recommendations = recommender.recommend_tools(
-        intent="分析 backend/src/magi/agent 的调用链路",
-        context=context,
-        top_k=3,
-        task_hint={"task_intent": "trace_implementation", "domain": "codebase", "operation": "discover"},
-    )
-
-    assert recommendations
-    assert recommendations[0]["tool"] in {"glob", "grep"}
-    assert recommendations[0]["metadata"]["task_intents"]

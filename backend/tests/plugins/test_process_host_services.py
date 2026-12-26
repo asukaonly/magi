@@ -119,10 +119,9 @@ class EchoTool(Tool):
     registry.register_tool(plugin_id=manifest.plugin_id, connection_id=ctx.connection.connection_id,
                            tool_class=proxy.get_tools()[0])
     binding = next(iter(registry._entries.values()))
-    bound = tools.get_tool(binding.registered_name)
     try:
-        with pytest.raises(asyncio.TimeoutError):
-            await tools._execute_tool_body(SimpleNamespace(tool=bound, schema=bound.schema), {}, ctx)
+        result = await tools.execute(binding.registered_name, {}, ctx)
+        assert not result.success and result.error_code == "TIMEOUT", result
         assert cleaning.is_set() and cleaned.is_set()
         assert marker.read_text() == "cleaned"
         assert not proxy._host_callbacks

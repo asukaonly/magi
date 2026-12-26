@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
@@ -42,7 +41,8 @@ def log_tools_llm_success(
     log_llm_response(
         llm_logger,
         request_id=request_id,
-        response=json.dumps(result, ensure_ascii=False, default=str),
+        response=str(result.get("content") or ""),
+        tool_call_count=len(result.get("tool_calls") or []),
         success=True,
         duration_ms=duration_ms,
     )
@@ -52,7 +52,7 @@ def log_tools_llm_failure(
     *,
     request_id: str,
     model_name: str,
-    tools: list[dict[str, Any]],
+    tool_count: int,
     exc: Exception,
     duration_ms: int,
 ) -> None:
@@ -64,17 +64,10 @@ def log_tools_llm_failure(
         error=str(exc),
         duration_ms=duration_ms,
     )
-    logger.error(f"[FunctionCalling] LLM call failed: {exc}")
-    try:
-        tools_blob = json.dumps(tools, ensure_ascii=False, default=str)
-        logger.error(
-            "[FunctionCalling] LLM call failed | request_id=%s | model=%s | tools=%s",
-            request_id,
-            model_name,
-            tools_blob if len(tools_blob) <= 8000 else tools_blob[:8000] + "...",
-        )
-    except Exception:  # pragma: no cover - logging must not mask the original error
-        pass
+    logger.error(
+        "[FunctionCalling] LLM call failed | request_id=%s | model=%s | tool_count=%d | error_type=%s",
+        request_id, model_name, tool_count, type(exc).__name__,
+    )
 
 
 def log_final_llm_request(
@@ -108,7 +101,9 @@ def log_final_llm_success(
         success=True,
         duration_ms=duration_ms,
         fallback_reason="function_calling_final_response_without_tools",
-        **metadata,
+        finish_reason=metadata.get("finish_reason"),
+        has_content=bool(content),
+        tool_call_count=metadata.get("tool_call_count", 0),
     )
 
 

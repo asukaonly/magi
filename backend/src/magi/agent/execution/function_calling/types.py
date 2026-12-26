@@ -6,18 +6,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from ..action_binding import ActionReceipt
     from ..checkpoint import AgentRunCheckpoint
+    from ..tool_effects import ToolEffectState
     from ..tool_metadata import ToolCapabilityMetadata
-
-
-@dataclass
-class ToolMessageBlock:
-    """One protocol-complete assistant tool-call block plus its tool messages."""
-
-    start: int
-    end: int
-    assistant_message: dict[str, Any]
-    tool_messages: list[dict[str, Any]]
 
 
 @dataclass
@@ -42,6 +34,8 @@ class ToolCallResult:
     execution_time: float = 0.0
     model_text: str | None = None
     effect_metadata: ToolCapabilityMetadata | None = None
+    effect_state: ToolEffectState | None = None
+    action_receipts: tuple[ActionReceipt, ...] = ()
 
 
 @dataclass
@@ -58,6 +52,13 @@ class ExecutionOutcome:
     context_usage: dict[str, Any] | None = None
     iterations: int = 0
     snapshot: "AgentRunCheckpoint | None" = None
+    stop_reason: str | None = None
+    delivery_status: str = "unknown"
+    streaming_held: bool = False
+
+    @property
+    def resumable(self) -> bool:
+        return self.snapshot is not None and self.status in {"suspended", "detached"}
 
     @property
     def succeeded(self) -> bool:
@@ -70,6 +71,9 @@ class ExecutionOutcome:
     def to_dict(self) -> dict[str, Any]:
         return {
             "status": self.status,
+            "stop_reason": self.stop_reason,
+            "delivery_status": self.delivery_status,
+            "resumable": self.resumable,
             "content": self.content,
             "failure_reason": self.failure_reason,
             "error_text": self.error_text,

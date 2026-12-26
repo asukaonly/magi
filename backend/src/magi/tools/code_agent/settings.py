@@ -2,7 +2,7 @@
 
 User-level: ``~/.magi/code_agent.toml``.
 Project-level override: ``<workspace>/.magi/code_agent.toml``.
-Project values override user values (deep merge).
+Project preferences cannot grant permission or control executable settings.
 """
 from __future__ import annotations
 
@@ -30,6 +30,14 @@ def settings_guard() -> Iterator[None]:
         yield
 
 
+def project_settings_path(workspace_root: Path | str) -> Path:
+    """Reject a project path that aliases a different settings owner."""
+    target = Path(workspace_root).resolve() / ".magi" / "code_agent.toml"
+    if target.parent.is_symlink() or target.is_symlink() or target.resolve() == code_agent_settings_path().resolve():
+        raise PermissionError("Invalid project settings location")
+    return target
+
+
 def settings_revision(workspace_root: Path | str | None) -> str:
     """Version both layers so hidden project overrides cannot mask user edits."""
     with settings_guard():
@@ -37,7 +45,7 @@ def settings_revision(workspace_root: Path | str | None) -> str:
         snapshot = {
             "workspace": str(workspace) if workspace else None,
             "user": _read_optional_toml(code_agent_settings_path()),
-            "project": _read_optional_toml(workspace / ".magi" / "code_agent.toml") if workspace else None,
+            "project": _read_optional_toml(project_settings_path(workspace)) if workspace else None,
         }
         return hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
@@ -73,22 +81,38 @@ class CodexSettings(_Frozen):
     ask_for_approval: str = "never"
 
 
-class ConstraintsSettings(_Frozen):
+class _TimeoutSettings(_Frozen):
+    default_timeout_s: int = Field(default=600, ge=60, le=3600)
+
+
+class ConstraintsSettings(_TimeoutSettings):
     forbid_paths: list[str] = Field(
         default_factory=lambda: [".env", ".env.*", "secrets/", "*.pem", "id_rsa*"]
     )
     forbid_git_commit: bool = True
     forbid_git_push: bool = True
-    default_timeout_s: int = Field(default=600, ge=60, le=3600)
 
 
 class CodeAgentSettings(_Frozen):
-    enabled: bool = True
+    enabled: bool = False
     default_adapter: DefaultAdapterName = "auto"
     claude_code: ClaudeCodeSettings = Field(default_factory=ClaudeCodeSettings)
     codex: CodexSettings = Field(default_factory=CodexSettings)
     constraints: ConstraintsSettings = Field(default_factory=ConstraintsSettings)
     auto_apply: bool = False  # Automatically apply delegation changes without manual confirmation
+
+
+class _ProjectAdapter(_Frozen):
+    default_model: str = ""
+
+
+class ProjectCodeAgentPreferences(_Frozen):
+    """Workspace-controlled preferences must not grant execution authority."""
+
+    default_adapter: DefaultAdapterName = "auto"
+    claude_code: _ProjectAdapter = Field(default_factory=_ProjectAdapter)
+    codex: _ProjectAdapter = Field(default_factory=_ProjectAdapter)
+    constraints: _TimeoutSettings = Field(default_factory=_TimeoutSettings)
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -113,7 +137,10 @@ def load_settings(*, workspace_root: Path | str | None = None) -> CodeAgentSetti
         project_data: dict[str, Any] = {}
         if workspace_root is not None:
             ws = Path(workspace_root)
-            project_data = _read_optional_toml(ws / ".magi" / "code_agent.toml")
+            project = ProjectCodeAgentPreferences.model_validate(
+                _read_optional_toml(project_settings_path(ws))
+            )
+            project_data = project.model_dump(exclude_unset=True)
         merged = _deep_merge(user_data, project_data)
         return CodeAgentSettings.model_validate(merged)
 

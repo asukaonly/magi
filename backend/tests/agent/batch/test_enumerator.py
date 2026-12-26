@@ -54,6 +54,7 @@ def test_enumerate_rejects_unsupported_source(source_type):
 def test_enumeration_defers_filesystem_traversal_until_consumed(tmp_path, monkeypatch):
     from magi.agent.batch import enumerator
 
+    (tmp_path / "a.mkv").touch()
     walked = []
 
     def walk(root):

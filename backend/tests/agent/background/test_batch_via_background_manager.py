@@ -11,8 +11,9 @@ chain — is the real code. This is the most we can verify without a live magi+L
 """
 from __future__ import annotations
 
+from magi.config.models import BackgroundTasksSettings
 import asyncio
-import sqlite3
+from magi.db.runner import run_upgrade_database
 
 import pytest
 
@@ -26,26 +27,7 @@ from magi.agent.batch.contracts import BatchItemStatus, BatchJobStatus, BatchRun
 from magi.agent.batch.driver import BatchDriver
 from magi.agent.batch.store import BatchStore
 from magi.agent.batch.tool_selection import default_batch_tool_names
-from magi.agent.cancel import CancelToken
-
-_BATCH_SCHEMA = """
-CREATE TABLE batch_job (
-    job_id TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL,
-    origin_session_id TEXT NOT NULL DEFAULT '', origin_turn_id TEXT NOT NULL DEFAULT '',
-    handler_ref TEXT NOT NULL, handler_config TEXT NOT NULL DEFAULT '{}',
-    seed_spec TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL,
-    batch_size INTEGER NOT NULL DEFAULT 15, concurrency INTEGER NOT NULL DEFAULT 1,
-    max_attempts INTEGER NOT NULL DEFAULT 3,
-    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
-);
-CREATE TABLE batch_item (
-    job_id TEXT NOT NULL, item_id TEXT NOT NULL, input TEXT NOT NULL DEFAULT '{}',
-    status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT,
-    review_reason TEXT, review_decision TEXT, lease_owner TEXT, lease_expires_at_ms INTEGER,
-    updated_at_ms INTEGER NOT NULL, PRIMARY KEY (job_id, item_id)
-);
-CREATE INDEX idx_batch_item_job_status ON batch_item(job_id, status);
-"""
+from magi.control.cancel import CancelToken
 
 
 class _FakeToolRegistry:
@@ -75,12 +57,9 @@ async def _wait_until(predicate, *, timeout: float = 3.0) -> None:
 
 
 def _build_batch_store(tmp_path) -> BatchStore:
-    """Real BatchStore on a self-built table (independent of the runtime fixture)."""
+    """Real BatchStore on a migrated database (independent of the runtime fixture)."""
     batch_db = tmp_path / "batch.db"
-    conn = sqlite3.connect(batch_db)
-    conn.executescript(_BATCH_SCHEMA)
-    conn.commit()
-    conn.close()
+    run_upgrade_database("batch", batch_db)
     return BatchStore(db_path=str(batch_db))
 
 
@@ -98,7 +77,7 @@ def _make_batch_run_fn(batch_store: BatchStore):
         await batch_store.update_items(job_id, [
             ItemOutcome(item_id=i.item_id, status=BatchItemStatus.DONE, result={"dedup_key": i.item_id})
             for i in running
-        ])
+        ], lease_owner=task.task_id)
         return BackgroundTaskRunResult(summary=f"batch of {len(running)} done")
 
     return run_fn
@@ -106,24 +85,25 @@ def _make_batch_run_fn(batch_store: BatchStore):
 
 @pytest.mark.asyncio
 async def test_batch_self_enqueues_through_real_manager(runtime_paths_with_schema, tmp_path):
-    # --- batch store (self-built table; independent of fixture) ---
+    # --- batch store (migrated database; independent of fixture) ---
     batch_store = _build_batch_store(tmp_path)
 
     # 5 items, batch_size=2 -> needs 3 chained background runs
     job = await batch_store.create_job(
         title="movies", owner="alice", origin_session_id="s", origin_turn_id="t",
-        handler_ref="inline", handler_config={"prompt": "rename each file"},
+        handler_config={"prompt": "rename each file"},
         seed_spec={}, batch_size=2,
     )
     await batch_store.add_items(job.job_id, [{"path": f"/m/{i}.mkv"} for i in range(5)])
+    await batch_store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
     job = await batch_store.get_job(job.job_id)
 
     # --- real BackgroundTaskManager with a stubbed agent run ---
     bg_store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
-    manager = BackgroundTaskManager(store=bg_store, run_fn=_make_batch_run_fn(batch_store), max_concurrent=1)
+    manager = BackgroundTaskManager(store=bg_store, run_fn=_make_batch_run_fn(batch_store), settings=BackgroundTasksSettings(max_concurrent=1))
 
     driver = BatchDriver(manager, tool_registry=_FakeToolRegistry(), store_factory=lambda: batch_store)
-    manager.add_listener(driver.on_terminal)
+    driver.attach()
     await manager.start()
     try:
         # kickoff the first batch; the chain self-propagates via the listener
@@ -160,7 +140,7 @@ async def test_resume_running_jobs_drives_to_done_after_restart(
     # 5 items, batch_size=2 -> 3 chained runs once resume kicks the first one(s).
     job = await batch_store.create_job(
         title="movies", owner="alice", origin_session_id="s", origin_turn_id="t",
-        handler_ref="inline", handler_config={"prompt": "rename each file"},
+        handler_config={"prompt": "rename each file"},
         seed_spec={}, batch_size=2,
     )
     await batch_store.add_items(job.job_id, [{"path": f"/m/{i}.mkv"} for i in range(5)])
@@ -169,13 +149,13 @@ async def test_resume_running_jobs_drives_to_done_after_restart(
 
     # --- fresh process: real manager + real BatchDriver, only the agent run stubbed ---
     bg_store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
-    manager = BackgroundTaskManager(store=bg_store, run_fn=_make_batch_run_fn(batch_store), max_concurrent=1)
+    manager = BackgroundTaskManager(store=bg_store, run_fn=_make_batch_run_fn(batch_store), settings=BackgroundTasksSettings(max_concurrent=1))
     driver = BatchDriver(
         manager,
         tool_registry=_FakeToolRegistry(),
         store_factory=lambda: batch_store,
     )
-    manager.add_listener(driver.on_terminal)
+    driver.attach()
     await manager.start()
     try:
         # The lifecycle hook: pick up RUNNING jobs left by the previous process.
@@ -193,3 +173,75 @@ async def test_resume_running_jobs_drives_to_done_after_restart(
     counts = await batch_store.status_counts(job.job_id)
     assert counts.get("done") == 5
     assert (await batch_store.get_job(job.job_id)).status == BatchJobStatus.DONE
+
+
+@pytest.mark.asyncio
+async def test_restart_joins_pending_owner_and_cancel_requires_review(runtime_paths_with_schema, tmp_path):
+    from magi.agent.background import BackgroundTaskSpec, BackgroundTaskStatus
+
+    batch = _build_batch_store(tmp_path)
+    background = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    started, blocked, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    dispatched = []
+
+    async def run(task, token):
+        if task.spec.goal == "block":
+            blocked.set()
+            await release.wait()
+        else:
+            dispatched.append(task.task_id)
+            started.set()
+            await token.wait()
+        return BackgroundTaskRunResult()
+
+    async def boot():
+        manager = BackgroundTaskManager(store=background, run_fn=run, settings=BackgroundTasksSettings(max_concurrent=1))
+        driver = BatchDriver(manager, tool_registry=_FakeToolRegistry(), store_factory=lambda: batch)
+        driver.attach()
+        async def reconcile():
+            await driver.resume_running_jobs()
+            assert not dispatched
+
+        await manager.start(reconcile=reconcile)
+        return manager, driver
+
+    manager, driver = await boot()
+    try:
+        await manager.enqueue(BackgroundTaskSpec(
+            user_id="u", session_id="s", origin_turn_id="t", title="block", goal="block",
+        ))
+        await asyncio.wait_for(blocked.wait(), 2)
+        job = await batch.create_job(
+            title="items", owner="u", origin_session_id="s", origin_turn_id="t",
+            handler_config={"prompt": "read"}, seed_spec={}, batch_size=1,
+        )
+        await batch.add_items(job.job_id, [{"name": "one"}])
+        await batch.set_job_status(job.job_id, BatchJobStatus.RUNNING)
+        assert sum(await asyncio.gather(*(driver.kickoff(job.job_id) for _ in range(4)))) == 1
+        owner, = await batch.lease_owners(job.job_id)
+        assert await background.list_pending_ids() == [owner]
+    finally:
+        await manager.stop()
+    manager, driver = await boot()
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        await driver.resume_running_jobs()
+        assert dispatched == [owner]
+        assert await batch.lease_owners(job.job_id) == {owner}
+        assert await background.list_pending_ids() == []
+        assert await manager.cancel(owner, reason="user_requested")
+
+        async def reviewed():
+            return (await batch.get_job(job.job_id)).status == BatchJobStatus.RECONCILING
+
+        await _wait_until(reviewed)
+        assert (await manager.get_task(owner)).status == BackgroundTaskStatus.CANCELLED
+        assert await manager.retry(owner) is None
+        await driver.on_terminal(await manager.get_task(owner))
+        await driver.resume_running_jobs()
+        assert dispatched == [owner]
+        item, = await batch.list_by_status(job.job_id, BatchItemStatus.NEEDS_REVIEW)
+        assert item.review_reason == "run_cancelled" and item.attempts == 0
+        assert await batch.lease_owners(job.job_id) == set()
+    finally:
+        await manager.stop()

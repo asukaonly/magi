@@ -9,6 +9,7 @@ import shutil
 from dataclasses import dataclass
 from functools import partial
 from typing import Dict, Any
+from magi_plugin_sdk.process_launch import minimal_process_env
 from magi_plugin_sdk.subprocess import (
     BoundedStreamOutput,
     BoundedSubprocessResult,
@@ -23,19 +24,9 @@ from ..schema import (
     ParameterType,
     ToolErrorCode,
 )
-from ._bash_grading import classify_command
+from magi_plugin_sdk.command_risk import classify_command
+from ...utils.path_utils import resolve_path_from_workspace
 from ._shell_jobs import ShellJobs
-
-_PROXY_ENV_KEYS = (
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
-    "http_proxy",
-    "https_proxy",
-    "all_proxy",
-    "no_proxy",
-)
 
 # The bounded runner can spend up to 18 seconds terminating the process tree
 # and settling stream readers. Keep two additional seconds for bounded result
@@ -102,17 +93,8 @@ def _decode_process_output_with_encoding(output: bytes) -> tuple[str, str]:
 
 
 def _build_subprocess_env() -> dict[str, str]:
-    """Return an env dict that nudges child processes toward UTF-8 output.
-
-    These hints are best-effort: ``cmd.exe`` builtins (``dir``, ``type``)
-    will still emit OEM-CP bytes regardless. For reliable file-system
-    introspection prefer the structured ``file_list`` / ``file_info``
-    tools.
-    """
-    env = os.environ.copy()
-    for key in _PROXY_ENV_KEYS:
-        env.pop(key, None)
-
+    """Only expose an explicitly configured credential-free proxy to a shell."""
+    env = minimal_process_env()
     try:
         from ...config import get_config
 
@@ -120,7 +102,7 @@ def _build_subprocess_env() -> dict[str, str]:
     except Exception:
         proxy_url = None
 
-    if proxy_url:
+    if proxy_url and "@" not in proxy_url:
         for key in (
             "HTTP_PROXY",
             "HTTPS_PROXY",
@@ -131,13 +113,6 @@ def _build_subprocess_env() -> dict[str, str]:
         ):
             env[key] = proxy_url
 
-    env.setdefault("PYTHONIOENCODING", "utf-8")
-    env.setdefault("PYTHONUTF8", "1")
-    if os.name != "nt":
-        # Avoid clobbering an explicit non-UTF-8 locale if the operator set one.
-        if not any(env.get(key) for key in ("LC_ALL", "LANG")):
-            env["LC_ALL"] = "C.UTF-8"
-            env["LANG"] = "C.UTF-8"
     return env
 
 
@@ -151,7 +126,6 @@ class _BashRequest:
     command: str
     cwd: str
     timeout: int
-    confirm_destructive: bool
 
 
 @dataclass(frozen=True)
@@ -169,9 +143,8 @@ def _bash_request(
 ) -> _BashRequest:
     return _BashRequest(
         command=parameters["command"],
-        cwd=parameters.get("cwd", context.workspace),
+        cwd=resolve_path_from_workspace(parameters.get("cwd"), workspace=context.workspace),
         timeout=parameters.get("timeout", 30),
-        confirm_destructive=bool(parameters.get("confirm_destructive", False)),
     )
 
 
@@ -185,8 +158,7 @@ def _destructive_block_result(risk_data: dict[str, str]) -> ToolResult:
         success=False,
         error=(
             f"Command refused: classified as destructive ({risk_data['risk_reason']}). "
-            "Pass confirm_destructive=true to execute, or rewrite to a "
-            "narrower form."
+            "Explicit approval is required for this command."
         ),
         error_code=ToolErrorCode.POLICY_BLOCKED.value,
         data=risk_data,
@@ -257,7 +229,7 @@ def _bash_description() -> str:
         "when shell networking is necessary, rely on the subprocess proxy environment "
         "generated from Magi network settings and do not hardcode proxy hosts or ports. "
         "Destructive commands (rm -rf, git push --force, git reset --hard, etc.) "
-        "are refused unless confirm_destructive=true is passed explicitly. "
+        "require a separate approval from the user. "
         "Commands that exceed the foreground wait keep running and return a job_id; "
         "use shell_job to wait, inspect output, or stop them. To start a development "
         "server, set background=true and keep the command in the foreground (no '&')."
@@ -289,17 +261,6 @@ def _bash_parameters() -> list[ToolParameter]:
         ),
         ToolParameter(name="background", type=ParameterType.BOOLEAN, default=False,
                       description="Return after starting the command; manage it with shell_job. Do not add '&'."),
-        ToolParameter(
-            name="confirm_destructive",
-            type=ParameterType.BOOLEAN,
-            description=(
-                "Required to execute commands classified as destructive "
-                "(e.g. rm -rf, git push --force, git reset --hard). "
-                "Default false."
-            ),
-            required=False,
-            default=False,
-        ),
     ]
 
 
@@ -352,7 +313,6 @@ class BashTool(Tool):
             parameters=_bash_parameters(),
             examples=_bash_examples(),
             timeout=BASH_TOOL_TIMEOUT_SECONDS,
-            retry_on_failure=False,
             dangerous=True,  # Executing commands is a dangerous operation
             effect_replay_policy="reconcilable",
             tags=["system", "shell", "command"],
@@ -365,7 +325,9 @@ class BashTool(Tool):
         """Execute Bash command"""
         request = _bash_request(parameters, context)
         risk_data = _risk_data(request.command)
-        if risk_data["risk_level"] == "destructive" and not request.confirm_destructive:
+        if risk_data["risk_level"] == "destructive" and not context.consume_confirmation(
+            "bash", parameters
+        ):
             return _destructive_block_result(risk_data)
 
         executable = _resolve_bash_executable()

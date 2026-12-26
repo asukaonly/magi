@@ -50,7 +50,7 @@ class _SessionPostprocessHostProtocol(Protocol):
 class ChatPostprocessSessionMixin:
     """Finalize chat session runs and pending input release."""
 
-    async def _finalize_session_run(self, context: ChatRuntimeContext) -> None:
+    async def _finalize_session_run(self, context: ChatRuntimeContext, *, stopped: bool = False) -> None:
         host = cast(_SessionPostprocessHostProtocol, self)
         if host._complete_session_run is None:
             return
@@ -61,6 +61,8 @@ class ChatPostprocessSessionMixin:
         status = await self._session_run_status(context)
         if host._resolve_session_run_status is not None and status is None:
             return
+        if stopped:
+            status = "cancelled"
         cancellation_turn_id: str | None = None
         if status in {"cancelling", "cancelled"}:
             active_run = context.active_run
@@ -128,7 +130,8 @@ class ChatPostprocessSessionMixin:
             revision=revision,
             pending_inputs=pending_inputs,
         )
-        await self._notify_memory_session_end(context.session_id)
+        if status not in {"cancelling", "cancelled"}:
+            await self._notify_memory_session_end(context.session_id)
 
     @staticmethod
     def _normalize_run_completion(
@@ -167,11 +170,10 @@ class ChatPostprocessSessionMixin:
         )
         cancelled = await host._chat_store.cancel_user_turn_delivery_if_active(
             turn_id=existing_turn.turn_id,
-            run_id=existing_turn.run_id or context.session_run_id,
-            run_revision=(
-                existing_turn.run_revision
-                or int(context.session_run_revision or 0)
-            ),
+            expected_session_id=context.session_id,
+            expected_user_id=context.user_id,
+            run_id=context.session_run_id,
+            run_revision=int(context.session_run_revision or 0),
             reason=cancellation_reason or "user_cancel",
             updated_at_ms=completed_at_ms,
         )

@@ -99,7 +99,8 @@ async def test_live_channel_dependencies_follow_runtime_restart():
         async def deliver(self, target, content):
             self.delivered.append((target, content))
             return DeliveryReceipt(
-                channel_id=self.name,
+                channel_id=target.channel_type,
+                delivery_id=content.delivery_id, magi_session_id=target.magi_session_id,
                 external_message_id=f"{self.name}-message",
                 delivered_at_ms=1,
             )
@@ -150,7 +151,7 @@ async def test_live_channel_dependencies_follow_runtime_restart():
     )
     target = ChannelTarget(
         channel_type="telegram",
-        external_chat_id="",
+        external_chat_id="external-1",
         magi_session_id="s1",
         magi_user_id="u1",
     )

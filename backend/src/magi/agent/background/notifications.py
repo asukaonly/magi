@@ -3,27 +3,29 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable
+
+from .contracts import BackgroundTask
+from .presentation import BackgroundTaskView
 
 from ...core.logger import get_logger
 from ...runtime_trace import RuntimeNotificationRecord
 from ...runtime_trace.provider import resolve_runtime_trace_store
 
-if TYPE_CHECKING:
-    from .contracts import BackgroundTask
-
 logger = get_logger(__name__)
 
 
-async def broadcast_background_task_state_changed(task: "BackgroundTask | Any") -> None:
+async def broadcast_background_task_state_changed(
+    task: BackgroundTask, *, can_retry: Callable[[BackgroundTask], bool],
+) -> None:
     """Write a background-task state change notification for the UI bridge."""
     try:
-        payload = task.to_dict()
+        payload = BackgroundTaskView.from_task(task, can_retry=can_retry(task)).model_dump(mode="json")
     except Exception as exc:  # pragma: no cover - defensive
-        logger.debug("Failed to serialize background task", error=str(exc))
+        logger.debug("Failed to serialize background task", error_type=type(exc).__name__)
         return
-    user_id = str(getattr(task.spec, "user_id", "") or "")
-    session_id = str(getattr(task.spec, "session_id", "") or "")
+    user_id = task.spec.user_id
+    session_id = task.spec.session_id
     try:
         store = resolve_runtime_trace_store()
         await store.append_notification(
@@ -32,7 +34,7 @@ async def broadcast_background_task_state_changed(task: "BackgroundTask | Any") 
                 channel="background_task_state_changed",
                 user_id=user_id,
                 session_id=session_id,
-                payload_json=json.dumps(payload, default=str),
+                payload_json=json.dumps(payload),
             )
         )
         from ...notifications.actions import materialize_runtime_event
@@ -42,7 +44,7 @@ async def broadcast_background_task_state_changed(task: "BackgroundTask | Any") 
     except Exception as exc:
         logger.debug(
             "Failed to write background_task_state_changed notification",
-            error=str(exc),
+            error_type=type(exc).__name__,
         )
 
 

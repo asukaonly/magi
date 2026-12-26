@@ -55,11 +55,11 @@ def test_global_clear_retries_workspace_session_cache_after_restart(
     snapshots = target / "snapshots"
     snapshots.mkdir(parents=True)
     sibling.mkdir(parents=True)
-    (target / "reads.jsonl").write_text('{"path":"private.txt"}\n')
+    (target / "read-ranges.jsonl").write_text('{"path":"private.txt"}\n')
     (target / "edits.jsonl").write_text('{"path":"private.txt"}\n')
     (target / "todo.json").write_text('{"items":["private"]}')
     (snapshots / "private.bin").write_bytes(b"private file bytes")
-    (sibling / "reads.jsonl").write_text('{"path":"keep.txt"}\n')
+    (sibling / "read-ranges.jsonl").write_text('{"path":"keep.txt"}\n')
     workspace_metadata = workspace / ".magi" / "workspace.json"
     workspace_metadata.write_text('{"schema_version":1}')
     _seed_session(service, session_id="session-a", workspace=workspace)
@@ -102,7 +102,7 @@ def test_global_clear_retries_workspace_session_cache_after_restart(
 
     assert recovered.recover_interrupted_global_clear()
     assert not target.exists()
-    assert (sibling / "reads.jsonl").exists()
+    assert (sibling / "read-ranges.jsonl").exists()
     assert workspace_metadata.exists()
     assert recovered.repository._get_conn().execute(
         "SELECT COUNT(*) FROM chat_workspace_session_cleanup"

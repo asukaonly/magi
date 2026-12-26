@@ -1,10 +1,8 @@
 """Common execution handlers shared by task agents."""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Callable, Optional, Protocol
+from typing import Protocol
 
-from ....agent.cancel import CancelToken
 from .contracts import (
     ExecutionMode,
     ExecutionRequest,
@@ -12,24 +10,10 @@ from .contracts import (
 )
 
 
-def _serialize_ux_plan(intent: ExecutionRequest | object) -> dict | None:
-    plan = getattr(getattr(intent, "intent", intent), "ux_plan", None)
-    if plan is None:
-        return None
-    to_dict = getattr(plan, "to_dict", None)
-    return to_dict() if callable(to_dict) else plan
-
-
 class ExecutionHandler(Protocol):
     """Protocol for typed execution handlers."""
 
     mode: ExecutionMode
-
-    def supports(self, mode: ExecutionMode) -> bool:
-        """Return whether this handler supports the execution mode."""
-
-    async def build_request(self, request: ExecutionRequest) -> ExecutionRequest:
-        """Prepare request payload for execution."""
 
     async def execute(self, request: ExecutionRequest) -> ExecutionResult:
         """Execute a prepared request."""
@@ -51,32 +35,10 @@ class ExecutionHandlerRegistry:
         return handler
 
 
-@dataclass(slots=True)
-class CommonHandlerDependencies:
-    """Shared dependencies passed to common execution handlers."""
-
-    build_cancel_token: Optional[Callable[[ExecutionRequest], CancelToken]] = None
-
-
-class BaseExecutionHandler:
-    """Common execution-handler utilities."""
-
-    mode: ExecutionMode
-
-    def __init__(self, deps: CommonHandlerDependencies) -> None:
-        self._deps = deps
-
-    def supports(self, mode: ExecutionMode) -> bool:
-        return mode == self.mode
-
-    async def build_request(self, request: ExecutionRequest) -> ExecutionRequest:
-        return request
-
-
-class FactOnlyHandler(BaseExecutionHandler):
-    """No-op handler for fact-only turns."""
+class FactOnlyHandler:
+    """Consume a domain event without producing an assistant turn."""
 
     mode = ExecutionMode.FACT_ONLY
 
     async def execute(self, request: ExecutionRequest) -> ExecutionResult:
-        return ExecutionResult(mode=request.mode, skip_emit=True, ux_plan=_serialize_ux_plan(request))
+        return ExecutionResult(mode=request.mode, skip_emit=True)

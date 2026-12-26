@@ -6,7 +6,12 @@ import httpx
 import pytest
 from openai import AsyncOpenAI
 
+from magi.agent.execution.function_calling import FunctionCallingOrchestrator
+from magi.agent.execution.journal import AgentRunJournal
+from magi.agent.execution.model_attempt import ModelDecision
 from magi.config.models import ThinkingDepth
+from magi.llm.streaming_events import stream_scope
+from magi.tools.registry import ToolRegistry
 from magi.llm.openai import OpenAIAdapter
 from magi.llm.openai_transport import create_completion, _responses_kwargs
 from magi.llm.provider_bridge import LLMProviderBridge
@@ -113,7 +118,7 @@ async def test_reasoning_chat_parameters_on_the_wire(model, effort, cap, tempera
     if effort == "none":
         options["tools"] = [{"type": "function", "function": {"name": "lookup"}}]
     async with client_for([completion], requests) as client:
-        await create_completion(client, model=model, messages=[], max_tokens=cap, temperature=0.1, **options)
+        await create_completion(client, provider="openai", model=model, messages=[], max_tokens=cap, temperature=0.1, **options)
     path, payload = requests[0]
     assert path == "/v1/chat/completions"
     assert "max_tokens" not in payload and "max_output_tokens" not in payload
@@ -154,7 +159,7 @@ async def test_responses_stream_closes_when_cancelled():
             closed.append(True)
     async def create(**kwargs):
         return Stream()
-    stream = await create_completion(SimpleNamespace(responses=SimpleNamespace(create=create)), model="gpt-6-luna", messages=[], stream=True)
+    stream = await create_completion(SimpleNamespace(responses=SimpleNamespace(create=create)), provider="openai", model="gpt-6-luna", messages=[], stream=True)
     await anext(stream)
     await stream.aclose()
     assert closed == [True]
@@ -182,7 +187,7 @@ async def test_responses_preserves_cache_write_ttls_and_reported_service_tier(st
     if stream:
         payload = [{'type': 'response.completed', 'response': payload}]
     async with client_for([payload], []) as client:
-        result = await create_completion(client, model='gpt-6.1-sol', messages=[], stream=stream)
+        result = await create_completion(client, provider="openai", model='gpt-6.1-sol', messages=[], stream=stream)
         if stream:
             chunks = [chunk async for chunk in result]
             result = chunks[-1]
@@ -215,3 +220,100 @@ async def test_output_limit_is_distinct_from_transport_failure(streaming):
         assert caught.value.token_count("completion_tokens") == 7
         assert caught.value.token_count("prompt_tokens") == 10
     assert "max_output_tokens" not in requests[0][1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai", "custom"])
+@pytest.mark.parametrize("kind", ["text", "tool", "direct"])
+@pytest.mark.parametrize("tail", [True, False])
+async def test_chat_usage_options_are_endpoint_scoped(provider, kind, tail):
+    requests = []
+    base = {"type": "message", "id": "chat-1", "object": "chat.completion.chunk",
+            "created": 1, "model": "gpt-4o"}
+    stream = [{**base, "choices": [{"index": 0, "delta": {"content": "ok"}, "finish_reason": "stop"}]}]
+    if tail:
+        stream.append({**base, "choices": [], "usage": {
+            "prompt_tokens": 4, "completion_tokens": 3, "total_tokens": 7,
+        }})
+    messages = [{"role": "user", "content": "hello"}]
+    async with client_for([stream], requests) as client:
+        bridge = bridge_for(client, "gpt-4o")
+        bridge.llm._provider = provider
+        if kind == "text":
+            out = [e async for e in bridge.chat_response_stream("test", messages)]
+            assert sum(e.kind == "usage" for e in out) == int(tail)
+        elif kind == "direct":
+            assert [e async for e in bridge.llm.chat_stream(messages)] == ["ok"]
+        else:
+            payload = (await bridge.chat_with_tools_stream("test", messages, [])).provider_response
+            assert (payload.usage.total_tokens if payload.usage else None) == (7 if tail else None)
+    assert len(requests) == 1
+    assert requests[0][1].get("stream_options") == ({"include_usage": True} if provider == "openai" else None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stream", [True, False])
+async def test_stateless_replay_is_ordered_and_bound_to_the_original_endpoint(stream):
+    payload = response(tools=True)
+    payload["output"] = [
+        {"type": "reasoning", "id": "unavailable", "summary": []},
+        {**response()["output"][1], "phase": "commentary"},
+        *payload["output"],
+        {"type": "reasoning", "id": "rs_2", "summary": [], "encrypted_content": "second"},
+        {**payload["output"][1], "id": "fc_2", "call_id": "call_2"},
+    ]
+    requests = []
+    if stream:
+        first, second = events(tools=True, terminal=None)
+        payload = [next(events()), first, second,
+                   {**first, "output_index": 5, "item": {**first["item"], "id": "fc_2", "call_id": "call_2"}},
+                   {**second, "output_index": 5, "item_id": "fc_2"}, {"type": "response.completed", "response": payload}]
+    async with client_for([payload, response(), response()], requests) as client:
+        bridge = bridge_for(client)
+        params = ("sys", [{"role": "user", "content": "hello"}], [])
+        if stream:
+            result = (await bridge.chat_with_tools_stream(*params)).provider_response
+        else:
+            result = await bridge.chat_with_tools(*params)
+        assert "opaque" not in str(result.metadata)
+        messages = [*params[1], result.assistant_message, *[
+            {"role": "tool", "tool_call_id": call.id, "content": "done"} for call in result.tool_calls
+        ]]
+        await bridge.chat_response("sys", messages)
+        client.base_url = "https://other.invalid/v1/"
+        await bridge.chat_response("sys", messages)
+    items = requests[1][1]["input"]
+    assert items[2] == {"role": "assistant", "phase": "commentary", "content": "hello"}
+    assert [x.get("encrypted_content") or x.get("call_id") for x in items[3:]] == [
+        "opaque", "call_1", "second", "call_2", "call_1", "call_2",
+    ]
+    assert "unavailable" not in str(items)
+    assert all(x.get("type") != "reasoning" for x in requests[2][1]["input"])
+    assert [x.get("call_id") for x in requests[2][1]["input"] if x.get("call_id")] == [
+        "call_1", "call_2", "call_1", "call_2",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_streamed_final_answer_reuses_normalized_provider_counts():
+    journal = AgentRunJournal(run_id="r", turn_id="t", session_id="s", user_id="u")
+    captured = []
+
+    async def record(event):
+        captured.append(event)
+
+    async with client_for([list(events())], []) as client, stream_scope(record):
+        runner = FunctionCallingOrchestrator(llm_adapter=bridge_for(client).llm, tool_registry=ToolRegistry())
+        result = await runner._call_llm_without_tools(
+            system_prompt="system", messages=[{"role": "user", "content": "hello"}],
+            decision=ModelDecision(journal=journal, step_index=1, instruction_version=1, reason="final"),
+        )
+
+    usage, = [event.usage for event in captured if event.kind == "usage"]
+    trace = result["llm_trace"]
+    attempt, = journal.events
+    assert trace["usage_available"] is attempt.payload["usage_available"] is True
+    assert trace["input_tokens"] == attempt.payload["input_tokens"] == usage["prompt_tokens"] == 10
+    assert trace["output_tokens"] == attempt.payload["output_tokens"] == usage["completion_tokens"] == 7
+    assert trace["reasoning_tokens"] == attempt.payload["reasoning_tokens"] == usage["reasoning_tokens"] == 2
+    assert trace["cache_read_tokens"] == usage["cache_read_tokens"] == 5

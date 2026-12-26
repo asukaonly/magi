@@ -158,6 +158,14 @@ async def test_task_budget_persists_across_store_instances(
     assert first == (True, 2, 1, 1, 0)
     assert second == (True, 2, 2, 1, 0)
     assert rejected == (False, 2, 2, 1, 0)
+    assert await restarted.reserve_task_execution_budget(
+        root_turn_id=task.task_id, resource="worker_launches", count=1, max_llm_calls=2, max_worker_launches=1,
+    ) == (True, 2, 2, 1, 1)
+    assert await store.release_task_execution_budget(
+        root_turn_id=task.task_id, resource="worker_launches", count=1,
+    ) == (2, 2, 1, 0)
+    with pytest.raises(ValueError):
+        await store.release_task_execution_budget(root_turn_id=task.task_id, resource="worker_launches", count=1)
 
 
 def _effect_intent(
@@ -398,7 +406,7 @@ async def test_list_pending_ids_returns_fifo_order(store: BackgroundTaskStore) -
 
 
 @pytest.mark.asyncio
-async def test_recover_stale_running_marks_interrupted_attempts_as_failed(
+async def test_recovery_honors_pending_cancellation_and_fails_lost_runs(
     store: BackgroundTaskStore,
 ) -> None:
     running = BackgroundTask.new(_make_spec(origin_turn_id="t-running"))
@@ -416,18 +424,22 @@ async def test_recover_stale_running_marks_interrupted_attempts_as_failed(
     for task in (running, cancelling, suspended, pending, succeeded):
         await store.create_task(task)
 
-    recovered = await store.recover_stale_running()
+    recovered = await store.recover_interrupted_tasks(cancel_pending=False)
 
     recovered_ids = {task.task_id for task in recovered}
     assert recovered_ids == {running.task_id, cancelling.task_id, suspended.task_id}
 
     for task in recovered:
-        assert task.status is BackgroundTaskStatus.FAILED
-        assert task.error == "backend_restart"
+        if task.task_id == cancelling.task_id:
+            assert task.status is BackgroundTaskStatus.CANCELLED
+            assert task.cancel_reason == "user_requested"
+        else:
+            assert task.status is BackgroundTaskStatus.FAILED
+            assert task.error == "backend_restart"
         assert task.finished_at is not None
         events = await store.list_events(task.task_id)
-        assert events[-1].to_status is BackgroundTaskStatus.FAILED
-        assert events[-1].message == "backend_restart"
+        assert events[-1].to_status is task.status
+        assert events[-1].message == (task.cancel_reason or "backend_restart")
 
     assert {item.task.task_id for item in await store.list_pending_completions()} == recovered_ids
 
@@ -441,7 +453,7 @@ async def test_recover_stale_running_marks_interrupted_attempts_as_failed(
     first_pass = [
         await store.get_task(task.task_id) for task in (running, cancelling, suspended, pending, succeeded)
     ]
-    assert await store.recover_stale_running() == []
+    assert await store.recover_interrupted_tasks(cancel_pending=False) == []
     assert [
         await store.get_task(task.task_id) for task in (running, cancelling, suspended, pending, succeeded)
     ] == first_pass

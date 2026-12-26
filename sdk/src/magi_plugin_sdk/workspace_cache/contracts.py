@@ -22,14 +22,18 @@ def _validate_sha256(v: str) -> str:
 
 
 class ReadRecord(_Frozen):
+    """Evidence for the observed byte range of one file revision."""
+
     path: str
+    version: str
+    offset: int = Field(ge=0)
     sha256: str
     size_bytes: int = Field(ge=0)
     line_count: int = Field(ge=0)
     mtime_ms: int = Field(ge=0)
     ts_ms: int = Field(ge=0)
 
-    @field_validator("sha256")
+    @field_validator("version", "sha256")
     @classmethod
     def _check_hash(cls, v: str) -> str:
         return _validate_sha256(v)

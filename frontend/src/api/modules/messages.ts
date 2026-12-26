@@ -227,6 +227,7 @@ export interface RuntimeMetricsSummary {
   runtime_latency_ms?: number;
   first_action_latency_ms?: number | null;
   model_calls?: number;
+  model_calls_without_usage?: number;
   tool_calls?: number;
   tool_failures?: number;
   tool_recovery_expansions?: number;

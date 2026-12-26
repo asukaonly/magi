@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from magi.config.models import BackgroundTasksSettings
 import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from typing import Any
 
 import pytest
@@ -8,6 +11,7 @@ import pytest
 from magi.agent.background import (
     BackgroundTaskManager,
     BackgroundTaskSpec,
+    BackgroundTaskStatus,
     BackgroundTaskStore,
     BackgroundTaskTriggerSource,
 )
@@ -16,11 +20,16 @@ from magi.agent.background.launch import (
     BackgroundLaunchService,
     build_background_run_fn,
     build_spec_from_request,
-    default_ack_text,
 )
+from magi.agent.task_agents.handlers.run_contracts import AgentRun
+from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext, PreparedAgentRunRequest, TurnAdmissionDecision
+from magi.agent.run_triggers import build_user_message_trigger
+from magi.control.run_control import RetractRequested
+from magi.i18n import language_context
+from magi.agent.task_agents.handlers.handlers import AgentRunHandler
 from magi_plugin_sdk.run_trigger import RunTrigger
 
-from magi.agent.cancel import CancelToken, EventCancelToken, null_cancel_token
+from magi.control.cancel import CancelToken, EventCancelToken, null_cancel_token
 from magi.agent.execution.function_calling import ExecutionOutcome
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
 from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningState
@@ -30,10 +39,7 @@ from magi.agent.execution.task_budget import (
     current_task_budget,
 )
 from magi.agent.task_agents.common.contracts import (
-    BaseAdmissionDecision,
-    BaseRuntimeContext,
     CapabilitySelection,
-    ExecutionRequest,
     IncomingFactKind,
     UserMessagePayload,
 )
@@ -50,7 +56,7 @@ def _make_request(
     tools: list[str] | None = None,
     workspace_path: str | None = None,
     turn_id: str = "turn-1",
-) -> ExecutionRequest:
+) -> PreparedAgentRunRequest:
     payload = UserMessagePayload(
         user_id="u1",
         session_id="s1",
@@ -59,7 +65,13 @@ def _make_request(
         workspace_path=workspace_path,
         turn_id=turn_id,
     )
-    context = BaseRuntimeContext(
+    trigger = build_user_message_trigger(
+        source="api", requester="u1", content=user_message, turn_id=turn_id,
+    )
+    context = ChatRuntimeContext(
+        active_run=AgentRun("s1", "run-detached", root_turn_id=turn_id, trigger=trigger),
+        conversation_history=[],
+        session_run_id="run-detached",
         latest_fact=None,
         recent_facts=[],
         batch_facts=[],
@@ -74,11 +86,11 @@ def _make_request(
         incoming_fact_kind=IncomingFactKind.USER_MESSAGE,
         latest_payload=payload,
     )
-    admission = BaseAdmissionDecision(
+    admission = TurnAdmissionDecision(
         run_kind="chat",
         execution_mode=None,
     )
-    return ExecutionRequest(
+    return PreparedAgentRunRequest(
         mode=None,
         context=context,
         admission=admission,
@@ -86,17 +98,18 @@ def _make_request(
     )
 
 
-def _make_checkpoint(run_id: str = "run-detached") -> dict[str, Any]:
+def _make_checkpoint(run_id: str = "run-detached", turn_id: str = "turn-1") -> AgentRunCheckpoint:
     policy = ReasoningPolicy()
     return AgentRunCheckpoint(
+        user_id="u1", session_id="s1", turn_id=turn_id,
+        requires_authorization=False, allow_memory_lookup=True,
         run_id=run_id,
         messages=[{"role": "user", "content": "detached chat task"}],
         effective_system_prompt=f"system\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
-        tools=[],
         iteration=1,
         reasoning_policy=policy,
         reasoning_state=ReasoningState.start(policy),
-    ).to_dict()
+    )
 
 
 @pytest.fixture
@@ -106,27 +119,12 @@ async def manager(runtime_paths_with_schema) -> BackgroundTaskManager:
     async def _noop_run(task: Any, token: CancelToken) -> BackgroundTaskRunResult:
         return BackgroundTaskRunResult(summary="", result_payload={})
 
-    mgr = BackgroundTaskManager(store=store, run_fn=_noop_run, max_concurrent=1)
+    mgr = BackgroundTaskManager(store=store, run_fn=_noop_run, settings=BackgroundTasksSettings(max_concurrent=1))
     await mgr.start()
     try:
         yield mgr
     finally:
         await mgr.stop()
-
-
-# ----------------------------------------------------------------------
-# default_ack_text
-# ----------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    "title,expected",
-    [("analyse commit history", "analyse commit history"), ("", "this task"), ("  ", "this task")],
-)
-def test_acknowledgment_has_a_task_label_and_background_context(title, expected):
-    text = default_ack_text(title)
-    assert expected in text
-    assert "background" in text.lower()
 
 
 # ----------------------------------------------------------------------
@@ -141,15 +139,15 @@ def test_acknowledgment_has_a_task_label_and_background_context(title, expected)
 def test_build_spec_captures_request_snapshot(workspace, expected_workspace) -> None:
     request = _make_request(
         user_message="deep research: renewable energy storage trends",
-        tools=["deep_research"],
+        tools=["web-search"],
         workspace_path=workspace,
         turn_id="turn-xyz",
     )
 
     spec = build_spec_from_request(
         request,
-        trigger_source=BackgroundTaskTriggerSource.RULE,
-        agent_run_checkpoint=_make_checkpoint(),
+        trigger=request.context.active_run.trigger,
+        checkpoint=_make_checkpoint(turn_id="turn-xyz"),
     )
 
     assert spec.user_id == "u1"
@@ -157,22 +155,18 @@ def test_build_spec_captures_request_snapshot(workspace, expected_workspace) -> 
     assert spec.origin_turn_id == "turn-xyz"
     assert spec.goal == "deep research: renewable energy storage trends"
     assert spec.title == "deep research: renewable energy storage trends"
-    assert spec.selected_tools == ["deep_research"]
+    assert spec.selected_tools == ["web-search"]
     assert spec.workspace_path == expected_workspace
-    assert spec.trigger is None
-    assert spec.trigger_source is BackgroundTaskTriggerSource.RULE
+    assert spec.trigger == request.context.active_run.trigger
+    assert spec.trigger_source is BackgroundTaskTriggerSource.USER
     assert spec.task_budget_root_turn_id == "turn-xyz"
     assert spec.run_id == "run-detached"
-    assert spec.agent_run_checkpoint == _make_checkpoint()
+    assert spec.agent_run_checkpoint == _make_checkpoint(turn_id="turn-xyz").to_dict()
 
 
 def test_build_spec_rejects_incomplete_checkpoint() -> None:
     with pytest.raises(KeyError, match="run_id"):
-        build_spec_from_request(
-            _make_request(),
-            trigger_source=BackgroundTaskTriggerSource.RULE,
-            agent_run_checkpoint={},
-        )
+        AgentRunCheckpoint.from_dict({})
 
 
 @pytest.mark.parametrize(
@@ -181,13 +175,13 @@ def test_build_spec_rejects_incomplete_checkpoint() -> None:
         ("a" * 200, "a" * 77 + "..."),
         ("Do the thing\nand then some\ncontinued", "Do the thing"),
         ("", "background task"),
+        (" \n ", "background task"),
     ],
 )
 def test_background_title_shortens_display_without_changing_goal(message, expected_title):
+    request = _make_request(user_message=message)
     spec = build_spec_from_request(
-        _make_request(user_message=message),
-        trigger_source=BackgroundTaskTriggerSource.CLASSIFIER,
-        agent_run_checkpoint=_make_checkpoint(),
+        request, trigger=request.context.active_run.trigger, checkpoint=_make_checkpoint(),
     )
     assert spec.title == expected_title
     assert spec.goal == message
@@ -198,8 +192,8 @@ def test_build_spec_honours_timeout_and_iteration_overrides() -> None:
 
     spec = build_spec_from_request(
         request,
-        trigger_source=BackgroundTaskTriggerSource.RULE,
-        agent_run_checkpoint=_make_checkpoint(),
+        trigger=request.context.active_run.trigger,
+        checkpoint=_make_checkpoint(),
         timeout_seconds=600,
         max_iterations=5,
     )
@@ -214,44 +208,33 @@ def test_build_spec_honours_timeout_and_iteration_overrides() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("custom_ack", [False, True])
+@pytest.mark.parametrize("language,expected", [("zh-CN", "已加入后台队列"), ("en", "Queued")])
 @pytest.mark.parametrize("external_trigger", [False, True])
 async def test_launch_acknowledges_the_durable_task_with_complete_trigger(
-    manager, custom_ack, external_trigger
+    manager, language, expected, external_trigger, monkeypatch,
 ):
-    ack_inputs = []
-
-    def ack_builder(spec, task):
-        ack_inputs.append((spec.title, task.task_id))
-        return f"OK[{task.task_id}]{spec.title}"
-
-    service = BackgroundLaunchService(manager, ack_builder=ack_builder if custom_ack else None)
-    trigger = (
-        RunTrigger(
-            trigger_type="external_inbound",
-            source_channel="weixin",
-            requester="u1",
-            priority="foreground",
-        )
-        if external_trigger
-        else None
-    )
-    source = (
-        BackgroundTaskTriggerSource.USER if external_trigger else BackgroundTaskTriggerSource.RULE
-    )
+    service = BackgroundLaunchService(manager)
     request = _make_request(
-        user_message="deep research job", tools=["deep_research"], turn_id="turn-7"
+        user_message="deep research job", tools=["web-search"], turn_id="turn-7"
     )
-    result = await service.enqueue_from_request(
-        request, trigger_source=source, agent_run_checkpoint=_make_checkpoint(), trigger=trigger
-    )
+    if external_trigger:
+        request.context.active_run.trigger = RunTrigger(
+            trigger_type="external_inbound", source_channel="weixin", requester="u1",
+            priority="foreground", correlation=["turn-7"],
+        )
+    trigger = request.context.active_run.trigger
+    handler = AgentRunHandler(SimpleNamespace(background_launch_service=service))
+    outcome = ExecutionOutcome(status="detached", content="", snapshot=_make_checkpoint(turn_id="turn-7"))
+    monkeypatch.setattr(handler, "_execute_orchestrator_run", AsyncMock(return_value=outcome))
+    with language_context(language):
+        result = await handler.execute(request)
     task_id = result.message_payload["background_task_id"]
     stored = await manager.get_task(task_id)
     assert stored is not None
     assert stored.spec.goal == "deep research job"
-    assert stored.spec.selected_tools == ["deep_research"]
+    assert stored.spec.selected_tools == ["web-search"]
     assert stored.spec.origin_turn_id == "turn-7"
-    assert stored.spec.trigger_source is source
+    assert stored.spec.trigger_source is BackgroundTaskTriggerSource.USER
     assert (stored.spec.trigger.to_dict() if stored.spec.trigger else None) == (
         trigger.to_dict() if trigger else None
     )
@@ -262,13 +245,28 @@ async def test_launch_acknowledges_the_durable_task_with_complete_trigger(
         "background_task_title": "deep research job",
         "background_task_attempt": stored.attempt_index,
     }
-    if custom_ack:
-        assert ack_inputs == [("deep research job", task_id)]
-        assert result.response_text == f"OK[{task_id}]deep research job"
-    else:
-        assert ack_inputs == []
-        assert "deep research job" in result.response_text
-        assert "background" in result.response_text.lower()
+    assert result.response_text.startswith(expected)
+    assert "deep research job" not in result.response_text
+
+
+@pytest.mark.asyncio
+async def test_failed_handoff_never_exposes_the_checkpoint_or_reports_success(manager, monkeypatch):
+    service = BackgroundLaunchService(manager)
+    request = _make_request()
+    handler = AgentRunHandler(SimpleNamespace(background_launch_service=service))
+
+    async def redirected(*args, **kwargs):
+        request.context.active_run.trigger.payload["delivery_targets"] = [{"session_id": "other"}]
+        return ExecutionOutcome(status="detached", content="Started", snapshot=_make_checkpoint())
+
+    monkeypatch.setattr(handler, "_execute_orchestrator_run", redirected)
+    result = await handler.execute(request)
+    assert result.execution_outcome["status"] == "failed"
+    assert result.execution_outcome["failure_reason"] == "handoff_failed"
+    assert result.execution_outcome["snapshot"] is None
+    assert not result.response_text
+    assert "background_task_id" not in result.message_payload
+    assert await manager.store.list_tasks() == []
 
 
 # ----------------------------------------------------------------------
@@ -324,7 +322,7 @@ async def test_run_fn_wraps_execute_with_tools_outcome() -> None:
         origin_turn_id="turn-1",
         title="T",
         goal="do the thing",
-        selected_tools=["deep_research"],
+        selected_tools=["web-search"],
         skill_preapproval_rules=("bash(git diff *)",),
         system_prompt=f"stable prompt\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
         working_context="run-local guidance",
@@ -346,7 +344,7 @@ async def test_run_fn_wraps_execute_with_tools_outcome() -> None:
     assert len(orchestrator.calls) == 1
     call = orchestrator.calls[0]
     assert call.turn.text == "do the thing"
-    assert call.selected_tools == ["deep_research"]
+    assert call.selected_tools == ["web-search"]
     assert call.user_id == "u1"
     assert call.session_id == "s1"
     assert call.execution_workspace == "/w"
@@ -390,8 +388,11 @@ async def test_run_fn_rejects_blocked_agent_outcome() -> None:
         )
     )
 
-    with pytest.raises(RuntimeError, match="blocked.*uncertain"):
-        await run_fn(task, null_cancel_token())
+    result = await run_fn(task, null_cancel_token())
+    assert result.status is BackgroundTaskStatus.FAILED
+    assert result.error == "uncertain_effect"
+    assert result.summary == "Completion was blocked."
+    assert result.result_payload == {"status": "blocked", "iterations": 0}
 
 
 @pytest.mark.asyncio
@@ -530,14 +531,15 @@ async def test_run_fn_resumes_from_agent_checkpoint() -> None:
     ]
     policy = ReasoningPolicy()
     checkpoint = AgentRunCheckpoint(
+        user_id="u1", session_id="s1", turn_id="turn-1",
+        requires_authorization=False, allow_memory_lookup=True,
         run_id="run-1",
         messages=snapshot_messages,
         effective_system_prompt=f"system\n{SYSTEM_PROMPT_CACHE_BOUNDARY}",
-        tools=[],
         iteration=1,
         reasoning_policy=policy,
         reasoning_state=ReasoningState.start(policy),
-        selected_tool_names=["deep_research"],
+        selected_tool_names=["web-search"],
     )
     spec = BackgroundTaskSpec(
         user_id="u1",
@@ -546,7 +548,7 @@ async def test_run_fn_resumes_from_agent_checkpoint() -> None:
         title="T",
         goal="please analyse the repo",
         run_id="run-1",
-        selected_tools=["deep_research"],
+        selected_tools=["web-search"],
         trigger_source=BackgroundTaskTriggerSource.MANUAL,
         agent_run_checkpoint=checkpoint.to_dict(),
     )
@@ -564,7 +566,7 @@ async def test_run_fn_resumes_from_agent_checkpoint() -> None:
 
 @pytest.mark.parametrize("has_checkpoint", [False, True])
 def test_spec_serialization_isolates_checkpoint_in_both_directions(has_checkpoint):
-    checkpoint = _make_checkpoint() if has_checkpoint else None
+    checkpoint = _make_checkpoint().to_dict() if has_checkpoint else None
     spec = BackgroundTaskSpec(
         user_id="u",
         session_id="s",
@@ -587,3 +589,66 @@ def test_spec_serialization_isolates_checkpoint_in_both_directions(has_checkpoin
     else:
         assert payload["agent_run_checkpoint"] is None
         assert restored.agent_run_checkpoint is None
+
+
+@pytest.mark.parametrize("field", ["user_id", "session_id", "turn_id", "run_id", "requires_authorization"])
+def test_detach_rejects_rebound_or_unverifiable_checkpoint(field):
+    checkpoint = _make_checkpoint()
+    setattr(checkpoint, field, True if field == "requires_authorization" else "another")
+    request = _make_request()
+    with pytest.raises(PermissionError):
+        build_spec_from_request(request, trigger=request.context.active_run.trigger, checkpoint=checkpoint)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["revision", "destination", "run", "speaker", "root"])
+async def test_detach_rejects_replaced_admission_even_without_recall(manager, change):
+    from copy import deepcopy
+
+    request = _make_request()
+    admitted = request.context.active_run
+    trigger = deepcopy(admitted.trigger)
+    if change == "revision":
+        admitted.revision += 1
+    elif change == "destination":
+        admitted.trigger.payload["delivery_targets"] = [{"session_id": "other"}]
+    elif change == "speaker":
+        trigger = admitted.trigger = RunTrigger("user_message", "chat_sse", "other", "foreground")
+    elif change == "root":
+        admitted.root_turn_id = "other"
+    else:
+        request.context.session_run_id = "new-run"
+    with pytest.raises(PermissionError):
+        await BackgroundLaunchService(manager).enqueue_from_request(
+            request, trigger=trigger, checkpoint=_make_checkpoint(),
+            cancel_token=request.context.control.abort_token,
+        )
+    assert await manager.store.list_tasks() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("withdraw", [True, False])
+async def test_foreground_stop_before_detach_commit_rolls_back_the_insert(manager, monkeypatch, withdraw):
+    request = _make_request()
+    control = request.context.control
+    control.cancel_token = EventCancelToken()
+    insert = manager.store._insert_task_row
+    inserted = []
+
+    async def stop_after_insert(db, task):
+        await insert(db, task)
+        inserted.append(task.task_id)
+        if withdraw:
+            control.retract_signal.request(RetractRequested())
+        else:
+            control.cancel_token.cancel()
+
+    monkeypatch.setattr(manager.store, "_insert_task_row", stop_after_insert)
+    with pytest.raises(asyncio.CancelledError):
+        await BackgroundLaunchService(manager).enqueue_from_request(
+            request, trigger=request.context.active_run.trigger, checkpoint=_make_checkpoint(),
+            cancel_token=control.abort_token,
+        )
+    assert len(inserted) == 1
+    assert await manager.store.list_tasks() == []
+    assert manager.active_count() == 0

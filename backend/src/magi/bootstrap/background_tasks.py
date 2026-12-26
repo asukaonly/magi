@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Callable
-from magi.config.models import LLMScenario
+
+from magi.config.models import BackgroundTasksSettings, LLMScenario
 
 from ..agent.background import (
     BackgroundLaunchService,
@@ -20,6 +21,7 @@ from ..agent.background import (
     build_background_run_fn,
 )
 from ..agent.execution.function_calling import FunctionCallingOrchestrator
+from ..agent.scheduled_agent_task import verify_scheduled_scope
 from ..tools import tool_registry
 
 
@@ -46,7 +48,7 @@ def build_background_task_wiring(
     runtime_trace_store: Any,
     chat_task_budget_store: Any,
     run_plan_store: Any,
-    max_concurrent: int = 2,
+    settings: BackgroundTasksSettings,
     permission_gateway_provider: Callable[[], Any] | None = None,
 ) -> BackgroundTaskWiring:
     """Construct the background-task components in their dependency order.
@@ -75,8 +77,9 @@ def build_background_task_wiring(
     manager = BackgroundTaskManager(
         store=store,
         run_fn=run_fn,
-        max_concurrent=max_concurrent,
+        settings=settings,
     )
+    manager.register_trigger_guard("scheduled", verify_scheduled_scope)
     launch_service = BackgroundLaunchService(manager=manager)
     retention_schedule = BackgroundTaskRetentionScheduleContrib(
         store=store,

@@ -25,42 +25,42 @@ const runControlKey = ({ sessionId, turnId }: RunControlIdentity): string => (
   `${sessionId}\u0000${turnId}`
 );
 
+function usePendingTurns(sessionId: string | null) {
+  const pending = useRef(new Map<string, RunControlIdentity>());
+  const [turns, setTurns] = useState<RunControlIdentity[]>([]);
+  const ids = useMemo(() => turns
+    .filter((item) => item.sessionId === sessionId)
+    .map((item) => item.turnId), [turns, sessionId]);
+
+  const begin = useCallback((identity: RunControlIdentity) => {
+    const key = runControlKey(identity);
+    if (pending.current.has(key)) return false;
+    pending.current.set(key, identity);
+    setTurns([...pending.current.values()]);
+    return true;
+  }, []);
+
+  const release = useCallback((identity: RunControlIdentity) => {
+    if (!pending.current.delete(runControlKey(identity))) return false;
+    setTurns([...pending.current.values()]);
+    return true;
+  }, []);
+
+  return { ids, begin, release };
+}
+
 export function useChatExecutionControls({
   currentSessionId,
 }: UseChatExecutionControlsOptions) {
   const { t } = useTranslation('app');
-  const [cancellingTurns, setCancellingTurns] = useState<RunControlIdentity[]>([]);
-  const [detachingTurns, setDetachingTurns] = useState<RunControlIdentity[]>([]);
+  const { ids: cancellingTurnIds, begin: beginCancelling, release: releaseCancelling } = usePendingTurns(currentSessionId);
+  const { ids: detachingTurnIds, begin: beginDetaching, release: releaseDetaching } = usePendingTurns(currentSessionId);
   const [executionControlBySession, setExecutionControlBySession] = useState<
     Record<string, Record<string, TurnExecutionControlState>>
   >({});
-  const cancellingKeysRef = useRef(new Set<string>());
-
-  const cancellingTurnIds = useMemo(() => (
-    currentSessionId
-      ? cancellingTurns
-        .filter((identity) => identity.sessionId === currentSessionId)
-        .map((identity) => identity.turnId)
-      : []
-  ), [cancellingTurns, currentSessionId]);
-  const detachingTurnIds = useMemo(() => (
-    currentSessionId
-      ? detachingTurns
-        .filter((identity) => identity.sessionId === currentSessionId)
-        .map((identity) => identity.turnId)
-      : []
-  ), [currentSessionId, detachingTurns]);
   const executionControlByTurnId = currentSessionId
     ? executionControlBySession[currentSessionId] ?? EMPTY_EXECUTION_CONTROLS
     : EMPTY_EXECUTION_CONTROLS;
-
-  const releaseCancelling = useCallback((identity: RunControlIdentity) => {
-    const key = runControlKey(identity);
-    cancellingKeysRef.current.delete(key);
-    setCancellingTurns((current) => (
-      current.filter((item) => runControlKey(item) !== key)
-    ));
-  }, []);
 
   const settleTurnFromHistory = useCallback((
     sessionId: string,
@@ -81,7 +81,6 @@ export function useChatExecutionControls({
       sessionId: normalizedSessionId,
       turnId: normalizedTurnId,
     };
-    const key = runControlKey(identity);
     setExecutionControlBySession((current) => ({
       ...current,
       [normalizedSessionId]: {
@@ -93,24 +92,15 @@ export function useChatExecutionControls({
       },
     }));
     releaseCancelling(identity);
-    setDetachingTurns((current) => (
-      current.filter((item) => runControlKey(item) !== key)
-    ));
-  }, [releaseCancelling]);
+    releaseDetaching(identity);
+  }, [releaseCancelling, releaseDetaching]);
 
   const requestRunCancel = useCallback(async (turnId: string): Promise<RunCancelOutcome> => {
     const sessionId = String(currentSessionId || '').trim();
     const normalizedTurnId = String(turnId || '').trim();
     if (!sessionId || !normalizedTurnId) return 'ignored';
     const identity = { sessionId, turnId: normalizedTurnId };
-    const key = runControlKey(identity);
-    if (cancellingKeysRef.current.has(key)) return 'ignored';
-    cancellingKeysRef.current.add(key);
-    setCancellingTurns((current) => (
-      current.some((item) => runControlKey(item) === key)
-        ? current
-        : [...current, identity]
-    ));
+    if (!beginCancelling(identity)) return 'ignored';
     try {
       const response = await messagesApi.cancelRun(USER_ID, sessionId, {
         reason: 'user_cancel',
@@ -122,17 +112,7 @@ export function useChatExecutionControls({
       }
       const state = String(response.data?.status || '').trim().toLowerCase();
       if (isTerminalRunState(state)) {
-        setExecutionControlBySession((current) => ({
-          ...current,
-          [sessionId]: {
-            ...(current[sessionId] || {}),
-            [normalizedTurnId]: {
-              state,
-              label: null,
-            },
-          },
-        }));
-        releaseCancelling(identity);
+        settleTurnFromHistory(sessionId, normalizedTurnId, state);
         return 'settled';
       }
       return 'pending';
@@ -142,29 +122,28 @@ export function useChatExecutionControls({
       releaseCancelling(identity);
       return 'failed';
     }
-  }, [currentSessionId, releaseCancelling, t]);
+  }, [beginCancelling, currentSessionId, releaseCancelling, settleTurnFromHistory, t]);
 
   const requestRunDetach = useCallback(async (turnId: string) => {
     const sessionId = String(currentSessionId || '').trim();
     const normalizedTurnId = String(turnId || '').trim();
     if (!sessionId || !normalizedTurnId) return;
     const identity = { sessionId, turnId: normalizedTurnId };
-    const key = runControlKey(identity);
-    if (detachingTurns.some((item) => runControlKey(item) === key)) return;
-    setDetachingTurns((current) => [...current, identity]);
+    if (!beginDetaching(identity)) return;
     try {
-      await messagesApi.detachRun(USER_ID, sessionId, {
+      const response = await messagesApi.detachRun(USER_ID, sessionId, {
         reason: 'user_detach',
         turnId: normalizedTurnId,
       });
+      if (response.success && response.data?.status === 'detaching'
+        && response.data.session_id === sessionId && response.data.detach_anchor_turn_id === normalizedTurnId) {
+        return;
+      }
     } catch (error) {
       console.error(error);
-      toast.error(t('chat.trace.detachFailed'));
-      setDetachingTurns((current) => (
-        current.filter((item) => runControlKey(item) !== key)
-      ));
     }
-  }, [currentSessionId, detachingTurns, t]);
+    if (releaseDetaching(identity)) toast.error(t('chat.trace.detachFailed'));
+  }, [beginDetaching, currentSessionId, releaseDetaching, t]);
 
   const handleTurnExecutionControlEvent = useCallback((input: unknown) => {
     const parsed = executionControlSchema.safeParse(input);
@@ -175,7 +154,6 @@ export function useChatExecutionControls({
     const state = String(payload?.state || '').trim().toLowerCase();
     if (!sessionId || !turnId || !state) return;
     const identity = { sessionId, turnId };
-    const key = runControlKey(identity);
 
     setExecutionControlBySession((current) => ({
       ...current,
@@ -189,31 +167,15 @@ export function useChatExecutionControls({
     }));
 
     if (state === 'cancelling') {
-      cancellingKeysRef.current.add(key);
-      setCancellingTurns((current) => (
-        current.some((item) => runControlKey(item) === key)
-          ? current
-          : [...current, identity]
-      ));
-      return;
-    }
-
-    if (state === 'detaching') {
-      setDetachingTurns((current) => (
-        current.some((item) => runControlKey(item) === key)
-          ? current
-          : [...current, identity]
-      ));
-      return;
-    }
-
-    if (isTerminalRunState(state)) {
+      releaseDetaching(identity);
+      beginCancelling(identity);
+    } else if (state === 'detaching') {
+      beginDetaching(identity);
+    } else if (isTerminalRunState(state)) {
       releaseCancelling(identity);
-      setDetachingTurns((current) => (
-        current.filter((item) => runControlKey(item) !== key)
-      ));
+      releaseDetaching(identity);
     }
-  }, [releaseCancelling]);
+  }, [beginCancelling, beginDetaching, releaseCancelling, releaseDetaching]);
 
   return {
     cancellingTurnIds,

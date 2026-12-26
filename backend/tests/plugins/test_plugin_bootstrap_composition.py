@@ -168,7 +168,7 @@ async def test_early_external_hook_and_skill_survive_later_modules_and_owner_unl
     result = await app.context.skills.skill_runner.execute(skill_name, arguments=["fresh notes"])
     assert result.success
     assert "Summarize fresh notes." in result.content
-    app.tools.refresh_skills()
+    app.tools.register_skill_index({})
     assert app.tools.is_skill(skill_name)
 
     await manager.unload_connection_async(connection.connection_id)

@@ -5,8 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..action_claims import requires_claim_review
+from ..tool_metadata import ToolEffectClass
 from ..evidence import ToolExecutionEvidence
 from ..journal import AgentRunJournal
+from ..model_attempt import ModelDecision
 from ..reasoning import ReasoningPolicy, ReasoningState
 from ..run_plan_port import RunPlanReader
 from ..model_context_port import ModelContextPort
@@ -22,7 +25,19 @@ class FunctionCallingStepState:
     effective_system_prompt: str
     tools: list[dict[str, Any]]
     selected_tool_names: list[str] = field(default_factory=list)
+    required_tool_names: set[str] = field(default_factory=set)
+    pending_tool_names: set[str] = field(default_factory=set)
     iteration: int = 0
+    owner_id: str = ""
+    execution_preset: str = "chat"
+    execution_agent_id: str = "chat_agent"
+    session_id: str | None = None
+    requires_authorization: bool = False
+    allow_memory_lookup: bool = True
+    instruction_version: int = 0
+    active_instruction_count: int = 1
+    owner_input: str = field(default="", repr=False)
+    stop_reason: str | None = None
     tool_failures: list[dict[str, Any]] = field(default_factory=list)
     chat_attachments: list[dict[str, Any]] = field(default_factory=list)
     message_payload: dict[str, Any] = field(default_factory=dict)
@@ -31,8 +46,6 @@ class FunctionCallingStepState:
     consecutive_failed_tool_iterations: int = 0
     all_tools_failed: bool = False
     failed_tool_call_fingerprints: set[str] = field(default_factory=set)
-    failure_signature_counts: dict[str, int] = field(default_factory=dict)
-    repeated_blocker_tool_names: set[str] = field(default_factory=set)
     suppressed_tool_names: set[str] = field(default_factory=set)
     contextual_resident_tools: set[str] = field(default_factory=set)
     model_capabilities: ModelCapabilityProfile | None = None
@@ -48,6 +61,18 @@ class FunctionCallingStepState:
     model_context_port: ModelContextPort | None = None
     model_context_turn_id: str | None = None
     verify_personal_fact: bool = False
+
+    @property
+    def hold_answer(self) -> bool:
+        """A stateful call needs review even if the initial wording did not predict it."""
+        return requires_claim_review(self.owner_input) or any(
+            item.uncertain or item.effect_class != ToolEffectClass.READ_ONLY.value
+            for item in self.tool_evidence
+        )
+
+    def decision(self, reason: str) -> ModelDecision:
+        """Capture the active instruction revision before any provider attempt."""
+        return ModelDecision(self.journal, self.iteration, self.instruction_version, reason)
 
 
 @dataclass(slots=True)

@@ -16,6 +16,7 @@ class AgentRunEventType(str, Enum):
     STEP_STARTED = "step_started"
     REASONING_POLICY_RESOLVED = "reasoning_policy_resolved"
     REASONING_DEPTH_CHANGED = "reasoning_depth_changed"
+    MODEL_ATTEMPT = "model_attempt"
     MODEL_OUTPUT = "model_output"
     TOOL_CALL_REQUESTED = "tool_call_requested"
     TOOL_EFFECT_ADMITTED = "tool_effect_admitted"

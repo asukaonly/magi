@@ -877,6 +877,7 @@ class ChatSessionControlMixin:
         self,
         *,
         session_id: str,
+        user_id: str,
         requested_by: str,
         reason: str = "user_detach",
         anchor_turn_id: str | None = None,
@@ -885,16 +886,15 @@ class ChatSessionControlMixin:
 
         async with self._chat_execution_admission_boundary():
             active_run = self._session_run_coordinator.request_detach(
-                session_id=session_id,
-                requested_by=requested_by,
-                reason=reason,
+                session_id, user_id=user_id, anchor_turn_id=anchor_turn_id,
+                requested_by=requested_by, reason=reason,
             )
             if active_run is None:
                 return None
         await self._postprocess_service.emit_execution_control_notification(
-            user_id=self.agent_id,
+            user_id=user_id,
             session_id=session_id,
-            turn_id=anchor_turn_id or active_run.root_turn_id,
+            turn_id=active_run.root_turn_id,
             run_id=active_run.run_id,
             state="detaching",
             can_cancel=False,
@@ -907,7 +907,7 @@ class ChatSessionControlMixin:
             "status": "detaching",
             "detach_reason": reason,
             "detach_requested_by": requested_by,
-            "detach_anchor_turn_id": anchor_turn_id,
+            "detach_anchor_turn_id": active_run.root_turn_id,
         }
 
 
@@ -924,7 +924,7 @@ async def _cancel_child_runs(
         from magi.tools.registry import tool_registry
 
         agent_tool = tool_registry.get_tool("agent")
-        coordinator = getattr(agent_tool, "_manager", None)
+        coordinator = getattr(agent_tool, "coordinator", None)
         cancel_children = getattr(coordinator, "cancel_run_workers", None)
         if not callable(cancel_children):
             return []

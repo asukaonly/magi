@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Callable
+from copy import deepcopy
 from enum import Enum
 from typing import Annotated, Any, Dict, List, Literal, Optional
 
@@ -122,11 +123,7 @@ class ToolSchema(BaseModel):
     examples: List[Dict[str, Any]] = Field(
         default_factory=list, description="Usage examples"
     )
-    timeout: int = Field(default=30, description="Timeout in seconds")
-    retry_on_failure: bool = Field(
-        default=False, description="Whether to retry on failure"
-    )
-    max_retries: int = Field(default=3, description="Maximum retry count")
+    timeout: float = Field(default=30.0, gt=0, allow_inf_nan=False, description="Execution ceiling in seconds")
     requires_auth: bool = Field(
         default=False, description="Whether authentication required"
     )
@@ -175,7 +172,7 @@ class ToolSchema(BaseModel):
     def json_input_schema(self) -> dict[str, JsonValue]:
         """Return the complete JSON Schema consumed by invocation and model APIs."""
         if self.input_schema is not None:
-            return self.input_schema
+            return deepcopy(self.input_schema)
         properties: dict[str, JsonValue] = {}
         required: list[JsonValue] = []
         types = {"float": "number", "file": "string"}

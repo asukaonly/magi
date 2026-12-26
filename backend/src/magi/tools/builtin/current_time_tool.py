@@ -64,7 +64,6 @@ class CurrentTimeTool(Tool):
                 ),
             ],
             timeout=5,
-            retry_on_failure=False,
             dangerous=False,
             effect_replay_policy="read_only",
             tags=["system", "time", "clock", "read_only"],

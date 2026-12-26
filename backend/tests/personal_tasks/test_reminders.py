@@ -92,6 +92,12 @@ async def test_agent_corrects_invalid_reminder_before_any_write_and_schedules_ex
     assert result.success and not result.data["reminders_pending"]
     item = result.data["item"]
     assert item["reminder_revision"] == item["reminder_synced_revision"] == 1
+    from magi.agent.execution.action_binding import bind_actions
+
+    confirmed = bind_actions("personal_task_update", command, success=True, result=result.data,
+                             user_id="local_user", session_id="session", workspace=None)
+    assert [receipt.kind for receipt in confirmed if receipt.confirmed] == ["task", "reminder"]
+    assert confirmed[1].instant == instant
     replay = await tool.execute(command, context)
     assert replay.success and replay.data["replayed"]
     assert len(scheduled) == 1

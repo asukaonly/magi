@@ -7,9 +7,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from magi_plugin_sdk.run_trigger import RunTrigger
+
+if TYPE_CHECKING:
+    from ..background.contracts import BackgroundTask
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,12 +38,25 @@ class BatchRunIdentity:
             raise ValueError("Batch trigger must contain a lease owner")
         return cls(job_id=job_id, lease_owner=lease_owner)
 
+    def owns(self, task: BackgroundTask, job: BatchJob) -> bool:
+        """Use one origin check for dispatch, recovery, settlement and reporting."""
+        spec = task.spec
+        return (
+            task.task_id == self.lease_owner and self.job_id == job.job_id
+            and spec.user_id == job.owner and spec.session_id == job.origin_session_id
+            and spec.origin_turn_id == job.origin_turn_id
+            and spec.workspace_path == job.seed_spec.get("root")
+            and spec.execution_preset == "batch" and not spec.allow_memory_lookup
+            and spec.trigger is not None and spec.trigger.requester == job.owner
+        )
+
 
 class BatchJobStatus(str, Enum):
     PLANNING = "planning"
     RUNNING = "running"
     PAUSED = "paused"
     RECONCILING = "reconciling"
+    PARTIAL = "partial"
     DONE = "done"
     FAILED = "failed"
 
@@ -64,7 +82,6 @@ class BatchJob:
     owner: str
     origin_session_id: str
     origin_turn_id: str
-    handler_ref: str
     handler_config: dict[str, Any]
     seed_spec: dict[str, Any]
     status: BatchJobStatus
@@ -87,19 +104,28 @@ class BatchItem:
     review_reason: str | None
     review_decision: dict[str, Any] | None
     lease_owner: str | None
-    lease_expires_at_ms: int | None
     updated_at_ms: int
 
 
-@dataclass(frozen=True, slots=True)
-class ItemOutcome:
-    """An agent-reported result for one item, consumed by update_items."""
+class ItemOutcome(BaseModel):
+    """A typed item report. Lease control and scheduling state belong to the host."""
 
-    item_id: str
-    status: BatchItemStatus
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    item_id: str = Field(min_length=1)
+    status: Literal[BatchItemStatus.DONE, BatchItemStatus.FAILED, BatchItemStatus.SKIPPED, BatchItemStatus.NEEDS_REVIEW]
     result: dict[str, Any] | None = None
     review_reason: str | None = None
     error: str | None = None
+
+    @field_validator("result")
+    @classmethod
+    def _valid_key(cls, result: dict[str, Any] | None) -> dict[str, Any] | None:
+        if result and "dedup_key" in result and (
+            not isinstance(result["dedup_key"], str) or not result["dedup_key"].strip()
+        ):
+            raise ValueError("A deduplication key must be a non-empty string")
+        return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,5 +134,4 @@ class ReconcileReport:
     counts: dict[str, int]
     total: int
     conflicts: list[tuple[str, str]]
-    reclaimed_leases: int
     complete: bool

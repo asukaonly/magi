@@ -148,22 +148,17 @@ async def test_command_failure_result_does_not_emit_missing_invocation_id(chat_s
 
 
 @pytest.mark.asyncio
-async def test_background_pending_message_attach_updates_payload(chat_surface) -> None:
+async def test_background_pending_message_publishes_a_manageable_handle_once(chat_surface) -> None:
     service, store, notifier = chat_surface
 
-    message_id = await service.create_background_task_pending_message(
-        user_id="u1",
+    message_id = service.allocate_message_id()
+    await service.create_background_task_pending_message(
+        task_id="task-1", message_id=message_id, user_id="u1",
         session_id="s1",
         title="/deep-scan",
         trigger_source="manual",
         skill_name="deep-scan",
         invocation_text="/deep-scan",
-    )
-    await service.attach_background_task_id(
-        user_id="u1",
-        session_id="s1",
-        message_id=message_id,
-        task_id="task-1",
     )
 
     record = store.messages[message_id]
@@ -172,4 +167,4 @@ async def test_background_pending_message_attach_updates_payload(chat_surface) -
     assert record.content_text == "[Background task] /deep-scan\n(running…)"
     assert payload["background_task_id"] == "task-1"
     assert store.bumped_sessions == ["s1"]
-    assert notifier.upserts == [("u1", "s1", message_id), ("u1", "s1", message_id)]
+    assert notifier.upserts == [("u1", "s1", message_id)]

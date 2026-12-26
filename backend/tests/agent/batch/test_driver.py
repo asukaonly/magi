@@ -1,10 +1,10 @@
-import sqlite3
+from magi.db.runner import run_upgrade_database
 import time
 from types import SimpleNamespace
 
 import pytest
 
-from magi.agent.background import BackgroundTaskSpec
+from magi.agent.background import BackgroundTaskSpec, BackgroundTaskStatus
 from magi.agent.batch.contracts import BatchItemStatus, BatchJobStatus, BatchRunIdentity
 from magi.agent.batch.driver import BatchDriver
 from magi.agent.batch.store import BatchStore
@@ -12,35 +12,12 @@ from magi.agent.batch.tool_selection import (
     BatchToolSelectionError,
     default_batch_tool_names,
 )
-from magi.tools.platform_tools import native_shell_tool_name
-
-_SCHEMA = """
-CREATE TABLE batch_job (
-    job_id TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL,
-    origin_session_id TEXT NOT NULL DEFAULT '', origin_turn_id TEXT NOT NULL DEFAULT '',
-    handler_ref TEXT NOT NULL, handler_config TEXT NOT NULL DEFAULT '{}',
-    seed_spec TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL,
-    batch_size INTEGER NOT NULL DEFAULT 15, concurrency INTEGER NOT NULL DEFAULT 1,
-    max_attempts INTEGER NOT NULL DEFAULT 3,
-    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
-);
-CREATE TABLE batch_item (
-    job_id TEXT NOT NULL, item_id TEXT NOT NULL, input TEXT NOT NULL DEFAULT '{}',
-    status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT,
-    review_reason TEXT, review_decision TEXT, lease_owner TEXT, lease_expires_at_ms INTEGER,
-    updated_at_ms INTEGER NOT NULL, PRIMARY KEY (job_id, item_id)
-);
-CREATE INDEX idx_batch_item_job_status ON batch_item(job_id, status);
-"""
 
 
 @pytest.fixture
 def store(tmp_path):
     db = tmp_path / "batch.db"
-    conn = sqlite3.connect(db)
-    conn.executescript(_SCHEMA)
-    conn.commit()
-    conn.close()
+    run_upgrade_database("batch", db)
     return BatchStore(db_path=str(db))
 
 
@@ -48,9 +25,10 @@ async def _job(store, n, **over):
     handler_config = over.pop("handler_config", {"prompt": "PROMPT-X"})
     job = await store.create_job(
         title="movies", owner="alice", origin_session_id="s", origin_turn_id="u",
-        handler_ref="inline", handler_config=handler_config, seed_spec={}, **over,
+        handler_config=handler_config, seed_spec=over.pop("seed_spec", {}), **over,
     )
     await store.add_items(job.job_id, [{"path": f"/{i}.mkv"} for i in range(n)])
+    await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
     return await store.get_job(job.job_id)
 
 
@@ -84,9 +62,10 @@ async def test_kickoff_builds_correct_spec(store):
     enqueued = []
 
     class FakeManager:
+        accepting_work = True
         max_concurrent = 4
 
-        async def enqueue(self, spec):
+        async def enqueue(self, spec, *, task_id):
             enqueued.append(spec)
 
     driver = _driver(FakeManager(), store)
@@ -98,10 +77,9 @@ async def test_kickoff_builds_correct_spec(store):
     assert "PROMPT-X" in spec.goal  # handler prompt injected
     assert job.job_id in spec.goal  # job_id for the write-back tool
     assert "batch_item_update" in spec.selected_tools  # write-back tool present
-    native_shell = native_shell_tool_name()
-    non_native_shell = "bash" if native_shell == "powershell" else "powershell"
-    assert native_shell in spec.selected_tools
-    assert non_native_shell not in spec.selected_tools
+    assert spec.execution_preset == "batch"
+    assert "file_read" in spec.selected_tools
+    assert not set(spec.selected_tools) & {"bash", "powershell"}
     assert spec.user_id == "alice"  # identity from job
     # ADR-0004 P3: batch also speaks RunTrigger (additive).
     assert spec.trigger is not None
@@ -134,14 +112,19 @@ async def test_on_terminal_ignores_forged_batch_markers_without_persisted_identi
     factory.assert_not_called()
     manager.enqueue.assert_not_awaited()
     assert await store.list_by_status(job.job_id, BatchItemStatus.PENDING) == items
-    assert (await store.get_job(job.job_id)).status == BatchJobStatus.PLANNING
+    assert (await store.get_job(job.job_id)).status == BatchJobStatus.RUNNING
 
 
 class _Mgr:
+    accepting_work = True
+
+    async def get_task(self, task_id):
+        return None
+
     def __init__(self, max_concurrent=4):
         self.max_concurrent = max_concurrent
         self.enqueued = []
-    async def enqueue(self, spec):
+    async def enqueue(self, spec, *, task_id):
         self.enqueued.append(spec)
 
 
@@ -150,10 +133,10 @@ class _Mgr:
     "global_cap,requested,expected", [(None, 10, 1), (1, 10, 1), (4, 10, 3), (5, 10, 4), (4, 2, 2)]
 )
 async def test_kickoff_respects_configured_pool_and_requested_concurrency(
-    store, global_cap, requested, expected
+    store, global_cap, requested, expected, runtime_paths_with_schema
 ):
     from unittest.mock import AsyncMock
-    from magi.agent.background.manager import BackgroundTaskManager
+    from magi.agent.background import BackgroundTaskAdmissionBlockedError, BackgroundTaskManager, BackgroundTaskStore
     from magi.config.models import BackgroundTasksSettings
 
     settings = (
@@ -164,11 +147,20 @@ async def test_kickoff_respects_configured_pool_and_requested_concurrency(
     if global_cap is None:
         assert settings.max_concurrent == 2
     manager = BackgroundTaskManager(
-        store=object(), run_fn=AsyncMock(), max_concurrent=settings.max_concurrent
+        store=BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path)),
+        run_fn=AsyncMock(), settings=settings,
     )
     manager.enqueue = AsyncMock()
     job = await _job(store, 20, batch_size=2, concurrency=requested)
-    assert await _driver(manager, store).kickoff(job.job_id) == expected
+    driver = _driver(manager, store)
+    with pytest.raises(BackgroundTaskAdmissionBlockedError):
+        await driver.kickoff(job.job_id)
+    assert not await store.lease_owners(job.job_id)
+    await manager.start()
+    try:
+        assert await driver.kickoff(job.job_id) == expected
+    finally:
+        await manager.stop()
     assert manager.enqueue.await_count == expected
     running = await store.list_by_status(job.job_id, BatchItemStatus.RUNNING)
     assert len(running) == 2 * expected
@@ -191,9 +183,8 @@ async def test_resume_running_jobs_refills(store):
     # (a fresh lease taken just before the crash — the realistic case). Lease at
     # the real wall-clock now with the full TTL so the expiry is genuinely in the
     # FUTURE relative to resume's _now_ms() — i.e. reconcile_scan would NOT reclaim
-    # it, so only the force-requeue path can re-drive these items.
-    await store.lease_next_batch(job.job_id, limit=2, lease_owner="dead",
-                                 lease_ttl_ms=30*60*1000, now_ms=int(time.time()*1000))
+    # it. Only a missing durable owner permits re-dispatch.
+    await store.lease_next_batch(job.job_id, limit=2, lease_owner="dead", now_ms=int(time.time()*1000))
     mgr = _Mgr(max_concurrent=4)
     d = _driver(mgr, store)
     n = await d.resume_running_jobs()
@@ -202,7 +193,7 @@ async def test_resume_running_jobs_refills(store):
     # The orphaned items (their run died with the process) must be re-driven, NOT
     # left stranded under the dead lease. With reconcile-only resume the non-expired
     # lease is never reclaimed, so these 2 stay 'running' under lease_owner='dead'
-    # forever — this assertion catches that and only passes with force-requeue.
+    # forever. A missing durable owner can be released immediately.
     leftover_dead = [
         i for i in await store.list_by_status(job.job_id, BatchItemStatus.RUNNING)
         if i.lease_owner == "dead"
@@ -215,7 +206,7 @@ async def test_resume_running_jobs_refills(store):
     "requested_tool",
     [
         "missing-tool",
-        "bash" if native_shell_tool_name() == "powershell" else "powershell",
+        "bash", "powershell",
     ],
 )
 async def test_kickoff_rejects_invalid_tools_before_leasing(
@@ -274,10 +265,32 @@ async def test_terminal_uses_persisted_trigger_despite_goal_markers(store):
     assert first_identity.job_id == job.job_id
     assert first_identity.lease_owner != sibling_identity.lease_owner
 
-    await driver.on_terminal(SimpleNamespace(spec=restored))
+    terminal = SimpleNamespace(
+        spec=restored, task_id=first_identity.lease_owner, status=BackgroundTaskStatus.FAILED,
+    )
+    await driver.on_terminal(terminal)
+    await driver.on_terminal(terminal)
 
     running = await store.list_by_status(job.job_id, BatchItemStatus.RUNNING)
     owners = {item.lease_owner for item in running}
     assert first_identity.lease_owner not in owners
     assert sibling_identity.lease_owner in owners
     assert len(manager.enqueued) == 3
+
+
+@pytest.mark.asyncio
+async def test_batch_workspace_remains_bound_to_persisted_seed(store, tmp_path):
+    root = tmp_path.resolve() / "workspace"
+    root.mkdir()
+    job = await _job(store, 1, seed_spec={"source": "fs", "root": str(root)})
+    manager = _Mgr()
+    driver = _driver(manager, store)
+    assert await driver.kickoff(job.job_id) == 1
+    spec = manager.enqueued[0]
+    assert spec.workspace_path == str(root)
+    task = SimpleNamespace(task_id=BatchRunIdentity.from_trigger(spec.trigger).lease_owner, spec=spec)
+    await driver.verify_lease(task)
+    root.rename(tmp_path / "original")
+    root.symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(PermissionError, match="workspace"):
+        await driver.verify_lease(task)

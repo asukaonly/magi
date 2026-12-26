@@ -518,3 +518,17 @@ async def test_native_phone_and_speaker_receipts_survive_restart(mysql_chat, out
         await insert_outbound_deliveries(db, content=content, plan=plan, now_ms=201)
         await db.commit()
     await exercise_speech_and_text_delivery(store, content=content, plan=plan, outcome=outcome)
+
+
+async def test_completed_transcripts_require_the_exact_owner_and_active_turn(mysql_chat):
+    store, _, _ = mysql_chat
+    await create_turn(store)
+    read = store.load_completed_transcripts
+    assert await read(user_id="u1", session_id="s1", turn_ids=("t1",)) == {}
+    turn = await store.get_turn("t1")
+    await store.upsert_turn(replace(turn, status="completed"))
+    rows = await read(user_id="u1", session_id="s1", turn_ids=("t1", "missing"))
+    assert len(rows["t1"]) == 1 and rows["t1"][0].user_id == "u1"
+    assert await read(user_id="u2", session_id="s1", turn_ids=("t1",)) == {}
+    await store.upsert_turn(replace(turn, status="completed", superseded_by_turn_id="new"))
+    assert await read(user_id="u1", session_id="s1", turn_ids=("t1",)) == {}

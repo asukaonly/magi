@@ -2,11 +2,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import examples from '../../../contracts/api/frontend-config-examples.json';
 import { api } from '@/api/client';
 import { ApiContractError, parseConfigResponse, parseOnboardingStatusResponse, parseOnboardingTemplateResponse } from '@/api/config-contract';
-import { configApi } from '@/api/modules/config';
+import { configApi, DEFAULT_SYSTEM_CONFIG } from '@/api/modules/config';
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('production configuration contracts', () => {
+  it('keeps each scenario’s capabilities, limits and provider options independent', () => {
+    const { selections } = DEFAULT_SYSTEM_CONFIG.llm;
+    const defaults = Object.values(selections);
+    for (const key of ['capabilities', 'limits', 'provider_options'] as const) {
+      expect(new Set(defaults.map((item) => item[key])).size).toBe(defaults.length);
+    }
+    expect(selections.embedding.capabilities.embedding).toBe(true);
+    expect(selections.image_generation.capabilities.image_output).toBe(true);
+    expect(selections.core.capabilities.embedding).toBe(false);
+    expect(selections.core.capabilities.image_output).toBe(false);
+  });
+
   it('reads actual Pydantic serialization including nullable credentials and defaults', () => {
     const response = parseConfigResponse(examples.config);
     expect(response.success).toBe(true);

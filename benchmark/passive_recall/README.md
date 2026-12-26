@@ -166,7 +166,10 @@ Changing encoders requires rebuilding the corresponding vectors.
 
 Use a loopback OpenAI-compatible endpoint with native tool support. This run
 creates fresh sessions over the same synthetic records and passes a typed
-owner message through `ChatTaskAgent.admit_context` with the Echo persona.
+owner message through the production `ChatTaskAgent.execution_scope` and
+admission with the Xiaoman persona. The offline development test uses a
+separate synthetic corpus and mock transport. Keep the frozen 130 questions
+and their answer key out of development prompts and tuning.
 The harness exposes only `memory_query`. Production admission and the agent
 loop decide whether to read memory. The harness never supplies answer keys,
 forces calls or injects preselected records. This skips desktop transport,
@@ -197,8 +200,10 @@ The JSONL separates admission flags (`allow_memory_lookup`, `explicit`,
 `verify_personal_fact`) from calls that reached the registered tool
 (`registered_tool_invocations`). It includes original IDs at the tool boundary,
 delivered text at the model boundary, provider request metadata and the final
-answer. Reports created before owner admission cannot be resumed into this
-run. Earlier reports skipped admission when constructing requests. A completed
+answer. Use only reports from the same scoped admission version. Earlier runs
+could complete with a denied lookup. The scorer and resumption share one
+failure rule including local retrieval timeouts. A successful empty search
+remains distinct from a refused or failed search. A completed
 turn can still be wrong. Compare each answer to the independent rubric and
 actual delivered evidence. The offline scorer accepts known whole answers only.
 Review free-form replies, conditions, added claims and source attribution by

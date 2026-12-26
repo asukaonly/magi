@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { getErrorMessage } from '@/utils/error-handler';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -19,11 +18,8 @@ import {
 import { mcpApi } from '@/api/modules/mcp';
 import type {
   MCPServerCreatePayload,
-  MCPAvailableTool,
   MCPServerLogs,
   MCPServerStatus,
-  MCPTransport,
-  MCPTransportKind,
 } from '@/api/modules/mcp';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -51,47 +47,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useCenterRefresh } from '@/hooks/useCenterRefresh';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 
-type DraftState = {
-  revision: string;
-  id: string;
-  name: string;
-  description: string;
-  enabled: boolean;
-  autostart: boolean;
-  transportKind: MCPTransportKind;
-  command: string;
-  argsText: string;
-  envText: string;
-  url: string;
-  headersText: string;
-  callTimeoutMs: number;
-  initTimeoutMs: number;
-  maxRestartAttempts: number;
-  toolInclude: string[] | null;
-  availableTools: MCPAvailableTool[];
-  toolOverridesJson: string;
-};
-
-const EMPTY_DRAFT: DraftState = {
-  revision: '',
-  id: '',
-  name: '',
-  description: '',
-  enabled: true,
-  autostart: false,
-  transportKind: 'stdio',
-  command: '',
-  argsText: '',
-  envText: '',
-  url: '',
-  headersText: '',
-  callTimeoutMs: 60000,
-  initTimeoutMs: 15000,
-  maxRestartAttempts: 5,
-  toolInclude: null,
-  availableTools: [],
-  toolOverridesJson: '{}',
-};
+import { buildPayload, draftFromServer, draftsFromImportJson, EMPTY_DRAFT, type DraftState } from './mcpDraft';
 
 const STATE_BADGE: Record<MCPServerStatus['state'], string> = {
   connected: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:status-success',
@@ -99,156 +55,6 @@ const STATE_BADGE: Record<MCPServerStatus['state'], string> = {
   disconnected: 'bg-muted text-muted-foreground border-muted-foreground/20',
   disabled: 'bg-muted text-muted-foreground border-muted-foreground/20',
   error: 'bg-destructive/15 text-destructive border-destructive/30 dark:status-error',
-};
-
-const draftFromServer = (server: MCPServerStatus): DraftState => {
-  const base: DraftState = {
-    ...EMPTY_DRAFT,
-    id: server.id,
-    revision: server.revision,
-    name: server.name,
-    description: server.description ?? '',
-    enabled: server.enabled,
-    autostart: server.autostart,
-    callTimeoutMs: server.runtime.call_timeout_ms,
-    initTimeoutMs: server.runtime.init_timeout_ms,
-    maxRestartAttempts: server.runtime.max_restart_attempts,
-    toolInclude: server.tools?.include ?? null,
-    availableTools: server.available_tools ?? [],
-    toolOverridesJson: JSON.stringify(server.tool_overrides ?? {}, null, 2),
-  };
-  if (server.transport.kind === 'stdio') {
-    return {
-      ...base,
-      transportKind: 'stdio',
-      command: server.transport.command,
-      argsText: (server.transport.args ?? []).join(' '),
-      envText: kvToText(server.transport.env ?? {}),
-    };
-  }
-  return {
-    ...base,
-    transportKind: 'http',
-    url: server.transport.url,
-    headersText: kvToText(server.transport.headers ?? {}),
-  };
-};
-
-const kvToText = (obj: Record<string, string>): string =>
-  Object.entries(obj)
-    .map(([k, v]) => `${k}=${v}`)
-    .join('\n');
-
-const parseKVText = (text: string): Record<string, string> => {
-  const out: Record<string, string> = {};
-  for (const line of text.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const idx = trimmed.indexOf('=');
-    if (idx === -1) continue;
-    const key = trimmed.slice(0, idx).trim();
-    const value = trimmed.slice(idx + 1).trim();
-    if (key) out[key] = value;
-  }
-  return out;
-};
-
-const buildPayload = (
-  draft: DraftState,
-): { payload: MCPServerCreatePayload; error?: never } | { payload: null; error: 'command' | 'url' | 'tool_overrides' } => {
-  let transport: MCPTransport;
-  if (draft.transportKind === 'stdio') {
-    const args = draft.argsText.trim().split(/\s+/).filter(Boolean);
-    if (!draft.command.trim()) {
-      return { payload: null, error: 'command' };
-    }
-    transport = {
-      kind: 'stdio',
-      command: draft.command.trim(),
-      args,
-      cwd: '',
-      env: parseKVText(draft.envText),
-    };
-  } else {
-    if (!draft.url.trim()) {
-      return { payload: null, error: 'url' };
-    }
-    transport = {
-      kind: 'http',
-      url: draft.url.trim(),
-      headers: parseKVText(draft.headersText),
-    };
-  }
-
-  let toolOverrides: MCPServerCreatePayload['tool_overrides'];
-  if (draft.toolOverridesJson.trim() && draft.toolOverridesJson.trim() !== '{}') {
-    try {
-      const parsed: unknown = JSON.parse(draft.toolOverridesJson);
-      toolOverrides = z.record(z.string(), z.object({
-        dangerous: z.boolean().nullish(),
-        risk: z.enum(['low', 'medium', 'high', 'destructive']).nullish(),
-      }).strict()).parse(parsed);
-    } catch {
-      return { payload: null, error: 'tool_overrides' };
-    }
-  }
-
-  return {
-    payload: {
-      server: {
-        id: draft.id.trim(),
-        name: draft.name.trim() || draft.id.trim(),
-        description: draft.description,
-        enabled: draft.enabled,
-        autostart: draft.autostart,
-      },
-      transport,
-      runtime: {
-        call_timeout_ms: draft.callTimeoutMs,
-        init_timeout_ms: draft.initTimeoutMs,
-        max_restart_attempts: draft.maxRestartAttempts,
-      },
-      tools: { include: draft.toolInclude },
-      tool_overrides: toolOverrides,
-    },
-  };
-};
-
-// -----------------------------------------------------------------------
-// Import: try to parse `mcp.json` or `claude_desktop_config.json` shape
-// and produce a list of partial drafts. Both shapes share an
-// `mcpServers: { <id>: { command, args, env, url, headers } }` structure.
-// -----------------------------------------------------------------------
-
-const draftsFromImportJson = (raw: unknown): DraftState[] => {
-  if (!raw || typeof raw !== 'object') return [];
-  const obj = raw as Record<string, unknown>;
-  const root = (obj.mcpServers ?? obj.servers ?? obj) as Record<string, unknown>;
-  if (!root || typeof root !== 'object') return [];
-  const drafts: DraftState[] = [];
-  for (const [id, val] of Object.entries(root)) {
-    if (!val || typeof val !== 'object') continue;
-    const v = val as Record<string, unknown>;
-    const next: DraftState = { ...EMPTY_DRAFT, id, name: id };
-    if (typeof v.command === 'string') {
-      next.transportKind = 'stdio';
-      next.command = v.command;
-      next.argsText = Array.isArray(v.args) ? (v.args as unknown[]).join(' ') : '';
-      next.envText = v.env && typeof v.env === 'object'
-        ? kvToText(v.env as Record<string, string>)
-        : '';
-    } else if (typeof v.url === 'string') {
-      next.transportKind = 'http';
-      next.url = v.url;
-      next.headersText = v.headers && typeof v.headers === 'object'
-        ? kvToText(v.headers as Record<string, string>)
-        : '';
-    } else {
-      continue;
-    }
-    drafts.push(next);
-  }
-  return drafts;
 };
 
 interface ServerEditorDrawerProps {
@@ -443,7 +249,16 @@ const ServerEditorDrawer: React.FC<ServerEditorDrawerProps> = ({
                     <Input
                       value={draft.argsText}
                       onChange={(e) => setDraft({ ...draft, argsText: e.target.value })}
-                      placeholder="-y @modelcontextprotocol/server-everything"
+                      placeholder='["-y", "@modelcontextprotocol/server-everything"]'
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-muted-foreground">
+                      {t('settings.mcp.editor.cwd')}
+                    </span>
+                    <Input
+                      value={draft.cwd}
+                      onChange={(e) => setDraft({ ...draft, cwd: e.target.value })}
                     />
                   </label>
                   <label className="block">

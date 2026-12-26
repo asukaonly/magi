@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from magi.control.run_control import DetachSignal, RetractRequested
+from magi.control.run_control import RetractRequested
 from magi.agent.runtime.contracts import FactRecord
 from magi.core.logger import get_logger
 from magi.agent.run_triggers import build_user_message_trigger
@@ -36,7 +36,6 @@ class SessionRunCoordinator(SessionRunLifecycleMixin, SessionRunTurnQueueMixin):
         conversation_log: object | None = None,
     ) -> None:
         self._run_store = run_store or SessionRunStore()
-        self._detach_signals: dict[str, DetachSignal] = {}
         self._delivery_dispatcher = delivery_dispatcher
         # When wired, the optional ConversationLog
         # ``request_message_retract`` appends a message_redacted event

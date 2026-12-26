@@ -22,12 +22,14 @@ from ....utils.model_context_messages import (
 from ...message_utils import append_latest_user_message
 from ....llm.window_budget import ContextWindowUsage, build_context_window_budget
 from ....llm.model_context import ModelContextProfile, ResolvedModel, unknown_model_context
-from ....tools.system_tools import resolve_resident_system_tools
+from ..model_capabilities import ModelCapabilityProfile
+from .tool_surface import fit_tool_surface
 from ..attachment_resolver import AttachmentResolverPort, NullAttachmentResolver
 from ...turn_input import UserTurnInput
 from magi.control.run_control import (
     DetachSignal,
     RetractSignal,
+    RunControl,
     RunInputInbox,
     SuspendSignal,
     bind_detach_signal,
@@ -36,16 +38,13 @@ from magi.control.run_control import (
 from ..context_compactor import ContextCompactor
 from ..checkpoint import AgentRunCheckpoint
 from ..task_budget import (
-    release_prepaid_task_llm_calls,
     task_execution_budget_scope,
 )
-from .failures import FunctionCallingFailureMixin
 from .fallback import FunctionCallingFallbackMixin
 from .guardrails import FunctionCallingGuardrailsMixin
 from .context_layers import materialize_dynamic_context_layers
 from .llm import FunctionCallingLlmMixin
 from .loop_runner import FunctionCallingLoopRunner
-from .messages import FunctionCallingMessageHistoryMixin
 from .permission import FunctionCallingPermissionMixin
 from .postprocessor import FunctionCallingPostprocessor
 from .responses import FunctionCallingResponseMixin
@@ -76,9 +75,10 @@ class _RunModelResources:
     bridge: LLMProviderBridge | None
     compactor: ContextCompactor
     before_dispatch: Callable[[], Awaitable[None]] | None = None
+    input_queue: RunInputInbox | None = None
 
 
-class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
+class FunctionCallingOrchestrator:
     """
     Function Calling Orchestrator
 
@@ -86,34 +86,17 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
     Supports continuous tool calling with multi-turn conversations.
     """
 
-    MAX_ITERATIONS = 30
-    # Tool history we feed back into the LLM verbatim. Anything older than the
-    # last few rounds is summarized; raw payloads stay full-fidelity for recent
-    # turns where the LLM is most likely to reference them.
-    _RAW_TOOL_HISTORY_LIMIT = 4
-    # Hysteresis high-water mark: only compact once raw tool blocks reach this,
-    # then reduce back to _RAW_TOOL_HISTORY_LIMIT in one batch. Between triggers
-    # the tool history is append-only, so the request prefix stays byte-stable
-    # and the provider prompt-cache keeps hitting through the loop; most tool
-    # loops never reach this and so never break the cache (#100/P2b).
-    _COMPACT_TRIGGER = 12
-    # How many failed iterations we tolerate before forcing a re-plan. Two
-    # gives the LLM one opportunity to self-correct without loop-thrashing.
+    # Allow another decision after each of the first two failed iterations.
     _FAILED_ITERATION_REPLAN_LIMIT = 2
-    _REPEATED_BLOCKER_LIMIT = 2
     _RATE_LIMIT_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0)
     _NON_REPLAN_ERROR_CODES = {
-        "ACCESS_DENIED",
         "AUTH_REQUIRED",
-        "CONTENT_INSPECTION_FAILED",
         "NO_PROVIDERS_CONFIGURED",
         "PERMISSION_DENIED",
         "POLICY_BLOCKED",
         "PROVIDER_CHALLENGE",
         "PROVIDER_NOT_CONFIGURED",
-        "READ_ONLY",
         "REPEATED_FAILED_TOOL_CALL",
-        "REPEATED_TOOL_BLOCKER",
         "ROLE_NOT_ALLOWED",
         "TOOL_EFFECT_ALREADY_COMPLETED",
         "TOOL_EFFECT_IDENTITY_REQUIRED",
@@ -121,7 +104,6 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         "TOOL_EFFECT_UNCERTAIN",
     }
     _TERMINAL_TOOL_ERROR_CODES = {
-        "REPEATED_TOOL_BLOCKER",
         "TOOL_EFFECT_ALREADY_COMPLETED",
         "TOOL_EFFECT_IDENTITY_REQUIRED",
         "TOOL_EFFECT_LEDGER_UNAVAILABLE",
@@ -138,16 +120,9 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         "NO_PROVIDERS_CONFIGURED",
         "PROVIDER_CHALLENGE",
         "PROVIDER_NOT_CONFIGURED",
-        "TOOL_EFFECT_ALREADY_COMPLETED",
         "TOOL_EFFECT_UNCERTAIN",
     }
     _SLOW_SCAN_WARNING_SECONDS = 5.0
-    # Parent-context budget passed down to spawned sub-tasks. 20 messages /
-    # 12k chars is a UX-driven cap: it keeps prompts well under the smallest
-    # supported model context while preserving enough conversational ground
-    # truth for the worker to disambiguate references.
-    _PARENT_CONTEXT_MAX_MESSAGES = 20
-    _PARENT_CONTEXT_MAX_CHARS = 12_000
 
     def __init__(
         self,
@@ -191,7 +166,6 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         self._operations = _FunctionCallingOperations(self)
         self.step_executor = FunctionCallingStepExecutor(self)
         self._loop_runner = FunctionCallingLoopRunner(self)
-        self._current_messages: List[Dict[str, Any]] = []
         self._initial_adapter = llm_adapter
         self._model_resources: ContextVar[_RunModelResources | None] = ContextVar(
             "function_calling_model_resources", default=None,
@@ -209,12 +183,25 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             self._model_resources.set(resources)
         return resources
 
-    def _new_context_compactor(self) -> ContextCompactor:
+    def _new_context_compactor(
+        self, before_dispatch: Callable[[], Awaitable[None]] | None = None,
+        control: RunControl | None = None,
+    ) -> ContextCompactor:
         return ContextCompactor(
             scenario_llm_pool=self._scenario_llm_pool,
             budget_provider=lambda: build_context_window_budget(self._active_model_context),
             on_event=self.loop_event_callback,
+            before_dispatch=before_dispatch, control=control,
         )
+
+    def instruction_current(self) -> bool:
+        """Recheck after an approval wait and immediately before dispatch."""
+        queue = self._current_model_resources().input_queue
+        return queue is None or queue.is_empty()
+
+    @property
+    def dispatch_check(self) -> Callable[[], Awaitable[None]] | None:
+        return self._current_model_resources().before_dispatch
 
     @property
     def llm(self) -> LLMAdapter | None:
@@ -383,16 +370,17 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         if current.adapter is not None and request.before_dispatch is not current.before_dispatch:
             bridge = LLMProviderBridge(current.adapter, before_dispatch=request.before_dispatch)
         model_token = self._model_resources.set(replace(
-            current, compactor=self._new_context_compactor(), bridge=bridge, before_dispatch=request.before_dispatch,
+            current, compactor=self._new_context_compactor(request.before_dispatch, request.control),
+            bridge=bridge, before_dispatch=request.before_dispatch,
+            input_queue=request.control.input_queue if request.control else None,
         ))
         try:
             async with task_execution_budget_scope():
-                try:
-                    effective = request.control or null_run_control()
-                    with bind_detach_signal(effective.detach_signal):
-                        return await self._loop_runner.run(request, control=effective)
-                finally:
-                    await release_prepaid_task_llm_calls()
+                effective = request.control or null_run_control()
+                if not request.is_root_chat and effective.detach_signal is not None:
+                    effective = replace(effective, detach_signal=None)
+                with bind_detach_signal(effective.detach_signal):
+                    return await self._loop_runner.run(request, control=effective)
         finally:
             self._model_resources.reset(model_token)
 
@@ -422,6 +410,8 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
                     state.messages,
                     state.effective_system_prompt,
                     preserve_user_turns=state.iteration == 0,
+                    active_instruction_count=state.active_instruction_count,
+                    decision=state.decision("context_compaction"),
                 )
                 if result.compacted:
                     state.messages[:] = result.messages
@@ -465,7 +455,7 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         return ExecutionOutcome(
             status="failed",
             content="",
-            failure_reason="Context window exceeded",
+            failure_reason="context_window_exceeded",
             error_text=(
                 f"Prompt estimated at {usage.estimated_tokens} tokens exceeds the "
                 f"active model input capacity of {usage.input_capacity} tokens."
@@ -501,23 +491,28 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
                 compacted_count += 1
         return compacted_count
 
+    def _tool_context_fits(self, state: FunctionCallingStepState, tools: list[dict[str, Any]]) -> bool:
+        """Measure a proposed tool catalog without applying it or mutating usage."""
+        usage: ContextWindowUsage = self._context_compactor.measure_usage(
+            state.messages,
+            prompt_overhead={"system_prompt": state.effective_system_prompt, "tools": tools},
+            include_observed=False,
+        )
+        return usage.fits_input_capacity
+
     def _drop_lower_priority_optional_tools_until_fit(
         self,
         state: FunctionCallingStepState,
     ) -> list[str]:
-        resident_tools = set(resolve_resident_system_tools(self.tool_registry))
-        resident_tools.update(state.contextual_resident_tools)
-        optional_tools = [name for name in state.selected_tool_names if name not in resident_tools]
-        removed: list[str] = []
-        while len(optional_tools) > 1:
-            tool_name = optional_tools.pop()
-            state.selected_tool_names.remove(tool_name)
-            removed.append(tool_name)
-            state.tools = self._build_tools_parameter(state.selected_tool_names)
-            self._context_compactor.invalidate_recorded_usage()
-            if self._measure_context_usage(state).fits_input_capacity:
-                break
-        return removed
+        if not state.selected_tool_names:
+            return []
+        self._context_compactor.invalidate_recorded_usage()
+        surface = fit_tool_surface(
+            self, state,
+            profile=state.model_capabilities or ModelCapabilityProfile.from_model_context(self._active_model_context),
+            fits_context=lambda tools: self._tool_context_fits(state, tools),
+        )
+        return [] if surface.issue else surface.apply(state)
 
     async def _drop_ephemeral_context(self, state: FunctionCallingStepState) -> None:
         """Remove launch-only context after the first tool iteration."""
@@ -556,6 +551,9 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
                 origin_turn_id=str(message.metadata.get("turn_id") or "").strip() or None,
             )
             state.messages.append(model_message)
+            state.owner_input = f"{state.owner_input}\n{content}".strip()
+            state.instruction_version += 1
+            state.active_instruction_count += 1
             injected.append(
                 {
                     "reason": message.reason,
@@ -662,15 +660,24 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
         plan = state.run_plan_reader.current() if state.run_plan_reader is not None else None
         return AgentRunCheckpoint(
             run_id=state.run_id,
+            user_id=state.owner_id,
+            session_id=state.session_id,
+            turn_id=state.model_context_turn_id,
+            requires_authorization=state.requires_authorization,
+            allow_memory_lookup=state.allow_memory_lookup,
             messages=[dict(message) for message in state.messages],
             effective_system_prompt=state.effective_system_prompt,
-            tools=[dict(tool) for tool in state.tools],
             iteration=state.iteration,
             reasoning_policy=state.reasoning_policy,
             reasoning_state=state.reasoning_state,
             run_plan_id=plan.plan_id if plan is not None else None,
             run_plan_version=plan.version if plan is not None else 0,
+            instruction_version=state.instruction_version,
+            active_instruction_count=state.active_instruction_count,
+            owner_input=state.owner_input,
             selected_tool_names=list(state.selected_tool_names),
+            required_tool_names=set(state.required_tool_names),
+            pending_tool_names=set(state.pending_tool_names),
             repair_iterations=state.repair_iterations,
             tool_evidence=list(state.tool_evidence),
             tool_failures=[dict(item) for item in state.tool_failures],
@@ -680,8 +687,6 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
             consecutive_failed_tool_iterations=state.consecutive_failed_tool_iterations,
             all_tools_failed=state.all_tools_failed,
             failed_tool_call_fingerprints=set(state.failed_tool_call_fingerprints),
-            failure_signature_counts=dict(state.failure_signature_counts),
-            repeated_blocker_tool_names=set(state.repeated_blocker_tool_names),
             suppressed_tool_names=set(state.suppressed_tool_names),
             reason=reason,
             note=note,
@@ -694,11 +699,9 @@ class FunctionCallingOrchestrator(FunctionCallingFailureMixin):
 
 
 class _FunctionCallingOperations(
-    FunctionCallingFailureMixin,
     FunctionCallingFallbackMixin,
     FunctionCallingGuardrailsMixin,
     FunctionCallingLlmMixin,
-    FunctionCallingMessageHistoryMixin,
     FunctionCallingPermissionMixin,
     FunctionCallingResponseMixin,
     FunctionCallingToolExecutionMixin,

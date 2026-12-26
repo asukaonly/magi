@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from magi.agent.cancel import EventCancelToken
+from magi.control.cancel import EventCancelToken
 from magi.tools.builtin.ask_user_question_tool import AskUserQuestionTool
 from magi.tools.schema import ToolExecutionContext
 from magi.core.tool_capabilities import AskOutcome, ToolCapabilities
@@ -104,3 +104,19 @@ async def test_background_without_optin_refused_before_port() -> None:
     assert result.success is False
     assert "background" in (result.error or "").lower()
     assert interaction.calls == []
+
+
+@pytest.mark.asyncio
+async def test_question_advertises_its_real_limit_and_clips_wait_to_the_parent():
+    from magi.core.deadline import Deadline
+
+    tool = AskUserQuestionTool()
+    assert tool.get_schema().timeout == 3600
+    interaction = _FakeInteraction(
+        AskOutcome(answered=False, answer=None, resolution="timeout", timed_out=True)
+    )
+    result = await Deadline.after(2.0, source="test").run(
+        lambda: tool.execute({"question": "Ready?", "timeout_seconds": 1200}, _ctx(interaction)),
+    )
+    assert result.error_code == "TIMEOUT"
+    assert 0 < interaction.calls[0]["timeout_seconds"] <= 2.0

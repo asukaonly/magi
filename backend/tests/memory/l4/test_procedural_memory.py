@@ -6,6 +6,7 @@ import pytest
 
 from magi.events.events import Event, EventLevel, EventTypes
 from magi.memory.event_contracts import normalize_runtime_event
+from magi.memory.l4.learning.strategy import ExtractedStrategy
 
 
 def _tool_event(*, event_id: str, success: bool, timestamp: float, error: str | None = None):
@@ -214,15 +215,18 @@ async def test_l4_long_prompt_indexes_skill_chunks(tmp_path):
                 task_id="browser-workflow",
                 success=True,
                 timestamp=1710000000.0,
-                content=long_prompt,
+                content="Recorded trace",
             )
+        )
+        await store._persist_strategy(
+            skill_id=skill_id, strategy=ExtractedStrategy(recommended_approach=long_prompt, confidence=0.8),
         )
         skill = await store.get_skill(skill_name="browser-workflow", skill_category="workflow")
     finally:
         await store.shutdown()
 
     assert skill_id is not None
-    assert len(recording_index.upsert_many_calls) == 1
+    assert len(recording_index.upsert_many_calls) == 2
     assert skill is not None
     assert skill["embedding_chunk_count"] > 1
     with sqlite3.connect(tmp_path / "l4.db") as db:
@@ -231,8 +235,9 @@ async def test_l4_long_prompt_indexes_skill_chunks(tmp_path):
             (skill_id,),
         ).fetchall()
     assert len(chunks) == skill["embedding_chunk_count"] > 1
-    assert recording_index.upsert_many_calls[0] == [row[0] for row in chunks]
-    assert embedding_service.batch_calls == [[row[1] for row in chunks]]
+    assert recording_index.upsert_many_calls[-1] == [row[0] for row in chunks]
+    assert embedding_service.batch_calls[-1] == [row[1] for row in chunks]
+    assert all("Recorded trace" not in text for batch in embedding_service.batch_calls for text in batch)
     assert all(text.strip() for _, text in chunks)
 
 
@@ -260,8 +265,11 @@ async def test_l4_semantic_query_folds_chunk_hits_to_parent_skill(tmp_path):
                 task_id="browser-workflow",
                 success=True,
                 timestamp=1710000000.0,
-                content=long_prompt,
+                content="Recorded trace",
             )
+        )
+        await store._persist_strategy(
+            skill_id=skill_id, strategy=ExtractedStrategy(recommended_approach=long_prompt, confidence=0.8),
         )
         assert skill_id is not None
 
@@ -503,7 +511,6 @@ async def test_inactive_skill_relearns_but_replay_and_forgetting_do_not_revive(t
 @pytest.mark.asyncio
 async def test_strategy_publication_consumes_only_sample_and_updates_search(tmp_path):
     from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
-    from magi.memory.l4.strategy_extraction import ExtractedStrategy
     from magi.memory.l4.strategy_operations import persist_strategy, stratified_traces
     store = L4ProceduralMemoryStore(db_path=str(tmp_path / "l4.db"), vector_enabled=False)
     skill_id = await store.record_memory_event(_tool_event(event_id="trace:sample", success=True, timestamp=1710000000))
@@ -512,7 +519,7 @@ async def test_strategy_publication_consumes_only_sample_and_updates_search(tmp_
     await store.record_memory_event(_tool_event(event_id="trace:later", success=True, timestamp=1710000001))
     strategy = ExtractedStrategy(recommended_approach="quartzrecovery", confidence=0.8)
     assert await persist_strategy(
-        db_path=store.db_path, skill_id=skill_id, strategy=strategy, expected_revision=0,
+        permitted=lambda: True, db_path=store.db_path, skill_id=skill_id, strategy=strategy, expected_revision=0,
         covered_trace_ids=[trace["trace_id"] for trace in sampled],
     )
     with sqlite3.connect(store.db_path) as db:
@@ -521,7 +528,7 @@ async def test_strategy_publication_consumes_only_sample_and_updates_search(tmp_
     assert (await store.query_strategies(query="quartzrecovery", limit=5))[0]["skill_id"] == skill_id
     assert not await store._skill_embedding_snapshot_is_current(snapshot)
     assert not await persist_strategy(
-        db_path=store.db_path, skill_id=skill_id,
+        permitted=lambda: True, db_path=store.db_path, skill_id=skill_id,
         strategy=ExtractedStrategy(recommended_approach="stale overwrite", confidence=0.9),
         expected_revision=0, covered_trace_ids=[trace["trace_id"] for trace in sampled],
     )

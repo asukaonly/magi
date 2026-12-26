@@ -1,4 +1,4 @@
-import sqlite3
+from magi.db.runner import run_upgrade_database
 
 import pytest
 
@@ -6,46 +6,25 @@ from magi.agent.batch.contracts import BatchItemStatus, BatchJobStatus, ItemOutc
 from magi.agent.batch.runner import (
     fill_to_concurrency,
     kickoff_next_batch,
-    on_batch_run_done,
+    replenish_job,
 )
 from magi.agent.batch.store import BatchStore
-
-_SCHEMA = """
-CREATE TABLE batch_job (
-    job_id TEXT PRIMARY KEY, title TEXT NOT NULL, owner TEXT NOT NULL,
-    origin_session_id TEXT NOT NULL DEFAULT '', origin_turn_id TEXT NOT NULL DEFAULT '',
-    handler_ref TEXT NOT NULL, handler_config TEXT NOT NULL DEFAULT '{}',
-    seed_spec TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL,
-    batch_size INTEGER NOT NULL DEFAULT 15, concurrency INTEGER NOT NULL DEFAULT 1,
-    max_attempts INTEGER NOT NULL DEFAULT 3,
-    created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL
-);
-CREATE TABLE batch_item (
-    job_id TEXT NOT NULL, item_id TEXT NOT NULL, input TEXT NOT NULL DEFAULT '{}',
-    status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, result TEXT, error TEXT,
-    review_reason TEXT, review_decision TEXT, lease_owner TEXT, lease_expires_at_ms INTEGER,
-    updated_at_ms INTEGER NOT NULL, PRIMARY KEY (job_id, item_id)
-);
-CREATE INDEX idx_batch_item_job_status ON batch_item(job_id, status);
-"""
 
 
 @pytest.fixture
 def store(tmp_path):
     db = tmp_path / "batch.db"
-    conn = sqlite3.connect(db)
-    conn.executescript(_SCHEMA)
-    conn.commit()
-    conn.close()
+    run_upgrade_database("batch", db)
     return BatchStore(db_path=str(db))
 
 
 async def _job(store, n, **over):
     job = await store.create_job(
         title="t", owner="u", origin_session_id="", origin_turn_id="",
-        handler_ref="movie-rename", handler_config={}, seed_spec={}, **over,
+        handler_config={"prompt": "Review titles"}, seed_spec={}, **over,
     )
     await store.add_items(job.job_id, [{"path": f"/{i}"} for i in range(n)])
+    await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
     return await store.get_job(job.job_id)
 
 
@@ -56,7 +35,6 @@ async def test_on_done_reclaims_orphan_and_redispatches(store):
     orphans and re-dispatches them, driving the job to completion."""
     job = await _job(store, 2, batch_size=2)
     calls = {"n": 0}
-    statuses = []
 
     async def enqueue_run(j, items):
         calls["n"] += 1
@@ -64,16 +42,13 @@ async def test_on_done_reclaims_orphan_and_redispatches(store):
         if calls["n"] == 1:
             # first run caps: report only the first item, orphan the rest
             await store.update_items(
-                j.job_id, [ItemOutcome(item_id=items[0].item_id, status=BatchItemStatus.DONE)]
-            )
+                j.job_id, [ItemOutcome(item_id=items[0].item_id, status=BatchItemStatus.DONE)], lease_owner=items[0].lease_owner)
         else:
             await store.update_items(
                 j.job_id,
-                [ItemOutcome(item_id=i.item_id, status=BatchItemStatus.DONE) for i in items],
-            )
-        statuses.append(
-            await on_batch_run_done(store, j.job_id, enqueue_run=enqueue_run, lease_owner=owner)
-        )
+                [ItemOutcome(item_id=i.item_id, status=BatchItemStatus.DONE) for i in items], lease_owner=items[0].lease_owner)
+        assert await store.settle_lease(j.job_id, owner)
+        await replenish_job(store, j, enqueue_run=enqueue_run, target_n=1)
 
     await kickoff_next_batch(store, job, enqueue_run=enqueue_run)
 
@@ -81,7 +56,6 @@ async def test_on_done_reclaims_orphan_and_redispatches(store):
     assert (await store.status_counts(job.job_id)).get("done") == 2
     assert (await store.get_job(job.job_id)).status == BatchJobStatus.DONE
 
-    assert statuses == ["done", "continued"]
 
 
 @pytest.mark.asyncio
@@ -95,8 +69,9 @@ async def test_chain_retries_failed(store):
         await store.update_items(job.job_id, [
             ItemOutcome(item_id=i.item_id, status=st, error="x" if st == BatchItemStatus.FAILED else None)
             for i in items
-        ])
-        await on_batch_run_done(store, job.job_id, enqueue_run=enqueue_run)
+        ], lease_owner=items[0].lease_owner)
+        assert await store.settle_lease(job.job_id, items[0].lease_owner)
+        await replenish_job(store, job, enqueue_run=enqueue_run, target_n=1)
 
     await kickoff_next_batch(store, job, enqueue_run=enqueue_run)
     assert calls["n"] == 2
@@ -106,17 +81,17 @@ async def test_chain_retries_failed(store):
 @pytest.mark.asyncio
 async def test_on_done_needs_review_blocks_done(store):
     job = await _job(store, 2, batch_size=5)
-    seen = {}
 
     async def enqueue_run(job, items):
         await store.update_items(job.job_id, [
             ItemOutcome(item_id=items[0].item_id, status=BatchItemStatus.DONE),
             ItemOutcome(item_id=items[1].item_id, status=BatchItemStatus.NEEDS_REVIEW, review_reason="?"),
-        ])
-        seen["status"] = await on_batch_run_done(store, job.job_id, enqueue_run=enqueue_run)
+        ], lease_owner=items[0].lease_owner)
+        assert await store.settle_lease(job.job_id, items[0].lease_owner)
+        await replenish_job(store, job, enqueue_run=enqueue_run, target_n=1)
 
     await kickoff_next_batch(store, job, enqueue_run=enqueue_run)
-    assert seen["status"] == "needs_review"
+    assert (await store.get_job(job.job_id)).status == BatchJobStatus.RECONCILING
     assert (await store.get_job(job.job_id)).status != BatchJobStatus.DONE
 
 
@@ -126,7 +101,7 @@ async def test_on_done_needs_review_blocks_done(store):
 
 @pytest.mark.asyncio
 async def test_fill_stops_when_pending_exhausted(store):
-    job = await _job(store, 3, batch_size=2)  # only 2 batches worth
+    job = await _job(store, 3, batch_size=2, concurrency=5)  # only 2 batches worth
     runs = []
 
     async def enqueue(j, items):
@@ -140,14 +115,88 @@ async def test_fill_stops_when_pending_exhausted(store):
 async def test_on_done_finalizes_when_all_done(store):
     job = await _job(store, 2, batch_size=2)
     leased = await store.lease_next_batch(
-        job.job_id, limit=2, lease_owner="A", lease_ttl_ms=1000, now_ms=1
+        job.job_id, limit=2, lease_owner="A", now_ms=1
     )
     await store.update_items(job.job_id, [
         ItemOutcome(item_id=i.item_id, status=BatchItemStatus.DONE) for i in leased
-    ])
+    ], lease_owner="A")
 
     async def enqueue(j, items):
         raise AssertionError("should not enqueue")
 
-    status = await on_batch_run_done(store, job.job_id, enqueue_run=enqueue, now_fn=lambda: 9999)
-    assert status == "done"
+    assert await store.settle_lease(job.job_id, "A")
+    await replenish_job(store, job, enqueue_run=enqueue, target_n=1, now_fn=lambda: 9999)
+    assert (await store.get_job(job.job_id)).status == BatchJobStatus.DONE
+
+
+@pytest.mark.asyncio
+async def test_disabled_runtime_pauses_running_manifest_before_reenable(store, runtime_paths_with_schema):
+    from unittest.mock import AsyncMock
+    from magi.agent.background import BackgroundTaskManager, BackgroundTaskStore
+    from magi.agent.batch.driver import BatchDriver
+    from magi.config.models import BackgroundTasksSettings
+
+    job = await _job(store, 3)
+    run = AsyncMock()
+    tasks = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    for enabled in (False, True):
+        manager = BackgroundTaskManager(
+            store=tasks, run_fn=run, settings=BackgroundTasksSettings(enabled=enabled),
+        )
+        driver = BatchDriver(manager, tool_registry=None, store_factory=lambda: store)
+        driver.attach()
+        await manager.start(reconcile=driver.resume_running_jobs)
+        try:
+            assert (await store.get_job(job.job_id)).status is BatchJobStatus.PAUSED
+            assert await tasks.list_pending_ids() == []
+            assert not await store.lease_owners(job.job_id)
+            run.assert_not_awaited()
+        finally:
+            await manager.stop()
+
+
+@pytest.mark.asyncio
+async def test_conflict_is_reviewable_and_cannot_settle_before_lease_end(store):
+    import asyncio
+
+    job = await _job(store, 2)
+    items = await store.lease_next_batch(job.job_id, limit=2, lease_owner="first", now_ms=1)
+    await store.update_items(job.job_id, [
+        ItemOutcome(item_id=item.item_id, status=BatchItemStatus.DONE, result={"dedup_key": "shared"}) for item in items
+    ], lease_owner="first")
+    assert not await store.finish_if_drained(job.job_id)
+    assert await store.review_page(job.job_id, after="", limit=5) == []
+    assert await store.settle_lease(job.job_id, "first")
+    attempts = await asyncio.gather(*(store.finish_if_drained(job.job_id) for _ in range(3)))
+    assert sum(attempts) == 1
+    assert (await store.get_job(job.job_id)).status is BatchJobStatus.RECONCILING
+    first, second = await store.review_page(job.job_id, after="", limit=5)
+    for item in (first, second):
+        assert item.review_reason == "duplicate_result" and item.result["dedup_key"] == "shared"
+    assert await store.apply_review(job.job_id, first.item_id, "skip", review_version=first.updated_at_ms)
+    assert await store.apply_review(job.job_id, second.item_id, "approve", review_version=second.updated_at_ms)
+    assert not await store.finish_if_drained(job.job_id)
+    [updated] = await store.lease_next_batch(job.job_id, limit=2, lease_owner="next", now_ms=2)
+    assert updated.item_id == second.item_id
+    await store.update_items(job.job_id, [
+        ItemOutcome(item_id=updated.item_id, status=BatchItemStatus.DONE, result={"dedup_key": "shared"})
+    ], lease_owner="next")
+    assert await store.settle_lease(job.job_id, "next")
+    assert await store.finish_if_drained(job.job_id)
+    assert (await store.get_job(job.job_id)).status is BatchJobStatus.DONE
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("include_success", "expected"), [
+    (False, BatchJobStatus.FAILED), (True, BatchJobStatus.PARTIAL),
+])
+async def test_exhausted_failure_is_not_success(store, include_success, expected):
+    job = await _job(store, 1 + int(include_success), max_attempts=1)
+    items = await store.lease_next_batch(job.job_id, limit=2, lease_owner="first", now_ms=1)
+    await store.update_items(job.job_id, [
+        ItemOutcome(item_id=item.item_id, status=BatchItemStatus.DONE if i else BatchItemStatus.FAILED)
+        for i, item in enumerate(items)
+    ], lease_owner="first")
+    assert await store.settle_lease(job.job_id, "first")
+    assert await store.finish_if_drained(job.job_id)
+    assert (await store.get_job(job.job_id)).status is expected

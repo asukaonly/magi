@@ -13,10 +13,7 @@ root instead — see ``magi.bootstrap.runtime_tools``.
 
 from __future__ import annotations
 
-from .agent_tool import (
-    AgentTool,
-    WorkerRunState,
-)
+from .agent_tool import AgentTool
 
 # First-party runtime tool classes that the composition root host-registers.
 AGENT_RUNTIME_TOOL_CLASSES: tuple[type, ...] = (AgentTool,)
@@ -24,5 +21,4 @@ AGENT_RUNTIME_TOOL_CLASSES: tuple[type, ...] = (AgentTool,)
 __all__ = [
     "AGENT_RUNTIME_TOOL_CLASSES",
     "AgentTool",
-    "WorkerRunState",
 ]

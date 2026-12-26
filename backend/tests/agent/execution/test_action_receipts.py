@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 
-from magi.agent.execution.action_claims import claimed_action
+from magi.agent.execution.action_binding import bind_actions
+from magi.agent.execution.action_claims import requested_actions
+from magi.agent.execution.action_receipts import receipt_gap
 from magi.agent.execution.completion_gate import CompletionGate
 from magi.agent.execution.completion_policy import CompletionPolicy
 from magi.agent.execution.evidence import ToolExecutionEvidence
@@ -16,13 +20,36 @@ from magi.context.prompt_lifecycle import DEFAULT_HEADLESS_SYSTEM_PROMPT
 
 ASK = "帮我设个明天上午十点给外婆打电话的提醒，设好了就告诉我。"
 CLAIM = "好，我这就帮你设。\n设好了，明天上午十点，给外婆打电话。"
-ITEM = dict(id="one", status="active", remind_at="2031-01-01T10:00:00+08:00",
+ITEM = dict(id="one", status="active", user_id="owner", title="给外婆打电话", version=1,
+            timezone="Asia/Shanghai", remind_at="2031-01-01T10:00:00+08:00",
             reminder_revision=1, reminder_synced_revision=1)
 
 
-def _receipt(tool="personal_task_update", *, ok=True, effect="external_write", **result):
+REFERENCE = datetime.fromisoformat("2030-12-31T09:00:00+08:00").timestamp()
+SCHEDULE = {
+    "schedule_id": "agent-task:x", "enabled": True,
+    "trigger": {"trigger_type": "once", "config": {"run_at": datetime.fromisoformat(ITEM["remind_at"]).timestamp()}},
+    "metadata": {"owner_kind": "agent_created", "user_id": "owner", "session_id": "s"},
+    "target_payload": {"kind": "agent_task", "prompt": ITEM["title"]},
+}
+
+
+def _receipt(tool="personal_task_update", *, ok=True, effect="external_write", args=None, **result):
+    if tool == "personal_task_update":
+        item = result.get("item") or ITEM
+        fields = {key: item[key] for key in ("title", "timezone", "remind_at")}
+        args = args or dict(request_id="create", action="create", fields=fields)
+        result.setdefault("reminders_pending", False)
+    if tool == "schedule":
+        args = args or dict(action="add", schedule={
+            "target": {"prompt": ITEM["title"]},
+            "trigger": {"trigger_type": "once", "config": {"run_at": ITEM["remind_at"]}},
+        })
+    actions = bind_actions(tool, args or {}, success=ok, result=result,
+                           user_id="owner", session_id="s", workspace="/work")
     return ToolExecutionEvidence(tool_name=tool, success=ok, effect_class=effect,
-                                 replay_policy="reconcilable", result=result)
+                                 replay_policy="reconcilable", result=result, action_receipts=actions,
+                                 created_at_ms=int(REFERENCE * 1000))
 
 
 def _check(*evidence):
@@ -44,7 +71,7 @@ def test_rejects_unconfirmed_claim(evidence):
 
 def test_accepts_confirmed_reminder():
     assert _check(_receipt(item=ITEM)).complete
-    assert _check(_receipt("schedule", schedule={"schedule_id": "x", "enabled": True})).complete
+    assert _check(_receipt("schedule", schedule=SCHEDULE)).complete
 
 
 @pytest.mark.parametrize("ask,answer", [
@@ -57,7 +84,7 @@ def test_accepts_confirmed_reminder():
     ("帮我设个提醒", "你可以对手机说：“提醒我去开会”。"),
 ])
 def test_preserve_nonclaims(ask, answer):
-    assert not claimed_action(ask, answer)
+    assert receipt_gap(ask, answer, []) is None
 
 
 @pytest.mark.asyncio
@@ -84,7 +111,7 @@ async def test_failure_never_appends_the_unverified_proposal_as_partial_work():
     ("我妈提醒我明天考试", "我看了一遍你的复习计划。"),
 ])
 def test_other_actions_and_questions_do_not_imply_success(request_text, response):
-    assert not claimed_action(request_text, response)
+    assert receipt_gap(request_text, response, []) is None
 
 
 @pytest.mark.parametrize("request_text,response,domain", [
@@ -97,7 +124,8 @@ def test_other_actions_and_questions_do_not_imply_success(request_text, response
     ("请打开桌面的 a.txt 文件", "我已读取文件。", "file"),
 ])
 def test_action_specific_success_or_unattended_retry(request_text, response, domain):
-    assert claimed_action(request_text, response) == domain
+    assert [g.kind for g in requested_actions(request_text)] == [domain]
+    assert receipt_gap(request_text, response, [])
 
 
 FILE = "请打开桌面上的 notes.md 文件，告诉我第一行。"
@@ -142,7 +170,8 @@ async def test_unverified_scope_is_not_delivered_or_replayed(question, proposal,
     (FILE, "我打不开文件。请上传文件。", []),
     (FILE, "我先看看你贴的这段就能告诉你。", []),
     (FILE, "你把文件上传后，我就能打开了。", []),
-    (FILE, "读好了。第一行是标题。", [_receipt("file_read", effect="read_only")]),
+    (FILE, "读好了。第一行是标题。", [_receipt("file_read", effect="read_only", args={"path": "notes.md"},
+                                              path="/work/notes.md", content="标题")]),
     ("Read the file notes.md", "I'll read it once you attach it.", []),
     (DECLINED, "这段对话里你还没告诉过我。", []),
     (DECLINED, "你之前没说过吗？", []),
@@ -166,4 +195,201 @@ def test_evidence_scope_allows_bounded_statements(question, proposal, evidence):
 
 def test_retry_receipt_uses_the_latest_settled_write():
     assert _check(_receipt(ok=False), _receipt(item=ITEM)).complete
-    assert not _check(_receipt(item=ITEM), _receipt(ok=False)).complete
+    assert not _check(_receipt(item=ITEM), _receipt(item=ITEM, ok=False)).complete
+    assert _check(_receipt(item=ITEM), _receipt(item={**ITEM, "id": "other"}, ok=False)).complete
+
+
+def _read(path, **extra):
+    return _receipt("file_read", effect="read_only", args={"path": path, "offset": extra.get("offset", 0)},
+                    path=path, content="example", **extra)
+
+
+def _send(target):
+    return _receipt("send_message", args={"recipient": target, "delivery_id": "d", "channel_id": "c"},
+                    recipient=target, receipt=dict(channel_id="c", magi_session_id="s", delivery_id="d",
+                                                   delivered_at_ms=1, external_message_id="remote"))
+
+
+@pytest.mark.parametrize("query,answer", [
+    ("请读取文件 A.txt，告诉我第一行。", "第一行是 banana。"),
+    ("Read /work/A.txt", "Done."),
+    ("Read files A.txt and B.txt", "I read both."),
+    ("打开 notes.md", "打开了。"),
+    ("请将这段话保存到 report.md。", "已保存到 report.md。"),
+    ("Send Alice a message", "Sent."),
+    ("把任务 #one 标记为已完成", "已标记完成。"),
+])
+def test_other_object_same_domain_cannot_satisfy_the_request(query, answer):
+    assert receipt_gap(query, answer, [_read("/work/B.txt"), _send("Bob"), _receipt(item=ITEM)])
+
+
+@pytest.mark.parametrize("query,answer,rows", [
+    ("Read A.txt", "Read B.txt.", [_read("/work/A.txt")]),
+    ("Read code/A.txt", "Done", [_read("/work/other/A.txt")]),
+    ("读取 /work/A.txt 第一行", "Done", [_read("/work/A.txt", offset=10)]),
+    ("请读取整个文件 A.txt 的全文", "Done", [_read("/work/A.txt", is_complete=False)]),
+    ("Send Bob a message", "Sent to Alice", [_send("Bob")]),
+    ("发条消息给小王", "已发给小李。", [_send("小王")]),
+    ("帮我设个明天上午十点的提醒", "明天十一点提醒你。", [_receipt(item=ITEM)]),
+    ("请设个明天上午10:30的提醒", "已设置。", [_receipt(item=ITEM)]),
+    ("Set a reminder for 10:00 AM tomorrow UTC", "Done.", [_receipt(item=ITEM)]),
+    ("帮我设置明天上午十点日本时间的提醒", "已设置。", [_receipt(item=ITEM)]),
+    ("帮我设置后天上午十点的提醒", "已设置。", [_receipt(item=ITEM)]),
+    ("请创建待办“论文”", "已创建。", [_receipt(item=ITEM)]),
+])
+def test_explicit_constraints_and_the_final_claim_must_both_match(query, answer, rows):
+    assert receipt_gap(query, answer, rows)
+
+
+@pytest.mark.parametrize("query,answer,rows", [
+    ("打开文件 A.txt 和 B.txt", "读好了。", [_read("/work/B.txt"), _read("/work/A.txt")]),
+    ("Read A.txt", "Done", [_read("/work/A.txt"), _read("/work/B.txt")]),
+    ("Send Bob a message", "Sent to Bob", [_send("Bob")]),
+    ("帮我发条消息给小王", "发给小王了。", [_send("小王")]),
+    ("把任务 #one 标记完成", "已标为完成。", [
+        _receipt(item={**ITEM, "version": 2, "status": "completed"}, args={
+            "action": "update", "request_id": "r", "item_id": "one", "expected_version": 1,
+            "fields": {"status": "completed"},
+        }),
+    ]),
+    ("帮我设个2031年1月1日北京时间上午十点给外婆打电话的提醒。再帮我发条消息给小王。",
+     "已设置提醒，1月1日上午十点。消息已发送。", [_receipt(item=ITEM), _send("小王")]),
+    ("Set a reminder for 2031-01-01 10:00 AM Asia/Shanghai", "Done", [_receipt(item=ITEM)]),
+])
+def test_scoped_actions_can_be_satisfied_by_independent_receipts(query, answer, rows):
+    assert receipt_gap(query, answer, rows) is None
+
+
+def test_direct_plan_items_require_their_own_receipt():
+    from magi.agent.execution.plan_evidence import PlanEvidence
+
+    a, b = _read("/work/A.txt"), _read("/work/B.txt")
+    verifier = PlanEvidence.for_dispatch([a, b], user_input="Read A.txt")
+    assert not verifier("Read A.txt", ("final_response",))
+    assert not verifier("Read A.txt", (b.evidence_id,))
+    assert verifier("Read A.txt", (a.evidence_id,))
+    assert not verifier("Read A.txt and B.txt", (a.evidence_id,))
+    assert verifier("Read A.txt and B.txt", (a.evidence_id, b.evidence_id))
+
+
+@pytest.mark.parametrize("claim", ["已设置。", "已设置，消息已发送。", "好的。"])
+def test_partial_message_never_echoes_invented_success_or_drops_completed_work(claim):
+    from magi.agent.execution.function_calling.responses import blocked_outcome_message
+
+    query = "帮我设个2031年1月1日北京时间上午十点给外婆打电话的提醒。再帮我发条消息给小王。"
+    rows = [_receipt(item=ITEM)]
+    decision = CompletionGate().evaluate(policy=CompletionPolicy(), evidence=rows, repair_iterations=0,
+                                         user_input=query, final_response=claim)
+    assert decision.reason_code == "missing_action_receipt"
+    message = blocked_outcome_message(decision, claim, user_input=query, evidence=rows)
+    assert "已核实 设置提醒" in message and "还没核实 发送消息 小王" in message and claim not in message
+
+
+def test_save_uses_destination_and_explicit_relative_directory():
+    assert [g.target for g in requested_actions("请把 A.txt 保存到/tmp/B.txt。")] == ["/tmp/B.txt"]
+    assert [g.target for g in requested_actions("请读取文件 a/A.txt 并保存到 b/A.txt。")] == ["a/A.txt", "b/A.txt"]
+
+
+def test_time_matches_interaction_client_clock_over_service_time():
+    args = {"basis": "interaction_client", "timezone": "Asia/Shanghai", "local_datetime": "2030-12-30T23:59:59+08:00"}
+    clock = _receipt("current_time", effect="read_only", **args)
+    assert receipt_gap(ASK, CLAIM, [clock, _receipt(item=ITEM)]) == "unconfirmed"
+    assert not receipt_gap(ASK, CLAIM, [_receipt("current_time", effect="read_only", **{**args, "basis": "service_host"}),
+                                       _receipt(item=ITEM)])
+
+
+def test_send_receipt_does_not_prove_a_different_literal_payload():
+    args = dict(recipient="Bob", channel_id="room", delivery_id="one", text="ready")
+    receipt = _receipt("send_message", args=args, recipient="Bob", receipt={
+        "channel_id": "room", "delivery_id": "one", "external_message_id": "remote",
+        "magi_session_id": "s", "delivered_at_ms": 100,
+    })
+    assert not receipt_gap('Send Bob a message "ready"', "Sent.", [receipt])
+    assert receipt_gap('Send Bob a message "waiting"', "Sent.", [receipt])
+
+
+def test_quoted_mutation_must_bind_the_destination_and_the_written_text(tmp_path):
+    import hashlib
+
+    path = str(tmp_path.resolve() / "report.md")
+    receipt = _receipt("file_write", args=dict(path=path, content="Hello"), effect="local_write", path=path,
+                       readback_verified=True, mode="overwrite",
+                       validation_targets=[{"path": path, "content_sha256": hashlib.sha256(b"Hello").hexdigest()}])
+    assert not receipt_gap("请将“Hello”保存到 report.md。", "已保存。", [receipt])
+    assert receipt_gap("请将“Bye”保存到 report.md。", "已保存。", [receipt])
+
+
+@pytest.mark.parametrize("uncertain", [True, False])
+def test_effect_without_a_trusted_outcome_cannot_echo_a_success_claim(uncertain):
+    from magi.agent.execution.function_calling.responses import blocked_outcome_message
+
+    evidence = [ToolExecutionEvidence(
+        "mcp__demo__submit", True, "unknown", "unknown",
+        error_code="TOOL_EFFECT_UNCERTAIN" if uncertain else None,
+    )]
+    decision = CompletionGate().evaluate(policy=CompletionPolicy(), evidence=evidence, repair_iterations=0)
+    text = blocked_outcome_message(decision, "All done!", user_input="Submit the report", evidence=evidence)
+    assert "All done" not in text and "retrying" in text
+
+
+def test_corrected_time_preserves_the_requested_day_and_independent_action():
+    text = "帮我设置明天北京时间早上九点的提醒。\n改到上午十点。\n再发条消息给小王。"
+    assert receipt_gap(text, "已设置。", [_receipt(item=ITEM)]) == "partial"
+    assert not receipt_gap(text, "已设置并发出了。", [_receipt(item=ITEM), _send("小王")])
+    assert receipt_gap(text, "已设置。", [_receipt(item={**ITEM, "remind_at": "2031-01-02T10:00:00+08:00"})])
+
+
+@pytest.mark.asyncio
+async def test_full_file_claim_requires_every_displayed_range_from_one_revision(tmp_path):
+    from magi.agent.execution.action_receipts import action_coverage
+    from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
+    from magi.agent.execution.function_calling.types import ToolCallResult
+    from magi.tools.builtin.file_read_tool import FileReadTool
+    from magi.tools.schema import ToolExecutionContext
+
+    path = tmp_path / "A.txt"
+    path.write_bytes(("🙂\r\n" * 380).encode())
+    context = ToolExecutionContext(agent_id="chat", workspace=str(tmp_path))
+    question = "请读取整个文件 A.txt 的全文"
+    formatter = FunctionCallingPostprocessor(max_payload_chars=512)
+
+    async def read(offset):
+        args = {"path": str(path), "offset": offset}
+        result = await FileReadTool().execute(args, context)
+        assert result.success and result.data["is_complete"]
+        actions = bind_actions(
+            "file_read", args, success=True, result=result.data, user_id="owner", session_id="s", workspace=str(tmp_path),
+        )
+        call = ToolCallResult(f"call-{offset}", "file_read", True, data=result.data, action_receipts=actions)
+        projection = formatter.project_tool_result("file_read", call, evidence_ref="body")
+        item = ToolExecutionEvidence(
+            tool_name="file_read", success=True, effect_class="read_only", replay_policy="read_only",
+            action_receipts=projection.receipts, tool_call_id=call.tool_call_id,
+        )
+        return ToolExecutionEvidence.from_dict(item.to_dict())
+
+    first = await read(0)
+    assert action_coverage(question, [first]).missing
+    pages = [first]
+    while not pages[-1].action_receipts[0].complete:
+        assert len(pages) < 20
+        pages.append(await read(pages[-1].action_receipts[0].range_end))
+    assert len(pages) >= 3
+    assert action_coverage(question, pages[-1:]).missing
+    assert action_coverage(question, [pages[0], *pages[2:]]).missing
+    assert action_coverage(question, pages, refs=(pages[-1].tool_call_id,)).missing
+    assert action_coverage(question, pages, refs=tuple(page.evidence_id for page in pages)).verified
+    assert action_coverage(question, list(reversed(pages))).verified
+    path.write_bytes(b"y" * path.stat().st_size)
+    assert action_coverage(question, [*pages[:-1], await read(pages[-1].action_receipts[0].offset)]).missing
+
+
+def test_extraction_limit_cannot_count_as_a_full_attachment_read():
+    from magi.agent.execution.action_receipts import action_coverage
+
+    receipt = _receipt(
+        "read_chat_attachment", effect="read_only", args={"attachment_id": "a"},
+        attachment={"attachment_id": "a", "original_name": "A.txt"}, content_kind="text",
+        version="rev", offset=0, total_chars=2, text="你好", source_truncated=True, is_complete=True,
+    )
+    assert action_coverage("请读取整个文件 A.txt 的全文", [receipt]).missing

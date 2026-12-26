@@ -34,7 +34,7 @@ async def test_foreground_deadline_hands_off_live_output_and_terminal_exit(tmp_p
         assert started.success and started.data["status"] == "running"
         assert started.data["risk_level"] in {"read_only", "mutating"}
         assert started.data["stdout"] == "started"
-        assert started.data["tool_expansion"]["append_tools"] == ["shell_job"]
+        assert "shell_job" in started.data["next_action"]
         job_id = started.data["job_id"]
         text = render_local_result("bash", started.data, success=True, error_code=None,
                                    max_items=10, max_text_chars=1000, max_chars=4000)

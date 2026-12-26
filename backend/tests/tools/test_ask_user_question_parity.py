@@ -437,3 +437,78 @@ async def test_parity_timeout_background(monkeypatch: pytest.MonkeyPatch) -> Non
     assert trace.events[5][1]["resolution"] == "timeout"
     assert trace.events[6][1]["resolution"] == "timeout"
     assert trace.events[7][1] == {"task_id": "bg_99"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["before_open", "persisted", "published"])
+async def test_abort_during_ask_setup_never_leaks_a_waiter_or_open_question(monkeypatch, phase):
+    trace = _Trace()
+    store = ControlSessionStore()
+    waiting = asyncio.Event()
+    stopped = asyncio.Event()
+    opening = asyncio.Event()
+
+    class Broker(_NeverBroker):
+        async def wait(self, **kwargs):
+            waiting.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+    _install_spies(monkeypatch, trace, store, Broker())
+    original = store.open_ask
+
+    async def open_ask(*args, **kwargs):
+        if phase == "before_open":
+            opening.set()
+            await asyncio.Event().wait()
+        result = await original(*args, **kwargs)
+        if phase == "persisted":
+            opening.set()
+            await asyncio.Event().wait()
+        return result
+
+    async def publish(**kwargs):
+        if kwargs["ask"].status == "pending":
+            opening.set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(store, "open_ask", open_ask)
+    monkeypatch.setattr(control_events, "publish_control_ask_requested", publish)
+    task = asyncio.create_task(AskUserQuestionTool().execute(
+        {"question": "Proceed?", "timeout_seconds": 1200}, _make_ctx(trace, background=False),
+    ))
+    await asyncio.wait_for(opening.wait(), 2)
+    assert waiting.is_set()
+    if phase != "before_open":
+        assert store.ask_state("sess").timeout_seconds == 1200
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert stopped.is_set()
+    ask = store.ask_state("sess")
+    assert ask is None or ask.status == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_question_deadline_expires_while_publishing(monkeypatch):
+    from magi.control.ask_service import ControlAskRequest, ControlAskService
+
+    trace = _Trace()
+    store = ControlSessionStore()
+    broker = _NeverBroker()
+    _install_spies(monkeypatch, trace, store, broker)
+    service = ControlAskService(session_store=store, interaction_broker=broker)
+
+    async def stalled(**kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(service, "_publish_opened", stalled)
+    result = await service.ask(ControlAskRequest(
+        session_id="sess", user_id="u", turn_id="t", question="Proceed?", options=[],
+        allow_free_text=True, timeout_seconds=0.05,
+    ))
+    assert result.timed_out
+    assert store.ask_state("sess").status == "timeout"
+    assert trace.names().count("close_ask") == 1

@@ -6,29 +6,19 @@ from typing import Any
 
 from ...personality.feature_flags import get_personality_feature_flags
 from ...memory.use_context import Participation
+from ...memory.chat_turn_links import Pair
 from ..contracts import ChatMessageRecord
 from ..ports import ChatRepository
 
 
-async def _transcript(
-    store: ChatRepository, event: dict[str, Any],
-    *, sessions: dict[tuple[str, str], bool] | None = None,
-) -> list[ChatMessageRecord]:
+async def _transcript(store: ChatRepository, event: dict[str, Any]) -> list[ChatMessageRecord]:
     owner, session, turn_id = event.get("user_id"), event.get("session_id"), event.get("turn_id")
     if not owner or not session or not turn_id:
         return []
-    turn = await store.get_turn(turn_id)
-    if (
-        not turn or turn.turn_id != turn_id or turn.session_id != session or turn.user_id != owner
-        or turn.status != "completed" or turn.superseded_by_turn_id
-    ):
-        return []
-    visibility = sessions if sessions is not None else {}
-    if (owner, session) not in visibility:
-        visibility[owner, session] = await store.is_session_available(user_id=owner, session_id=session)
-    if not visibility[owner, session]:
-        return []
-    return await store.list_messages_for_turn(turn_id=turn_id)
+    transcripts = await store.load_completed_transcripts(
+        user_id=owner, session_id=session, turn_ids=(turn_id,),
+    )
+    return transcripts.get(turn_id, [])
 
 
 def _matches(
@@ -66,10 +56,10 @@ async def original_participation(
 async def verified_originals(
     store: ChatRepository, events: list[dict[str, Any]], persona_id: str,
 ) -> set[str]:
-    """Read a turn once for both speakers. Each authorization pass starts from fresh receipts."""
+    """Read each session once for both speakers. Each authorization pass starts from fresh receipts."""
     if not persona_id:
         return set()
-    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
     seen: set[str] = set()
     ambiguous: set[str] = set()
     for event in events:
@@ -84,13 +74,15 @@ async def verified_originals(
             continue
         owner, session, turn = event.get("user_id"), event.get("session_id"), event.get("turn_id")
         if owner and session and turn:
-            grouped.setdefault((owner, session, turn), []).append(event)
+            grouped.setdefault((owner, session), []).append(event)
 
-    sessions: dict[tuple[str, str], bool] = {}
     confirmed: set[str] = set()
-    for batch in grouped.values():
-        messages = await _transcript(store, batch[0], sessions=sessions)
+    for (owner, session), batch in grouped.items():
+        transcripts = await store.load_completed_transcripts(
+            user_id=owner, session_id=session, turn_ids=tuple(dict.fromkeys(event["turn_id"] for event in batch)),
+        )
         for event in batch:
+            messages = transcripts.get(event["turn_id"], [])
             if _matches(messages, event, persona_id=persona_id, role=event["author_type"]):
                 confirmed.add(event["event_id"])
     return confirmed - ambiguous
@@ -104,22 +96,36 @@ async def verified_original(
 
 
 async def verified_transcript(
-    store: ChatRepository, persona_id: str, user: dict[str, Any], reply: dict[str, Any],
+    store: ChatRepository, persona_id: str, turns: tuple[Pair, ...],
 ) -> bool:
-    """Verify authorship without granting access to any particular memory feature."""
-    if not persona_id:
+    """Recheck an entire same-session incident from a fresh repository snapshot."""
+    if not persona_id or not turns:
         return False
-    messages = await _transcript(store, user)
-    return (
-        _matches(messages, user, persona_id=persona_id, role="user")
-        and _matches(messages, reply, persona_id=persona_id, role="assistant")
+    first = turns[0][0]
+    owner, session = first.get("user_id"), first.get("session_id")
+    if not owner or not session:
+        return False
+    ids: list[str] = []
+    for user, reply in turns:
+        turn_id = user.get("turn_id")
+        if not turn_id or turn_id in ids or any(
+            event.get("user_id") != owner or event.get("session_id") != session or event.get("turn_id") != turn_id
+            for event in (user, reply)
+        ):
+            return False
+        ids.append(turn_id)
+    transcripts = await store.load_completed_transcripts(user_id=owner, session_id=session, turn_ids=tuple(ids))
+    return all(
+        _matches(transcripts.get(turn_id, []), user, persona_id=persona_id, role="user")
+        and _matches(transcripts.get(turn_id, []), reply, persona_id=persona_id, role="assistant")
+        for turn_id, (user, reply) in zip(ids, turns, strict=True)
     )
 
 
 async def owns_exchange(
-    store: ChatRepository, persona_id: str, user: dict[str, Any], reply: dict[str, Any],
+    store: ChatRepository, persona_id: str, turns: tuple[Pair, ...],
 ) -> bool:
     """Accept only the complete visible reply of this persona, including all bubbles."""
     return get_personality_feature_flags().state_memory_enabled and await verified_transcript(
-        store, persona_id, user, reply,
+        store, persona_id, turns,
     )

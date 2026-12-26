@@ -9,9 +9,11 @@ import pytest
 
 from magi.agent.run_triggers import build_user_message_trigger
 from magi.agent.task_agents.common import (
-    ExecutionHandlerRegistry, ExecutionResult, IncomingFactKind, UserMessagePayload,
+    CapabilitySelection, ExecutionHandlerRegistry, ExecutionResult, IncomingFactKind, UserMessagePayload,
 )
-from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.agent.task_agents.handlers.contracts import (
+    ChatExecutionRequest, ChatRuntimeContext, PreparedAgentRunRequest, TurnAdmissionDecision,
+)
 from magi.agent.task_agents.handlers.run_contracts import AgentRun
 from magi.channels.chat_delivery_dispatcher import ChatDeliveryDispatcher
 from magi.chat.task_agent.context_assembler import ChatContextAssembler
@@ -39,8 +41,11 @@ async def test_coordinator_request_execution_defers_final_delivery_to_postproces
         agent_run_handler=handler,
         delivery_dispatcher=dispatcher,
     )
-    context = SimpleNamespace(session_id="session-1", session_run_id="run-1")
-    request = SimpleNamespace(mode=None, context=context)
+    context = _owner_turn()
+    request = PreparedAgentRunRequest(
+        mode=None, context=context, admission=TurnAdmissionDecision(run_kind="chat", execution_mode=None),
+        capabilities=CapabilitySelection(),
+    )
 
     assert await coordinator.execute_request(request) is outcome
     handler.execute.assert_awaited_once_with(request)
@@ -48,15 +53,54 @@ async def test_coordinator_request_execution_defers_final_delivery_to_postproces
 
     content = DeliveryContent(text=outcome.response_text, turn_id="turn-1", message_id="message-1")
     assert await coordinator.deliver_final_chat_response(context, content=content) is delivered
-    dispatcher.deliver_final_response.assert_awaited_once()
-    call = dispatcher.deliver_final_response.await_args
-    assert call.args[0].context is context
-    assert call.kwargs == {
-        "response_text": "final answer",
-        "attachments": content.attachments,
-        "content": content,
-        "exclude_chat_sse": False,
-    }
+    dispatcher.deliver_final_response.assert_awaited_once_with(
+        session_id=context.session_id, user_id=context.user_id,
+        session_run_id=context.session_run_id, session_run_revision=context.session_run_revision,
+        content=content, exclude_chat_sse=False,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("streamed", "excluded", "skip_native"),
+    [(True, (), True), (False, ("chat_sse",), True), (False, ("telegram",), False)],
+)
+async def test_native_notifications_keep_one_committed_message(streamed, excluded, skip_native) -> None:
+    router = SimpleNamespace(fanout_deliver=AsyncMock(return_value=DeliveryFanoutResult()))
+    dispatcher = ChatDeliveryDispatcher(delivery_router=router)
+    context = _owner_turn()
+    content = DeliveryContent(
+        text="‖answer‖", attachments=({"id": "a1"},), message_id="m1", turn_id="turn-1",
+    )
+    await _coordinator(dispatcher).deliver_final_chat_response(
+        context, content=content, exclude_chat_sse=streamed, exclude_channel_types=excluded,
+    )
+    router.fanout_deliver.assert_awaited_once()
+    call = router.fanout_deliver.await_args.kwargs
+    assert [target.channel_type for target in call["targets"]] == ([] if skip_native else ["chat_sse"])
+    assert call["content"] == DeliveryContent(
+        text="answer", attachments=content.attachments, message_id="m1", turn_id="turn-1",
+    )
+
+
+@pytest.mark.asyncio
+async def test_unprepared_run_cannot_consume_chat_messages() -> None:
+    handler = SimpleNamespace(execute=AsyncMock())
+    log = SimpleNamespace(list_visible_message_ids=AsyncMock())
+    coordinator = ChatExecutionCoordinator(
+        tool_registry=ToolRegistry(), fact_classifier=ChatFactClassifier(),
+        handler_registry=ExecutionHandlerRegistry(), agent_run_handler=handler, conversation_log=log,
+    )
+    context = _owner_turn()
+    context.session_run_id = "pending"
+    request = ChatExecutionRequest(
+        mode=None, context=context, admission=TurnAdmissionDecision(run_kind="chat", execution_mode=None),
+        capabilities=CapabilitySelection(),
+    )
+    with pytest.raises(TypeError, match="prepared request"):
+        await coordinator.execute_request(request)
+    log.list_visible_message_ids.assert_not_awaited()
+    handler.execute.assert_not_awaited()
 
 
 def _owner_turn(
@@ -135,7 +179,6 @@ async def test_other_turns_do_not_resolve_destinations_early(text: str) -> None:
 
 @pytest.mark.parametrize("delivery", ["native", "external", "unresolved", "override", "missing", "timeout", "empty"])
 async def test_chat_reference_pins_only_verified_native_destinations(monkeypatch, delivery):
-    from magi.agent.task_agents.common import CapabilitySelection, PreparedAgentRunRequest
     from magi.agent.task_agents.handlers.handlers import AgentRunHandler
     from magi.context import ContextAssemblyService, PromptContextAssembler, PromptContextRenderer
     from magi.context.retrieval import ContextRetrievalService
@@ -311,3 +354,89 @@ async def test_additional_recipient_is_reverified_before_inference(monkeypatch):
     mapper.lookup.return_value = None
     with pytest.raises(RuntimeError, match="authorization"):
         await use.recheck()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["audience", "session", "speaker", "source", "persona", "turn", "targets"])
+async def test_protected_derivation_rechecks_original_authority(change):
+    dispatcher = ChatDeliveryDispatcher(delivery_router=SimpleNamespace(), user_prefs_provider=AsyncMock(return_value={}))
+    context = _owner_turn()
+    guard = (await _coordinator(dispatcher).memory_use(context)).recheck
+    await guard()
+    if change == "audience":
+        context.owner_recall_delivery_plan = build_delivery_plan(session_id="another", user_id="owner")
+    elif change == "session":
+        context.session_id = "another"
+    elif change == "speaker":
+        context.latest_payload.user_id = "guest"
+    elif change == "source":
+        context.latest_payload.source = "channel"
+    elif change == "turn":
+        context.latest_payload.turn_id = "replacement"
+    elif change == "targets":
+        context.latest_payload.delivery_targets = (_EXTERNAL,)
+    else:
+        context.active_persona_id = "another"
+    with pytest.raises(RuntimeError, match="authorization"):
+        await guard()
+
+
+@pytest.mark.asyncio
+async def test_handoff_binds_the_original_private_sender_even_between_two_approved_accounts(monkeypatch):
+    from dataclasses import replace
+
+    from magi.agent.background.contracts import BackgroundTaskSpec
+    from magi.agent.background.launch import build_spec_from_request
+    from magi.agent.execution.checkpoint import AgentRunCheckpoint
+    from magi.agent.execution.reasoning import ReasoningPolicy, ReasoningState
+    from magi.channels.private_access import owner_reference
+    from magi.config import get_config
+    from magi_plugin_sdk.channels import ChannelSessionMapping
+    from magi_plugin_sdk.endpoints import IngressContext
+
+    config = get_config().model_copy(deep=True)
+    monkeypatch.setattr("magi.channels.private_access.get_config", lambda: config)
+    monkeypatch.setattr("magi.memory.use_context.get_config", lambda: config)
+    mapping = ChannelSessionMapping("personal:tg", "dm", "s", "local_user", metadata_json='{"external_user_id":"first"}')
+    other = replace(mapping, metadata_json='{"external_user_id":"second"}')
+    config.agent.memory.owner_channel_refs = [owner_reference(mapping), owner_reference(other)]
+    mapper = SimpleNamespace(lookup=AsyncMock(return_value=mapping))
+    coordinator = _coordinator(ChatDeliveryDispatcher(
+        delivery_router=SimpleNamespace(), user_prefs_provider=AsyncMock(return_value={}), session_mapper=mapper,
+    ))
+    context = _owner_turn("hello")
+    origin = EndpointRef("personal", "tg", "dm")
+    ingress = IngressContext("message", "event", origin, origin)
+    context.user_id = context.latest_payload.user_id = "local_user"
+    context.latest_payload.source = origin.registry_key
+    context.latest_payload.ingress = ingress
+    trigger = build_user_message_trigger(
+        source=origin.registry_key, requester="local_user", content="hello", turn_id="t", ingress=ingress,
+    )
+    context.active_run.trigger = trigger
+    context.active_run.root_turn_id = "t"
+    context.session_run_id = "run"
+    use = await coordinator.memory_use(context)
+    assert use.permits_private("local_user")
+    policy = ReasoningPolicy()
+    spec = build_spec_from_request(
+        SimpleNamespace(
+            context=context, capabilities=SimpleNamespace(tools=[]),
+            prompt_context=SimpleNamespace(self_memory=SimpleNamespace(before_dispatch=use.recheck)),
+        ),
+        trigger=trigger,
+        checkpoint=AgentRunCheckpoint(
+            run_id="run", user_id="local_user", session_id="s", turn_id="t",
+            requires_authorization=True, allow_memory_lookup=True,
+            messages=[{"role": "user", "content": "hello"}], effective_system_prompt="system",
+            iteration=1, reasoning_policy=policy, reasoning_state=ReasoningState.start(policy),
+        ),
+    )
+    await spec.verify_access()
+    restored = BackgroundTaskSpec.from_dict(spec.to_dict())
+    assert restored.origin_owner_ref == owner_reference(mapping)
+    with pytest.raises(PermissionError):
+        await restored.verify_access()
+    mapper.lookup.return_value = other
+    with pytest.raises(RuntimeError, match="authorization"):
+        await spec.verify_access()

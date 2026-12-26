@@ -4,12 +4,8 @@ The producer is registered as a BackgroundTaskManager listener and also drains
 completion intents left pending by a crash or by the startup interval before
 the listener is attached.
 
-Batch-orchestrator runs get special handling (W3 dedup): a batch job is many
-self-enqueued background runs, so notifying per run would spam the user. We stay
-QUIET while the job still has pending/running items, and emit ONE job-level
-report when the final batch leaves nothing pending/running. This is decided here
-(not in the driver) so it doesn't depend on listener ordering — the producer
-just reads the manifest.
+The batch driver settles leases and finalizes the manifest. The producer
+publishes at most one job report for a settled revision.
 """
 from __future__ import annotations
 
@@ -20,7 +16,7 @@ from typing import Any
 from uuid import uuid4
 
 from ...agent.background import BackgroundTask, BackgroundTaskStatus, BackgroundTaskTriggerSource
-from ...agent.batch.contracts import BatchRunIdentity
+from ...agent.batch.contracts import BatchJobStatus, BatchRunIdentity
 from ...agent.batch.store import default_batch_store
 from ...agent.trace import now_wall_ms
 from ...core.logger import get_logger
@@ -34,6 +30,7 @@ _MAX_COMPLETION_DRAIN_ITEMS = 500
 
 _STATUS_TO_KIND = {
     BackgroundTaskStatus.SUCCEEDED: OutreachKind.TASK_COMPLETED,
+    BackgroundTaskStatus.PARTIAL: OutreachKind.TASK_PARTIAL,
     BackgroundTaskStatus.FAILED: OutreachKind.TASK_FAILED,
     BackgroundTaskStatus.CANCELLED: OutreachKind.TASK_CANCELLED,
 }
@@ -86,12 +83,12 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
     if kind is None:
         return None
 
-    if task.status is BackgroundTaskStatus.SUCCEEDED:
+    if task.status in {BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL}:
         facts = (task.summary or "").strip()
     elif task.status is BackgroundTaskStatus.FAILED:
-        facts = (task.error or "").strip() or "unknown error"
+        facts = task.error if task.error in {"timeout", "backend_restart"} else ""
     else:
-        facts = (getattr(task, "cancel_reason", "") or "").strip() or "cancelled"
+        facts = task.cancel_reason if task.cancel_reason in {"authorization_expired", "background_disabled"} else ""
 
     finished = task.finished_at if task.finished_at is not None else task.updated_at
     completed_at_ms = int(finished * 1000) if finished else now_wall_ms()
@@ -115,6 +112,14 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
 
     return OutreachIntent(
         kind=kind, user_id=user_id, origin_session_id=session_id, title=title,
+        requires_authorization=spec.requires_authorization,
+        origin_owner_ref=(
+            spec.origin_owner_ref
+            if spec.requires_authorization and spec.trigger and spec.trigger.trigger_type == "external_inbound"
+            and spec.trigger.requester == user_id
+            and task.status in {BackgroundTaskStatus.SUCCEEDED, BackgroundTaskStatus.PARTIAL}
+            else None
+        ),
         facts=facts,
         correlation_id=f"{task.task_id}:attempt:{attempt_index}",
         completed_at_ms=completed_at_ms,
@@ -126,55 +131,27 @@ def task_to_intent(task: BackgroundTask) -> OutreachIntent | None:
     )
 
 
-async def batch_job_intent(task: BackgroundTask, job_id: str) -> OutreachIntent | None:
-    """Job-level notification for a batch run. Returns None for intermediate
-    batches (job still has pending/running items) so only ONE report fires when
-    the job is fully drained."""
-    store = default_batch_store()
-    counts = await store.status_counts(job_id)
-    if counts.get("pending", 0) + counts.get("running", 0) > 0:
-        return None  # mid-job — more batches coming; stay quiet
-    job = await store.get_job(job_id)
-    if job is None:
+async def batch_job_intent(task: BackgroundTask, identity: BatchRunIdentity) -> OutreachIntent | None:
+    """Never derive job scope or completion from caller-provided text or one worker."""
+    snapshot = await default_batch_store().settled_report(identity.job_id)
+    if snapshot is None:
         return None
-
-    done = counts.get("done", 0)
-    review = counts.get("needs_review", 0)
-    failed = counts.get("failed", 0)
-    skipped = counts.get("skipped", 0)
-    total = done + review + failed + skipped
-    facts = f"{done}/{total} done"
-    if review:
-        facts += f", {review} need review"
-    if failed:
-        facts += f", {failed} failed"
-    if skipped:
-        facts += f", {skipped} skipped"
-
-    kind = OutreachKind.TASK_COMPLETED if failed == 0 else OutreachKind.TASK_FAILED
-    spec = task.spec
-    terminal_state_json = json.dumps(
-        counts,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    terminal_state_id = hashlib.sha256(
-        terminal_state_json.encode("utf-8")
-    ).hexdigest()[:16]
+    job, counts = snapshot
+    if not identity.owns(task, job) or not job.origin_session_id:
+        return None
+    if job.status is BatchJobStatus.FAILED:
+        kind = OutreachKind.TASK_FAILED
+    elif job.status is BatchJobStatus.DONE:
+        kind = OutreachKind.TASK_COMPLETED
+    else:
+        kind = OutreachKind.TASK_PARTIAL
+    state = json.dumps([job.status.value, job.updated_at_ms, counts], sort_keys=True, separators=(",", ":"))
+    version = hashlib.sha256(state.encode("utf-8")).hexdigest()[:16]
     return OutreachIntent(
-        kind=kind,
-        user_id=(str(spec.user_id or "").strip() or job.owner),
-        origin_session_id=((str(spec.session_id or "").strip() or job.origin_session_id) or None),
-        title=job.title,
-        facts=facts,
-        correlation_id=f"{job_id}:terminal:{terminal_state_id}",
-        completed_at_ms=int(job.updated_at_ms),
-        origin_turn_id=(
-            str(getattr(spec, "origin_turn_id", "") or "").strip() or None
-        ),
-        pending_message_id=None,
-        urgency=Urgency.NORMAL,
-        payload={"batch_job_id": job_id, "counts": counts},
+        kind=kind, user_id=job.owner, origin_session_id=job.origin_session_id,
+        title=job.title, facts="", correlation_id=f"{job.job_id}:terminal:{version}",
+        completed_at_ms=job.updated_at_ms, origin_turn_id=job.origin_turn_id or None,
+        payload={"batch_job_id": job.job_id, "counts": counts},
     )
 
 
@@ -214,9 +191,9 @@ class BackgroundCompletionProducer:
             else:
                 identity = BatchRunIdentity.from_trigger(task.spec.trigger)
                 intent = (
-                    await batch_job_intent(task, identity.job_id)
+                    await batch_job_intent(task, identity)
                     if identity is not None
-                    else task_to_intent(task)
+                    else None if task.spec.execution_preset == "batch" else task_to_intent(task)
                 )
                 if intent is not None and self._completion_store is not None:
                     assert claim_token is not None
