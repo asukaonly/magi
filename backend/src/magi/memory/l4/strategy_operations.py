@@ -13,7 +13,8 @@ from ...core.sqlite import sqlite_connection_async
 from .source_event_governance import active_skill_predicate
 from .storage.schema import EXECUTION_TRACES_TABLE
 from .storage.records import sync_skill_fts
-from .strategy_extraction import ExtractedStrategy, L4StrategyExtractor
+from .learning.strategy import ExtractedStrategy
+from .strategy_extraction import L4StrategyExtractor
 from .traces.analysis import (
     apply_recovery_annotations,
     duration_baseline_from_row,
@@ -194,7 +195,7 @@ async def persist_strategy(
 ) -> bool:
     """Publish one strategy and mark only its sampled traces as consumed."""
     now = time.time()
-    strategy_json = strategy.to_json()
+    strategy_json = strategy.model_dump_json()
     async with sqlite_connection_async(db_path) as db:
         db.row_factory = aiosqlite.Row
         await db.execute("BEGIN IMMEDIATE")

@@ -30,7 +30,8 @@ from .storage.records import (
     update_skill_record,
 )
 from .storage.serialization import extract_skill_identity
-from .strategy_extraction import ExtractedStrategy, L4StrategyExtractor
+from .learning.strategy import ExtractedStrategy
+from .strategy_extraction import L4StrategyExtractor
 from .strategy_operations import (
     enrich_with_recovery,
     get_duration_baseline,

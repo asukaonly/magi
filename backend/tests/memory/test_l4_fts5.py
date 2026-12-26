@@ -6,7 +6,7 @@ import time
 import pytest
 
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
-from magi.memory.l4.strategy_extraction import ExtractedStrategy
+from magi.memory.l4.learning.strategy import ExtractedStrategy
 from magi.memory.event_contracts import (
     IngestTarget,
     MemoryDomain,

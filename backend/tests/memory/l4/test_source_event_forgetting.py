@@ -10,7 +10,7 @@ from magi.events.events import Event, EventLevel, EventTypes
 from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.event_contracts import normalize_runtime_event
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
-from magi.memory.l4.strategy_extraction import ExtractedStrategy
+from magi.memory.l4.learning.strategy import ExtractedStrategy
 
 
 def _task_event(

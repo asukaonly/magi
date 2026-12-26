@@ -4,7 +4,10 @@ from __future__ import annotations
 import json
 from typing import Any, Mapping, Optional
 
+from pydantic import ValidationError
+
 from ...event_contracts import MemoryEvent
+from ..learning.strategy import ExtractedStrategy
 from .schema import EMBEDDING_STATUS_DISABLED
 
 
@@ -23,18 +26,14 @@ def extract_strategy_hint(optimized_prompt: str | None) -> str | None:
     if not optimized_prompt:
         return None
     try:
-        data = json.loads(optimized_prompt)
-    except (json.JSONDecodeError, TypeError):
+        strategy: ExtractedStrategy = ExtractedStrategy.model_validate_json(optimized_prompt)
+    except ValidationError:
         return None
-    if not isinstance(data, dict) or "extracted_from_traces" not in data:
+    if "extracted_from_traces" not in strategy.model_fields_set:
         return None
-    approach = data.get("recommended_approach")
-    if isinstance(approach, str) and approach.strip():
-        return approach.strip()
-    cases = data.get("best_use_cases")
-    if isinstance(cases, list) and cases and isinstance(cases[0], str):
-        return cases[0].strip() or None
-    return None
+    if strategy.recommended_approach:
+        return strategy.recommended_approach
+    return strategy.best_use_cases[0] if strategy.best_use_cases else None
 
 
 def compute_context_fit(

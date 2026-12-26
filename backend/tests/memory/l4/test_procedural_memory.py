@@ -6,7 +6,7 @@ import pytest
 
 from magi.events.events import Event, EventLevel, EventTypes
 from magi.memory.event_contracts import normalize_runtime_event
-from magi.memory.l4.strategy_extraction import ExtractedStrategy
+from magi.memory.l4.learning.strategy import ExtractedStrategy
 
 
 def _tool_event(*, event_id: str, success: bool, timestamp: float, error: str | None = None):
@@ -511,7 +511,6 @@ async def test_inactive_skill_relearns_but_replay_and_forgetting_do_not_revive(t
 @pytest.mark.asyncio
 async def test_strategy_publication_consumes_only_sample_and_updates_search(tmp_path):
     from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
-    from magi.memory.l4.strategy_extraction import ExtractedStrategy
     from magi.memory.l4.strategy_operations import persist_strategy, stratified_traces
     store = L4ProceduralMemoryStore(db_path=str(tmp_path / "l4.db"), vector_enabled=False)
     skill_id = await store.record_memory_event(_tool_event(event_id="trace:sample", success=True, timestamp=1710000000))

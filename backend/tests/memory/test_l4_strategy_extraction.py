@@ -9,11 +9,8 @@ import pytest
 
 from magi.config.memory_models import MemoryL4Settings, MemorySettings
 
-from magi.memory.l4.strategy_extraction import (
-    ExtractedStrategy,
-    _build_extraction_prompt,
-    _parse_strategy_response,
-)
+from magi.memory.l4.learning.strategy import ExtractedStrategy, parse_strategy_response
+from magi.memory.l4.strategy_extraction import _build_extraction_prompt
 from magi.memory.l4.procedural_memory import (
     L4ProceduralMemoryStore,
 )
@@ -61,7 +58,6 @@ def _make_action_event(
 
 class TestExtractedStrategy:
     def test_strategy_serialization_preserves_every_published_field(self):
-        from dataclasses import asdict
 
         expected = {
             "best_use_cases": ["weather queries"],
@@ -73,26 +69,20 @@ class TestExtractedStrategy:
             "extracted_from_traces": 10,
             "extracted_at": 1700000000.0,
         }
-        encoded = ExtractedStrategy(**expected).to_json()
+        encoded = ExtractedStrategy(**expected).model_dump_json()
         assert json.loads(encoded) == expected
-        assert asdict(ExtractedStrategy.from_json(json.dumps(expected))) == expected
+        assert ExtractedStrategy.model_validate_json(encoded).model_dump() == expected
 
-    @pytest.mark.parametrize("payload", ["not json", '"just a string"', "[]", "null"])
-    def test_invalid_strategy_envelopes_decode_to_complete_empty_contract(self, payload):
-        from dataclasses import asdict
-
-        expected = {
-            "best_use_cases": [],
-            "avoid_patterns": [],
-            "recommended_approach": "",
-            "context_preferences": {},
-            "failure_patterns": [],
-            "confidence": 0.0,
-            "extracted_from_traces": 0,
-            "extracted_at": 0.0,
-        }
-        assert asdict(ExtractedStrategy.from_json(payload)) == expected
-        assert asdict(_parse_strategy_response(payload, trace_count=3)) == expected
+    @pytest.mark.parametrize("payload", [
+        "not json", '"just a string"', "[]", "null", "{}", '{"confidence":0.8}',
+        '{"confidence":1.5,"recommended_approach":"too confident"}',
+        '{"confidence":NaN,"recommended_approach":"invalid"}',
+        '{"confidence":0.5,"recommended_approach":true}',
+        '{"confidence":0.5,"best_use_cases":[" "]}',
+        '{"confidence":0.5,"recommended_approach":"ok","extracted_from_traces":999}',
+    ])
+    def test_invalid_or_empty_advice_cannot_be_published(self, payload):
+        assert parse_strategy_response(payload, trace_count=3) is None
 
 
 class TestBuildExtractionPrompt:
@@ -176,11 +166,10 @@ class TestBuildExtractionPrompt:
 class TestParseStrategyResponse:
     @pytest.mark.parametrize("extra", [False, True])
     def test_strategy_response_preserves_fields_and_ordered_list_limits(self, monkeypatch, extra):
-        from dataclasses import asdict
         from types import SimpleNamespace
 
         monkeypatch.setattr(
-            "magi.memory.l4.strategy_extraction.time", SimpleNamespace(time=lambda: 1700000000.0)
+            "magi.memory.l4.learning.strategy.time", SimpleNamespace(time=lambda: 1700000000.0)
         )
         payload = {
             "best_use_cases": ["weather", "news", "research"],
@@ -193,8 +182,8 @@ class TestParseStrategyResponse:
         if extra:
             for key in ["best_use_cases", "avoid_patterns", "failure_patterns"]:
                 payload[key] += ["discard fourth", "discard fifth"]
-        strategy = _parse_strategy_response(json.dumps(payload), trace_count=5)
-        assert asdict(strategy) == {
+        strategy = parse_strategy_response(json.dumps(payload), trace_count=5)
+        assert strategy.model_dump() == {
             "best_use_cases": ["weather", "news", "research"],
             "avoid_patterns": ["vague query", "missing region", "stale date"],
             "recommended_approach": "Use specific keywords",
@@ -204,12 +193,6 @@ class TestParseStrategyResponse:
             "extracted_from_traces": 5,
             "extracted_at": 1700000000.0,
         }
-
-
-    def test_clamps_confidence(self):
-        response = json.dumps({"confidence": 1.5})
-        strategy = _parse_strategy_response(response, trace_count=1)
-        assert strategy.confidence == 1.0
 
 
 class TestStrategyExtractionIntegration:
@@ -271,13 +254,12 @@ class TestStrategyExtractionIntegration:
         assert skill["pending_trace_count"] == 0
 
         # Verify optimized_prompt now contains strategy JSON
-        strategy = ExtractedStrategy.from_json(skill["optimized_prompt"])
+        strategy = ExtractedStrategy.model_validate_json(skill["optimized_prompt"])
         assert strategy.best_use_cases == ["test scenario"]
         assert strategy.confidence == 0.75
 
-        from dataclasses import asdict
 
-        assert asdict(strategy) == asdict(mock_strategy)
+        assert strategy == mock_strategy
         await store.record_memory_event(_make_action_event("api_tool"))
         store._strategy_extractor.extract_strategy.assert_awaited_once()
         assert (await store.get_skill(skill_name="api_tool", skill_category="tool"))[
@@ -315,7 +297,7 @@ class TestStrategyExtractionIntegration:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("interrupt", ["none", "before_dispatch", "before_publish"])
+@pytest.mark.parametrize("interrupt", ["none", "before_dispatch", "before_publish", "invalid_reply"])
 async def test_live_policy_controls_initial_threshold_and_sdk_dispatch(tmp_path, interrupt):
     import httpx
     from openai import AsyncOpenAI
@@ -332,6 +314,8 @@ async def test_live_policy_controls_initial_threshold_and_sdk_dispatch(tmp_path,
         message = {"role": "assistant", "content": json.dumps({
             "recommended_approach": "Read status before retrying", "confidence": 0.8,
         })}
+        if interrupt == "invalid_reply":
+            message["content"] = "[]"
         return httpx.Response(200, json={
             "id": "test", "model": "test", "created": 1,
             "choices": [{"index": 0, "finish_reason": "stop", "message": message}],

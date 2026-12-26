@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import logging
-import time
-from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
 from ...config.models import LLMScenario
+from .learning.strategy import ExtractedStrategy, parse_strategy_response
 
 logger = logging.getLogger(__name__)
 
@@ -43,54 +41,6 @@ Field descriptions:
 - failure_patterns: Recurring failure modes observed (max 3 items)
 - confidence: How confident you are in these recommendations (0-1), based on trace quantity and consistency
 """
-
-
-@dataclass
-class ExtractedStrategy:
-    """Result of LLM strategy extraction."""
-
-    best_use_cases: List[str] = field(default_factory=list)
-    avoid_patterns: List[str] = field(default_factory=list)
-    recommended_approach: str = ""
-    context_preferences: Dict[str, float] = field(default_factory=dict)
-    failure_patterns: List[str] = field(default_factory=list)
-    confidence: float = 0.0
-    extracted_from_traces: int = 0
-    extracted_at: float = 0.0
-
-    def to_json(self) -> str:
-        return json.dumps(
-            {
-                "best_use_cases": self.best_use_cases,
-                "avoid_patterns": self.avoid_patterns,
-                "recommended_approach": self.recommended_approach,
-                "context_preferences": self.context_preferences,
-                "failure_patterns": self.failure_patterns,
-                "confidence": self.confidence,
-                "extracted_from_traces": self.extracted_from_traces,
-                "extracted_at": self.extracted_at,
-            },
-            ensure_ascii=False,
-        )
-
-    @classmethod
-    def from_json(cls, text: str) -> "ExtractedStrategy":
-        try:
-            data = json.loads(text)
-            if not isinstance(data, dict):
-                return cls()
-            return cls(
-                best_use_cases=list(data.get("best_use_cases") or []),
-                avoid_patterns=list(data.get("avoid_patterns") or []),
-                recommended_approach=str(data.get("recommended_approach") or ""),
-                context_preferences=dict(data.get("context_preferences") or {}),
-                failure_patterns=list(data.get("failure_patterns") or []),
-                confidence=float(data.get("confidence") or 0.0),
-                extracted_from_traces=int(data.get("extracted_from_traces") or 0),
-                extracted_at=float(data.get("extracted_at") or 0.0),
-            )
-        except (json.JSONDecodeError, TypeError, ValueError):
-            return cls()
 
 
 def _build_extraction_prompt(
@@ -206,7 +156,10 @@ class L4StrategyExtractor:
                 logger.warning("L4 strategy extraction returned empty response")
                 return None
 
-            strategy = _parse_strategy_response(content, trace_count=len(traces))
+            strategy = parse_strategy_response(content, trace_count=len(traces))
+            if strategy is None:
+                logger.warning("L4 strategy extraction returned no valid advice")
+                return None
             logger.info(
                 "L4 strategy extracted for %s (confidence=%.2f, traces=%d)",
                 skill_name,
@@ -216,7 +169,7 @@ class L4StrategyExtractor:
             return strategy
 
         except Exception as exc:
-            logger.warning("L4 strategy extraction failed for %s: %s", skill_name, exc)
+            logger.warning("L4 strategy extraction failed (%s)", type(exc).__name__)
             return None
 
     def _resolve_llm(self, permitted: Callable[[], bool]) -> tuple[Any, Any]:
@@ -229,6 +182,7 @@ class L4StrategyExtractor:
             adapter = self._scenario_llm_pool.get(LLMScenario.CONTEXT_COMPACT)
             if adapter is None:
                 return None, None
+
             async def check_policy() -> None:
                 if not permitted():
                     raise PermissionError("L4 strategy extraction is no longer permitted")
@@ -238,47 +192,3 @@ class L4StrategyExtractor:
         except Exception as exc:
             logger.debug("Failed to resolve LLM for L4 extraction: %s", exc)
             return None, None
-
-
-def _parse_strategy_response(content: str, *, trace_count: int) -> ExtractedStrategy:
-    """Parse LLM JSON response into ExtractedStrategy."""
-    try:
-        data = json.loads(content)
-        if not isinstance(data, dict):
-            return ExtractedStrategy(confidence=0.0)
-    except (json.JSONDecodeError, TypeError):
-        logger.warning("L4 strategy extraction returned invalid JSON")
-        return ExtractedStrategy(confidence=0.0)
-
-    return ExtractedStrategy(
-        best_use_cases=_str_list(data.get("best_use_cases"), max_items=3),
-        avoid_patterns=_str_list(data.get("avoid_patterns"), max_items=3),
-        recommended_approach=str(data.get("recommended_approach") or "").strip(),
-        context_preferences=_float_dict(data.get("context_preferences")),
-        failure_patterns=_str_list(data.get("failure_patterns"), max_items=3),
-        confidence=_clamp(float(data.get("confidence") or 0.0), 0.0, 1.0),
-        extracted_from_traces=trace_count,
-        extracted_at=time.time(),
-    )
-
-
-def _str_list(value: Any, *, max_items: int = 5) -> List[str]:
-    if not isinstance(value, list):
-        return []
-    return [str(v).strip() for v in value[:max_items] if str(v).strip()]
-
-
-def _float_dict(value: Any) -> Dict[str, float]:
-    if not isinstance(value, dict):
-        return {}
-    result: Dict[str, float] = {}
-    for k, v in value.items():
-        try:
-            result[str(k)] = _clamp(float(v), 0.0, 1.0)
-        except (TypeError, ValueError):
-            continue
-    return result
-
-
-def _clamp(value: float, lo: float, hi: float) -> float:
-    return max(lo, min(hi, value))

@@ -31,6 +31,9 @@ square root of the base times the greater of the base and total attempts,
 capped at 50 retained traces. A newly opened breaker can trigger an earlier
 sample. The first event counts. Re-enabling extraction evaluates pending
 work on the next event. Only covered traces are marked as processed.
+Empty or malformed advice, non-finite or out-of-range scores, and
+model-supplied trace provenance cannot replace existing advice or consume
+samples. Trace counts and publication times come from the host.
 
 Tool results and task output belong to traces. Recording an attempt never
 writes a strategy or changes its revision. A successful strategy publication
