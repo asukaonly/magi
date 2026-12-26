@@ -377,6 +377,8 @@ class FunctionCallingOrchestrator:
         try:
             async with task_execution_budget_scope():
                 effective = request.control or null_run_control()
+                if not request.is_root_chat and effective.detach_signal is not None:
+                    effective = replace(effective, detach_signal=None)
                 with bind_detach_signal(effective.detach_signal):
                     return await self._loop_runner.run(request, control=effective)
         finally:

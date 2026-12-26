@@ -8,6 +8,7 @@ from sqlite3 import Error as SQLiteError
 from typing import Any
 
 from magi.control.provider import resolve_control_session_store
+from magi.control.run_control import current_detach_signal
 from magi.core.logger import get_logger
 from magi.core.tool_context import ToolExecutionContext
 from magi.tools.system_tools import STATE_MANAGED_TOOLS
@@ -59,8 +60,10 @@ async def refresh_contextual_tools(
         session_id=run_input.session_id, memory=state.allow_memory_lookup,
     )
     selected = set(state.selected_tool_names)
-    root_chat = run_input.execution_preset == "chat" and run_input.parent_run_id is None
+    root_chat = run_input.is_root_chat
     contextual: set[str] = set()
+    if root_chat and "detach_to_background" in registered and current_detach_signal() is not None:
+        contextual.add("detach_to_background")
     if (
         "exit_plan_mode" in registered
         and (root_chat or selected & {"enter_plan_mode", "exit_plan_mode"})

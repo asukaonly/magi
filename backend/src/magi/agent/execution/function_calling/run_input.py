@@ -94,6 +94,11 @@ class AgentRunRequest:
         if plan.version < self.checkpoint.run_plan_version:
             raise RuntimeError("Checkpoint run plan version is newer than the plan store")
 
+    @property
+    def is_root_chat(self) -> bool:
+        """Only the foreground root can own chat handoff controls."""
+        return self.execution_preset == "chat" and self.parent_run_id is None
+
     @classmethod
     def headless(
         cls,

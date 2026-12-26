@@ -364,7 +364,7 @@ class FunctionCallingLoopRunner:
                 if "memory_query" in state.selected_tool_names:
                     state.selected_tool_names.remove("memory_query")
                     state.tools = self._host._build_tools_parameter(state.selected_tool_names)
-        if control.detach_signal.is_requested():
+        if control.detach_signal is not None and control.detach_signal.is_requested():
             return cast(
                 ExecutionOutcome,
                 self._host._build_detached_outcome(state, control.detach_signal),

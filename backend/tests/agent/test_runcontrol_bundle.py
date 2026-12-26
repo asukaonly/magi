@@ -62,7 +62,7 @@ async def test_signal_waiters_observe_first_request_and_suspend_can_resume(kind,
 async def test_default_bundle_starts_without_pending_control_requests():
     control = null_run_control()
     assert not await control.cancel_token.is_cancelled()
-    assert not control.detach_signal.is_requested()
+    assert control.detach_signal is None
     assert not control.retract_signal.is_requested()
     assert not control.suspend_signal.is_requested()
     assert control.input_queue.is_empty()

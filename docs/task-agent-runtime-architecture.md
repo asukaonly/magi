@@ -1394,6 +1394,10 @@ also use typed Working Context, so no runtime path appends instructions beyond
 the stable cache boundary.
 
 A chat-derived background run is only created by detaching a live unified run.
+Only a foreground root with a launch service owns a detach signal. Its tool
+is contextual and cannot be discovered through expansion. A run without an
+owner masks the enclosing signal, including during child execution. Disabling
+background work therefore leaves the foreground task running in place.
 Its launch service requires the complete `AgentRunCheckpoint`; it never rebuilds
 a chat prompt from a goal string or silently falls back to a generic headless
 prompt. Scheduled, batch, and other standalone background work construct their

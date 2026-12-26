@@ -18,12 +18,13 @@ def test_new_control_tool_is_not_automatically_resident() -> None:
 
 
 def test_residency_does_not_depend_on_registry_category_filter() -> None:
-    registry = SimpleNamespace(list_tools=lambda: ["memory_query", "detach_to_background", "bash"])
-    assert resolve_resident_system_tools(registry) == ["detach_to_background", "memory_query"]
+    registry = SimpleNamespace(list_tools=lambda: ["memory_query", "ask_user_question", "bash"])
+    assert resolve_resident_system_tools(registry) == ["ask_user_question", "memory_query"]
 
 
 def test_contextual_and_deferred_tools_are_not_in_stable_core() -> None:
     names = [
+        "detach_to_background",
         "exit_plan_mode",
         "request_reasoning_depth",
         "task_query",

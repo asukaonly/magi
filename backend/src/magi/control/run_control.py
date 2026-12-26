@@ -53,6 +53,8 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -308,7 +310,7 @@ class RunControl:
     """
 
     cancel_token: "CancelToken"
-    detach_signal: DetachSignal
+    detach_signal: DetachSignal | None
     retract_signal: RetractSignal
     suspend_signal: SuspendSignal
     input_queue: RunInputInbox
@@ -348,17 +350,12 @@ class _RunAbortToken:
 
 
 def null_run_control() -> RunControl:
-    """Return a RunControl whose every signal is a no-op.
-
-    Useful for tests, for callers that do not need control, and as a
-    safe default for handler signatures during the Phase A migration
-    while existing call sites are updated.
-    """
+    """Return a new control bundle without a background handoff owner."""
     from magi.control.cancel import null_cancel_token
 
     return RunControl(
         cancel_token=null_cancel_token(),
-        detach_signal=DetachSignal(),
+        detach_signal=None,
         retract_signal=RetractSignal(),
         suspend_signal=SuspendSignal(),
         input_queue=RunInputInbox(),
@@ -388,28 +385,11 @@ def current_detach_signal() -> DetachSignal | None:
     return _current_detach_signal.get()
 
 
-class bind_detach_signal:
-    """Context manager that binds ``signal`` as the active detach
-    signal for the duration of a ``with`` block.
-
-    Use as ``with bind_detach_signal(signal): ...``. The ContextVar is
-    restored on exit, whether the block raised or returned normally.
-    Passing ``None`` is a no-op context manager (preserving any outer
-    binding).
-    """
-
-    __slots__ = ("_signal", "_token")
-
-    def __init__(self, signal: DetachSignal | None) -> None:
-        self._signal = signal
-        self._token: Any = None
-
-    def __enter__(self) -> DetachSignal | None:
-        if self._signal is not None:
-            self._token = _current_detach_signal.set(self._signal)
-        return self._signal
-
-    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
-        if self._token is not None:
-            _current_detach_signal.reset(self._token)
-            self._token = None
+@contextmanager
+def bind_detach_signal(signal: DetachSignal | None) -> Iterator[None]:
+    """Scope the handoff port to one run, masking any enclosing signal."""
+    token = _current_detach_signal.set(signal)
+    try:
+        yield
+    finally:
+        _current_detach_signal.reset(token)

@@ -142,7 +142,8 @@ def test_bind_detach_signal_restores_on_exit() -> None:
     with bind_detach_signal(outer):
         assert current_detach_signal() is outer
         with bind_detach_signal(None):
-            assert current_detach_signal() is outer
+            assert current_detach_signal() is None
+        assert current_detach_signal() is outer
         with bind_detach_signal(inner):
             assert current_detach_signal() is inner
         assert current_detach_signal() is outer
@@ -188,6 +189,7 @@ async def test_orchestrator_bind_makes_detach_tool_flip_signal_and_exit(
     iteration_counter = {"value": 0}
 
     async def _fake_call_llm_with_tools(**_kwargs):  # type: ignore[no-untyped-def]
+        assert "detach_to_background" in {item["function"]["name"] for item in _kwargs["tools"]}
         iteration_counter["value"] += 1
         if iteration_counter["value"] == 1:
             return {
@@ -222,7 +224,7 @@ async def test_orchestrator_bind_makes_detach_tool_flip_signal_and_exit(
         orchestrator,
         turn=UserTurnInput(text="do a long task", attachments=[], user_id=None, session_id=None),
         system_prompt="sys",
-        selected_tools=["detach_to_background"],
+        selected_tools=[],
         user_id="u",
         max_iterations=5,
         control=_run_control_with_detach(detach),
@@ -239,3 +241,40 @@ async def test_orchestrator_bind_makes_detach_tool_flip_signal_and_exit(
 
     assert iteration_counter["value"] == 1
     assert current_detach_signal() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("preset", "parent_id"), [("chat", None), ("chat", "parent"), ("background", None)])
+async def test_ineligible_run_cannot_use_an_inherited_or_preselected_detach(monkeypatch, preset, parent_id):
+    from magi.tools.registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.register(DetachToBackgroundTool)
+    orchestrator = FunctionCallingOrchestrator(
+        tool_registry=registry,
+        llm_adapter=SimpleNamespace(model_name="fake-model", provider_name="fake-provider"),
+    )
+    _patch_trace_and_event_helpers(monkeypatch, orchestrator)
+    outer = DetachSignal()
+    control = null_run_control()
+    if preset != "chat" or parent_id:
+        control.detach_signal = outer
+
+    observed = []
+
+    async def respond(**kwargs):
+        names = {item["function"]["name"] for item in kwargs["tools"] or []}
+        observed.append((current_detach_signal(), names))
+        return {"content": "Ready", "tool_calls": [], "llm_trace": {}}
+
+    monkeypatch.setattr(orchestrator, "_call_llm_with_tools", respond)
+    with bind_detach_signal(outer):
+        outcome = await run_agent(
+            orchestrator, turn=UserTurnInput(text="Continue"), system_prompt="sys",
+            selected_tools=["detach_to_background"], user_id="u", max_iterations=2,
+            execution_preset=preset, parent_run_id=parent_id, control=control,
+        )
+        assert current_detach_signal() is outer
+    assert observed == [(None, set())]
+    assert outcome.status == "completed"
+    assert not outer.is_requested()

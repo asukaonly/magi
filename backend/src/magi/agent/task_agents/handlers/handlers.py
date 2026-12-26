@@ -14,7 +14,7 @@ from ....utils.model_context_messages import runtime_message_provenance
 from ....core.logger import get_logger
 from ....events.first_context import build_first_context_runtime_guidance
 from ....agent.background.launch import BackgroundLaunchService
-from magi.control.run_control import null_run_control
+from magi.control.run_control import DetachSignal, RunControl, null_run_control
 from ....agent.turn_input import UserTurnInput
 from ....agent.execution.action_claims import requires_claim_review
 from ....agent.execution.function_calling import AgentRunRequest
@@ -557,17 +557,16 @@ class AgentRunHandler(FunctionCallingRuntimeControlMixin, BaseExecutionHandler):
 
     @staticmethod
     def _build_run_control(
-        context_control: Any,
+        context_control: RunControl | None,
         cancel_token: CancelToken,
         *,
-        detach_signal: Any = None,
-    ) -> Any:
+        detach_signal: DetachSignal | None,
+    ) -> RunControl:
         """Overlay live controls while preserving the context-owned input queue."""
 
         control = context_control if context_control is not None else null_run_control()
         control.cancel_token = cancel_token
-        if detach_signal is not None:
-            control.detach_signal = detach_signal
+        control.detach_signal = detach_signal
         return control
 
     async def _execute_orchestrator_run(

@@ -24,7 +24,6 @@ _TOOL_EXPOSURE = {
     "enter_plan_mode": ToolExposure.RESIDENT,
     "todo_write": ToolExposure.RESIDENT,
     "ask_user_question": ToolExposure.RESIDENT,
-    "detach_to_background": ToolExposure.RESIDENT,
     "agent": ToolExposure.RESIDENT,
     "find-relevant-tools": ToolExposure.RESIDENT,
     "memory_query": ToolExposure.RESIDENT,
@@ -34,6 +33,7 @@ _TOOL_EXPOSURE = {
     "attention_watch_update": ToolExposure.RESIDENT,
     "current_time": ToolExposure.RESIDENT,
     "environment_query": ToolExposure.RESIDENT,
+    "detach_to_background": ToolExposure.CONTEXTUAL,
     "exit_plan_mode": ToolExposure.CONTEXTUAL,
     "request_reasoning_depth": ToolExposure.CONTEXTUAL,
     "task_query": ToolExposure.CONTEXTUAL,
@@ -42,7 +42,7 @@ _TOOL_EXPOSURE = {
 }
 
 # The host supplies these from live execution state, never semantic discovery.
-STATE_MANAGED_TOOLS = frozenset({"exit_plan_mode", "request_reasoning_depth"})
+STATE_MANAGED_TOOLS = frozenset({"detach_to_background", "exit_plan_mode", "request_reasoning_depth"})
 
 
 def resolve_tool_exposure(tool_name: str) -> ToolExposure:
