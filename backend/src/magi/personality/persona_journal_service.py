@@ -20,7 +20,7 @@ from ..llm.provider_bridge import LLMProviderBridge
 from ..memory.reflection_evidence import JournalEvidenceReader, journal_digest
 from .loader import PersonalityConfig
 from .persona_repository import PersonaRepository
-from .reflection_grounding import has_grounded_authorship, review_payload, validate_citations
+from .reflection_grounding import dialogue_window, has_grounded_authorship, review_payload, validate_citations
 from .reflection_lineage import ReflectionLineage, build_lineage
 from .reflection_models import ReflectionBatch, ReflectionDetail, ReflectionEvidenceDetail, ReflectionPage, ReflectionReview, ReflectionShare
 from .reflection_policy import PersonaChatState, ReflectionPolicy, Use, read_policy
@@ -81,6 +81,10 @@ Return JSON {"thoughts": []}, or at most three objects with: kind (perspective, 
 open_question), topic (a short stable topic name), content, applicability, citations
 ([{event_id, quote}]; quote must be an exact excerpt from that event).
 Write concise thoughts in the persona's language. Distinguish interpretation from facts.
+Events are ordered by time. Matching turn numbers tie a reply to its user message.
+There can be gaps. Distinct sessions need not be connected. Later user words may revise
+your first impression. Cite what changed your view. A later message alone does not
+confirm the user approved, wanted advice or agreed to a lasting convention.
 You may form a tentative opinion, reconsider your own documented response, or preserve an
 unresolved question. Never invent an interaction, feeling, user trait or action. Assistant
 text only documents what you wrote. Self-review requires your own response. Cite independent
@@ -388,9 +392,13 @@ class PersonaJournalService:
                 async def eligible(event: dict) -> bool:
                     return len(event["content"]) <= 1800 and await self._allow_event(event, persona_id)
 
-                events = await self.evidence.recent(user_id, limit=24, admit=eligible)
-                if len(events) < 2 or not any(event["author_type"] == "user" for event in events):
+                recent = await self.evidence.recent(user_id, limit=24, admit=eligible)
+                window = dialogue_window(recent)
+                if len(window) < 2:
                     return "no_material"
+                # Preserve newest-first acquisition order for predecessor selection.
+                shown = {item["event_id"] for item in window}
+                events = [event for event in recent if event["event_id"] in shown]
                 snapshot = {event["event_id"]: journal_digest(event) for event in events}
                 run_key = hashlib.sha256(json.dumps([user_id, persona_id, persona_revision, revision, snapshot], sort_keys=True).encode()).hexdigest()
                 if not await self.store.reserve(user_id, persona_id, run_key, daily_limit=settings.reflection_daily_limit):
@@ -432,8 +440,7 @@ class PersonaJournalService:
                 prompt = json.dumps({
                     "persona": {"name": persona.name, "identity_core": asdict(persona.config.identity_core)},
                     "previous_thoughts": previous_thoughts,
-                    "events": [{"event_id": event["event_id"], "author": event["author_type"],
-                                "content": event["content"][:1800]} for event in events],
+                    "events": window,
                 }, ensure_ascii=False)
                 if self._generate:
                     await before_dispatch()
@@ -450,7 +457,7 @@ class PersonaJournalService:
                 batch.thoughts = [draft for draft in batch.thoughts
                                   if has_grounded_authorship(draft, by_id) and policy.allows(draft, "reflect", material=by_id)]
                 if batch.thoughts:
-                    review_input = review_payload(batch.thoughts, by_id)
+                    review_input = review_payload(batch.thoughts, window)
                     if self._verify:
                         await before_dispatch()
                         verification = self._verify(review_input)
@@ -503,7 +510,9 @@ class PersonaJournalService:
                            "including premises inside questions. Assistant citations prove only what the assistant "
                            "said or did. Never credit an assistant's guess as something the user or another person "
                            "said, did, wanted or felt. Require user testimony for such attributions. Reject swapped "
-                           "speakers, including writing as the user. "
+                           "speakers, including writing as the user. Use the supplied order and turn numbers "
+                           "to check which reply is being reconsidered. Later speech alone proves neither "
+                           "agreement nor causation. Require the user's own evidence for claimed feedback. "
                            "Return JSON {\"supported\": [true,false,...]} in input order. Accept clearly tentative opinions "
                            "and questions inspired by evidence, and self-review of documented assistant behavior. Reject invented "
                            "interactions, ungrounded claims about the user, contradicted claims, or treating assistant text as "

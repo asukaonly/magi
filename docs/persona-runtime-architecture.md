@@ -557,7 +557,12 @@ supply a shortened or reconstructed quote. Assistant messages alone cannot
 start a run. Memory owns source reads, correction and
 forget barriers. Each excerpt must occur in the supplied window. The host rejects
 assistant-only testimony about other people and checks attributed quotations.
-The separate reviewer receives only each thought's attributed excerpts. It still
+The generator sees messages in occurrence order with request-local session
+and turn numbers. A missing or ambiguous user turn cannot be paired with a
+nearby reply. A later message is evidence of what the user actually said,
+without implying approval, causality or a general convention. The independent
+reviewer sees each thought's attributed excerpts with the same order and
+turn numbers, never the other messages in the window. It still
 has to judge paraphrases and unsupported inferences. Its verdict is fallible.
 
 The growth-memory owner stores thoughts and bounded-run receipts in dedicated

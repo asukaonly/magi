@@ -30,9 +30,9 @@ def harness(tmp_path, ensure_db_schema, monkeypatch):
     persona = SimpleNamespace(persona_id="p1", updated_at=1, name="Magi", config=SimpleNamespace(
         description="Quiet and curious", identity_core=IdentityCore("Consider evidence", ["craft"], ["waste"], ["details"]), idiolect=None,
     ))
-    events = [{"event_id": "e1", "user_id": "u1", "source": "chat", "author_type": "user",
+    events = [{"event_id": "e1", "session_id": "first", "turn_id": "early", "user_id": "u1", "source": "chat", "author_type": "user",
                "content": "Please consider maintenance costs.", "timestamp": time.time()-1800},
-              {"event_id": "e2", "user_id": "u1", "source": "chat", "author_type": "assistant",
+              {"event_id": "e2", "session_id": "first", "turn_id": "early", "user_id": "u1", "source": "chat", "author_type": "assistant",
                "content": "I focused only on speed.", "timestamp": time.time()-1800}]
     evidence = SimpleNamespace(
         memory=SimpleNamespace(memory_operation_guard=guard, memory_operation_epoch=lambda: 1),
@@ -224,7 +224,7 @@ async def test_forgetting_withdraws_derivatives_of_previous_thoughts(harness, so
 
 async def test_uncited_material_must_stay_visible_but_not_appear_as_a_citation(harness):
     h = harness
-    h.events.append(dict(h.events[0], event_id="e3", content="A child announced each subway stop."))
+    h.events.append(dict(h.events[0], event_id="e3", turn_id="third", content="A child announced each subway stop."))
     assert await h.service.reflect("u1", "p1") == "completed"
     item = (await h.service.page("u1", "p1")).items[0]
     assert len((await h.service.detail("u1", "p1", item.id)).evidence) == 2
@@ -240,7 +240,7 @@ async def test_uncited_material_must_stay_visible_but_not_appear_as_a_citation(h
 async def test_review_cannot_publish_after_prior_thought_lost_support(harness, change):
     h = harness
     first, _ = await _make_descendant(h)
-    h.events.append(dict(h.events[0], event_id="third", session_id="second",
+    h.events.append(dict(h.events[0], event_id="third", session_id="second", turn_id="third",
                          content="Reopen the maintenance schedule."))
     h.evidence.recent.return_value = h.events[2:]
     h.settings.reflection_daily_limit = 5
@@ -306,7 +306,7 @@ async def test_limit_hides_prior_interpretation_without_deleting_it(harness):
     assert not await h.service.relevant(user_id="u1", persona_id="p1", query="门口")
     h.settings.enable_proactive_sharing = True
     assert not (await h.service.share("u1")).thought
-    h.events.append(dict(h.events[0], event_id="new", content="门口坐了一会儿"))
+    h.events.append(dict(h.events[0], event_id="new", turn_id="new", content="门口坐了一会儿"))
     assert await h.service.reflect("u1", "p1") == "completed"
     assert not json.loads(h.generate.await_args.args[0])["previous_thoughts"]
     assert h.service._verify.await_count == 1
@@ -396,7 +396,7 @@ async def test_reloading_authorization_at_review_rolls_back_the_whole_publicatio
     h = harness
     assert await h.service.reflect("u1", "p1") == "completed"
     initial = await h.store.rows("u1", "p1")
-    h.events.append(dict(h.events[0], event_id="e3", content="Different exchange."))
+    h.events.append(dict(h.events[0], event_id="e3", turn_id="third", content="Different exchange."))
     h.generate.return_value = json.dumps({"thoughts": [h.draft, dict(h.draft, topic="A second view")]})
 
     async def reload_settings(_):
@@ -438,3 +438,42 @@ async def test_quiet_journal_requires_user_material_and_never_splits_a_late_corr
     h.events[2]["author_type"] = "user"
     assert await h.service.reflect("u1", "p1") == "completed"
     assert {e["event_id"] for e in json.loads(h.generate.await_args.args[0])["events"]} == {"e1", "e2"}
+
+
+async def test_later_feedback_is_ordered_and_reviewed_separately_from_the_original_reply(harness):
+    h = harness
+    texts = ["我当场卡了好一会儿。", "嗯，我听着，你慢慢说。",
+             "小周没替我接话，安安静静等我自己讲完了。", "我也听着，你慢慢说。",
+             "其实今天最让我开心的就是这几秒钟。", "真好。"]
+    messages = [
+        dict(h.events[i % 2], event_id=f"e{i}", turn_id=f"private-{i // 2}", session_id="hidden-session",
+             timestamp=100 + i // 2, content=text)
+        for i, text in enumerate(texts)
+    ]
+    # The record seen first was projected last. An orphan reply in another
+    # session has the same turn string as a valid one and must not pair with it.
+    h.events[:] = [dict(messages[-1], session_id="other", event_id="lost", content="Unverified"),
+                   messages[5], messages[2], messages[4], messages[3], messages[1], messages[0]]
+    h.draft.update(topic="等待", content="我当时以为卡住是件难过的事，后来才听出这几秒让你开心。",
+                   applicability="当再次聊起这段早会时", citations=[
+                       {"event_id": "e4", "quote": "最让我开心的就是这几秒钟"},
+                       {"event_id": "e1", "quote": "你慢慢说"},
+                       {"event_id": "e0", "quote": "我当场卡了好一会儿"},
+                   ])
+    h.generate.return_value = json.dumps({"thoughts": [h.draft]})
+    assert await h.service.reflect("u1", "p1") == "completed"
+    incoming = h.generate.await_args.args[0]
+    assert "hidden-session" not in incoming and "private-" not in incoming and "Unverified" not in incoming
+    window = json.loads(incoming)["events"]
+    assert [event["content"] for event in window] == texts
+    assert [event["turn"] for event in window] == [1, 1, 2, 2, 3, 3]
+    review = h.service._verify.await_args.args[0]
+    assert "小周" not in review and "真好" not in review
+    citations = json.loads(review)["thoughts"][0]["citations"]
+    assert [(c["order"], c["turn"], c["author"]) for c in citations] == [
+        (5, 3, "user"), (2, 1, "assistant"), (1, 1, "user"),
+    ]
+    row, = await h.store.rows("u1", "p1")
+    assert set(json.loads(row["evidence_json"])["events"]) == {f"e{i}" for i in range(6)}
+    h.events.remove(messages[4])
+    assert not (await h.service.page("u1", "p1")).items

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from magi.personality.reflection_grounding import has_grounded_authorship, review_payload
+from magi.personality.reflection_grounding import dialogue_window, has_grounded_authorship, review_payload
 from magi.personality.reflection_models import ReflectionDraft
 
 
@@ -55,14 +55,18 @@ def test_real_user_quote_and_review_of_own_mistake_remain_eligible(events):
 def test_uncited_words_and_other_thoughts_are_not_review_evidence(events):
     one = _draft("我猜错了。", ("reply", "他肯定回你一句"), kind="self_review")
     two = _draft("两个人坐着也好。", ("other", "我俩就坐那儿晒太阳呗"))
-    payload = review_payload([one, two], events)
+    window = dialogue_window([
+        dict(events[key], event_id=key, session_id="original", turn_id=turn, timestamp=i)
+        for i, (key, turn) in enumerate([("user", "a"), ("reply", "a"), ("other", "b")])
+    ])
+    payload = review_payload([one, two], window)
     assert "清静" not in payload and "凳子" not in payload
     thoughts = json.loads(payload)["thoughts"]
     assert thoughts[0]["citations"] == [
-        {"event_id": "reply", "author": "assistant", "quote": "他肯定回你一句", "source": "chat"}
+        {"event_id": "reply", "author": "assistant", "session": 1, "turn": 1, "order": 2, "quote": "他肯定回你一句", "source": "chat"}
     ]
     assert thoughts[1]["citations"] == [
-        {"event_id": "other", "author": "user", "quote": "我俩就坐那儿晒太阳呗", "source": "chat"}
+        {"event_id": "other", "author": "user", "session": 1, "turn": 2, "order": 3, "quote": "我俩就坐那儿晒太阳呗", "source": "chat"}
     ]
 
 
@@ -71,3 +75,15 @@ def test_incomplete_or_changed_citation_fails_closed_on_read(events):
     assert not has_grounded_authorship(thought, {})
     events["user"]["content"] = " " * 1800 + "希望热闹一点"
     assert not has_grounded_authorship(thought, events)
+
+
+def test_ambiguous_unbound_or_out_of_order_responses_never_supply_a_pair():
+    user = dict(author_type="user", timestamp=4, event_id="u", session_id="s", turn_id="t", content="Hello")
+    reply = dict(user, author_type="assistant", timestamp=5, event_id="a", content="Welcome")
+    assert not dialogue_window([reply])
+    assert not dialogue_window([user, dict(user, event_id="copy"), reply])
+    assert not dialogue_window([dict(user, turn_id=""), reply])
+    for invalid in (dict(reply, session_id="other"), dict(reply, timestamp=3)):
+        assert [r["event_id"] for r in dialogue_window([user, invalid])] == ["u"]
+    second = dict(user, event_id="another", session_id="other", timestamp=8)
+    assert [r["session"] for r in dialogue_window([second, reply, user])] == [1, 1, 2]

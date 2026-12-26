@@ -20,6 +20,42 @@ _REPORT = re.compile(
 _OWN_VOICE = re.compile(r"(?:我|助手|助理)(?:自己|当时|之前|刚才|先前|曾经|曾|先)?$")
 
 
+def dialogue_window(material: list[dict]) -> list[dict]:
+    """Expose chronology and speaker pairings without exposing durable session or turn IDs."""
+    groups: dict[tuple[str, str], dict[str, list[dict]]] = {}
+    for event in material:
+        session, turn, role = event.get("session_id"), event.get("turn_id"), event.get("author_type")
+        if session and turn and role in {"user", "assistant"}:
+            group = groups.setdefault((session, turn), {"user": [], "assistant": []})
+            group[role].append(event)
+
+    originals = []
+    for group in groups.values():
+        # A clipped window or a withdrawal can leave a response without its user.
+        # No other turn can supply the missing premise.
+        if len(group["user"]) != 1:
+            continue
+        user = group["user"][0]
+        originals.append(user)
+        answers = group["assistant"]
+        if len(answers) == 1 and answers[0]["timestamp"] >= user["timestamp"]:
+            originals.append(answers[0])
+
+    sessions: dict[str, int] = {}
+    turns: dict[tuple[str, str], int] = {}
+    ordered = sorted(originals, key=lambda e: (e["timestamp"], e["author_type"] != "user", e["event_id"]))
+    result = []
+    for i, event in enumerate(ordered, start=1):
+        session = event["session_id"]
+        result.append({
+            "event_id": event["event_id"], "author": event["author_type"], "order": i,
+            "session": sessions.setdefault(session, len(sessions) + 1),
+            "turn": turns.setdefault((session, event["turn_id"]), len(turns) + 1),
+            "content": event["content"],
+        })
+    return result
+
+
 def validate_citations(draft: ReflectionDraft, by_id: Mapping[str, dict]) -> None:
     """Reject citations outside the precise window shown to the generator."""
     for citation in draft.citations:
@@ -65,12 +101,14 @@ def has_grounded_authorship(draft: ReflectionDraft, by_id: Mapping[str, dict]) -
                for text in (draft.topic, draft.content, draft.applicability))
 
 
-def review_payload(thoughts: list[ReflectionDraft], by_id: Mapping[str, dict]) -> str:
+def review_payload(thoughts: list[ReflectionDraft], window: list[dict]) -> str:
     """Give the independent reviewer only each thought's own attributed excerpts."""
+    provenance = {item["event_id"]: {key: item[key] for key in ("author", "order", "session", "turn")}
+                  for item in window}
     records = []
     for draft in thoughts:
         citations = [
-            {**c.model_dump(), "author": by_id[c.event_id]["author_type"], "source": by_id[c.event_id]["source"]}
+            {**c.model_dump(), "source": "chat", **provenance[c.event_id]}
             for c in draft.citations
         ]
         records.append({**draft.model_dump(exclude={"citations"}), "citations": citations})

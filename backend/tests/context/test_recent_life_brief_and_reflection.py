@@ -342,6 +342,8 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
     events = [
         {
             "event_id": "e1",
+            "session_id": "private",
+            "turn_id": "e1-turn",
             "user_id": "u1",
             "source": "chat",
             "author_type": "user",
@@ -350,6 +352,8 @@ async def test_persona_journal_relevant_supports_semantic_and_chinese_lexical_ma
         },
         {
             "event_id": "e2",
+            "session_id": "private",
+            "turn_id": "e2-turn",
             "user_id": "u1",
             "source": "chat",
             "author_type": "user",
