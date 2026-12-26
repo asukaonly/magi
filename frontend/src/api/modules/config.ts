@@ -594,6 +594,16 @@ export const resolveProviderModels = (
   };
 };
 
+const defaultSelection = (overrides: Partial<LLMCapabilities> = {}): LLMSelectionConfig => ({
+  provider_id: '',
+  model: '',
+  embedding_dimension: null,
+  capability_override_enabled: false,
+  capabilities: { ...DEFAULT_LLM_CAPABILITIES, ...overrides },
+  limits: { ...DEFAULT_LLM_LIMITS },
+  provider_options: {},
+});
+
 export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
   speech: {
     asr: { enabled: false, mode: 'local', local_model_id: 'sensevoice-zh-en-ja-ko-yue', provider_id: '', language: 'auto' },
@@ -608,51 +618,11 @@ export const DEFAULT_SYSTEM_CONFIG: SystemConfig = {
   llm: {
     providers: {},
     selections: {
-      auxiliary: {
-        provider_id: '',
-        model: '',
-        embedding_dimension: null,
-        capability_override_enabled: false,
-        capabilities: DEFAULT_LLM_CAPABILITIES,
-        limits: DEFAULT_LLM_LIMITS,
-        provider_options: {},
-      },
-      core: {
-        provider_id: '',
-        model: '',
-        embedding_dimension: null,
-        capability_override_enabled: false,
-        capabilities: DEFAULT_LLM_CAPABILITIES,
-        limits: DEFAULT_LLM_LIMITS,
-        provider_options: {},
-      },
-      memory_summarizer: {
-        provider_id: '',
-        model: '',
-        embedding_dimension: null,
-        capability_override_enabled: false,
-        capabilities: DEFAULT_LLM_CAPABILITIES,
-        limits: DEFAULT_LLM_LIMITS,
-        provider_options: {},
-      },
-      embedding: {
-        provider_id: '',
-        model: '',
-        embedding_dimension: null,
-        capability_override_enabled: false,
-        capabilities: { ...DEFAULT_LLM_CAPABILITIES, embedding: true },
-        limits: DEFAULT_LLM_LIMITS,
-        provider_options: {},
-      },
-      image_generation: {
-        provider_id: '',
-        model: '',
-        embedding_dimension: null,
-        capability_override_enabled: false,
-        capabilities: { ...DEFAULT_LLM_CAPABILITIES, image_output: true },
-        limits: DEFAULT_LLM_LIMITS,
-        provider_options: {},
-      },
+      auxiliary: defaultSelection(),
+      core: defaultSelection(),
+      memory_summarizer: defaultSelection(),
+      embedding: defaultSelection({ embedding: true }),
+      image_generation: defaultSelection({ image_output: true }),
     },
     model_runtime_overrides: {},
   },
