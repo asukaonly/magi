@@ -1011,3 +1011,35 @@ async def test_tool_signature_survives_followup_request(stream):
     outbound = ops._convert_messages_to_openai([result.assistant_message])[0]["tool_calls"]
     assert "extra_content" not in outbound[0]
     assert outbound[1]["extra_content"] == extra
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("call_id", "name", "arguments"), [
+    ("a", "tool", "{}"), ("", "tool", "{}"), ("b", " ", "{}"), ("b", "tool", ""),
+    ("b", "tool", '{"x":'), ("b", "tool", '{"x":1,"x":2}'), ("b", "tool", '[]'),
+    ("b", "tool", '{"size":NaN}'),
+])
+async def test_malformed_tool_batch_does_not_publish_any_completed_call(monkeypatch, call_id, name, arguments):
+    from magi.llm.provider_bridge.tool_streaming import _OpenAIToolStreamState
+
+    emitted = []
+
+    async def record(event):
+        emitted.append(event)
+
+    monkeypatch.setattr("magi.llm.provider_bridge.tool_streaming.emit_stream_event", record)
+    bridge = LLMProviderBridge(DummyLLMAdapter(provider="openai"))
+    state = _OpenAIToolStreamState()
+    calls = []
+    for index, (identifier, tool_name, raw) in enumerate([("a", "ask_user_question", "{}"), (call_id, name, arguments)]):
+        calls.append(SimpleNamespace(id=identifier, function=SimpleNamespace(name=tool_name, arguments=raw)))
+        state.tool_calls_by_index[index] = {"id": identifier, "name": tool_name, "arguments_parts": [raw]}
+    state.has_tool_calls = True
+    response = SimpleNamespace(choices=[
+        SimpleNamespace(message=SimpleNamespace(content="", tool_calls=calls), finish_reason="tool_calls"),
+    ])
+    with pytest.raises(ValueError):
+        bridge._operations._parse_openai_response(response)
+    with pytest.raises(ValueError):
+        await bridge._operations._build_openai_tool_stream_result(bridge._operations, state)
+    assert not any(event.kind == "tool_call_end" for event in emitted)

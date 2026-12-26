@@ -1720,7 +1720,9 @@ extension prevents this retry. The warning reason is `blank_chat_retry`.
 Another blank response remains a generation failure.
 
 Only native structured provider calls or explicitly governed host operations can
-enter the dispatcher. Printed XML and JSON calls are text. Suppressed printed
+enter the dispatcher. A batch needs unique, nonempty IDs, named calls and
+complete object arguments before any call is announced as complete. Truncation
+and refusal take precedence over executing partial arguments. Printed XML and JSON calls are text. Suppressed printed
 memory lookups produce a non-executable signal with no arguments. Models without
 native tool capability receive no functions and cannot satisfy tool-required
 requests via examples or a prose fallback.

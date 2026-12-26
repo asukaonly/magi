@@ -5,7 +5,6 @@ from __future__ import annotations
 from ..anthropic import refusal_notice
 from ..output_limit import OutputLimitReached
 
-import json
 import logging
 import time
 import uuid
@@ -343,13 +342,11 @@ class ProviderBridgeResponseMixin:
                     {"type": "redacted_thinking", "data": getattr(block, "data", None)}
                 )
             elif block.type == "tool_use":
-                tool_calls.append(
-                    ProviderToolCall(
-                        id=block.id,
-                        name=block.name,
-                        arguments=tool_arguments(block.input),
-                    )
-                )
+                if getattr(response, "stop_reason", None) == "refusal":
+                    continue
+                if not isinstance(block.input, dict):
+                    raise ValueError("Expected object input for tool_use")
+                tool_calls.append(ProviderToolCall(id=block.id, name=block.name, arguments=tool_arguments(block.input)))
                 assistant_blocks.append(
                     {
                         "type": "tool_use",
@@ -381,14 +378,10 @@ class ProviderBridgeResponseMixin:
         tool_calls: list[ProviderToolCall] = []
         raw_tool_calls: list[dict[str, Any]] = []
         if hasattr(message, "tool_calls") and message.tool_calls:
+            if getattr(message, "refusal", None) or getattr(choice, "finish_reason", None) == "content_filter":
+                raise ValueError("Refused response contains tool calls")
             for tool_call in message.tool_calls:
-                arguments: dict[str, Any] = {}
-                if tool_call.function.arguments:
-                    try:
-                        arguments = json.loads(tool_call.function.arguments)
-                    except json.JSONDecodeError:
-                        arguments = {"raw": tool_call.function.arguments}
-
+                arguments = tool_arguments(tool_call.function.arguments)
                 tool_calls.append(
                     ProviderToolCall(
                         id=tool_call.id,
@@ -403,7 +396,7 @@ class ProviderBridgeResponseMixin:
                         "type": "function",
                         "function": {
                             "name": tool_call.function.name,
-                            "arguments": tool_call.function.arguments or "{}",
+                            "arguments": tool_call.function.arguments,
                         },
                     }
                 )

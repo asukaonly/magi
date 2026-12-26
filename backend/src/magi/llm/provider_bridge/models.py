@@ -14,6 +14,12 @@ class ProviderToolCall:
     name: str
     arguments: dict[str, Any]
 
+    def __post_init__(self) -> None:
+        if not all(isinstance(field, str) and field.strip() for field in (self.id, self.name)):
+            raise ValueError("Tool call requires an ID and name")
+        if not isinstance(self.arguments, dict):
+            raise ValueError("Tool arguments must be an object")
+
 
 @dataclass
 class ProviderUsage:
@@ -48,6 +54,8 @@ class ProviderResponse:
     def __post_init__(self) -> None:
         if self.tool_calls is None:
             self.tool_calls = []
+        if len({call.id for call in self.tool_calls}) != len(self.tool_calls):
+            raise ValueError("Duplicate tool call ID in provider response")
         if self.metadata is None:
             self.metadata = {}
 

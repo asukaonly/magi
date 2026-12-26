@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from contextlib import aclosing
 
 from ..openai_transport import create_completion
@@ -38,7 +37,6 @@ class _ToolStreamingHostProtocol(ProviderBridgeStreamingHostProtocol, Protocol):
 
 @dataclass
 class _AnthropicToolStreamState:
-    tool_calls: List[ProviderToolCall] = field(default_factory=list)
     content_parts: List[str] = field(default_factory=list)
     assistant_blocks: List[Dict[str, Any]] = field(default_factory=list)
     current_text: list[str] = field(default_factory=list)
@@ -66,6 +64,7 @@ class _OpenAIToolStreamState:
     reasoning_parts: List[str] = field(default_factory=list)
     encrypted_content: str | None = None
     responses_replay: Dict[str, Any] | None = None
+    refused: bool = False
     native_text: List[str] = field(default_factory=list)
     has_tool_calls: bool = False
     chunks_emitted: int = 0
@@ -217,9 +216,13 @@ class ProviderBridgeToolStreamingMixin:
         block = getattr(event, "content_block", None)
         block_type = getattr(block, "type", None) if block is not None else None
         if block is not None and block_type == "tool_use":
+            if state.current_tool_id is not None:
+                raise IncompleteStreamError("Missing tool block stop")
+            if not block.id:
+                raise ValueError("Tool block ID is required")
             state.has_tool_calls = True
             state.current_tool_id = block.id
-            state.initial_input = getattr(block, "input", {}) or {}
+            state.initial_input = getattr(block, "input", {})
             state.current_tool_name = block.name
             state.current_tool_json_parts = []
             await emit_stream_event(
@@ -316,7 +319,7 @@ class ProviderBridgeToolStreamingMixin:
         state: _AnthropicToolStreamState,
     ) -> None:
         if state.current_tool_id is not None:
-            await self._finish_anthropic_tool_call(state)
+            self._finish_anthropic_tool_call(state)
         elif state.in_thinking:
             self._finish_anthropic_thinking_block(state)
         elif state.current_text:
@@ -325,27 +328,20 @@ class ProviderBridgeToolStreamingMixin:
         state.in_thinking = False
 
     @staticmethod
-    async def _finish_anthropic_tool_call(
+    def _finish_anthropic_tool_call(
         state: _AnthropicToolStreamState,
     ) -> None:
         tool_id = state.current_tool_id
         if tool_id is None:
             return
         raw_json = "".join(state.current_tool_json_parts)
-        arguments = tool_arguments(raw_json or state.initial_input)
-        state.tool_calls.append(
-            ProviderToolCall(
-                id=tool_id,
-                name=state.current_tool_name or "",
-                arguments=arguments,
-            )
-        )
+        # Keep the wire value until the terminal reason rules out truncation or refusal.
         state.assistant_blocks.append(
             {
                 "type": "tool_use",
                 "id": tool_id,
                 "name": state.current_tool_name,
-                "input": arguments,
+                "input": raw_json or state.initial_input,
             }
         )
         state.current_tool_id = None
@@ -395,19 +391,21 @@ class ProviderBridgeToolStreamingMixin:
                 ProviderResponse(content=content_text + notice, metadata={"finish_reason": "refusal"}, usage=usage),
                 text_chunks_emitted=state.chunks_emitted + 1,
             )
-        for call in state.tool_calls:
-            await emit_stream_event(LLMStreamEvent(
-                kind="tool_call_end", tool_call_id=call.id,
-                tool_name=call.name, tool_arguments=call.arguments,
-            ))
+        if state.current_tool_id is not None:
+            raise IncompleteStreamError("Anthropic tool block did not finish")
+        tool_calls = []
+        for block in state.assistant_blocks:
+            if block["type"] == "tool_use":
+                block["input"] = tool_arguments(block["input"])
+                tool_calls.append(ProviderToolCall(id=block["id"], name=block["name"], arguments=block["input"]))
         usage_payload = host._anthropic_usage_to_wire(state.usage_data)
         if usage_payload is not None:
             await emit_stream_event(LLMStreamEvent(kind="usage", usage=usage_payload))
 
-        if state.tool_calls:
+        if tool_calls:
             provider_response = ProviderResponse(
                 content=content_text,
-                tool_calls=state.tool_calls,
+                tool_calls=tool_calls,
                 assistant_message={
                     "role": "assistant",
                     "content": state.assistant_blocks,
@@ -418,6 +416,7 @@ class ProviderBridgeToolStreamingMixin:
             provider_response = host._build_content_response(content_text)
             provider_response.usage = usage
 
+        await _emit_validated_calls(tool_calls)
         return ToolStreamResult(
             provider_response=provider_response,
             text_chunks_emitted=state.chunks_emitted,
@@ -510,6 +509,8 @@ class ProviderBridgeToolStreamingMixin:
                 state.usage_data = chunk.usage
             return
         delta = chunk.choices[0].delta
+        if getattr(delta, "refusal", None) or getattr(chunk.choices[0], "finish_reason", None) == "content_filter":
+            state.refused = True
         if getattr(delta, "encrypted_content", None):
             state.encrypted_content = delta.encrypted_content
         if getattr(delta, "responses_replay", None):
@@ -532,6 +533,8 @@ class ProviderBridgeToolStreamingMixin:
             entry = self._openai_tool_call_entry(tc_delta, state)
             entry.update(google_tool_signature(tc_delta))
             if tc_delta.id:
+                if entry["id"] and entry["id"] != tc_delta.id:
+                    raise ValueError("Conflicting IDs in tool call stream")
                 entry["id"] = tc_delta.id
             if hasattr(tc_delta, "function") and tc_delta.function:
                 self._record_openai_tool_function_delta(tc_delta.function, entry)
@@ -561,6 +564,8 @@ class ProviderBridgeToolStreamingMixin:
         entry: Dict[str, Any],
     ) -> None:
         if function_delta.name:
+            if entry["name"] and entry["name"] != function_delta.name:
+                raise ValueError("Conflicting names in tool call stream")
             entry["name"] = function_delta.name
         args_fragment = function_delta.arguments
         if args_fragment:
@@ -659,10 +664,12 @@ class ProviderBridgeToolStreamingMixin:
 
         tool_calls: List[ProviderToolCall] = []
         raw_tool_calls: List[Dict[str, Any]] = []
+        if state.refused and state.tool_calls_by_index:
+            raise ValueError("Refused response contains tool calls")
         for idx in sorted(state.tool_calls_by_index.keys()):
             entry = state.tool_calls_by_index[idx]
             raw_args = "".join(entry["arguments_parts"])
-            arguments = _parse_tool_arguments(raw_args)
+            arguments = tool_arguments(raw_args)
             tool_calls.append(
                 ProviderToolCall(
                     id=entry["id"],
@@ -677,17 +684,9 @@ class ProviderBridgeToolStreamingMixin:
                     "type": "function",
                     "function": {
                         "name": entry["name"],
-                        "arguments": raw_args or "{}",
+                        "arguments": raw_args,
                     },
                 }
-            )
-            await emit_stream_event(
-                LLMStreamEvent(
-                    kind="tool_call_end",
-                    tool_call_id=entry["id"],
-                    tool_name=entry["name"],
-                    tool_arguments=arguments,
-                )
             )
 
         usage = host._extract_openai_stream_usage(state.usage_data)
@@ -717,6 +716,7 @@ class ProviderBridgeToolStreamingMixin:
             provider_response.metadata.update(metadata)
             provider_response.usage = usage
 
+        await _emit_validated_calls(tool_calls)
         return ToolStreamResult(
             provider_response=provider_response,
             text_chunks_emitted=state.chunks_emitted,
@@ -724,11 +724,13 @@ class ProviderBridgeToolStreamingMixin:
         )
 
 
-def _parse_tool_arguments(raw_json: str) -> Dict[str, Any]:
-    try:
-        return json.loads(raw_json) if raw_json else {}
-    except json.JSONDecodeError:
-        return {"raw": raw_json}
+async def _emit_validated_calls(calls: list[ProviderToolCall]) -> None:
+    """Do not open a dialog from any part of an invalid generation."""
+    for call in calls:
+        await emit_stream_event(LLMStreamEvent(
+            kind="tool_call_end", tool_call_id=call.id,
+            tool_name=call.name, tool_arguments=call.arguments,
+        ))
 
 
 __all__ = ["ProviderBridgeToolStreamingMixin"]

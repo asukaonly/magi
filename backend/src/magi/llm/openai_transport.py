@@ -172,6 +172,7 @@ def _completion_from_response(response: Any, scope: str) -> ChatCompletion:
     content: list[str] = []
     calls: list[dict[str, Any]] = []
     layout: list[dict[str, Any]] = []
+    refused = False
     for item in response.output:
         if item.type == "reasoning":
             # Stateless continuation must not refer to an unstored server-side item ID.
@@ -185,6 +186,7 @@ def _completion_from_response(response: Any, scope: str) -> ChatCompletion:
                     content.append(part.text)
                 elif part.type == "refusal":
                     content.append(part.refusal)
+                    refused = True
             layout.append({"type": "message", "length": sum(map(len, content[start:])),
                            "phase": getattr(item, "phase", None)})
         elif item.type == "function_call":
@@ -195,6 +197,8 @@ def _completion_from_response(response: Any, scope: str) -> ChatCompletion:
                           "function": {"name": item.name, "arguments": item.arguments}})
         else:
             raise ValueError(f"Unsupported Responses output item: {item.type}")
+    if refused and calls:
+        raise ValueError("Refused response contains tool calls")
     return ChatCompletion.model_validate({
         "id": response.id, "object": "chat.completion", "created": int(response.created_at),
         "model": response.model, "usage": _response_usage(response),

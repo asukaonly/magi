@@ -6,11 +6,19 @@ import json
 from typing import Any, Iterator
 
 
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Tool arguments contain duplicate keys")
+    return result
+
+
 def tool_arguments(value: str | dict[str, Any]) -> dict[str, Any]:
     """Only a complete JSON object may become executable arguments."""
-    parsed = json.loads(value) if isinstance(value, str) else value
+    parsed = json.loads(value, object_pairs_hook=_unique_keys) if isinstance(value, str) else value
     if not isinstance(parsed, dict):
         raise ValueError("Tool arguments must be an object")
+    json.dumps(parsed, allow_nan=False)
     return parsed
 
 
