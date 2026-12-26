@@ -63,6 +63,10 @@ cannot substitute for the original. A bare reply question without a reference,
 time range or supplied conversation context yields no speculative lookup.
 Screening a reply question never grants access to new sources. The compact
 model result keeps speaker attribution and same-turn links attached to the text.
+For an explicit lookup with no generation, a sufficient top user finding
+must have one verified reply. Both the displayed excerpt and the clickable
+event reference use that reply. A missing, conflicting or unverified pairing
+cannot fall back to quoting the user or selecting a lower-ranked turn.
 
 ## L2 Query-Side: Unified Query Mode Pipeline
 

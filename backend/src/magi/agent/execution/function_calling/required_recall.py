@@ -15,7 +15,8 @@ from magi.control.run_control import RunControl
 from magi.core.chat_expression import is_memory_call_text
 from magi.i18n import t
 from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, get_stream_sink
-from magi.memory.fact_delivery import FactDelivery, delivered_fact_guidance
+from magi.memory.evidence.recall import requests_prior_reply
+from magi.memory.fact_delivery import FactDelivery, delivered_fact_guidance, verified_reply_original
 from magi.runtime_trace.run_events import AgentRunEventType
 
 from ..evidence import ToolExecutionEvidence
@@ -191,7 +192,7 @@ def _present_fact(
     return answer
 
 
-def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState) -> str:
+def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState, *, query: str) -> str:
     recall = _recall(result)
     if not recall:
         return _failure(result)
@@ -212,16 +213,27 @@ def _present(host: Any, result: ToolCallResult, state: FunctionCallingStepState)
     if not isinstance(findings, list):
         return _message("failed")
     guidance = delivered_fact_guidance(recall, findings)
+    enough = (
+        recall.get("status") == "found"
+        and recall.get("answerability") == "sufficient"
+        and recall.get("insufficient_evidence") is False
+        and reason not in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}
+    )
+    if requests_prior_reply(query):
+        # A matching user message alone never answers "what did you say?".
+        reply = verified_reply_original(findings) if enough and guidance is None else None
+        if reply is None:
+            return _message("incomplete" if incomplete else "unconfirmed")
+        bound = replace(result, data={"recall": {"findings": [reply]}})
+        state.message_payload = host._extract_assistant_message_payload_from_tool_results([bound])
+        excerpt = _quote(reply)
+        answer = _message("prior_reply", excerpt=excerpt) if excerpt else _message("inspect")
+        return f"{answer}\n\n{_message('incomplete')}" if incomplete else answer
     if guidance is not None:
         answer = _present_fact(host, result, state, guidance)
         return f"{answer}\n\n{_message('incomplete')}" if incomplete else answer
     if reason in {"unconfirmed_fact_subject", "unconfirmed_fact_attribute"}:
         return _message("incomplete" if incomplete else "missing")
-    enough = (
-        recall.get("status") == "found"
-        and recall.get("answerability") == "sufficient"
-        and recall.get("insufficient_evidence") is False
-    )
     total = coverage.get("total_count")
     if (
         enough and not incomplete and coverage.get("can_claim_total") is True
@@ -371,4 +383,4 @@ async def execute_required_recall(
         transient = result.error_code in _TRANSIENT or _timeout(result)
         if not transient or _recall(result).get("findings") or finished >= deadline:
             break
-    return complete(_present(host, result, state))
+    return complete(_present(host, result, state, query=query))

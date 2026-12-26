@@ -46,6 +46,37 @@ class FactDelivery:
         }
 
 
+def verified_reply_original(findings: list[Any]) -> dict[str, Any] | None:
+    """Return only a verified answer paired to the highest-ranked original, never a neighbor."""
+    def original(row: dict[str, Any], author: str) -> bool:
+        ref = row.get("memory_ref")
+        return bool(
+            row.get("source") == "chat" and row.get("source_layer") == "L1" and row.get("kind") == "event"
+            and row.get("status") == "active" and row.get("author_type") == author
+            and row.get("correction_status") not in ("later_corrected", "unknown")
+            and isinstance(ref, str) and ref.strip() and row.get("feedback_ref") == f"event:{ref}"
+            and isinstance(row.get("statement"), str) and row["statement"].strip()
+        )
+
+    first = findings[0] if findings else None
+    if not isinstance(first, dict) or not original(first, "user"):
+        return None
+    context = first.get("conversation_context")
+    if not isinstance(context, list):
+        return None
+    matches = [r for r in context if isinstance(r, dict) and r.get("chat_relation") == "same_turn_reply"]
+    if len(matches) != 1:
+        return None
+    reply = matches[0]
+    if (not original(reply, "assistant") or reply["memory_ref"] == first["memory_ref"]
+            or reply.get("evidence_semantics") != "historical_record"
+            or reply.get("attribution") != {
+                "role": "assistant", "basis": "assistant_reply", "participation": "current_persona",
+            }):
+        return None
+    return reply
+
+
 def delivered_fact_guidance(
     recall: dict[str, Any], findings: list[dict[str, Any]], *, max_text_chars: int | None = None,
 ) -> FactDelivery | None:

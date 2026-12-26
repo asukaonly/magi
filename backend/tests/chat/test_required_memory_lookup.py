@@ -153,6 +153,55 @@ async def test_actual_tool_runs_once_before_any_model_reply(runtime, question, d
     assert result.message_payload["recalled_memories"][0]["record_ref"] == {"kind": "event", "id": "note-1"}
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", [
+    "verified", "another_persona", "no_reply", "neighbor", "two_replies", "wrong_role",
+    "partial", "corrected", "different_reference", "tool_text", "nonchat", "hidden",
+])
+async def test_reply_lookup_can_only_quote_and_cite_the_speakers_paired_original(runtime, case):
+    _, retrieve = runtime
+    anchor = dict(kind="event", statement="面试时我卡住了。", author_type="user",
+                  source="chat", source_layer="L1", status="active",
+                  feedback_ref="event:a", memory_ref="a")
+    answer = dict(kind="event", statement="慢慢说，我听着。", author_type="assistant",
+                  source="chat", source_layer="L1", status="active", feedback_ref="event:b", memory_ref="b",
+                  chat_relation="same_turn_reply", evidence_semantics="historical_record",
+                  attribution=dict(role="assistant", basis="assistant_reply", participation="current_persona"))
+    anchor["conversation_context"] = [answer]
+    if case == "another_persona":
+        answer["attribution"]["participation"] = "archive_only"
+    elif case == "no_reply":
+        anchor["conversation_context"] = []
+    elif case == "neighbor":
+        answer["chat_relation"] = "continues"
+    elif case == "two_replies":
+        anchor["conversation_context"].append({**answer, "memory_ref": "c", "feedback_ref": "event:c"})
+    elif case == "wrong_role":
+        answer["author_type"] = "user"
+    elif case == "corrected":
+        anchor["correction_status"] = "later_corrected"
+    elif case == "different_reference":
+        answer["feedback_ref"] = "event:a"
+    elif case == "tool_text":
+        answer["statement"] = "<tool_call>memory_query</tool_call>"
+    elif case == "nonchat":
+        answer["source"] = "history_import"
+    elif case == "hidden":
+        answer["status"] = "hidden"
+
+    retrieve.return_value = recall(findings=[anchor], insufficient_evidence=case == "partial")
+    result = await run(runtime, "查一下我的记录，我面试时卡住那次，你当时怎么回我的？")
+    assert result.succeeded
+    assert "面试时我卡住了" not in result.content and "memory_query" not in result.content
+    if case in ("verified", "tool_text"):
+        citation, = result.message_payload["recalled_memories"]
+        assert citation["record_ref"] == {"kind": "event", "id": "b"}
+        assert citation["evidence_event_ids"] == ["b"]
+        assert ("慢慢说，我听着" in result.content) == (case == "verified")
+    else:
+        assert "慢慢说" not in result.content and not result.message_payload.get("recalled_memories")
+
+
 def _guided(strategy="answer", support="direct", limitation=""):
     return recall(
         findings=[
