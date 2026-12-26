@@ -398,7 +398,7 @@ async def test_list_pending_ids_returns_fifo_order(store: BackgroundTaskStore) -
 
 
 @pytest.mark.asyncio
-async def test_recover_stale_running_marks_interrupted_attempts_as_failed(
+async def test_recovery_honors_pending_cancellation_and_fails_lost_runs(
     store: BackgroundTaskStore,
 ) -> None:
     running = BackgroundTask.new(_make_spec(origin_turn_id="t-running"))
@@ -422,11 +422,15 @@ async def test_recover_stale_running_marks_interrupted_attempts_as_failed(
     assert recovered_ids == {running.task_id, cancelling.task_id, suspended.task_id}
 
     for task in recovered:
-        assert task.status is BackgroundTaskStatus.FAILED
-        assert task.error == "backend_restart"
+        if task.task_id == cancelling.task_id:
+            assert task.status is BackgroundTaskStatus.CANCELLED
+            assert task.cancel_reason == "user_requested"
+        else:
+            assert task.status is BackgroundTaskStatus.FAILED
+            assert task.error == "backend_restart"
         assert task.finished_at is not None
         events = await store.list_events(task.task_id)
-        assert events[-1].to_status is BackgroundTaskStatus.FAILED
+        assert events[-1].to_status is task.status
         assert events[-1].message == "backend_restart"
 
     assert {item.task.task_id for item in await store.list_pending_completions()} == recovered_ids

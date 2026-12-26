@@ -291,12 +291,17 @@ class BackgroundTask:
     finished_at: float | None = None
     updated_at: float = field(default_factory=time)
 
+    @staticmethod
+    def allocate_id() -> str:
+        """Allocate the durable identity before acquiring work on behalf of this task."""
+        return f"bg_{uuid4().hex[:16]}"
+
     @classmethod
-    def new(cls, spec: BackgroundTaskSpec) -> "BackgroundTask":
+    def new(cls, spec: BackgroundTaskSpec, *, task_id: str | None = None) -> "BackgroundTask":
         """Build a fresh task in ``pending`` state."""
         now = time()
         return cls(
-            task_id=f"bg_{uuid4().hex[:16]}",
+            task_id=task_id or cls.allocate_id(),
             spec=spec,
             status=BackgroundTaskStatus.PENDING,
             attempt_index=0,

@@ -265,6 +265,7 @@ class BatchStore:
         limit: int,
         lease_owner: str,
         lease_ttl_ms: int,
+        max_active: int | None = None,
         now_ms: int | None = None,
     ) -> list[BatchItem]:
         """Atomically claim up to ``limit`` pending items for ``lease_owner``.
@@ -277,6 +278,19 @@ class BatchStore:
         async with self._connect() as db:
             db.row_factory = aiosqlite.Row
             await db.execute("BEGIN IMMEDIATE")
+            # Count owners, including a reported batch awaiting its terminal callback.
+            capacity = await (await db.execute(
+                """
+                SELECT concurrency, (SELECT COUNT(DISTINCT lease_owner) FROM batch_item
+                    WHERE job_id = ?) AS active
+                FROM batch_job WHERE job_id = ? AND status = 'running'
+                """, (job_id, job_id),
+            )).fetchone()
+            if capacity is None or capacity["active"] >= min(
+                capacity["concurrency"], max_active if max_active is not None else capacity["concurrency"],
+            ):
+                await db.rollback()
+                return []
             await db.execute(
                 """
                 UPDATE batch_item
@@ -284,7 +298,7 @@ class BatchStore:
                     updated_at_ms = ?
                 WHERE (job_id, item_id) IN (
                     SELECT job_id, item_id FROM batch_item
-                    WHERE job_id = ? AND status = 'pending'
+                    WHERE job_id = ? AND status = 'pending' AND lease_owner IS NULL
                     ORDER BY item_id LIMIT ?
                 )
                 """,
@@ -305,23 +319,30 @@ class BatchStore:
     # --- update (array idempotent write-back) -----------------------------
 
     async def update_items(
-        self, job_id: str, outcomes: list[ItemOutcome], *, now_ms: int | None = None
+        self, job_id: str, outcomes: list[ItemOutcome], *, lease_owner: str, now_ms: int | None = None
     ) -> int:
         """Apply agent-reported outcomes. Idempotent: only rows currently
         ``running`` are updated; ``attempts`` += 1 per applied row. Returns
         the number of rows actually updated.
         """
         now = now_ms if now_ms is not None else _now_ms()
+        if not lease_owner or not outcomes:
+            return 0
+        if len({oc.item_id for oc in outcomes}) != len(outcomes) or any(
+            oc.status in {BatchItemStatus.PENDING, BatchItemStatus.RUNNING} for oc in outcomes
+        ):
+            return 0
         applied = 0
         async with self._connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
             for oc in outcomes:
                 cur = await db.execute(
                     """
                     UPDATE batch_item
                     SET status = ?, result = ?, review_reason = ?, error = ?,
-                        attempts = attempts + 1, lease_owner = NULL,
-                        lease_expires_at_ms = NULL, updated_at_ms = ?
-                    WHERE job_id = ? AND item_id = ? AND status = 'running'
+                        attempts = attempts + 1, updated_at_ms = ?
+                    WHERE job_id = ? AND item_id = ? AND status = 'running' AND lease_owner = ?
+                      AND EXISTS (SELECT 1 FROM batch_job WHERE job_id = ? AND status = 'running')
                     """,
                     (
                         oc.status.value,
@@ -331,9 +352,14 @@ class BatchStore:
                         now,
                         job_id,
                         oc.item_id,
+                        lease_owner,
+                        job_id,
                     ),
                 )
-                applied += cur.rowcount
+                if cur.rowcount != 1:
+                    await db.rollback()
+                    return 0
+                applied += 1
             await db.commit()
         return applied
 
@@ -347,29 +373,17 @@ class BatchStore:
             )
             return {status: count for status, count in await cur.fetchall()}
 
-    async def reclaim_expired_leases(self, job_id: str, *, now_ms: int) -> int:
+    async def lease_owners(self, job_id: str) -> set[str]:
+        """Ownership ends when the background task settles, never solely by wall time."""
         async with self._connect() as db:
-            cur = await db.execute(
-                """
-                UPDATE batch_item
-                SET status = 'pending', lease_owner = NULL,
-                    lease_expires_at_ms = NULL, updated_at_ms = ?
-                WHERE job_id = ? AND status = 'running'
-                  AND lease_expires_at_ms IS NOT NULL AND lease_expires_at_ms < ?
-                """,
-                (now_ms, job_id, now_ms),
+            cursor = await db.execute(
+                "SELECT DISTINCT lease_owner FROM batch_item WHERE job_id = ? AND lease_owner IS NOT NULL",
+                (job_id,),
             )
-            await db.commit()
-            return cur.rowcount
+            return {row[0] for row in await cursor.fetchall()}
 
-    async def reconcile_scan(self, job_id: str, *, now_ms: int) -> ReconcileReport:
-        """Reclaim expired leases, then report counts + dedup_key conflicts +
-        completeness. ``complete`` == no pending/running/needs_review left AND
-        counts sum to total. ``conflicts`` pairs done items whose
-        ``result.dedup_key`` collide (the engine's task-agnostic conflict check;
-        handlers opt in by writing a ``dedup_key`` into ``result``).
-        """
-        reclaimed = await self.reclaim_expired_leases(job_id, now_ms=now_ms)
+    async def reconcile_scan(self, job_id: str) -> ReconcileReport:
+        """Read item counts and conflicts without reclaiming live work."""
         counts = await self.status_counts(job_id)
         total = sum(counts.values())
 
@@ -384,7 +398,7 @@ class BatchStore:
         conflicts = await self._dedup_conflicts(job_id)
         return ReconcileReport(
             job_id=job_id, counts=counts, total=total, conflicts=conflicts,
-            reclaimed_leases=reclaimed, complete=complete,
+            complete=complete,
         )
 
     async def _dedup_conflicts(self, job_id: str) -> list[tuple[str, str]]:
@@ -438,76 +452,66 @@ class BatchStore:
             await db.commit()
             return cur.rowcount > 0
 
-    async def requeue_running(self, job_id: str) -> int:
-        """Force ALL 'running' items back to 'pending' (clearing the lease),
-        regardless of lease expiry. Used by restart-resume: after a process
-        restart no batch runs are in-flight, so every 'running' row is an orphan
-        and must be re-driven without waiting for the lease TTL. Returns rows requeued."""
+    async def settle_lease(
+        self, job_id: str, lease_owner: str, *, cancelled: bool = False,
+        orphaned: bool = False, now_ms: int | None = None,
+    ) -> bool:
+        """Release one ownership claim exactly once, preserving already reported results."""
+        now = now_ms if now_ms is not None else _now_ms()
+        async with self._connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            job = await (await db.execute(
+                "SELECT status, max_attempts FROM batch_job WHERE job_id = ?", (job_id,),
+            )).fetchone()
+            if job is None:
+                await db.rollback()
+                return False
+            stopped = cancelled or job[0] == BatchJobStatus.PAUSED.value
+            if stopped:
+                await db.execute(
+                    """
+                    UPDATE batch_item SET status = 'needs_review', review_reason = 'run_cancelled'
+                    WHERE job_id = ? AND lease_owner = ? AND status IN ('running', 'failed')
+                    """,
+                    (job_id, lease_owner),
+                )
+            else:
+                # No task existed for an orphaned claim, so no attempt was consumed.
+                charge = 0 if orphaned else 1
+                await db.execute(
+                    """
+                    UPDATE batch_item SET
+                        status = CASE WHEN attempts + ? >= ? THEN 'failed' ELSE 'pending' END,
+                        attempts = attempts + ?, error = CASE WHEN attempts + ? >= ? THEN 'orphaned run' ELSE error END
+                    WHERE job_id = ? AND lease_owner = ? AND status = 'running'
+                    """, (charge, job[1], charge, charge, job[1], job_id, lease_owner),
+                )
+            cur = await db.execute(
+                """
+                UPDATE batch_item SET lease_owner = NULL, lease_expires_at_ms = NULL, updated_at_ms = ?
+                WHERE job_id = ? AND lease_owner = ?
+                """, (now, job_id, lease_owner),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def finish_if_drained(self, job_id: str, status: BatchJobStatus) -> bool:
+        """A concurrent review or replenishment always wins over a stale final scan."""
         async with self._connect() as db:
             cur = await db.execute(
                 """
-                UPDATE batch_item
-                SET status = 'pending', lease_owner = NULL,
-                    lease_expires_at_ms = NULL, updated_at_ms = ?
-                WHERE job_id = ? AND status = 'running'
-                """,
-                (_now_ms(), job_id),
+                UPDATE batch_job SET status = ?, updated_at_ms = ?
+                WHERE job_id = ? AND status = 'running' AND NOT EXISTS (
+                    SELECT 1 FROM batch_item WHERE job_id = ? AND (
+                        lease_owner IS NOT NULL OR status IN ('running', 'pending')
+                        OR (status = 'failed' AND attempts < batch_job.max_attempts)
+                        OR (status = 'needs_review' AND ? = 'done')
+                    )
+                )
+                """, (status.value, _now_ms(), job_id, job_id, status.value),
             )
             await db.commit()
-            return cur.rowcount
-
-    async def reclaim_owner_running(
-        self,
-        job_id: str,
-        lease_owner: str,
-        max_attempts: int,
-        *,
-        now_ms: int | None = None,
-    ) -> "tuple[int, int]":
-        """Reclaim items a FINISHED run leased but never reported.
-
-        When a batch run ends (hit its step cap or died) it may leave items it
-        leased stuck in ``running`` under its ``lease_owner`` with a still-valid
-        lease — invisible to leasing (not pending), to requeue_retryable (not
-        failed), and to reclaim_expired_leases (lease not yet expired). Without
-        this they stall the job until the TTL elapses.
-
-        Scoped to ``lease_owner`` so a finishing run only reclaims its OWN
-        orphans, never items still in-flight under other concurrent runs. The
-        dead run counts as a consumed attempt (``attempts += 1``, mirroring
-        update_items) so a structurally unprocessable item that keeps capping
-        the run eventually dead-letters to ``failed`` instead of looping
-        pending -> running -> cap -> pending forever. Items that have not yet
-        exhausted ``max_attempts`` go back to ``pending`` for re-dispatch.
-
-        Returns ``(requeued, dead_lettered)``.
-        """
-        now = now_ms if now_ms is not None else _now_ms()
-        async with self._connect() as db:
-            dead = await db.execute(
-                """
-                UPDATE batch_item
-                SET status = 'failed', attempts = attempts + 1, lease_owner = NULL,
-                    lease_expires_at_ms = NULL, updated_at_ms = ?,
-                    error = 'orphaned: run ended without reporting an outcome'
-                WHERE job_id = ? AND status = 'running' AND lease_owner = ?
-                  AND attempts + 1 >= ?
-                """,
-                (now, job_id, lease_owner, max_attempts),
-            )
-            dead_lettered = dead.rowcount
-            requeue = await db.execute(
-                """
-                UPDATE batch_item
-                SET status = 'pending', attempts = attempts + 1, lease_owner = NULL,
-                    lease_expires_at_ms = NULL, updated_at_ms = ?
-                WHERE job_id = ? AND status = 'running' AND lease_owner = ?
-                """,
-                (now, job_id, lease_owner),
-            )
-            requeued = requeue.rowcount
-            await db.commit()
-            return requeued, dead_lettered
+            return cur.rowcount > 0
 
     async def requeue_retryable(
         self, job_id: str, max_attempts: int, *, now_ms: int | None = None
@@ -518,7 +522,7 @@ class BatchStore:
             cur = await db.execute(
                 "UPDATE batch_item SET status = 'pending', lease_owner = NULL, "
                 "lease_expires_at_ms = NULL, updated_at_ms = ? "
-                "WHERE job_id = ? AND status = 'failed' AND attempts < ?",
+                "WHERE job_id = ? AND status = 'failed' AND attempts < ? AND lease_owner IS NULL",
                 (now, job_id, max_attempts),
             )
             await db.commit()

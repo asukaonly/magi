@@ -45,8 +45,11 @@ def store(tmp_path, monkeypatch):
     return s
 
 
-def _ctx(**env):
-    return ToolExecutionContext(agent_id="a", workspace="/tmp", env_vars=env)
+def _ctx(task_id=None, **env):
+    return ToolExecutionContext(
+        agent_id="a", workspace="/tmp", task_id=task_id,
+        env_vars={"user_id": "local_user", "session_id": "", **env},
+    )
 
 
 class _FakeToolRegistry:
@@ -77,6 +80,7 @@ async def _seed_job(store, n_inputs):
         handler_ref="h", handler_config={}, seed_spec={},
     )
     await store.add_items(job.job_id, [{"path": f"/{i}"} for i in range(n_inputs)])
+    await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
     return job
 
 
@@ -137,7 +141,7 @@ async def test_batch_item_update_writes_back(store):
             {"item_id": leased[0].item_id, "status": "done", "result": {"new": "X"}},
             {"item_id": leased[1].item_id, "status": "needs_review", "review_reason": "?"},
         ]},
-        _ctx(),
+        _ctx(task_id="A"),
     )
     assert res.success and res.data["applied"] == 2
     assert (await store.get_item(job.job_id, leased[0].item_id)).status == BatchItemStatus.DONE
@@ -161,7 +165,7 @@ async def test_batch_review_approve_and_skip(store):
     await store.update_items(job.job_id, [
         ItemOutcome(item_id=leased[0].item_id, status=BatchItemStatus.NEEDS_REVIEW, review_reason="?"),
         ItemOutcome(item_id=leased[1].item_id, status=BatchItemStatus.NEEDS_REVIEW, review_reason="?"),
-    ])
+    ], lease_owner="A")
     tool = batch_review_tool.BatchReviewTool()
     r1 = await tool.execute({"job_id": job.job_id, "item_id": leased[0].item_id, "decision": "approve"}, _ctx())
     r2 = await tool.execute({"job_id": job.job_id, "item_id": leased[1].item_id, "decision": "skip"}, _ctx())
@@ -268,3 +272,18 @@ async def test_batch_create_persists_canonical_valid_tool_override(store, tmp_pa
     assert result.success is True
     job = await store.get_job(result.data["job_id"])
     assert job.handler_config["tools"] == ["file_read", "batch_item_update"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("context", [
+    _ctx(), _ctx(task_id="other"), _ctx(task_id="A", user_id="other"), _ctx(task_id="A", session_id="s2"),
+])
+async def test_update_does_not_trust_supplied_lease_or_job(context, store):
+    job = await _seed_job(store, 1)
+    item, = await store.lease_next_batch(job.job_id, limit=1, lease_owner="A", lease_ttl_ms=1000)
+    result = await batch_item_update_tool.BatchItemUpdateTool().execute(
+        {"job_id": job.job_id, "lease_owner": "A", "updates": [{"item_id": item.item_id, "status": "done"}]},
+        context,
+    )
+    assert not result.success
+    assert await store.get_item(job.job_id, item.item_id) == item

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from magi.agent.background import BackgroundTaskSpec
+from magi.agent.background import BackgroundTaskSpec, BackgroundTaskStatus
 from magi.agent.batch.contracts import BatchItemStatus, BatchJobStatus, BatchRunIdentity
 from magi.agent.batch.driver import BatchDriver
 from magi.agent.batch.store import BatchStore
@@ -51,6 +51,7 @@ async def _job(store, n, **over):
         handler_ref="inline", handler_config=handler_config, seed_spec={}, **over,
     )
     await store.add_items(job.job_id, [{"path": f"/{i}.mkv"} for i in range(n)])
+    await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
     return await store.get_job(job.job_id)
 
 
@@ -86,7 +87,7 @@ async def test_kickoff_builds_correct_spec(store):
     class FakeManager:
         max_concurrent = 4
 
-        async def enqueue(self, spec):
+        async def enqueue(self, spec, *, task_id):
             enqueued.append(spec)
 
     driver = _driver(FakeManager(), store)
@@ -134,14 +135,19 @@ async def test_on_terminal_ignores_forged_batch_markers_without_persisted_identi
     factory.assert_not_called()
     manager.enqueue.assert_not_awaited()
     assert await store.list_by_status(job.job_id, BatchItemStatus.PENDING) == items
-    assert (await store.get_job(job.job_id)).status == BatchJobStatus.PLANNING
+    assert (await store.get_job(job.job_id)).status == BatchJobStatus.RUNNING
 
 
 class _Mgr:
+    accepting_work = True
+
+    async def get_task(self, task_id):
+        return None
+
     def __init__(self, max_concurrent=4):
         self.max_concurrent = max_concurrent
         self.enqueued = []
-    async def enqueue(self, spec):
+    async def enqueue(self, spec, *, task_id):
         self.enqueued.append(spec)
 
 
@@ -191,7 +197,7 @@ async def test_resume_running_jobs_refills(store):
     # (a fresh lease taken just before the crash — the realistic case). Lease at
     # the real wall-clock now with the full TTL so the expiry is genuinely in the
     # FUTURE relative to resume's _now_ms() — i.e. reconcile_scan would NOT reclaim
-    # it, so only the force-requeue path can re-drive these items.
+    # it. Only a missing durable owner permits re-dispatch.
     await store.lease_next_batch(job.job_id, limit=2, lease_owner="dead",
                                  lease_ttl_ms=30*60*1000, now_ms=int(time.time()*1000))
     mgr = _Mgr(max_concurrent=4)
@@ -202,7 +208,7 @@ async def test_resume_running_jobs_refills(store):
     # The orphaned items (their run died with the process) must be re-driven, NOT
     # left stranded under the dead lease. With reconcile-only resume the non-expired
     # lease is never reclaimed, so these 2 stay 'running' under lease_owner='dead'
-    # forever — this assertion catches that and only passes with force-requeue.
+    # forever. A missing durable owner can be released immediately.
     leftover_dead = [
         i for i in await store.list_by_status(job.job_id, BatchItemStatus.RUNNING)
         if i.lease_owner == "dead"
@@ -274,7 +280,11 @@ async def test_terminal_uses_persisted_trigger_despite_goal_markers(store):
     assert first_identity.job_id == job.job_id
     assert first_identity.lease_owner != sibling_identity.lease_owner
 
-    await driver.on_terminal(SimpleNamespace(spec=restored))
+    terminal = SimpleNamespace(
+        spec=restored, task_id=first_identity.lease_owner, status=BackgroundTaskStatus.FAILED,
+    )
+    await driver.on_terminal(terminal)
+    await driver.on_terminal(terminal)
 
     running = await store.list_by_status(job.job_id, BatchItemStatus.RUNNING)
     owners = {item.lease_owner for item in running}

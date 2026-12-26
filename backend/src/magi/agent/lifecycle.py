@@ -186,18 +186,10 @@ class AgentRuntimeModule(LifecycleModule):
 
     @staticmethod
     def _register_batch_driver(background_wiring: BackgroundTaskWiring) -> None:
-        # Batch orchestrator (W2): drive manifest jobs via the same manager —
-        # each finished background run fires this listener, which continues the
-        # batch (next slice) or finalizes it. Non-batch runs are ignored.
         from .batch.driver import BatchDriver
         from ..tools import tool_registry
 
-        background_wiring.manager.add_listener(
-            BatchDriver(
-                background_wiring.manager,
-                tool_registry=tool_registry,
-            ).on_terminal
-        )
+        BatchDriver(background_wiring.manager, tool_registry=tool_registry).attach()
 
     @staticmethod
     def _register_background_attempt_listener(
@@ -347,10 +339,10 @@ class AgentRuntimeModule(LifecycleModule):
             return
         await agent_runtime.start()
         background_wiring.manager.add_listener(broadcast_background_task_state_changed)
-        await background_wiring.manager.start()
-        await self._resume_batch_jobs(
-            background_wiring,
-            global_clear_pending=self._global_clear_pending,
+        await background_wiring.manager.start(
+            reconcile=lambda: self._resume_batch_jobs(
+                background_wiring, global_clear_pending=self._global_clear_pending,
+            ),
         )
 
         bg_settings = deps.config.agent.background_tasks
@@ -366,8 +358,6 @@ class AgentRuntimeModule(LifecycleModule):
         *,
         global_clear_pending: Callable[[], Awaitable[bool]],
     ) -> None:
-        # Batch restart-recovery: pick up RUNNING batch jobs left by a previous
-        # process (manager._running is empty after restart) and refill their runs.
         from .batch.driver import BatchDriver
         from .batch.store import default_batch_store
         from ..tools import tool_registry

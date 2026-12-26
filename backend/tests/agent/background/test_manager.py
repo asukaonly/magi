@@ -1000,7 +1000,7 @@ async def test_retry_running_task_is_rejected(runtime_paths_with_schema) -> None
     BackgroundTaskStatus.CANCELLING,
     BackgroundTaskStatus.SUSPENDED_WAITING_USER,
 ])
-async def test_start_marks_stale_running_as_failed_and_rehydrates_pending(
+async def test_start_settles_interrupted_runs_and_rehydrates_pending(
     runtime_paths_with_schema, stale_status,
 ) -> None:
     store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
@@ -1022,8 +1022,12 @@ async def test_start_marks_stale_running_as_failed_and_rehydrates_pending(
         await _wait_until(_status_reaches(store, pending.task_id, BackgroundTaskStatus.SUCCEEDED))
         stale_row = await store.get_task(stale.task_id)
         assert stale_row is not None
-        assert stale_row.status == BackgroundTaskStatus.FAILED
-        assert stale_row.error == "backend_restart"
+        if stale_status is BackgroundTaskStatus.CANCELLING:
+            assert stale_row.status is BackgroundTaskStatus.CANCELLED
+            assert stale_row.cancel_reason == "user_requested"
+        else:
+            assert stale_row.status is BackgroundTaskStatus.FAILED
+            assert stale_row.error == "backend_restart"
         assert await manager.retry(stale.task_id) is not None
         await _wait_until(_status_reaches(store, stale.task_id, BackgroundTaskStatus.SUCCEEDED))
     finally:

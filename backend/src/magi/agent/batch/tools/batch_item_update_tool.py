@@ -30,9 +30,9 @@ class BatchItemUpdateTool(Tool):
                 "Write outcomes for one or more batch items back to the manifest. "
                 "Call incrementally as you finish items. Each update needs item_id + "
                 "status (done|failed|needs_review|skipped); optional result, "
-                "review_reason, error. Items not currently 'running' are left untouched."
+                "review_reason, error. All items must belong to this run."
             ),
-            category="automation",
+            category="automation", effect_class="local_write", effect_replay_policy="reconcilable",
             parameters=[
                 ToolParameter(
                     name="job_id", type=ParameterType.STRING, required=True,
@@ -51,7 +51,7 @@ class BatchItemUpdateTool(Tool):
     ) -> ToolResult:
         job_id = parameters.get("job_id")
         raw = parameters.get("updates") or []
-        if not job_id or not isinstance(raw, list):
+        if not isinstance(job_id, str) or not job_id or not isinstance(raw, list) or not raw:
             return ToolResult(
                 success=False, error="job_id and updates[] are required",
                 error_code=ToolErrorCode.INVALID_PARAMETERS.value,
@@ -67,12 +67,24 @@ class BatchItemUpdateTool(Tool):
                 )
                 for u in raw
             ]
-        except (KeyError, ValueError) as exc:
+        except (KeyError, ValueError, TypeError) as exc:
             return ToolResult(
                 success=False, error=f"bad update entry: {exc}",
                 error_code=ToolErrorCode.INVALID_PARAMETERS.value,
             )
 
         store = default_batch_store()
-        applied = await store.update_items(job_id, outcomes)
+        job = await store.get_job(job_id)
+        if (
+            job is None or not context.task_id or context.env_vars.get("user_id") != job.owner
+            or context.env_vars.get("session_id") != job.origin_session_id
+            or any(not isinstance(oc.item_id, str) or not oc.item_id for oc in outcomes)
+        ):
+            return ToolResult(success=False, error="Batch owner mismatch", error_code="PERMISSION_DENIED")
+        applied = await store.update_items(job_id, outcomes, lease_owner=context.task_id)
+        if not applied:
+            return ToolResult(
+                success=False, error="The batch lease or item status changed", error_code="STALE_BATCH_LEASE",
+                metadata={"effect_state": "none"},
+            )
         return ToolResult(success=True, data={"applied": applied})

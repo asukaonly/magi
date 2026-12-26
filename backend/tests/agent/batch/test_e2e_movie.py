@@ -65,20 +65,25 @@ async def _drive_job(store, job, *, run_batch):
             return False
 
     class Manager:
+        accepting_work = True
         max_concurrent = 2
 
-        async def enqueue(self, spec):
+        async def enqueue(self, spec, *, task_id):
             identity = BatchRunIdentity.from_trigger(spec.trigger)
             items = [
                 item for item in await store.list_by_status(identity.job_id, BatchItemStatus.RUNNING)
                 if item.lease_owner == identity.lease_owner
             ]
             await run_batch(items)
-            await driver.on_terminal(SimpleNamespace(spec=spec))
+            from magi.agent.background import BackgroundTaskStatus
+            await driver.on_terminal(SimpleNamespace(
+                spec=spec, task_id=task_id, status=BackgroundTaskStatus.SUCCEEDED,
+            ))
 
     driver = BatchDriver(Manager(), tool_registry=Registry(), store_factory=lambda: store)
+    await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
     await driver.kickoff(job.job_id)
-    return await store.reconcile_scan(job.job_id, now_ms=int(time.time() * 1000))
+    return await store.reconcile_scan(job.job_id)
 
 
 @pytest.fixture
@@ -127,7 +132,7 @@ async def test_e2e_movie_rename_drives_to_completion(store, tmp_path):
             os.rename(path, new_path)  # the actual rename
             outs.append(ItemOutcome(item_id=it.item_id, status=BatchItemStatus.DONE,
                                     result={"old": path, "new": new_path, "dedup_key": new_name}))
-        await store.update_items(job.job_id, outs)
+        await store.update_items(job.job_id, outs, lease_owner=items[0].lease_owner)
 
     report = await _drive_job(store, job, run_batch=run_batch)
 
@@ -164,7 +169,7 @@ async def test_e2e_review_then_resume(store, tmp_path):
         await store.update_items(job.job_id, [
             ItemOutcome(item_id=i.item_id, status=BatchItemStatus.NEEDS_REVIEW, review_reason="?")
             for i in items
-        ])
+        ], lease_owner=items[0].lease_owner)
 
     await _drive_job(store, job, run_batch=to_review)
     review_items = await store.list_by_status(job.job_id, BatchItemStatus.NEEDS_REVIEW)
@@ -177,7 +182,7 @@ async def test_e2e_review_then_resume(store, tmp_path):
         await store.update_items(job.job_id, [
             ItemOutcome(item_id=i.item_id, status=BatchItemStatus.DONE, result={"dedup_key": i.item_id})
             for i in items
-        ])
+        ], lease_owner=items[0].lease_owner)
 
     report = await _drive_job(store, job, run_batch=resolve)
     assert report.complete is True

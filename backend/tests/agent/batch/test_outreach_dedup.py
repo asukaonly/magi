@@ -3,7 +3,7 @@ import sqlite3
 
 import pytest
 
-from magi.agent.batch.contracts import BatchItemStatus, ItemOutcome
+from magi.agent.batch.contracts import BatchJobStatus, BatchItemStatus, ItemOutcome
 from magi.agent.batch.store import BatchStore
 from magi.outreach.producers import background_completion as bc
 
@@ -57,7 +57,8 @@ async def _job(store, n):
         handler_ref="inline", handler_config={"prompt": "p"}, seed_spec={},
     )
     await store.add_items(job.job_id, [{"path": f"/{i}.mkv"} for i in range(n)])
-    return job
+    await store.set_job_status(job.job_id, BatchJobStatus.RUNNING)
+    return await store.get_job(job.job_id)
 
 
 @pytest.mark.asyncio
@@ -75,8 +76,7 @@ async def test_terminal_job_produces_stable_report_intent_identity(store):
         job.job_id, limit=3, lease_owner="A", lease_ttl_ms=1, now_ms=1
     )
     await store.update_items(
-        job.job_id, [ItemOutcome(item_id=i.item_id, status=BatchItemStatus.DONE) for i in leased]
-    )
+        job.job_id, [ItemOutcome(item_id=i.item_id, status=BatchItemStatus.DONE) for i in leased], lease_owner="A")
     intent = await bc.batch_job_intent(_FakeTask(_goal(job.job_id)), job.job_id)
     repeated = await bc.batch_job_intent(_FakeTask(_goal(job.job_id)), job.job_id)
     assert intent is not None
@@ -100,7 +100,7 @@ async def test_job_done_with_review_and_failures(store):
         ItemOutcome(item_id=leased[1].item_id, status=BatchItemStatus.DONE),
         ItemOutcome(item_id=leased[2].item_id, status=BatchItemStatus.NEEDS_REVIEW, review_reason="?"),
         ItemOutcome(item_id=leased[3].item_id, status=BatchItemStatus.FAILED, error="x"),
-    ])
+    ], lease_owner="A")
     intent = await bc.batch_job_intent(_FakeTask(_goal(job.job_id)), job.job_id)
     assert intent is not None
     assert "need review" in intent.facts and "failed" in intent.facts

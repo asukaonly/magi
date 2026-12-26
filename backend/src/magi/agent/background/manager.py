@@ -134,6 +134,7 @@ class BackgroundTaskManager:
         self._store = store
         self._run_fn = run_fn
         self._max_concurrent = max_concurrent
+        self._trigger_guards: dict[str, Callable[[BackgroundTask], Awaitable[None]]] = {}
         self._dispatch_checks: dict[str, tuple[str, Callable[[], Awaitable[None]]]] = {}
         self._clock = clock
         self._executor: BackgroundTaskExecutor | None = None
@@ -176,7 +177,21 @@ class BackgroundTaskManager:
     # Lifecycle
     # ------------------------------------------------------------------
 
-    async def start(self) -> None:
+    @property
+    def accepting_work(self) -> bool:
+        return self._started and not self._stopping
+
+    def register_trigger_guard(
+        self, trigger_type: str, guard: Callable[[BackgroundTask], Awaitable[None]],
+    ) -> None:
+        """Give the durable trigger owner control of admission and retries."""
+        if trigger_type in self._trigger_guards:
+            raise ValueError("A trigger guard is already registered for this type")
+        self._trigger_guards[trigger_type] = guard
+
+    async def start(
+        self, *, reconcile: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
         """Idempotent: safe to call multiple times. Second call is a noop."""
         if self._started:
             return
@@ -206,10 +221,17 @@ class BackgroundTaskManager:
         for task_id in pending:
             self._queue.put_nowait(task_id)
 
+        self._started = True
+        try:
+            # Rehydrated work and new claims stay queued until every owner has reconciled.
+            if reconcile is not None:
+                await reconcile()
+        except BaseException:
+            await self.stop()
+            raise
         self._dispatcher_task = asyncio.create_task(
             self._dispatch_loop(), name="background-task-dispatcher"
         )
-        self._started = True
         logger.info(
             "background task manager started",
             max_concurrent=self._max_concurrent,
@@ -264,13 +286,13 @@ class BackgroundTaskManager:
     # Public API
     # ------------------------------------------------------------------
 
-    async def enqueue(self, spec: BackgroundTaskSpec) -> BackgroundTask:
+    async def enqueue(self, spec: BackgroundTaskSpec, *, task_id: str | None = None) -> BackgroundTask:
         """Persist a new pending task and queue it for execution."""
         self._require_started()
         async with self._admission_lock:
-            self._assert_admitted(task_id=None, spec=spec)
+            self._assert_admitted(task_id=task_id, spec=spec)
             await spec.verify_access()
-            task = BackgroundTask.new(spec)
+            task = BackgroundTask.new(spec, task_id=task_id)
             await self._store.create_task(task)
             await self._store.append_event(
                 BackgroundTaskEvent.transition(
@@ -711,6 +733,8 @@ class BackgroundTaskManager:
             task = await self._store.get_task(task_id)
             if task is None:
                 return None
+            if task.spec.trigger and task.spec.trigger.trigger_type in self._trigger_guards:
+                return None
             if task.status not in (
                 BackgroundTaskStatus.FAILED,
                 BackgroundTaskStatus.CANCELLED,
@@ -840,6 +864,19 @@ class BackgroundTaskManager:
                 task.spec.requires_authorization = True
                 if stable_hash(task.spec.to_dict()) == digest:
                     task.spec.before_dispatch = check
+            trigger = task.spec.trigger
+            guard = self._trigger_guards.get(trigger.trigger_type) if trigger else None
+            if guard is not None:
+                original = task.spec.before_dispatch
+
+                async def check_trigger() -> None:
+                    if original is not None:
+                        await original()
+                    elif task.spec.requires_authorization:
+                        raise PermissionError("Background authorization expired")
+                    await guard(task)
+
+                task.spec.before_dispatch = check_trigger
             finished = await self._executor.execute(task, cancel_token)
             if finished.status in TERMINAL_BACKGROUND_TASK_STATUSES:
                 await self._notify_listeners(finished)

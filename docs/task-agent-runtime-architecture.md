@@ -1753,11 +1753,20 @@ and tool execution. Successful user-facing results are projected back to the
 originating chat as ordinary assistant outcomes while background rows remain
 available for audit.
 
-Batch runs persist their job ID in the batch trigger's single correlation entry
-and their lease owner in its payload. Terminal listeners and completion outreach
-read that same identity after reload. Handler prompts and model instructions
-never determine job attribution or lease recovery; text that resembles a runtime
-marker remains ordinary task content.
+Batch runs persist the job ID in the trigger's single correlation entry. The
+host allocates a background task ID before claiming items and uses that same ID
+as the lease owner. The manager rehydrates its pending queue, reconciles claims,
+then starts its dispatcher. A pending owner keeps its slot even after the
+estimated lease duration. Missing owners can be reclaimed. A terminal owner can
+settle only its own lease once. Inspection is read-only.
+
+The driver validates owner, session, origin turn and current lease before
+dispatch. Only the matching host task can submit item outcomes. A stale or mixed
+write is rejected atomically. Reported items keep the slot until the owner exits.
+The job is finalized only after all owners have released their claims. Explicit
+cancellation records unconfirmed items for review and prevents direct background
+retry. Interrupted cancellation stays cancelled after restart. Failed attempts
+still use the item retry budget. Handler prompts never determine ownership.
 
 `BatchDriver` and its event-driven runner are the only batch execution path.
 Each lease starts a bounded background run; the terminal listener replenishes

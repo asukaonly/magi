@@ -108,5 +108,4 @@ class ReconcileReport:
     counts: dict[str, int]
     total: int
     conflicts: list[tuple[str, str]]
-    reclaimed_leases: int
     complete: bool

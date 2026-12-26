@@ -254,8 +254,12 @@ class BackgroundTaskRowStoreMixin:
             for row in rows:
                 task = self._row_to_task(row)
                 previous = task.status
-                task.status = BackgroundTaskStatus.FAILED
-                task.error = reason
+                if previous == BackgroundTaskStatus.CANCELLING:
+                    task.status = BackgroundTaskStatus.CANCELLED
+                    task.cancel_reason = task.cancel_reason or "user_requested"
+                else:
+                    task.status = BackgroundTaskStatus.FAILED
+                    task.error = reason
                 task.finished_at = now
                 task.updated_at = now
                 await self._update_task_row(db, task)
@@ -265,7 +269,7 @@ class BackgroundTaskRowStoreMixin:
                         task_id=task.task_id,
                         attempt_index=task.attempt_index,
                         from_status=previous,
-                        to_status=BackgroundTaskStatus.FAILED,
+                        to_status=task.status,
                         message=reason,
                     ),
                 )

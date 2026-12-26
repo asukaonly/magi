@@ -7,9 +7,9 @@ only after the manifest has drained.
 from __future__ import annotations
 
 import json
-import uuid
 from typing import Awaitable, Callable
 
+from ..background.contracts import BackgroundTask
 from .contracts import BatchItem, BatchJob, BatchJobStatus
 from .store import BatchStore, _now_ms
 
@@ -21,7 +21,11 @@ _LEASE_TTL_MS = 30 * 60 * 1000  # matches the background-run timeout
 
 def build_batch_goal(handler_prompt: str, job: BatchJob, items: "list[BatchItem]") -> str:
     """Compose model instructions; runtime ownership lives on the run trigger."""
-    payload = [{"item_id": i.item_id, "input": i.input} for i in items]
+    payload = [
+        {"item_id": item.item_id, "input": item.input,
+         **({"review_decision": item.review_decision} if item.review_decision else {})}
+        for item in items
+    ]
     return (
         f"{handler_prompt}\n\n"
         f"Process each of the following {len(items)} items, then report every "
@@ -46,6 +50,7 @@ async def kickoff_next_batch(
     *,
     enqueue_run: EnqueueRun,
     now_fn: Callable[[], int] | None = None,
+    max_active: int | None = None,
 ) -> int:
     """Lease the next batch and enqueue a background run for it. Returns the
     number of items leased (0 means nothing pending)."""
@@ -53,7 +58,8 @@ async def kickoff_next_batch(
     leased = await store.lease_next_batch(
         job.job_id,
         limit=job.batch_size,
-        lease_owner=uuid.uuid4().hex,
+        lease_owner=BackgroundTask.allocate_id(),
+        max_active=max_active,
         lease_ttl_ms=_LEASE_TTL_MS,
         now_ms=now,
     )
@@ -70,60 +76,35 @@ async def fill_to_concurrency(
     target_n: int,
     now_fn: Callable[[], int] | None = None,
 ) -> int:
-    """Start up to ``target_n`` runs (one leased batch each), stopping early when
-    nothing is left to lease. Returns the number of runs started. Used by
-    kickoff/resume (in-flight assumed 0); steady-state replenishment is the
-    single-lease path inside ``on_batch_run_done``."""
+    """Refill only available slots. Atomic claims serialize competing listeners."""
     started = 0
     for _ in range(target_n):
-        leased = await kickoff_next_batch(store, job, enqueue_run=enqueue_run, now_fn=now_fn)
+        leased = await kickoff_next_batch(
+            store, job, enqueue_run=enqueue_run, now_fn=now_fn, max_active=target_n,
+        )
         if leased == 0:
             break
         started += 1
     return started
 
 
-async def on_batch_run_done(
-    store: BatchStore,
-    job_id: str,
-    *,
-    enqueue_run: EnqueueRun,
-    lease_owner: str | None = None,
+async def replenish_job(
+    store: BatchStore, job: BatchJob, *, enqueue_run: EnqueueRun, target_n: int,
     now_fn: Callable[[], int] | None = None,
-) -> str:
-    """Terminal-listener logic for a finished batch run. Replenish (lease-driven)
-    or finalize. Returns a short status string for observability/tests."""
+) -> int:
+    """Use the same bounded replenishment and finalization on kickoff, review and recovery."""
+    if job.status is not BatchJobStatus.RUNNING:
+        return 0
     now = now_fn() if now_fn is not None else _now_ms()
-    job = await store.get_job(job_id)
-    if job is None:
-        return "unknown_job"
-
-    # Reclaim THIS finished run's orphaned leases first: items it leased but
-    # never reported (it hit the step cap or died) are still 'running' under its
-    # lease_owner with a live lease, so nothing below would ever pick them up.
-    # Moving them back to pending lets the replenish step right after re-dispatch
-    # them in a fresh run instead of stalling the job until the lease TTL.
-    if lease_owner:
-        await store.reclaim_owner_running(
-            job_id, lease_owner, job.max_attempts, now_ms=now
+    await store.requeue_retryable(job.job_id, job.max_attempts, now_ms=now)
+    started = await fill_to_concurrency(
+        store, job, enqueue_run=enqueue_run, target_n=target_n, now_fn=now_fn,
+    )
+    if started == 0:
+        report = await store.reconcile_scan(job.job_id)
+        status = (
+            BatchJobStatus.DONE if report.complete and not report.conflicts
+            else BatchJobStatus.RECONCILING
         )
-
-    # Replenish: the lease CAS itself drives the decision, avoiding the
-    # list-pending/lease TOCTOU under concurrency. leased>0 => one run enqueued.
-    if await kickoff_next_batch(store, job, enqueue_run=enqueue_run, now_fn=now_fn):
-        return "continued"
-
-    # Nothing to lease: requeue retryable failures, try once more.
-    await store.requeue_retryable(job_id, job.max_attempts, now_ms=now)
-    if await kickoff_next_batch(store, job, enqueue_run=enqueue_run, now_fn=now_fn):
-        return "retrying"
-
-    # Truly drained: reconcile + finalize (idempotent under concurrent finishers).
-    report = await store.reconcile_scan(job_id, now_ms=now)
-    if report.complete and not report.conflicts:
-        await store.set_job_status(job_id, BatchJobStatus.DONE)
-        return "done"
-    await store.set_job_status(job_id, BatchJobStatus.RECONCILING)
-    if report.conflicts:
-        return "conflicts"
-    return "needs_review" if report.counts.get("needs_review") else "blocked"
+        await store.finish_if_drained(job.job_id, status)
+    return started
