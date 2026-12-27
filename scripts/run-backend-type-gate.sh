@@ -371,9 +371,7 @@ BOUNDARY_TARGETS=(
   magi/tools/capabilities.py magi/tools/code_agent/adapters magi/tools/code_agent/contracts.py
   magi/tools/core_tools.py magi/tools/discovery_index.py magi/tools/platform_tools.py
   magi/tools/providers magi/tools/registry_stats.py magi/tools/system_tools.py
-  magi/tools/tool_advisory_reranker.py magi/tools/tool_hint_metadata.py
-  magi/tools/tool_hint_profile.py magi/tools/tool_hint_ranking.py
-  magi/tools/tool_hint_rendering.py magi/tools/tool_hint_resolver.py magi/tools/utils
+  magi/tools/tool_advisory_reranker.py magi/tools/utils
   # user_profile
   magi/user_profile
 )

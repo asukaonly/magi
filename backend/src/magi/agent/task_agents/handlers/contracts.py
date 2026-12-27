@@ -144,7 +144,6 @@ class TurnAdmissionDecision(BaseAdmissionDecision):
 
     ux_plan: TurnUXPlan = field(default_factory=TurnUXPlan)
     tools: list[str] = field(default_factory=list)
-    task_hint: dict[str, Any] = field(default_factory=dict)
     reasoning_preference: ReasoningPreference = ReasoningPreference.AUTO
     capability_resolution: CapabilityResolution | None = None
     required_memory_query: str | None = None

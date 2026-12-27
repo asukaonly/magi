@@ -53,7 +53,6 @@ from .handler_helpers import (
     PICTURE_STICKERS_GUIDANCE_BLOCK,
     append_static_blocks_before_cache_boundary as _append_static_blocks_before_cache_boundary,
     build_attachment_preparation_guidance_block as _build_attachment_preparation_guidance_block,
-    build_scope_guidance_block as _build_scope_guidance_block,
     resolve_execution_workspace as _resolve_execution_workspace,
     resolve_turn_workspace_path as _resolve_turn_workspace_path,
 )
@@ -440,13 +439,6 @@ class AgentRunHandler:
                     "Tool output is not displayed as the answer. Do not replace the deliverable with a status "
                     "announcement or immediately move on to a different next step."
                 )
-
-        scope_guidance_block = _build_scope_guidance_block(
-            getattr(request.capabilities, "task_hint", None)
-            or getattr(request.admission, "task_hint", None)
-        )
-        if scope_guidance_block:
-            working_context = f"{working_context}\n\n{scope_guidance_block}"
 
         recall_feedback_prompt = build_recall_feedback_prompt(
             getattr(request.context, "recall_feedback", None)

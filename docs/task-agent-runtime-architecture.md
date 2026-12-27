@@ -744,6 +744,11 @@ skill, current/replied-to attachments, bounded failed-tool continuity, model or
 feature availability, registry/configuration changes, or the authoritative state
 conditions described below.
 
+Admission carries resolved capabilities. It does not predict a task domain,
+tool order or local versus web intent from prose. Trace details describe
+actual selections and observations. A discovery score is neither a permission
+grant nor an instruction to move a local request to an external service.
+
 The stable chat core follows the [exposure table](../backend/src/magi/tools/system_tools.py).
 It includes plan controls, questions, delegation, discovery, memory, personal
 tasks, attention and runtime facts. The default web capabilities are added
