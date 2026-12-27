@@ -49,7 +49,10 @@ Source detail resolves a manual record's owner from its governed event before
 showing the current entry for confirmation. Mismatched or missing owners
 disable deletion. The generic event endpoint must never delete a manual entry.
 
-Bulk source forgetting requires a selected connection when multiple accounts are available.
+Bulk source forgetting requires a verified connection snapshot and a selected
+connection when multiple accounts are available. A failed or pending verification
+never means zero connections. Invalidation or a changed binding revision retires
+the current preview, including any pending confirmation.
 Confirmation names the account and previews the distinct active and archived records in
 that scope. History-only sources offer an explicit all-accounts confirmation. The API
 requires either a connection ID or an explicit all-connections selection.
@@ -134,7 +137,10 @@ connection and connection revision. Allow revocation even when the
 connection or image is no longer available. An opt-in does not grant OS
 or plugin access. Fetch only visible thumbnails, requesting the full image
 when the user opens it. Drop open media on a binding or access change.
-Keep authorized text readable when images are unavailable.
+Keep authorized text readable when images are unavailable. A background read
+may fetch records and status concurrently but must validate the account snapshot
+before showing refreshed media. On failure, allow users to revoke a saved display
+choice locally. Chat updates do not disturb a non-chat source viewer.
 Processing status remains visible before the first memory is stored, and refreshing
 unavailable status does not replay failed jobs.
 

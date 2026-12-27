@@ -4,6 +4,9 @@ import { SourceSyncIssue } from '@/components/sources/SourceSyncIssue';
 import { SourceSyncHistory } from '@/components/sources/SourceSyncHistory';
 import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { asEventHandler } from '@/utils/as-event-handler';
+import { sourceBindingKey } from '@/lib/sourceIdentity';
+import { InlineLoadError } from '@/components/ui/inline-load-error';
+import { useSourceDetailMetadata } from './sources/useSourceDetailMetadata';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -42,7 +45,6 @@ import {
   memoryApi,
   type ForgetSourcePreview,
   type L1Event,
-  type MemoryDashboard,
 } from '@/api/modules/memory';
 import { SourceForgetDialog } from './sources/SourceForgetDialog';
 import { useSourceHistory } from './sources/useSourceHistory';
@@ -51,8 +53,6 @@ import { mergeConnectionSettings } from '@/utils/plugin-connection-settings';
 import {
   sourcesApi,
   type SourceStatusItem,
-  type SourceStatusResponse,
-  type SourceTodaySummaryResponse,
 } from '@/api/modules/sources';
 import { cn } from '@/lib/utils';
 import MemoryPageFrame, { MEMORY_EMPTY_PANEL_CLASS } from './MemoryPageFrame';
@@ -447,12 +447,8 @@ export const MemorySourceDetailPage = () => {
   const selectedConnectionId = searchParams.get('connection');
   const { t } = useTranslation('app');
   const sourceName = decodeURIComponent(params.sourceName || '');
-  const [dashboard, setDashboard] = useState<MemoryDashboard | null>(null);
-  const [sourceStatus, setSourceStatus] = useState<SourceStatusResponse | null>(null);
-  const [todaySummary, setTodaySummary] = useState<SourceTodaySummaryResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [metadataReady, setMetadataReady] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const metadata = useSourceDetailMetadata(sourceName);
+  const { dashboard, sourceStatus, todaySummary, refresh: loadMetadata } = metadata;
   const [backfillDialogOpen, setBackfillDialogOpen] = useState(false);
   const [configSheetOpen, setConfigSheetOpen] = useState(() => searchParams.get('configure') === '1');
   const [togglingEnabled, setTogglingEnabled] = useState(false);
@@ -466,7 +462,6 @@ export const MemorySourceDetailPage = () => {
   const [queryDraft, setQueryDraft] = useState('');
   const [query, setQuery] = useState('');
   const actionGenerationRef = useRef(0);
-  const metadataRequestRef = useRef(0);
   useEffect(() => {
     actionGenerationRef.current += 1;
     setTogglingEnabled(false);
@@ -477,59 +472,18 @@ export const MemorySourceDetailPage = () => {
     return () => { actionGenerationRef.current += 1; };
   }, [sourceName, selectedConnectionId]);
 
-
-  const loadMetadata = useCallback(async (cancelledRef?: { cancelled: boolean }, silent = false, isCurrent: () => boolean = () => true) => {
-    const request = ++metadataRequestRef.current;
-    const active = () => !cancelledRef?.cancelled && isCurrent() && metadataRequestRef.current === request;
-    if (!silent) {
-      setLoading(true);
-      setMetadataReady(false);
-      setError(null);
-    }
-    try {
-      const [dashboardPayload, sourcePayload, todayPayload] = await Promise.all([
-        memoryApi.getDashboard({ pending_limit: 8 }),
-        sourcesApi.getStatus(),
-        sourcesApi.getTodaySummary(),
-      ]);
-      if (!active()) {
-        return;
-      }
-      setDashboard(dashboardPayload);
-      setSourceStatus(sourcePayload);
-      setTodaySummary(todayPayload);
-      setMetadataReady(true);
-    } catch (err) {
-      if (active() && silent) setSourceStatus(null);
-      if (active() && !silent) {
-        setError(err instanceof Error ? err.message : String(err));
-        setMetadataReady(false);
-      }
-    } finally {
-      if (active() && !silent) {
-        setLoading(false);
-      }
-    }
-  }, []);
-
   const history = useSourceHistory({
     sourceName, connection: selectedConnectionId, timeRange, query,
-    customStartDate: customDateRange.start, customEndDate: customDateRange.end, enabled: metadataReady,
+    customStartDate: customDateRange.start, customEndDate: customDateRange.end, enabled: metadata.ready,
   });
 
-  useEffect(() => {
-    const cancelledRef = { cancelled: false };
-    void loadMetadata(cancelledRef);
-    return () => {
-      cancelledRef.cancelled = true;
-      metadataRequestRef.current += 1;
-    };
-  }, [sourceName, loadMetadata]);
-
-  useCenterRefresh(() => Promise.all([
-    loadMetadata(undefined, metadataReady),
-    history.refresh(),
-  ]), ['memory', 'sources', 'plugins', 'chat']);
+  const refresh = async () => {
+    const status = loadMetadata();
+    await Promise.all([status, history.refresh(status)]);
+  };
+  const resources = ['memory', 'sources', 'plugins'];
+  if (sourceName === 'chat') resources.push('chat');
+  useCenterRefresh(refresh, resources);
 
   const rows = useMemo(
     () => buildSourceLedgerRows(dashboard?.source_counts ?? null, sourceStatus, t),
@@ -540,10 +494,13 @@ export const MemorySourceDetailPage = () => {
   const sourceConnections = (sourceStatus?.sources ?? []).filter((source) => matchesSourceType(source, sourceName));
   const selectedSource = findSourceConnection(sourceName, sourceConnections, selectedConnectionId);
   const clearConnectionId = selectedSource?.connection_id ?? null;
-  const clearScope = metadataReady && (selectedSource || (!selectedConnectionId && sourceConnections.length === 0))
-    ? JSON.stringify([sourceName, clearConnectionId])
+  const clearScope = metadata.verified && (selectedSource || (!selectedConnectionId && sourceConnections.length === 0))
+    ? JSON.stringify([sourceName, selectedSource && sourceBindingKey(selectedSource)])
     : null;
   const clearSourceLabel = selectedSource ? `${row.label} · ${selectedSource.connection_display_name}` : row.label;
+  useEffect(() => {
+    if (!metadata.verified) setEventToForget(null);
+  }, [metadata.verified]);
   const clearRecordsDialogOpen = clearScope !== null && clearDialogScope === clearScope;
   const ownClear = useRequestOwner(JSON.stringify([clearScope, clearDialogScope]));
   const loadClearPreview = useCallback(async () => {
@@ -570,12 +527,9 @@ export const MemorySourceDetailPage = () => {
 
   const runtimeRow = selectedSource ? { ...row, ...rowFromSource(row.key, null, selectedSource, t), eventCount: row.eventCount, lastEventAt: row.lastEventAt } : row;
   const sync = useSourceSync(selectedSource, {
-    onStatus: setSourceStatus,
     onComplete: async (source) => {
       if (source.sync_activity?.mode === 'backfill') notifyBackfillResult(source, row.label, t);
-      const generation = actionGenerationRef.current;
-      const isCurrent = () => actionGenerationRef.current === generation;
-      await Promise.all([loadMetadata(undefined, true, isCurrent), history.refresh()]);
+      await refresh();
     },
   });
   const sourceSyncActivity = sync.source?.sync_activity;
@@ -591,7 +545,7 @@ export const MemorySourceDetailPage = () => {
     try {
       if (!await sync.request()) return;
       if (!isCurrent()) return;
-      await loadMetadata(undefined, true, isCurrent);
+      await loadMetadata();
     } catch (err) {
       if (!isCurrent()) return;
       toast.error(t('memory.sourcesPage.feedback.syncFailed', {
@@ -615,7 +569,7 @@ export const MemorySourceDetailPage = () => {
       toast.success(t('memory.sourcesPage.feedback.backfillQueued', { source: row.label }));
       setBackfillDialogOpen(false);
       if (!isCurrent()) return;
-      await loadMetadata(undefined, true, isCurrent);
+      await loadMetadata();
     } catch (err) {
       if (!isCurrent()) return;
       toast.error(t('memory.sourcesPage.feedback.syncFailed', {
@@ -670,7 +624,7 @@ export const MemorySourceDetailPage = () => {
         { source: row.label },
       ));
       if (!isCurrent()) return;
-      await loadMetadata(undefined, true, isCurrent);
+      await loadMetadata();
     } catch (err) {
       if (!isCurrent()) return;
       toast.error(t('memory.sourcesPage.feedback.toggleFailed', {
@@ -704,9 +658,7 @@ export const MemorySourceDetailPage = () => {
         source: clearSourceLabel,
         count: totalDeleted,
       }));
-      const generation = actionGenerationRef.current;
-      const samePage = () => generation === actionGenerationRef.current;
-      await Promise.all([loadMetadata(undefined, true, samePage), history.refresh()]);
+      await refresh();
     } catch (err) {
       if (!isCurrent()) return;
       setClearPreview(null);
@@ -723,12 +675,11 @@ export const MemorySourceDetailPage = () => {
 
   return (
     <MemoryPageFrame title={row.label} description={t('memory.sourcesPage.subtitle')} hideHeader>
-      {loading && !dashboard ? (
-        <MemorySourcesLoading />
-      ) : error ? (
-        <MemorySourcesError />
+      {!metadata.ready ? (
+        metadata.failed ? <MemorySourcesError /> : <MemorySourcesLoading />
       ) : (
         <div className="space-y-4">
+          {metadata.failed && <InlineLoadError message={t('memory.overview.partialError')} onRetry={() => { void refresh(); }} />}
           {sourceConnections.length > 1 || selectedConnectionId ? (
             <div className="space-y-2 rounded-xl bg-[hsl(var(--memory-panel-subtle)/0.42)] px-5 py-4">
               <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-3">
@@ -757,7 +708,7 @@ export const MemorySourceDetailPage = () => {
           ) : null}
           <SourceDetailHeader
             row={runtimeRow}
-            actionsAvailable={Boolean(selectedSource)}
+            actionsAvailable={metadata.verified && Boolean(selectedSource)}
             syncing={syncing}
             backfilling={backfilling || activeBackfill}
             togglingEnabled={togglingEnabled}
@@ -789,13 +740,14 @@ export const MemorySourceDetailPage = () => {
             source={sourceName}
             connection={selectedConnectionId}
             connections={sourceConnections}
-            verified={history.verified}
+            verified={metadata.verified && history.verified}
+            checking={!metadata.failed && (history.checking || (history.verified && !metadata.verified))}
             loading={history.loading}
             loadingMore={history.loadingMore}
             hasMore={history.hasMore}
             partial={history.partial}
             failed={history.failed}
-            retry={history.refresh}
+            retry={refresh}
             timeRange={timeRange}
             customStartDate={customDateRange.start}
             customEndDate={customDateRange.end}
@@ -829,19 +781,16 @@ export const MemorySourceDetailPage = () => {
             selectedSourceName={selectedSource?.source_name ?? sourceName}
             selectedConnectionId={selectedSource?.connection_id ?? selectedConnectionId}
             statuses={sourceStatus?.sources ?? []}
-            onRefreshSources={async () => {
-              await loadMetadata(undefined, true);
-            }}
+            onRefreshSources={refresh}
           />
-          {eventToForget && <SourceForgetDialog
+          {eventToForget && metadata.verified && <SourceForgetDialog
             key={eventToForget.event_id}
             record={eventToForget}
             onClose={() => setEventToForget(null)}
             onRemoved={id => {
               history.remove(id);
               setEventToForget(null);
-              const generation = actionGenerationRef.current;
-              void loadMetadata(undefined, true, () => generation === actionGenerationRef.current);
+              void loadMetadata();
             }}
           />}
           <Dialog

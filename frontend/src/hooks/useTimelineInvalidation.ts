@@ -5,8 +5,8 @@ import { subscribeBrowserContentReset } from '@/lib/browserContentGeneration';
 
 /** Drop private reads immediately, before the debounced center refresh. */
 export function useTimelineInvalidation(
-  clear: (reason: 'reset' | 'reauthorize') => void,
-  { includePlugins = false }: { includePlugins?: boolean } = {},
+  clear: (reason: 'reset' | 'reauthorize', resource?: string) => void,
+  { includePlugins = false, includeChat = true }: { includePlugins?: boolean; includeChat?: boolean } = {},
 ) {
   const latest = useRef(clear);
   latest.current = clear;
@@ -14,11 +14,15 @@ export function useTimelineInvalidation(
     const invalidate = () => latest.current('reset');
     const onChange = (event: Event) => {
       const detail: unknown = event instanceof CustomEvent ? event.detail : null;
-      if (event.type === APP_EVENTS.CENTER_STATE_CHANGED && detail && typeof detail === 'object'
-        && 'resource' in detail && typeof detail.resource === 'string'
-        && !(includePlugins && detail.resource === 'plugins') && !['memory', 'sources', 'chat'].includes(detail.resource)) return;
-      if (event.type === APP_EVENTS.CENTER_STATE_CHANGED) latest.current('reauthorize');
-      else invalidate();
+      if (event.type !== APP_EVENTS.CENTER_STATE_CHANGED) {
+        invalidate();
+        return;
+      }
+      const resource = detail && typeof detail === 'object' && 'resource' in detail
+        && typeof detail.resource === 'string' ? detail.resource : undefined;
+      if (resource !== undefined && !(includePlugins && resource === 'plugins')
+        && !(includeChat && resource === 'chat') && !['memory', 'sources'].includes(resource)) return;
+      latest.current('reauthorize', resource);
     };
     const events = [APP_EVENTS.CENTER_STATE_CHANGED, APP_EVENTS.MEMORY_CLEAR_STARTED, APP_EVENTS.CENTER_MAINTENANCE];
     events.forEach(event => window.addEventListener(event, onChange));
@@ -29,5 +33,5 @@ export function useTimelineInvalidation(
       reset();
       contentReset();
     };
-  }, [includePlugins]);
+  }, [includeChat, includePlugins]);
 }

@@ -6,6 +6,7 @@ import type { L1Event } from '@/api/modules/memory';
 import type { SourceStatusItem } from '@/api/modules/sources';
 import { MemoryEvidenceButton, MemoryEvidenceDetail } from '@/components/memory/evidence/MemoryEvidenceButton';
 import { PhotoViewer, photoPreviewClass } from '@/components/media/PhotoViewer';
+import { TimelineMediaSuspended } from '@/components/media/timelineMediaAccess';
 import { TimelineImage } from '@/components/media/TimelineImage';
 import { SourceRecords, type SourceRecord } from '@/components/sources/records/SourceRecords';
 import type { SourceFilters } from '@/components/sources/records/SourceRecordFilters';
@@ -44,6 +45,7 @@ interface Props extends SourceFilters {
   source: string;
   connection: string | null;
   verified: boolean;
+  checking: boolean;
   loading: boolean;
   loadingMore: boolean;
   hasMore: boolean;
@@ -55,7 +57,7 @@ interface Props extends SourceFilters {
 }
 
 export function SourceRecentEvents({
-  events, connections, source, connection, verified, loading, loadingMore, hasMore, onLoadMore, onRequestForgetEvent,
+  events, connections, source, connection, verified, checking, loading, loadingMore, hasMore, onLoadMore, onRequestForgetEvent,
   partial, failed, retry, ...filters
 }: Props) {
   const { t, i18n } = useTranslation('app');
@@ -66,7 +68,7 @@ export function SourceRecentEvents({
     const stamp = formatOverviewTimestamp(event.timestamp, i18n.language) || t('memory.sourcesPage.unknownTime');
     const date = new Date(event.timestamp * 1000);
     const account = event.metadata_json?.source_connection_id;
-    const granted = verified && image && image.event_id === event.event_id && image.source === source
+    const granted = (verified || checking) && image && image.event_id === event.event_id && image.source === source
       && image.connection_id === account && previews.allowed.has(image.connection_id);
     return {
       id: event.event_id, stamp, kind: kind ?? 'text', title,
@@ -88,7 +90,7 @@ export function SourceRecentEvents({
           onClick={() => { void openExternalUrl(open_url).catch(() => toast.error(t('memory.sourcesPage.detail.webFailed'))); }}>
           <ExternalLink className="size-4" />
         </Button>}
-        <button type="button" onClick={() => onRequestForgetEvent(event)}
+        <button type="button" disabled={!verified} onClick={() => onRequestForgetEvent(event)}
           aria-label={t('memory.sourcesPage.detail.forgetEventAria', { title })}
           className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-[hsl(var(--memory-muted))] opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -101,13 +103,13 @@ export function SourceRecentEvents({
   const status = failed
     ? <InlineLoadError message={t('memory.sourcesPage.error')} onRetry={() => { void retry(); }} />
     : partial && <p role="status" className="text-xs text-muted-foreground">{t('memory.sourcesPage.detail.partial')}</p>;
-  return <>
+  return <TimelineMediaSuspended.Provider value={!verified}>
     <SourceRecords {...{ rows, loading, loadingMore, hasMore, onLoadMore, status }} filters={{ ...filters, queryLimit: 256 }}>
       {!!previews.controls.length && <div className="mt-4 space-y-2 border-t border-border/60 pt-3">
         {previews.controls.map(({ id, name, enabled, saved, unavailable, toggle }) => {
           const label = t('memory.sourcesPage.detail.preview', { name });
           return <div key={id} className="flex flex-wrap items-center gap-2 text-sm">
-            <Switch aria-label={label} checked={enabled} disabled={unavailable || !verified} onCheckedChange={toggle} />
+            <Switch aria-label={label} checked={enabled} disabled={!enabled && (unavailable || !verified)} onCheckedChange={toggle} />
             <span>{label}</span>
             {saved && !enabled && <Button size="sm" variant="ghost" onClick={() => toggle(false)}>
               {t('memory.sourcesPage.detail.revoke')}
@@ -122,5 +124,5 @@ export function SourceRecentEvents({
     </SourceRecords>
     {selected && original && <MemoryEvidenceDetail target={{ title: selected.title, eventIds: [selected.id] }}
       onClose={() => setOriginal(undefined)} restoreFocus={() => original.trigger.focus({ preventScroll: true })} />}
-  </>;
+  </TimelineMediaSuspended.Provider>;
 }

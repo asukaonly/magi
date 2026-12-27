@@ -82,6 +82,7 @@ vi.mock('react-i18next', () => ({
         'memory.sourcesPage.actions.pause': '暂停',
         'memory.sourcesPage.actions.resume': '恢复',
         'memory.sourcesPage.actions.more': '更多操作',
+        'memory.sourcesPage.actions.clearRecords': '清空记录',
         'memory.sourcesPage.actions.add': '添加来源',
         'memory.sourcesPage.pulseEmpty': '今天还没有来源活动；有新内容进入记忆后会显示在这里。',
         'memory.sourcesPage.feedback.backfillQueued': '{{source}} 已开始在后台补旧数据',
@@ -1689,6 +1690,109 @@ describe('source media through the detail route', () => {
     await user.click(await accountSwitch('Work'));
     expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
   });
+
+  const invalidate = (resource: string) => act(() => {
+    window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource } }));
+  });
+
+  it('preserves an open grid viewer and its focus on unrelated chat updates', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await accountSwitch('Home'));
+    await user.click(screen.getByText('有图记录 · 1'));
+    await user.click(screen.getByRole('button', { name: '查看图片 · Home bridge' }));
+    const viewer = await screen.findByRole('dialog');
+    const button = within(viewer).getByRole('button', { name: '查看原始记录' });
+    button.focus();
+    invalidate('chat');
+    expect(viewer).toBeVisible();
+    expect(button).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.getByText('有图记录 · 1')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('does not show fresh records under a stale grant while status lags behind', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await accountSwitch('Home'));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    const pending = deferred<Awaited<ReturnType<typeof sourcesApi.getStatus>>>();
+    vi.mocked(sourcesApi.getStatus).mockReturnValueOnce(pending.promise);
+    const replacement = photo('chrome-home', 'Rebound photo');
+    replacement.presentation.image.asset_ref = 'source-object://chrome-home.' + 'b'.repeat(64);
+    vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({ items: [replacement], partial: false, next_cursor: null });
+    invalidate('plugins');
+    await waitFor(() => expect(memoryApi.getSourceRecords).toHaveBeenCalledTimes(2));
+    expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
+    expect(requests).toHaveLength(1);
+    const payload = multiAccountPayload();
+    payload.sources[1] = { ...payload.sources[1], connection_revision: 4 };
+    await act(async () => pending.resolve(payload as never));
+    expect(await screen.findByText('Rebound photo')).toBeVisible();
+    expect(await accountSwitch('Home')).not.toBeChecked();
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each(['plugins', 'visibility'])(
+    'obscures media until %s revalidation and restores the same viewer for an unchanged binding', async reason => {
+      const user = userEvent.setup();
+      renderDetail();
+      await user.click(await accountSwitch('Home'));
+      await user.click(screen.getByRole('button', { name: '查看图片 · Home bridge' }));
+      const viewer = await screen.findByRole('dialog');
+      const button = within(viewer).getByRole('button', { name: '查看原始记录' });
+      button.focus();
+      const pending = deferred<Awaited<ReturnType<typeof sourcesApi.getStatus>>>();
+      vi.mocked(sourcesApi.getStatus).mockReturnValueOnce(pending.promise);
+      if (reason === 'plugins') invalidate(reason);
+      else act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+      expect(within(viewer).queryByRole('img')).toBeNull();
+      await waitFor(() => expect(sourcesApi.getStatus).toHaveBeenCalledTimes(2));
+      expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
+      expect(requests).toHaveLength(2);
+      await act(async () => pending.resolve(multiAccountPayload() as never));
+      await waitFor(() => expect(within(viewer).getByRole('img')).toHaveAttribute('src', expect.stringContaining('resource_ticket')));
+      expect(button).toHaveFocus();
+    });
+
+  it('keeps grants revocable when a records refresh is rejected', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await user.click(await accountSwitch('Home'));
+    vi.mocked(memoryApi.getSourceRecords).mockRejectedValueOnce(new Error('offline'));
+    invalidate('sources');
+    await screen.findByRole('alert');
+    const enabled = await accountSwitch('Home');
+    expect(enabled).toBeEnabled();
+    expect(enabled).toBeChecked();
+    await user.click(enabled);
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(await accountSwitch('Home')).not.toBeChecked();
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each(['dashboard', 'status', 'today', 'malformed'])(
+    'does not widen the clear scope when a background %s read fails', async failure => {
+      const user = userEvent.setup();
+      renderDetail();
+      await user.click(await accountSwitch('Home'));
+      const offline = new Error('offline');
+      if (failure === 'status') vi.mocked(sourcesApi.getStatus).mockRejectedValueOnce(offline);
+      if (failure === 'today') vi.mocked(sourcesApi.getTodaySummary).mockRejectedValueOnce(offline);
+      if (failure === 'dashboard') vi.mocked(memoryApi.getDashboard).mockRejectedValueOnce(offline);
+      if (failure === 'malformed') vi.mocked(sourcesApi.getStatus).mockResolvedValueOnce({} as never);
+      invalidate('sources');
+      await screen.findByRole('alert');
+      expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
+      await user.click(screen.getByRole('button', { name: '更多操作' }));
+      expect(screen.queryByRole('menuitem', { name: '清空记录' })).toBeNull();
+      await user.keyboard('{Escape}');
+      await user.click(await accountSwitch('Home'));
+      await user.click(screen.getByRole('button', { name: '重试' }));
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(await accountSwitch('Home')).not.toBeChecked();
+      expect(requests).toHaveLength(1);
+    });
 
   it('closes the viewer immediately on invalidation and drops a deleted record on refresh', async () => {
     const user = userEvent.setup();

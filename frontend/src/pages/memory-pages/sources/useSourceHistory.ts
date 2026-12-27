@@ -82,13 +82,13 @@ export function useSourceHistory({
   const own = useRequestOwner(scope);
   const latest = useRef<Snapshot>(empty);
   const [snapshot, setSnapshot] = useState<Snapshot>(empty);
-  const [phase, setPhase] = useState<'loading' | 'more' | 'ready' | 'invalid' | 'failed'>('loading');
+  const [phase, setPhase] = useState<'loading' | 'more' | 'ready' | 'checking' | 'invalid' | 'failed'>('loading');
   const publish = useCallback((next: Snapshot) => {
     latest.current = next;
     setSnapshot(next);
   }, []);
 
-  const read = useCallback(async (mode: 'initial' | 'more' | 'refresh') => {
+  const read = useCallback(async (mode: 'initial' | 'more' | 'refresh', status?: Promise<void>) => {
     if (!enabled) return;
     const previous = latest.current.scope === scope ? latest.current : empty;
     const append = mode === 'more';
@@ -113,6 +113,9 @@ export function useSourceHistory({
         cursor = page.next_cursor;
         depth++;
       } while (cursor && depth < target);
+      // Never render new rows against the previous cycle's account bindings.
+      if (status) await status;
+      if (!current()) return;
       publish({ scope, records, cursor, partial, depth });
       setPhase('ready');
     } catch {
@@ -124,11 +127,11 @@ export function useSourceHistory({
   }, [enabled, filter, own, publish, scope]);
 
   useEffect(() => { void read('initial'); }, [read]);
-  useTimelineInvalidation(reason => {
+  useTimelineInvalidation((reason, resource) => {
     own('history');
     if (reason === 'reset') publish(empty);
-    setPhase('invalid');
-  }, { includePlugins: true });
+    setPhase(resource === 'plugins' || resource === 'sources' ? 'checking' : 'invalid');
+  }, { includePlugins: true, includeChat: sourceName === 'chat' });
 
   function remove(id?: string) {
     const current = own('history');
@@ -147,12 +150,13 @@ export function useSourceHistory({
   return {
     records: visible ? snapshot.records : [],
     verified: visible && (phase === 'ready' || phase === 'more'),
+    checking: visible && phase === 'checking',
     loading: !visible || phase === 'loading',
     loadingMore: phase === 'more',
     failed: phase === 'failed',
     partial: visible && snapshot.partial,
-    hasMore: visible && !!snapshot.cursor && phase !== 'invalid',
-    refresh: () => read('refresh'),
+    hasMore: visible && !!snapshot.cursor && phase !== 'invalid' && phase !== 'checking',
+    refresh: (status?: Promise<void>) => read('refresh', status),
     loadMore: () => { void read('more'); },
     remove,
   };
