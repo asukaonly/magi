@@ -5,6 +5,8 @@ import sqlite3
 
 import pytest
 
+from _shared.mysql_fixtures import mysql_chat as mysql_chat
+
 from magi.chat.model_context import (
     ModelContextItem,
     ModelContextItemKind,
@@ -592,16 +594,26 @@ async def test_cleared_session_rejects_late_model_context_write(tmp_path) -> Non
         )
 
 
+@pytest.fixture(params=["sqlite", "mysql"])
+def private_read_store(request, tmp_path):
+    if request.param == "sqlite":
+        yield ChatStore(db_path=str(tmp_path / "chat.db"))
+    else:
+        store, _, paths = request.getfixturevalue("mysql_chat")
+        yield store
+        assert not paths.chat_db_path.exists()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("compact", [False, True])
-async def test_private_read_lasts_only_for_the_live_context(tmp_path, compact):
+async def test_private_read_lasts_only_for_the_live_context(private_read_store, compact):
     from unittest.mock import Mock
 
     from magi.chat.task_agent.context_assembler import ChatContextAssembler
     from magi.chat.task_agent.model_context_port import ChatModelContextPort
     from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
 
-    store = ChatStore(db_path=str(tmp_path / "chat.db"))
+    store = private_read_store
     await _create_session(store)
     await store.create_user_turn(
         session_id="session-1",

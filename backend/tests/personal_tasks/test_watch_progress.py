@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from _shared.memory_stores import build_l1_store
+from _shared.mysql_fixtures import mysql_environment as mysql_environment
 from magi.memory.event_contracts import IngestTarget, MemoryDomain, MemoryEvent, RetentionClass, TomDepth
 from magi.memory.watch_evidence import WatchEvidenceReader
 from magi.plugins.provider import resolve_saved_source
@@ -37,15 +38,22 @@ async def guard():
     yield
 
 
+@pytest.fixture(params=["sqlite", "mysql"])
+def watch_event_repository(request):
+    if request.param == "mysql":
+        return request.getfixturevalue("mysql_environment")[0]
+    return None
+
+
 @pytest.fixture
-async def timeline(tmp_path, personal_service, monkeypatch, ensure_db_schema):
+async def timeline(tmp_path, personal_service, monkeypatch, ensure_db_schema, watch_event_repository):
     clock = SimpleNamespace(now=START)
     clock.time = lambda: clock.now
     for module in ("watch_service", "watch_store"):
         monkeypatch.setattr(f"magi.personal_tasks.{module}.time", clock)
     path = tmp_path / "memory.db"
     ensure_db_schema("memory_shared", path)
-    l1 = build_l1_store(db_path=str(tmp_path / "events.db"))
+    l1 = build_l1_store(db_path=str(tmp_path / "events.db"), event_repository=watch_event_repository)
     await l1.initialize()
     memory = SimpleNamespace(l1=l1, memory_db_path=str(path), memory_operation_guard=guard,
                              memory_operation_epoch=lambda: 1)
