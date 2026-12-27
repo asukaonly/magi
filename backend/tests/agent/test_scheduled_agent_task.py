@@ -51,6 +51,16 @@ def _context() -> ScheduledExecutionContext:
     )
 
 
+def test_a_schedule_without_a_step_request_preserves_the_root_policy():
+    from magi.agent.background import BackgroundTaskSpec
+
+    context = _context()
+    context.schedule.target_payload.pop("max_iterations")
+    spec = build_background_spec_from_schedule(context)
+    assert spec.max_iterations is None
+    assert BackgroundTaskSpec.from_dict(spec.to_dict()).max_iterations is None
+
+
 def test_build_background_spec_from_schedule() -> None:
     spec = build_background_spec_from_schedule(_context())
 

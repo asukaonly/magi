@@ -25,7 +25,6 @@ SCOPE_FIELDS = frozenset({
     "user_id", "session_id", "workspace_path", "created_by_agent", "owner_kind", "allow_memory_lookup",
 })
 MIN_INTERVAL_SECONDS = 60.0
-DEFAULT_MAX_ITERATIONS = 50
 MAX_PROMPT_LENGTH = 16000
 
 
@@ -110,7 +109,7 @@ class AgentTaskTarget(BaseModel):
     title: str | None = None
     selected_tools: list[str] = Field(default_factory=list)
     timeout_seconds: int | None = Field(default=None, gt=0)
-    max_iterations: int = Field(default=DEFAULT_MAX_ITERATIONS, gt=0)
+    max_iterations: int | None = Field(default=None, gt=0)
 
     @classmethod
     def parse(cls, payload: dict[str, Any]) -> AgentTaskTarget:

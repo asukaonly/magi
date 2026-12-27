@@ -40,8 +40,15 @@
             "type": "string"
           },
           "max_iterations": {
-            "title": "Max Iterations",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Iterations"
           },
           "origin_turn_id": {
             "title": "Origin Turn Id",

@@ -883,15 +883,17 @@ cancellation checks. The model owns semantic decomposition and the choice of
 next action within the exposed capabilities.
 
 New interactive roots have 60 logical model calls. A standalone unattended
-root starts with 30. Both have eight child launches. A persisted root keeps
+root starts with 30. Roots allow up to eight child launches where the preset
+permits delegation. Batch handlers cannot delegate. A persisted root keeps
 its original limits across retries, handoff and restart. A parent and its
 children share those limits. A decision reserves one further call for a
-no-tools response. Exhaustion produces `task_budget_finalization`, including
-when no call remains. Neither a useful answer nor a higher configured branch
-limit mints capacity.
+no-tools response. Forced synthesis produces `task_budget_finalization`.
+With no calls left, `task_budget_exhausted` uses local evidence only.
+A branch cannot increase the shared allowance.
 
-Foreground runs have no default step quota. An explicit branch limit can
-only tighten the run and remains cumulative on resume. The engine separately
+Chat, schedules, batches and forked skills have no independent default step
+quota. An explicit limit, including a worker role’s step limit, can only
+tighten the run and remains cumulative on resume. The engine separately
 bounds its own loop entries at twice the admitted root call limit. This allows
 one control-only transition per possible call and stops even an executor that
 fails to increment its step index. The journal distinguishes this emergency

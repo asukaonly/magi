@@ -131,7 +131,7 @@ class RunSkillAsBackgroundRequest(BaseModel):
     workspace_path: str | None = None
     origin_turn_id: str | None = None
     timeout_seconds: int | None = Field(default=None, ge=1, strict=True)
-    max_iterations: int = Field(default=50, ge=1, strict=True)
+    max_iterations: int | None = Field(default=None, ge=1, strict=True)
 
 
 class RunSkillAsBackgroundResponse(BaseModel):
@@ -244,7 +244,7 @@ def _background_skill_spec(
         workspace_path=request.workspace_path,
         execution_preset="skill",
         trigger_source=BackgroundTaskTriggerSource.MANUAL,
-        max_iterations=int(request.max_iterations),
+        max_iterations=request.max_iterations,
         timeout_seconds=request.timeout_seconds,
         budget_root=TaskBudgetRoot("chat", request.origin_turn_id.strip()) if request.origin_turn_id else None,
         pending_message_id=pending_message_id,

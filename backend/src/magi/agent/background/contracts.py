@@ -144,7 +144,7 @@ class BackgroundTaskSpec:
     # trigger_source enum (additive). PR-3 will fold trigger_source into this so
     # chat / scheduler / batch all describe their run the same way.
     trigger: RunTrigger | None = None
-    max_iterations: int = 50
+    max_iterations: int | None = None
     timeout_seconds: int | None = None
     budget_root: TaskBudgetRoot | None = None
     """Root chat turn whose durable execution budget this task continues.
@@ -170,7 +170,7 @@ class BackgroundTaskSpec:
     """
 
     def __post_init__(self) -> None:
-        if type(self.max_iterations) is not int or self.max_iterations <= 0:
+        if self.max_iterations is not None and (type(self.max_iterations) is not int or self.max_iterations <= 0):
             raise ValueError("Background iteration limit must be a positive integer")
         if self.timeout_seconds is not None and (type(self.timeout_seconds) is not int or self.timeout_seconds <= 0):
             raise ValueError("Background timeout must be a positive integer")
@@ -241,7 +241,7 @@ class BackgroundTaskSpec:
             "workspace_path": self.workspace_path,
             "trigger_source": self.trigger_source.value,
             "trigger": self.trigger.to_dict() if self.trigger else None,
-            "max_iterations": int(self.max_iterations),
+            "max_iterations": self.max_iterations,
             "timeout_seconds": (
                 int(self.timeout_seconds) if self.timeout_seconds is not None else None
             ),

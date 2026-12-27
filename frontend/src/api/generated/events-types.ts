@@ -17,7 +17,7 @@ export interface components {
             /** Goal */
             goal: string;
             /** Max Iterations */
-            max_iterations: number;
+            max_iterations: number | null;
             /** Origin Turn Id */
             origin_turn_id: string;
             /** Priority */

@@ -53,7 +53,7 @@ class BackgroundTaskDetails(BaseModel):
     selected_tools: list[str]
     trigger_source: BackgroundTaskTriggerSource
     priority: int
-    max_iterations: int
+    max_iterations: int | None
     timeout_seconds: int | None
 
 
