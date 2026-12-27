@@ -4286,6 +4286,8 @@
         "backfillRange": "补数据范围：{{range}}",
         "recentTitle": "最近进入记忆的内容",
         "recentCount": "{{count}} 条",
+        "gallery": "有图记录 · {{count}}",
+        "list": "全部记录",
         "recentCountDetailed": "已显示 {{shown}} / 共 {{total}} 条",
         "timeRangeLabel": "时间范围",
         "searchPlaceholder": "搜索内容",

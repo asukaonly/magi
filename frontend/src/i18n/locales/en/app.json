@@ -4287,6 +4287,8 @@
         "backfillRange": "Backfill range: {{range}}",
         "recentTitle": "Recently added to memory",
         "recentCount": "{{count}} item(s)",
+        "gallery": "With photos · {{count}}",
+        "list": "All records",
         "recentCountDetailed": "Showing {{shown}} of {{total}}",
         "timeRangeLabel": "Time range",
         "searchPlaceholder": "Search content",
