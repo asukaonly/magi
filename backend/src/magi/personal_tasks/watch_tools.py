@@ -50,9 +50,7 @@ class AttentionWatchQueryTool(Tool):
         self, parameters: dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
         try:
-            user_id = context.env_vars.get("user_id", "").strip()
-            if not user_id:
-                raise ValueError("Attention queries require an active user")
+            user_id = context.require_private_caller(self.schema.name)
             query = WatchQuery.model_validate(parameters)
             service = get_attention_watch_service()
             result = (
@@ -132,11 +130,10 @@ class AttentionWatchUpdateTool(Tool):
     ) -> ToolResult:
         try:
             authorized = AuthorizedWatchMutation.model_validate(parameters)
-            user_id, session_id, turn_id = (
-                context.env_vars.get(key, "").strip()
-                for key in ("user_id", "session_id", "turn_id")
-            )
-            if not all((user_id, session_id, turn_id)):
+            user_id = context.require_private_caller(self.schema.name)
+            session_id = context.caller_session_id
+            turn_id = context.env_vars.get("turn_id", "").strip()
+            if not session_id or not turn_id:
                 raise ValueError("Attention changes require the current user conversation")
             service = get_attention_watch_service()
             if service.authorize is None or not await service.authorize(

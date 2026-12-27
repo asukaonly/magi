@@ -246,6 +246,15 @@ class PersonalWatchStoreMixin:
         if cursor.rowcount:
             await secure_compact_sqlite(self.db_path)
 
+    async def watch_parent_open(self, user_id: str, item_id: str) -> bool:
+        """A delayed notification must still have an open parent task."""
+        async with sqlite_connection_async(self.db_path) as db:
+            async with db.execute(
+                "SELECT 1 FROM personal_items WHERE user_id=? AND id=? AND status NOT IN ('completed','cancelled')",
+                (user_id, item_id),
+            ) as cursor:
+                return await cursor.fetchone() is not None
+
     async def expire_watches(self, user_id: str) -> None:
         async with sqlite_connection_async(self.db_path) as db:
             await db.execute(

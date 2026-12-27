@@ -1,5 +1,6 @@
 """Explicit watch lifecycle, governed results, replay and in-flight cancellation."""
 
+from datetime import datetime
 import json
 import time
 from contextlib import asynccontextmanager
@@ -330,6 +331,7 @@ async def test_notification_reconciliation_is_idempotent_and_retracts_invalid_re
     module = AttentionWatchesModule(
         SimpleNamespace(agent_runtime=SimpleNamespace(task_agent_manager=None))
     )
+    module._now_local = lambda: datetime(2026, 7, 1, 15)
     module._tasks = watches.tasks
     module._memory = watches.evidence.memory
     module._service = watches.service
@@ -428,3 +430,77 @@ async def test_a_stale_check_cannot_regress_the_recovered_position(watches, monk
     await store.interrupt_watch_check(stale, "failed")
     row = await store.watch_row("local_user", watch.id)
     assert (row["scan_after"], row["check_status"], row["result_json"]) == (9, "no_match", None)
+
+@pytest.mark.parametrize("finish", ["deliver", "stop", "expire", "withdraw", "close"])
+async def test_quiet_hours_hold_only_a_still_authorized_notice(watches, tmp_path, monkeypatch, finish):
+    from magi.bootstrap.attention_watches import AttentionWatchesModule
+    from magi.notifications.store import NotificationStore
+
+    signal = AsyncMock()
+    monkeypatch.setattr("magi.bootstrap.attention_watches._emit_notification_added_signal", signal)
+    clock = SimpleNamespace(now=datetime(2027, 1, 1, 22))
+    for module_name in ("watch_service", "watch_store"):
+        monkeypatch.setattr(f"magi.personal_tasks.{module_name}.time", SimpleNamespace(time=lambda: clock.now.timestamp()))
+    module = AttentionWatchesModule(SimpleNamespace(agent_runtime=SimpleNamespace(task_agent_manager=None)))
+    module._now_local = lambda: clock.now
+    module._tasks = watches.tasks
+    module._memory = watches.evidence.memory
+    module._service = watches.service
+    module._notifications = NotificationStore(tmp_path / "notices.db")
+    module._notifications.ensure_schema()
+    notices = lambda: module._notifications.list_by_kind(user_id="local_user", kind="attention_watch")
+    expires_at = clock.now.timestamp() + (120 if finish == "expire" else 86400)
+    parent = (await watches.tasks.mutate(
+        "local_user", TaskMutation(request_id="link", action="create", fields=ItemPatch(title="Review")), actor="user",
+    )).item
+    watch = await create(watches, expires_at=expires_at, item_id=parent.id)
+    await module._run(None)
+    assert (await watches.service.get("local_user", watch.id)).result
+    assert notices() == []
+    signal.assert_not_awaited()
+    if finish == "stop":
+        await watches.service.mutate("local_user", WatchMutation(
+            request_id="stop", action="stop", watch_id=watch.id, expected_version=watch.version,
+        ))
+    elif finish == "close":
+        await watches.tasks.mutate(
+            "local_user",
+            TaskMutation(request_id="done", action="update", item_id=parent.id,
+                         expected_version=parent.version, fields=ItemPatch(status="completed")),
+            actor="user",
+        )
+    elif finish == "withdraw":
+        watches.events.clear()
+    clock.now = datetime(2027, 1, 2, 7, 59)
+    await module._run(None)
+    assert notices() == []
+    clock.now = datetime(2027, 1, 2, 8)
+    await module._run(None)
+    await module._run(None)
+    assert len(notices()) == signal.await_count == int(finish == "deliver")
+    assert watches.generate.await_count == 2
+
+
+@pytest.mark.parametrize("preset,lookup", [("chat", False), ("child_default", True), ("scheduled", False)])
+async def test_private_task_tools_share_the_authenticated_chat_grant(watches, preset, lookup):
+    from magi.core.tool_context import ToolExecutionContext
+    from magi.core.tool_scope import scoped_tools
+    from magi.personal_tasks.tools import PersonalTaskQueryTool, PersonalTaskUpdateTool
+    from magi.personal_tasks.watch_tools import AttentionWatchQueryTool, AttentionWatchUpdateTool
+
+    context = ToolExecutionContext(
+        agent_id="chat", execution_preset=preset, allow_memory_lookup=lookup,
+        env_vars={"user_id": "local_user", "session_id": "session", "turn_id": "turn"},
+    )
+    watches.service.authorize = AsyncMock(return_value=True)
+    cases = [
+        (AttentionWatchQueryTool(), {}),
+        (AttentionWatchUpdateTool(), {**command().model_dump(), "authorization_quote": "Please watch this."}),
+        (PersonalTaskQueryTool(), {}),
+        (PersonalTaskUpdateTool(), {"action": "create", "request_id": "test", "fields": {"title": "Draft"}}),
+    ]
+    for tool, params in cases:
+        assert not (await tool.execute(params, context)).success
+    assert not scoped_tools(preset, [tool.schema.name for tool, _ in cases], memory=lookup)
+    watches.service.authorize.assert_not_awaited()
+    watches.evidence.watch_sources.assert_not_awaited()

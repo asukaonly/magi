@@ -271,8 +271,10 @@ Before each model request leaves the capacity queue, the service checks
 the current watch, expiry, access rules and cited source versions. Pausing,
 removing or changing a watch invalidates a queued check and its review.
 
-A match appears with its evidence and a discussion action. An application-center
-notification links to it, and the watch finishes until the user resumes it.
+A match appears with its evidence and a discussion action. The watch finishes
+until the user resumes it. From 22:00 to 08:00 local time the result stays
+available on this page and the application-center notice waits. Only a still
+valid result within its deadline can trigger a new notice after quiet hours.
 This explicit delegation is independent of persona background-reflection and
 proactive-sharing switches. Disabling persona sharing does not cancel requested
 watches or reminders. Results invalidated by source deletion/correction are

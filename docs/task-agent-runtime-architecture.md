@@ -1539,6 +1539,11 @@ minutes late are not bulk-delivered after recovery; the page shows undelivered
 past reminders. Notification refresh failure never turns a committed item
 mutation into a reported failed write.
 
+Personal task and watch tools require an owner-private chat with private
+lookups allowed. Enforce the same ceiling during catalog selection, expansion
+and invocation. The authenticated principal and session take precedence over
+ambient field values.
+
 Explicit attention watches use the same personal-task store and mutation lock.
 `attention_watch_query` exposes current definitions, available saved-source IDs
 and prepared results. `attention_watch_update` requires an exact excerpt from the
@@ -1568,6 +1573,12 @@ Model evaluation is limited to twice per watch
 and 20 times per user in a rolling day, with at most ten active watches. A
 matching decision receives a second evidence review; exact citations and current
 source hashes are mandatory. No tools or external research run in this path.
+
+Discretionary watch notices follow the shared 22:00–08:00 local quiet window.
+A result can be read immediately on the task page. The next eligible scheduler
+pass checks the result, linked task and deadline again before creating a new
+notice. A changed source, a stopped watch, a closed task or a missed deadline
+cannot cause a delayed notice. Explicit reminders keep their own schedule.
 
 A successful match stores one prepared result and ends the watch. Notification
 reconciliation creates one application-center entry per watch/version and removes

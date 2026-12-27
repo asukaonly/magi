@@ -11,6 +11,9 @@ _READS = frozenset({
 })
 _WORKSPACE_EDITS = frozenset({"file_write", "file_edit", "file_rollback"})
 _PERSONAL_READS = frozenset({"memory_query", "read_chat_attachment"})
+_OWNER_TASK_TOOLS = frozenset({
+    "attention_watch_query", "attention_watch_update", "personal_task_query", "personal_task_update",
+})
 
 
 EXTERNAL_SEND_NAMES = frozenset({
@@ -38,6 +41,8 @@ def has_delivery_identity(arguments: Mapping[str, Any], session_id: str | None) 
 
 def run_allows_tool(preset: str, name: str, *, memory: bool = True) -> bool:
     """Narrow the selected catalog. A positive result never grants permission."""
+    if name in _OWNER_TASK_TOOLS:
+        return preset == "chat" and memory
     if name in {"memory_query", "trace_query"} and not memory:
         return False
     if preset == "chat":

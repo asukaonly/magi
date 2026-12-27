@@ -1,6 +1,7 @@
 """Schedule explicit watches and reconcile content-free in-app notifications."""
 
 import asyncio
+from datetime import datetime
 import json
 
 from ..config.models import LLMScenario
@@ -8,6 +9,7 @@ from ..llm.provider import get_scenario_llm_pool
 from ..llm.provider_bridge import LLMProviderBridge
 
 from ..identity.defaults import CANONICAL_LOCAL_USER
+from ..outreach.governor import in_quiet_hours
 from ..memory.reflection_evidence import ReflectionEvidenceReader
 from ..notifications.service import _emit_notification_added_signal
 from ..notifications.store import NotificationRow, get_notification_store
@@ -35,6 +37,7 @@ class AttentionWatchesModule(LifecycleModule):
             ),
         )
         self._context = context
+        self._now_local = datetime.now
 
     async def init(self) -> None:
         self._tasks = get_personal_task_service()
@@ -100,6 +103,11 @@ class AttentionWatchesModule(LifecycleModule):
                     key = f"{watch.id}:{watch.version}"
                     valid_keys.add(key)
                     if key in previous:
+                        continue
+                    now = self._now_local()
+                    if in_quiet_hours(now) or (watch.expires_at is not None and now.timestamp() >= watch.expires_at):
+                        continue
+                    if watch.item_id and not await self._tasks.store.watch_parent_open(user_id, watch.item_id):
                         continue
                     await asyncio.to_thread(
                         self._notifications.insert_once,

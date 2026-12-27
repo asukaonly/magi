@@ -121,9 +121,7 @@ class PersonalTaskQueryTool(Tool):
     ) -> ToolResult:
         try:
             query = TaskQuery.model_validate(parameters)
-            user_id = context.env_vars.get("user_id", "").strip()
-            if not user_id:
-                raise ValueError("Personal task queries require an active user")
+            user_id = context.require_private_caller(self.schema.name)
             store = get_personal_task_service().store
             if query.item_id:
                 result = await store.get(
@@ -243,10 +241,10 @@ class PersonalTaskUpdateTool(Tool):
     ) -> ToolResult:
         try:
             command = TaskMutation.model_validate(parameters)
-            user_id = context.env_vars.get("user_id", "").strip()
+            user_id = context.require_private_caller(self.schema.name)
             turn_id = context.env_vars.get("turn_id", "").strip()
-            session_id = context.env_vars.get("session_id", "").strip()
-            if not user_id or not turn_id or not session_id:
+            session_id = context.caller_session_id
+            if not turn_id or not session_id:
                 raise ValueError("Personal task changes require a user conversation and turn")
             needs_timezone = (
                 any((command.fields.due, command.fields.defer_until, command.fields.remind_at))

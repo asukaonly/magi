@@ -10,6 +10,7 @@ from magi_plugin_sdk.capabilities import HostMethod
 from magi_plugin_sdk.tools import ToolExecutionContext as PublicToolExecutionContext
 
 from .tool_capabilities import ToolCapabilities
+from .tool_scope import run_allows_tool
 
 
 class ToolExecutionContext(PublicToolExecutionContext):
@@ -39,6 +40,13 @@ class ToolExecutionContext(PublicToolExecutionContext):
         if self.invocation is not None:
             return self.invocation.principal_id.strip()
         return (self.env_vars.get("user_id") or "").strip()
+
+    def require_private_caller(self, tool_name: str) -> str:
+        """Bind owner-only operations to the authenticated invocation and active turn grant."""
+        owner = self.caller_user_id
+        if not owner or not run_allows_tool(self.execution_preset, tool_name, memory=self.allow_memory_lookup):
+            raise ValueError("A private owner conversation is required")
+        return owner
 
     @property
     def caller_session_id(self) -> str:
