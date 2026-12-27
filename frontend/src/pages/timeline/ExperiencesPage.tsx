@@ -1,3 +1,4 @@
+import { TimelineImage } from '@/components/media/TimelineImage';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +7,6 @@ import { toast } from 'sonner';
 import { experienceApi, type Evidence, type DraftSummary, type Organization, type ExperienceFilter } from '@/api/modules/timelineExperiences';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
-import { ReaderPhoto } from '@/components/timeline/experiences/photos/ReaderPhoto';
 import { PhotoPermissions } from '@/components/timeline/experiences/photos/PhotoSettings';
 import { useExperiencePhotos } from '@/components/timeline/experiences/photos/useExperiencePhotos';
 import { ExperienceListItem, experienceListCoverClass } from '@/components/timeline/experiences/reading';
@@ -228,7 +228,7 @@ function Row({fail, to, title, titleStatus, pinned, note, cover, start, end, met
   return <Link to={to} state={{hidden}} className="block rounded-md px-2 py-5 hover:bg-muted/40 focus-visible:ring-2">
     <ExperienceListItem heading
       title={<>{pinned && <Pin className="mr-2 inline text-primary" size={15}/>}{title}</>}
-      cover={cover && <ReaderPhoto asset={cover} size={256} className={experienceListCoverClass} fail={fail}/>}
+      cover={cover && <TimelineImage asset={cover} size={256} className={experienceListCoverClass} fail={fail}/>}
       summary={note || chapters?.length ? <>
         {note && <span aria-label={t('timeline.curate.note')} className="block truncate">{note}</span>}
         {!!chapters?.length && <span className="block truncate">{chapters.join(' → ')}</span>}

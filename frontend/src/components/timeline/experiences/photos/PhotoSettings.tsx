@@ -1,3 +1,4 @@
+import { TimelineImage } from '@/components/media/TimelineImage';
 import { useState } from 'react';
 import { Check, Images } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +8,7 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import { labelForSource } from '../../immersive/SourceIcon';
-import { photoDate, ReaderPhoto } from './ReaderPhoto';
+import { photoDate } from './ReaderPhoto';
 import { coverPositions, photoKey, slotFor, sourceKey, type ExperiencePhotos, type PhotoSlot } from './useExperiencePhotos';
 
 const prefix = 'timeline.readExperience.photos';
@@ -52,7 +53,7 @@ function CoverFraming({ item, photos }: SettingsProps) {
       <SegmentedControl size="sm" label={t(`${prefix}.framing`)} value={cover.position} onChange={cover.frame}
         options={coverPositions.map(value => ({ value, label: t(`${prefix}.position.${value}`) }))}/>
     </div>
-    <ReaderPhoto asset={cover.asset} size={1280} fail={photos.fail} onLoad={event => cover.measure(event.currentTarget)}
+    <TimelineImage asset={cover.asset} size={1280} fail={photos.fail} onLoad={event => cover.measure(event.currentTarget)}
       className={cover.side ? 'ml-auto aspect-4/3 w-[34%] rounded-lg object-contain' : 'aspect-[3.75] w-full rounded-lg object-cover'}
       style={{ objectPosition: cover.side ? 'center' : cover.position }}/>
   </div>;
@@ -113,7 +114,7 @@ function Picker({ photos, item, slot, images, title }: SettingsProps & {
         return <Button key={key} variant="ghost" aria-pressed={choice === key}
           aria-label={t(`${prefix}.select`, { date, location: photo.location ?? '' })}
           onClick={() => photos.select(item, slot, key)} className="relative aspect-4/3 h-auto overflow-hidden p-0">
-          <ReaderPhoto size={256} asset={photo.asset_ref} className="size-full object-cover" fail={photos.fail}/>
+          <TimelineImage size={256} asset={photo.asset_ref} className="size-full object-cover" fail={photos.fail}/>
           {choice === key && <Check aria-hidden className="absolute right-1 top-1 size-5 rounded-full bg-primary p-1 text-primary-foreground"/>}
         </Button>;
       })}

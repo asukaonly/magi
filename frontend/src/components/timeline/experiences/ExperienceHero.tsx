@@ -1,9 +1,10 @@
+import { TimelineImage } from '@/components/media/TimelineImage';
 import { useTranslation } from 'react-i18next';
 import type { ExperienceDetail } from '@/api/modules/timelineExperiences';
 import { titleOf } from './Common';
 import { experienceDates } from './dates';
 import { ExperienceHeader, experienceHeaderCoverClass } from './reading';
-import { PhotoButton, ReaderPhoto } from './photos/ReaderPhoto';
+import { PhotoButton } from './photos/ReaderPhoto';
 import { photoKey, type ExperiencePhotos } from './photos/useExperiencePhotos';
 
 export function ExperienceHero({item, photos}: {item: ExperienceDetail; photos: ExperiencePhotos}) {
@@ -17,7 +18,7 @@ export function ExperienceHero({item, photos}: {item: ExperienceDetail; photos: 
   };
   const cover = image && (image.photo
     ? <PhotoButton key={photoKey(image.photo)} item={item} photo={image.photo} fail={photos.fail} cover={presentation}/>
-    : <ReaderPhoto asset={image.asset} size={1280} fail={photos.fail} {...presentation}/>);
+    : <TimelineImage asset={image.asset} size={1280} fail={photos.fail} {...presentation}/>);
   return <ExperienceHeader title={titleOf(item, t('timeline.curate.untitled'))} cover={cover} side={image?.side} meta={<>
     <time>{experienceDates(item.time_start, item.time_end, i18n.language)}</time>
     <span className="text-primary">{t(`timeline.curate.filters.${progress}`)}</span>
