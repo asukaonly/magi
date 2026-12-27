@@ -399,7 +399,9 @@ class FunctionCallingOrchestrator:
             if usage.requires_compaction:
                 result = await self._context_compactor.compact(
                     state.messages,
-                    state.effective_system_prompt,
+                    reserved_input_tokens=self._measure_context_usage(
+                        state, finalizing=finalizing, overhead_only=True,
+                    ).estimated_tokens,
                     preserve_user_turns=state.iteration == 0,
                     active_instruction_count=state.active_instruction_count,
                     decision=state.decision("context_compaction"),
@@ -460,9 +462,12 @@ class FunctionCallingOrchestrator:
         state: FunctionCallingStepState,
         *,
         finalizing: bool = False,
+        overhead_only: bool = False,
     ) -> ContextWindowUsage:
+        messages = [] if overhead_only else state.messages
         return self._context_compactor.measure_usage(
-            build_final_response_messages(state.messages) if finalizing else state.messages,
+            build_final_response_messages(messages) if finalizing else messages,
+            include_observed=not overhead_only,
             prompt_overhead={
                 "system_prompt": state.effective_system_prompt,
                 "tools": [] if finalizing else state.tools,

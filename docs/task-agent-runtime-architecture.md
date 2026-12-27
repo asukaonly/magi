@@ -2248,7 +2248,16 @@ observations together. Earlier summaries and observations retain their source
 when summarized again. They cannot enter parent dialogue, recall hints or
 attention exchanges as original user statements.
 
-The runtime compactor owns retention and summary budgets. It excludes runtime-owned context envelopes from summary input, retains only the
+The runtime compactor owns retention and summary budgets. It reserves space for
+the system prompt, tool schemas or answer-only instructions, active state and
+the boundary. Both the summary and truncation paths then retain a suffix of
+complete groups within the model's recent-history token budget. The newest
+group remains intact. There is no separate message or round limit. A previous
+summary alone does not trigger another summary call. If there is no history to
+discard, the host emits no truncation marker. The full input still has to fit
+the model's hard capacity before dispatch.
+
+The compactor excludes runtime-owned context envelopes from summary input, retains only the
 latest Runtime World State, current Working Context, and active launch-only
 context as raw typed messages, and places them after the new compaction boundary.
 Before each ordinary model boundary, a changed Runtime World State replaces all

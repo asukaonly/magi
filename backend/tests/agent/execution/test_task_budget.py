@@ -638,7 +638,7 @@ async def test_context_compactor_preserves_main_call_headroom(monkeypatch) -> No
     )
     messages = [
         {"role": "user", "content": "older question"},
-        {"role": "assistant", "content": "older answer"},
+        {"role": "assistant", "content": "older answer " * 600},
         {"role": "user", "content": "latest question"},
     ]
 

@@ -459,3 +459,31 @@ async def test_context_pressure_never_exchanges_pins_for_unrelated_residents(req
     assert await orchestrator._prepare_context_for_model(state) is None
     assert {tool["function"]["name"] for tool in state.tools} == pins
     assert set(state.selected_tool_names) == pins
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finalizing", [False, True])
+async def test_compaction_accounts_for_fixed_prompt_before_choosing_raw_history(finalizing):
+    host = _orchestrator({}, context_window=8_192, max_output_tokens=768)
+    root = {"role": "user", "content": "Review receipts."}
+    history = [
+        m
+        for i in range(12)
+        for m in (
+            {"role": "assistant", "content": "", "tool_calls": [{"id": f"t{i}"}]},
+            {"role": "tool", "content": "record " * 30, "tool_call_id": f"t{i}"},
+        )
+    ]
+    state = FunctionCallingStepState(
+        messages=[root, *history],
+        effective_system_prompt="x" * 27_000,
+        tools=[],
+        iteration=1,
+    )
+    assert not host._measure_context_usage(state, finalizing=finalizing).fits_input_capacity
+    assert await host._prepare_context_for_model(state, finalizing=finalizing) is None
+    assert host._measure_context_usage(state, finalizing=finalizing).fits_input_capacity
+    assert state.messages[1] is root
+    remaining = state.messages[2:]
+    assert 2 <= len(remaining) < len(history)
+    assert len(remaining) % 2 == 0
+    assert remaining == history[-len(remaining):]
