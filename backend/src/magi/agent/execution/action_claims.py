@@ -53,6 +53,10 @@ _CLAUSE_BREAK = re.compile(
 _READ = re.compile(r"读取|打开|查看|查一下|看一下|读一下|\b(?:read|open|inspect)\b", re.I)
 _DIRECT_READ = re.compile(r"^(?:(?:请你?|先|帮我|只|再|然后|麻烦你)\s*){0,4}(?P<verb>读)")
 _FILE_REFERENT = re.compile(r"文件|附件|桌面|本地|\b(?:files?|attachments?)\b", re.I)
+_READ_LIMIT = re.compile(
+    r"^(?:你?(?:只|仅)(?:能|允许)|(?:you\s+)?(?:(?:may|can)\s+only|(?:are\s+)?only\s+allowed\s+to)\b)",
+    re.I,
+)
 _REQUESTS: dict[Action, re.Pattern[str]] = {
     "reminder": re.compile(
         r"(?:(?:^|[\s，,。!！]|天|点|钟|请|你|时|再|我|后|半|[0-9])提醒我|(?:设(?:置)?|加|创建|安排|订|建|定).{0,80}?(?:提醒|闹钟|日程|日历))"
@@ -295,7 +299,34 @@ def requested_actions(text: str) -> tuple[ActionGoal, ...]:
             else:
                 goals = [g for g in goals if g.kind not in replaced]
         goals.extend(incoming)
-    return tuple(dict.fromkeys(goals))
+    return _read_requirements(tuple(dict.fromkeys(goals)))
+
+
+def _read_requirements(goals: tuple[ActionGoal, ...]) -> tuple[ActionGoal, ...]:
+    """Collect constraints on one observed file before allocating receipts."""
+    limits = {
+        goal for goal in goals if goal.kind == "file" and not goal.target and _READ_LIMIT.match(goal.clause)
+    }
+    if not any(g.kind == "file" and g not in limits for g in goals):
+        return goals
+    scope = [g.clause for g in goals if g in limits]
+    clauses: dict[str, list[str]] = {}
+    for goal in goals:
+        if goal.kind == "file" and goal.target:
+            clauses.setdefault(goal.target, []).append(goal.clause)
+
+    result: list[ActionGoal] = []
+    for goal in goals:
+        if goal in limits:
+            continue
+        if goal.kind == "file":
+            # Separate unnamed objects still need independent evidence.
+            parts = clauses.pop(goal.target, []) if goal.target else [goal.clause]
+            if not parts:
+                continue
+            goal = replace(goal, clause="\n".join([*parts, *scope]))
+        result.append(goal)
+    return tuple(result)
 
 
 def requires_claim_review(text: str) -> bool:

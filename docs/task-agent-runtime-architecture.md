@@ -1304,8 +1304,12 @@ including compound requests. A direct file request binds the same literal
 path syntax used for receipt matching, including quoted names. A quoted read
 example or a negated instruction does not establish an obligation. Split a
 negative follow-up outside quoted payloads so its targets cannot replace or
-expand the preceding obligation. Questions, explanations and refusals can still
-be delivered. This does not establish the meaning of arbitrary prose or infer
+expand the preceding obligation. Bind read requirements to the observed
+object. Repeated instructions for one literal path must all hold for its
+current revision. A permission qualifier with no path constrains the
+requested reads without demanding another file. Distinct targets and
+independent unnamed requests still require separate evidence. Questions,
+explanations and refusals can still be delivered. This does not establish the meaning of arbitrary prose or infer
 a recipient from a pronoun. These checks do not decide access or choose tools.
 
 Explicit, verified feedback on an assistant message also holds the reply

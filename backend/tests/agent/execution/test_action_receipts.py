@@ -335,6 +335,40 @@ def test_scoped_actions_can_be_satisfied_by_independent_receipts(query, answer, 
     assert receipt_gap(query, answer, rows) is None
 
 
+@pytest.mark.parametrize("query", [
+    "读取用户选定的文件，给出原文。只能读取用户指定的文件。",
+    "Read the selected file. You may only read files I selected.",
+    "读取 A.txt。请再查看 A.txt 的第一行。",
+    "Open A.txt. Read the first line of A.txt.",
+])
+def test_one_read_can_meet_multiple_constraints_on_its_subject(query):
+    assert receipt_gap(query, "Done.", [])
+    assert receipt_gap(query, "Done.", [_read("/work/A.txt")]) is None
+    assert receipt_gap(query, "Read B.txt.", [_read("/work/A.txt")])
+
+
+@pytest.mark.parametrize("query", [
+    "读取 A.txt。请读取 A.txt 的全文。",
+    "Read A.txt. Read the whole file A.txt.",
+    "Read A.txt. You may only read files in their entirety. Read B.txt.",
+    "打开合同文件。打开预算文件。",
+    "读取 A.txt。只能读取 B.txt。",
+])
+def test_each_read_requirement_and_independent_object_still_needs_evidence(query):
+    assert receipt_gap(query, "Done.", [_read("/work/A.txt")])
+
+
+def test_stricter_read_constraint_is_independent_of_order_and_needs_complete_coverage():
+    goal = "Open A.txt. Read the whole file A.txt."
+    full = _read("/work/A.txt", is_complete=True, total_size=7, size=7, version="1")
+    assert receipt_gap(goal, "Done.", [full]) is None
+    assert receipt_gap("Read the whole file A.txt. Open A.txt.", "Done.", [_read("/work/A.txt")])
+    assert receipt_gap("Read A.txt and B.txt. You may only read the selected files.", "Done.", [full])
+    assert receipt_gap("Read A.txt and B.txt. You may only read the selected files.", "Done.", [
+        full, _read("/work/B.txt"),
+    ]) is None
+
+
 def test_direct_plan_items_require_their_own_receipt():
     from magi.agent.execution.plan_evidence import PlanEvidence
 
