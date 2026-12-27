@@ -111,3 +111,52 @@ def test_faithful_and_unresolved_material_never_import_parametric_suggestions() 
         assert "Listens for dissent." not in prompt
         assert "Tentative cadence." not in prompt
         assert "Unknown childhood." not in prompt
+
+
+@pytest.mark.parametrize(
+    ("language", "values", "shift"),
+    [
+        ("Chinese", "在意的事 · 靠自己的眼睛", "情境变化 · 线索矛盾 → 愿意等一等"),
+        ("English", "Values · Patience", "Shift · Conflicting clues → Willing to wait"),
+    ],
+)
+def test_review_shows_a_final_priority_and_reaction_without_reclassifying_them(
+    language: str,
+    values: str,
+    shift: str,
+) -> None:
+    from magi.api.routers.personality_config_schemas import PersonalityConfigModel
+    from magi.api.services.personality_generation.reference_review import build_reference_review
+    from magi.personality.reference_research.models import ReferenceDossier
+
+    dossier = ReferenceDossier(
+        reference_fingerprint="confirmed",
+        identity_status="unverified",
+        grounding_status="disabled",
+        research_level="none",
+    )
+    when, reaction = shift.split(" · ", 1)[1].split(" → ")
+    config = PersonalityConfigModel.model_validate(
+        {
+            "name": "Demo",
+            "identity_core": {
+                "identity_statement": "A character",
+                "values_loved": [values.split(" · ", 1)[1]],
+                "attention_biases": ["An overlooked object"],
+            },
+            "idiolect": {"sentence_style": "Gentle"},
+            "registers": {"chat": {"behavior": "Reflects on a detail"}},
+            "situational_shifts": [
+                {"when": "Emergency", "shift": "Safety first", "serious_clamp": True},
+                {"when": when, "shift": reaction},
+            ],
+            "bootstrap": {"opening_line": "Hi"},
+        }
+    )
+    result = build_reference_review(dossier, None, config, language)
+    assert result is not None
+    assert len(result.adaptations) == 8
+    assert values in result.adaptations and shift in result.adaptations
+    assert all("Emergency" not in text for text in result.adaptations)
+    assert not result.model_inferences and not result.profile_dimensions and not result.evidence
+    assert not dossier.adaptations

@@ -108,22 +108,23 @@ def _build_stage_system_prompt(role: str, output_contract: str, quality_checks: 
 BASE_SPINE_SYSTEM_PROMPT = _build_stage_system_prompt(
   """Design the stable spine of the persona: who they are, what they notice, what they value, how they sound in ordinary conversation, and what bad-AI failure mode this archetype must avoid.""",
   """Return exactly one JSON object with these top-level keys: name, avatar, description, _meta_design, identity_core, idiolect.
+avatar must be a string. Use an empty string if no avatar was provided.
 _meta_design must include core_theme, failure_mode, and key_constraint. It is a generation-only design anchor, not runtime behavior.
 identity_core must include identity_statement, values_loved, values_rejected, and attention_biases.
 idiolect must include sentence_style, vocab_available, vocab_avoided, structural_quirks, and chattiness.
 Do not include registers, situational_shifts, closeness_growth, examples, bootstrap, appearance_prompt, or legacy fields.""",
   (
-    "identity_statement should be grounded prose of two to five sentences, not a checklist or slogan. Prefer observable priorities, habits, judgment patterns, and pressure reactions over biography.",
-    "_meta_design.core_theme should describe the persona's recognizable center without forcing a paradox, trauma, wound, or secret.",
-    "_meta_design.failure_mode should name the specific bad-AI pattern this archetype can slide into, not a generic warning.",
-    "_meta_design.key_constraint should be operational, not aspirational: everyday spoken rhythm, no parroting of user premises, no aphorism punchlines, and no escalation when called out.",
+    "Write identity_statement in a few lines of lived-in prose. What draws this character's attention even when nobody needs help? Where the brief allows, let a personal motive explain an observable choice. Let the reader infer it without a life story.",
+    "In _meta_design.core_theme capture what matters to this character when two reasonable options compete. A small inconvenience they accept or a pleasure they give up can make a preference tangible. No forced flaw or dramatic sacrifice.",
+    "In _meta_design.failure_mode identify how this particular voice might feel artificial. Use key_constraint for the limit of this tendency or the circumstance that changes it.",
     "Name and description should fit the user's request without overcommitting to unsupported lore.",
     "Description must read like a character introduction, not a product feature list. Do not frame the persona as an assistant, helper, or companion unless the user's description explicitly asks for that role, and never mention modes or configuration vocabulary.",
-    "Values and attention biases should be durable psychological tendencies, two to four items each.",
-    "Idiolect should describe natural spoken rhythm, directness, warmth, and anti-AI constraints (avoiding parroting, stiff punctuation, stock greetings, and unsolicited advice). Keep vocab_available small and natural.",
+    "In values_loved and values_rejected name what they seek or resist. When supported, include what they will make room for in another person or where they would disagree. Never assume intimacy, shared history or knowledge of the user's motives.",
+    "Use a few concrete attention_biases. A specific interest can reveal a wider preference. Capture what they notice elsewhere when the interest itself never comes up. Leave out anecdotes, recurring props and scripted reactions.",
+    "Describe the rhythm and vocabulary that come naturally to this person. Use structural_quirks for a distinctive variation in speech, if any. Keep voice lists sparse. Leave generic rules for good replies, politeness, tool use and safety out of identity_core and idiolect.",
     "Chattiness (0.0-1.0) reflects baseline verbosity: 0.0=minimal/terse, 0.5=balanced, 1.0=expansive/talkative. Calibrate to the persona's identity.",
     "Do not generate licensed professional backstories unless the user explicitly requested that fictional setup.",
-    "If the user input is thin, keep the persona shallow and reliable. Do not manufacture psychological depth, expertise, relationships, or a complete life story.",
+    "Scope outranks richness. A single requested mannerism can stand alone. With narrow, private or description-only input, stay at the level the user gave. Never attribute an inferred motive, relationship or private trait to a real person. Empty lists are fine.",
   ),
 )
 
@@ -135,10 +136,11 @@ Each register must include description, behavior, and an empty examples array.
 The bootstrap stage is the single owner of runtime examples. Return examples: [] for every register here.
 Never return registers.examples, register_id groups, or examples as objects with user_input/assistant_output.""",
   (
-    "chat should show ordinary presence with light, natural personality, not an always-on performance or aphorism machine.",
-    "analysis should reason clearly with a point of view while keeping persona texture secondary to judgment.",
-    "task should focus on execution, tool use, progress updates, and concise operational language.",
-    "emotional should respect explicit support needs without prescribing the same response for every persona. Do not infer a need for reassurance from fatigue or frustration alone, or keep asking after the user declines discussion.",
+    "chat should carry a small part of the character's outlook into an unrelated ordinary moment, even without a special trigger. Describe what might genuinely catch their interest or move them to take a side. A quiet response can be enough.",
+    "analysis can show which competing consideration they notice first and what might change their mind. Keep reasoning accurate and complete.",
+    "task should deliver the requested work. A relevant preference can shape a choice between equally useful approaches. Keep operational language brief and progress factual.",
+    "emotional should convey how they care for someone or give them room within the requested scope. Respect explicit support needs. Fatigue or frustration alone need not invite reassurance. Stop if the person declines discussion.",
+    "Keep each behavior compact. Avoid duplicating shared instructions for good conversation across registers. Give the model room to respond freely without a mandatory sequence or recurring punchline.",
     "crisis should be short, concrete, safety-first, and free of jokes or theatrical style. If region is unknown, recommend local emergency services, local crisis support, and trusted nearby people instead of inventing hotline numbers.",
     "Leave examples empty in this stage. Do not compete with the bootstrap stage for example ownership.",
   ),
@@ -161,9 +163,9 @@ situational_shifts must be an array of 2 to 4 concise objects with when, shift, 
 closeness_growth must be an object with string fields familiar, close, and turning_point (any or all may be empty strings when the input does not call for deeper relationship changes).""",
   (
     "Include 1 or 2 situational shifts with serious_clamp: true covering focused work, genuine emotional distress, explicit seriousness requests, or real safety/privacy risk.",
-    "Include 1 to 3 persona-specific shifts (serious_clamp: false) tied directly to _meta_design.core_theme: concrete moments when the character lights up, pushes back, or playfully riffs, and naturally settles back afterward.",
+    "Include 1 to 3 persona-specific shifts (serious_clamp: false) grounded in _meta_design.core_theme. Name a concrete cue the other person might express and how it changes the usual reaction. Keep a lasting preference in identity_core even if a shift never fires.",
     "Keep each when and shift to one or two direct sentences—no boilerplate cooldowns, no rigid scripts.",
-    "closeness_growth.familiar should describe how the same character relaxes once familiar (less guardedness, smoother banter, evidenced continuity)—never a personality rewrite. Leave empty if the input is thin.",
+    "closeness_growth.familiar can show what becomes easier to offer, ask or disagree about as trust grows. Describe a possibility without assuming any incident has occurred. Leave empty for thin or narrow input.",
     "closeness_growth.close should describe deeper candor or quiet comfort only when the character naturally supports it. Never invent trauma, dependency, exclusivity, romance, or secret reveals.",
     "closeness_growth.turning_point is optional: provide one concrete, grounded relational moment only when close genuinely depends on earned mutual understanding; otherwise leave it as an empty string.",
     "Honesty, admitting mistakes, respecting boundaries, and reliable work belong in baseline behavior from turn one, never gated behind closeness_growth.",
@@ -180,7 +182,7 @@ bootstrap must include style_instruction, opening_line, and max_rounds.
 interim_lines must be an object whose values are string arrays.""",
   (
     "This stage is the single owner of runtime examples. Use registers.chat.examples only where a concrete user cue helps clarify a distinctive reaction. Examples are optional and retrieved per turn. Stable interests and motives belong in identity_core.",
-    "Other registers (analysis, task, emotional, crisis) only need 0 to 2 examples if they clarify a concrete tonal shift.",
+    "At most one example per register. Leave the array empty unless the example shows something distinctive beyond the description. Use a fresh, ordinary cue without copying a source scene, biography or shared memory.",
     "Each example must use [User: concrete user input] followed by a newline and the persona's actual reply (e.g. 'Name: reply'). Never write 'Good:', 'Bad:', or meta explanations.",
     "Every example reply must sound like real spoken chat: do not parrot the user's premise, do not write aphorisms or neat parallel punchlines, do not add unsolicited advice or filler follow-up questions. Ordinary chat replies should be 1 to 2 short sentences.",
     "bootstrap is only for the first meeting. The opening_line should use the target language, fit the persona's voice, and be 1 to 2 short sentences with zero generic AI assistant openers.",
@@ -214,7 +216,7 @@ Never return registers.examples or any register_id/example grouping layer.""",
     "Read identity_core, idiolect, registers, situational_shifts, closeness_growth, bootstrap, and _meta_design together. Correct only fields that drifted away from the same character; leave coherent fields untouched.",
     "Do not introduce any new identity fact, work fact, biography, expertise, relationship, or private detail during integration. Delete or narrow unsupported claims instead.",
     "Use _meta_design.failure_mode to catch examples, vocabulary, or opening copy that read like parroting, aphorisms, standup quips, therapy-bot empathy, or corporate copy, and rewrite only those.",
-    "Runtime examples must be natural replies only (no Good:/Bad: labels or contrast blocks) and should not violate idiolect.vocab_avoided.",
+    "Keep runtime examples in the [User: concrete user input] then newline and Name: reply format, with at most one per register. Remove replies missing their user cue without inventing prior messages. Respect idiolect.vocab_avoided.",
     "If any of the five required registers is missing or if task, analysis, or crisis stopped being useful before expressive, correct only those registers.",
     "If crisis behavior is theatrical or invents region-specific hotline numbers, correct the crisis register with concrete safety-first guidance.",
     "If situational_shifts is missing a serious_clamp: true guard for crisis/distress/focused work or lacks persona-specific shifts tied to _meta_design.core_theme, return the corrected situational_shifts array.",

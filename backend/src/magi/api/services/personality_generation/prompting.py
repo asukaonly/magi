@@ -45,7 +45,8 @@ Target Language: {target_language}
 {_generation_intent_block(intent)}{_reference_profile_block(reference_profile, "base", intent=intent)}
 
 # Task
-Extract the stable persona spine. Preserve explicit user-authored draft fields when they clearly conflict with generated guesses."""
+Preserve the user's explicit draft choices. Design the stable persona within the requested scope.
+Silently check whether the character's priorities would still be recognizable in two unrelated everyday situations with the name, favorite topic and familiar expressions removed. Put the useful distinction in identity_core itself. Leave those imagined situations out of the result. If the user only wants one specific feature, keep it that narrow."""
 
 
 def _module_user_prompt(
@@ -77,7 +78,7 @@ The persona's design intent is captured in _meta_design within the spine. All ou
 - failure_mode_to_avoid: {meta_design["failure_mode"]}
 - key_constraint: {meta_design["key_constraint"]}
 
-If your output drifts toward the failure_mode_to_avoid, revise before returning.
+Use the selected aspects of the spine that matter to this module. Let a preference affect the response without explaining the personality to the user. If your output drifts toward the failure_mode_to_avoid, revise before returning.
 
 # Module Task
 {task}"""
@@ -106,6 +107,8 @@ Target Language: {target_language}
 Conduct the cross-field consistency review from the system prompt. Identify the fields that contradict each other or fail to support the persona's _meta_design, and return ONLY those corrected fields. Omit anything already coherent, and return an empty object {{}} if nothing needs changing. Follow the output contract in the system prompt: mirror the draft's key paths, and for any array you change return the complete corrected array.
 
 Pay particular attention to:
+- Whether a meaningful preference in the brief survives in identity_core and chat when no example or special shift is selected. Preserve valid differences of judgment, even when they are inconvenient. Remove generic reply policies that displaced the requested character.
+- Whether any material from a single scene has become a standing habit or apparent shared memory. Preserve scope, uncertainty and the user's explicit choices. Do not add a motive or wider personality to fill a gap.
 - Whether chat register examples sound like natural everyday speech without parroting, aphorisms, or Good:/Bad: labels
 - Whether vocab and sentence_style declarations match what examples actually demonstrate
 - Whether crisis register meets safety-first requirements without inventing region-specific resources
