@@ -12,12 +12,13 @@ from ..stream_errors import IncompleteStreamError
 from types import SimpleNamespace
 
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Dict, List, Optional, cast
+from typing import Any, AsyncGenerator, Dict, List, Optional, cast
 
 from ..streaming_events import LLMStreamEvent, emit_stream_event
 from ...core.model_priority import LLMRequestPriority
 from .streaming_core import ProviderBridgeStreamingHostProtocol, ThinkTagScrubber
 from .tool_streaming import ProviderBridgeToolStreamingMixin
+from .tool_protocol import UnexpectedToolCallError
 from .billing import capture_billing_context
 from .logging import RawProviderResponseLogger
 from .models import ProviderUsage
@@ -47,6 +48,7 @@ class _ChatStreamState:
     started_at: float
     stop_reason: str | None = None
     message_stopped: bool = False
+    unexpected_tool_call: bool = False
     usage_data: Any = None
     usage: ProviderUsage | None = None
     response_preview_parts: list[str] = field(default_factory=list)
@@ -66,7 +68,7 @@ class ProviderBridgeChatStreamingMixin:
         event_context: Optional[Dict[str, Any]] = None,
         thinking_depth: ThinkingDepth | None = None,
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
-    ) -> AsyncIterator[LLMStreamEvent]:
+    ) -> AsyncGenerator[LLMStreamEvent, None]:
         """Streaming variant of chat_response()."""
         host = cast(ProviderBridgeStreamingHostProtocol, self)
         event_context = host._with_cache_observation(
@@ -85,8 +87,9 @@ class ProviderBridgeChatStreamingMixin:
         ):
             await require_model_capacity(event_context)
             timeout_seconds = await host.dispatch_timeout(timeout_seconds)
-            if getattr(host.llm, "is_plugin_provider", False) is True:
-                async for event_payload in host.llm.stream_response(
+            plugin = getattr(host.llm, "is_plugin_provider", False) is True
+            if plugin:
+                source = host.llm.stream_response(
                     system_prompt=system_prompt,
                     messages=messages,
                     max_tokens=max_tokens,
@@ -94,17 +97,9 @@ class ProviderBridgeChatStreamingMixin:
                     timeout_seconds=timeout_seconds,
                     event_context=event_context,
                     options={"json_mode": json_mode, "thinking_depth": depth.value},
-                ):
-                    if event_payload.kind == "done":
-                        continue
-                    if event_payload.kind == "text_delta":
-                        state.response_preview_parts.append(event_payload.text or "")
-                    if event_payload.kind == "usage":
-                        state.usage = ProviderUsage.from_stream(event_payload.usage)
-                    await emit_stream_event(event_payload)
-                    yield event_payload
+                )
             elif host.is_anthropic():
-                async for event_payload in self._stream_anthropic_chat_response(
+                source = self._stream_anthropic_chat_response(
                     host,
                     system_prompt=system_prompt,
                     messages=messages,
@@ -114,10 +109,9 @@ class ProviderBridgeChatStreamingMixin:
                     thinking_depth=depth,
                     state=state,
                     event_context=event_context,
-                ):
-                    yield event_payload
+                )
             else:
-                async for event_payload in self._stream_openai_chat_response(
+                source = self._stream_openai_chat_response(
                     host,
                     system_prompt=system_prompt,
                     messages=messages,
@@ -128,9 +122,25 @@ class ProviderBridgeChatStreamingMixin:
                     thinking_depth=depth,
                     event_context=event_context,
                     state=state,
-                ):
+                )
+            async with aclosing(source):
+                async for event_payload in source:
+                    if plugin:
+                        if event_payload.kind in {"tool_call_start", "tool_call_args", "tool_call_end"}:
+                            state.unexpected_tool_call = True
+                        if event_payload.kind == "done":
+                            continue
+                        if event_payload.kind == "usage":
+                            state.usage = ProviderUsage.from_stream(event_payload.usage)
+                        if state.unexpected_tool_call:
+                            continue
+                        if event_payload.kind == "text_delta":
+                            state.response_preview_parts.append(event_payload.text or "")
+                        await emit_stream_event(event_payload)
                     yield event_payload
 
+            if state.unexpected_tool_call or state.stop_reason == "tool_use":
+                raise UnexpectedToolCallError(state.usage)
             await self._finish_chat_response_stream(
                 host,
                 messages=messages,
@@ -153,7 +163,7 @@ class ProviderBridgeChatStreamingMixin:
         thinking_depth: ThinkingDepth,
         state: _ChatStreamState,
         event_context: Optional[Dict[str, Any]] = None,
-    ) -> AsyncIterator[LLMStreamEvent]:
+    ) -> AsyncGenerator[LLMStreamEvent, None]:
         anthropic_kwargs = self._build_anthropic_chat_stream_kwargs(
             host,
             system_prompt=system_prompt,
@@ -187,6 +197,7 @@ class ProviderBridgeChatStreamingMixin:
         if not state.message_stopped or state.stop_reason is None:
             raise IncompleteStreamError("Anthropic stream ended before completion")
         if state.stop_reason == "refusal":
+            state.unexpected_tool_call = False
             notice = refusal_notice(bool(state.response_preview_parts))
             state.response_preview_parts.append(notice)
             event = LLMStreamEvent(kind="text_delta", text=notice)
@@ -233,8 +244,14 @@ class ProviderBridgeChatStreamingMixin:
         if event_type == "content_block_start":
             block = getattr(event, "content_block", None)
             block_type = getattr(block, "type", None) if block is not None else None
+            if block_type == "tool_use":
+                state.unexpected_tool_call = True
             return None, block_type == "thinking"
         if event_type == "content_block_delta":
+            if getattr(event.delta, "type", None) == "input_json_delta":
+                state.unexpected_tool_call = True
+            if state.unexpected_tool_call:
+                return None, False
             return (
                 _anthropic_delta_to_payload(event.delta, state, in_thinking),
                 in_thinking,
@@ -269,7 +286,7 @@ class ProviderBridgeChatStreamingMixin:
         thinking_depth: ThinkingDepth,
         event_context: Optional[Dict[str, Any]],
         state: _ChatStreamState,
-    ) -> AsyncIterator[LLMStreamEvent]:
+    ) -> AsyncGenerator[LLMStreamEvent, None]:
         chat_kwargs = self._build_openai_chat_stream_kwargs(
             host,
             system_prompt=system_prompt,
@@ -283,16 +300,12 @@ class ProviderBridgeChatStreamingMixin:
         )
         if getattr(host.llm, "_client", None) is not None:
             chat_kwargs["model"] = host.llm.model_name
-            async for event_payload in self._stream_openai_client_chat(
-                host, chat_kwargs, state, event_context=event_context
-            ):
+            stream = self._stream_openai_client_chat(host, chat_kwargs, state, event_context=event_context)
+        else:
+            stream = self._stream_openai_adapter_chat(host, chat_kwargs, state)
+        async with aclosing(stream):
+            async for event_payload in stream:
                 yield event_payload
-            return
-
-        async for event_payload in self._stream_openai_adapter_chat(
-            host, chat_kwargs, state
-        ):
-            yield event_payload
 
     @staticmethod
     def _build_openai_chat_stream_kwargs(
@@ -333,7 +346,7 @@ class ProviderBridgeChatStreamingMixin:
         state: _ChatStreamState,
         *,
         event_context: Optional[Dict[str, Any]] = None,
-    ) -> AsyncIterator[LLMStreamEvent]:
+    ) -> AsyncGenerator[LLMStreamEvent, None]:
         capture_billing_context(event_context, chat_kwargs)
         stream = await create_completion(
             host.llm._client, provider=getattr(host.llm, "provider_name", ""), **chat_kwargs
@@ -369,8 +382,16 @@ class ProviderBridgeChatStreamingMixin:
             if hasattr(chunk, "usage") and chunk.usage is not None:
                 state.usage_data = chunk.usage
             return []
-        delta = chunk.choices[0].delta
-        if delta is None:
+        choice = chunk.choices[0]
+        delta = choice.delta
+        if (
+            getattr(choice, "finish_reason", None) in {"tool_calls", "function_call"}
+            or getattr(delta, "tool_calls", None) or getattr(delta, "function_call", None)
+        ):
+            state.unexpected_tool_call = True
+        if state.unexpected_tool_call or delta is None:
+            if getattr(chunk, "usage", None) is not None:
+                state.usage_data = chunk.usage
             return []
 
         events = _openai_reasoning_payloads(delta)
@@ -388,7 +409,7 @@ class ProviderBridgeChatStreamingMixin:
         host: ProviderBridgeStreamingHostProtocol,
         chat_kwargs: Dict[str, Any],
         state: _ChatStreamState,
-    ) -> AsyncIterator[LLMStreamEvent]:
+    ) -> AsyncGenerator[LLMStreamEvent, None]:
         content = await host.llm.chat(**chat_kwargs)
         if not content:
             return

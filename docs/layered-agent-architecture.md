@@ -117,7 +117,7 @@ textual content. Secret redaction and binary-payload omission remain active
 regardless of that user preference.
 - `hooks/` — hook registry, gateway, and shell-hook handlers; a low cross-cutting substrate consumed by `agent`/`api`/`plugins`, depending only on `core`/`config`
 - `location/` — location sample store, geocode cache, WiFi/IPGeo sources, and the read-side resolver (`LocationModule`); a low provider whose write (pollers) and read (viewport) sides are both driven by `timeline` (L13)
-- `media/` — media source registry; a low provider consumed by `timeline` (L13)
+- `media/` — media source registry and the shared projection of source labels and image roles from a single revision. Memory, timeline and source cards share this projection without depending on the event bus for image selection.
 - selected infrastructure helpers in `bootstrap/exports.py`
 
 Notes:

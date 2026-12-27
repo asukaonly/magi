@@ -317,12 +317,15 @@ BOUNDARY_TARGETS=(
   # ipc
   magi/ipc
   # llm
+  magi/llm/base.py magi/llm/plugin_adapter.py
   magi/llm/background_budget.py magi/llm/cache_observability.py magi/llm/cancellable_client.py
   magi/llm/draft.py magi/llm/error_classifier.py magi/llm/image_generation/providers
   magi/llm/image_generation/types.py magi/llm/model_context.py magi/llm/output_limit.py
   magi/llm/stream_errors.py
   # location
   magi/location/sources
+  # media
+  magi/media/source_presentation.py
   # memory
   magi/memory/answering magi/memory/context_scope magi/memory/eval_support/contracts.py
   magi/memory/evidence/models.py magi/memory/forgetting/models.py
@@ -371,9 +374,7 @@ BOUNDARY_TARGETS=(
   magi/tools/capabilities.py magi/tools/code_agent/adapters magi/tools/code_agent/contracts.py
   magi/tools/core_tools.py magi/tools/discovery_index.py magi/tools/platform_tools.py
   magi/tools/providers magi/tools/registry_stats.py magi/tools/system_tools.py
-  magi/tools/tool_advisory_reranker.py magi/tools/tool_hint_metadata.py
-  magi/tools/tool_hint_profile.py magi/tools/tool_hint_ranking.py
-  magi/tools/tool_hint_rendering.py magi/tools/tool_hint_resolver.py magi/tools/utils
+  magi/tools/tool_advisory_reranker.py magi/tools/utils
   # user_profile
   magi/user_profile
 )

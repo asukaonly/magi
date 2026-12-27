@@ -10,6 +10,14 @@ from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
 
 
+class StubToolNames:
+    """Registry doubles expose simple, conflict-free names."""
+
+    @staticmethod
+    def exported_tool_name(name: str, *, skill: bool = False) -> str:
+        return f"skill_{name}" if skill else name
+
+
 async def run_agent(orchestrator: Any, **kwargs: Any) -> Any:
     """Build the production request object and invoke the single run entry."""
 
@@ -27,4 +35,4 @@ async def run_agent(orchestrator: Any, **kwargs: Any) -> Any:
     return await orchestrator.run(AgentRunRequest(**kwargs))
 
 
-__all__ = ["run_agent"]
+__all__ = ["StubToolNames", "run_agent"]

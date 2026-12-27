@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime
+import hashlib
+import os
 
 import pytest
 
@@ -34,7 +36,7 @@ SCHEDULE = {
 }
 
 
-def _receipt(tool="personal_task_update", *, ok=True, effect="external_write", args=None, **result):
+def _receipt(tool="personal_task_update", *, ok=True, effect="external_write", args=None, workspace="/work", **result):
     if tool == "personal_task_update":
         item = result.get("item") or ITEM
         fields = {key: item[key] for key in ("title", "timezone", "remind_at")}
@@ -46,7 +48,7 @@ def _receipt(tool="personal_task_update", *, ok=True, effect="external_write", a
             "trigger": {"trigger_type": "once", "config": {"run_at": ITEM["remind_at"]}},
         })
     actions = bind_actions(tool, args or {}, success=ok, result=result,
-                           user_id="owner", session_id="s", workspace="/work")
+                           user_id="owner", session_id="s", workspace=workspace)
     return ToolExecutionEvidence(tool_name=tool, success=ok, effect_class=effect,
                                  replay_policy="reconcilable", result=result, action_receipts=actions,
                                  created_at_ms=int(REFERENCE * 1000))
@@ -335,6 +337,40 @@ def test_scoped_actions_can_be_satisfied_by_independent_receipts(query, answer, 
     assert receipt_gap(query, answer, rows) is None
 
 
+@pytest.mark.parametrize("query", [
+    "读取用户选定的文件，给出原文。只能读取用户指定的文件。",
+    "Read the selected file. You may only read files I selected.",
+    "读取 A.txt。请再查看 A.txt 的第一行。",
+    "Open A.txt. Read the first line of A.txt.",
+])
+def test_one_read_can_meet_multiple_constraints_on_its_subject(query):
+    assert receipt_gap(query, "Done.", [])
+    assert receipt_gap(query, "Done.", [_read("/work/A.txt")]) is None
+    assert receipt_gap(query, "Read B.txt.", [_read("/work/A.txt")])
+
+
+@pytest.mark.parametrize("query", [
+    "读取 A.txt。请读取 A.txt 的全文。",
+    "Read A.txt. Read the whole file A.txt.",
+    "Read A.txt. You may only read files in their entirety. Read B.txt.",
+    "打开合同文件。打开预算文件。",
+    "读取 A.txt。只能读取 B.txt。",
+])
+def test_each_read_requirement_and_independent_object_still_needs_evidence(query):
+    assert receipt_gap(query, "Done.", [_read("/work/A.txt")])
+
+
+def test_stricter_read_constraint_is_independent_of_order_and_needs_complete_coverage():
+    goal = "Open A.txt. Read the whole file A.txt."
+    full = _read("/work/A.txt", is_complete=True, total_size=7, size=7, version="1")
+    assert receipt_gap(goal, "Done.", [full]) is None
+    assert receipt_gap("Read the whole file A.txt. Open A.txt.", "Done.", [_read("/work/A.txt")])
+    assert receipt_gap("Read A.txt and B.txt. You may only read the selected files.", "Done.", [full])
+    assert receipt_gap("Read A.txt and B.txt. You may only read the selected files.", "Done.", [
+        full, _read("/work/B.txt"),
+    ]) is None
+
+
 def test_direct_plan_items_require_their_own_receipt():
     from magi.agent.execution.plan_evidence import PlanEvidence
 
@@ -384,11 +420,9 @@ def test_send_receipt_does_not_prove_a_different_literal_payload():
 
 
 def test_quoted_mutation_must_bind_the_destination_and_the_written_text(tmp_path):
-    import hashlib
-
     path = str(tmp_path.resolve() / "report.md")
     receipt = _receipt("file_write", args=dict(path=path, content="Hello"), effect="local_write", path=path,
-                       readback_verified=True, mode="overwrite",
+                       workspace=str(tmp_path.resolve()), readback_verified=True, mode="overwrite",
                        validation_targets=[{"path": path, "content_sha256": hashlib.sha256(b"Hello").hexdigest()}])
     assert not receipt_gap("请将“Hello”保存到 report.md。", "已保存。", [receipt])
     assert receipt_gap("请将“Bye”保存到 report.md。", "已保存。", [receipt])
@@ -487,3 +521,113 @@ def test_exhausted_budget_reports_only_verified_goals_and_pending_actions(uncert
     assert "已核实" in outcome.content and "还没核实 发送消息 小王" in outcome.content
     assert "private" not in outcome.content
     assert ("避免重复操作" in outcome.content) == uncertain
+
+
+@pytest.mark.parametrize("reason", ["required_plan_incomplete", "todo_evidence_missing", "plan_cancelled", "plan_blocked"])
+def test_rejected_proposal_only_preserves_confirmed_targets(reason: str) -> None:
+    from magi.agent.execution.contracts import CompletionDecision, CompletionOutcome
+    from magi.agent.execution.function_calling.responses import blocked_outcome_message
+
+    question = "帮我设个2031年1月1日北京时间上午十点给外婆打电话的提醒。"
+    evidence = [_receipt(item=ITEM)]
+    decision = CompletionDecision(outcome=CompletionOutcome.BLOCKED, reason_code=reason)
+    text = blocked_outcome_message(decision, "任务全部完成", user_input=question, evidence=evidence)
+
+    assert "任务全部完成" not in text
+    assert "已核实 设置提醒" in text
+    assert "必做步骤" in text
+
+@pytest.mark.parametrize("query", [
+    "读 west.txt 和 east.txt，只返回代码。",
+    "请读 west.txt 和 east.txt",
+    "帮我读一下 west.txt 和 east.txt",
+    "先读取文件 west.txt 和 east.txt。",
+    "Read west.txt and east.txt.",
+    "Inspect the files west.txt and east.txt.",
+])
+def test_direct_file_requests_require_every_named_target(query):
+    assert [goal.target for goal in requested_actions(query)] == ["west.txt", "east.txt"]
+    assert requires_claim_review(query)
+    assert receipt_gap(query, "A/B", []) == "file"
+    assert receipt_gap(query, "A/B", [_read("/work/east.txt")]) == "partial"
+    assert not receipt_gap(query, "A/B", [_read("/work/east.txt"), _read("/work/west.txt")])
+
+
+@pytest.mark.parametrize("query", [
+    '请读 "release notes.markdownx"。',
+    'Read "release notes.markdownx".',
+])
+def test_file_request_and_target_parser_agree_on_quoted_names(query):
+    assert [goal.target for goal in requested_actions(query)] == ["release notes.markdownx"]
+    assert receipt_gap(query, "First", [_read("/work/notes.markdownx")]) == "file"
+    assert not receipt_gap(query, "First", [_read("/work/release notes.markdownx")])
+
+
+@pytest.mark.parametrize("sentence", [
+    "我读 west.txt 时发现少了内容",
+    "不要读 west.txt",
+    "请别读 west.txt",
+    "请不要读取 west.txt",
+    "请翻译‘读 west.txt’",
+    "他写了“读取 west.txt”这句话。",
+    "Is “read west.txt” grammatical?",
+    "Read this sentence aloud.",
+    "Please do not read west.txt.",
+    "Please don’t read west.txt.",
+    "Read user@example.com aloud.",
+    "读 https://example.org",
+    "请读这首诗",
+    "阅读建议见 west.txt",
+    "今天读书，明天再讨论 west.txt",
+])
+def test_references_to_reading_do_not_create_file_obligations(sentence):
+    assert not requested_actions(sentence)
+    assert not receipt_gap(sentence, "OK", [])
+
+@pytest.mark.parametrize("query", [
+    "读取 west.txt。只给答案，不要保存任何文件。",
+    "读 west.txt，不要读取 east.txt。",
+    "读 west.txt，但不要保存到 east.txt。",
+    "Read west.txt, please don't save it as east.txt.",
+    "Read west.txt and do not open east.txt.",
+    'Read "west.txt" and do not open east.txt.',
+    'Read "west.txt", and do not save to "east.txt".',
+    "Do not read east.txt, then read west.txt.",
+    "Read west.txt, and don't save anything.",
+    "Read west.txt and don't send an email.",
+])
+def test_negated_followup_does_not_require_the_forbidden_action(query):
+    assert [(item.kind, item.target) for item in requested_actions(query)] == [("file", "west.txt")]
+    assert receipt_gap(query, "ALPHA", []) == "file"
+    assert not receipt_gap(query, "ALPHA", [_read("/work/west.txt")])
+
+
+@pytest.mark.parametrize("target,actual,match", [
+    ("west.txt", "other/west.txt", False),
+    ("sheets/west.txt", "stale/sheets/west.txt", False),
+    ("sheets/west.txt", "sheets/west.txt", True),
+    ("./sheets/../west.txt", "west.txt", True),
+])
+@pytest.mark.parametrize("verb", ["Read", "Save to"])
+def test_file_receipts_bind_paths_to_the_execution_workspace(target, actual, match, verb):
+    path = os.path.normpath("/work/" + actual)
+    if verb == "Read":
+        item = _read(path)
+    else:
+        item = _receipt(
+            "file_write", args={"path": actual, "content": "ALPHA"},
+            path=path, mode="overwrite", readback_verified=True,
+            validation_targets=[{
+                "path": os.path.realpath(path), "content_sha256": hashlib.sha256(b"ALPHA").hexdigest(),
+            }],
+        )
+    assert item.action_receipts[0].confirmed
+    query = f"{verb} {target}"
+    assert (receipt_gap(query, "Done.", [item]) is None) is match
+    assert (receipt_gap(query, "Done.", [ToolExecutionEvidence.from_dict(item.to_dict())]) is None) is match
+
+
+def test_reply_can_name_an_explicitly_selected_file_without_repeating_its_directory():
+    proof = _read("/work/sheets/west.txt")
+    assert not receipt_gap("Read sheets/west.txt", "Read west.txt.", [proof])
+    assert receipt_gap("Read sheets/west.txt", "Read others/west.txt.", [proof])

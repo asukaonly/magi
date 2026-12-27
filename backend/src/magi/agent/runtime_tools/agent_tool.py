@@ -98,8 +98,6 @@ def _agent_tool_schema_metadata() -> dict[str, object]:
         "domains": ["orchestration"],
         "operations": ["delegate"],
         "query_shapes": ["self_contained_subtask"],
-        "followed_by": [],
-        "cost": "high",
     }
 
 

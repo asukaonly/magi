@@ -7,7 +7,7 @@ from functools import partial
 
 from magi_plugin_sdk.objects import ObjectData
 
-from ..events.source_presentation import source_facts
+from ..media.source_presentation import source_facts
 from ..media.objects import EventImage, ImageTransform, SourceImageReader
 from ..media.thumbnails import thumbnail
 from ..memory.assets import AssetReferenceRepository

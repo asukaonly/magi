@@ -86,6 +86,7 @@ def _file_read_examples() -> list[dict[str, Any]]:
 
 def _file_read_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["读取文件", "打开文本", "文件内容", "原文正文", "分段阅读"],
         "task_intents": [
             "trace_implementation",
             "verify_source_claim",
@@ -94,14 +95,6 @@ def _file_read_metadata() -> dict[str, Any]:
         "domains": ["codebase", "config"],
         "operations": ["verify", "inspect"],
         "query_shapes": ["exact_path", "focused_slice"],
-        "followed_by": [],
-        "avoid_task_intents": [
-            "research_external",
-            "clarify_requirement",
-            "recall_context",
-        ],
-        "requires_known_target": True,
-        "cost": "medium",
         "tool_hint": (
             "Use after glob or grep has narrowed the target; best for "
             "confirming the controlling code path or verifying a concrete "

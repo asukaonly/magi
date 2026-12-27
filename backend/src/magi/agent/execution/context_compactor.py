@@ -2,7 +2,7 @@
 
 When the accumulated messages approach the active model's context window
 limit, this module summarises older conversation history via an LLM call
-(or falls back to rule-based truncation for small-window models) and
+(or retains the same raw tail when summarization is unavailable) and
 replaces the original messages with a compact boundary + summary.
 """
 
@@ -20,7 +20,7 @@ from ...llm.window_budget import (
     ContextWindowUsage,
     GENERAL_SUMMARY_OUTPUT_PROFILE,
     build_context_window_budget,
-    estimate_context_tokens,
+    estimate_message_tokens,
     measure_provider_prompt_usage,
     resolve_summary_output_tokens,
 )
@@ -37,10 +37,11 @@ from ...llm.model_context import (
 from ...llm.provider_bridge import LLMProviderBridge
 from ...llm.provider_bridge.models import ProviderResponse
 from ...utils.model_context_messages import (
-    is_launch_context_message,
+    ModelContextItemKind,
+    build_runtime_message,
+    infer_model_context_item_kind,
+    is_user_authored_message,
     is_runtime_owned_context_message,
-    is_runtime_world_state_message,
-    is_working_context_message,
 )
 from magi.control.run_control import RunControl
 from magi.llm.cancellable_client import CancellationRaised, RetractRaised, run_interruptible
@@ -58,18 +59,9 @@ logger = logging.getLogger(__name__)
 # Constants
 # ---------------------------------------------------------------------------
 
-# How many recent API-round groups to keep *after* compaction so the model
-# still sees the most recent exchange.
-_KEEP_RECENT_ROUNDS = 3
-
-# Rule-based fallback: keep the N most recent messages when we cannot run
-# the LLM summariser.
-_RULE_KEEP_RECENT_MESSAGES = 10
-
 # Maximum consecutive compaction failures before the circuit breaker trips.
 _MAX_CONSECUTIVE_FAILURES = 3
 _CIRCUIT_RETRY_SECONDS = 60.0
-_CONTEXT_BOUNDARY_ROLE = "user"
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +118,7 @@ def _group_messages_by_user_turn(
     current: List[Dict[str, Any]] = []
 
     for message in messages:
-        if message.get("role") == "user" and current:
+        if is_user_authored_message(message) and current:
             groups.append(current)
             current = []
         current.append(message)
@@ -137,76 +129,63 @@ def _group_messages_by_user_turn(
     return groups
 
 
-def _flatten_groups(groups: List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
-    return [msg for group in groups for msg in group]
-
-
 def _latest_runtime_owned_context(
     messages: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
     """Keep only the active snapshot of each runtime-owned context layer."""
 
-    latest_runtime_state: Dict[str, Any] | None = None
-    latest_working_context: Dict[str, Any] | None = None
-    latest_launch_context: Dict[str, Any] | None = None
+    latest: dict[ModelContextItemKind, dict[str, Any]] = {}
     for message in reversed(messages):
-        if latest_working_context is None and is_working_context_message(message):
-            latest_working_context = message
-        elif latest_runtime_state is None and is_runtime_world_state_message(message):
-            latest_runtime_state = message
-        elif latest_launch_context is None and is_launch_context_message(message):
-            latest_launch_context = message
-        if (
-            latest_runtime_state is not None
-            and latest_working_context is not None
-            and latest_launch_context is not None
-        ):
-            break
-
-    retained_ids = {
-        id(message)
-        for message in (
-            latest_runtime_state,
-            latest_working_context,
-            latest_launch_context,
-        )
-        if message is not None
-    }
-    return [message for message in messages if id(message) in retained_ids]
+        if is_runtime_owned_context_message(message):
+            latest.setdefault(infer_model_context_item_kind(message), message)
+    return list(reversed(latest.values()))
 
 
-def _without_runtime_owned_context(
-    messages: List[Dict[str, Any]],
-) -> List[Dict[str, Any]]:
-    return [message for message in messages if not is_runtime_owned_context_message(message)]
-
-
-def _split_active_context(
+def _partition_history(
     messages: list[dict[str, Any]],
-    recent: list[dict[str, Any]],
+    *,
+    preserve_user_turns: bool,
     active_instruction_count: int,
+    tail_tokens: int,
+    message_capacity: int,
+    boundary: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Preserve the root request and each later user or repair input in order."""
-    tail = _without_runtime_owned_context(recent)
-    tail_ids = {id(item) for item in tail}
-    history = _without_runtime_owned_context(messages)
-    active = [item for item in history if item.get("role") == "user"][-max(1, active_instruction_count):]
-    pinned = [item for item in active if id(item) not in tail_ids]
-    retained = tail_ids.union(id(item) for item in pinned)
-    return (
-        [item for item in history if id(item) not in retained],
-        [*pinned, *_latest_runtime_owned_context(messages), *tail],
-    )
+    """Divide older history from intact recent groups and mandatory state in one pass."""
+    runtime = _latest_runtime_owned_context(messages)
+    history = [m for m in messages if not is_runtime_owned_context_message(m)]
+    users = [i for i, message in enumerate(history) if is_user_authored_message(message)]
+    active = users[-max(1, active_instruction_count):]
+    start = active[0] if active else len(history)
+    pinned = {
+        i for i in range(start, len(history))
+        if infer_model_context_item_kind(history[i]) in {
+            ModelContextItemKind.USER_MESSAGE,
+            ModelContextItemKind.RUNTIME_OBSERVATION,
+            ModelContextItemKind.RUNTIME_CONTROL,
+        }
+    }
+    fixed = [boundary, *runtime, *(m for i, m in enumerate(history) if i in pinned)]
+    remaining = min(tail_tokens, message_capacity - estimate_message_tokens(fixed))
+    groups = _group_messages_by_user_turn(history) if preserve_user_turns else _group_messages_by_round(history)
+    keep_from = len(history)
+    for group in reversed(groups):
+        index = keep_from - len(group)
+        optional = [msg for i, msg in enumerate(group, index) if i not in pinned]
+        cost = estimate_message_tokens(optional) if optional else 0
+        # The newest complete request or tool round is irreducible, even at the hard limit.
+        if keep_from < len(history) and cost > remaining:
+            break
+        remaining -= cost
+        keep_from = index
 
-
-# ---------------------------------------------------------------------------
-# Token estimation
-# ---------------------------------------------------------------------------
-
-
-def _estimate_message_tokens(messages: List[Dict[str, Any]]) -> int:
-    """Cheap character-based token estimate."""
-    return estimate_context_tokens(messages)
+    older = []
+    recent = list(runtime)
+    for i, message in enumerate(history):
+        if i in pinned or i >= keep_from:
+            recent.append(message)
+        elif infer_model_context_item_kind(message) != ModelContextItemKind.RUNTIME_CONTROL:
+            older.append(message)
+    return older, recent
 
 
 # ---------------------------------------------------------------------------
@@ -294,18 +273,6 @@ class ContextCompactor:
             "threshold": budget.compaction_trigger_tokens,
         }
 
-    def _current_token_estimate(
-        self,
-        messages: List[Dict[str, Any]],
-        *,
-        prompt_overhead: Any | None = None,
-    ) -> int:
-        """Best-effort token count: prefer provider-reported, else estimate."""
-        return self.measure_usage(
-            messages,
-            prompt_overhead=prompt_overhead,
-        ).estimated_tokens
-
     def measure_usage(
         self,
         messages: List[Dict[str, Any]],
@@ -348,69 +315,72 @@ class ContextCompactor:
     async def compact(
         self,
         messages: List[Dict[str, Any]],
-        system_prompt: str = "",
         *,
+        reserved_input_tokens: int = 0,
         preserve_user_turns: bool = False,
         active_instruction_count: int = 1,
         decision: ModelDecision | None = None,
     ) -> CompactionResult:
-        """Run compaction and return the replacement message list."""
-        if self._circuit_blocks_summary_attempt():
-            logger.warning(
-                "[ContextCompactor] Summary circuit breaker open (%d consecutive failures), using rule fallback",
-                self._consecutive_failures,
-            )
-            return self._rule_based_compact(
-                messages,
-                preserve_user_turns=preserve_user_turns,
-                active_instruction_count=active_instruction_count,
-            )
+        """Apply the same retention budget whether or not a summary can be produced."""
+        budget = self._current_budget()
+        capacity = budget.input_capacity - reserved_input_tokens
+        boundary = build_runtime_message(
+            ModelContextItemKind.COMPACTION_SUMMARY,
+            "[context truncated] Older messages have been removed to stay "
+            "within the context window. The most recent exchanges follow.",
+        )
+        older, recent = _partition_history(
+            messages,
+            preserve_user_turns=preserve_user_turns,
+            active_instruction_count=active_instruction_count,
+            tail_tokens=budget.recent_tail_tokens,
+            message_capacity=capacity,
+            boundary=boundary,
+        )
+        if not older:
+            return self._retained(messages, messages if len(recent) == len(messages) else recent)
+        summaries_only = all(
+            infer_model_context_item_kind(m) == ModelContextItemKind.COMPACTION_SUMMARY for m in older
+        )
+        if summaries_only and estimate_message_tokens([*older, *recent]) <= capacity:
+            return self._retained(messages, messages if len(older) + len(recent) == len(messages) else [*older, *recent])
 
-        if self._scenario_llm_pool is None:
-            logger.warning(
-                "[ContextCompactor] No scenario LLM pool configured, falling back to rule-based compaction"
-            )
-            return self._rule_based_compact(
-                messages,
-                preserve_user_turns=preserve_user_turns,
-                active_instruction_count=active_instruction_count,
-            )
+        if not summaries_only and self._scenario_llm_pool is not None and not self._circuit_blocks_summary_attempt():
+            try:
+                result = await self._llm_compact(
+                    messages, older, recent, message_capacity=capacity, decision=decision,
+                )
+                if result is not None:
+                    return result
+            except (CancellationRaised, RetractRaised):
+                raise
+            except TaskBudgetExceeded:
+                logger.warning("[ContextCompactor] No task budget for summarization")
+            except Exception:
+                self._consecutive_failures += 1
+                if self._consecutive_failures >= _MAX_CONSECUTIVE_FAILURES:
+                    self._circuit_opened_at = time.monotonic()
+                await self._emit_event("context_compaction_failed", {
+                    "consecutive_failures": self._consecutive_failures, "fallback": "retain_active_instructions",
+                })
+                logger.warning("[ContextCompactor] Summary failed (consecutive=%d)", self._consecutive_failures)
+        truncated = [boundary, *recent]
+        if estimate_message_tokens(truncated) > capacity >= estimate_message_tokens(messages):
+            return self._retained(messages, messages)
+        return self._retained(messages, truncated)
 
-        try:
-            return await self._llm_compact(
-                messages,
-                system_prompt,
-                decision=decision,
-                preserve_user_turns=preserve_user_turns,
-                active_instruction_count=active_instruction_count,
-            )
-        except (CancellationRaised, RetractRaised):
-            raise
-        except TaskBudgetExceeded:
-            logger.warning(
-                "[ContextCompactor] Task budget exhausted during summarization; using rule fallback"
-            )
-            return self._rule_based_compact(
-                messages,
-                preserve_user_turns=preserve_user_turns,
-                active_instruction_count=active_instruction_count,
-            )
-        except Exception:
-            self._consecutive_failures += 1
-            if self._consecutive_failures >= _MAX_CONSECUTIVE_FAILURES:
-                self._circuit_opened_at = time.monotonic()
-            await self._emit_event("context_compaction_failed", {
-                "consecutive_failures": self._consecutive_failures, "fallback": "retain_active_instructions",
-            })
-            logger.warning(
-                "[ContextCompactor] LLM compaction failed (consecutive=%d), falling back to rule-based",
-                self._consecutive_failures,
-            )
-            return self._rule_based_compact(
-                messages,
-                preserve_user_turns=preserve_user_turns,
-                active_instruction_count=active_instruction_count,
-            )
+    def _retained(
+        self, messages: list[dict[str, Any]], retained: list[dict[str, Any]],
+    ) -> CompactionResult:
+        changed = retained != messages
+        if changed:
+            self.invalidate_recorded_usage()
+        return CompactionResult(
+            compacted=changed,
+            messages=retained if changed else messages,
+            original_message_count=len(messages),
+            kept_message_count=len(retained),
+        )
 
     def _circuit_blocks_summary_attempt(self) -> bool:
         if self._consecutive_failures < _MAX_CONSECUTIVE_FAILURES:
@@ -431,71 +401,41 @@ class ContextCompactor:
     async def _llm_compact(
         self,
         messages: List[Dict[str, Any]],
-        system_prompt: str,
+        older_messages: list[dict[str, Any]],
+        recent_messages: list[dict[str, Any]],
         *,
-        preserve_user_turns: bool,
-        active_instruction_count: int = 1,
+        message_capacity: int,
         decision: ModelDecision | None = None,
-    ) -> CompactionResult:
-        """Summarise older messages via LLM and replace them."""
-        groups = (
-            _group_messages_by_user_turn(messages)
-            if preserve_user_turns
-            else _group_messages_by_round(messages)
-        )
-        if len(groups) <= 1:
-            return self._rule_based_compact(
-                messages,
-                preserve_user_turns=preserve_user_turns,
-                active_instruction_count=active_instruction_count,
-            )
-
-        # Split: older groups → summarise, recent groups → keep verbatim.
-        max_recent_groups = min(_KEEP_RECENT_ROUNDS, len(groups) - 1)
-        recent_groups = self._select_recent_groups(
-            groups,
-            max_groups=max_recent_groups,
-        )
-        older_messages, recent_messages = _split_active_context(
-            messages, _flatten_groups(recent_groups), active_instruction_count,
-        )
-        if not older_messages:
-            return self._rule_based_compact(
-                messages,
-                preserve_user_turns=preserve_user_turns,
-                active_instruction_count=active_instruction_count,
-            )
-
-        # Build human-readable conversation text for the summariser.
+    ) -> CompactionResult | None:
+        """Summarize only the part not retained verbatim."""
         conversation_text = compaction_prompt.render_summary_transcript(older_messages)
-        user_prompt = compaction_prompt.USER_TEMPLATE.format(conversation_text=conversation_text)
 
         await self._emit_event(
             "context_compacting",
             {
                 "older_message_count": len(older_messages),
                 "recent_message_count": len(recent_messages),
-                "estimated_tokens": _estimate_message_tokens(older_messages),
+                "estimated_tokens": estimate_message_tokens(older_messages),
             },
         )
 
         start = time.monotonic()
         await prepay_task_llm_calls()
-        summary_text = await self._call_summariser(user_prompt, decision=decision)
+        summary_text = await self._call_summariser(conversation_text, decision=decision)
         elapsed_ms = int((time.monotonic() - start) * 1000)
 
-        boundary_message: Dict[str, Any] = {
-            "role": _CONTEXT_BOUNDARY_ROLE,
-            "content": (
-                "[context compacted] The earlier conversation has been summarised. "
-                "Details below reflect the key context from the prior exchange.\n\n" + summary_text
-            ),
-        }
+        boundary_message = build_runtime_message(
+            ModelContextItemKind.COMPACTION_SUMMARY,
+            "[context compacted] The earlier conversation has been summarised. "
+            "Details below reflect the key context from the prior exchange.\n\n" + summary_text,
+        )
         compacted_messages = [boundary_message] + recent_messages
 
         self._consecutive_failures = 0
         self._circuit_opened_at = None
-        self._last_input_tokens = None  # Reset — message list changed.
+        if estimate_message_tokens(compacted_messages) > message_capacity:
+            return None
+        self.invalidate_recorded_usage()
 
         await self._emit_event(
             "context_compacted",
@@ -522,7 +462,7 @@ class ContextCompactor:
             kept_message_count=len(compacted_messages),
         )
 
-    async def _call_summariser(self, user_prompt: str, *, decision: ModelDecision | None = None) -> str:
+    async def _call_summariser(self, conversation_text: str, *, decision: ModelDecision | None = None) -> str:
         """Call the CONTEXT_COMPACT scenario model to produce a summary."""
         resolved = self._resolve_summary_model()
         budget = build_context_window_budget(resolved.context)
@@ -563,7 +503,7 @@ class ContextCompactor:
                 return response.content.strip()
 
         summary = await generate_cumulative_summary(
-            source_text=user_prompt,
+            source_text=conversation_text,
             system_prompt=system_prompt,
             input_capacity=budget.input_capacity,
             build_prompt=compaction_prompt.build_cumulative_summary_prompt,
@@ -597,92 +537,6 @@ class ContextCompactor:
         raise ValueError("No model is configured for context compaction")
 
     # -- Rule-based fallback --------------------------------------------------
-
-    def _rule_based_compact(
-        self,
-        messages: List[Dict[str, Any]],
-        *,
-        preserve_user_turns: bool = False,
-        active_instruction_count: int = 1,
-    ) -> CompactionResult:
-        """Drop oldest messages, keeping only the most recent ones."""
-        under_token_pressure = self._current_token_estimate(messages) >= self.compact_threshold
-        if len(messages) <= _RULE_KEEP_RECENT_MESSAGES and not under_token_pressure:
-            return CompactionResult(
-                compacted=False,
-                messages=messages,
-                original_message_count=len(messages),
-                kept_message_count=len(messages),
-            )
-
-        groups = (
-            _group_messages_by_user_turn(messages)
-            if preserve_user_turns
-            else _group_messages_by_round(messages)
-        )
-        _, kept = _split_active_context(
-            messages, self._select_recent_group_suffix(groups), active_instruction_count,
-        )
-        boundary: Dict[str, Any] = {
-            "role": _CONTEXT_BOUNDARY_ROLE,
-            "content": (
-                "[context truncated] Older messages have been removed to stay "
-                "within the context window. The most recent exchanges follow."
-            ),
-        }
-        compacted = [boundary] + kept
-        self._last_input_tokens = None
-
-        logger.info(
-            "[ContextCompactor] Rule-based compaction: %d → %d messages",
-            len(messages),
-            len(compacted),
-        )
-
-        return CompactionResult(
-            compacted=True,
-            messages=compacted,
-            original_message_count=len(messages),
-            kept_message_count=len(compacted),
-        )
-
-    def _select_recent_group_suffix(
-        self,
-        groups: list[list[dict[str, Any]]],
-    ) -> list[dict[str, Any]]:
-        return _flatten_groups(
-            self._select_recent_groups(
-                groups,
-                max_messages=_RULE_KEEP_RECENT_MESSAGES,
-            )
-        )
-
-    def _select_recent_groups(
-        self,
-        groups: list[list[dict[str, Any]]],
-        *,
-        max_groups: int | None = None,
-        max_messages: int | None = None,
-    ) -> list[list[dict[str, Any]]]:
-        if not groups:
-            return []
-        tail_token_budget = self._current_budget().recent_tail_tokens
-        selected_reversed: list[list[dict[str, Any]]] = []
-        selected_count = 0
-        for group in reversed(groups):
-            candidate_groups = list(reversed([*selected_reversed, group]))
-            candidate_messages = _flatten_groups(candidate_groups)
-            if selected_reversed and (
-                (max_groups is not None and len(selected_reversed) >= max_groups)
-                or (max_messages is not None and selected_count + len(group) > max_messages)
-                or _estimate_message_tokens(candidate_messages) > tail_token_budget
-            ):
-                break
-            selected_reversed.append(group)
-            selected_count += len(group)
-            if _estimate_message_tokens(candidate_messages) >= tail_token_budget:
-                break
-        return list(reversed(selected_reversed))
 
     async def _emit_event(self, stage: str, data: Dict[str, Any]) -> None:
         if self._on_event is not None:

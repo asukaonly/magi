@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from agent.agent_run_helpers import StubToolNames
+
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepState
 from magi.agent.execution.function_calling.tool_expansion import (
     apply_tool_expansion_from_results,
 )
 
 
-class _Registry:
+class _Registry(StubToolNames):
     _KNOWN_TOOLS = {"file_write", "verify", "weather"}
 
     def requestable_names(self, context):
@@ -17,7 +19,10 @@ class _Registry:
     def get_tool_info(self, name: str):  # type: ignore[no-untyped-def]
         if name not in self._KNOWN_TOOLS and not name.startswith("resident_"):
             return None
-        return {"name": name, "description": name, "parameters": []}
+        return {
+            "name": name, "description": name,
+            "input_schema": {"type": "object", "properties": {}, "required": []},
+        }
 
     def is_skill(self, name: str) -> bool:
         return False

@@ -10,6 +10,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from agent.permission_helpers import AllowAllPermissionGateway
+from agent.agent_run_helpers import StubToolNames
+
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
 from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepOutcome
@@ -24,7 +26,7 @@ from magi.llm.provider_bridge.models import ProviderUsage
 from magi.tools.schema import ToolResult
 
 
-class _Reads:
+class _Reads(StubToolNames):
     def __init__(self, case: str) -> None:
         self.case = case
         self.reads: list[str] = []
@@ -37,7 +39,10 @@ class _Reads:
 
     def get_tool_info(self, name):
         if name == "file_read":
-            return {"name": name, "description": "Read", "parameters": []}
+            return {
+                "name": name, "description": "Read",
+                "input_schema": {"type": "object", "properties": {}, "required": []},
+            }
 
     def get_tool(self, name):
         return SimpleNamespace(get_schema=lambda: SimpleNamespace(

@@ -106,8 +106,6 @@ async def test_only_one_extra_generation_for_a_blank_stop(monkeypatch, streaming
     ({"content": None, "safety": "blocked"}, "stop", {}),
     ({"content": None, "responses_replay": {}}, "stop", {}),
     ({"content": "<think>scrubbed</think>"}, "stop", {}),
-    ({"content": None, "function_call": {"name": "lookup", "arguments": "{"}}, "stop", {}),
-    ({"content": None}, "tool_calls", {}),
 ])
 async def test_do_not_retry_other_completions(streaming, message, finish, extra):
     result, requests, events, calls = await _chat(streaming, message, finish=finish, choice_fields=extra)
@@ -150,4 +148,18 @@ async def test_incomplete_native_arguments_are_neither_executed_nor_retried(stre
         await _chat(streaming, {"content": None, "tool_calls": [{
             "index": 0, "id": "call", "type": "function", "function": {"name": "lookup", "arguments": "{"},
         }]}, on_call=lambda: attempts.append(True))
+    assert attempts == [True]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize(("message", "finish"), [
+    ({"content": None, "function_call": {"name": "lookup", "arguments": "{"}}, "stop"),
+    ({"content": None}, "tool_calls"),
+])
+async def test_unresolved_native_action_is_a_protocol_failure_without_retry(streaming, message, finish):
+    from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError
+
+    attempts = []
+    with pytest.raises(UnexpectedToolCallError):
+        await _chat(streaming, message, finish=finish, on_call=lambda: attempts.append(True))
     assert attempts == [True]

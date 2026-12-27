@@ -5,13 +5,15 @@ from typing import Any
 
 import pytest
 
+from agent.agent_run_helpers import StubToolNames
+
 from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepState
 from magi.llm.model_context import ModelContextProfile
 from magi.llm.model_context import ResolvedModel
 
 
-class _ToolRegistry:
+class _ToolRegistry(StubToolNames):
     def __init__(self, descriptions: dict[str, str]) -> None:
         self._descriptions = descriptions
         self._skills: dict[str, Any] = {}
@@ -28,7 +30,7 @@ class _ToolRegistry:
         return {
             "name": name,
             "description": description,
-            "parameters": [],
+            "input_schema": {"type": "object", "properties": {}, "required": []},
         }
 
     def is_skill(self, name: str) -> bool:
@@ -247,6 +249,25 @@ async def test_prepare_context_never_drops_required_capability_tool() -> None:
 
 
 @pytest.mark.asyncio
+async def test_finalization_measures_its_instruction_without_displacing_working_context() -> None:
+    from magi.agent.execution.function_calling.responses import build_final_response_messages
+    from magi.utils.model_context_messages import build_working_context_message
+
+    host = _orchestrator({}, context_window=4_000, max_output_tokens=400)
+    messages = [{"role": "user", "content": "Finish"}, build_working_context_message("Active constraints")]
+    state = FunctionCallingStepState(messages=messages.copy(), effective_system_prompt="system", tools=[])
+    overhead = {"system_prompt": "system", "tools": []}
+    raw = host._measure_context_usage(state)
+    final = host._measure_context_usage(state, finalizing=True)
+    assert final.estimated_tokens > raw.estimated_tokens
+    assert final == host._context_compactor.measure_usage(
+        build_final_response_messages(messages), prompt_overhead=overhead,
+    )
+    assert await host._prepare_context_for_model(state, finalizing=True) is None
+    assert state.messages == messages
+
+
+@pytest.mark.asyncio
 async def test_final_response_budget_ignores_tools_not_sent_to_provider() -> None:
     descriptions = {"large-tool": "x" * 20_000}
     orchestrator = _orchestrator(
@@ -262,10 +283,10 @@ async def test_final_response_budget_ignores_tools_not_sent_to_provider() -> Non
     )
 
     with_tools = orchestrator._measure_context_usage(state)
-    without_tools = orchestrator._measure_context_usage(state, include_tools=False)
+    without_tools = orchestrator._measure_context_usage(state, finalizing=True)
     failure = await orchestrator._prepare_context_for_model(
         state,
-        include_tools=False,
+        finalizing=True,
     )
 
     assert with_tools.fits_input_capacity is False
@@ -440,3 +461,31 @@ async def test_context_pressure_never_exchanges_pins_for_unrelated_residents(req
     assert await orchestrator._prepare_context_for_model(state) is None
     assert {tool["function"]["name"] for tool in state.tools} == pins
     assert set(state.selected_tool_names) == pins
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finalizing", [False, True])
+async def test_compaction_accounts_for_fixed_prompt_before_choosing_raw_history(finalizing):
+    host = _orchestrator({}, context_window=8_192, max_output_tokens=768)
+    root = {"role": "user", "content": "Review receipts."}
+    history = [
+        m
+        for i in range(12)
+        for m in (
+            {"role": "assistant", "content": "", "tool_calls": [{"id": f"t{i}"}]},
+            {"role": "tool", "content": "record " * 30, "tool_call_id": f"t{i}"},
+        )
+    ]
+    state = FunctionCallingStepState(
+        messages=[root, *history],
+        effective_system_prompt="x" * 27_000,
+        tools=[],
+        iteration=1,
+    )
+    assert not host._measure_context_usage(state, finalizing=finalizing).fits_input_capacity
+    assert await host._prepare_context_for_model(state, finalizing=finalizing) is None
+    assert host._measure_context_usage(state, finalizing=finalizing).fits_input_capacity
+    assert state.messages[1] is root
+    remaining = state.messages[2:]
+    assert 2 <= len(remaining) < len(history)
+    assert len(remaining) % 2 == 0
+    assert remaining == history[-len(remaining):]

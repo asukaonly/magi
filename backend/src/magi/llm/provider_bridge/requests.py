@@ -16,7 +16,7 @@ from .logging import (
     summarize_raw_provider_response as _summarize_raw_provider_response,
     truncate_provider_response as _truncate_provider_response,
 )
-from .tool_protocol import anthropic_tool_options
+from .tool_protocol import UnexpectedToolCallError, anthropic_tool_options
 from .models import ProviderResponse
 from ..background_budget import require_model_capacity
 from ...config.models import ThinkingDepth
@@ -64,9 +64,9 @@ class _ProviderBridgeRequestHostProtocol(Protocol):
         self, kwargs: dict[str, Any], event_context: Optional[dict[str, Any]]
     ) -> dict[str, Any]: ...
 
-    def _parse_anthropic_response(self, response: Any) -> ProviderResponse: ...
+    def _parse_anthropic_response(self, response: Any, *, allow_calls: bool) -> ProviderResponse: ...
 
-    def _parse_openai_response(self, response: Any) -> ProviderResponse: ...
+    def _parse_openai_response(self, response: Any, *, allow_calls: bool) -> ProviderResponse: ...
 
     def _build_content_response(self, content: str) -> ProviderResponse: ...
 
@@ -230,10 +230,7 @@ class ProviderBridgeRequestMixin:
         capture_billing_context(request.event_context, anthropic_kwargs)
         response = await host.llm._client.messages.create(**anthropic_kwargs)
         RawProviderResponseLogger(host.llm, request.event_context).log_response(response)
-        if hasattr(response, "content"):
-            parsed_response = host._parse_anthropic_response(response)
-        else:
-            parsed_response = host._build_content_response("")
+        parsed_response = host._parse_anthropic_response(response, allow_calls=False)
         _log_provider_test_response(host, request.event_context, parsed_response)
         return parsed_response
 
@@ -269,7 +266,9 @@ class ProviderBridgeRequestMixin:
         raw_response_summary = _summarize_raw_provider_response(response)
         _log_openai_raw_response(host, request.event_context, raw_response_summary)
         try:
-            parsed_response = host._parse_openai_response(response)
+            parsed_response = host._parse_openai_response(response, allow_calls=False)
+        except UnexpectedToolCallError:
+            raise
         except Exception as exc:
             _log_openai_parse_error(
                 host,
@@ -396,7 +395,7 @@ class ProviderBridgeRequestMixin:
             capture_billing_context(event_context, anthropic_kwargs)
             response = await host.llm._client.messages.create(**anthropic_kwargs)
             RawProviderResponseLogger(host.llm, event_context).log_response(response)
-            return host._parse_anthropic_response(response)
+            return host._parse_anthropic_response(response, allow_calls=True)
 
         openai_messages = host._mark_message_cache_breakpoints(
             messages, host._convert_messages_to_openai(messages)
@@ -422,4 +421,4 @@ class ProviderBridgeRequestMixin:
             host.llm._client, provider=getattr(host.llm, "provider_name", ""), **kwargs
         )
         RawProviderResponseLogger(host.llm, event_context).log_response(response)
-        return host._parse_openai_response(response)
+        return host._parse_openai_response(response, allow_calls=True)

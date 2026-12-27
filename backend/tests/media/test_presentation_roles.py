@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from _shared.source_images import image_event, image_ref
-from magi.events.source_presentation import source_facts
+from magi.media.source_presentation import source_facts
 from magi.media.adapters import ObjectMediaSource
 from magi.memory.l2.experiences.reading_images import member_images
 from magi.timeline.assets import TimelineAssets

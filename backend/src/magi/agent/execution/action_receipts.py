@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
 from magi.i18n import catalog_reply_locale, get_current_language, t
+from magi.utils.path_utils import resolve_path_from_workspace
 
 from .action_binding import ActionReceipt
 from .action_claims import (
@@ -32,14 +32,15 @@ _TASK_OP = (
 )
 
 
-def _file_matches(target: str, receipt: ActionReceipt) -> bool:
+def _file_matches(target: str, receipt: ActionReceipt, *, display: bool) -> bool:
     if not target:
         return True
-    expected = Path(os.path.expanduser(target))
-    actual = Path(receipt.label if receipt.operation == "read_chat_attachment" else receipt.target)
-    if expected.is_absolute():
-        return actual == expected
-    return actual.parts[-len(expected.parts):] == expected.parts
+    if receipt.operation == "read_chat_attachment":
+        return target == receipt.label
+    actual = Path(receipt.target)
+    if display and target == actual.name:
+        return True
+    return actual == Path(resolve_path_from_workspace(target, workspace=receipt.workspace))
 
 
 def _clock(evidence: list[ToolExecutionEvidence], entry: ToolExecutionEvidence) -> tuple[float, str]:
@@ -66,7 +67,7 @@ def _task_matches(text: str, receipt: ActionReceipt) -> bool:
 
 
 def _matches(
-    goal: ActionGoal, receipt: ActionReceipt, *, reference: float, client_zone: str,
+    goal: ActionGoal, receipt: ActionReceipt, *, reference: float, client_zone: str, display: bool = False,
 ) -> bool:
     if receipt.kind != goal.kind or not receipt.confirmed:
         return False
@@ -76,7 +77,7 @@ def _matches(
         if body and body[1] != goal.target and hashlib.sha256(body[1].encode()).hexdigest() != receipt.content_digest:
             return False
     if goal.kind in {"file", "save"}:
-        if not _file_matches(goal.target, receipt):
+        if not _file_matches(goal.target, receipt, display=display):
             return False
         if goal.kind == "file":
             if re.search(r"第一行|first line", text, re.I) and receipt.offset != 0:
@@ -143,6 +144,15 @@ def _current(
     return [*latest.values(), *(_read_coverage(pages) for pages in reads.values() if pages)]
 
 
+def observed_file_reads(evidence: list[ToolExecutionEvidence]) -> tuple[ActionReceipt, ...]:
+    """Collect only current, fully displayed file revisions observed by this executor."""
+    return tuple(
+        receipt for receipt, source in _current(evidence, None)
+        if source.tool_name == "file_read" and receipt.operation == "file_read"
+        and receipt.version and receipt.offset == 0 and receipt.complete
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class ActionCoverage:
     verified: tuple[ActionGoal, ...]
@@ -192,7 +202,7 @@ def action_coverage(
                 if goal.kind == "reminder" and not matches_time(reply, receipt, reference=now, client_zone=zone):
                     continue
                 if (len(kinds) == 1 or goal.kind in {"send", "task"}) and any(
-                    not _matches(ActionGoal(goal.kind, "", target), receipt, reference=now, client_zone=zone)
+                    not _matches(ActionGoal(goal.kind, "", target), receipt, reference=now, client_zone=zone, display=True)
                     for target in explicit_targets(goal.kind, reply[:400])
                 ):
                     continue

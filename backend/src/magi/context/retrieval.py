@@ -14,7 +14,7 @@ from ..memory.l0.contracts import AttentionExchange
 from ..memory.model_egress import MemoryModelEgress
 from ..memory.person_references import resolve_person_references
 from ..memory.use_context import current_use
-from ..utils.model_context_messages import is_runtime_owned_context_message, runtime_message_provenance
+from ..utils.model_context_messages import is_dialogue_message, is_runtime_owned_context_message, runtime_message_provenance
 from .contracts import ChatAssociationRequest
 
 logger = logging.getLogger(__name__)
@@ -34,8 +34,10 @@ def recent_attention_exchanges(
             continue
         if origin.get("persona_id") != persona_id:
             break
+        if not is_dialogue_message(message):
+            continue
         role, content = message.get("role"), message.get("content")
-        if not isinstance(content, str) or not content.strip() or message.get("tool_calls"):
+        if not isinstance(content, str) or not content.strip():
             continue
         if role == "assistant":
             replies.setdefault(turn_id, content[:512])

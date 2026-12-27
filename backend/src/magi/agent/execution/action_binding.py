@@ -38,6 +38,7 @@ class ActionReceipt:
     version: str = ""
     range_end: int = 0
     content_digest: str = ""
+    workspace: str | None = None
 
 
 def _object(value: Any) -> Mapping[str, Any]:
@@ -87,7 +88,7 @@ def _file(
         end = offset + int(data.get("size") or 0)
         return ActionReceipt(
             "file", target, name, valid, offset=offset, range_end=end, version=_text(data.get("version")),
-            complete=data.get("is_complete") is True and end == data.get("total_size"),
+            complete=data.get("is_complete") is True and end == data.get("total_size"), workspace=workspace,
         )
     targets = data.get("validation_targets")
     row = _object(targets[0]) if isinstance(targets, list) and len(targets) == 1 else {}
@@ -108,7 +109,9 @@ def _file(
         valid = valid and _positive(count) and (count == 1 or args.get("replace_all") is True)
     content = args.get("content") if name == "file_write" else args.get("new_string")
     text_digest = hashlib.sha256(content.encode()).hexdigest() if isinstance(content, str) else ""
-    return ActionReceipt("save", target, name, valid, content_digest=text_digest)
+    return ActionReceipt(
+        "save", target, name, valid, version=digest if valid else "", content_digest=text_digest, workspace=workspace,
+    )
 
 
 def _task(

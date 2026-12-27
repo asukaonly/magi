@@ -7,7 +7,7 @@ from contextvars import Context
 from types import SimpleNamespace
 
 import pytest
-from agent.agent_run_helpers import run_agent
+from agent.agent_run_helpers import StubToolNames, run_agent
 
 from magi.agent.execution.function_calling import (
     ExecutionOutcome,
@@ -28,13 +28,16 @@ from magi.control.session_store import ControlSessionStore
 from magi.utils.model_context_messages import is_working_context_message
 
 
-class _FakeToolRegistry:
+class _FakeToolRegistry(StubToolNames):
     def is_skill(self, _tool_name: str) -> bool:
         return False
 
     def get_tool_info(self, name: str):
         if name == "noop_tool":
-            return {"name": name, "description": "Test tool", "parameters": []}
+            return {
+                "name": name, "description": "Test tool",
+                "input_schema": {"type": "object", "properties": {}, "required": []},
+            }
         return None
 
 

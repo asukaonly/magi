@@ -39,7 +39,6 @@ class CapabilitySelection:
 
     tools: list[str] = field(default_factory=list)
     reasoning: str = ""
-    task_hint: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(slots=True)

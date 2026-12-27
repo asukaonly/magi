@@ -6,7 +6,7 @@ from sqlite3 import OperationalError
 from unittest.mock import AsyncMock
 
 import pytest
-from agent.agent_run_helpers import run_agent
+from agent.agent_run_helpers import StubToolNames, run_agent
 
 from magi.agent.execution.function_calling import (
     FunctionCallingOrchestrator,
@@ -73,7 +73,7 @@ class _DummyLLMAdapter(LLMAdapter):
         return "openai"
 
 
-class _DummyToolRegistry:
+class _DummyToolRegistry(StubToolNames):
     def is_skill(self, name: str) -> bool:
         _ = name
         return False
@@ -82,7 +82,7 @@ class _DummyToolRegistry:
         return {
             "name": name,
             "description": "test tool",
-            "parameters": [],
+            "input_schema": {"type": "object", "properties": {}, "required": []},
         }
 
     def get_tool(self, name: str) -> Any:

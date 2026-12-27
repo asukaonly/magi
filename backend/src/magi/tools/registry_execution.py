@@ -179,7 +179,7 @@ class ToolRegistryExecutionMixin:
 
             scope_error = workspace_error(invocation.canonical_name, parameters, context.workspace)
             if scope_error:
-                return _failure_result(error=scope_error, error_code=ToolErrorCode.POLICY_BLOCKED)
+                return _failure_result(error=scope_error.message, error_code=scope_error.code)
 
             return await self._run_invocation(invocation, parameters, context, tool_name)
         finally:

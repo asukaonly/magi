@@ -143,11 +143,6 @@ class FunctionCallingPostprocessor:
         }
         if tool_name == "memory_query":
             payload["context_role"] = "personal_recall_result"
-        if error_code == "AMBIGUOUS_SCOPE":
-            payload["recovery_guidance"] = (
-                "The previous scan was blocked because the target location is ambiguous outside the current workspace. "
-                "Ask the user for an explicit path or use web-search before attempting another external local scan."
-            )
         data = getattr(result, "data", None)
         selected: dict[str, list[Any]] = {}
         if tool_name == "memory_query" and isinstance(data, dict) and isinstance(data.get("recall"), dict):

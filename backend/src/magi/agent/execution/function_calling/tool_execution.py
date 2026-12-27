@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from magi.core.tool_scope import run_allows_tool
 
+import json
 import logging
 import time
 from typing import Any, cast
@@ -20,12 +21,14 @@ from ._tool_execution_contracts import (
 )
 from .types import ToolCall, ToolCallResult
 from magi.skills.allowed_tools_rules import ToolRule
-from magi.utils.model_context_messages import is_runtime_owned_context_message
+from magi.utils.model_context_messages import is_dialogue_message
 
 logger = logging.getLogger(__name__)
 
 
 _MEMORY_QUERY_CONTEXT_TURNS = 4
+_PARENT_DIALOGUE_MAX_MESSAGES = 20
+_PARENT_DIALOGUE_MAX_CHARS = 12_000
 
 
 def _coerce_message_text(content: Any) -> str:
@@ -69,13 +72,11 @@ def _inject_memory_query_context(
     found_current_turn = False
     enriched_turns: list[dict[str, Any]] = []
     for msg in reversed(recent_messages):
-        if not isinstance(msg, dict) or is_runtime_owned_context_message(msg):
+        if not isinstance(msg, dict) or not is_dialogue_message(msg):
             continue
         role = str(msg.get("role") or "").strip()
         if not found_current_turn:
             found_current_turn = role == "user"
-            continue
-        if role not in {"user", "assistant"} or (role == "assistant" and msg.get("tool_calls")):
             continue
         text = _coerce_message_text(msg.get("content"))
         if not text:
@@ -104,28 +105,30 @@ def _inject_memory_query_context(
 
 
 def _parent_dialogue(messages: list[dict[str, Any]] | None) -> str:
-    """Freeze bounded dialogue before awaiting admission. Exclude runtime and tool content."""
-    lines: list[str] = []
-    remaining = 12_000
+    """Freeze a suffix of complete, attributed dialogue without expanding child access."""
+    records: list[str] = []
+    remaining = _PARENT_DIALOGUE_MAX_CHARS - 2  # Array brackets.
+    complete_count = 0
     for message in reversed(messages or ()):
-        role = message.get("role")
-        if (role not in {"user", "assistant"} or message.get("tool_calls")
-                or is_runtime_owned_context_message(message)):
+        if not is_dialogue_message(message):
             continue
+        role = message["role"]
         content = message.get("content")
-        if not isinstance(content, (str, list)):
-            continue
-        text = _coerce_message_text(content)
+        text = _coerce_message_text(content) if isinstance(content, (str, list)) else ""
         if not text:
+            if role == "user":
+                break
             continue
-        prefix = f"{role}: "
-        if remaining <= len(prefix):
+        record = json.dumps({"role": role, "content": text}, ensure_ascii=False, separators=(",", ":"))
+        remaining -= len(record) + (1 if records else 0)
+        if remaining < 0:
             break
-        lines.append(prefix + text[-(remaining - len(prefix)):])
-        remaining -= len(lines[-1]) + 1
-        if remaining <= 0 or len(lines) == 20:
+        records.append(record)
+        if role == "user":
+            complete_count = len(records)
+        if len(records) == _PARENT_DIALOGUE_MAX_MESSAGES:
             break
-    return "\n".join(reversed(lines))
+    return "[" + ",".join(reversed(records[:complete_count])) + "]" if complete_count else ""
 
 
 def _prepare_registered_tool_execution_request(

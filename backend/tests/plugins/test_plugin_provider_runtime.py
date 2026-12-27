@@ -20,6 +20,7 @@ from magi.llm.factory import create_llm_adapter, create_scenario_llm_pool
 from magi.config import AppConfig
 from magi.config.models import LLMSelectionSettings, LLMScenario
 from magi.llm.provider_bridge import LLMProviderBridge
+from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError
 from magi.plugins.providers import PluginProviderRegistry
 from magi.tools.code_agent.adapters.base import CancelToken
 from magi.tools.code_agent.contracts import DelegateConstraints, DelegateRequest
@@ -58,7 +59,8 @@ class ModelProvider:
         self.requests.append(request)
         try:
             yield ModelEvent(kind="text", delta="Hello")
-            yield ModelEvent(kind="tool_call", tool_call=self.result.tool_calls[0])
+            for call in self.result.tool_calls:
+                yield ModelEvent(kind="tool_call", tool_call=call)
             yield ModelEvent(kind="completed", result=self.result)
         finally:
             self.closed += 1
@@ -93,12 +95,18 @@ async def test_factory_and_actual_bridge_preserve_sdk_tool_calls_and_streams(pro
     assert provider.requests[0].identity.principal_id == "local_user"
     assert provider.requests[0].messages[0]["role"] == "system"
     streamed = await adapter.stream_tool_response(
-        messages=[{"role": "user", "content": "Question"}]
+        messages=[{"role": "user", "content": "Question"}],
+        tools=[{"name": "lookup", "input_schema": {"type": "object"}}],
     )
     assert (
         streamed.has_tool_calls
         and streamed.provider_response.tool_calls[0].name == "lookup"
     )
+    with pytest.raises(UnexpectedToolCallError) as caught:
+        async for _ in bridge.chat_response_stream("", [{"role": "user", "content": "Question"}]):
+            pass
+    assert caught.value.usage.total_tokens == 12
+    provider.result = provider.result.model_copy(update={"tool_calls": []})
     events = [
         event
         async for event in bridge.chat_response_stream(
@@ -107,7 +115,7 @@ async def test_factory_and_actual_bridge_preserve_sdk_tool_calls_and_streams(pro
     ]
     assert [event.text for event in events if event.kind == "text_delta"] == ["Hello"]
     assert [event.kind for event in events].count("done") == 1
-    assert provider.closed == 2
+    assert provider.closed == 3
     dispose()
     with pytest.raises(RuntimeError, match="revoked"):
         await adapter.chat([{"role": "user", "content": "Again"}])
@@ -193,6 +201,9 @@ async def test_persisted_selection_resolves_plugin_provider_without_native_crede
         provider_id="account:model", model="test-model"
     )
     pool = create_scenario_llm_pool(config, provider_registry=registry)
+    with pytest.raises(UnexpectedToolCallError):
+        await pool.get(LLMScenario.CORE).chat([])
+    provider.result = provider.result.model_copy(update={"tool_calls": []})
     assert await pool.get(LLMScenario.CORE).chat([]) == "Hello"
     config.llm.selections["embedding"] = config.llm.selections["core"]
     with pytest.raises(ValueError, match="embeddings"):
@@ -286,3 +297,45 @@ async def test_truncated_plugin_stream_never_announces_completed_tool(providers)
     assert provider.closed == 1
     with pytest.raises(OutputLimitReached):
         await LLMProviderBridge(adapter).chat_response("system", [])
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entry", ["bridge", "chat", "generate"])
+async def test_early_close_releases_plugin_stream_immediately(providers, entry):
+    registry, _ = providers
+    provider = ModelProvider()
+    registry.register(
+        plugin_id="test", connection_id="account", kind="model", provider_id="preview", implementation=provider,
+    )
+    adapter = create_llm_adapter(provider_type="preview", api_key="", model="test", provider_registry=registry)
+    if entry == "bridge":
+        stream = LLMProviderBridge(adapter).chat_response_stream("system", [])
+        assert (await anext(stream)).kind == "text_delta"
+    else:
+        stream = adapter.chat_stream([]) if entry == "chat" else adapter.generate_stream("test")
+        assert await anext(stream) == "Hello"
+    await stream.aclose()
+    assert provider.closed == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tools", [False, True])
+async def test_abandoned_plugin_action_cannot_publish_success(providers, tools):
+    registry, _ = providers
+
+    class Inconsistent(ModelProvider):
+        async def stream(self, request):
+            yield ModelEvent(kind="tool_call", tool_call=self.result.tool_calls[0])
+            yield ModelEvent(kind="completed", result=self.result.model_copy(update={"tool_calls": []}))
+
+    registry.register(
+        plugin_id="test", connection_id="account", kind="model", provider_id="partial", implementation=Inconsistent(),
+    )
+    adapter = create_llm_adapter(provider_type="partial", api_key="", model="test", provider_registry=registry)
+    bridge = LLMProviderBridge(adapter)
+    with pytest.raises(UnexpectedToolCallError) as caught:
+        if tools:
+            await bridge.chat_with_tools_stream("system", [], [{"name": "lookup"}])
+        else:
+            async for _ in bridge.chat_response_stream("system", []):
+                pass
+    assert caught.value.usage.total_tokens == 12

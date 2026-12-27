@@ -120,17 +120,11 @@ def _web_search_examples() -> list[dict[str, Any]]:
 
 def _web_search_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["网络检索", "上网", "公开网页", "新闻资讯"],
         "task_intents": ["research_external"],
         "domains": ["web"],
         "operations": ["discover"],
         "query_shapes": ["topic_query", "time_bounded_query"],
-        "followed_by": ["web-fetch"],
-        "avoid_task_intents": [
-            "verify_source_claim",
-            "apply_change",
-            "clarify_requirement",
-        ],
-        "cost": "cheap",
         "tool_hint": "Use first for broad web discovery and source collection; follow with web-fetch only when article details or verification are needed.",
     }
 

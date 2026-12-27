@@ -139,7 +139,7 @@ def test_child_reasoning_is_bounded_by_parent_and_remaining_escalations() -> Non
 
     parent = ReasoningPolicy.from_preference(ReasoningPreference.AUTO)
     state = ReasoningState.start(parent)
-    assert state.escalate(parent, reason="validation_failed")
+    assert state.escalate(parent, reason="validation_failed", resolve=lambda depth: depth)
     child = resolve_child_reasoning_policy(
         preset=ChildRunPreset.REVIEW,
         parent_policy=parent,
@@ -148,6 +148,11 @@ def test_child_reasoning_is_bounded_by_parent_and_remaining_escalations() -> Non
     assert child.initial_depth is ThinkingDepth.MEDIUM
     assert child.maximum_depth is ThinkingDepth.HIGH
     assert child.max_escalations == 1
+    review = ReasoningState.start(child)
+    assert not review.escalate(child, reason="validation_failed", resolve=lambda _: ThinkingDepth.NONE)
+    assert review.escalation_count == 0
+    assert review.escalate(child, reason="validation_failed", resolve=lambda depth: depth)
+    assert review.effective_depth is ThinkingDepth.HIGH and review.escalation_count == 1
 
 
 def test_child_prompt_separates_stable_rules_from_dynamic_assignment() -> None:
@@ -409,3 +414,45 @@ async def test_foreground_success_is_partial_when_the_loop_exhausts_its_budget()
     assert not delivered.success
     assert delivered.data["status"] == delivered.data["result"]["result_status"] == "partial"
     assert delivered.data["result"]["records"] == [{"id": 1}]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reported", ["failed", "partial"])
+async def test_foreground_missing_delivery_keeps_only_the_gap(reported):
+    from magi.agent.execution.function_calling.types import ExecutionOutcome
+
+    run = _state()
+    coordinator = ChildRunCoordinator()
+    outcome = ExecutionOutcome(status="completed", delivery_status="none", content=json.dumps({
+        "result_status": reported, "summary": "Unconfirmed answer", "records": [{"id": 1}],
+        "findings": [{"title": "Claim", "detail": "Unconfirmed"}],
+        "evidence": [{"path": "a", "detail": "Unconfirmed"}],
+        "gaps": ["No file selected"], "next_steps": ["Ask which file"],
+        "failure_reason": "NO_SOURCE" if reported == "failed" else None,
+    }))
+    await coordinator._handle_worker_outcome(run, outcome)
+    delivered = coordinator._build_run_result(run)
+    assert not delivered.success and delivered.data["status"] == "failed"
+    result = delivered.data["result"]
+    assert result["delivery_status"] == "none" and result["result_status"] == "failed"
+    assert result["gaps"] == ["No file selected"] and result["next_steps"] == ["Ask which file"]
+    assert not any(result[key] for key in ("findings", "records", "evidence", "artifacts", "verification"))
+    assert "Unconfirmed" not in json.dumps(delivered.data)
+    assert not run.observed_reads
+
+
+@pytest.mark.parametrize("status,delivery,applied,uncertain", [
+    ("completed", "none", 1, 0), ("completed", "none", 0, 1),
+    ("completed", "unknown", 0, 0), ("completed", "uncertain", 0, 0),
+    ("blocked", "none", 0, 0), ("cancelled", "none", 0, 0), ("retracted", "none", 0, 0),
+])
+def test_unsettled_children_cannot_return_even_a_structured_gap(status, delivery, applied, uncertain):
+    from magi.agent.execution.child_result import child_delivery
+    from magi.agent.execution.evidence import EffectCounts
+    from magi.agent.execution.function_calling.types import ExecutionOutcome
+
+    outcome = ExecutionOutcome(status=status, delivery_status=delivery,
+        effects=EffectCounts(applied=applied, uncertain=uncertain), content=json.dumps({
+            "result_status": "partial", "summary": "Not delivered", "records": [],
+            "findings": [], "evidence": [], "gaps": ["No file selected"], "next_steps": [],
+        }))
+    assert child_delivery(ChildRunPreset.READ_ONLY, outcome) is None

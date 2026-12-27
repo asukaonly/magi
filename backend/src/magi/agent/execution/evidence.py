@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 import re
 import time
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from typing import Any
 from uuid import uuid4
+
+from magi.tools.file_validation import is_plain_document
 
 from .action_binding import ActionReceipt
 from .contracts import EvidenceRef
@@ -140,17 +143,20 @@ class EffectCounts:
         )
 
 
+def _is_validation(item: ToolExecutionEvidence) -> bool:
+    """A tool cannot qualify as a verifier by returning a similar payload."""
+    return item.tool_name == "verify" or has_inline_validation(item)
+
+
 def successful_validation_evidence(
     evidence: list[ToolExecutionEvidence],
-    *,
-    validation_tool_names: frozenset[str],
 ) -> list[ToolExecutionEvidence]:
     """Retain independently passing targets, including those in mixed batches."""
 
     return [
         item
         for item in evidence
-        if (item.tool_name in validation_tool_names or has_inline_validation(item))
+        if _is_validation(item)
         and item.success
         and any(validation_check_passed(row) for row in validation_checks(item))
     ]
@@ -158,32 +164,28 @@ def successful_validation_evidence(
 
 def failed_validation_evidence(
     evidence: list[ToolExecutionEvidence],
-    *,
-    validation_tool_names: frozenset[str],
 ) -> list[ToolExecutionEvidence]:
     """Return validation calls that failed or reported invalid outputs."""
 
     return [
         item
         for item in evidence
-        if (item.tool_name in validation_tool_names or has_inline_validation(item))
+        if _is_validation(item)
         and (not item.success or _result_reports_validation_failure(item.result))
     ]
 
 
 def inconclusive_validation_evidence(
     evidence: list[ToolExecutionEvidence],
-    *,
-    validation_tool_names: frozenset[str],
 ) -> list[ToolExecutionEvidence]:
     """Return validation calls that completed without checking every target."""
 
     return [
         item
         for item in evidence
-        if (item.tool_name in validation_tool_names or has_inline_validation(item))
+        if _is_validation(item)
         and item.success
-        and _result_reports_validation_inconclusive(item.result)
+        and _result_reports_validation_inconclusive(item)
     ]
 
 
@@ -210,9 +212,10 @@ def _result_reports_validation_failure(value: Any) -> bool:
     return value.get("success") is False
 
 
-def _result_reports_validation_inconclusive(value: Any) -> bool:
+def _result_reports_validation_inconclusive(evidence: ToolExecutionEvidence) -> bool:
     """Return whether structured validation completed without checking every target."""
 
+    value = evidence.result
     if not isinstance(value, dict):
         return True
     if value.get("validation_status") == "inconclusive":
@@ -223,8 +226,8 @@ def _result_reports_validation_inconclusive(value: Any) -> bool:
             count = summary.get(key)
             if isinstance(count, (int, float)) and count > 0:
                 return True
-    results = value.get("results")
-    if not isinstance(results, list) or not results:
+    results = _validation_rows(evidence)
+    if not results:
         return True
     return any(
         not isinstance(item, dict)
@@ -256,16 +259,43 @@ def _has_check_identity(row: dict[str, Any]) -> bool:
     )
 
 
+_FILE_PUBLICATIONS = frozenset({"file_write", "file_edit"})
+_INLINE_FILE_CHECKS = _FILE_PUBLICATIONS | {"file_rollback"}
+
+
 def has_inline_validation(item: ToolExecutionEvidence) -> bool:
     """Only built-in mutation receipts may verify their own saved state."""
-    return item.tool_name in {"system-settings", "file_rollback"} and bool(validation_checks(item))
+    if item.tool_name == "system-settings":
+        return bool(validation_checks(item))
+    return has_inline_file_validation(item)
+
+
+def has_inline_file_validation(item: ToolExecutionEvidence) -> bool:
+    return item.tool_name in _INLINE_FILE_CHECKS and bool(validation_checks(item))
+
+
+def _validation_rows(item: ToolExecutionEvidence) -> list[Any]:
+    if item.tool_name not in _FILE_PUBLICATIONS:
+        results = item.result.get("results") if isinstance(item.result, dict) else None
+        return results if isinstance(results, list) else []
+
+    # A save receipt binds the authorized operation to the published bytes.
+    # Ignore arbitrary check-shaped data in the payload of a file mutation.
+    return [
+        {
+            "path": receipt.target, "status": "pass", "verifier": "text.readback",
+            "check_kind": "readback", "content_sha256": receipt.version,
+        }
+        for receipt in item.action_receipts
+        if item.success and not item.uncertain and receipt.kind == "save"
+        and receipt.operation == item.tool_name and receipt.confirmed and receipt.version
+        and is_plain_document(Path(receipt.target))
+    ]
 
 
 def validation_checks(item: ToolExecutionEvidence) -> list[dict[str, Any]]:
     """Return structured per-target checks, without interpreting summary prose."""
-    if not isinstance(item.result, dict) or not isinstance(item.result.get("results"), list):
-        return []
-    return [row for row in item.result["results"] if isinstance(row, dict)]
+    return [row for row in _validation_rows(item) if isinstance(row, dict)]
 
 
 def validation_check_passed(row: dict[str, Any]) -> bool:

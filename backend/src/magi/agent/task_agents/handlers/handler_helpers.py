@@ -92,35 +92,6 @@ def append_static_blocks_before_cache_boundary(
     return "\n\n".join(parts)
 
 
-def build_scope_guidance_block(task_hint: dict | None) -> str:
-    if not isinstance(task_hint, dict) or not task_hint:
-        return ""
-
-    target_locality = str(task_hint.get("target_locality") or "").strip()
-    preferred_resolution_order = str(task_hint.get("preferred_resolution_order") or "").strip()
-    requires_clarification = bool(task_hint.get("requires_clarification"))
-    if not any([target_locality, preferred_resolution_order, requires_clarification]):
-        return ""
-
-    lines = [
-        "# Scope Guidance",
-        "Treat the current workspace as the default search boundary unless the user explicitly names another path.",
-    ]
-    if target_locality:
-        lines.append(f"Target locality: {target_locality}")
-    if preferred_resolution_order:
-        lines.append(f"Preferred resolution order: {preferred_resolution_order}")
-    if requires_clarification:
-        lines.append(
-            "If leaving the workspace would be required and the target location is still ambiguous, ask the user for a path or use web-search before any external local scan."
-        )
-    elif target_locality == "web":
-        lines.append(
-            "Prefer web-search or web-fetch over local repo discovery unless the user explicitly points to a local path."
-        )
-    return "\n".join(lines)
-
-
 def resolve_execution_workspace(request: PreparedAgentRunRequest) -> str | None:
     prompt_context = getattr(request, "prompt_context", None)
     runtime_system = getattr(prompt_context, "runtime_system", None)

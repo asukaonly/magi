@@ -4,7 +4,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from agent.agent_run_helpers import run_agent
+from agent.agent_run_helpers import StubToolNames, run_agent
 from agent.permission_helpers import AllowAllPermissionGateway
 
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
@@ -26,12 +26,15 @@ from magi.utils.model_context_messages import (
 )
 
 
-class _FakeToolRegistry:
+class _FakeToolRegistry(StubToolNames):
     def is_skill(self, _tool_name: str) -> bool:
         return False
 
     def get_tool_info(self, name: str):  # type: ignore[no-untyped-def]
-        return {"name": name, "description": name, "parameters": []}
+        return {
+            "name": name, "description": name,
+            "input_schema": {"type": "object", "properties": {}, "required": []},
+        }
 
     def get_tool(self, tool_name: str):  # type: ignore[no-untyped-def]
         schema = SimpleNamespace(
@@ -54,7 +57,7 @@ class _MemoryToolRegistry(_FakeToolRegistry):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("draft", ["## Draft agenda\nConfirm deployment and acceptance.", ""])
-async def test_tool_call_draft_visibility_is_explained_after_results(monkeypatch, draft) -> None:
+async def test_tool_call_draft_stays_with_the_call_without_adding_a_save_request(monkeypatch, draft) -> None:
     from unittest.mock import AsyncMock
 
     orchestrator = _build_orchestrator()
@@ -86,14 +89,10 @@ async def test_tool_call_draft_visibility_is_explained_after_results(monkeypatch
     assert outcome.status == "continue"
     assistant = next(message for message in state.messages if message.get("tool_calls"))
     assert assistant["content"] == draft
-    if draft:
-        assert state.messages[-2]["role"] == "tool"
-        assert is_working_context_message(state.messages[-1])
-        assert "temporary progress note" in state.messages[-1]["content"]
-        assert "save the usable draft" in state.messages[-1]["content"]
-        assert state.model_context_port.commit.call_args.kwargs["messages"][-1] == state.messages[-1]
-    else:
-        assert state.messages[-1]["role"] == "tool"
+    assert state.messages[-2] == assistant
+    assert state.messages[-1]["role"] == "tool"
+    assert state.messages[-1]["tool_call_id"] == call.id
+    assert state.model_context_port.commit.call_args.kwargs["messages"] == state.messages
 
 
 def _build_orchestrator() -> FunctionCallingOrchestrator:
@@ -320,7 +319,6 @@ def test_build_step_state_materializes_typed_context_before_current_user() -> No
     working_context = step_state.messages[-2]
     assert str(working_context["content"]).startswith("<working_context>\n")
     assert "retrieved memory for this run" in str(working_context["content"])
-    assert "Tool recovery rules:" not in str(working_context["content"])
     assert str(working_context["content"]).endswith("\n</working_context>")
     assert step_state.messages[-1] == {"role": "user", "content": "current"}
 
@@ -736,8 +734,9 @@ async def test_ephemeral_context_drop_survives_message_reindexing_after_compacti
     )
     assert any(is_launch_context_message(message) for message in state.messages)
 
+    from magi.utils.model_context_messages import ModelContextItemKind, build_runtime_message
     state.messages[:] = [
-        {"role": "user", "content": "[context truncated] Older messages removed."},
+        build_runtime_message(ModelContextItemKind.COMPACTION_SUMMARY, "[context truncated] Older messages removed."),
         *state.messages,
     ]
 
@@ -839,8 +838,6 @@ async def test_step_executor_executes_one_llm_decision_and_one_tool_batch(monkey
         "tool",
     ]
     assert "Runtime expression policy" not in str(step_state.messages)
-    assert "Tool recovery rules:" not in step_state.effective_system_prompt
-    assert "Tool recovery rules:" not in str(step_state.messages)
     assert context_commits == [
         ["user"],
         ["user", "assistant"],
@@ -849,7 +846,7 @@ async def test_step_executor_executes_one_llm_decision_and_one_tool_batch(monkey
 
 
 @pytest.mark.asyncio
-async def test_step_executor_injects_tool_recovery_guidance_once_on_tool_failure(
+async def test_step_executor_returns_failure_to_the_model_as_an_observation(
     monkeypatch,
 ) -> None:
     orchestrator = _build_orchestrator()
@@ -922,9 +919,10 @@ async def test_step_executor_injects_tool_recovery_guidance_once_on_tool_failure
     )
 
     assert outcome.status == "continue"
-    assert step_state.tool_recovery_guidance_emitted is True
-    assert is_working_context_message(step_state.messages[-1])
-    assert "Tool recovery rules:" in str(step_state.messages[-1]["content"])
+    assert [message["role"] for message in step_state.messages] == ["user", "assistant", "tool"]
+    failure = step_state.messages[-1]
+    assert failure["tool_call_id"] == "call_fail_1"
+    assert json.loads(failure["content"])["error_code"] == "TIMEOUT"
 
 
 @pytest.mark.asyncio
@@ -1014,7 +1012,11 @@ async def test_step_executor_serializes_tool_messages_without_ascii_escaping(mon
 async def test_step_executor_appends_tools_recommended_by_find_relevant_tools(monkeypatch) -> None:
     orchestrator = _build_orchestrator()
     orchestrator.tool_registry = SimpleNamespace(
-        get_tool_info=lambda name: {"name": name, "description": f"{name} desc", "category": "test", "parameters": []}
+        exported_tool_name=StubToolNames.exported_tool_name,
+        get_tool_info=lambda name: {
+            "name": name, "description": f"{name} desc", "category": "test",
+            "input_schema": {"type": "object", "properties": {}, "required": []},
+        }
         if name in {"memory_query", "find-relevant-tools", "weather"}
         else None,
         requestable_names=lambda context: {"memory_query", "find-relevant-tools", "weather"},

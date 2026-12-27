@@ -8,7 +8,27 @@ from magi.agent.execution.context_fingerprint import stable_hash
 from magi.agent.execution.function_calling.types import ToolCallResult
 from magi.agent.execution.tool_effects import ToolEffectReplayPolicy
 from magi.agent.execution.tool_metadata import ToolCapabilityMetadata, ToolEffectClass
-from magi.agent.execution.tool_progress import ToolProgress
+from magi.agent.execution.tool_progress import ToolProgress, tool_attempt_fingerprint
+
+
+def test_attempt_identity_uses_only_declared_optional_defaults_without_conflating_types():
+    schema = {
+        "properties": {
+            "mode": {"default": "overwrite"}, "path": {"default": "required.txt"},
+            "create_dirs": {"default": False}, "extra": True,
+        },
+        "required": ["path"],
+    }
+    original = {"content": "private"}
+    key = tool_attempt_fingerprint("write", original, schema)
+    assert original == {"content": "private"} and "private" not in key
+    assert key == tool_attempt_fingerprint("write", dict(original, mode="overwrite", create_dirs=False), schema)
+    for change in [
+        {"mode": "append"}, {"content": "new"}, {"create_dirs": 0}, {"create_dirs": True},
+        {"path": "required.txt"}, {"extra": False}, {"other": None},
+    ]:
+        assert key != tool_attempt_fingerprint("write", {**original, **change}, schema)
+    assert key != tool_attempt_fingerprint("edit", original, schema)
 
 
 def _read(target, data=None, *, error=None, call_id="new"):

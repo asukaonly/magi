@@ -7,7 +7,7 @@ This module centralizes API differences between OpenAI-compatible models
 
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, AsyncIterator, Dict, List, Optional
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from magi.core.deadline import current_deadline
 from magi.core.model_priority import LLMRequestPriority, effective_model_priority
@@ -20,7 +20,7 @@ from ..concurrency_limiter import (
     LLMConcurrencyLimiter,
     get_llm_concurrency_limiter,
 )
-from ..streaming_events import LLMStreamEvent
+from ..streaming_events import LLMStreamEvent, emit_stream_event
 from .models import (
     ProviderResponse,
     ProviderToolCall as ProviderToolCall,
@@ -31,6 +31,7 @@ from .logging import log_provider_call_failure
 from .options import ProviderBridgeOptionsMixin
 from .requests import ProviderBridgeRequestMixin
 from .responses import ProviderBridgeResponseMixin
+from .tool_protocol import UnexpectedToolCallError, require_tool_channel
 from .streaming import (
     ProviderBridgeChatStreamingMixin,
     ProviderBridgeToolStreamingMixin,
@@ -163,7 +164,7 @@ class LLMProviderBridge:
         event_context: Optional[Dict[str, Any]] = None,
         thinking_depth: ThinkingDepth | None = None,
         priority: LLMRequestPriority | str | int | None = LLMRequestPriority.HIGH,
-    ) -> AsyncIterator[LLMStreamEvent]:
+    ) -> AsyncGenerator[LLMStreamEvent, None]:
         started_at = time.time()
         event_context = attribute_model_work(event_context)
         stream = self._operations.chat_response_stream(
@@ -182,7 +183,7 @@ class LLMProviderBridge:
                 yield event
         except Exception as exc:
             await self._record_chat_failure(
-                exc, started_at, event_context, messages, operation="chat_stream"
+                exc, started_at, event_context, messages, operation="chat_stream", streaming=True
             )
             raise
         finally:
@@ -269,7 +270,7 @@ class LLMProviderBridge:
                 before_dispatch=before_dispatch,
             )
             await self._record_chat_success(
-                provider_response, started_at, depth, event_context, messages
+                provider_response, started_at, depth, event_context, messages, allow_calls=False
             )
             return provider_response
         except ModelWaitExpired:
@@ -327,7 +328,7 @@ class LLMProviderBridge:
                 priority=priority,
             )
             await self._record_chat_success(
-                provider_response, started_at, depth, event_context, messages
+                provider_response, started_at, depth, event_context, messages, allow_calls=True
             )
             return provider_response
         except Exception as exc:
@@ -423,10 +424,16 @@ class LLMProviderBridge:
         thinking_depth: ThinkingDepth,
         event_context: Optional[Dict[str, Any]],
         messages: List[Dict[str, Any]],
+        *,
+        allow_calls: bool,
     ) -> None:
         metadata = provider_response.metadata or {}
         if metadata.get("finish_reason") in {"length", "max_tokens"}:
             raise OutputLimitReached(provider_response.usage)
+        require_tool_channel(
+            metadata.get("finish_reason"), provider_response.usage,
+            has_calls=bool(provider_response.tool_calls), allow_calls=allow_calls,
+        )
         latency_ms = int((time.time() - started_at) * 1000)
         self._operations._attach_trace_metrics(
             provider_response=provider_response,
@@ -454,12 +461,15 @@ class LLMProviderBridge:
         messages: List[Dict[str, Any]],
         *,
         operation: str,
+        streaming: bool = False,
     ) -> None:
+        if streaming and isinstance(exc, UnexpectedToolCallError):
+            await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label="unexpected_tool_call"))
         if isinstance(exc, (ModelDispatchRejected, BackgroundBudgetExceededError)):
             # A rejected payload must not enter provider diagnostics or usage previews.
             return
         latency_ms = int((time.time() - started_at) * 1000)
-        usage = None
+        usage = exc.usage if isinstance(exc, UnexpectedToolCallError) else None
         if isinstance(exc, OutputLimitReached):
             if exc.usage_format == "openai":
                 exc.usage = self._operations._extract_openai_stream_usage(exc.usage)
@@ -573,12 +583,12 @@ class LLMProviderBridge:
                 priority=priority,
             )
             await self._record_chat_success(
-                result.provider_response, started_at, depth, event_context, messages
+                result.provider_response, started_at, depth, event_context, messages, allow_calls=True
             )
             return result
         except Exception as exc:
             await self._record_chat_failure(
-                exc, started_at, event_context, messages, operation="chat_with_tools_stream"
+                exc, started_at, event_context, messages, operation="chat_with_tools_stream", streaming=True
             )
             raise
 

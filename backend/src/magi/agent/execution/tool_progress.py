@@ -43,6 +43,17 @@ def _model_observation(text: str | None) -> Any:
     return text
 
 
+def tool_attempt_fingerprint(name: str, arguments: dict[str, Any], schema: dict[str, Any]) -> str:
+    """Compare attempts under the offered defaults without modifying the invocation."""
+    required = schema.get("required", ())
+    defaults = {
+        key: field["default"]
+        for key, field in schema.get("properties", {}).items()
+        if isinstance(field, dict) and "default" in field and key not in required
+    }
+    return stable_hash([name, {**defaults, **arguments}])
+
+
 def can_revisit_read(result: ToolCallResult) -> bool:
     """Only explicit, replayable reads can recover at the same target."""
     metadata = result.effect_metadata

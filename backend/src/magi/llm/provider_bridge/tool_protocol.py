@@ -5,6 +5,34 @@ from __future__ import annotations
 import json
 from typing import Any, Iterator
 
+from .models import ProviderUsage
+
+
+class UnexpectedToolCallError(ValueError):
+    """The response signalled an action outside the requested tool protocol."""
+
+    def __init__(self, usage: ProviderUsage | None) -> None:
+        super().__init__("Provider returned an unexpected or incomplete tool call")
+        self.usage = usage
+
+
+def require_tool_channel(
+    finish_reason: str | None,
+    usage: ProviderUsage | None,
+    *,
+    has_calls: bool,
+    allow_calls: bool,
+    legacy_call: bool = False,
+    announced_call: bool = False,
+) -> None:
+    """Reject orphan action signals before accepting text or decoding arguments."""
+    if legacy_call or finish_reason == "function_call":
+        raise UnexpectedToolCallError(usage)
+    if has_calls and (not allow_calls or finish_reason in {"refusal", "content_filter"}):
+        raise UnexpectedToolCallError(usage)
+    if (announced_call or finish_reason in {"tool_calls", "tool_use"}) and not has_calls:
+        raise UnexpectedToolCallError(usage)
+
 
 def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result = dict(pairs)

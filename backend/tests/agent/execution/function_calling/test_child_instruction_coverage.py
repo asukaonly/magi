@@ -130,7 +130,7 @@ async def test_parallel_receipts_survive_resume_and_do_not_borrow_a_later_assign
     resumed = runner._build_initial_state(replace(request, run_revision=12, checkpoint=checkpoint))
     assert resumed.instruction_version == 6
     assert str(resumed.messages).count(SECOND) == 1
-    assert "unapplied" in str(resumed.messages)
+    assert str(resumed.messages).count("unapplied") == 1
     results = with_instruction_coverage(
         {"children": [child(k) for k in ("new", "two", "one", "untracked")]},
         resumed.tool_evidence, launching=False, version=resumed.instruction_version,

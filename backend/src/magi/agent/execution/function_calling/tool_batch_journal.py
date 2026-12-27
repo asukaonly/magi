@@ -13,7 +13,7 @@ from ..tool_progress import BatchProgress
 from ..evidence import ToolExecutionEvidence
 from ..tool_effects import ToolEffectState
 from ..tool_metadata import resolve_tool_capability_metadata
-from .child_instructions import child_payloads, with_instruction_coverage
+from .child_instructions import child_payloads, requested_child_reads, with_instruction_coverage
 from .step_models import FunctionCallingStepState, StepExecutionContext
 from .types import ToolCallResult
 
@@ -175,7 +175,12 @@ class FunctionCallingToolBatchJournal:
                 tool_name=record.tool_call.name, result=result, evidence_ref=evidence.evidence_id,
             )
             state.messages.append(observation.message)
-            evidence = replace(evidence, action_receipts=observation.receipts)
+            receipts = observation.receipts
+            if result.delegated_reads:
+                receipts = requested_child_reads(
+                    result.delegated_reads, result.data, state.owner_input, ctx.execution_workspace,
+                )
+            evidence = replace(evidence, action_receipts=receipts)
         state.tool_evidence.append(evidence)
         if not stopped and state.model_context_port is not None:
             await state.model_context_port.commit(

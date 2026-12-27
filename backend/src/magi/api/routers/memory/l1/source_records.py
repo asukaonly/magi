@@ -7,7 +7,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from magi.core.client_models import ClientModel
-from magi.events.source_presentation import source_facts
+from magi.media.source_presentation import source_facts
 
 
 class SourceRecordImage(ClientModel):

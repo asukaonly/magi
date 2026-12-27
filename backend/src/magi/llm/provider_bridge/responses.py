@@ -18,7 +18,7 @@ from ...utils.model_context_messages import strip_runtime_context_metadata
 
 from ...core.chat_expression import is_memory_call_text
 from ..parsers import sanitize_llm_text
-from .tool_protocol import assistant_content, message_groups, openai_assistant_message, tool_arguments
+from .tool_protocol import assistant_content, message_groups, openai_assistant_message, require_tool_channel, tool_arguments
 from .models import ProviderResponse, ProviderToolCall, ProviderUsage
 from ...config.models import ThinkingDepth
 
@@ -271,9 +271,20 @@ class ProviderBridgeResponseMixin:
             converted.append(dict(block))
         return converted
 
-    def _parse_anthropic_response(self, response: Any) -> ProviderResponse:
-        if getattr(response, "stop_reason", None) == "max_tokens":
-            raise OutputLimitReached(self._extract_anthropic_usage(response))
+    def _parse_anthropic_response(self, response: Any, *, allow_calls: bool) -> ProviderResponse:
+        usage = self._extract_anthropic_usage(response)
+        stop_reason = getattr(response, "stop_reason", None)
+        if stop_reason == "max_tokens":
+            raise OutputLimitReached(usage)
+        if stop_reason == "refusal":
+            text = "".join(block.text or "" for block in response.content if block.type == "text")
+            return ProviderResponse(
+                content=text + refusal_notice(bool(text)), metadata={"finish_reason": "refusal"}, usage=usage,
+            )
+        require_tool_channel(
+            stop_reason, usage, allow_calls=allow_calls,
+            has_calls=any(block.type == "tool_use" for block in response.content),
+        )
         tool_calls: list[ProviderToolCall] = []
         content_text_parts: list[str] = []
         assistant_blocks: list[dict[str, Any]] = []
@@ -299,8 +310,6 @@ class ProviderBridgeResponseMixin:
                     {"type": "redacted_thinking", "data": getattr(block, "data", None)}
                 )
             elif block.type == "tool_use":
-                if getattr(response, "stop_reason", None) == "refusal":
-                    continue
                 if not isinstance(block.input, dict):
                     raise ValueError("Expected object input for tool_use")
                 tool_calls.append(ProviderToolCall(id=block.id, name=block.name, arguments=tool_arguments(block.input)))
@@ -313,23 +322,25 @@ class ProviderBridgeResponseMixin:
                     }
                 )
 
-        if getattr(response, "stop_reason", None) == "refusal":
-            text = "".join(content_text_parts)
-            return ProviderResponse(content=text + refusal_notice(bool(text)), metadata={"finish_reason": "refusal"},
-                                    usage=self._extract_anthropic_usage(response))
         if tool_calls:
             return ProviderResponse(
                 tool_calls=tool_calls,
                 assistant_message={"role": "assistant", "content": assistant_blocks},
-                usage=self._extract_anthropic_usage(response),
+                usage=usage,
             )
         provider_response = self._build_content_response("".join(content_text_parts))
-        provider_response.usage = self._extract_anthropic_usage(response)
+        provider_response.usage = usage
         return provider_response
 
-    def _parse_openai_response(self, response: Any) -> ProviderResponse:
+    def _parse_openai_response(self, response: Any, *, allow_calls: bool) -> ProviderResponse:
         choice = response.choices[0]
         message = choice.message
+        usage = self._extract_openai_usage(response)
+        require_tool_channel(
+            getattr(choice, "finish_reason", None), usage, allow_calls=allow_calls,
+            has_calls=bool(getattr(message, "tool_calls", None)),
+            legacy_call=getattr(message, "function_call", None) is not None,
+        )
         content = (message.content or "") + (getattr(message, "refusal", None) or "")
 
         tool_calls: list[ProviderToolCall] = []
@@ -373,14 +384,14 @@ class ProviderBridgeResponseMixin:
                        if getattr(message, "responses_replay", None) else {}),
                 },
                 metadata=self._build_openai_metadata(choice, message, raw_tool_calls),
-                usage=self._extract_openai_usage(response),
+                usage=usage,
             )
 
         provider_response = self._build_content_response(content)
         provider_response.metadata.update(self._build_openai_metadata(choice, message, raw_tool_calls))
         if not content.strip() and getattr(choice, "finish_reason", None) == "stop" and is_blank_chat_part(response):
             provider_response.metadata["blank_chat_stop"] = True
-        provider_response.usage = self._extract_openai_usage(response)
+        provider_response.usage = usage
         return provider_response
 
     def _build_openai_metadata(

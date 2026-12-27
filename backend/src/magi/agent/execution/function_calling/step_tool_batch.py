@@ -7,10 +7,9 @@ from contextlib import suppress
 from typing import Any, Coroutine
 
 from ....core.logger import get_logger
-from ....utils.model_context_messages import build_working_context_message
 from magi.control.cancel import CancelToken
 from ..plan_evidence import PlanEvidence
-from ..tool_progress import can_revisit_read
+from ..tool_progress import can_revisit_read, tool_attempt_fingerprint
 from magi.runtime_trace.run_events import AgentRunEventType
 from .step_models import (
     FunctionCallingStepOutcome,
@@ -73,19 +72,6 @@ class FunctionCallingToolBatchExecutor:
             ctx=ctx,
             iteration=iteration,
         )
-        assistant_message = response.get("assistant_message")
-        draft = assistant_message.get("content") if isinstance(assistant_message, dict) else None
-        if isinstance(draft, str) and draft.strip():
-            await self._append_guidance(
-                state, iteration,
-                "Presentation boundary: the assistant text emitted with the preceding tool calls "
-                "may appear as a temporary progress note and be collapsed when you finish. "
-                "Include the actual requested draft, important findings, completed actions, and results "
-                "in the final answer; do not refer to them as 'above' or assume they were read. A persistent progress "
-                "record stores only the content passed to its tool, not the accompanying assistant text. "
-                "If you saved only an announcement or summary instead of the requested draft, "
-                "save the usable draft before replying."
-            )
         return await self._finish_tool_batch(
             state=state,
             tool_results=tool_results,
@@ -93,31 +79,6 @@ class FunctionCallingToolBatchExecutor:
             iteration=iteration,
             iteration_started_at_ms=iteration_started_at_ms,
         )
-
-    async def _emit_tool_recovery_guidance_if_needed(
-        self,
-        *,
-        state: FunctionCallingStepState,
-        iteration: int,
-    ) -> None:
-        if state.tool_recovery_guidance_emitted:
-            return
-        state.tool_recovery_guidance_emitted = True
-        await self._append_guidance(state, iteration, self._driver._build_tool_recovery_guidance())
-
-    @staticmethod
-    async def _append_guidance(state: FunctionCallingStepState, iteration: int, text: str) -> None:
-        guidance = build_working_context_message(text)
-        if guidance is None:
-            return
-        state.messages.append(guidance)
-        if state.model_context_port is not None:
-            await state.model_context_port.commit(
-                messages=state.messages,
-                turn_id=state.model_context_turn_id,
-                run_id=state.run_id,
-                step_index=iteration,
-            )
 
     async def _finish_tool_batch(
         self,
@@ -135,12 +96,6 @@ class FunctionCallingToolBatchExecutor:
                 ctx=ctx,
                 iteration=iteration,
                 iteration_started_at_ms=iteration_started_at_ms,
-            )
-
-        if any(not result.success for result in tool_results):
-            await self._emit_tool_recovery_guidance_if_needed(
-                state=state,
-                iteration=iteration,
             )
 
         return await self._complete_successful_tool_batch(
@@ -207,24 +162,17 @@ class FunctionCallingToolBatchExecutor:
             )
             if terminal_outcome is not None:
                 return records, terminal_outcome
-            await self._apply_reasoning_depth_request(
-                state=state, record=record, iteration=iteration,
-            )
         return records, None
 
-    @staticmethod
     async def _apply_reasoning_depth_request(
+        self,
         *,
         state: FunctionCallingStepState,
         record: ToolExecutionRecord,
         iteration: int,
     ) -> None:
         result = record.result
-        if (
-            record.tool_call.name != "request_reasoning_depth"
-            or not result.success
-            or not isinstance(result.data, dict)
-        ):
+        if record.tool_call.name != "request_reasoning_depth" or not isinstance(result.data, dict):
             return
         reason = str(result.data.get("reason") or "task_complexity")
         reasoning_state = state.reasoning_state
@@ -238,13 +186,16 @@ class FunctionCallingToolBatchExecutor:
             and reasoning_state.escalate(
                 reasoning_policy,
                 reason=f"model_request:{reason}",
+                resolve=self._driver.provider_bridge.resolve_effective_reasoning_depth,
             )
         )
+        effective = reasoning_state.effective_depth.value if reasoning_state is not None else None
         denial_reason = None if approved else "policy_or_budget_limit"
         result.data = {
             **result.data,
             "status": "approved" if approved else "denied",
             "approved": approved,
+            "effective_depth": effective,
             "requested_depth": (
                 reasoning_state.requested_depth.value if reasoning_state is not None else None
             ),
@@ -261,7 +212,7 @@ class FunctionCallingToolBatchExecutor:
             "visibility": "runtime_internal",
             "next_action": (
                 "continue_with_approved_depth"
-                if approved
+                if approved and effective != previous_depth
                 else "continue_at_current_depth"
             ),
         }
@@ -274,6 +225,7 @@ class FunctionCallingToolBatchExecutor:
             approved=approved,
             previous_depth=previous_depth,
             requested_depth=result.data["requested_depth"],
+            effective_depth=effective,
             maximum_depth=result.data["maximum_depth"],
             escalation_step=result.data["escalation_step"],
             escalation_count=result.data["escalation_count"],
@@ -301,7 +253,13 @@ class FunctionCallingToolBatchExecutor:
         cancel_token: CancelToken,
     ) -> ToolExecutionRecord:
         raw_arguments = tool_call.arguments if isinstance(tool_call.arguments, dict) else {}
-        fingerprint = self._driver._tool_call_fingerprint(tool_call.name, raw_arguments)
+        # Bind to this decision's provider name and schema before resolving aliases.
+        offered = next(
+            (tool["function"] for tool in state.tools if tool["function"]["name"] == tool_call.name), None,
+        )
+        fingerprint = tool_attempt_fingerprint(
+            tool_call.name, raw_arguments, offered.get("parameters", {}) if offered is not None else {},
+        )
         if tool_call.name in state.suppressed_tool_names:
             return ToolExecutionRecord(
                 tool_call=tool_call,
@@ -314,9 +272,7 @@ class FunctionCallingToolBatchExecutor:
                     error_code="TOOL_SUPPRESSED",
                 ),
             )
-        # Compare the provider name as sent, before resolving aliases. The
-        # registry may contain many more tools than this driver's surface.
-        if not any(tool["function"]["name"] == tool_call.name for tool in state.tools):
+        if offered is None:
             return ToolExecutionRecord(
                 tool_call=tool_call,
                 fingerprint=fingerprint,
@@ -445,7 +401,9 @@ class FunctionCallingToolBatchExecutor:
                 iteration_started_at_ms=iteration_started_at_ms,
                 error_text=result.error or "Run cancelled during tool execution",
             )
-        if not result.success:
+        if result.success:
+            await self._apply_reasoning_depth_request(state=state, record=record, iteration=iteration)
+        else:
             self._record_tool_failure(state, record)
         await self._journal.record_execution(
             state=state,
@@ -616,10 +574,6 @@ class FunctionCallingToolBatchExecutor:
             iteration=iteration,
         )
         if replan_allowed:
-            await self._emit_tool_recovery_guidance_if_needed(
-                state=state,
-                iteration=iteration,
-            )
             return await self._continue_after_all_tools_failed(
                 ctx=ctx,
                 iteration=iteration,

@@ -129,17 +129,11 @@ def _glob_examples() -> list[dict[str, Any]]:
 
 def _glob_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["通配符", "按文件名查找", "匹配路径", "扩展名", "文件后缀"],
         "task_intents": ["explore_codebase", "trace_implementation"],
         "domains": ["codebase"],
         "operations": ["discover"],
         "query_shapes": ["path_or_module", "glob_pattern"],
-        "followed_by": ["grep", "file_read"],
-        "avoid_task_intents": [
-            "research_external",
-            "clarify_requirement",
-            "recall_context",
-        ],
-        "cost": "cheap",
         "tool_hint": "Use first to locate candidate files or folders from path or module clues before narrowing with grep or file_read.",
     }
 

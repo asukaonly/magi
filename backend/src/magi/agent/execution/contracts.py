@@ -12,6 +12,7 @@ class CompletionOutcome(str, Enum):
 
     COMPLETE = "complete"
     CONTINUE = "continue"
+    REPAIR_EXHAUSTED = "repair_exhausted"
     BLOCKED = "blocked"
 
 
@@ -118,8 +119,11 @@ class CompletionDecision:
     reason_code: str
     observations: tuple[str, ...] = ()
     evidence_refs: tuple[EvidenceRef, ...] = ()
-    repairable: bool = False
     reasoning_helpful: bool = False
+
+    @property
+    def repairable(self) -> bool:
+        return self.outcome is CompletionOutcome.CONTINUE
 
     @property
     def complete(self) -> bool:

@@ -613,3 +613,40 @@ async def test_delivery_approves_final_target_and_binds_the_matching_receipt(
             assert result.success, result
             assert [(r.target, r.confirmed) for r in result.action_receipts] == [("new", True)]
     assert sent == [final]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("explicit_first", [False, True])
+async def test_equivalent_write_does_not_prompt_twice_after_denial(tmp_path, monkeypatch, explicit_first):
+    from magi.agent.turn_input import UserTurnInput
+    from magi.tools.builtin.file_read_tool import FileReadTool
+    from magi.tools.builtin.file_write_tool import FileWriteTool
+    from magi.tools.registry import ToolRegistry
+
+    prompt = AsyncMock(return_value=UserPromptResponse(allow=False))
+    registry = ToolRegistry()
+    registry.register(FileWriteTool)
+    registry.register(FileReadTool)
+    host = _orchestrator(registry=registry, gateway=await _make_gateway(mode=PermissionMode.ALL, prompter=prompt))
+    state = host.build_step_state(
+        turn=UserTurnInput(text="Save a draft"), system_prompt="system",
+        selected_tools=["file_read", "file_write"], conversation_history=[],
+    )
+    implicit = {"path": "draft.txt", "content": "draft"}
+    explicit = dict(implicit, encoding="utf-8", mode="overwrite", create_dirs=False)
+    pair = [explicit, implicit] if explicit_first else [implicit, explicit]
+    changed = dict(implicit, path="second.txt")
+    monkeypatch.setattr(host, "_call_llm_with_tools", AsyncMock(side_effect=[
+        {"tool_calls": [ToolCall(str(i), "file_write", dict(args))]}
+        for i, args in enumerate([*pair, changed])
+    ]))
+    for _ in range(3):
+        await host.step_executor.execute_step(
+            state=state, user_message="Save a draft", user_id="user", session_id="session",
+            run_id="run", turn_id="turn", execution_preset="chat", execution_agent_id="chat",
+            execution_workspace=str(tmp_path),
+        )
+    assert [call.args[0].arguments for call in prompt.await_args_list] == [pair[0], changed]
+    assert [row["error_code"] for row in state.tool_failures] == [
+        "PERMISSION_DENIED", "REPEATED_FAILED_TOOL_CALL", "PERMISSION_DENIED",
+    ]
+    assert not list(tmp_path.iterdir())

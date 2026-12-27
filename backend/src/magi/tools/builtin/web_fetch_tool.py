@@ -144,10 +144,6 @@ class WebFetchTool(MultiProviderTool):
             "domains": ["web"],
             "operations": ["fetch", "verify"],
             "query_shapes": ["exact_url"],
-            "followed_by": [],
-            "avoid_task_intents": ["explore_codebase", "clarify_requirement"],
-            "requires_known_target": True,
-            "cost": "medium",
             "tool_hint": (
                 "Fetch a known URL from the user, prior context, or search results "
                 "when you need full-page details, verification, or source text. "

@@ -90,9 +90,10 @@ async def test_native_response_logged_before_parsing_and_trace_preview(
     parse_name = f"_parse_{protocol}_response"
     parse = getattr(bridge._operations, parse_name)
 
-    def checked_parse(value):
+    def checked_parse(value, *, allow_calls):
+        assert allow_calls is with_tools
         assert _payloads(raw_records)[0]["raw_response"] == original
-        return parse(value)
+        return parse(value, allow_calls=allow_calls)
 
     setattr(bridge._operations, parse_name, checked_parse)
     method = bridge.chat_with_tools if with_tools else bridge.chat_response
@@ -233,7 +234,8 @@ async def test_raw_response_available_even_when_parser_fails(raw_records):
     response = _response("openai", "malformed response")
     bridge = _bridge(response, "openai")
 
-    def fail_parse(_):
+    def fail_parse(_, *, allow_calls):
+        assert allow_calls
         raise ValueError("parse failed")
 
     bridge._operations._parse_openai_response = fail_parse

@@ -5,10 +5,11 @@ from types import SimpleNamespace
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 import pytest
-from agent.agent_run_helpers import run_agent
+from agent.agent_run_helpers import StubToolNames, run_agent
 
 from magi.llm.base import LLMAdapter
 from magi.llm.provider_bridge import ProviderResponse, ProviderToolCall
+from magi.llm.provider_bridge.responses import ProviderBridgeResponseMixin
 from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
 from magi.agent.execution.function_calling import (
     llm_logging as function_calling_llm_logging_module,
@@ -81,7 +82,7 @@ class _DummyLLMAdapter(LLMAdapter):
         return "openai"
 
 
-class _RecordingToolRegistry:
+class _RecordingToolRegistry(StubToolNames):
     def __init__(self) -> None:
         self.calls: List[tuple[str, Dict[str, Any]]] = []
 
@@ -97,7 +98,7 @@ class _RecordingToolRegistry:
             return {
                 "name": name,
                 "description": name,
-                "parameters": [],
+                "input_schema": {"type": "object", "properties": {}, "required": []},
                 "dangerous": False,
             }
         return None
@@ -108,7 +109,7 @@ class _RecordingToolRegistry:
         return ToolResult(success=True, data={"ok": True, "tool": name, "arguments": arguments})
 
 
-class _SequencedToolRegistry:
+class _SequencedToolRegistry(StubToolNames):
     def __init__(self, results: Dict[str, List[ToolResult]]) -> None:
         self._results = {name: list(items) for name, items in results.items()}
         self.calls: List[tuple[str, Dict[str, Any]]] = []
@@ -124,7 +125,7 @@ class _SequencedToolRegistry:
         return {
             "name": name,
             "description": name,
-            "parameters": [],
+            "input_schema": {"type": "object", "properties": {}, "required": []},
             "dangerous": False,
         }
 
@@ -159,6 +160,27 @@ def _read_only_tool(name: str) -> Any:
         metadata={},
     )
     return SimpleNamespace(get_schema=lambda: schema)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_ordinary_content_preserves_internal_formatting(newline: str) -> None:
+    text = newline.join(["Example", "~~~python", "x = 1", "", "", "", "y = 2", "~~~"])
+    result = ProviderBridgeResponseMixin().normalize_content_response(text)
+    assert result.content == text and not result.tool_calls
+
+
+@pytest.mark.parametrize("artifact", [
+    '{"name":"send","arguments":{"to":"private"}}',
+    '<tool_result>private</tool_result>',
+    '<antml:function_calls>private</antml:function_calls>',
+    '<antml:tool_result>private</antml:tool_result>',
+    '<invoke>private</invoke>',
+])
+def test_control_removal_preserves_unrelated_lines(artifact: str) -> None:
+    result = ProviderBridgeResponseMixin().normalize_content_response(f"first\n{artifact}\nlast")
+    assert "private" not in result.content
+    assert result.content.split() == ["first", "last"]
+    assert not result.tool_calls
 
 
 @pytest.mark.asyncio
@@ -317,134 +339,48 @@ def test_build_tool_message_payload_keeps_structured_child_result() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("with_memory", [False, True])
-async def test_max_iterations_fallback_does_not_execute_tool_markup(with_memory) -> None:
+@pytest.mark.parametrize("json_mode", [False, True])
+@pytest.mark.parametrize("answer", ["valid", "blank", "call", "mixed"])
+async def test_answer_only_finalization_is_one_measured_decision(json_mode, answer):
+    from unittest.mock import AsyncMock
+
+    unsolicited = SimpleNamespace(id="bad", function=SimpleNamespace(name="agent", arguments="{}"))
+    text = {"valid": '{"value":"observed"}', "call": "", "mixed": "Saved successfully", "blank": ""}[answer]
+    calls = [unsolicited] if answer in {"call", "mixed"} else []
+    message = SimpleNamespace(content=text, tool_calls=calls)
+    choice = SimpleNamespace(message=message, finish_reason="tool_calls" if calls else "stop")
+    send = AsyncMock(return_value=SimpleNamespace(choices=[choice]))
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=send)))
     registry = _RecordingToolRegistry()
-    executor = FunctionCallingOrchestrator(
-        llm_adapter=_DummyLLMAdapter(),
-        tool_registry=registry,  # type: ignore[arg-type]
-    )
-
-    async def _fake_call_llm_with_tools(**kwargs):  # type: ignore[no-untyped-def]
-        _ = kwargs
-        return {
-            "content": "",
-            "assistant_message": {"role": "assistant", "content": ""},
-            "tool_calls": [ToolCall(id="call_1", name="bash", arguments={"command": "echo one"})],
-        }
-
-    captured_calls = []
-
-    async def _fake_call_llm_without_tools(**kwargs):  # type: ignore[no-untyped-def]
-        from copy import deepcopy
-
-        captured_calls.append({**kwargs, "messages": deepcopy(kwargs["messages"])})
-        _fake_call_llm_without_tools.calls += 1
-        if _fake_call_llm_without_tools.calls == 1:
-            return {
-                "content": "",
-                "tool_calls": [
-                    ToolCall(id="unsolicited_1", name="agent", arguments={"timeout_seconds": 5})
-                ],
-            }
-        return {"content": "final answer"}
-
-    _fake_call_llm_without_tools.calls = 0  # type: ignore[attr-defined]
-    executor._call_llm_with_tools = _fake_call_llm_with_tools  # type: ignore[method-assign]
-    executor._call_llm_without_tools = _fake_call_llm_without_tools  # type: ignore[method-assign]
-
+    executor = FunctionCallingOrchestrator(llm_adapter=_DummyLLMAdapter(client=client), tool_registry=registry)
+    executor._call_llm_with_tools = AsyncMock(return_value={
+        "content": "",
+        "assistant_message": {"role": "assistant", "content": ""},
+        "tool_calls": [ToolCall(id="call_1", name="bash", arguments={"command": "echo one"})],
+    })
+    port = AsyncMock()
     result = await run_agent(
         executor,
         turn=UserTurnInput(text="run tools", attachments=[], user_id=None, session_id=None),
-        system_prompt="sys",
-        working_context="# Memory Query Guidance\nUse memory_query." if with_memory else "",
-        selected_tools=["bash", "agent"],
-        user_id="u1",
-        max_iterations=1,
+        system_prompt="sys", selected_tools=["bash", "agent"], user_id="u1",
+        max_iterations=1, final_response_json_mode=json_mode, model_context_port=port,
     )
 
-    assert result.status == "completed"
-    assert result.content == "final answer"
-    assert _fake_call_llm_without_tools.calls == 2  # type: ignore[attr-defined]
     assert registry.calls == [("bash", {"command": "echo one"})]
-
-    for call in captured_calls:
-        guidance = call["messages"][-1]["content"]
-        assert is_working_context_message(call["messages"][-1])
-        assert "Tools are no longer available in this step." in guidance
-        assert "Do not emit tool calls" in guidance
-        for rule in [
-            "memory_query results as the source of truth",
-            "Do not replace missing recall results with implicit memory",
-            "Keep historical claims within the returned findings and coverage",
-            "Respect fact_guidance even on the final retry",
-            "Persona or tone may change phrasing",
-        ]:
-            assert (rule in guidance) is with_memory
-    assert "This is the final retry" in captured_calls[1]["messages"][-1]["content"]
-
-
-@pytest.mark.asyncio
-async def test_max_iterations_fallback_fails_after_repeated_tool_markup() -> None:
-    registry = _RecordingToolRegistry()
-    executor = FunctionCallingOrchestrator(
-        llm_adapter=_DummyLLMAdapter(),
-        tool_registry=registry,  # type: ignore[arg-type]
-    )
-
-    async def _fake_call_llm_with_tools(**kwargs):  # type: ignore[no-untyped-def]
-        _ = kwargs
-        return {
-            "content": "",
-            "assistant_message": {"role": "assistant", "content": ""},
-            "tool_calls": [ToolCall(id="call_1", name="bash", arguments={"command": "echo one"})],
-        }
-
-    captured_calls: list[dict[str, Any]] = []
-
-    async def _fake_call_llm_without_tools(**kwargs):  # type: ignore[no-untyped-def]
-        captured_calls.append(kwargs)
-        call_index = len(captured_calls)
-        if call_index == 1:
-            return {
-                "content": "",
-                "tool_calls": [
-                    ToolCall(id="unsolicited_1", name="agent", arguments={"timeout_seconds": 5})
-                ],
-            }
-        if call_index == 2:
-            return {
-                "content": "",
-                "tool_calls": [
-                    ToolCall(
-                        id="unsolicited_2", name="grep", arguments={"pattern": "x", "path": "."}
-                    )
-                ],
-            }
-        return {"content": "final explanation"}
-
-    executor._call_llm_with_tools = _fake_call_llm_with_tools  # type: ignore[method-assign]
-    executor._call_llm_without_tools = _fake_call_llm_without_tools  # type: ignore[method-assign]
-
-    result = await run_agent(executor,
-        turn=UserTurnInput(text="run tools", attachments=[], user_id=None, session_id=None),
-        system_prompt="sys",
-        selected_tools=["bash", "agent", "grep"],
-        user_id="u1",
-        max_iterations=1,
-    )
-
-    assert result.status == "failed"
-    assert result.content == ""
-    assert len(captured_calls) == 2
-    expected_system_prompt = f"sys\n{SYSTEM_PROMPT_CACHE_BOUNDARY}"
-    assert captured_calls[0]["system_prompt"] == expected_system_prompt
-    assert captured_calls[1]["system_prompt"] == expected_system_prompt
-    assert is_working_context_message(captured_calls[0]["messages"][-1])
-    assert "Do not emit tool calls" in captured_calls[0]["messages"][-1]["content"]
-    assert captured_calls[1]["thinking_depth"] == ThinkingDepth.NONE
-    assert "This is the final retry" in captured_calls[1]["messages"][-1]["content"]
-    assert registry.calls == [("bash", {"command": "echo one"})]
+    send.assert_awaited_once()
+    wire = send.await_args.kwargs
+    snapshot, = [c.kwargs for c in port.commit.await_args_list if c.kwargs.get("boundary_kind") == "fallback_finalization"]
+    assert snapshot["system_prompt"] == f"sys\n{SYSTEM_PROMPT_CACHE_BOUNDARY}"
+    assert snapshot["tools"] == [] and not wire.get("tools")
+    assert snapshot["request_options"]["json_mode"] is json_mode
+    assert bool(wire.get("response_format")) is json_mode
+    assert is_working_context_message(snapshot["messages"][-1])
+    assert snapshot["messages"][-1]["content"] == wire["messages"][-1]["content"]
+    if answer == "valid":
+        assert result.status == "completed" and result.content == text
+    else:
+        assert result.status == "failed" and not result.content
+        assert result.failure_reason == ("UNEXPECTED_TOOL_CALL" if calls else "EMPTY_FINAL_RESPONSE")
 
 
 def test_build_tool_message_payload_compacts_agent_run_state() -> None:
@@ -822,7 +758,7 @@ def test_build_tool_message_payload_sanitizes_assistant_payload_and_chat_attachm
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error_code", ["INVALID_PARAMETERS", "AMBIGUOUS_SCOPE"])
+@pytest.mark.parametrize("error_code", ["INVALID_PARAMETERS", "ACCESS_DENIED"])
 async def test_execute_with_tools_replans_after_recoverable_tool_failure(error_code) -> None:
     registry = _SequencedToolRegistry(
         results={
@@ -915,18 +851,16 @@ async def test_execute_with_tools_replans_after_recoverable_tool_failure(error_c
     assert result.content == "Recovered with a narrower scan."
     assert [call[0] for call in registry.calls] == ["grep", "glob"]
     assert len(llm_calls) == 3
-    assert "Tool recovery rules:" not in llm_calls[0]["system_prompt"]
-    assert not any("Tool recovery rules:" in str(message.get("content")) for message in llm_calls[0]["messages"])
-    assert sum("Tool recovery rules:" in str(message.get("content")) for message in llm_calls[1]["messages"]) == 1
+    assert llm_calls[1]["messages"][-1]["role"] == "tool"
+    assert llm_calls[1]["messages"][-1]["tool_call_id"] == "call_grep"
     assert result.tool_failures[0]["error_code"] == error_code
     observation = next(
         message for message in llm_calls[1]["messages"] if message.get("role") == "tool"
     )
     payload = json.loads(observation["content"])
     assert payload["error_code"] == error_code
-    assert ("recovery_guidance" in payload) is (error_code == "AMBIGUOUS_SCOPE")
-    if error_code == "AMBIGUOUS_SCOPE":
-        assert "Ask the user for an explicit path or use web-search" in payload["recovery_guidance"]
+    assert "recovery_guidance" not in payload
+    assert "web-search" not in observation["content"]
 
 
 @pytest.mark.asyncio
@@ -937,7 +871,7 @@ async def test_exhausted_scope_failure_reaches_the_run_outcome():
         {
             "web_search": [
                 ToolResult(
-                    success=False, error="workspace boundary blocked", error_code="AMBIGUOUS_SCOPE"
+                    success=False, error="workspace boundary blocked", error_code="ACCESS_DENIED"
                 )
             ]
         }
@@ -970,9 +904,9 @@ async def test_exhausted_scope_failure_reaches_the_run_outcome():
         max_iterations=1,
     )
     assert result.status == "failed"
-    assert result.failure_reason == "AMBIGUOUS_SCOPE"
+    assert result.failure_reason == "ACCESS_DENIED"
     assert registry.calls == [("web_search", {})]
-    assert [failure["error_code"] for failure in result.tool_failures] == ["AMBIGUOUS_SCOPE"]
+    assert [failure["error_code"] for failure in result.tool_failures] == ["ACCESS_DENIED"]
 
 
 @pytest.mark.asyncio

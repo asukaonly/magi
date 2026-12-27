@@ -14,6 +14,7 @@ from magi.llm.anthropic import AnthropicAdapter
 from magi.llm.error_classifier import classify_exception
 from magi.llm.openai import OpenAIAdapter
 from magi.llm.provider_bridge import LLMProviderBridge
+from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError
 from magi.llm.stream_errors import IncompleteStreamError
 from magi.llm.streaming_events import stream_scope
 
@@ -207,6 +208,58 @@ async def test_anthropic_adapter_sends_single_versioned_messages_path(monkeypatc
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_answer_only_request_rejects_native_action_and_retains_usage(provider, streaming):
+    if provider == "anthropic":
+        block = {"type": "tool_use", "id": "call-1", "name": "save", "input": {"note": "private"}}
+        payload = ([
+            {"type": "message_start", "message": {
+                "type": "message", "id": "msg", "role": "assistant", "model": "test", "content": [],
+                "stop_reason": None, "usage": {"input_tokens": 3, "output_tokens": 1},
+            }},
+            {"type": "content_block_start", "index": 0, "content_block": block},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 7}},
+            {"type": "message_stop"},
+        ] if streaming else {
+            "id": "msg", "model": "test", "role": "assistant", "type": "message", "content": [block],
+            "stop_reason": "tool_use", "usage": {"input_tokens": 3, "output_tokens": 7},
+        })
+    else:
+        call = {"id": "call-1", "type": "function", "function": {"name": "save", "arguments": '{"note":"private"}'}}
+        usage = {"prompt_tokens": 3, "completion_tokens": 7, "total_tokens": 10}
+        payload = ([
+            _openai_chunk({"content": "Operation supposedly completed."}),
+            _openai_chunk({"tool_calls": [{"index": 0, **call}]}),
+            _openai_chunk({}, "tool_calls"),
+            {**_openai_chunk({}), "choices": [], "usage": usage},
+        ] if streaming else {
+            "id": "cmpl", "object": "chat.completion", "created": 1, "model": "test", "usage": usage,
+            "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+                "role": "assistant", "content": "Operation supposedly completed.", "tool_calls": [call],
+            }}],
+        })
+    emitted = []
+
+    async def record(event):
+        emitted.append(event)
+
+    async with _client(provider, payload) as client, stream_scope(record):
+        bridge = _bridge(client, provider)
+        with pytest.raises(UnexpectedToolCallError) as caught:
+            await _invoke(bridge, streaming=streaming)
+    assert "private" not in str(caught.value)
+    assert caught.value.usage.completion_tokens == 7
+    assert not any(event.kind in {"done", "tool_call_start", "tool_call_end"} for event in emitted)
+    if streaming:
+        assert emitted[-1].kind == "text_reset"
+    usage_event = bridge._operations._emit_usage_event.await_args.kwargs
+    assert not usage_event["success"]
+    assert usage_event["usage"].completion_tokens == 7
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
 @pytest.mark.parametrize("tools", [False, True])
 async def test_stop_closes_inflight_sdk_stream(provider, tools):
     from magi.control.cancel import EventCancelToken
@@ -277,3 +330,118 @@ async def test_cache_tokens_are_not_lost_between_message_start_and_stop(tools):
     assert usage["cache_read_tokens"] == 6 and usage["cache_write_tokens"] == 4
     if tools:
         assert result.usage.stream_counts() == usage
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tools", [False, True])
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("signal", ["tool_use", "tool_calls", "function_call", "legacy_field", "plugin"])
+async def test_unresolved_action_signal_never_completes_text(signal, streaming, tools):
+    text = "The change was applied."
+    if signal == "plugin":
+        from magi_plugin_sdk.providers import ModelEvent, ModelResult
+        from magi_plugin_sdk.runtime import PluginConnection
+        from magi.llm.plugin_adapter import PluginModelAdapter
+
+        result = ModelResult(content=text, finish_reason="tool_calls", usage={"output_tokens": 7})
+
+        class Provider:
+            async def invoke(self, request):
+                return result
+
+            async def stream(self, request):
+                yield ModelEvent(kind="text", delta=text)
+                yield ModelEvent(kind="completed", result=result)
+
+        adapter = PluginModelAdapter(
+            Provider(), model="demo", valid=lambda: True,
+            connection=PluginConnection(connection_id="local", plugin_id="demo", display_name="Demo"),
+        )
+        bridge = LLMProviderBridge(adapter)
+        bridge._operations._emit_usage_event = AsyncMock()
+        await _assert_unresolved_action(bridge, streaming, tools)
+        return
+
+    if signal == "tool_use":
+        provider = "anthropic"
+        message = {"id": "msg", "model": "test", "role": "assistant", "type": "message",
+                   "content": [], "stop_reason": None, "usage": {"input_tokens": 3, "output_tokens": 1}}
+        block = {"type": "text", "text": text}
+        payload = ([
+            {"type": "message_start", "message": message},
+            {"type": "content_block_start", "index": 0, "content_block": block},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": signal}, "usage": {"output_tokens": 7}},
+            {"type": "message_stop"},
+        ] if streaming else {**message, "content": [block], "stop_reason": signal,
+                             "usage": {"input_tokens": 3, "output_tokens": 7}})
+    else:
+        provider = "openai"
+        usage = {"prompt_tokens": 3, "completion_tokens": 7, "total_tokens": 10}
+        delta = {"content": text}
+        if signal == "legacy_field":
+            delta["function_call"] = {"name": "save", "arguments": '{"note":"private"}'}
+            signal = "stop"
+        payload = ([
+            _openai_chunk(delta),
+            _openai_chunk({}, signal),
+            {**_openai_chunk({}), "choices": [], "usage": usage},
+        ] if streaming else {
+            "id": "cmpl", "object": "chat.completion", "created": 1, "model": "test", "usage": usage,
+            "choices": [{"index": 0, "finish_reason": signal, "message": {"role": "assistant", **delta}}],
+        })
+    async with _client(provider, payload) as client:
+        await _assert_unresolved_action(_bridge(client, provider), streaming, tools)
+
+
+async def _assert_unresolved_action(bridge, streaming, tools):
+    emitted = []
+
+    async def record(event):
+        emitted.append(event)
+
+    async with stream_scope(record):
+        with pytest.raises(UnexpectedToolCallError) as caught:
+            await _invoke(bridge, streaming=streaming, tools=tools)
+    assert "private" not in str(caught.value)
+    assert caught.value.usage.completion_tokens == 7
+    assert not any(event.kind in {"done", "tool_call_start", "tool_call_end"} for event in emitted)
+    if streaming:
+        assert emitted[-1].kind == "text_reset"
+    usage = bridge._operations._emit_usage_event.await_args.kwargs
+    assert not usage["success"]
+    assert usage["usage"].completion_tokens == 7
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+async def test_closing_answer_after_one_delta_closes_nested_provider_stream(provider):
+    closed = asyncio.Event()
+
+    class Body(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            if provider == "anthropic":
+                event = {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "draft"}}
+                yield f"event: content_block_delta\ndata: {json.dumps(event)}\n\n".encode()
+            else:
+                yield f"data: {json.dumps(_openai_chunk({'content': 'preliminary answer'}))}\n\n".encode()
+            await asyncio.Event().wait()
+
+        async def aclose(self):
+            closed.set()
+
+    def serve(request):
+        return httpx.Response(200, stream=Body(), headers={"content-type": "text/event-stream"})
+
+    client_type = AsyncAnthropic if provider == "anthropic" else AsyncOpenAI
+    async with client_type(
+        api_key="test", http_client=httpx.AsyncClient(transport=httpx.MockTransport(serve))
+    ) as client:
+        bridge = _bridge(client, provider)
+
+        async def consume_one():
+            stream = bridge.chat_response_stream("system", [{"role": "user", "content": "hi"}])
+            assert (await anext(stream)).kind == "text_delta"
+            await stream.aclose()
+            assert closed.is_set()
+
+        await asyncio.wait_for(consume_one(), 5)
+        bridge._operations._emit_usage_event.assert_not_awaited()

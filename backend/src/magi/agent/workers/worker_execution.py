@@ -131,11 +131,11 @@ class WorkerExecutionMixin:
         run_state: WorkerRunState,
         outcome: ExecutionOutcome,
     ) -> ChildRunResult | None:
-        if not (outcome.succeeded or outcome.partially_delivered):
-            run_state.failure_reason = outcome.rejection_reason
-            return None
         try:
-            return child_delivery(run_state.preset, outcome)
+            report = child_delivery(run_state.preset, outcome)
+            if report is None:
+                run_state.failure_reason = outcome.rejection_reason
+            return report
         except ValueError as exc:
             run_state.failure_reason = "INVALID_WORKER_RESULT"
             run_state.error = str(exc)
@@ -157,6 +157,8 @@ class WorkerExecutionMixin:
                 validated_result=validated_result,
             )
             return
+        if outcome.succeeded and validated_result.result_status == "success":
+            run_state.observed_reads = outcome.observed_reads
         await self._handle_worker_completed(run_state, validated_result)
 
     async def _handle_reported_worker_failure(

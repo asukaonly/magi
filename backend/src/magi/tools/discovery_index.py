@@ -21,9 +21,9 @@ _DISCOVERY_SYNONYMS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("图片", ("image", "photo", "picture")),
     ("天气", ("weather", "forecast")),
     ("网页", ("web", "fetch", "browser")),
-    ("搜索", ("search", "web")),
-    ("代码", ("code", "file", "grep")),
-    ("文件", ("file", "read", "write")),
+    ("搜索", ("search",)),
+    ("代码", ("code",)),
+    ("文件", ("file",)),
     ("附件", ("attachment", "uploaded", "file", "chat")),
     ("上传", ("uploaded", "attachment", "file")),
     ("发给我", ("attach", "send", "delivery")),
@@ -42,37 +42,8 @@ _METADATA_SEARCH_KEYS = (
     "domains",
     "operations",
     "query_shapes",
-    "search_terms",
     "tool_hint",
 )
-_MEMORY_QUERY_TOKENS = {
-    "memory",
-    "memories",
-    "remember",
-    "recall",
-    "history",
-    "historical",
-    "prior",
-    "previous",
-    "previously",
-    "earlier",
-    "before",
-    "said",
-    "conversation",
-    "conversations",
-}
-_PHOTO_QUERY_TOKENS = {"photo", "photos", "image", "images", "picture", "pictures"}
-_ATTACHMENT_QUERY_TOKENS = {
-    "attachment",
-    "attachments",
-    "uploaded",
-    "upload",
-    "file",
-    "files",
-    "pdf",
-    "document",
-    "chat",
-}
 
 
 @dataclass(slots=True)
@@ -89,6 +60,14 @@ class ToolDiscoveryCandidate:
     parameters: tuple[dict[str, Any], ...] = ()
     examples: tuple[dict[str, Any], ...] = ()
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def search_terms(self) -> list[str]:
+        """Index author-provided vocabulary literally, separate from expanded descriptions."""
+        terms = self.metadata.get("search_terms")
+        if isinstance(terms, list):
+            terms = " ".join(str(item) for item in terms)
+        return _literal_tokens(terms) if isinstance(terms, str) else []
 
     @property
     def search_text(self) -> str:
@@ -206,32 +185,33 @@ class ToolDiscoveryIndex:
         query_token_list = tokenize_discovery_text(query_text)
         query_tokens = set(query_token_list)
         excluded = excluded_names or set()
-        corpus = [
-            (
-                index,
-                candidate,
-                tokenize_discovery_text(candidate.search_text, include_english_aliases=False),
-            )
-            for index, candidate in enumerate(self._candidates)
+        eligible = [
+            candidate for candidate in self._candidates
             if candidate.name not in excluded and (include_names is None or candidate.name in include_names)
         ]
-        # An exact eligible identifier is unambiguous. Avoid recommending
-        # sibling operations that only share a namespace or parameter names.
-        exact = [row for row in corpus if row[1].name == query_text]
-        if exact:
-            corpus = exact
-        stats = _build_bm25_stats([tokens for _, _, tokens in corpus])
+        # Exact names still have to pass the same live visibility filter.
+        corpus = [candidate for candidate in eligible if candidate.name == query_text] or eligible
+        documents = [
+            tokenize_discovery_text(candidate.search_text, include_english_aliases=False) for candidate in corpus
+        ]
+        terms = [candidate.search_terms for candidate in corpus]
+        # Localizing one tool must not dilute unrelated descriptions or add
+        # synthetic English matches to the catalog.
+        stats = _build_bm25_stats(documents)
+        term_stats = _build_bm25_stats(terms)
+        literal_query = _literal_tokens(query_text)
         scored: list[tuple[float, int, ToolDiscoveryCandidate]] = []
 
-        for index, candidate, document_tokens in corpus:
+        for index, candidate in enumerate(corpus):
             score = self._score_candidate(
                 candidate=candidate,
                 query_lower=query_lower,
                 query_tokens=query_tokens,
                 query_token_list=query_token_list,
-                document_tokens=document_tokens,
+                document_tokens=documents[index],
                 bm25_stats=stats,
             )
+            score += _bm25_score(literal_query, terms[index], term_stats)
             if score <= 0:
                 continue
             scored.append((score, index, candidate))
@@ -289,52 +269,10 @@ class ToolDiscoveryIndex:
             if len(token) > 2 and token in haystack_lower:
                 score += 0.04
 
-        score += self._capability_family_score(
-            candidate=candidate,
-            query_tokens=query_tokens,
-            haystack_tokens=haystack_tokens,
-            haystack_lower=haystack_lower,
-        )
         if candidate.kind == "skill":
             score += self._skill_specific_score(candidate, query_tokens)
         else:
             score += self._tool_specific_score(candidate, query_tokens)
-        return score
-
-    @staticmethod
-    def _capability_family_score(
-        *,
-        candidate: ToolDiscoveryCandidate,
-        query_tokens: set[str],
-        haystack_tokens: set[str],
-        haystack_lower: str,
-    ) -> float:
-        score = 0.0
-        has_memory_query = bool(query_tokens & _MEMORY_QUERY_TOKENS)
-        has_memory_doc = (
-            candidate.category.strip().lower() == "memory"
-            or "memory" in candidate.name.lower()
-            or "memory" in haystack_tokens
-            or "memories" in haystack_tokens
-        )
-        if has_memory_query and has_memory_doc:
-            score += 2.8
-
-        has_photo_query = bool(query_tokens & _PHOTO_QUERY_TOKENS)
-        has_photo_doc = (
-            bool(haystack_tokens & _PHOTO_QUERY_TOKENS)
-            or "photo" in candidate.name.lower()
-        )
-        if has_photo_query and has_photo_doc:
-            score += 2.4
-
-        has_attachment_query = bool(query_tokens & _ATTACHMENT_QUERY_TOKENS)
-        has_attachment_doc = bool(query_tokens & haystack_tokens & _ATTACHMENT_QUERY_TOKENS)
-        if has_attachment_query and has_attachment_doc:
-            score += 1.4
-
-        if has_photo_query and "read_chat_attachment" == candidate.name:
-            score -= 0.8
         return score
 
     @staticmethod
@@ -382,21 +320,21 @@ class ToolDiscoveryIndex:
 
 @dataclass(frozen=True, slots=True)
 class _BM25Stats:
-    doc_lengths: tuple[int, ...]
     avg_doc_length: float
     doc_frequency: dict[str, int]
     doc_count: int
 
 
 def _build_bm25_stats(documents: list[list[str]]) -> _BM25Stats:
-    doc_lengths = tuple(len(document) for document in documents)
     doc_frequency: dict[str, int] = {}
     for document in documents:
         for token in set(document):
             doc_frequency[token] = doc_frequency.get(token, 0) + 1
-    avg_doc_length = sum(doc_lengths) / max(len(doc_lengths), 1)
+    # Only populated fields have a length. Missing translations must not
+    # make the average vocabulary shorter as unrelated tools register.
+    lengths = [len(document) for document in documents if document]
+    avg_doc_length = sum(lengths) / max(len(lengths), 1)
     return _BM25Stats(
-        doc_lengths=doc_lengths,
         avg_doc_length=avg_doc_length,
         doc_frequency=doc_frequency,
         doc_count=len(documents),
@@ -452,12 +390,12 @@ def _expand_discovery_text(text: str, *, include_english_aliases: bool) -> str:
 
 
 def tokenize_discovery_text(text: str, *, include_english_aliases: bool = True) -> list[str]:
-    expanded = _expand_discovery_text(
-        text,
-        include_english_aliases=include_english_aliases,
-    )
+    return _literal_tokens(_expand_discovery_text(text, include_english_aliases=include_english_aliases))
+
+
+def _literal_tokens(text: str) -> list[str]:
     tokens: list[str] = []
-    for match in _TOKEN_RE.findall(expanded):
+    for match in _TOKEN_RE.findall(text):
         token = match.lower().strip()
         if len(token) > 1:
             tokens.append(token)

@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 import magi.config as config_module
+from agent.agent_run_helpers import StubToolNames
+
 from magi.agent.execution.capability_resolver import CapabilityResolver
 from magi.agent.execution.function_calling.tools import build_tools_parameter
 from magi.chat.task_agent.coordinator import (
@@ -18,7 +20,7 @@ from magi.tools.builtin.web_search_tool import WebSearchTool
 from magi.tools.registry import ToolRegistry
 
 
-class _Registry:
+class _Registry(StubToolNames):
     def __init__(self) -> None:
         self.tools = {
             "find-relevant-tools",
@@ -42,7 +44,7 @@ class _Registry:
             "name": name,
             "description": f"{name} capability",
             "category": "test",
-            "parameters": [],
+            "input_schema": {"type": "object", "properties": {}, "required": []},
         }
 
     def get_skill_names(self):  # type: ignore[no-untyped-def]

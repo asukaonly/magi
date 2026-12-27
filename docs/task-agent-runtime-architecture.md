@@ -744,6 +744,11 @@ skill, current/replied-to attachments, bounded failed-tool continuity, model or
 feature availability, registry/configuration changes, or the authoritative state
 conditions described below.
 
+Admission carries resolved capabilities. It does not predict a task domain,
+tool order or local versus web intent from prose. Trace details describe
+actual selections and observations. A discovery score is neither a permission
+grant nor an instruction to move a local request to an external service.
+
 The stable chat core follows the [exposure table](../backend/src/magi/tools/system_tools.py).
 It includes plan controls, questions, delegation, discovery, memory, personal
 tasks, attention and runtime facts. The default web capabilities are added
@@ -805,10 +810,24 @@ measures provider messages and reserves generation space for chat, task executio
 If the first surface is insufficient, the model may use the resident,
 bounded `find-relevant-tools` capability during the loop. Metadata retrieval and
 L4 advisory reranking happen only inside that explicit discovery step.
-When permitted, the advisory exposes availability, breaker state, attempt
-count and success rate. Tool results cannot supply future instructions or
+When permitted, availability, breaker state, attempt count and success
+rate inform ranking. The finder rechecks visibility after the advisory
+lookup. Its structured result keeps canonical names, scores and metrics for
+the host. Its model observation contains only ranked provider function names.
+Only the schemas admitted to the next decision can be used. Tool results
+cannot supply future instructions or
 argument defaults. Only an explicit, scoped user instruction can do so.
-Search indexes local descriptions and optional `metadata.search_terms` without
+The model sees the tool's description, optional author-supplied usage hint
+and the SDK's complete input schema. The registry alone binds provider
+function names, including aliases for skills and connected tools. Registry
+labels for intents, domains, operations and
+query shapes inform discovery only. They imply no ordering, prerequisites
+or additional tools. Side effects, authorization and required verification
+come from the host's capability and execution contracts.
+Search scores descriptions and literal, tool-owned vocabulary in separate
+BM25 fields. Adding a translation does not affect unrelated description
+lengths or expand into English synonyms. The same scoring applies to memory,
+media, plugins and other tools. The index accepts optional `metadata.search_terms` without
 putting those terms into provider schemas. It tokenizes contiguous Han text
 with overlapping character pairs on both sides. Exact eligible identifiers
 resolve to their own entry, avoiding unrelated sibling operations.
@@ -966,7 +985,9 @@ or completing the first character for a smaller requested limit. An initial byte
 order mark consumed by the selected codec counts toward the byte position. CRLF
 is preserved. The next page starts at next_offset, which is null at EOF.
 The model sees the continuation of the actual displayed prefix if observation
-rendering must shorten a page. A file range journal records revision identity
+rendering must shorten a page. Only a range displayed from zero through the
+reported file size is labeled as the complete file. A final suffix retains
+its byte bounds. A file range journal records revision identity
 and the SHA-256 of those file bytes from the original descriptor. Checking edit
 eligibility compares both. A prior whole-file journal cannot authorize edits
 after this change. Session cleanup removes the entire derived cache directory.
@@ -1039,6 +1060,14 @@ cannot bypass hard safety or plan-mode restrictions. Tests that need permissive
 execution must inject an explicit test gateway rather than relying on a runtime
 fallback.
 
+Local path validation owns the public failure category and a path-free
+explanation. The final call guard, direct registry and batch enumeration use
+the same decision. Invalid paths and patterns can be corrected. Access denied
+applies to the requested target, so an allowed alternative in the same
+workspace can still be tried. A missing workspace blocks local use. Neither
+the schema renderer nor the failure projection infers permission to search
+the web from a local rejection.
+
 Plan mode evaluates the final operation's declared effect, including mixed-action
 tools' read actions, rather than maintaining a second tool-name read allowlist.
 Existing denials take precedence over pre-approvals. Destructive actions
@@ -1093,8 +1122,12 @@ A registry invocation dispatches once. Tool schemas have no implicit retry
 settings. Providers can fall back within the tool's deadline. A subsequent
 agent request requires a new effect and budget decision.
 Only a declared read-only operation with read-only replay policy can revisit
-a missing target or transient failure at unchanged arguments. An explicit
-terminal or non-retryable result still blocks it. Count complete tool batches
+a missing target or transient failure at unchanged arguments. For progress
+and failed retries, omitting an optional parameter and explicitly passing
+its declared default identify the same attempt under the offered schema.
+This comparison does not fill in arguments for authorization, execution,
+or effect accounting. An explicit terminal or non-retryable result still
+blocks it. Count complete tool batches
 without new observations. After two static repeats or five unchanged batches
 with a temporary failure or ineligible polling batch, give the next decision one chance
 to change approach. New evidence, the next page, a changed state or a new
@@ -1149,7 +1182,10 @@ an earlier approval for different parameters cannot authorize the new effect.
 ## Completion Gate And Repair
 
 `CompletionGate` is deterministic. It evaluates a proposed final response using
-the run's policy, tool evidence, current canonical plan, and repair count.
+the run's tool evidence, current canonical plan and repair count.
+The run policy bounds additional repair decisions. It cannot waive effect
+reconciliation, change which tools may verify a result, or turn a failed
+check into success. A model or preset cannot weaken these obligations.
 
 It enforces these current invariants:
 
@@ -1184,8 +1220,16 @@ It enforces these current invariants:
 - verification follows the artifact type: code retains compile/parse/type checks,
   YAML and CSV use safe format parsers, and Markdown/plain documents use complete
   byte readback matched to the written content version. Document readback proves
-  persistence and integrity, not syntax or semantic correctness; it can satisfy
-  a document-save task without a code syntax checker;
+  persistence and integrity only. A confirmed built-in write or edit already
+  performed that full readback. Its bound receipt supplies the same check
+  for that document revision without a separate model decision or another
+  read. Partial observations, arbitrary tool payloads, format-specific files
+  and unknown formats cannot supply this check. A later command or mutation
+  that invalidates the version still requires fresh verification.
+- Verification defaults to explicit paths. Only an explicit changed-mode
+  request inspects the session's reversible edit journal. It cannot take a
+  path list and cannot establish coverage of new or appended files outside
+  that journal. Neither mode runs workspace code.
 - Static checks in `verify` do not execute workspace code. `mode=project`
   requires explicit paths and a fresh, one-shot user approval in an interactive
   run. Its effect ledger treats local compiler execution as non-idempotent.
@@ -1262,9 +1306,21 @@ never repeats a write to obtain proof. A pending registration can prove the
 task was saved without proving its reminder was scheduled.
 
 The language boundary recognizes common explicit Chinese and English requests,
-including compound requests. Questions, explanations and refusals can still be
-delivered. This does not establish the meaning of arbitrary prose or infer a
-recipient from a pronoun. These checks do not decide access or choose tools.
+including compound requests. A direct file request binds the same literal
+path syntax used for receipt matching, including quoted names. Resolve named
+reads and saves against the invocation workspace frozen in the private receipt,
+including after resume. Another directory with the same suffix does not count.
+A reply may abbreviate the name of an already matched file. Attachment names
+are separate from workspace paths. A quoted read
+example or a negated instruction does not establish an obligation. Split a
+negative follow-up outside quoted payloads so its targets cannot replace or
+expand the preceding obligation. Bind read requirements to the observed
+object. Repeated instructions for one literal path must all hold for its
+current revision. A permission qualifier with no path constrains the
+requested reads without demanding another file. Distinct targets and
+independent unnamed requests still require separate evidence. Questions,
+explanations and refusals can still be delivered. This does not establish the meaning of arbitrary prose or infer
+a recipient from a pronoun. These checks do not decide access or choose tools.
 
 Explicit, verified feedback on an assistant message also holds the reply
 until completion. Post-turn learning has no receipt yet. The host removes
@@ -1287,13 +1343,17 @@ of prior conversations. Chat holds these guarded responses through completion
 and returns a scope-limited explanation on rejection. These checks cannot
 authorize another read, execute an action or bypass the model's tool policy.
 
-Every rejected proposal produces a stable completion reason. A repairable
-rejection emits a repair observation for the next model step. If the repair or
-task budget is exhausted, the journal emits `REPAIR_EXHAUSTED` and the run ends
-with the real blocked/unverified state; it does not disappear as a generic
-finalization failure. Any partial explanation is retained with an explicit
-unverified-completion marker. A pending foreground command instead yields a
-localized pending notice without the proposed answer, internal job IDs or
+Every rejected proposal retains its underlying evidence or plan reason. The
+completion gate evaluates that evidence first, then applies the remaining
+repair and task budgets once. A repairable rejection emits a repair observation
+for the next model step. When further repair is unavailable, the gate reports
+`repair_exhausted` as the outcome without replacing the reason. The loop
+records `REPAIR_EXHAUSTED` directly from that outcome and the run ends
+with a localized message describing the unresolved check or plan. A label on a
+rejected proposal cannot make it safe to deliver. Only independently confirmed
+targets can be reported as partial work. The host never copies the rejected
+prose, even if it also contains a plausible explanation. A pending command
+yields a pending notice without the proposed answer, internal job IDs or
 repair instructions. Finalization checks the same gate, but cannot start a
 repair, advance its counter or inject an instruction for an unfunded step.
 
@@ -1347,16 +1407,20 @@ Permission, dependency, network, uncertain-effect, user-input, and exhausted-
 budget blockers are not reasoning problems and must not be converted into an
 escalation.
 
-Approval and denial are both successful runtime-control outcomes. A denial is
-recorded in tool evidence and structured logs, then execution continues at the
-current depth. It is not promoted to a task error or narrated in the final
-answer unless the user explicitly asks to inspect reasoning controls. The tool
-result carries an internal visibility marker and an explicit continuation action
-so the model cannot reasonably confuse a policy limit with task failure.
+Approval and denial are both successful runtime-control outcomes. The executor
+checks cancellation and resolves each request against the live policy before
+recording evidence or materializing the provider observation. Both surfaces
+receive the same decision. A denial continues at the current depth. Keep it
+internal unless the user asks to inspect reasoning controls.
 
 `ReasoningState` is checkpointed. Escalation cannot lower depth, exceed the run
 maximum, or reset its counter on retry. A validation-required rejection caused
 only by missing evidence does not automatically buy more reasoning.
+Tool admission and both escalation paths use the same provider mapping.
+A target advance spends one approval only when a deeper effective setting is
+reachable within the remaining policy. If adjacent targets coincide, report
+the unchanged effective setting and require the next independent signal.
+Never skip directly to a more expensive level to force a visible change.
 
 Operationally, ordinary `auto` chat starts at low depth without a router call,
 then moves to high and max after at most two independently approved escalation
@@ -1427,9 +1491,17 @@ Stable Prompt Epoch must contain exactly one cache boundary and end there. Every
 `AgentRunRequest` rejects a missing, duplicated, or tailed boundary; headless
 drivers that do not define specialized stable rules receive the canonical
 headless prompt epoch.
-Fallback finalization and forced plain-text retry rules are also typed Working
-Context. They do not rewrite the Stable Prompt Epoch and cannot be promoted as
-user-authored conversation history.
+Answer-only finalization uses one typed Working Context instruction. Capacity
+measurement includes that instruction and omits the closed tool catalog.
+The snapshot records the actual response mode, including structured worker
+results. Text in an observation or user message cannot switch on extra rules
+by imitating a prompt heading. Finalization cannot change the Stable Prompt
+Epoch, replace earlier working constraints or be promoted as user history.
+The instruction asks for direct answers in the requested format, attribution
+to the original speaker, and qualification only where evidence is unresolved.
+Retrieval order does not determine which version applies. A plan or preview
+cannot prove an effect. These rules guide interpretation and confer no
+authority over execution or the completion gate.
 
 Every provider-visible message is materialized before the next model call. This
 includes typed context envelopes, user messages, assistant tool-call messages,
@@ -1533,10 +1605,14 @@ draft is progress, not proof that a human commitment is complete. Quoted text,
 assistant suggestions and imported historical plans do not authorize active
 commitments. This feature adds no second planner or memory extraction pipeline.
 
-Assistant text accompanying tool calls remains internal model context, not a
-visible transcript message. After such a tool batch, typed working-context
-guidance makes that presentation boundary explicit so the next step carries
-the actual draft into its final answer and any requested progress record.
+Assistant text accompanying tool calls stays with the native assistant message.
+Progress can collapse. The stable chat prompt owns the visibility boundary,
+delivery in the final answer and respect for the user's scope. Only a tool's
+explicit input and confirmed result can establish a saved progress record.
+A draft provides no authorization to persist or send it. The executor appends
+the paired tool observations, including typed failures, without adding a new
+request after progress or a first error. Failed-write replay, permission,
+verification and replanning decisions stay in the runtime.
 
 `runtime_personal_tasks` starts after migrations. The composition-owned
 `runtime_personal_task_reminders` module registers two existing-scheduler target
@@ -1693,7 +1769,12 @@ parent should avoid duplicating the delegated work and review the evidence
 before integrating the result. Children receive no parent conversation by
 default. With `inherit_context=true`, the host passes a bounded, immutable
 snapshot of the caller's dialogue through its private tool context. It excludes
-runtime layers, tool exchanges and binary blocks. There is no orchestrator-wide
+runtime layers, tool exchanges and binary blocks. The launch snapshot contains
+whole user-led exchanges as JSON records with separate roles and content.
+The disclosure limits of 20 messages and 12,000 serialized characters apply
+together. A boundary cannot strip a negation from a message or leave an answer
+without its request. If even the last exchange cannot fit, no snapshot is
+attached. The assignment remains self-contained. There is no orchestrator-wide
 conversation pointer. Model arguments cannot supply the snapshot.
 
 A checkpoint binds the authenticated user, session and turn. A child cannot
@@ -1728,6 +1809,15 @@ and current versions and require review when they differ or the original
 assignment is unknown. Review affected work before reuse, preserving actual
 effects and unrelated results. No automatic relaunch or implied cancellation.
 
+A successful foreground group with only read-only capabilities may satisfy
+a named file read in its parent. The execution journal supplies private receipts
+for complete, displayed, versioned file ranges. The parent binds them to its
+own explicit workspace paths on that launch only. Child prose, JSON, status
+polls and background results cannot supply those receipts. No source text is
+copied by this handoff. Conflicting sibling revisions, a partial or cancelled
+group, a later instruction or a superseding write invalidate the corresponding
+proof. A delegated read cannot establish a write or confer access.
+
 A registry-wide user content clear reaches the coordinator through the
 registered agent tool. The clear drains live workers and discards both
 pending and published runs, including retained prompts and results, before
@@ -1739,6 +1829,10 @@ business result. Invalid and reported failures end as failed. Partial delivery
 is a distinct terminal state in storage, notifications and the task view.
 Preserve structured findings and gaps on partial or reported failure. Only a
 successful business result can satisfy the parent as a completed child.
+When the host completed the turn with no delivery and no applied or
+uncertain effects, a valid non-success report can return explicit gaps and
+suggested next steps. It remains a failure. The first gap supplies the
+summary. Findings, records and proof do not cross that boundary.
 
 The same rule applies in both child execution paths. A model's success claim
 cannot promote a partial host delivery. Unknown or uncertain host delivery
@@ -2055,11 +2149,25 @@ signal, tool fragment, nonblank text removed by sanitization or unrecognized
 extension prevents this retry. The warning reason is `blank_chat_retry`.
 Another blank response remains a generation failure.
 
+On an answer-only request the provider bridge rejects an unexpected native
+call, even if accompanied by plausible completion text. Across both answer and
+tool requests, an action stop without a structured call or a legacy function
+field cannot become a text answer. Provider refusals and output limits keep
+their own terminal semantics. A stream resets provisional text on an unexpected
+call. The plugin adapter commits a single final result after the stream closes
+and rejects an announced action missing from that result. Closing a partial
+answer propagates to the underlying provider immediately. Known usage still
+belongs to the failed attempt. There is no second decision to request prose or override the caller's output format.
+Transport recovery stays within the same decision and shared budget.
+
 Only native structured provider calls or explicitly governed host operations can
 enter the dispatcher. A batch needs unique, nonempty IDs, named calls and
 complete object arguments before any call is announced as complete. Truncation
-and refusal take precedence over executing partial arguments. Printed XML and JSON calls are text. Suppressed printed
-memory lookups produce a non-executable signal with no arguments. Models without
+and refusal take precedence over executing partial arguments. Printed XML and
+JSON calls have no execution authority. Content cleanup removes protocol blocks
+and single-line call envelopes even in examples. It preserves internal spacing
+and line breaks in the surrounding text. Suppressed printed memory lookups
+produce a non-executable signal with no arguments. Models without
 native tool capability receive no functions and cannot satisfy tool-required
 requests via examples or a prose fallback.
 
@@ -2184,9 +2292,33 @@ runtime compactor creates a new immutable Working Surface revision while the
 prior revision and its model-call boundary remain readable until governed
 deletion. Compaction keeps complete protocol groups and tool-call identifiers.
 The compaction prompt renderer includes visible text, tool calls and results.
+The system prompt owns preservation rules. The first user payload contains only
+a delimited transcript. Each later chunk has its own boundary and the prior
+partial summary. A formatting request cannot appear as a user task in the
+transcript.
 Native reasoning, signatures and opaque extension data stay out of summary
 requests. Inline images become markers, including inside native tool results.
-The runtime compactor owns retention and summary budgets. It excludes runtime-owned context envelopes from summary input, retains only the
+The producer marks runtime observations, repair and progress controls, and
+summaries by semantic kind. Provider role and rendered labels do not establish
+authorship. The kind survives working-surface replay and private checkpoints.
+Provider adapters strip the internal marker. Quoted labels in user, assistant
+or tool content never change the kind. Private control messages are not promoted
+to accepted dialogue. Compaction counts only actual user inputs when locating
+the active task and keeps its user corrections, controls and attachment
+observations together. Earlier summaries and observations retain their source
+when summarized again. They cannot enter parent dialogue, recall hints or
+attention exchanges as original user statements.
+
+The runtime compactor owns retention and summary budgets. It reserves space for
+the system prompt, tool schemas or answer-only instructions, active state and
+the boundary. Both the summary and truncation paths then retain a suffix of
+complete groups within the model's recent-history token budget. The newest
+group remains intact. There is no separate message or round limit. A previous
+summary alone does not trigger another summary call. If there is no history to
+discard, the host emits no truncation marker. The full input still has to fit
+the model's hard capacity before dispatch.
+
+The compactor excludes runtime-owned context envelopes from summary input, retains only the
 latest Runtime World State, current Working Context, and active launch-only
 context as raw typed messages, and places them after the new compaction boundary.
 Before each ordinary model boundary, a changed Runtime World State replaces all

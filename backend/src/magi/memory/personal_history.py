@@ -14,7 +14,7 @@ from magi_plugin_sdk.storage_models.source_facets import SOURCE_LABEL_FACETS
 from ..core.persistence_errors import PersistenceUnavailableError
 from ..events.source_activity_snapshot import activity_snapshot_from_metadata
 from ..events.source_titles import compact_source_title
-from ..events.source_presentation import source_facts
+from ..media.source_presentation import source_facts
 from .archives.models import ArchivedL1Evidence
 from .archives.ports import ArchiveGovernanceUnavailable
 from .archives.progress import fingerprint

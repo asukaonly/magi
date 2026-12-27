@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ....events.source_presentation import source_photo
+from ....media.source_presentation import source_photo
 from ...manual_entries.store import current_attachment_refs
 
 Row = dict[str, Any]
