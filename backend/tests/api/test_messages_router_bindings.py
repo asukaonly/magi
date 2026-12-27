@@ -1120,3 +1120,30 @@ def test_public_chat_writes_reject_stale_epoch_before_calling_runtime(
         assert response.json()["success"] is True
         delete.assert_awaited_once()
         agent.request_session_detach.assert_awaited_once()
+
+
+def test_public_reply_feedback_requires_a_standalone_private_quote(monkeypatch):
+    dispatch = AsyncMock(return_value=MessageDispatchOutcome(success=True, user_id="u", session_id="s", turn_id="t"))
+    monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", _runtime_ready)
+    monkeypatch.setattr(messages_dispatch, "dispatch_user_message", dispatch)
+    body = {
+        "message": "只想吐槽一下", "session_id": "s", "reply_to_message_id": "b2",
+        "reply_feedback_scope": "turn", "metadata": {
+            "reply_feedback_scope": "user", "feedback_target_message_id": "fake", "feedback_target_turn_id": "fake",
+        },
+    }
+    with _public_message_client() as client:
+        for patch in (
+            {"reply_to_message_id": " "}, {"message": ""}, {"message": "x" * 1601},
+            {"attachments": [{}]}, {"reply_feedback_scope": "always"}, {"run_disposition": "replace"},
+            {"recall_feedback": {"kind": "item_irrelevant", "target_message_id": "b2", "finding_ref": "f"}},
+        ):
+            assert client.post("/api/messages/send", json={**body, **patch}).status_code == 422
+        dispatch.assert_not_called()
+        assert client.post("/api/messages/send", json=body).json()["success"]
+        actual = dispatch.await_args.kwargs
+        assert actual["delivery_targets"] == ()
+        assert actual["reply_to_message_id"] == "b2"
+        assert actual["metadata"] == {"reply_feedback_scope": "turn", "reply_to_message_id": "b2"}
+        client.post("/api/messages/send", json={"message": "hi", "session_id": "s", "metadata": body["metadata"]})
+        assert dispatch.await_args.kwargs["metadata"] == {}

@@ -10086,6 +10086,23 @@
             ],
             "description": "Optional one-turn recall correction request"
           },
+          "reply_feedback_scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "turn",
+                  "relationship",
+                  "user"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Learning ceiling for feedback on one assistant bubble. Requires reply_to_message_id.",
+            "title": "Reply Feedback Scope"
+          },
           "reply_to_message_id": {
             "anyOf": [
               {

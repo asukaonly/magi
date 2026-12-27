@@ -2279,3 +2279,61 @@ async def test_retry_reuses_admission_when_endpoint_discovery_fails(monkeypatch)
     assert len(queue.commands) == 1
     with pytest.raises(RuntimeError, match="Discovery unavailable"):
         await service.dispatch_user_message(**{**args, "client_turn_id": "new-device-request"})
+
+
+@pytest.mark.asyncio
+async def test_feedback_binds_selected_bubble_and_replays_accepted_scope(monkeypatch):
+    from magi.agent.task_agents.common import UserMessagePayload
+    from magi.chat.task_agent.reply_context import ChatReplyContextMixin
+
+    queue = _FakeRuntimeCommandQueue()
+    store, projector = _FakeChatStore(), _FakeChatProjector()
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_store", lambda: store)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
+    active = AsyncMock(return_value="seven")
+    monkeypatch.setattr(ingress_receipts, "_resolve_active_persona_id", active)
+    base = dict(
+        turn_id="first", session_id="s", user_id="local_user", persona_id="seven", is_final=True,
+        is_visible=True, replaced_by_message_id=None, message_kind="assistant_rhythm_segment", role="assistant",
+    )
+    first = SimpleNamespace(**{**base, "message_kind": "user_text", "role": "user"}, message_id="q")
+    good = SimpleNamespace(**base, message_id="b1", content_text="private earlier bubble")
+    target = SimpleNamespace(**base, message_id="b2", content_text="the advice")
+    store.get_message = AsyncMock(return_value=target)
+    store.load_completed_transcripts = AsyncMock(return_value={"first": [first, good, target]})
+    args = dict(
+        source="api", user_id="local_user", session_id="s", message="别急着分析", client_turn_id="fb",
+        reply_to_message_id="b2", metadata={"reply_feedback_scope": "turn", "feedback_target_turn_id": "forged"},
+    )
+    for key, invalid in (
+        ("role", "user"), ("message_kind", "assistant_interim"), ("is_final", False), ("is_visible", False),
+        ("persona_id", "chichi"), ("session_id", "other"), ("user_id", "other"), ("replaced_by_message_id", "new"),
+    ):
+        with monkeypatch.context() as scoped:
+            scoped.setattr(target, key, invalid)
+            assert (await service.dispatch_user_message(**args)).error_code == "REPLY_FEEDBACK_UNAVAILABLE"
+    assert not store.created_turns and not queue.commands and not projector.user_messages
+    assert (await service.dispatch_user_message(**args)).success
+    expected = {"reply_feedback_scope": "turn", "feedback_target_message_id": "b2", "feedback_target_turn_id": "first"}
+    assert store.created_turns[0]["message_payload"] == expected
+    assert projector.user_messages[0]["metadata"] == expected
+    payload = UserMessagePayload.from_dict(
+        {"user_id": "local_user", "session_id": "s", "turn_id": "fb", "metadata": queue.commands[0].metadata},
+        fallback_user_id="local_user",
+    )
+    assert payload.to_dict()["reply_feedback_scope"] == "turn"
+    current = SimpleNamespace(**{**base, "turn_id": "fb"}, reply_to_message_id="b2")
+    store.get_latest_message_for_turn = AsyncMock(return_value=current)
+    resolver = ChatReplyContextMixin()
+    resolver._chat_store = store
+    context = await resolver._resolve_reply_context(payload)
+    assert context.content_excerpt == "the advice"
+    assert context.structured_payload == {"reply_feedback_scope": "turn"}
+    target.is_visible = False
+    assert await resolver._resolve_reply_context(payload) is None
+    active.return_value = "chichi"
+    assert (await service.dispatch_user_message(**args)).success
+    conflict = await service.dispatch_user_message(**{**args, "metadata": {"reply_feedback_scope": "user"}})
+    assert conflict.error_code == ingress_receipts.CHAT_TURN_CONFLICT
+    assert len(queue.commands) == len(store.created_turns) == 1

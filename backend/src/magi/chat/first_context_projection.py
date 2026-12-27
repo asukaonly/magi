@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from ..core.logger import get_logger
 from ..events.events import EventTypes
 from ..events.first_context import FIRST_CONTEXT_METADATA_KEY
+from ..events.reply_feedback import REPLY_FEEDBACK_FIELDS
 
 if TYPE_CHECKING:
     from ..memory.event_contracts import MemoryEvent
@@ -22,8 +23,8 @@ _FIRST_CONTEXT_PROJECTION_CONFIRM_INTERVAL_SECONDS = 0.02
 def extract_chat_projection_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
     """Keep only metadata consumed by the durable chat projection path."""
 
-    context = metadata.get(FIRST_CONTEXT_METADATA_KEY)
-    return {FIRST_CONTEXT_METADATA_KEY: context} if context is not None else {}
+    fields = (FIRST_CONTEXT_METADATA_KEY, *REPLY_FEEDBACK_FIELDS)
+    return {key: metadata[key] for key in fields if metadata.get(key) is not None}
 
 
 async def wait_for_chat_memory_projection(

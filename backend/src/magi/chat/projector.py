@@ -51,6 +51,8 @@ class ChatProjector:
             **dict(metadata or {}),
         }
         event_metadata.pop("explicit_memory", None)
+        if "reply_feedback_scope" in event_metadata:
+            standalone_text = False
         command = explicit_memory_request(normalized_content) if standalone_text and not interaction_kind else None
         if command is not None and command.statement:
             event_metadata["explicit_memory"] = True

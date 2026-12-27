@@ -34,10 +34,11 @@ class ChatTurnAdmissionService:
         incident = isinstance(payload, UserMessagePayload) and reports_incident(payload.content)
         allow_memory_lookup = getattr(context, "recall_feedback", None) is None and not (
             isinstance(payload, UserMessagePayload)
-            and (payload.recall_feedback is not None or declines_record_lookup(payload.content))
+            and (payload.recall_feedback is not None or payload.reply_feedback_scope or declines_record_lookup(payload.content))
         )
         if (
             isinstance(payload, UserMessagePayload)
+            and payload.reply_feedback_scope is None
             and not any((payload.attachments, payload.skill_invocation, payload.interaction_kind, payload.recall_feedback))
         ):
             if explicit_memory_request(payload.content) is not None:

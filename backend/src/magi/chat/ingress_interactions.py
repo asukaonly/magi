@@ -49,7 +49,7 @@ async def _resolve_new_turn_pending_interaction(
     metadata: dict[str, Any] | None,
 ) -> MessageDispatchOutcome | None:
     recall_feedback = RecallFeedbackRequest.from_value((metadata or {}).get("recall_feedback"))
-    if recall_feedback is not None:
+    if recall_feedback is not None or (metadata or {}).get("reply_feedback_scope") is not None:
         ask_state = _active_pending_ask_state(validated.session_id)
         if ask_state is not None:
             return MessageDispatchOutcome(

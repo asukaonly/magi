@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from magi_plugin_sdk.endpoints import EndpointRef
 
+from ...events.reply_feedback import MAX_FEEDBACK_LENGTH, ReplyFeedbackScope
 from ...events.recall_feedback import RecallFeedbackKind
 from ...events.first_context import normalize_first_context
 from ...identity import CANONICAL_LOCAL_USER as DEFAULT_USER_ID
@@ -172,6 +173,9 @@ class UserMessageRequest(BaseModel):
         pattern=SAFE_CHAT_ASSET_COMPONENT_PATTERN,
         description="Optional client-generated turn id",
     )
+    reply_feedback_scope: ReplyFeedbackScope | None = Field(
+        None, description="Learning ceiling for feedback on one assistant bubble. Requires reply_to_message_id.",
+    )
     recall_feedback: Optional[RecallFeedbackRequestModel] = Field(
         None,
         description="Optional one-turn recall correction request",
@@ -201,6 +205,14 @@ class UserMessageRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_first_context_interaction(self) -> "UserMessageRequest":
+        if self.reply_feedback_scope is not None:
+            if not (self.reply_to_message_id or "").strip() or not (self.session_id or "").strip():
+                raise ValueError("Reply feedback requires a session and a target message")
+            if not self.message.strip() or len(self.message) > MAX_FEEDBACK_LENGTH:
+                raise ValueError("Reply feedback requires 1 to 1600 characters of user text")
+            if any((self.attachments, self.skill_invocation, self.recall_feedback, self.first_context,
+                    self.personal_task_id, self.delivery_targets, self.run_disposition != "message")):
+                raise ValueError("Reply feedback must be a standalone private text message")
         if self.interaction_kind == "first_context_story" and self.first_context is None:
             raise ValueError("first_context is required for first_context_story")
         if self.first_context is not None and self.interaction_kind != "first_context_story":

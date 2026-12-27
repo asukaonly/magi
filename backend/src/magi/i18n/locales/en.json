@@ -100,6 +100,8 @@
       "errors": {
         "runtime_command_queue_not_initialized": "Runtime command queue is not initialized. Please complete onboarding or check the saved configuration.",
         "chat_store_not_initialized": "Chat store is not initialized.",
+        "reply_feedback_unavailable": "Choose a visible reply from the active persona in this conversation.",
+        "reply_feedback_modified": "A hook changed your feedback. The message was not sent.",
         "scope_deleted": "This conversation or message was deleted. Start a new conversation.",
         "session_id_required": "Session ID is required.",
         "recall_feedback_pending_ask": "Answer the current question before rechecking an earlier reply.",

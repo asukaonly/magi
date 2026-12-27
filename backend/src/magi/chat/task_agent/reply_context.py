@@ -7,6 +7,7 @@ from typing import Any
 
 from magi.agent.asset_refs import normalize_asset_ref_list, normalize_asset_ref_payload
 from magi.chat import ChatMessageRecord, ChatRepository
+from magi.chat.reply_feedback import resolve_feedback_target
 from magi.agent.task_agents.handlers.contracts import ChatReplyContext
 
 
@@ -30,6 +31,27 @@ class ChatReplyContextMixin:
             if current_user_message is not None:
                 session_id = str(current_user_message.session_id or session_id or "").strip()
                 reply_to_message_id = str(current_user_message.reply_to_message_id or reply_to_message_id or "").strip()
+        if scope := getattr(latest_payload, "reply_feedback_scope", None):
+            user_id = str(getattr(latest_payload, "user_id", "") or "")
+            if (
+                not current_user_message or not current_user_message.is_visible
+                or current_user_message.user_id != user_id
+                or session_id != getattr(latest_payload, "session_id", None)
+                or reply_to_message_id != getattr(latest_payload, "reply_to_message_id", None)
+            ):
+                return None
+            target = await resolve_feedback_target(
+                self._chat_store, user_id=user_id, session_id=session_id,
+                persona_id=current_user_message.persona_id, message_id=reply_to_message_id,
+            )
+            if target is None:
+                return None
+            return ChatReplyContext(
+                message_id=target.message_id, role="assistant",
+                content_excerpt=(target.content_text or "").strip()[:1600],
+                is_explicit_reply=True, references_prior_turn=True,
+                structured_payload={"reply_feedback_scope": scope},
+            )
         reply_target = None
         is_explicit_reply = False
         if reply_to_message_id:
