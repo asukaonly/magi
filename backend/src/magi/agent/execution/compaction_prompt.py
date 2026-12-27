@@ -21,16 +21,6 @@ Rules:
 - Treat the recent raw messages kept outside this summary as authoritative.
 """
 
-USER_TEMPLATE = """\
-Summarise the conversation history below.  Preserve every file path, \
-code snippet, function signature, and technical detail that would be \
-needed to continue the work without re-reading the original messages.
-
-<conversation>
-{conversation_text}
-</conversation>
-"""
-
 
 def _render_tool_call_for_summary(call: Any) -> str | None:
     if not isinstance(call, dict):
@@ -116,9 +106,11 @@ def render_summary_transcript(messages: list[dict[str, Any]]) -> str:
 
     return "\n\n".join(parts)
 
+
 def build_cumulative_summary_prompt(previous_summary: str, source_chunk: str) -> str:
+    """Wrap each complete chunk after splitting, keeping task instructions out of the data."""
     if not previous_summary:
-        return source_chunk
+        return f"<conversation>\n{source_chunk}\n</conversation>"
     return (
         "Merge the previous partial summary with the next conversation chunk. "
         "Return one cumulative structured summary without repeating facts.\n\n"

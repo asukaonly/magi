@@ -2243,6 +2243,10 @@ runtime compactor creates a new immutable Working Surface revision while the
 prior revision and its model-call boundary remain readable until governed
 deletion. Compaction keeps complete protocol groups and tool-call identifiers.
 The compaction prompt renderer includes visible text, tool calls and results.
+The system prompt owns preservation rules. The first user payload contains only
+a delimited transcript. Each later chunk has its own boundary and the prior
+partial summary. A formatting request cannot appear as a user task in the
+transcript.
 Native reasoning, signatures and opaque extension data stay out of summary
 requests. Inline images become markers, including inside native tool results.
 The producer marks runtime observations, repair and progress controls, and

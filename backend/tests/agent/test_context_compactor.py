@@ -533,6 +533,9 @@ class TestLLMCompact:
         system_prompt = mock_bridge.chat_response.await_args.kwargs["system_prompt"]
         assert "one structured plain-text summary only" in system_prompt
         assert "<analysis>" not in system_prompt
+        prompt = mock_bridge.chat_response.await_args.kwargs["messages"][0]["content"]
+        assert prompt == f"<conversation>\n{render_summary_transcript(msgs[1:5])}\n</conversation>"
+        assert "initial request" not in prompt
 
     @pytest.mark.asyncio
     async def test_initial_history_summary_keeps_recent_user_turns_complete(self) -> None:
@@ -772,8 +775,13 @@ class TestLLMCompact:
 
         assert summary == "final cumulative summary"
         assert mock_bridge.chat_response.await_count == 2
+        first_prompt = mock_bridge.chat_response.await_args_list[0].kwargs["messages"][0]["content"]
+        assert first_prompt.startswith("<conversation>\n")
+        assert first_prompt.endswith("\n</conversation>")
         second_prompt = mock_bridge.chat_response.await_args_list[1].kwargs["messages"][0]["content"]
         assert "partial summary" in second_prompt
+        assert "<conversation>" not in second_prompt
+        assert second_prompt.endswith("</next_conversation_chunk>")
 
     @pytest.mark.asyncio
     async def test_summary_output_budget_tracks_active_model_capacity(self) -> None:

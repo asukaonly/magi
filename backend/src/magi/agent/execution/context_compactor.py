@@ -408,9 +408,7 @@ class ContextCompactor:
         decision: ModelDecision | None = None,
     ) -> CompactionResult | None:
         """Summarize only the part not retained verbatim."""
-        # Build human-readable conversation text for the summariser.
         conversation_text = compaction_prompt.render_summary_transcript(older_messages)
-        user_prompt = compaction_prompt.USER_TEMPLATE.format(conversation_text=conversation_text)
 
         await self._emit_event(
             "context_compacting",
@@ -423,7 +421,7 @@ class ContextCompactor:
 
         start = time.monotonic()
         await prepay_task_llm_calls()
-        summary_text = await self._call_summariser(user_prompt, decision=decision)
+        summary_text = await self._call_summariser(conversation_text, decision=decision)
         elapsed_ms = int((time.monotonic() - start) * 1000)
 
         boundary_message = build_runtime_message(
@@ -464,7 +462,7 @@ class ContextCompactor:
             kept_message_count=len(compacted_messages),
         )
 
-    async def _call_summariser(self, user_prompt: str, *, decision: ModelDecision | None = None) -> str:
+    async def _call_summariser(self, conversation_text: str, *, decision: ModelDecision | None = None) -> str:
         """Call the CONTEXT_COMPACT scenario model to produce a summary."""
         resolved = self._resolve_summary_model()
         budget = build_context_window_budget(resolved.context)
@@ -505,7 +503,7 @@ class ContextCompactor:
                 return response.content.strip()
 
         summary = await generate_cumulative_summary(
-            source_text=user_prompt,
+            source_text=conversation_text,
             system_prompt=system_prompt,
             input_capacity=budget.input_capacity,
             build_prompt=compaction_prompt.build_cumulative_summary_prompt,
