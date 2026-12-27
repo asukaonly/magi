@@ -8,11 +8,11 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
-from ..events.reply_feedback import is_local_reply_critique
+from ..events.reply_feedback import excludes_durable_feedback, is_local_reply_critique, is_single_turn_request
 from ..memory.l2.profile_protection import requires_profile_confirmation
 from .growth_norms import ALLOWED_NORM_CATEGORIES, MAX_NORM_CONTENT_CHARS
 from .interaction_analyzer import InteractionObservation
-from .relationship_boundaries import is_boundary_request, is_single_turn_request
+from .relationship_boundaries import is_boundary_request
 
 _PROFILE_FAMILIES = {
     "preference_profile",
@@ -37,10 +37,6 @@ _AMBIGUOUS_NORM = re.compile(
 )
 
 
-_UNSPECIFIED_FEEDBACK = re.compile(
-    r"(?:这样|那样|刚才那句|跟刚才一样|像刚才|照旧|照做|同上|就这|如此|那么做|这么做)|"
-    r"\b(?:like that|like this|as before|same as|do that|do this|keep it up)\b", re.I,
-)
 _DIRECT_RELATIONSHIP_REQUEST = re.compile(
     r"请|希望你|跟我|陪我|让我|听我|叫我|喊我|告诉我|先说|先问|先听|提醒我|"
     r"\b(?:please|i want you to|let me|call me|ask me|tell me|listen to me)\b", re.I,
@@ -327,12 +323,11 @@ def _is_norm_grounded(
         and _has_meaningful_evidence(_compact_for_match(message))
         and evidence_text.strip() == message
         and (not norm_text or norm_text.strip() == message)
-        and (not relationship_feedback or not _UNSPECIFIED_FEEDBACK.search(message))
         and (
             bool(_DURABLE_NORM_CUE.search(message)) or is_boundary_request(message)
             or (relationship_feedback and bool(_DIRECT_RELATIONSHIP_REQUEST.search(message)))
         )
-        and not is_single_turn_request(message)
+        and not (excludes_durable_feedback(message) if relationship_feedback else is_single_turn_request(message))
         and not _AMBIGUOUS_NORM.search(message)
     )
 

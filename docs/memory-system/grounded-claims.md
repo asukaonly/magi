@@ -22,12 +22,14 @@ can produce profile assertions; assistant persona text, recalled history, and
 one-off task phrasing are not sufficient evidence for durable identity or
 communication-profile fields.
 
-For a native chat reply evaluation, the host retains the accepted scope and the
-target message and turn IDs on the user's L1 source. It never copies the target
-reply into that source. Incomplete receipts and recognizable standalone
-evaluations of the last reply have turn scope. The recognition rule only vetoes
-learning. Ordinary explicit saves, recall corrections and withdrawal controls
-keep their own routes.
+For native reply feedback, the chat receipt owns the selected scope. L1 retains
+the effective scope and the target message and turn IDs without copying the
+target reply. Incomplete receipts, explicit one-reply instructions, recognizable
+standalone evaluations, unresolved references to a previous answer and requests
+to edit the persona stay local even if the control allowed broader learning.
+Both the projection and observer apply this restriction. It cannot grant any
+additional authority. Ordinary explicit saves, recall corrections and
+withdrawal controls keep their own routes.
 
 - `turn` and `relationship` are conversation-only user requests in the
   interaction domain. They are ineligible for general cognition, even when a

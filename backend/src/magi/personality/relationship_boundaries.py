@@ -7,6 +7,8 @@ from datetime import datetime, time, timedelta
 import hashlib
 import re
 
+from ..events.reply_feedback import is_single_turn_request
+
 
 # A bare acknowledgment, laughter or a model-supplied label never grants permission.
 _CHANGE = re.compile(
@@ -24,7 +26,6 @@ _SESSION = re.compile(
     r"最近|这段时间|这几天|这次(?:聊天|对话)|本次(?:聊天|对话)|"
     r"\b(?:recently|for now|this (?:chat|session|conversation))\b", re.I,
 )
-_ONCE = re.compile(r"这次(?!聊天|对话)|这回|这一次|这条回复|\b(?:this time|just once|this reply)\b", re.I)
 _PROACTIVE = re.compile(
     r"(?:别|不要|不许|不希望|不喜欢|禁止|不用).{0,10}(?:主动|提醒|打扰|推送|通知|联系我|给我发)|"
     r"(?:我不问|除非我问|我没问).{0,6}(?:别|不要)|只在我(?:问|提)|"
@@ -62,11 +63,6 @@ def is_proactive_limit(content: str) -> bool:
 def is_boundary_request(content: str) -> bool:
     """Require an explicit user directive before accepting a scoped restriction or edit."""
     return bool(_LIMIT.search(content) or _CHANGE.search(content) or is_proactive_limit(content))
-
-
-def is_single_turn_request(content: str) -> bool:
-    """Keep one-reply instructions in the current chat only."""
-    return bool(_ONCE.search(content))
 
 
 def _portable_limit(text: str) -> str:

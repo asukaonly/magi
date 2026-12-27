@@ -9,7 +9,7 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from typing import Any
 
-from magi.events.reply_feedback import is_local_reply_critique
+from magi.events.reply_feedback import excludes_durable_feedback, is_local_reply_critique
 from magi.core.logger import get_logger
 from magi.core.sqlite import sqlite_connection_async
 from magi.llm.background_budget import BackgroundBudgetExceededError
@@ -68,6 +68,7 @@ def _eligible_learning_pairs(
             if (
                 receipt.scope != "relationship" or not lease.persona_id or not receipt.message_id
                 or outcome.task_id or outcome.incoming_fact_kind != "user_message"
+                or excludes_durable_feedback(outcome.user_message)
             ):
                 continue
             turn = replace(turn, relationship_feedback=True)

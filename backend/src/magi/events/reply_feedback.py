@@ -26,6 +26,33 @@ _FUTURE_REQUEST = re.compile(
     r"以后|今后|每次|下次|从现在起|别再|不要再|\b(?:always|never|next time|from now on|in future)\b", re.I,
 )
 
+_UNSPECIFIED_FEEDBACK = re.compile(
+    r"(?:这样|那样|刚才那句|跟刚才一样|像刚才|照旧|照做|同上|就这|如此|那么做|这么做)|"
+    r"\b(?:like that|like this|as before|same as|do that|do this|keep it up)\b", re.I,
+)
+_ONE_REPLY = re.compile(
+    r"(?:这次|本次)(?!聊天|对话)|这回|这一次|这条回复|本条回复|仅此一次|"
+    r"\b(?:this time|just (?:this )?once|this reply|this answer only)\b", re.I,
+)
+_PERSONA_EDIT = re.compile(
+    r"(?:修改|调整|重设|重写|更改|改变|换)(?:一下)?(?:你|这个角色|当前人格)的?(?:人格|性格|人设|名字|设定)|"
+    r"(?:把|将)(?:你|这个角色|当前人格)的?(?:人格|性格|人设|名字|设定)(?:给我)?(?:改|换|调|重写)|"
+    r"\b(?:change|rewrite|edit|replace|reset) your (?:name|persona|personality|character)\b", re.I,
+)
+
+
+def is_single_turn_request(content: str) -> bool:
+    """Keep one-reply instructions in the current chat only."""
+    return bool(_ONE_REPLY.search(content))
+
+
+def excludes_durable_feedback(text: str) -> bool:
+    """A selected learning scope cannot turn an isolated reaction or a persona edit into a rule."""
+    return bool(
+        is_single_turn_request(text) or is_local_reply_critique(text)
+        or _UNSPECIFIED_FEEDBACK.search(text) or _PERSONA_EDIT.search(text)
+    )
+
 
 def is_local_reply_critique(text: str) -> bool:
     """Reject local evaluations as implicit evidence of a durable preference.
