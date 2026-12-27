@@ -140,17 +140,20 @@ class EffectCounts:
         )
 
 
+def _is_validation(item: ToolExecutionEvidence) -> bool:
+    """A tool cannot qualify as a verifier by returning a similar payload."""
+    return item.tool_name == "verify" or has_inline_validation(item)
+
+
 def successful_validation_evidence(
     evidence: list[ToolExecutionEvidence],
-    *,
-    validation_tool_names: frozenset[str],
 ) -> list[ToolExecutionEvidence]:
     """Retain independently passing targets, including those in mixed batches."""
 
     return [
         item
         for item in evidence
-        if (item.tool_name in validation_tool_names or has_inline_validation(item))
+        if _is_validation(item)
         and item.success
         and any(validation_check_passed(row) for row in validation_checks(item))
     ]
@@ -158,30 +161,26 @@ def successful_validation_evidence(
 
 def failed_validation_evidence(
     evidence: list[ToolExecutionEvidence],
-    *,
-    validation_tool_names: frozenset[str],
 ) -> list[ToolExecutionEvidence]:
     """Return validation calls that failed or reported invalid outputs."""
 
     return [
         item
         for item in evidence
-        if (item.tool_name in validation_tool_names or has_inline_validation(item))
+        if _is_validation(item)
         and (not item.success or _result_reports_validation_failure(item.result))
     ]
 
 
 def inconclusive_validation_evidence(
     evidence: list[ToolExecutionEvidence],
-    *,
-    validation_tool_names: frozenset[str],
 ) -> list[ToolExecutionEvidence]:
     """Return validation calls that completed without checking every target."""
 
     return [
         item
         for item in evidence
-        if (item.tool_name in validation_tool_names or has_inline_validation(item))
+        if _is_validation(item)
         and item.success
         and _result_reports_validation_inconclusive(item.result)
     ]

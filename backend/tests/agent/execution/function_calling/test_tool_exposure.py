@@ -13,7 +13,6 @@ from magi.agent.background import (
     BackgroundTaskStore,
 )
 from magi.agent.execution.capability_resolver import CapabilityResolver
-from magi.agent.execution.completion_policy import CompletionPolicy
 from magi.agent.execution.function_calling import FunctionCallingOrchestrator, ToolCall
 from magi.agent.execution.function_calling.run_input import AgentRunRequest
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepState
@@ -238,7 +237,6 @@ async def test_plan_tools_update_actual_next_model_catalog(runtime, monkeypatch)
         user_id="alice",
         session_id="session-a",
         max_iterations=4,
-        completion_policy=CompletionPolicy(require_unknown_effect_validation=False),
     )
     assert outcome.status == "completed"
     assert len(snapshots) == 3

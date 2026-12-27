@@ -47,6 +47,23 @@ def _evaluate(evidence):
     )
 
 
+@pytest.mark.parametrize("count", [0, 1, 2, 3])
+def test_repair_limits_do_not_change_verification_authority(count: int) -> None:
+    from dataclasses import replace
+
+    policy = CompletionPolicy(max_repair_iterations=count)
+    imitation = replace(_validation("a.py"), tool_name="report")
+    decision = CompletionGate().evaluate(
+        policy=policy, evidence=[_write("a.py"), imitation], repair_iterations=count,
+    )
+    assert decision.outcome is CompletionOutcome.BLOCKED
+    assert decision.reason_code == "repair_exhausted"
+    verified = CompletionGate().evaluate(
+        policy=policy, evidence=[_write("a.py"), _validation("a.py")], repair_iterations=count,
+    )
+    assert verified.complete
+
+
 @pytest.mark.parametrize(
     "result",
     [

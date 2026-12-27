@@ -1162,7 +1162,10 @@ an earlier approval for different parameters cannot authorize the new effect.
 ## Completion Gate And Repair
 
 `CompletionGate` is deterministic. It evaluates a proposed final response using
-the run's policy, tool evidence, current canonical plan, and repair count.
+the run's tool evidence, current canonical plan and repair count.
+The run policy bounds additional repair decisions. It cannot waive effect
+reconciliation, change which tools may verify a result, or turn a failed
+check into success. A model or preset cannot weaken these obligations.
 
 It enforces these current invariants:
 

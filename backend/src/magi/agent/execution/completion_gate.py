@@ -47,7 +47,7 @@ class CompletionGate:
             ) if text.strip()
         )
         refs = (*tuple(item.to_ref() for item in evidence), *text_refs)
-        if policy.require_effect_terminal_state and any(item.uncertain for item in evidence):
+        if any(item.uncertain for item in evidence):
             return CompletionDecision(
                 outcome=CompletionOutcome.BLOCKED,
                 reason_code="uncertain_effect",
@@ -90,7 +90,7 @@ class CompletionGate:
             if _mutating_effect(item, evidence)
             and any(_failed_shell_job(other) for other in _later_shell_observations(item, evidence))
         }
-        if policy.require_effect_terminal_state and failed_effect_jobs:
+        if failed_effect_jobs:
             return CompletionDecision(
                 outcome=CompletionOutcome.BLOCKED,
                 reason_code="uncertain_effect",
@@ -116,13 +116,8 @@ class CompletionGate:
         guarded_effects = [
             item for item in evidence
             if _mutating_effect(item, evidence)
-            and not _confirmed_shell_effect(item, evidence) and (
-                (item.effect_class == "local_write" and policy.require_local_write_validation)
-                or (
-                    item.effect_class == "unknown"
-                    and policy.require_unknown_effect_validation
-                )
-            )
+            and item.effect_class in {"local_write", "unknown"}
+            and not _confirmed_shell_effect(item, evidence)
         ]
         if any(item.effect_class == "unknown" for item in guarded_effects):
             return CompletionDecision(
@@ -136,18 +131,9 @@ class CompletionGate:
         # A command exit needs no invented file check, but an actual failed check
         # after a mutation remains actionable evidence.
         validation_scopes = _validation_scopes(evidence)
-        failed_validation = failed_validation_evidence(
-            evidence,
-            validation_tool_names=policy.validation_tool_names,
-        )
-        successful_validation = successful_validation_evidence(
-            evidence,
-            validation_tool_names=policy.validation_tool_names,
-        )
-        inconclusive_validation = inconclusive_validation_evidence(
-            evidence,
-            validation_tool_names=policy.validation_tool_names,
-        )
+        failed_validation = failed_validation_evidence(evidence)
+        successful_validation = successful_validation_evidence(evidence)
+        inconclusive_validation = inconclusive_validation_evidence(evidence)
         if unresolved_validations(failed_validation, evidence, successful_validation, required_paths=validation_scopes):
             if repair_iterations >= policy.max_repair_iterations:
                 return CompletionDecision(
