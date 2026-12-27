@@ -250,6 +250,11 @@ rules.
 
 ## Explicit attention watches
 
+Personal Tasks → Review shows your current actions, tasks marked waiting,
+and recent confirmed changes. Open an entry to inspect the task or watch
+and its supporting records. This on-demand sample leaves the full lists
+available. It does not infer a reply, change a task or trigger a notice.
+
 Tasks → Watching (`/tasks/watches`) holds explicit “keep an eye on this” requests.
 Users can create one in chat or the page, choose a condition and saved-source
 scope, optionally set an expiry, and edit/pause/resume/stop/delete it. Personal

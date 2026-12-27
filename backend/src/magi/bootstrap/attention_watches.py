@@ -101,17 +101,15 @@ class AttentionWatchesModule(LifecycleModule):
             while True:
                 rows = await self._tasks.store.watch_rows(user_id, offset=offset, limit=50)
                 for row in rows:
-                    watch = await self._service._valid(row)
+                    watch = await self._service.validate_result(row)
                     if watch.status != "matched" or not watch.result:
                         continue
                     key = f"{watch.id}:{watch.version}"
-                    valid_keys.add(key)
-                    if key in previous:
-                        continue
                     now = self._now_local()
-                    if in_quiet_hours(now) or (watch.expires_at is not None and now.timestamp() >= watch.expires_at):
+                    if not await self._service.may_surface(user_id, watch, now=now.timestamp()):
                         continue
-                    if watch.item_id and not await self._tasks.store.watch_parent_open(user_id, watch.item_id):
+                    valid_keys.add(key)
+                    if key in previous or in_quiet_hours(now):
                         continue
                     await asyncio.to_thread(
                         self._notifications.insert_once,

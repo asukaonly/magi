@@ -18,6 +18,7 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/decide": {"POST"}, "/reset": {"POST"},
     },
     "personal_tasks": {
+        "/review/summary": {"GET"},
         "": {"GET"}, "/{item_id}": {"GET"}, "/mutations": {"POST"},
         "/watches": {"GET"}, "/watches/{watch_id}": {"GET"}, "/watch-mutations": {"POST"},
     },

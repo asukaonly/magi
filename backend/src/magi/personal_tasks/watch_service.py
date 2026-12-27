@@ -107,7 +107,8 @@ class AttentionWatchService:
             key: value for key, value in current.items() if value
         } == json.loads(row["source_bindings_json"])
 
-    async def _valid(self, row: dict) -> AttentionWatch:
+    async def validate_result(self, row: dict) -> AttentionWatch:
+        """Reopen a stored result under the caller's task and memory guards."""
         if row["result_json"]:
             expected = json.loads(row["evidence_json"])
             events = await self.evidence.current(row["user_id"], list(expected))
@@ -126,7 +127,7 @@ class AttentionWatchService:
             await self.tasks.store.expire_watches(user_id)
             rows = await self.tasks.store.watch_rows(user_id, offset=offset)
             return WatchPage(
-                items=[await self._valid(row) for row in rows[:50]],
+                items=[await self.validate_result(row) for row in rows[:50]],
                 sources=list(await self.evidence.watch_sources(user_id)),
                 next_offset=offset + 50 if len(rows) > 50 else None,
             )
@@ -134,9 +135,9 @@ class AttentionWatchService:
     async def get(self, user_id: str, identity: str) -> AttentionWatch:
         async with self.tasks.lock, self.evidence.memory.memory_operation_guard():
             await self.tasks.store.expire_watches(user_id)
-            return await self._valid(await self.tasks.store.watch_row(user_id, identity))
+            return await self.validate_result(await self.tasks.store.watch_row(user_id, identity))
 
-    async def verify_result(self, user_id: str, identity: str, version: int) -> None:
+    async def verify_result(self, user_id: str, identity: str, version: int, *, for_review: bool = False) -> None:
         """A prepared result is immutable for one matched watch version."""
         try:
             watch = await self.get(user_id, identity)
@@ -144,6 +145,14 @@ class AttentionWatchService:
             raise RuntimeError("The watch is no longer available") from exc
         if watch.version != version or watch.result is None:
             raise RuntimeError("The watch evidence is no longer available")
+        if for_review and not await self.may_surface(user_id, watch, now=time.time()):
+            raise RuntimeError("The watch is no longer current for review")
+
+    async def may_surface(self, user_id: str, watch: AttentionWatch, *, now: float) -> bool:
+        """A delayed notice or review requires an open task and a current deadline."""
+        if watch.expires_at is not None and now >= watch.expires_at:
+            return False
+        return not watch.item_id or await self.tasks.store.watch_parent_open(user_id, watch.item_id)
 
     async def tick(self, user_id: str) -> None:
         if self._tick_lock.locked() or self.tasks._clearing:

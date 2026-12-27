@@ -27,6 +27,7 @@ import { DiscardChangesDialog, useDiscardGuard } from '@/components/ui/discard-c
 import { useTaskContentKey } from './useTaskContentKey';
 import { TasksPageFrame } from './TasksPageFrame';
 import { PersonalTaskEditor } from './components/PersonalTaskEditor';
+import { PersonalTaskReview } from './components/PersonalTaskReview';
 
 const primaryViews = ['next', 'inbox', 'projects', 'review'];
 const moreViews = ['waiting', 'someday', 'all', 'completed', 'cancelled'];
@@ -129,7 +130,7 @@ const PersonalTasksView = () => {
     return () => controller.abort();
   }, [selected, revision, detailRetry]);
 
-  useCenterRefresh(refresh, [PERSONAL_TASKS_RESOURCE]);
+  useCenterRefresh(refresh, view === 'review' ? [PERSONAL_TASKS_RESOURCE, 'memory', 'notifications'] : [PERSONAL_TASKS_RESOURCE]);
 
   const updateItem = async (item: PersonalItem, status?: PersonalTaskStatus, progress?: string) => {
     if (pending) return;
@@ -264,7 +265,14 @@ const PersonalTasksView = () => {
     <div className="mx-auto max-w-4xl space-y-4">
       <h1 className="sr-only">{t('personalTasks.heading')}</h1>
       {view === 'inbox' ? <p className="rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">{t('personalTasks.inboxHint')}</p> : null}
-      {view === 'review' ? <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground"><p>{t('personalTasks.reviewHint')}</p><Button disabled={pending} onClick={() => { void continueItem(); }}>{t('personalTasks.review')}</Button></div> : null}
+      {view === 'review' && !typedSearch && !search && offset === 0 ? <>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-semibold">{t('personalTasks.brief.title')}</h2>
+          <Button size="sm" disabled={pending} onClick={() => { void continueItem(); }}>{t('personalTasks.review')}</Button>
+        </div>
+        <PersonalTaskReview key={revision} disabled={pending} onSelect={select} onView={selectView} onRetry={refresh} />
+        <h2 className="pt-2 text-sm font-medium text-muted-foreground">{t('personalTasks.brief.open')}</h2>
+      </> : null}
       {loading && !page ? <p role="status">{t('personalTasks.loading')}</p> : null}
       {page?.items.length === 0 && !error ? <div className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">{t('personalTasks.empty')}</div> : null}
       <ul className="divide-y divide-border/55">

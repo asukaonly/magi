@@ -4962,6 +4962,54 @@
         "title": "PersonalItem",
         "type": "object"
       },
+      "PersonalReview": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewChange"
+            },
+            "maxItems": 3,
+            "title": "Changes",
+            "type": "array"
+          },
+          "more": {
+            "items": {
+              "enum": [
+                "next",
+                "waiting",
+                "watches"
+              ],
+              "type": "string"
+            },
+            "title": "More",
+            "type": "array"
+          },
+          "my_turn": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "maxItems": 3,
+            "title": "My Turn",
+            "type": "array"
+          },
+          "waiting": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "maxItems": 3,
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "my_turn",
+          "waiting",
+          "changes",
+          "more"
+        ],
+        "title": "PersonalReview",
+        "type": "object"
+      },
       "PluginCapability": {
         "additionalProperties": false,
         "description": "A requested capability, never a grant of runtime authority.\n\nThe host authorizes access for a connection separately. Unknown operations\ncannot become executable merely by appearing in a package declaration.\nThe publication policy validates the supported set: screen_recording,\naccessibility, calendar, photos, contacts, system_media, filesystem_read,\nfilesystem_write, network, subprocess, memory_search, interaction_ask.\nPublic host services require the exact current_user (memory_search) or\ncurrent_session (interaction_ask) scope and separate invocation admission.",
@@ -8215,6 +8263,64 @@
           "data"
         ],
         "title": "ResyncEvent",
+        "type": "object"
+      },
+      "ReviewChange": {
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "summary": {
+            "minLength": 1,
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "version",
+          "summary"
+        ],
+        "title": "ReviewChange",
+        "type": "object"
+      },
+      "ReviewItem": {
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "version"
+        ],
+        "title": "ReviewItem",
         "type": "object"
       },
       "ReviewPatch": {
@@ -13564,6 +13670,27 @@
           }
         },
         "summary": "Mutate Personal Task",
+        "tags": [
+          "Personal Tasks"
+        ]
+      }
+    },
+    "/api/personal-tasks/review/summary": {
+      "get": {
+        "operationId": "personal_review_api_personal_tasks_review_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Personal Review",
         "tags": [
           "Personal Tasks"
         ]

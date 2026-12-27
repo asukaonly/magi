@@ -321,8 +321,9 @@ async def test_filtered_http_routes_and_current_user_tool_authorization(watches,
         assert (await client.get("/api/personal-tasks/watches/missing")).status_code == 404
 
 
+@pytest.mark.parametrize("reason", ["withdrawn", "expired"])
 async def test_notification_reconciliation_is_idempotent_and_retracts_invalid_results(
-    watches, tmp_path, monkeypatch
+    watches, tmp_path, monkeypatch, reason
 ):
     from magi.bootstrap.attention_watches import AttentionWatchesModule
     from magi.notifications.store import NotificationStore
@@ -339,13 +340,16 @@ async def test_notification_reconciliation_is_idempotent_and_retracts_invalid_re
     module._service = watches.service
     module._notifications = NotificationStore(tmp_path / "notifications.db")
     module._notifications.ensure_schema()
-    await create(watches)
+    await create(watches, expires_at=time.time() + 86400)
     await module._run(None)
     await module._run(None)
     notices = module._notifications.list_by_kind(user_id="local_user", kind="attention_watch")
     assert len(notices) == 1
     assert watches.matched["summary"] not in notices[0].body
-    watches.events.clear()
+    if reason == "withdrawn":
+        watches.events.clear()
+    else:
+        module._now_local = lambda: datetime.fromtimestamp(time.time() + 2 * 86400)
     await module._run(None)
     assert not module._notifications.list_by_kind(user_id="local_user", kind="attention_watch")
 
@@ -605,3 +609,86 @@ async def test_watch_read_cannot_supply_indirect_memory_outside_this_turn(watche
     with nullcontext() if scope == "absent" else bind_use(use):
         result = await AttentionWatchQueryTool().execute({"watch_id": watch.id}, context)
         assert not result.success and h.matched["summary"] not in str(result)
+
+async def test_review_routes_and_agent_only_offer_actionable_or_confirmed_items(watches, private_tools):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from magi.api.routers.personal_tasks import personal_tasks_router
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+    from magi.core.tool_context import ToolExecutionContext
+    from magi.memory.use_context import current_use
+    from magi.personal_tasks.tools import PersonalTaskQueryTool
+
+    h = watches
+
+    async def item(name, owner="local_user", **options):
+        result = await h.tasks.mutate(owner, TaskMutation(
+            request_id=name, action="create", fields=ItemPatch(title=name, body_md="Private description", **options),
+        ), actor="user")
+        return result.item
+
+    await item("Foreign task", owner="other")
+    await item("Deferred", defer_until="2099-01-02")
+    await item("Review later", status="inbox")
+    await item("Waiting on draft", status="waiting")
+    await item("Closed", status="completed")
+    project = await item("Someday", kind="project", status="someday")
+    await item("Paused child", parent_id=project.id)
+    now = await item("Book a room")
+    watch = await create(h, item_id=now.id)
+    await h.service.tick("local_user")
+    app = FastAPI()
+    app.include_router(
+        _build_public_router(personal_tasks_router, _PUBLIC_ROUTE_METHODS["personal_tasks"]),
+        prefix="/api/personal-tasks",
+    )
+    context = ToolExecutionContext(agent_id="chat", capabilities=private_tools, env_vars={"user_id": "local_user"})
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/api/personal-tasks/review/summary")
+        assert response.status_code == 200
+        payload = response.json()
+        assert [row["id"] for row in payload["my_turn"]] == [now.id]
+        assert [row["title"] for row in payload["waiting"]] == ["Waiting on draft"]
+        assert [row["id"] for row in payload["changes"]] == [watch.id]
+        assert payload["changes"][0]["summary"] == h.matched["summary"]
+        assert not payload["more"] and "Private description" not in response.text
+        assert "quote" not in response.text
+        tool = PersonalTaskQueryTool()
+        result = await tool.execute({"view": "brief"}, context)
+        assert result.success and result.data == payload
+        invalid = await tool.execute({"view": "brief", "search": "Room"}, context)
+        assert not invalid.success
+        h.events.clear()
+        assert not (await client.get("/api/personal-tasks/review/summary")).json()["changes"]
+        with pytest.raises(RuntimeError, match="watch"):
+            await current_use().recheck()
+
+
+async def test_review_bounds_groups_and_excludes_closed_links_and_expired_notices(watches, private_tools):
+    from magi.personal_tasks.tools import PersonalTaskQueryTool
+    from magi.core.tool_context import ToolExecutionContext
+
+    h = watches
+    for index in range(4):
+        result = await h.tasks.mutate("local_user", TaskMutation(
+            request_id=str(index), action="create", fields=ItemPatch(title=f"Task {index}"),
+        ), actor="user")
+    task = result.item
+    await create(h, key="linked", item_id=task.id)
+    expired = await create(h, key="expired", expires_at=time.time() + 3600)
+    await h.service.tick("local_user")
+    context = ToolExecutionContext(agent_id="chat", capabilities=private_tools, env_vars={"user_id": "local_user"})
+    tool = PersonalTaskQueryTool()
+    before = await tool.execute({"view": "brief"}, context)
+    assert before.success and len(before.data["my_turn"]) == 3 and before.data["more"] == ["next"]
+    assert len(before.data["changes"]) == 2
+    await h.tasks.mutate("local_user", TaskMutation(
+        request_id="close", action="update", item_id=task.id, expected_version=task.version,
+        fields=ItemPatch(status="completed"),
+    ), actor="user")
+    async with sqlite_connection_async(h.tasks.store.db_path) as db:
+        await db.execute("UPDATE attention_watches SET fields_json=json_set(fields_json,'$.expires_at',1) WHERE id=?",
+                         (expired.id,))
+        await db.commit()
+    after = await tool.execute({"view": "brief"}, context)
+    assert after.success and not after.data["changes"] and not after.data["more"]

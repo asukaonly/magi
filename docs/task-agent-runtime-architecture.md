@@ -1517,6 +1517,15 @@ than recording a state only in prose. User/session/turn provenance comes from
 the host tool context. Relative dates use the existing client environment and
 `current_time` capability.
 
+The personal task Review view and `personal_task_query(view="brief")` share
+`read_personal_review`. The private `GET /api/personal-tasks/review/summary`
+route serves the same on-demand view. Offer up to three current actions from
+`next`, three explicitly waiting items and the latest verified watch changes
+from up to three candidates. Exclude expired notices and closed parents.
+Return links by ID and version, never raw bodies or quotations. `more`
+identifies where to look next, without asserting full coverage or inferring
+a named debtor. Recheck evidence on release. Review never mutates tasks.
+
 The message API accepts a typed `personal_task_id` after checking ownership and
 existence. Chat carries this ID in its turn envelope, asks the existing Agent to
 read current detail, and continues through ordinary tools. A finished run or

@@ -43,6 +43,19 @@ class PersonalWatchStoreMixin:
             )
             return [dict(row) for row in await cursor.fetchall()]
 
+    async def review_watch_rows(self, user_id: str, *, limit: int) -> list[dict]:
+        """Select recent prepared changes. The caller must reopen their originals."""
+        async with sqlite_connection_async(self.db_path) as db:
+            cursor = await db.execute(
+                """SELECT w.* FROM attention_watches w
+                   LEFT JOIN personal_items p ON p.id=json_extract(w.fields_json,'$.item_id') AND p.user_id=w.user_id
+                   WHERE w.user_id=? AND w.status='matched' AND w.result_json IS NOT NULL
+                     AND COALESCE(json_extract(w.fields_json,'$.expires_at')>?,1)
+                     AND (json_extract(w.fields_json,'$.item_id') IS NULL OR p.status NOT IN ('completed','cancelled'))
+                   ORDER BY w.last_checked_at DESC,w.id LIMIT ?""", (user_id, time.time(), limit),
+            )
+            return [dict(row) for row in await cursor.fetchall()]
+
     async def watch_row(self, user_id: str, identity: str) -> dict:
         async with sqlite_connection_async(self.db_path) as db:
             cursor = await db.execute(

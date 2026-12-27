@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, Literal
 import hashlib
 
@@ -15,7 +16,9 @@ from magi_plugin_sdk.tools import (
 )
 
 from .models import TaskConflictError, TaskMutation, TaskNotFoundError, TaskReference
+from .review import read_personal_review
 from .service import get_personal_task_service
+from .watch_service import get_attention_watch_service
 from ..core.tool_context import ToolExecutionContext
 
 
@@ -25,6 +28,7 @@ class TaskQuery(BaseModel):
     view: Literal[
         "all",
         "next",
+        "brief",
         "projects",
         "review",
         "inbox",
@@ -52,6 +56,9 @@ class PersonalTaskQueryTool(Tool):
                 "Read the user's durable personal to-dos, projects, progress and context across conversations. "
                 "Always query this source for current commitments; memory and old messages may be stale. "
                 "Use item_id for the complete Markdown body, project actions and change history. "
+                "Use view=brief alone for up to three actionable items, three explicitly waiting and three verified "
+                "watch changes. Do not infer who owes a reply or that other sources have no changes. "
+                "Follow more via next, waiting or attention_watch_query for watches. "
                 "Use view=next for currently actionable work, projects for projects, review for open items. "
                 "Lists are exact database queries with pagination; follow next_offset when asked for all items. "
                 "These are personal commitments, separate from task_query background runs and todo_write run plans."
@@ -71,6 +78,7 @@ class PersonalTaskQueryTool(Tool):
                     enum=[
                         "all",
                         "next",
+                        "brief",
                         "projects",
                         "review",
                         "inbox",
@@ -121,7 +129,19 @@ class PersonalTaskQueryTool(Tool):
     ) -> ToolResult:
         try:
             query = TaskQuery.model_validate(parameters)
-            user_id = context.require_private_caller(self.schema.name).user_id
+            caller = context.require_private_caller(self.schema.name)
+            user_id = caller.user_id
+            if query.view == "brief":
+                if query != TaskQuery(view="brief"):
+                    raise ValueError("The brief view does not accept filters or pagination")
+                if not caller.may_read_watch_evidence:
+                    raise ValueError("Watch results are outside the selected record scope")
+                review = await read_personal_review(user_id)
+                for change in review.changes:
+                    caller.protect(partial(
+                        get_attention_watch_service().verify_result, user_id, change.id, change.version, for_review=True,
+                    ))
+                return ToolResult(success=True, data=review.model_dump(mode="json"))
             store = get_personal_task_service().store
             if query.item_id:
                 result = await store.get(
