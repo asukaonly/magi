@@ -131,6 +131,8 @@ it.each(['zh-CN', 'en'])('matches the live memory navigation and browses only sa
     await user.click(button(demo('previous')));
     expect(button(name)).toHaveFocus();
   }
+  await user.click(button(demo('previous')));
+  expect(button(app('memory.nav.overview'))).toHaveAttribute('aria-current', 'page');
   expect(client.ask).not.toHaveBeenCalled();
   expect(client.decide).not.toHaveBeenCalled();
 });

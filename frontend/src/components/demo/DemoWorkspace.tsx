@@ -105,21 +105,24 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
     }
   }
 
-  function changeMemorySection(next: MemorySection, id?: string) {
-    if (next === memorySection && !id) return;
-    navigate({ view: 'memory', section: next }, page.view === 'memory' && !id, memoryPosition(next, id));
+  function switchMemoryTab(next: MemorySection) {
+    if (next !== memorySection) navigate({ view: 'memory', section: next }, page.view === 'memory');
+  }
+
+  function openMemory(next: MemorySection, id?: string) {
+    navigate({ view: 'memory', section: next }, false, memoryPosition(next, id));
   }
 
   function content() {
     switch (page.view) {
       case 'chat': return <DemoChat {...reader} storyId={page.story} opening={opening}
         requestedId={actions.pendingPromptId}
-        goMemory={id => changeMemorySection('portrait', id)}
+        goMemory={id => openMemory('portrait', id)}
         find={(query, source) => navigate({ view: 'search', query, source })} />;
       case 'timeline': return <DemoTimeline {...reader} {...page} onPeriodChange={period => navigate({ ...page, ...period }, true)} />;
       case 'experiences': return <DemoExperiences {...reader} experienceId={page.experienceId} />;
       case 'memory': return <DemoMemories {...reader} section={page.section}
-        browse={source => navigate({ view: 'search', query: '', source })} onSectionChange={changeMemorySection} />;
+        browse={source => navigate({ view: 'search', query: '', source })} onSectionChange={openMemory} />;
       case 'search': return <DemoSearch {...reader} query={page.query} source={page.source}
         search={(query, source) => navigate({ view: 'search', query, source }, true)} />;
     }
@@ -146,7 +149,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
         onCalendar={() => resume({ view: 'timeline', day: today })}
         onExperiences={() => { if (page.view !== 'experiences') reader.goExperience(); }} />}
       {!unavailable && section === 'memory' && <DemoMemoryNavigation section={memorySection} pendingCount={pendingCount}
-        onSectionChange={changeMemorySection} onSearch={() => resume({ view: 'search', query: '' })} />}
+        onSectionChange={switchMemoryTab} onSearch={() => resume({ view: 'search', query: '' })} />}
     </DemoTitleBar>
     <DesktopSurface>
       {!unavailable && !collapsed && <DemoSidebar section={section}
