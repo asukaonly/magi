@@ -6,7 +6,7 @@ from bisect import bisect_left
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from ...events.source_presentation import source_photo
+from ..source_presentation import source_photo
 
 
 class _Events(Protocol):

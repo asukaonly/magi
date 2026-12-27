@@ -323,6 +323,8 @@ BOUNDARY_TARGETS=(
   magi/llm/stream_errors.py
   # location
   magi/location/sources
+  # media
+  magi/media/source_presentation.py
   # memory
   magi/memory/answering magi/memory/context_scope magi/memory/eval_support/contracts.py
   magi/memory/evidence/models.py magi/memory/forgetting/models.py

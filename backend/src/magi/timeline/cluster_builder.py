@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
-from magi.events.source_presentation import source_photo
+from magi.media.source_presentation import source_photo
 
 from .presentation_text import display_text, readable_label
 
