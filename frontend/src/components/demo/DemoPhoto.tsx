@@ -19,6 +19,10 @@ const photos = new Map(Object.entries(files).map(([path, src]) => {
   return [id, { id, src }] as const;
 }));
 
+export function hasRecordPhoto(id: string) {
+  return photos.has(id);
+}
+
 const covers = new Map([
   ['journey', '1123-0844'], ['atlas', '1124-1652'], ['seat', '1026-1214'], ['tin', '1119-2048'],
 ]);
@@ -54,15 +58,17 @@ function ChapterCaption({ id, visit }: { id: string; visit: PhotoVisit }) {
   return record?.source === 'photo' && <Caption record={record} />;
 }
 
-type PreviewProps = { id: string; src: string } & ({ record: PhotoRecord; visit?: never } | { record?: never; visit: PhotoVisit });
+type PreviewProps = { id: string; src: string } & (
+  { record: PhotoRecord; grid?: boolean; visit?: never } | { record?: never; grid?: never; visit: PhotoVisit }
+);
 
-function Preview({ id, src, record, visit }: PreviewProps) {
+function Preview({ id, src, record, grid, visit }: PreviewProps) {
   const { t } = useTranslation('demoReader');
   const alt = t(`photos.alt.${id}`);
   const trigger = (
     <Button type="button" variant="ghost" data-demo-photo={id} aria-label={t('photos.preview', { alt })}
       className={cn('h-auto cursor-zoom-in overflow-hidden p-0 hover:ring-2 hover:ring-ring/60',
-        record ? 'my-1 mr-2 w-12 shrink-0' : 'rounded-lg')}>
+        grid ? 'aspect-4/3 w-full' : record ? 'my-1 mr-2 w-12 shrink-0' : 'rounded-lg')}>
       <img src={src} loading="lazy" decoding="async" width={1100} height={825}
         className={record ? 'aspect-4/3 w-full object-cover' : experiencePhotoClass} alt="" />
     </Button>
@@ -78,9 +84,9 @@ function Preview({ id, src, record, visit }: PreviewProps) {
   );
 }
 
-export function RecordPhoto({ record }: { record: PhotoRecord }) {
+export function RecordPhoto({ record, grid }: { record: PhotoRecord; grid?: boolean }) {
   const photo = photos.get(record.id);
-  return photo && <Preview {...photo} record={record} />;
+  return photo && <Preview {...photo} record={record} grid={grid} />;
 }
 
 export function ChapterPhotos({ ids, visit }: { ids: string[]; visit: PhotoVisit }) {

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { ChapterPhotos, ExperienceCover } from '@/components/demo/DemoPhoto';
+import { ChapterPhotos, ExperienceCover, hasRecordPhoto, RecordPhoto } from '@/components/demo/DemoPhoto';
 import { RecordRow } from '@/components/demo/RecordRow';
 import { ExperiencePhotoGroup } from '@/components/timeline/experiences/reading';
 import i18n from '@/i18n';
@@ -21,6 +21,16 @@ const visit = { client: { evidence: vi.fn() }, openEvidence: vi.fn() };
 beforeEach(async () => {
   vi.clearAllMocks();
   await i18n.changeLanguage('zh-CN');
+});
+
+it('only renders known artwork in the photo grid and opens the corresponding sample record', () => {
+  expect(hasRecordPhoto(river.id)).toBe(true);
+  expect(hasRecordPhoto('1122-0703')).toBe(false);
+  render(<><RecordPhoto record={river} grid /><RecordPhoto record={{...river, id:'1122-0703'}} grid /></>);
+  const tile = screen.getByRole('button', { name: /放大示例照片/ });
+  expect(tile).toHaveClass('aspect-4/3', 'w-full');
+  fireEvent.click(tile);
+  expect(screen.getByRole('dialog')).toHaveTextContent('11/24 16:52');
 });
 
 it('only illustrates existing photo records and supplies an accessible description for every image', () => {
