@@ -3,6 +3,7 @@ import sqlite3
 from dataclasses import replace
 
 import pytest
+from magi_plugin_sdk.storage_models.source_facets import SOURCE_LABEL_FACETS
 
 from magi.memory.evidence import L1RetrievalScope
 from magi.memory.l1.ports import EventHistoryQuery
@@ -109,7 +110,16 @@ def test_history_rejects_invalid_position_and_size(bad):
         EventHistoryQuery(user_id="owner", watermark=1, **bad)
 
 
-async def test_mysql_history_emits_strict_key_instead_of_offset():
+def test_source_label_predicates_require_a_scoped_literal_and_known_facets():
+    query = EventHistoryQuery(user_id="owner", watermark=4, source_type="music", text="album",
+                              source_label_facets=SOURCE_LABEL_FACETS)
+    for change in ({"source_type": None}, {"text": ""}, {"source_label_facets": ("provider.extra",)}):
+        with pytest.raises(ValueError, match="Source label"):
+            replace(query, **change)
+
+
+@pytest.mark.parametrize("include_labels", [False, True])
+async def test_mysql_history_emits_strict_key_instead_of_offset(include_labels):
     from contextlib import asynccontextmanager
     from types import SimpleNamespace
 
@@ -118,10 +128,17 @@ async def test_mysql_history_emits_strict_key_instead_of_offset():
 
     class Connection:
         async def execute(self, statement):
-            sql = str(statement.compile(dialect=mysql.dialect()))
+            compiled = statement.compile(dialect=mysql.dialect())
+            sql = str(compiled)
             assert "(magi_l1_events.timestamp, magi_l1_events.event_id) >" in sql
             assert "ORDER BY magi_l1_events.timestamp, magi_l1_events.event_id" in sql
             assert "OFFSET" not in sql and "json_extract" in sql
+            assert ("EXISTS" in sql) == include_labels
+            if include_labels:
+                assert "magi_l1_facets.event_key = magi_l1_events.event_key" in sql
+                assert "magi_l1_facets.source_key = magi_l1_events.source_key" in sql
+                assert list(SOURCE_LABEL_FACETS) in compiled.params.values()
+                assert "$.media_object.location" in compiled.params.values()
             return SimpleNamespace(mappings=lambda: [])
 
     class Repo(MysqlEventQueries):
@@ -131,6 +148,7 @@ async def test_mysql_history_emits_strict_key_instead_of_offset():
 
     query = EventHistoryQuery(
         user_id="owner", watermark=4, text="路线", source_connection_id="a",
+        source_type="music", source_label_facets=SOURCE_LABEL_FACETS if include_labels else (),
         direction="after", seek=(10, "x"),
     )
     assert await Repo(None, center_id="test").query_event_history(query) == []

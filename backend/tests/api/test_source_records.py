@@ -13,6 +13,7 @@ from magi.api.routers.memory.l1.source_records import source_record
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.identity import CANONICAL_LOCAL_USER
 from magi.media.objects import EventImage
+from magi.memory.personal_history import PersonalHistory
 from memory.test_durable_forgetting import _build_memory, _event
 
 
@@ -238,3 +239,46 @@ async def test_source_record_dates_follow_viewer_calendar(records, zone, day, fi
     page = (await client.get("source-records", params=more)).json()
     assert [item["event_id"] for item in page["items"]] == ["first"]
     assert page["next_cursor"] is None
+
+
+@pytest.mark.asyncio
+async def test_source_labels_are_governed_scoped_and_matched_before_pagination(records):
+    client, memory = records
+    client.headers["x-magi-client-id"] = "paired"
+    for i, key in enumerate(("old", "new", "foreign", "private", "conflict", "deleted", "unbound")):
+        fields = [
+            {"name": "music.track", "text": "Sea"},
+            {"name": "music.artist", "text": "Sol"},
+            {"name": "music.album", "text": "Night Sky"},
+            {"name": "provider.extra", "text": "undisclosed"},
+        ]
+        if key == "conflict":
+            fields.append({"name": "music.track", "text": "Other"})
+        await memory.l1.store(replace(
+            _event(key, timestamp=1_720_000_000.0 + i, content="Sea by Sol (Waves)"),
+            source="stream", user_id=CANONICAL_LOCAL_USER, metadata_json={
+                "source_facets": fields, "local_only": key == "private",
+                "source_connection_id": "work" if key == "foreign" else "" if key == "unbound" else "home",
+                "raw_payload_ref": "private-marker",
+            },
+        ))
+    assert await memory.forget_source_event("deleted")
+    params = {"source": "stream", "source_connection_id": "home", "limit": 1, "query": "IGHT sk"}
+    page = (await client.get("source-records", params=params)).json()
+    assert [item["event_id"] for item in page["items"]] == ["new"]
+    assert page["items"][0]["presentation"]["album"] == "Night Sky"
+    assert page["next_cursor"]
+    more = {**params, "cursor": page["next_cursor"]}
+    assert (await client.get("source-records", params={**more, "source_connection_id": "work"})).status_code == 409
+    second = (await client.get("source-records", params=more)).json()
+    assert [item["event_id"] for item in second["items"]] == ["old"]
+    assert second["next_cursor"] is None
+    for hidden in ("undisclosed", "private-marker", "Other"):
+        assert not (await client.get("source-records", params={**params, "query": hidden})).json()["items"]
+    for word in ("Sea", "Sol", "Waves"):
+        assert (await client.get("source-records", params={**params, "query": word})).json()["items"]
+    combined = (await client.get("source-records", params={"source": "stream", "query": "Night"})).json()
+    assert [item["event_id"] for item in combined["items"]] == ["foreign", "new", "old"]
+    history = PersonalHistory(memory, user_id=CANONICAL_LOCAL_USER, client_id="paired")
+    originals, _, _ = await history.page(source_type="stream", query="Night")
+    assert not originals

@@ -55,7 +55,7 @@ async def get_source_records(
     try:
         rows, continuation, partial = await history.page(
             source_type=source, source_connection_id=source_connection_id, query=query,
-            start=start, end=end, cursor=cursor, limit=limit,
+            start=start, end=end, cursor=cursor, limit=limit, include_source_labels=True,
         )
     except HistoryChanged as exc:
         raise HTTPException(409, "Source history changed. Refresh the records.") from exc

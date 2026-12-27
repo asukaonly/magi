@@ -1563,7 +1563,11 @@ sequence) and `query_event_history` for owner reads. Apply the owner, active
 visibility, optional source and connection, half-open time bounds and sequence
 watermark before ordering by `(timestamp, event_id)` in the requested direction.
 Use a strict key comparison. Title/body matches must include short literal terms.
-The host rechecks original text and current read permissions on every page.
+When `EventHistoryQuery.source_label_facets` is set, also select candidates
+whose event-bound text in `SOURCE_LABEL_FACETS` or `media_object.location`
+matches the literal. Apply this alternative inside the same scope and before
+the page limit. The host rechecks original text, visible labels and current
+read permissions on every page.
 
 Early providers cannot contribute tools/sources or depend on other plugin packages.
 They own their database clients and migrations and must work before normal plugin

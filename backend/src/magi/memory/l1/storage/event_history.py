@@ -54,7 +54,7 @@ def history_filter(query: EventHistoryQuery) -> tuple[str, list[Any]]:
         # ranking path and cannot prove a Unicode substring match.
         # A JSON title key needs its quoted name or a Unicode escape. Skip
         # parsing title-free metadata, but always verify the actual key path.
-        clauses.append(r"""(
+        match = r"""
             instr(magi_casefold(content), ?) > 0 OR
             CASE WHEN (instr(metadata_json, '"title"') OR instr(metadata_json, '\u'))
                       AND json_valid(metadata_json)
@@ -63,9 +63,23 @@ def history_filter(query: EventHistoryQuery) -> tuple[str, list[Any]]:
                      json_extract(metadata_json, '$.title')
                  )), ?) > 0
                  ELSE 0 END
-        )""")
+        """
         folded = query.text.casefold()
         args.extend((folded, folded))
+        if query.source_label_facets:
+            # Probe only indexed facets of this event, never arbitrary plugin payloads.
+            names = ", ".join("?" for _ in query.source_label_facets)
+            match += f"""
+                OR EXISTS (
+                    SELECT 1 FROM l1_source_facets sf
+                    WHERE sf.event_id = fact_events.event_id AND sf.source = fact_events.source
+                      AND sf.facet_name IN ({names})
+                      AND instr(magi_casefold(sf.text_value), ?) > 0
+                )
+                OR instr(magi_casefold(json_extract({metadata}, '$.media_object.location')), ?) > 0
+            """
+            args.extend((*query.source_label_facets, folded, folded))
+        clauses.append(f"({match})")
     return " AND ".join(clauses), args
 
 

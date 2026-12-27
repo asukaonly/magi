@@ -9,9 +9,12 @@ import secrets
 import time
 from typing import Any, Literal
 
+from magi_plugin_sdk.storage_models.source_facets import SOURCE_LABEL_FACETS
+
 from ..core.persistence_errors import PersistenceUnavailableError
 from ..events.source_activity_snapshot import activity_snapshot_from_metadata
 from ..events.source_titles import compact_source_title
+from ..events.source_presentation import source_facts
 from .archives.models import ArchivedL1Evidence
 from .archives.ports import ArchiveGovernanceUnavailable
 from .archives.progress import fingerprint
@@ -71,13 +74,30 @@ def _matches(event: Event, query: EventHistoryQuery) -> bool:
     if query.seek and (key >= query.seek if query.direction == "before" else key <= query.seek):
         return False
     metadata = event.get("metadata_json") or {}
-    text = query.text.casefold()
     return (
         (query.start is None or key[0] >= query.start) and (query.end is None or key[0] < query.end)
         and (query.source_type is None or event["source"] == query.source_type)
         and (query.source_connection_id is None or metadata.get("source_connection_id") == query.source_connection_id)
-        and (not text or text in _title(event).casefold() or text in event["content"].casefold())
+        and (bool(query.source_label_facets) or _matches_text(event, query.text))
     )
+
+
+def _matches_text(event: Event, query: str) -> bool:
+    text = query.casefold()
+    return not text or text in _title(event).casefold() or text in event["content"].casefold()
+
+
+def _matches_source_record(event: Event, query: str) -> bool:
+    """Only match extra fields that are still visible on the governed record."""
+    if _matches_text(event, query):
+        return True
+    facts = source_facts(event)
+    if not facts:
+        return False
+    text = query.casefold()
+    return any(value and text in value.casefold() for value in (
+        facts.title, facts.artist, facts.album, facts.location, facts.domain,
+    ))
 
 
 def history_event(event: Event, query: str = "") -> Event:
@@ -248,7 +268,10 @@ class PersonalHistory:
             # Current L1 always masks an archived copy, including an inaccessible revision.
             active = await self.memory.l1.get_raw_event_active_states([row["event_id"] for row in rows]) if archived else {}
             accepted = [row for row in rows if not active.get(row["event_id"]) and self.allowed(row) and _matches(row, query)]
-            visible.extend(await governed_history(self.memory, accepted))
+            governed = await governed_history(self.memory, accepted)
+            if query.source_label_facets:
+                governed = [row for row in governed if _matches_source_record(row, query.text)]
+            visible.extend(governed)
             if len(rows) < query.limit:
                 break
             key = _key(rows[-1])
@@ -276,7 +299,7 @@ class PersonalHistory:
         binding = fingerprint(
             id(self.memory), self.user_id, self.client_id, scope.key if scope else None,
             generation, revision, archive_revision, include_archived, anchor,
-            spec.direction, spec.seek, spec.text, spec.start, spec.end, spec.source_type, spec.source_connection_id,
+            spec.direction, spec.seek, spec.text, spec.source_label_facets, spec.start, spec.end, spec.source_type, spec.source_connection_id,
         )
         if cursor is not None:
             position = _positions.get(cursor)
@@ -312,9 +335,13 @@ class PersonalHistory:
         self, *, query: str = "", start: float | None = None, end: float | None = None,
         source_type: str | None = None, source_connection_id: str | None = None,
         limit: int = 20, cursor: str | None = None, include_archived: bool = False,
+        include_source_labels: bool = False,
     ) -> tuple[list[Event], str | None, bool]:
         """Return a bounded page of authorized L1 rows, a continuation and partial coverage."""
+        if include_source_labels and include_archived:
+            raise ValueError("Source labels are only available for active originals")
         spec = EventHistoryQuery(
+            source_label_facets=SOURCE_LABEL_FACETS if include_source_labels and query.strip() else (),
             user_id=self.user_id, watermark=0, text=query.strip(), start=start, end=end,
             source_type=source_type, source_connection_id=source_connection_id, limit=limit + 1,
         )

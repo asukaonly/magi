@@ -82,6 +82,13 @@ timezone. Include the first local midnight and exclude midnight after the
 last selected day. Resolve both boundaries separately, including on days
 with daylight saving changes. The continuation binds the resulting interval.
 
+In this source browser only, keyword search also matches the visible title,
+artist, album, location and domain of the card. Storage narrows candidates
+before pagination. The host then verifies each projected label after applying
+ownership, correction and withdrawal rules, filling the requested page from
+successive candidate batches as necessary. Raw metadata, destination URLs and
+ambiguous or suppressed labels do not add matches.
+
 `POST /api/timeline/find` takes literal title/body text in the body and optional
 half-open occurrence bounds. The SQLite reader and the retained reader use
 Unicode case folding on literal substrings, including fragments inside words.
