@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.config.models import BackgroundTasksSettings
 import asyncio
 import json
@@ -30,7 +31,8 @@ from magi.db.runner import run_upgrade_database
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("other_user", ["demo", "different"])
-async def test_parent_context_survives_interleaved_shared_orchestrator(tmp_path, other_user):
+@pytest.mark.parametrize("chat_origin", [False, True])
+async def test_parent_context_survives_interleaved_shared_orchestrator(tmp_path, other_user, chat_origin):
     root = tmp_path
     for key in ("background_tasks", "chat", "runtime_trace"):
         run_upgrade_database(key, root / (key + ".db"))
@@ -130,7 +132,7 @@ async def test_parent_context_survives_interleaved_shared_orchestrator(tmp_path,
                 session_id="session-" + label,
                 run_id="run-" + label,
                 origin_turn_id="turn-" + label,
-                task_budget_root_turn_id="turn-" + label,
+                budget_root=TaskBudgetRoot("chat", "turn-" + label) if chat_origin else None,
                 title=label,
                 goal=goal,
                 workspace_path=str(root),
@@ -140,7 +142,7 @@ async def test_parent_context_survives_interleaved_shared_orchestrator(tmp_path,
 
     await manager.start()
     try:
-        await enqueue("A", "orange-peel")
+        parent = await enqueue("A", "orange-peel")
         await asyncio.wait_for(first_waiting.wait(), 10)
         await enqueue("B", "blue-berries")
         for _ in range(200):
@@ -153,6 +155,13 @@ async def test_parent_context_survives_interleaved_shared_orchestrator(tmp_path,
         assert len(rows) == 3 and all(row.status.value == "succeeded" for row in rows)
         (child,) = [row for row in rows if row.spec.parent_run_id]
         assert child.spec.parent_run_id == "run-A"
+        expected = TaskBudgetRoot("chat", "turn-A") if chat_origin else TaskBudgetRoot("background", parent.task_id)
+        assert child.spec.budget_root == expected
+        owner = chat if chat_origin else store
+        usage = await owner.ensure_task_execution_budget(
+            root_turn_id=expected.key, max_llm_calls=90, max_worker_launches=90,
+        )
+        assert usage[3] == 1
         assert child.spec.user_id == "demo" and child.spec.session_id == "session-A"
         assert "orange-peel" in child.spec.ephemeral_context
         assert "blue-berries" not in child.spec.ephemeral_context

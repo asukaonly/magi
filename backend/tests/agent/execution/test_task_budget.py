@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.failures import execution_failure_code
 from magi.agent.execution.function_calling.llm import _prepare_llm_call
 from magi.agent.execution.function_calling.orchestrator import (
@@ -283,7 +284,7 @@ async def test_ambiguous_durable_refund_is_not_retried() -> None:
 
     store = _AmbiguousReleaseStore()
     async with task_execution_budget_scope(
-        root_turn_id="turn-root",
+        root=TaskBudgetRoot("chat", "turn-root"),
         store=store,
         max_llm_calls=2,
     ):
@@ -736,3 +737,13 @@ async def test_registry_worker_launch_reuses_parent_continuation_reservation(
 
     assert result.success is True
     assert budget.llm_calls == 3
+
+@pytest.mark.asyncio
+async def test_matching_trace_text_does_not_allow_switching_budget_owner():
+    store = AsyncMock()
+    store.ensure_task_execution_budget.return_value = (2, 0, 1, 0)
+    async with task_execution_budget_scope(root=TaskBudgetRoot("chat", "same"), store=store):
+        with pytest.raises(RuntimeError, match="two budget roots"):
+            async with task_execution_budget_scope(root=TaskBudgetRoot("background", "same"), store=store):
+                pytest.fail("Nested ownership changed")
+    store.ensure_task_execution_budget.assert_awaited_once()

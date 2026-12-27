@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from magi.core.deadline import remaining_seconds
 from magi.core.tool_scope import scoped_tools
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.llm.concurrency_limiter import LLMRequestPriority
 
 from collections.abc import Awaitable, Callable
@@ -137,7 +138,7 @@ class BackgroundTaskSpec:
     trigger: RunTrigger | None = None
     max_iterations: int = 50
     timeout_seconds: int | None = None
-    task_budget_root_turn_id: str | None = None
+    budget_root: TaskBudgetRoot | None = None
     """Root chat turn whose durable execution budget this task continues.
 
     Detached and chat-dispatched tasks set this value. Standalone scheduled,
@@ -172,7 +173,7 @@ class BackgroundTaskSpec:
         checkpoint = self.agent_run_checkpoint
         if checkpoint is None:
             return
-        if not self.task_budget_root_turn_id or self.task_budget_root_turn_id != self.origin_turn_id:
+        if self.budget_root != TaskBudgetRoot("chat", self.origin_turn_id):
             raise ValueError("Background checkpoint must match the original turn")
         checkpoint_run_id = str(checkpoint.get("run_id") or "").strip()
         if not checkpoint_run_id or checkpoint_run_id != self.run_id:
@@ -186,7 +187,7 @@ class BackgroundTaskSpec:
         if self.trigger is not None and self.trigger.priority != "foreground":
             return LLMRequestPriority.LOW
         if (
-            self.task_budget_root_turn_id
+            (self.budget_root is not None and self.budget_root.kind == "chat")
             or self.trigger_source in {BackgroundTaskTriggerSource.USER, BackgroundTaskTriggerSource.MANUAL}
         ):
             return LLMRequestPriority.MEDIUM
@@ -229,7 +230,8 @@ class BackgroundTaskSpec:
             "timeout_seconds": (
                 int(self.timeout_seconds) if self.timeout_seconds is not None else None
             ),
-            "task_budget_root_turn_id": self.task_budget_root_turn_id,
+            "task_budget_root_turn_id": self.budget_root.key if self.budget_root and self.budget_root.kind == "chat" else None,
+            "task_budget_root_task_id": self.budget_root.key if self.budget_root and self.budget_root.kind == "background" else None,
             "agent_run_checkpoint": (
                 deepcopy(self.agent_run_checkpoint)
                 if self.agent_run_checkpoint is not None
@@ -280,10 +282,8 @@ class BackgroundTaskSpec:
             serial_task_ids=tuple(data["serial_task_ids"]),
             max_iterations=data["max_iterations"],
             timeout_seconds=data.get("timeout_seconds"),
-            task_budget_root_turn_id=(
-                str(data["task_budget_root_turn_id"])
-                if data.get("task_budget_root_turn_id") is not None
-                else None
+            budget_root=TaskBudgetRoot.from_references(
+                turn_id=data.get("task_budget_root_turn_id"), task_id=data.get("task_budget_root_task_id"),
             ),
             agent_run_checkpoint=(
                 deepcopy(data["agent_run_checkpoint"])
@@ -353,7 +353,7 @@ class BackgroundTask:
     def new(cls, spec: BackgroundTaskSpec, *, task_id: str | None = None) -> "BackgroundTask":
         """Build a fresh task in ``pending`` state."""
         if spec.agent_run_checkpoint is not None:
-            key = uuid5(NAMESPACE_URL, f"magi:chat-continuation:{spec.task_budget_root_turn_id}")
+            key = uuid5(NAMESPACE_URL, f"magi:chat-continuation:{spec.origin_turn_id}")
             identity = f"bg_{key.hex}"
             if task_id is not None and task_id != identity:
                 raise ValueError("A chat continuation cannot replace its task identity")

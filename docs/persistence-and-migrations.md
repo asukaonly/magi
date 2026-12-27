@@ -997,6 +997,12 @@ background tasks store the equivalent counters on their `background_tasks` row,
 keyed by the stable task id, so another attempt or process restart rehydrates the
 same allowance.
 
+The root key includes its storage owner. Enqueued children preserve either
+the accepted chat turn or the independent background task, including after
+restart. Chat origin, parent run and trace identifiers do not grant a new
+budget. An inherited allowance must exist in the selected store. A missing
+background parent cannot turn a queued child into a new standalone root.
+
 SQLite chat revision `v24_task_continuation` and MySQL chat revision
 `mysql_chat_v3` (storage-mysql 1.4.0) add a single-use continuation claim to
 that budget. Repository transfers include it. A checkpoint can claim only

@@ -5,6 +5,7 @@ import pytest
 
 from magi_plugin_sdk.run_trigger import RunTrigger
 
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.background.contracts import BackgroundTaskSpec, BackgroundTaskTriggerSource
 from magi.llm.concurrency_limiter import LLMRequestPriority
 
@@ -62,7 +63,7 @@ def test_trigger_cannot_promote_unattended_work_or_restore_interactive_priority(
         trigger_source=BackgroundTaskTriggerSource.USER,
         trigger=RunTrigger(trigger_type="user_message", source_channel=None, requester="u1", priority=priority),
         execution_preset=preset,
-        task_budget_root_turn_id="t1",
+        budget_root=TaskBudgetRoot("chat", "t1"),
     )
     assert spec.model_priority is expected
 

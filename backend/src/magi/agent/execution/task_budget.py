@@ -12,6 +12,8 @@ from uuid import uuid4
 from magi.core.deadline import current_deadline
 from magi.llm.concurrency_limiter import effective_model_priority
 
+from ..budget_root import TaskBudgetRoot
+
 
 DEFAULT_TASK_MAX_LLM_CALLS = 60
 UNATTENDED_TASK_MAX_LLM_CALLS = 30
@@ -77,18 +79,18 @@ class TaskExecutionBudget:
     max_worker_launches: int = DEFAULT_TASK_MAX_WORKER_LAUNCHES
     llm_calls: int = 0
     worker_launches: int = 0
-    root_turn_id: str | None = None
+    root: TaskBudgetRoot | None = None
     store: TaskExecutionBudgetStore | None = field(default=None, repr=False)
     trace_id: str = field(default_factory=lambda: uuid4().hex, init=False)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     async def initialize(self) -> None:
         """Create or reload the durable projection when persistence is bound."""
-        if self.store is None or self.root_turn_id is None:
+        if self.store is None or self.root is None:
             return
         async with self._lock:
             state = await self.store.ensure_task_execution_budget(
-                root_turn_id=self.root_turn_id,
+                root_turn_id=self.root.key,
                 max_llm_calls=self.max_llm_calls,
                 max_worker_launches=self.max_worker_launches,
             )
@@ -122,9 +124,9 @@ class TaskExecutionBudget:
         if count < 1:
             raise ValueError("Task budget releases must be positive")
         async with self._lock:
-            if self.store is not None and self.root_turn_id is not None:
+            if self.store is not None and self.root is not None:
                 state = await self.store.release_task_execution_budget(
-                    root_turn_id=self.root_turn_id, resource=resource, count=count,
+                    root_turn_id=self.root.key, resource=resource, count=count,
                 )
                 if state is not None:
                     self._apply_state(state)
@@ -145,9 +147,9 @@ class TaskExecutionBudget:
         if count < 1:
             raise ValueError("Task budget reservations must be positive")
         async with self._lock:
-            if self.store is not None and self.root_turn_id is not None:
+            if self.store is not None and self.root is not None:
                 reservation = await self.store.reserve_task_execution_budget(
-                    root_turn_id=self.root_turn_id,
+                    root_turn_id=self.root.key,
                     resource=resource,
                     count=count,
                     max_llm_calls=self.max_llm_calls,
@@ -229,24 +231,19 @@ async def task_execution_budget_scope(
     *,
     max_llm_calls: int = DEFAULT_TASK_MAX_LLM_CALLS,
     max_worker_launches: int = DEFAULT_TASK_MAX_WORKER_LAUNCHES,
-    root_turn_id: str | None = None,
+    root: TaskBudgetRoot | None = None,
     store: TaskExecutionBudgetStore | None = None,
 ) -> AsyncIterator[TaskExecutionBudget]:
     """Create or rehydrate a root budget and add an isolated reservation frame."""
-    normalized_root_turn_id = str(root_turn_id or "").strip() or None
-    if (normalized_root_turn_id is None) != (store is None):
-        raise ValueError("Persistent task budgets require both root_turn_id and store")
+    if (root is None) != (store is None):
+        raise ValueError("Persistent task budgets require both a root and its store")
     existing = current_task_budget()
-    if (
-        existing is not None
-        and normalized_root_turn_id is not None
-        and existing.root_turn_id != normalized_root_turn_id
-    ):
-        raise RuntimeError("Cannot bind two root turns to one execution context")
+    if existing is not None and root is not None and existing.root != root:
+        raise RuntimeError("Cannot bind two budget roots to one execution context")
     budget = existing or TaskExecutionBudget(
         max_llm_calls=max_llm_calls,
         max_worker_launches=max_worker_launches,
-        root_turn_id=normalized_root_turn_id,
+        root=root,
         store=store,
     )
     if existing is None:
@@ -363,7 +360,8 @@ def task_budget_snapshot() -> dict[str, int | str]:
     return {
         "model_priority": effective_model_priority().name.lower(),
         **({"deadline_source": deadline.source, "remaining_ms": deadline.remaining_ms()} if deadline else {}),
-        "root_id": budget.root_turn_id or budget.trace_id,
+        "root_kind": budget.root.kind if budget.root else "local",
+        "root_id": budget.root.key if budget.root else budget.trace_id,
         "root_call_limit": budget.max_llm_calls,
         "root_charged": budget.llm_calls,
         "branch_reserved": frames[index].prepaid_calls if index is not None else 0,

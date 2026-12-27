@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.task_budget import (
     TaskBudgetExceeded,
     consume_task_llm_calls,
@@ -44,7 +45,7 @@ async def test_budget_survives_store_restart_and_preserves_original_limits(
     await _create_root_turn(store)
 
     async with task_execution_budget_scope(
-        root_turn_id="turn-root",
+        root=TaskBudgetRoot("chat", "turn-root"),
         store=store,
         max_llm_calls=2,
         max_worker_launches=1,
@@ -54,7 +55,7 @@ async def test_budget_survives_store_restart_and_preserves_original_limits(
 
     restarted = ChatStore(db_path=db_path)
     async with task_execution_budget_scope(
-        root_turn_id="turn-root",
+        root=TaskBudgetRoot("chat", "turn-root"),
         store=restarted,
         max_llm_calls=99,
         max_worker_launches=99,
@@ -79,7 +80,7 @@ async def test_concurrent_admissions_cannot_oversell_durable_budget(
 
     async def reserve_once() -> bool:
         async with task_execution_budget_scope(
-            root_turn_id="turn-root",
+            root=TaskBudgetRoot("chat", "turn-root"),
             store=store,
             max_llm_calls=3,
         ):
@@ -110,7 +111,7 @@ async def test_concurrent_worker_admissions_cannot_oversell_durable_budget(
 
     async def reserve_once() -> bool:
         async with task_execution_budget_scope(
-            root_turn_id="turn-root",
+            root=TaskBudgetRoot("chat", "turn-root"),
             store=store,
             max_worker_launches=3,
         ):
@@ -142,7 +143,7 @@ async def test_independent_store_instances_serialize_reserve_and_refund(
 
     async def reserve_then_refund(store: ChatStore) -> None:
         async with task_execution_budget_scope(
-            root_turn_id="turn-root",
+            root=TaskBudgetRoot("chat", "turn-root"),
             store=store,
             max_llm_calls=12,
         ):
@@ -168,7 +169,7 @@ async def test_unused_prepaid_capacity_is_released_durably(
     await _create_root_turn(store)
 
     async with task_execution_budget_scope(
-        root_turn_id="turn-root",
+        root=TaskBudgetRoot("chat", "turn-root"),
         store=store,
         max_llm_calls=2,
     ) as budget:
@@ -281,7 +282,7 @@ async def test_deleting_root_while_prepaid_scope_unwinds_is_safe(
     await _create_root_turn(store)
 
     async with task_execution_budget_scope(
-        root_turn_id="turn-root",
+        root=TaskBudgetRoot("chat", "turn-root"),
         store=store,
     ):
         await prepay_task_llm_calls()
@@ -296,7 +297,7 @@ async def test_budget_rejects_unknown_root_turn(chat_db_path: Path) -> None:
 
     with pytest.raises(ValueError, match="root turn does not exist"):
         async with task_execution_budget_scope(
-            root_turn_id="missing-turn",
+            root=TaskBudgetRoot("chat", "missing-turn"),
             store=store,
         ):
             pass
@@ -306,14 +307,14 @@ async def test_budget_rejects_unknown_root_turn(chat_db_path: Path) -> None:
 async def test_rollback_only_restores_reserved_worker_capacity(chat_db_path):
     store = ChatStore(db_path=str(chat_db_path))
     await _create_root_turn(store)
-    async with task_execution_budget_scope(root_turn_id="turn-root", store=store) as budget:
+    async with task_execution_budget_scope(root=TaskBudgetRoot("chat", "turn-root"), store=store) as budget:
         await consume_task_llm_calls()
         await budget.reserve_worker_launches(3)
         await budget.release_worker_launches(2)
         assert (budget.llm_calls, budget.worker_launches) == (1, 1)
         with pytest.raises(ValueError):
             await budget.release_worker_launches(2)
-    async with task_execution_budget_scope(root_turn_id="turn-root", store=ChatStore(db_path=str(chat_db_path))) as budget:
+    async with task_execution_budget_scope(root=TaskBudgetRoot("chat", "turn-root"), store=ChatStore(db_path=str(chat_db_path))) as budget:
         assert (budget.llm_calls, budget.worker_launches) == (1, 1)
 
 @pytest.mark.asyncio
@@ -338,7 +339,7 @@ async def test_single_resume_claim_needs_an_existing_root_and_survives_reopen(ch
     store = ChatStore(db_path=str(chat_db_path))
     await _create_root_turn(store)
     assert not await claim()
-    async with task_execution_budget_scope(root_turn_id="turn-root", store=store, max_llm_calls=4) as root:
+    async with task_execution_budget_scope(root=TaskBudgetRoot("chat", "turn-root"), store=store, max_llm_calls=4) as root:
         await root.reserve_llm_calls(3)
         await root.reserve_worker_launches()
     assert not await claim(user_id="other")

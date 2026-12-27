@@ -15,7 +15,7 @@ from ..background.manager import BackgroundTaskAdmissionBlockedError
 from ..background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource
 from magi.control.cancel import EventCancelToken
 from ...core.async_cleanup import finish_cleanup
-from ..execution.task_budget import reserve_task_worker_launches
+from ..execution.task_budget import current_task_budget, reserve_task_worker_launches
 from ..execution.child_preset import (
     ChildRunPreset,
     parent_reasoning_policy_from_env,
@@ -161,6 +161,7 @@ class WorkerLaunchMixin:
             description=spec.description,
             selected_tools=selected_tools,
         )
+        budget = current_task_budget()
         return BackgroundTaskSpec(
             user_id=spec.user_id,
             session_id=spec.session_id,
@@ -180,7 +181,7 @@ class WorkerLaunchMixin:
             workspace_path=spec.execution_workspace,
             trigger_source=BackgroundTaskTriggerSource.RULE,
             max_iterations=spec.max_iterations,
-            task_budget_root_turn_id=spec.turn_id,
+            budget_root=budget.root if budget is not None else None,
             context_sources=(
                 {
                     "provider": "child_run",

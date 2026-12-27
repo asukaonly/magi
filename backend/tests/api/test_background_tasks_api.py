@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.background import (
     BackgroundTask,
     BackgroundTaskEvent,
@@ -316,7 +317,7 @@ def test_list_and_detail_never_export_a_recovery_snapshot(client):
         goal="PRIVATE model instruction", execution_preset="child_explore",
         workspace_path="PRIVATE path", working_context="PRIVATE working",
         ephemeral_context="PRIVATE ephemeral", system_prompt="PRIVATE system",
-        task_budget_root_turn_id="t1",
+        budget_root=TaskBudgetRoot("chat", "t1"),
         agent_run_checkpoint={"run_id": "run-1", "messages": ["PRIVATE user"]},
         context_sources=({"observation": "PRIVATE fact"},),
     ))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from magi.agent.budget_root import TaskBudgetRoot
 from magi.config.models import BackgroundTasksSettings
 import asyncio
 from types import SimpleNamespace
@@ -171,7 +172,7 @@ def test_build_spec_captures_request_snapshot(workspace, expected_workspace) -> 
     assert spec.workspace_path == expected_workspace
     assert spec.trigger == request.context.active_run.trigger
     assert spec.trigger_source is BackgroundTaskTriggerSource.USER
-    assert spec.task_budget_root_turn_id == "turn-xyz"
+    assert spec.budget_root == TaskBudgetRoot("chat", "turn-xyz")
     assert spec.run_id == "run-detached"
     assert spec.agent_run_checkpoint == _make_checkpoint(turn_id="turn-xyz").to_dict()
 
@@ -304,7 +305,7 @@ class _BudgetConsumingOrchestrator:
 
     async def run(self, _run_input: Any) -> ExecutionOutcome:
         budget = current_task_budget()
-        self.roots.append(budget.root_turn_id if budget is not None else None)
+        self.roots.append(budget.root.key if budget and budget.root else None)
         await consume_task_llm_calls()
         return ExecutionOutcome(
             status="completed", delivery_status="completed",
@@ -509,7 +510,7 @@ async def test_chat_background_run_continues_root_turn_budget(
             title="T",
             goal="g",
             trigger_source=BackgroundTaskTriggerSource.MANUAL,
-            task_budget_root_turn_id="turn-root",
+            budget_root=TaskBudgetRoot("chat", "turn-root"),
         )
     )
     await background_store.create_task(task)
@@ -569,7 +570,7 @@ async def test_run_fn_resumes_from_agent_checkpoint(runtime_paths_with_schema) -
         run_id="run-1",
         selected_tools=["web-search"],
         trigger_source=BackgroundTaskTriggerSource.MANUAL,
-        task_budget_root_turn_id="turn-1",
+        budget_root=TaskBudgetRoot("chat", "turn-1"),
         agent_run_checkpoint=checkpoint.to_dict(),
     )
     from magi.agent.background.contracts import BackgroundTask
@@ -601,7 +602,7 @@ def test_spec_serialization_isolates_checkpoint_in_both_directions(has_checkpoin
         goal="g",
         run_id="run-detached",
         trigger_source=BackgroundTaskTriggerSource.MANUAL,
-        task_budget_root_turn_id="t" if has_checkpoint else None,
+        budget_root=TaskBudgetRoot("chat", "t") if has_checkpoint else None,
         agent_run_checkpoint=checkpoint,
     )
     payload = spec.to_dict()
@@ -734,5 +735,43 @@ def test_checkpoint_cannot_detach_under_a_new_budget():
         request, trigger=request.context.active_run.trigger, checkpoint=_make_checkpoint(),
     )
     for root in (None, "", "other-turn"):
-        with pytest.raises(ValueError, match="original turn"):
+        with pytest.raises(ValueError, match="original turn|owner and identity"):
             BackgroundTaskSpec.from_dict({**spec.to_dict(), "task_budget_root_turn_id": root})
+
+@pytest.mark.asyncio
+async def test_detached_children_from_independent_connections_compete_for_the_last_call(runtime_paths_with_schema):
+    from magi.agent.background.contracts import BackgroundTask
+    from magi.agent.execution.task_budget import TaskBudgetExceeded
+
+    path = str(runtime_paths_with_schema.background_tasks_db_path)
+    store = BackgroundTaskStore(db_path=path)
+    parent = BackgroundTask.new(BackgroundTaskSpec(
+        user_id="u", session_id="s", origin_turn_id="", title="Root", goal="Bounded work",
+    ))
+    await store.create_task(parent)
+    await store.ensure_task_execution_budget(root_turn_id=parent.task_id, max_llm_calls=1, max_worker_launches=2)
+
+    async def child():
+        task = BackgroundTask.new(BackgroundTaskSpec(
+            user_id="u", session_id="s", origin_turn_id="", title="Branch", goal="Read",
+            budget_root=TaskBudgetRoot("background", parent.task_id), parent_run_id=parent.spec.run_id,
+        ))
+        await store.create_task(task)
+        other = BackgroundTaskStore(db_path=path)
+        dispatch = build_background_run_fn(
+            function_calling_orchestrator=_BudgetConsumingOrchestrator(),
+            background_task_budget_store=other, run_plan_store=ControlSessionStore(),
+        )
+        return await dispatch(await other.get_task(task.task_id), null_cancel_token())
+
+    results = await asyncio.gather(child(), child(), return_exceptions=True)
+    assert sum(isinstance(result, TaskBudgetExceeded) for result in results) == 1
+    assert sum(isinstance(result, BackgroundTaskRunResult) for result in results) == 1
+    assert await store.ensure_task_execution_budget(
+        root_turn_id=parent.task_id, max_llm_calls=60, max_worker_launches=8,
+    ) == (1, 1, 2, 0)
+
+
+def test_durable_task_cannot_charge_two_repositories():
+    with pytest.raises(ValueError, match="two budgets"):
+        TaskBudgetRoot.from_references(turn_id="origin", task_id="parent")
