@@ -12,6 +12,12 @@ from typing import Any
 
 from .events import MemoryEvent
 
+# Candidate fields for a source browser. The host rechecks the actual presentation after governance.
+SOURCE_LABEL_FACETS = (
+    "music.track", "music.artist", "music.album", "browser.title", "browser.domain",
+    "photo.primary_location", "photo.location_name",
+)
+
 _MAX_FACETS = 128
 _MAX_VALUE = 4096
 
@@ -41,6 +47,11 @@ def normalize_facet_text(value: str | None) -> str:
 
 def extract_source_facets(event: MemoryEvent | dict[str, Any]) -> list[SourceFacet]:
     """Extract rebuildable source facets from an L1 event."""
+    return _dedupe_facets(declared_source_facets(event))
+
+
+def declared_source_facets(event: MemoryEvent | dict[str, Any]) -> list[SourceFacet]:
+    """Read bounded declarations before retrieval normalization collapses distinct text."""
     event_dict = event.to_dict() if isinstance(event, MemoryEvent) else dict(event)
     event_id = str(event_dict.get("event_id") or "").strip()
     if not event_id:
@@ -48,14 +59,12 @@ def extract_source_facets(event: MemoryEvent | dict[str, Any]) -> list[SourceFac
     metadata = _metadata_from_event_dict(event_dict)
     source = str(event_dict.get("source") or metadata.get("source") or "").strip()
     created_at = time.time()
-    facets = _extract_contract_source_facets(
+    return _extract_contract_source_facets(
         event_id=event_id,
         source=source,
         metadata=metadata,
         created_at=created_at,
     )
-
-    return _dedupe_facets(facets)
 
 
 def _extract_contract_source_facets(

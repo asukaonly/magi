@@ -837,6 +837,13 @@ thumbnail or executable action.
 | Music | `music.track`, optional `music.artist` and `music.album` | Optional artwork from that same revision |
 | Browser | `browser.title`, `browser.domain`, `browser.visit_count` | None |
 
+Card titles, artists, albums, domains, primary locations and counts are single
+values per revision. Exact repeats are harmless. Conflicting declarations
+discard the card, even when punctuation or case normalization would merge the
+values for retrieval. Track aliases and location names may repeat with different
+values. A primary location takes precedence, and only one distinct location name
+may stand in for it. Grouped locations may also be omitted.
+
 `GET /api/memory/l1/source-records` reads active originals through
 `PersonalHistory` for one source and optionally one exact connection. Its
 continuation is bound to the device, filters and governance state. The page

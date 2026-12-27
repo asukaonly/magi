@@ -7,8 +7,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from magi.core.client_models import ClientModel
-from magi.media.objects import EventImage
-from magi.memory.l1.source_facets import extract_source_facets
+from magi.events.source_presentation import source_facts
 
 
 class SourceRecordImage(ClientModel):
@@ -75,51 +74,21 @@ def _open_url(navigation: object, domain: str | None) -> str | None:
     return value
 
 
-def _label(value: str | None) -> str | None:
-    return value if value and value.isprintable() and len(value) <= 512 else None
-
-
 def _presentation(event: dict[str, Any]) -> SourcePresentation | None:
-    labels: dict[str, str] = {}
-    counts: dict[str, int] = {}
-    for facet in extract_source_facets(event):
-        if facet.text_value:
-            labels.setdefault(facet.facet_name, facet.text_value)
-        number = facet.numeric_value
-        if number is not None and number.is_integer() and 0 < number <= 2**31 - 1:
-            counts.setdefault(facet.facet_name, int(number))
-
-    photo = EventImage.from_event(event)
-    image = None
-    if photo and EventImage.event_for_ref(ref := photo.asset_ref) == event["event_id"]:
-        image = SourceRecordImage(
-            event_id=photo.event_id, source=photo.source_type, connection_id=photo.connection_id, asset_ref=ref,
+    facts = source_facts(event)
+    if facts is None:
+        return None
+    fields: dict[str, str | int | SourceRecordImage | None] = {
+        "kind": facts.kind, "title": facts.title, "artist": facts.artist, "album": facts.album,
+        "location": facts.location, "photo_count": facts.photo_count,
+        "domain": facts.domain, "visit_count": facts.visit_count,
+    }
+    if facts.kind == "browser":
+        fields["open_url"] = _open_url(event["metadata_json"].get("browser_navigation"), facts.domain)
+    if image := facts.image:
+        fields["image"] = SourceRecordImage(
+            event_id=image.event_id, source=image.source_type, connection_id=image.connection_id, asset_ref=image.asset_ref,
         )
-
-    track = _label(labels.get("music.track"))
-    domain = _label(labels.get("browser.domain"))
-    title = _label(labels.get("browser.title"))
-    location = _label(labels.get("photo.primary_location")) or _label(labels.get("photo.location_name"))
-    if sum((bool(track), bool(domain or title), bool(location or "photo.count" in counts))) > 1:
-        return None
-    fields: dict[str, str | int | SourceRecordImage | None]
-    if track:
-        fields = {
-            "kind": "music", "title": track, "artist": _label(labels.get("music.artist")),
-            "album": _label(labels.get("music.album")), "image": image,
-        }
-    elif domain or title:
-        fields = {
-            "kind": "browser", "title": title, "domain": domain, "visit_count": counts.get("browser.visit_count"),
-            "open_url": _open_url(event["metadata_json"].get("browser_navigation"), domain),
-        }
-    elif image or location or "photo.count" in counts:
-        fields = {
-            "kind": "photo", "image": image, "photo_count": counts.get("photo.count"),
-            "location": location or (_label(photo.location) if image and photo else None),
-        }
-    else:
-        return None
     return SourcePresentation.model_validate({key: value for key, value in fields.items() if value is not None})
 
 
@@ -128,12 +97,11 @@ def source_record(event: dict[str, Any]) -> SourceRecord:
     metadata = event.get("metadata_json") or {}
     connection = metadata.get("source_connection_id")
     binding = {"source_connection_id": connection} if isinstance(connection, str) and connection.strip() else {}
-    present = binding and event["correction_status"] == "uncorrected" and event.get("deleted_at") is None
     return SourceRecord(
         event_id=event["event_id"], timestamp=event["timestamp"], event_type=event["event_type"],
         source=event["source"], content=event["content"], memory_domain=event["memory_domain"],
         retention_class=event["retention_class"], importance_score=event["importance_score"],
         cognition_eligible=event["cognition_eligible"], correction_status=event["correction_status"],
         metadata_json=binding,
-        presentation=_presentation(event) if present else None,
+        presentation=_presentation(event) if binding else None,
     )

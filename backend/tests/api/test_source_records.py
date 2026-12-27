@@ -177,6 +177,41 @@ def test_missing_ambiguous_and_corrected_evidence_has_only_original_text():
         assert record.content == "the original" and record.presentation is None
 
 
+@pytest.mark.parametrize(("first", "other"), [
+    ({"name": "music.track", "text": "A-B"}, {"name": "music.track", "text": "A B"}),
+    ({"name": "music.track", "text": "First"}, {"name": "music.track", "text": "Second"}),
+    ({"name": "browser.domain", "text": "example.com"}, {"name": "browser.domain", "text": "example.org"}),
+    ({"name": "photo.count", "numeric": 3}, {"name": "photo.count", "numeric": 4}),
+    ({"name": "photo.primary_location", "text": "Kyoto"}, {"name": "photo.primary_location", "text": "Uji"}),
+])
+def test_single_value_conflicts_hide_the_card_regardless_of_order(first, other):
+    for sequence in ([first, other], [other, first]):
+        record = source_record(_row({**_metadata(), "source_facets": sequence}))
+        assert record.presentation is None and record.content == "the original"
+    duplicate = source_record(_row({**_metadata(), "source_facets": [first, first]}))
+    assert duplicate.presentation is not None
+
+
+def test_repeated_locations_and_track_aliases_do_not_override_the_primary_fact():
+    metadata = _metadata()
+    metadata["source_facets"] = [
+        {"name": "photo.location_name", "text": "Kyoto"},
+        {"name": "photo.primary_location", "text": "Station"},
+        {"name": "photo.location_name", "text": "Kyoto Prefecture"},
+    ]
+    assert source_record(_row(metadata)).presentation.location == "Station"
+    metadata["source_facets"] = [
+        {"name": "music.track_alias", "text": "Ocean"},
+        {"name": "music.track", "text": "Sea"},
+        {"name": "music.track_alias", "text": "Waves"},
+    ]
+    assert source_record(_row(metadata)).presentation.title == "Sea"
+    metadata["source_facets"].extend([
+        {"name": "music.album", "text": "Night"}, {"name": "music.album", "text": "Day"},
+    ])
+    assert source_record(_row(metadata)).presentation is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("zone", "day", "first", "until"), [
     ("Asia/Shanghai", "2026-03-15", "2026-03-14T16:00Z", "2026-03-15T16:00Z"),
