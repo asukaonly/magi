@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any, Callable, Optional
 
 from ...config.models import LLMScenario, LLMSettings
@@ -36,14 +37,15 @@ Return ONLY one valid JSON object with this shape:
 Rules:
 1. Use "original" when the user only describes traits, behavior, profession, mood, or an original identity without referring to a specific existing person or character.
 2. Use "resolved" only when one reference is clearly identified by the user's wording.
-3. Use "ambiguous" when the same name plausibly points to multiple well-known characters, works, versions, or people. Return up to four useful candidates instead of guessing. A bare name such as "孙悟空" must preserve materially different candidates such as Journey to the West and Dragon Ball when applicable.
-4. Use "unknown" when the user appears to reference someone but there is not enough information to identify whether they are fictional, a public person, or a private acquaintance.
+3. Use "ambiguous" for multiple plausible people, accounts, works or versions. Return at most four genuinely distinct candidates, even when they share a name. Do not fill a quota with speculative matches.
+4. Use "unknown" when a reference needs clarification. A short handle may also be a historical name or a trait. If both readings are plausible, ask for review via unknown or ambiguous. Do not silently turn an uncertain reference into original traits. A purely descriptive style request needs no lookup.
 5. A phrase such as "my friend", "my colleague", or "someone I know" is a private-person reference. Never infer private facts.
 6. Preserve the user's explicit negative and positive constraints, such as "do not use the catchphrase often", in explicit_constraints.
 7. Do not fabricate a work title, version, occupation, relationship, or private detail. Null is valid.
-8. Candidate confidence describes identification confidence, not persona quality.
+8. Confidence describes identification, not the presence of a name in the input. Merely being called a viral creator is not evidence of an identifiable account. With only an unfamiliar handle, keep the literal handle as a tentative candidate, use unknown and low confidence.
 9. This step does not verify canon or public facts and must not claim that it did.
-10. Keep names and work titles recognizable. Write context and constraints in the requested target language.
+10. Put only the canonical name in name, and one title in work_title. Keep nicknames, platform, public account handle, dates, event clues and alternative spellings in context when useful to disambiguate. Do not append aliases in parentheses to names. Preserve public identifying details in the user's wording, including recent events, rather than replacing them with a more famous namesake.
+11. Context for a public lookup is limited to public identity clues. Never place private user information, desired traits, conversations, instructions or user preferences there. Put creative instructions only in explicit_constraints. Write context and constraints in the requested target language.
 """
 
 
@@ -63,15 +65,16 @@ def _extract_json_object(response_text: str) -> dict[str, Any]:
 
 
 def _optional_text(value: Any, *, max_length: int) -> Optional[str]:
-    if value is None:
+    if not isinstance(value, str):
         return None
-    text = str(value).strip()
-    return text[:max_length] or None
+    text = value.strip()
+    return text if text and len(text) <= max_length else None
 
 
 def _confidence(value: Any) -> float:
     try:
-        return max(0.0, min(1.0, float(value)))
+        confidence = float(value)
+        return max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
     except (TypeError, ValueError):
         return 0.0
 
@@ -80,10 +83,12 @@ def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaInten
     """Normalize an LLM intent payload and derive confirmation behavior."""
     raw_candidates = payload.get("candidates")
     candidates: list[PersonaReferenceCandidateModel] = []
-    seen: set[tuple[str, str, str, str]] = set()
+    seen: set[tuple[str, ...]] = set()
+    rejected = not isinstance(raw_candidates, list)
     if isinstance(raw_candidates, list):
         for raw in raw_candidates:
             if not isinstance(raw, dict):
+                rejected = True
                 continue
             source_kind = str(raw.get("source_kind") or "").strip()
             if source_kind not in {
@@ -91,18 +96,25 @@ def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaInten
                 "public_person_reference",
                 "private_person_reference",
             }:
+                rejected = True
                 continue
-            name = str(raw.get("name") or "").strip()
+            name = _optional_text(raw.get("name"), max_length=160)
             if not name:
+                rejected = True
                 continue
             work_title = _optional_text(raw.get("work_title"), max_length=240)
             version = _optional_text(raw.get("version"), max_length=240)
-            context = _optional_text(raw.get("context"), max_length=500)
-            key = (
-                source_kind.casefold(),
-                name.casefold(),
-                (work_title or "").casefold(),
-                (version or "").casefold(),
+            context = _optional_text(raw.get("context"), max_length=1000)
+            # Do not turn an invalid identifying clue into a broader name-only match.
+            if any(
+                raw.get(key) not in (None, "") and value is None
+                for key, value in (("context", context), ("version", version), ("work_title", work_title))
+            ):
+                rejected = True
+                continue
+            key = tuple(
+                " ".join((value or "").split()).casefold()
+                for value in (source_kind, name, work_title, version, context)
             )
             if key in seen:
                 continue
@@ -111,7 +123,7 @@ def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaInten
                 PersonaReferenceCandidateModel(
                     candidate_id=f"candidate-{len(candidates) + 1}",
                     source_kind=source_kind,
-                    name=name[:160],
+                    name=name,
                     work_title=work_title,
                     version=version,
                     context=context,
@@ -122,11 +134,17 @@ def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaInten
                 break
 
     raw_status = str(payload.get("status") or "").strip().lower()
-    if raw_status == "original" and not candidates:
+    confidence = _confidence(payload.get("confidence"))
+    if raw_status == "original" and not candidates and not rejected and confidence >= 0.5:
         status = "original"
-    elif len(candidates) > 1 or raw_status == "ambiguous":
+    elif len(candidates) > 1:
         status = "ambiguous"
-    elif len(candidates) == 1:
+    elif (
+        raw_status == "resolved"
+        and not rejected
+        and len(candidates) == 1
+        and min(confidence, candidates[0].confidence) >= 0.5
+    ):
         status = "resolved"
     else:
         status = "unknown"
@@ -135,10 +153,11 @@ def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaInten
     constraints: list[str] = []
     if isinstance(raw_constraints, list):
         for value in raw_constraints:
-            text = str(value).strip()
+            if not isinstance(value, str):
+                continue
+            text = value.strip()
             if text and text not in constraints:
                 constraints.append(text[:500])
-    confidence = _confidence(payload.get("confidence"))
     selected_candidate_id = candidates[0].candidate_id if status == "resolved" else None
     return PersonaIntentResolutionModel(
         status=status,

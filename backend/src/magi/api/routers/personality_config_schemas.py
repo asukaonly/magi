@@ -74,13 +74,15 @@ PersonaReferenceKind = Literal[
     "private_person_reference",
 ]
 PersonaResolutionStatus = Literal["original", "resolved", "ambiguous", "unknown"]
+
+
 class PersonaReferenceCandidateModel(BaseModel):
     candidate_id: str = Field(default="")
     source_kind: PersonaReferenceKind
     name: str = Field(min_length=1, max_length=160)
     work_title: Optional[str] = Field(default=None, max_length=240)
     version: Optional[str] = Field(default=None, max_length=240)
-    context: Optional[str] = Field(default=None, max_length=500)
+    context: Optional[str] = Field(default=None, max_length=1000)
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
 
 
