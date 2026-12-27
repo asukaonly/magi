@@ -2140,8 +2140,11 @@ Transport recovery stays within the same decision and shared budget.
 Only native structured provider calls or explicitly governed host operations can
 enter the dispatcher. A batch needs unique, nonempty IDs, named calls and
 complete object arguments before any call is announced as complete. Truncation
-and refusal take precedence over executing partial arguments. Printed XML and JSON calls are text. Suppressed printed
-memory lookups produce a non-executable signal with no arguments. Models without
+and refusal take precedence over executing partial arguments. Printed XML and
+JSON calls have no execution authority. Content cleanup removes protocol blocks
+and single-line call envelopes even in examples. It preserves internal spacing
+and line breaks in the surrounding text. Suppressed printed memory lookups
+produce a non-executable signal with no arguments. Models without
 native tool capability receive no functions and cannot satisfy tool-required
 requests via examples or a prose fallback.
 

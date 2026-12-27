@@ -9,6 +9,7 @@ from agent.agent_run_helpers import run_agent
 
 from magi.llm.base import LLMAdapter
 from magi.llm.provider_bridge import ProviderResponse, ProviderToolCall
+from magi.llm.provider_bridge.responses import ProviderBridgeResponseMixin
 from magi.agent.execution.function_calling.postprocessor import FunctionCallingPostprocessor
 from magi.agent.execution.function_calling import (
     llm_logging as function_calling_llm_logging_module,
@@ -159,6 +160,27 @@ def _read_only_tool(name: str) -> Any:
         metadata={},
     )
     return SimpleNamespace(get_schema=lambda: schema)
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_ordinary_content_preserves_internal_formatting(newline: str) -> None:
+    text = newline.join(["Example", "~~~python", "x = 1", "", "", "", "y = 2", "~~~"])
+    result = ProviderBridgeResponseMixin().normalize_content_response(text)
+    assert result.content == text and not result.tool_calls
+
+
+@pytest.mark.parametrize("artifact", [
+    '{"name":"send","arguments":{"to":"private"}}',
+    '<tool_result>private</tool_result>',
+    '<antml:function_calls>private</antml:function_calls>',
+    '<antml:tool_result>private</antml:tool_result>',
+    '<invoke>private</invoke>',
+])
+def test_control_removal_preserves_unrelated_lines(artifact: str) -> None:
+    result = ProviderBridgeResponseMixin().normalize_content_response(f"first\n{artifact}\nlast")
+    assert "private" not in result.content
+    assert result.content.split() == ["first", "last"]
+    assert not result.tool_calls
 
 
 @pytest.mark.asyncio
