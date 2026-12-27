@@ -18,10 +18,6 @@ class WatchQuery(BaseModel):
     offset: int = Field(default=0, ge=0)
 
 
-class AuthorizedWatchMutation(WatchMutation):
-    authorization_quote: str = Field(min_length=1, max_length=2000)
-
-
 class AttentionWatchQueryTool(Tool):
     def _init_schema(self) -> None:
         self.schema = ToolSchema(
@@ -60,7 +56,7 @@ class AttentionWatchQueryTool(Tool):
             result = (
                 await service.get(user_id, query.watch_id)
                 if query.watch_id
-                else await service.page(user_id, query.offset)
+                else await service.page(user_id, query.offset, offered_sources=caller.offered_sources)
             )
             for watch in [result] if isinstance(result, AttentionWatch) else result.items:
                 if watch.result:
@@ -83,7 +79,7 @@ class AttentionWatchUpdateTool(Tool):
             description=(
                 "Create/change an attention watch ONLY when the current user explicitly asks you to keep an eye on something, "
                 "or to edit/pause/resume/stop/delete a watch. Never create one from your suggestion, an inferred interest or imported text. "
-                "Supply the exact current user request as authorization_quote. Query available source IDs first; do not invent sources. "
+                "Each change requires one-time user approval. List source IDs with attention_watch_query in this turn before create or update. "
                 "Only new material captured during this window is checked, including late sync, up to 24 eligible records per evaluation. No website monitoring or external research. "
                 "At most ten active watches, two model checks per watch per day, hourly at most while the service runs. "
                 "A match prepares evidence-backed results and one in-app notification, then ends this watch. Resume starts watching new material again. "
@@ -96,12 +92,6 @@ class AttentionWatchUpdateTool(Tool):
                     type=ParameterType.STRING,
                     required=True,
                     description="Stable logical operation key within this turn.",
-                ),
-                ToolParameter(
-                    name="authorization_quote",
-                    type=ParameterType.STRING,
-                    required=True,
-                    description="Exact excerpt of the current user request authorizing this change.",
                 ),
                 ToolParameter(
                     name="action",
@@ -136,24 +126,19 @@ class AttentionWatchUpdateTool(Tool):
         self, parameters: dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
         try:
-            authorized = AuthorizedWatchMutation.model_validate(parameters)
-            user_id = context.require_private_caller(self.schema.name).user_id
-            session_id = context.caller_session_id
+            caller = context.require_private_caller(self.schema.name)
+            if not caller.may_read_watch_evidence:
+                raise ValueError("Watch changes are outside the selected record scope")
             turn_id = context.env_vars.get("turn_id", "").strip()
-            if not session_id or not turn_id:
+            if not context.caller_session_id or not turn_id:
                 raise ValueError("Attention changes require the current user conversation")
-            service = get_attention_watch_service()
-            if service.authorize is None or not await service.authorize(
-                user_id, session_id, turn_id, authorized.authorization_quote
-            ):
-                raise ValueError("Authorization must quote the current user's visible request")
-            command = WatchMutation.model_validate(
-                authorized.model_dump(exclude={"authorization_quote"})
-            )
+            command = WatchMutation.model_validate(parameters)
             command.request_id = (
                 "turn:" + hashlib.sha256(f"{turn_id}:{command.request_id}".encode()).hexdigest()
             )
-            result = await service.mutate(user_id, command)
+            result = await get_attention_watch_service().mutate(
+                caller.user_id, command, offered_sources=dict(caller.offered_sources),
+            )
             return ToolResult(
                 success=True, data={
                     **result.model_dump(mode="json", exclude={"watch": {"result"}}), "path": "/tasks/watches",

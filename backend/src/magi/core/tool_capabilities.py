@@ -246,6 +246,7 @@ class PrivateToolCaller:
 
     user_id: str
     may_read_watch_evidence: bool
+    offered_sources: dict[str, str]
     protect: Callable[[Callable[[], Awaitable[None]]], None]
 
 

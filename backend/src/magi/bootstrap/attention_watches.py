@@ -50,7 +50,6 @@ class AttentionWatchesModule(LifecycleModule):
             WatchEvidenceReader(self._memory, resolve_saved_source),
             evaluate_watch_condition,
             fits_watch_input,
-            self._authorize,
         )
         self._notifications = get_notification_store()
         bind_attention_watch_service(self._service)
@@ -65,19 +64,6 @@ class AttentionWatchesModule(LifecycleModule):
                 target_payload={},
                 metadata={"owner_kind": "system"},
             )
-
-    async def _authorize(self, user_id: str, session_id: str, turn_id: str, quote: str) -> bool:
-        store = require_initialized(self._context.chat.store, "chat store")
-        messages = await store.list_messages_for_turn(turn_id=turn_id)
-        return any(
-            message.user_id == user_id
-            and message.session_id == session_id
-            and message.role == "user"
-            and message.is_visible
-            and not message.replaced_by_message_id
-            and quote in (message.content_text or "")
-            for message in messages
-        )
 
     async def _run(self, context: ScheduledExecutionContext) -> ScheduledExecutionResult:
         manager = self._context.agent_runtime.task_agent_manager

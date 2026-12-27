@@ -7,7 +7,7 @@ Decision flow for every ``(tool_name, arguments)`` the gateway sees:
    LLM glitches and prompt injection.
 2. Plan-mode check — effectful tools are denied while plan mode is active.
 3. Existing denials apply before any automatic grant. Destructive commands,
-   external sends and remote calls require fresh approval even when ordinary prompts are disabled.
+   external sends, watch changes and remote calls require fresh approval even when ordinary prompts are disabled.
 4. Ordinary matching rules and user-selected skill pre-approvals may suppress
    the interactive prompt for other actions.
 5. Mode + risk table — :class:`PermissionMode.OFF` short-circuits to

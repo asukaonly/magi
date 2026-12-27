@@ -24,6 +24,7 @@ def _private_caller(owner: str) -> PrivateToolCaller:
     return PrivateToolCaller(
         user_id=owner,
         may_read_watch_evidence=not use.chat_only and use.records is None,
+        offered_sources=use.offered_sources,
         protect=use.evidence.protect_private_read,
     )
 

@@ -1555,12 +1555,17 @@ ambient field values.
 
 Explicit attention watches use the same personal-task store and mutation lock.
 `attention_watch_query` exposes current definitions, available saved-source IDs
-and prepared results. `attention_watch_update` requires an exact excerpt from the
-current user's visible message, host-owned user/session/turn identity, an explicit
-watch request, and optimistic versions. It does not infer standing requests from
-interests, assistant suggestions or imported material. Source IDs must belong to
-the user's authorized saved material. The memory reader resolves only the
-selected names on checks. For a connected source, a unique live registration,
+and prepared results. `attention_watch_update` requires a private owner turn,
+an explicit request and an optimistic version for existing watches. The permission
+gateway requires a fresh decision for each proposed operation, including when
+a broad permission or skill rule would otherwise allow it. The registry consumes
+that decision once for the same caller, session, turn, workspace, active tool
+and arguments. A model quotation
+cannot authorize future monitoring. A source listing pins the first observed
+connection versions in the host's turn-local grant. Creation and editing must
+use that turn's listed sources without changing the account or revision while
+waiting for approval. A chat-only or individually scoped archive query cannot
+mutate a watch. The memory reader resolves only the selected names on checks. For a connected source, a unique live registration,
 current query permission, the original connection revision and the provenance
 of every submitted record must agree. Recheck on admission, dispatch, exposure
 and notification. Neither resuming nor replaying a command rebinds an account.

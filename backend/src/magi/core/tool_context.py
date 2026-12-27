@@ -31,7 +31,7 @@ class ToolExecutionContext(PublicToolExecutionContext):
     host_service_grants: frozenset[HostMethod] = Field(default_factory=frozenset, exclude=True)
     host_service_authorize: Callable[[HostMethod], bool] | None = Field(default=None, exclude=True)
 
-    _confirmation: tuple[str, str, str] | None = PrivateAttr(default=None)
+    _confirmation: tuple[str, ...] | None = PrivateAttr(default=None)
     _approved_target: object | None = PrivateAttr(default=None)
 
     @property
@@ -57,8 +57,12 @@ class ToolExecutionContext(PublicToolExecutionContext):
             return (self.invocation.session_id or "").strip()
         return (self.env_vars.get("session_id") or "").strip()
 
-    def _approval_key(self, name: str, arguments: dict[str, Any]) -> tuple[str, str, str]:
-        return name, self.workspace, json.dumps(arguments, sort_keys=True, allow_nan=False)
+    def _approval_key(self, name: str, arguments: dict[str, Any]) -> tuple[str, ...]:
+        return (
+            name, self.workspace, self.caller_user_id, self.caller_session_id,
+            self.env_vars.get("turn_id", ""), self.invocation.invocation_id if self.invocation else "",
+            json.dumps(arguments, sort_keys=True, allow_nan=False),
+        )
 
     def confirm_invocation(
         self, name: str, arguments: dict[str, Any], *, target: object | None = None,

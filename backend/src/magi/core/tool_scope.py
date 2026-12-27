@@ -29,8 +29,8 @@ def is_external_send(name: str) -> bool:
 
 
 def binds_approval_to_tool(name: str) -> bool:
-    """The active implementation is part of an external call's identity."""
-    return name.startswith("mcp__") or is_external_send(name)
+    """Bind one-time approval to the active implementation."""
+    return name == "attention_watch_update" or name.startswith("mcp__") or is_external_send(name)
 
 
 def has_delivery_identity(arguments: Mapping[str, Any], session_id: str | None) -> bool:

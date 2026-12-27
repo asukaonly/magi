@@ -487,3 +487,27 @@ async def test_delivery_respects_existing_denials_and_requires_an_interactive_de
         rule_id="no_send", tool_name="send_message", scope=PermissionScope.SESSION, matcher={}, allow=False,
     ), session_id="owner")
     assert (await gateway.gate(**kwargs)).source == "rule:no_send"
+
+@pytest.mark.asyncio
+async def test_watch_changes_require_a_fresh_decision_even_with_a_broad_permission():
+    name = "attention_watch_update"
+    prompter = _StubPrompter(UserPromptResponse(allow=True, scope=PermissionScope.SESSION))
+    gateway, rules = await _make_gateway(mode=PermissionMode.OFF, prompter=prompter)
+    try:
+        await rules.add(PermissionRule(
+            rule_id="old", tool_name=name, scope=PermissionScope.SESSION, matcher={}, allow=True,
+        ), session_id="owner")
+        for action in ("create", "update", "resume", "pause", "stop", "delete"):
+            args = {"action": action, "watch_id": "w1"} if action != "create" else {
+                "action": action, "fields": {"condition": "Release", "sources": ["notes"]},
+            }
+            decision = await gateway.gate(
+                tool_name=name, arguments=args, session_id="owner", agent_id="chat", skill_preapproved=True,
+            )
+            assert decision.source == "user" and decision.allowed and decision.recorded_rule is None
+            request = prompter.calls[-1]
+            assert request.allow_once_only and request.arguments == args
+            assert action in request.preview and ("notes" if action == "create" else "w1") in request.preview
+        assert len(prompter.calls) == 6
+    finally:
+        await rules.close()

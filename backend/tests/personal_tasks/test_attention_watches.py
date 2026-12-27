@@ -262,44 +262,47 @@ async def test_source_forgetting_scrubs_result_content(watches):
     assert_sqlite_fragment_absent(h.tasks.store.db_path, h.matched["summary"])
 
 
-async def test_filtered_http_routes_and_current_user_tool_authorization(watches, private_tools):
-    from fastapi import FastAPI
-    from httpx import ASGITransport, AsyncClient
-    from magi.api.routers.personal_tasks import personal_tasks_router
-    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+@pytest.fixture
+def watch_invocation(private_tools):
     from magi.core.tool_context import ToolExecutionContext
     from magi.personal_tasks.watch_tools import AttentionWatchQueryTool, AttentionWatchUpdateTool
-    from magi.bootstrap.attention_watches import AttentionWatchesModule
+    from magi.tools.registry import ToolRegistry
 
-    message = SimpleNamespace(
-        user_id="local_user",
-        session_id="session",
-        role="user",
-        is_visible=True,
-        replaced_by_message_id=None,
-        content_text="Please watch the release notes for version 2.",
-    )
-    module = AttentionWatchesModule(
-        SimpleNamespace(
-            chat=SimpleNamespace(
-                store=SimpleNamespace(list_messages_for_turn=AsyncMock(return_value=[message]))
-            )
-        )
-    )
-    watches.service.authorize = module._authorize
+    registry = ToolRegistry()
+    registry.register(AttentionWatchUpdateTool)
+    registry.register(AttentionWatchQueryTool)
     context = ToolExecutionContext(
         agent_id="chat", capabilities=private_tools,
         env_vars={"user_id": "local_user", "session_id": "session", "turn_id": "turn"},
     )
-    tool = AttentionWatchUpdateTool()
-    params = {**command().model_dump(), "authorization_quote": "Invented request"}
-    assert not (await tool.execute(params, context)).success
-    params["authorization_quote"] = message.content_text
-    result = await tool.execute(params, context)
-    assert result.success
+    return registry, context
+
+
+async def test_filtered_http_routes_and_current_user_tool_authorization(watches, watch_invocation):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from magi.api.routers.personal_tasks import personal_tasks_router
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+    registry, context = watch_invocation
+    name = "attention_watch_update"
+    tool = registry.get_tool(name)
+    params = command().model_dump(exclude_none=True)
+    assert not (await registry.execute(name, params, context)).success
+    context.confirm_invocation(name, params, target=tool)
+    assert not (await registry.execute(name, params, context)).success
+    assert (await registry.execute("attention_watch_query", {}, context)).success
+    quoted = {**params, "authorization_quote": "watch the release notes for version 2."}
+    assert not (await registry.execute(name, quoted, context)).success
+    context.confirm_invocation(name, params, target=tool)
+    assert not (await registry.execute(name, {**params, "request_id": "changed"}, context)).success
+    assert not (await registry.execute(name, params, context)).success
+    assert not (await watches.service.page("local_user")).items
+    context.confirm_invocation(name, params, target=tool)
+    result = await registry.execute(name, params, context)
+    assert result.success, result
+    assert not (await registry.execute(name, params, context)).success
     identity = result.data["watch"]["id"]
-    assert (await AttentionWatchQueryTool().execute({"watch_id": identity}, context)).success
-    assert not (await tool.execute(params, ToolExecutionContext(agent_id="background"))).success
+    assert (await registry.execute("attention_watch_query", {"watch_id": identity}, context)).success
     app = FastAPI()
     app.include_router(
         _build_public_router(personal_tasks_router, _PUBLIC_ROUTE_METHODS["personal_tasks"]),
@@ -319,6 +322,33 @@ async def test_filtered_http_routes_and_current_user_tool_authorization(watches,
             )
         ).status_code == 409
         assert (await client.get("/api/personal-tasks/watches/missing")).status_code == 404
+
+
+@pytest.mark.parametrize("changed", ["user_id", "session_id", "turn_id"])
+async def test_watch_confirmation_belongs_to_one_caller_and_turn(watches, watch_invocation, changed):
+    registry, context = watch_invocation
+    assert (await registry.execute("attention_watch_query", {}, context)).success
+    name = "attention_watch_update"
+    params = command().model_dump(exclude_none=True)
+    context.confirm_invocation(name, params, target=registry.get_tool(name))
+    context.env_vars[changed] = "different"
+    assert not (await registry.execute(name, params, context)).success
+    assert not (await watches.service.page("local_user")).items
+
+
+async def test_watch_change_after_connection_replacement_requires_a_fresh_list(watches, watch_invocation):
+    registry, context = watch_invocation
+    watches.evidence.watch_sources.return_value = {"release-notes": "source-a"}
+    listed = await registry.execute("attention_watch_query", {}, context)
+    assert listed.success and "source-a" not in str(listed.data)
+    name = "attention_watch_update"
+    params = command().model_dump(exclude_none=True)
+    context.confirm_invocation(name, params, target=registry.get_tool(name))
+    watches.evidence.watch_sources.return_value = {"release-notes": "source-b"}
+    changed = await registry.execute(name, params, context)
+    assert not changed.success and "unchanged sources" in changed.error
+    assert not (await registry.execute("attention_watch_query", {}, context)).success
+    assert not (await watches.service.page("local_user")).items
 
 
 @pytest.mark.parametrize("reason", ["withdrawn", "expired"])
@@ -499,17 +529,15 @@ async def test_private_task_tools_share_the_authenticated_chat_grant(watches, pr
         agent_id="chat", execution_preset=preset, allow_memory_lookup=lookup,
         env_vars={"user_id": "local_user", "session_id": "session", "turn_id": "turn"},
     )
-    watches.service.authorize = AsyncMock(return_value=True)
     cases = [
         (AttentionWatchQueryTool(), {}),
-        (AttentionWatchUpdateTool(), {**command().model_dump(), "authorization_quote": "Please watch this."}),
+        (AttentionWatchUpdateTool(), command().model_dump()),
         (PersonalTaskQueryTool(), {}),
         (PersonalTaskUpdateTool(), {"action": "create", "request_id": "test", "fields": {"title": "Draft"}}),
     ]
     for tool, params in cases:
         assert not (await tool.execute(params, context)).success
     assert not scoped_tools(preset, [tool.schema.name for tool, _ in cases], memory=lookup)
-    watches.service.authorize.assert_not_awaited()
     watches.evidence.watch_sources.assert_not_awaited()
 
 @pytest.mark.parametrize("verdict", [

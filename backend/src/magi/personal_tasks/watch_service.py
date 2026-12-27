@@ -65,22 +65,26 @@ class AttentionWatchService:
         evidence: WatchEvidencePort,
         generate: Callable[[str, bool, WatchDispatchCheck], Awaitable[str]],
         fits: WatchInputFits,
-        authorize: Callable[[str, str, str, str], Awaitable[bool]] | None = None,
     ) -> None:
         self.tasks = tasks
         self.evidence = evidence
         self.generate = generate
         self.fits = fits
-        self.authorize = authorize
         self._tick_lock = asyncio.Lock()
 
-    async def mutate(self, user_id: str, command: WatchMutation) -> WatchMutationResult:
+    async def mutate(
+        self, user_id: str, command: WatchMutation, *, offered_sources: dict[str, str] | None = None,
+    ) -> WatchMutationResult:
         generation = self.tasks._generation
         if self.tasks._clearing:
             raise RuntimeError("Attention watch writes are paused for data clearing")
         bindings = {}
         if command.fields:
             sources = await self.evidence.watch_sources(user_id, command.fields.sources)
+            if offered_sources is not None and any(
+                offered_sources.get(name) != version for name, version in sources.items()
+            ):
+                raise ValueError("Choose unchanged sources shown in this turn's watch list")
             bindings = {key: value for key, value in sources.items() if value}
             if set(command.fields.sources) != sources.keys():
                 raise ValueError(
@@ -122,13 +126,20 @@ class AttentionWatchService:
                 row = dict(row, result_json=None, check_status="invalidated")
         return watch_from_row(row)
 
-    async def page(self, user_id: str, offset: int = 0) -> WatchPage:
+    async def page(
+        self, user_id: str, offset: int = 0, *, offered_sources: dict[str, str] | None = None,
+    ) -> WatchPage:
         async with self.tasks.lock, self.evidence.memory.memory_operation_guard():
             await self.tasks.store.expire_watches(user_id)
             rows = await self.tasks.store.watch_rows(user_id, offset=offset)
+            sources = await self.evidence.watch_sources(user_id)
+            if offered_sources is not None:
+                for name, version in sources.items():
+                    if offered_sources.setdefault(name, version) != version:
+                        raise ValueError("The connected source changed during this turn")
             return WatchPage(
                 items=[await self.validate_result(row) for row in rows[:50]],
-                sources=list(await self.evidence.watch_sources(user_id)),
+                sources=list(sources),
                 next_offset=offset + 50 if len(rows) > 50 else None,
             )
 

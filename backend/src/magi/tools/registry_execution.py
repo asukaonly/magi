@@ -325,7 +325,7 @@ class ToolRegistryExecutionMixin:
             return None
         return _invalid_parameters_result(error_msg)
 
-    def _check_delivery(
+    def _check_approval(
         self, invocation: _ToolInvocation, parameters: dict[str, Any], context: ToolExecutionContext,
     ) -> ToolResult | None:
         """Reject a stale source, destination, implementation or payload before dispatch."""
@@ -337,7 +337,7 @@ class ToolRegistryExecutionMixin:
             return None
         if not context.consume_confirmation(name, parameters, target=invocation.tool):
             return _failure_result(
-                error="External delivery requires approval of the exact target and arguments.",
+                error="This operation requires approval of the exact target and arguments.",
                 error_code=ToolErrorCode.POLICY_BLOCKED,
             )
         if name in EXTERNAL_SEND_NAMES and not has_delivery_identity(parameters, context.caller_session_id):
@@ -369,7 +369,7 @@ class ToolRegistryExecutionMixin:
                         error_code=ToolErrorCode.POLICY_BLOCKED,
                     )
             if binds_approval_to_tool(name):
-                blocked = self._check_delivery(invocation, parameters, context)
+                blocked = self._check_approval(invocation, parameters, context)
                 if blocked is not None:
                     return blocked
             deadline.remaining()

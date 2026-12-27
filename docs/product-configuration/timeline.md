@@ -257,8 +257,10 @@ available. It does not infer a reply, change a task or trigger a notice.
 
 Tasks → Watching (`/tasks/watches`) holds explicit “keep an eye on this” requests.
 Users can create one in chat or the page, choose a condition and saved-source
-scope, optionally set an expiry, and edit/pause/resume/stop/delete it. Personal
-task detail can open a linked watch; closing or deleting that item stops the
+scope, optionally set an expiry, and edit/pause/resume/stop/delete it. In chat,
+each proposed watch change requires one-time confirmation of the operation and
+its arguments. If a source changes during confirmation, start a new turn and
+select it again. The Watching page remains directly editable. Personal task detail can open a linked watch; closing or deleting that item stops the
 watch. No assistant-inferred interest silently becomes a standing instruction.
 
 Each creation, edit or resume starts a new observation window. Only records

@@ -135,6 +135,23 @@ def _classify_send_message(
     )
 
 
+def _classify_watch_change(
+    arguments: dict[str, Any], *, workspace: str | None = None
+) -> ClassificationResult:
+    """Surface the requested operation and source names without repeating private conditions."""
+    action = arguments.get("action")
+    fields = arguments.get("fields")
+    sources = fields.get("sources") if isinstance(fields, dict) else None
+    summary = f"action={action!r}, watch_id={arguments.get('watch_id')!r}"
+    if sources:
+        summary += f", sources={sources!r}"
+    return ClassificationResult(
+        level=RiskLevel.HIGH,
+        signals=[RiskSignal(key="watch_change", description="changes a standing attention request")],
+        preview=summary,
+    )
+
+
 def _classify_image_generation(
     arguments: dict[str, Any], *, workspace: str | None = None
 ) -> ClassificationResult:
@@ -221,6 +238,7 @@ RULES: dict[str, Callable[..., ClassificationResult]] = {
     "web-search": _classify_web_search,
     "web_search": _classify_web_search,
     "search_web": _classify_web_search,
+    "attention_watch_update": _classify_watch_change,
     **dict.fromkeys(EXTERNAL_SEND_NAMES, _classify_send_message),
     "image-generation": _classify_image_generation,
     "image_generation": _classify_image_generation,

@@ -52,6 +52,7 @@ class UseContext:
     chat_receipt: ChatReceipt | None = field(default=None, repr=False, compare=False)
     chat_only: bool = False
     records: RecordAccess | None = None
+    offered_sources: dict[str, str] = field(default_factory=dict, repr=False, compare=False)
     evidence: ReadDependencies = field(default_factory=ReadDependencies, repr=False, compare=False)
 
     @classmethod
