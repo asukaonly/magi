@@ -83,6 +83,10 @@ vi.mock('react-i18next', () => ({
         'memory.sourcesPage.actions.resume': '恢复',
         'memory.sourcesPage.actions.more': '更多操作',
         'memory.sourcesPage.actions.clearRecords': '清空记录',
+        'memory.sourcesPage.actions.clearAllAccounts': '清空所有账号的记录',
+        'memory.sourcesPage.detail.disconnectedAccount': '{{id}} · 已断开',
+        'memory.sourcesPage.detail.previewChecking': '正在核对连接',
+        'memory.sourcesPage.detail.previewPaused': '已暂停显示',
         'memory.sourcesPage.actions.add': '添加来源',
         'memory.sourcesPage.pulseEmpty': '今天还没有来源活动；有新内容进入记忆后会显示在这里。',
         'memory.sourcesPage.feedback.backfillQueued': '{{source}} 已开始在后台补旧数据',
@@ -732,7 +736,7 @@ describe('MemorySourcesPage', () => {
 
   it('does not fall back to another account when the URL connection is absent', async () => {
     renderDetail('?connection=removed-account');
-    expect(await screen.findByRole('combobox', { name: '连接' })).toHaveTextContent('选择连接');
+    expect(await screen.findByRole('combobox', { name: '连接' })).toHaveTextContent('removed-account · 已断开');
     expect(screen.queryByRole('button', { name: '同步一次' })).not.toBeInTheDocument();
     expect(pluginsApi.getConnection).not.toHaveBeenCalled();
     expect(sourcesApi.requestSync).not.toHaveBeenCalled();
@@ -1178,6 +1182,7 @@ describe('MemorySourcesPage', () => {
   });
 
   it('offers configuration instead of sync actions when setup is required', async () => {
+    vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({ items: [], partial: false, next_cursor: null });
     const user = userEvent.setup();
     render(
       <MemoryRouter initialEntries={['/memory/sources/photo_library']}>
@@ -1695,6 +1700,41 @@ describe('source media through the detail route', () => {
     window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource } }));
   });
 
+  it('uses the same unique label in filters, media grants and the single-record confirmation', async () => {
+    const payload = multiAccountPayload();
+    payload.sources[1] = { ...payload.sources[1], connection_display_name: 'Work' };
+    vi.mocked(sourcesApi.getStatus).mockResolvedValue(payload as never);
+    const user = userEvent.setup();
+    renderDetail();
+    expect(await accountSwitch('Work · chrome-home')).not.toBeChecked();
+    expect(await accountSwitch('Work · chrome-work')).not.toBeChecked();
+    await chooseConnection(user, 'Work · chrome-home');
+    await user.click(await accountSwitch('Work · chrome-home'));
+    expect(requests).toEqual(['thumbnail://256/' + home.presentation.image.asset_ref]);
+    await user.click(screen.getByRole('button', { name: 'memory.sourcesPage.detail.forgetEventAria' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Work · chrome-home');
+    expect(dialog).toHaveTextContent('Home bridge');
+  });
+
+  it('keeps the selected disconnected account visible without granting the remaining account', async () => {
+    const user = userEvent.setup();
+    renderDetail('?connection=chrome-home');
+    await user.click(await accountSwitch('Home'));
+    vi.mocked(sourcesApi.getStatus).mockResolvedValue(sourcePayload as never);
+    invalidate('sources');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '连接' })).toHaveTextContent('chrome-home · 已断开'));
+    expect(screen.getByText('已暂停显示')).toBeVisible();
+    expect(await accountSwitch('chrome-home · 已断开')).toBeDisabled();
+    expect(screen.queryByText('Work hall')).toBeNull();
+    expect(memoryApi.getSourceRecords).toHaveBeenLastCalledWith({ source: 'chrome_history', limit: 50, source_connection_id: 'chrome-home' });
+    await chooseConnection(user, '选择连接');
+    await screen.findByText('Work hall');
+    expect(screen.getByText('chrome-home · 已断开')).toBeVisible();
+    expect(await accountSwitch('Work')).not.toBeChecked();
+    expect(requests).toHaveLength(1);
+  });
+
   it('preserves an open grid viewer and its focus on unrelated chat updates', async () => {
     const user = userEvent.setup();
     renderDetail();
@@ -1785,7 +1825,7 @@ describe('source media through the detail route', () => {
       await screen.findByRole('alert');
       expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
       await user.click(screen.getByRole('button', { name: '更多操作' }));
-      expect(screen.queryByRole('menuitem', { name: '清空记录' })).toBeNull();
+      expect(screen.queryByRole('menuitem', { name: /清空/ })).toBeNull();
       await user.keyboard('{Escape}');
       await user.click(await accountSwitch('Home'));
       await user.click(screen.getByRole('button', { name: '重试' }));

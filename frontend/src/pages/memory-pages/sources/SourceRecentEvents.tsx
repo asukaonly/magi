@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import { InlineLoadError } from '@/components/ui/inline-load-error';
 import { openExternalUrl } from '@/runtime/desktop';
 import { formatOverviewTimestamp } from '../overview/overviewModel';
+import type { SourceRecordAccounts } from './sourceRecordAccounts';
 import { useSourcePreviews } from './useSourcePreviews';
 
 export type { SourceDetailTimeRange } from '@/components/sources/records/SourceRecordFilters';
@@ -42,6 +43,7 @@ function SourcePreview({ event, asset, title, date, grid, fail }: {
 interface Props extends SourceFilters {
   events: L1Event[];
   connections: SourceStatusItem[];
+  accounts: SourceRecordAccounts;
   source: string;
   connection: string | null;
   verified: boolean;
@@ -57,7 +59,7 @@ interface Props extends SourceFilters {
 }
 
 export function SourceRecentEvents({
-  events, connections, source, connection, verified, checking, loading, loadingMore, hasMore, onLoadMore, onRequestForgetEvent,
+  events, connections, accounts, source, connection, verified, checking, loading, loadingMore, hasMore, onLoadMore, onRequestForgetEvent,
   partial, failed, retry, ...filters
 }: Props) {
   const { t, i18n } = useTranslation('app');
@@ -75,7 +77,7 @@ export function SourceRecentEvents({
       day: date.toLocaleDateString(i18n.language, { dateStyle: 'medium' }),
       time: date.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
       details: [
-        typeof account === 'string' && connections.length > 1 ? previews.labels.get(account) : null,
+        accounts.options.length > 1 || !connections.length || connection ? accounts.recordName(event) : null,
         domain, artist, album,
         visit_count ? t('memory.sourcesPage.detail.visitCount', { count: visit_count }) : null,
         photo_count && photo_count > 1 ? t('memory.sourcesPage.detail.photoCount', { count: photo_count }) : null,
@@ -106,11 +108,14 @@ export function SourceRecentEvents({
   return <TimelineMediaSuspended.Provider value={!verified}>
     <SourceRecords {...{ rows, loading, loadingMore, hasMore, onLoadMore, status }} filters={{ ...filters, queryLimit: 256 }}>
       {!!previews.controls.length && <div className="mt-4 space-y-2 border-t border-border/60 pt-3">
-        {previews.controls.map(({ id, name, enabled, saved, unavailable, toggle }) => {
-          const label = t('memory.sourcesPage.detail.preview', { name });
+        {previews.controls.map(({ id, enabled, saved, unavailable, toggle }) => {
+          const label = t('memory.sourcesPage.detail.preview', { name: accounts.name(id) });
           return <div key={id} className="flex flex-wrap items-center gap-2 text-sm">
             <Switch aria-label={label} checked={enabled} disabled={!enabled && (unavailable || !verified)} onCheckedChange={toggle} />
-            <span>{label}</span>
+            <span className="min-w-0 wrap-anywhere">{label}</span>
+            {(unavailable || !verified) && <span className="text-xs text-muted-foreground">
+              {t(checking ? 'memory.sourcesPage.detail.previewChecking' : 'memory.sourcesPage.detail.previewPaused')}
+            </span>}
             {saved && !enabled && <Button size="sm" variant="ghost" onClick={() => toggle(false)}>
               {t('memory.sourcesPage.detail.revoke')}
             </Button>}

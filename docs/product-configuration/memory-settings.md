@@ -124,7 +124,10 @@ account scopes the record feed, future cursors and actions to that connection.
 Clearing the selection restores the combined feed. Date presets, the date
 picker and record groups use the viewer’s local calendar. The source summary
 keeps its own service day. Report the number of
-loaded originals separately from aggregate counts. A change of scope retires
+loaded originals separately from aggregate counts. Account names use the same
+disambiguating ID in filters, display preferences and deletion dialogs. A
+disconnected record remains visibly attributed to its former connection and
+cannot authorize media or silently retarget a surviving account. A change of scope retires
 old responses. Refresh the visible depth with fresh continuations after a
 source change. Reopen a record by event ID through the ordinary evidence viewer.
 

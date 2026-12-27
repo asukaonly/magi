@@ -46,6 +46,7 @@ import {
   type ForgetSourcePreview,
   type L1Event,
 } from '@/api/modules/memory';
+import { sourceRecordAccounts } from './sources/sourceRecordAccounts';
 import { SourceForgetDialog } from './sources/SourceForgetDialog';
 import { useSourceHistory } from './sources/useSourceHistory';
 import { pluginsApi } from '@/api/modules/plugins';
@@ -386,7 +387,7 @@ function SourceDetailHeader({
                     disabled={clearingRecords}
                   >
                     <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    {t('memory.sourcesPage.actions.clearRecords')}
+                    {t(actionsAvailable ? 'memory.sourcesPage.actions.clearRecords' : 'memory.sourcesPage.actions.clearAllAccounts')}
                   </DropdownMenuItem>
                 </>
               ) : null}
@@ -444,7 +445,7 @@ function SourceDetailStats({ row, todayCount, includeRuntime = true }: { row: So
 export const MemorySourceDetailPage = () => {
   const params = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const selectedConnectionId = searchParams.get('connection');
+  const selectedConnectionId = searchParams.get('connection') || null;
   const { t } = useTranslation('app');
   const sourceName = decodeURIComponent(params.sourceName || '');
   const metadata = useSourceDetailMetadata(sourceName);
@@ -492,12 +493,14 @@ export const MemorySourceDetailPage = () => {
   const row = rows.find((item) => normalizeSourceKey(item.key) === normalizeSourceKey(sourceName))
     || rowFromSource(sourceName, null, undefined, t, false);
   const sourceConnections = (sourceStatus?.sources ?? []).filter((source) => matchesSourceType(source, sourceName));
-  const selectedSource = findSourceConnection(sourceName, sourceConnections, selectedConnectionId);
+  const accounts = sourceRecordAccounts(sourceConnections, history.records, selectedConnectionId, t);
+  const selectedSource = !selectedConnectionId && accounts.options.length > 1
+    ? undefined : findSourceConnection(sourceName, sourceConnections, selectedConnectionId);
   const clearConnectionId = selectedSource?.connection_id ?? null;
   const clearScope = metadata.verified && (selectedSource || (!selectedConnectionId && sourceConnections.length === 0))
     ? JSON.stringify([sourceName, selectedSource && sourceBindingKey(selectedSource)])
     : null;
-  const clearSourceLabel = selectedSource ? `${row.label} · ${selectedSource.connection_display_name}` : row.label;
+  const accountLabel = selectedSource ? `${row.label} · ${accounts.name(selectedSource.connection_id)}` : row.label;
   useEffect(() => {
     if (!metadata.verified) setEventToForget(null);
   }, [metadata.verified]);
@@ -655,7 +658,7 @@ export const MemorySourceDetailPage = () => {
       const totalDeleted = result.l1_events_deleted + result.archived_events_deleted;
       setClearDialogScope(null);
       toast.success(t('memory.sourcesPage.feedback.clearRecordsSuccess', {
-        source: clearSourceLabel,
+        source: accountLabel,
         count: totalDeleted,
       }));
       await refresh();
@@ -680,19 +683,17 @@ export const MemorySourceDetailPage = () => {
       ) : (
         <div className="space-y-4">
           {metadata.failed && <InlineLoadError message={t('memory.overview.partialError')} onRetry={() => { void refresh(); }} />}
-          {sourceConnections.length > 1 || selectedConnectionId ? (
+          {accounts.options.length > 1 || selectedConnectionId ? (
             <div className="space-y-2 rounded-xl bg-[hsl(var(--memory-panel-subtle)/0.42)] px-5 py-4">
               <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-3">
                 <span className="shrink-0">{t('plugins.connections.title')}</span>
                 <ChoiceField
                   ariaLabel={t('plugins.connections.title')}
                   className="sm:max-w-sm"
-                  value={selectedSource?.connection_id ?? ''}
+                  value={selectedConnectionId ?? ''}
                   options={[
                     { value: '', label: t('plugins.connections.choose') },
-                    ...sourceConnections.map(source => ({
-                      value: source.connection_id, label: source.connection_display_name,
-                    })),
+                    ...accounts.options,
                   ]}
                   onChange={id => {
                     const next = new URLSearchParams(searchParams);
@@ -702,7 +703,7 @@ export const MemorySourceDetailPage = () => {
                   }}
                 />
               </div>
-              {!selectedSource ? <p className="text-sm text-[hsl(var(--memory-muted))]">{t('memory.sourcesPage.chooseConnection')}</p> : null}
+              {!selectedSource && !selectedConnectionId ? <p className="text-sm text-[hsl(var(--memory-muted))]">{t('memory.sourcesPage.chooseConnection')}</p> : null}
               <p className="text-xs leading-5 text-[hsl(var(--memory-muted))]">{t('memory.sourcesPage.connectionScope')}</p>
             </div>
           ) : null}
@@ -740,6 +741,7 @@ export const MemorySourceDetailPage = () => {
             source={sourceName}
             connection={selectedConnectionId}
             connections={sourceConnections}
+            accounts={accounts}
             verified={metadata.verified && history.verified}
             checking={!metadata.failed && (history.checking || (history.verified && !metadata.verified))}
             loading={history.loading}
@@ -769,7 +771,7 @@ export const MemorySourceDetailPage = () => {
             open={backfillDialogOpen}
             timeZone={selectedSource?.backfill_timezone}
             scopes={selectedSource?.backfill_scopes ?? []}
-            sourceLabel={selectedSource ? `${row.label} · ${selectedSource.connection_display_name}` : row.label}
+            sourceLabel={accountLabel}
             isSubmitting={backfilling}
             onOpenChange={setBackfillDialogOpen}
             onConfirm={handleBackfill}
@@ -777,7 +779,7 @@ export const MemorySourceDetailPage = () => {
           <SourceConfigSheet
             open={configSheetOpen}
             onOpenChange={handleConfigSheetOpenChange}
-            sourceLabel={selectedSource ? `${row.label} · ${selectedSource.connection_display_name}` : row.label}
+            sourceLabel={accountLabel}
             selectedSourceName={selectedSource?.source_name ?? sourceName}
             selectedConnectionId={selectedSource?.connection_id ?? selectedConnectionId}
             statuses={sourceStatus?.sources ?? []}
@@ -786,6 +788,7 @@ export const MemorySourceDetailPage = () => {
           {eventToForget && metadata.verified && <SourceForgetDialog
             key={eventToForget.event_id}
             record={eventToForget}
+            account={accounts.recordName(eventToForget)}
             onClose={() => setEventToForget(null)}
             onRemoved={id => {
               history.remove(id);
@@ -802,12 +805,12 @@ export const MemorySourceDetailPage = () => {
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>
-                  {t(clearConnectionId === null ? 'memory.sourcesPage.detail.clearAllAccountsTitle' : 'memory.sourcesPage.detail.clearRecordsConfirmTitle', { source: clearSourceLabel })}
+                  {t(clearConnectionId === null ? 'memory.sourcesPage.detail.clearAllAccountsTitle' : 'memory.sourcesPage.detail.clearRecordsConfirmTitle', { source: accountLabel })}
                 </DialogTitle>
                 <DialogDescription>
                   {clearPreviewFailed ? t('memory.sourcesPage.detail.clearPreviewFailed')
                     : clearPreview === null ? t('memory.sourcesPage.detail.clearPreviewLoading')
-                    : t('memory.sourcesPage.detail.clearRecordsConfirmDescription', { source: clearSourceLabel, count: clearPreview.record_count })}
+                    : t('memory.sourcesPage.detail.clearRecordsConfirmDescription', { source: accountLabel, count: clearPreview.record_count })}
                 </DialogDescription>
               </DialogHeader>
               <DialogFooter>

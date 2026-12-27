@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import type { L1Event } from '@/api/modules/memory';
 import type { SourceStatusItem } from '@/api/modules/sources';
+import { canReadSourceMedia, sourceBindingKey } from '@/lib/sourceIdentity';
 import { centerLocalStorage, centerStorageKey } from '@/runtime/center-storage';
 import { getRuntimeConfig } from '@/runtime/config';
 
@@ -43,15 +44,10 @@ export function useSourcePreviews(source: string, connection: string | null, con
   const requested = new Set(events.map(row => row.presentation?.image?.connection_id).filter(id => !!id));
   const ids = new Set([...requested, ...grants.map(item => item.connection)]);
   const accounts = new Map<string, SourceStatusItem>();
-  const labels = new Map<string, string>();
   for (const item of connections) {
     if (item.source_name !== source || (connection !== null && item.connection_id !== connection)) continue;
-    const duplicates = connections.filter(other => other.connection_display_name === item.connection_display_name);
-    const name = item.connection_display_name || item.connection_id;
-    labels.set(item.connection_id, duplicates.length > 1 ? name + ' · ' + item.connection_id : name);
     if (connections.filter(other => other.connection_id === item.connection_id).length !== 1 ||
-      !item.enabled || item.activation_required || item.available === false ||
-      item.status === 'disabled' || item.status === 'setup_required') continue;
+      !canReadSourceMedia(item)) continue;
     accounts.set(item.connection_id, item);
   }
   const allowed = new Set<string>();
@@ -59,9 +55,10 @@ export function useSourcePreviews(source: string, connection: string | null, con
     if (!id || (connection !== null && id !== connection)) return [];
     const account = accounts.get(id);
     const grant = grants.find(item => item.connection === id);
-    const current = grant && account && grant.plugin === account.plugin_id && grant.revision === account.connection_revision;
+    const current = grant && account && sourceBindingKey(account) === sourceBindingKey({
+      source_name: source, connection_id: id, plugin_id: grant.plugin, connection_revision: grant.revision,
+    });
     if (current) allowed.add(id);
-    if (!grant && !requested.has(id)) return [];
     const toggle = (enable: boolean) => {
       if (centerStorageKey(key) !== scope || (getRuntimeConfig().profileId ?? '') !== profile || (enable && !account)) return;
       const next = decode(read(key)).filter(item => item.connection !== id);
@@ -76,7 +73,7 @@ export function useSourcePreviews(source: string, connection: string | null, con
       retry();
       listeners.forEach(listener => listener());
     };
-    return [{ id, name: labels.get(id) || id, enabled: !!current, unavailable: !account, saved: !!grant, toggle }];
+    return [{ id, enabled: !!current, unavailable: !account, saved: !!grant, toggle }];
   });
-  return { controls, labels, fail, retry, failures, allowed };
+  return { controls, fail, retry, failures, allowed };
 }

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { APP_EVENTS } from '@/constants/events';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -247,6 +248,40 @@ describe('P1-D1 source detail forgetting and portrait correction history', () =>
     expect(memoryApi.forgetSource).toHaveBeenCalledTimes(1);
     await user.click(confirm);
     expect(memoryApi.forgetSource).toHaveBeenLastCalledWith('chrome_history', 'conn-chrome', '2'.repeat(64));
+  });
+
+  it('names a duplicate account and retires the clear preview when the binding changes', async () => {
+    const first = (await sourcesApi.getStatus()).sources[0];
+    const accounts = [first, { ...first, connection_id: 'other' }];
+    vi.mocked(sourcesApi.getStatus).mockResolvedValue({ sources: accounts });
+    const user = userEvent.setup();
+    render(<MemoryRouter initialEntries={['/memory/sources/chrome_history?connection=other']}>
+      <Routes><Route path="/memory/sources/:sourceName" element={<MemorySourceDetailPage />} /></Routes>
+    </MemoryRouter>);
+    await screen.findByText('Visited awkward site');
+    await user.click(screen.getByLabelText('memory.sourcesPage.actions.more'));
+    await user.click(await screen.findByText('memory.sourcesPage.actions.clearRecords'));
+    expect(await screen.findByText(/Chrome · other: 1$/)).toBeVisible();
+    expect(memoryApi.previewForgetSource).toHaveBeenCalledWith('chrome_history', 'other');
+    vi.mocked(sourcesApi.getStatus).mockResolvedValue({ sources: [first, { ...accounts[1], connection_revision: 2 }] });
+    act(() => { window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'plugins' } })); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(sourcesApi.getStatus).toHaveBeenCalledTimes(3));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(memoryApi.forgetSource).not.toHaveBeenCalled();
+  });
+
+  it('only offers explicit all-account clearing for a confirmed history-only source', async () => {
+    vi.mocked(sourcesApi.getStatus).mockResolvedValue({ sources: [] });
+    render(<MemoryRouter initialEntries={['/memory/sources/chrome_history']}>
+      <Routes><Route path="/memory/sources/:sourceName" element={<MemorySourceDetailPage />} /></Routes>
+    </MemoryRouter>);
+    await screen.findByText('Visited awkward site');
+    await userEvent.click(screen.getByLabelText('memory.sourcesPage.actions.more'));
+    await userEvent.click(await screen.findByText('memory.sourcesPage.actions.clearAllAccounts'));
+    expect(await screen.findByText('memory.sourcesPage.detail.clearAllAccountsTitle')).toBeVisible();
+    expect(memoryApi.previewForgetSource).toHaveBeenCalledWith('chrome_history', null);
+    expect(memoryApi.forgetSource).not.toHaveBeenCalled();
   });
 
   it('requires an account before previewing or clearing a multi-account source', async () => {
