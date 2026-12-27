@@ -200,7 +200,9 @@ class FunctionCallingRunJournal:
             outcome.delivery_status = "partial" if any(item.success for item in state.tool_evidence) else "none"
         elif outcome.status == "completed" and not state.stop_reason and not state.all_tools_failed:
             outcome.delivery_status = "completed"
-        elif any(item.success for item in state.tool_evidence) or outcome.content.strip():
+        elif outcome.delivery_status != "none" and (
+            any(item.success for item in state.tool_evidence) or (outcome.status == "completed" and outcome.content.strip())
+        ):
             outcome.delivery_status = "partial"
         else:
             outcome.delivery_status = "none"

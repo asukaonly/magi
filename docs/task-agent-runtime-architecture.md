@@ -1698,6 +1698,12 @@ unconfirmed effect. Both states close the delivery attempt and prevent
 implicit resubmission. They never enqueue assistant memory or post-turn
 processing. Subsequent model context records the runtime status and reason.
 
+A lookup-only turn without usable evidence after a timeout, lost grant or
+changed memory ends with a host-owned blocked receipt. It cannot request a
+speculative final answer. The retained retrieval owner can [repeat an early
+read timeout](memory-system/retrieval.md#incomplete-searches) within the
+original time bound. The loop never replays the whole lookup.
+
 Detach transfers eligible foreground work into the background runtime through a
 typed control/tool path. The background task receives the trigger, remaining
 budget, canonical run identity, run-bound plan reader, context snapshot, and

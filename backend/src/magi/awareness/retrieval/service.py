@@ -12,6 +12,7 @@ from typing import Any
 from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
+from ...core.deadline import Deadline
 from ...memory.fact_guidance import page_guidance, review_question
 from ...memory.answer_support import CONDITIONAL_GUIDANCE, unsupported_fact
 from ...memory.use_context import current_use
@@ -37,6 +38,7 @@ from .policy import assess_coverage
 
 _LOCAL_QUERY_SECONDS = 25.0
 _FINALIZATION_SECONDS = 5.0
+_EARLY_TIMEOUT_DELAYS = (0.1, 0.2, 0.4)
 _ARCHIVE_CURSOR = re.compile(r"[A-Za-z0-9_-]{32}")
 
 
@@ -119,6 +121,48 @@ class PersonalRetrievalService:
             allows=allows,
         )
 
+    async def _read_local(
+        self, request: Any, *, boundary: Any, cancellation: Any, dependencies: list[dict[str, Any]],
+    ) -> RetrievalPayload | None:
+        """Repeat only early local timeouts within the original read and access boundary."""
+        use = current_use()
+        delays = _EARLY_TIMEOUT_DELAYS if use is not None and use.purpose in {"chat", "lookup"} else ()
+        deadline = Deadline.after(_LOCAL_QUERY_SECONDS, source="retained_memory")
+        attempts = 0
+
+        async def read() -> RetrievalPayload | None:
+            nonlocal attempts
+            while True:
+                attempts += 1
+                try:
+                    payload: RetrievalPayload = await self.memory.query(request)
+                    return payload
+                except (asyncio.TimeoutError, TimeoutError):
+                    dependencies.clear()
+                    if attempts > len(delays):
+                        raise
+                    delay = delays[attempts - 1]
+                    if time.monotonic() + delay >= min(deadline.expires_at, request.fallback_deadline):
+                        raise
+                await check_cancellation(cancellation)
+                await asyncio.sleep(delay)
+                if not await self.governance.unchanged(boundary):
+                    return None
+                if use is not None:
+                    await use.recheck()
+                await check_cancellation(cancellation)
+                if time.monotonic() >= min(deadline.expires_at, request.fallback_deadline):
+                    raise asyncio.TimeoutError
+
+        try:
+            result = await deadline.run(read)
+        except (asyncio.TimeoutError, TimeoutError):
+            dependencies.clear()
+            result = RetrievalPayload(trace={"local_retrieval_incomplete": True})
+        if result is not None and attempts > 1:
+            result.trace["local_read_attempts"] = attempts
+        return result
+
     async def retrieve(self, request: Any, *, source_scope: dict | None = None,
                        retrieval_policy: str = "auto", cancellation: Any = None) -> dict[str, Any]:
         if retrieval_policy not in {"auto", "memory_only", "verify_source"}:
@@ -171,10 +215,13 @@ class PersonalRetrievalService:
             bind_retained_scope(source_boundary), timing_scope() as durations,
             capture_structured_dependencies() as dependencies,
         ):
-            try:
-                payload = await asyncio.wait_for(self.memory.query(local_request), timeout=_LOCAL_QUERY_SECONDS)
-            except (asyncio.TimeoutError, TimeoutError):
-                payload = RetrievalPayload(trace={"local_retrieval_incomplete": True, "timing_ms": dict(durations)})
+            payload = await self._read_local(
+                local_request, boundary=boundary, cancellation=cancellation, dependencies=dependencies,
+            )
+            if payload is None:
+                return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}
+            if payload.trace.get("local_retrieval_incomplete"):
+                payload.trace["timing_ms"] = dict(durations)
         if use:
             await use.recheck()
         shape = parse_recall_shape(payload.trace.get("recall_shape"))

@@ -463,6 +463,12 @@ class FunctionCallingLoopRunner:
             )
         if step_outcome.status == "cancelled":
             return _build_cancelled_outcome(state, step_outcome)
+        if step_outcome.status == "blocked":
+            return ExecutionOutcome(
+                status="blocked", delivery_status="none", content=step_outcome.content,
+                failure_reason=step_outcome.failure_reason, iterations=step_outcome.iteration,
+                tool_failures=list(state.tool_failures),
+            )
         return _build_failed_outcome(state, step_outcome)
 
     async def _evaluate_proposed_final(

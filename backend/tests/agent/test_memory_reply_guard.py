@@ -78,7 +78,8 @@ async def test_no_guess_after_a_failed_model_selected_query(chat, code, display)
 
     async with stream_scope(collect):
         outcome = await run(chat)
-    assert outcome.succeeded and display in outcome.content
+    assert outcome.status == "blocked" and display in outcome.content
+    assert outcome.delivery_status == "none" and not outcome.succeeded
     assert messages == [outcome.content] and "假码头" not in outcome.content
     chat._execute_tool_call.assert_awaited_once()
     chat._call_llm_with_tools.assert_awaited_once()
