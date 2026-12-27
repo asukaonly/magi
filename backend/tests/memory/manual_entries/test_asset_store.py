@@ -9,7 +9,7 @@ import pytest
 from magi.memory.manual_entries.asset_store import (
     ManualEntryAssetStore,
 )
-from magi.memory.manual_entries.asset_types import ASSET_SCHEME
+from magi.memory.manual_entries.asset_types import ASSET_SCHEME, parse_asset_ref
 
 
 def test_store_bytes_dedupes_identical_content(tmp_path):
@@ -36,6 +36,7 @@ def test_asset_reference_roundtrips_exact_bytes_mime_and_owned_path(tmp_path, mi
     digest = hashlib.sha256(data).hexdigest()
     reference = store.store_bytes(data, content_type=mime)
     assert reference == f"{ASSET_SCHEME}://{digest}.{extension}"
+    assert parse_asset_ref(reference) == (digest, extension)
     assert store.resolve(reference) == (data, mime)
     assert store.has_asset(reference) is True
     path = tmp_path / "manual_entries" / digest[:2] / f"{digest}.{extension}"
@@ -79,6 +80,7 @@ def test_invalid_asset_refs_are_rejected_before_filesystem_resolution(
     assert store.resolve(valid) == (data, "image/jpeg")
     resolve_path.assert_called_once_with(digest, "jpg")
     resolve_path.reset_mock()
+    assert parse_asset_ref(asset_ref) is None
     assert store.resolve(asset_ref) is None
     assert store.has_asset(asset_ref) is False
     resolve_path.assert_not_called()

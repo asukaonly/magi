@@ -21,7 +21,6 @@ Adding HEIC support is a Phase B follow-up that pulls in pillow-heif.
 from __future__ import annotations
 
 import hashlib
-import re
 import shutil
 from pathlib import Path
 from typing import Optional
@@ -30,14 +29,7 @@ from magi_plugin_sdk.objects import ObjectData, ReleaseResult
 from magi_plugin_sdk.fs import atomic_write_managed_bytes, read_managed_bytes, UnsafeManagedPathError
 
 from .asset_ports import asset_io
-from .asset_types import ACCEPTED_CONTENT_TYPES, EXT_TO_CONTENT_TYPE, ASSET_SCHEME, MAX_UPLOAD_BYTES
-
-_CANONICAL_EXTENSIONS = frozenset(ACCEPTED_CONTENT_TYPES.values())
-_ASSET_REF_PATTERN = re.compile(
-    rf"{re.escape(ASSET_SCHEME)}://"
-    rf"(?P<digest>[0-9a-f]{{64}})\."
-    rf"(?P<ext>{'|'.join(sorted(_CANONICAL_EXTENSIONS))})\Z"
-)
+from .asset_types import ACCEPTED_CONTENT_TYPES, EXT_TO_CONTENT_TYPE, ASSET_SCHEME, MAX_UPLOAD_BYTES, parse_asset_ref
 
 
 class ManualEntryAssetStore:
@@ -76,7 +68,7 @@ class ManualEntryAssetStore:
 
     def resolve(self, asset_ref: str) -> Optional[tuple[bytes, str]]:
         """Resolve an asset_ref to (bytes, content_type), or None if absent."""
-        parsed = self._parse_asset_ref(asset_ref)
+        parsed = parse_asset_ref(asset_ref)
         if parsed is None:
             return None
         digest, ext = parsed
@@ -106,7 +98,7 @@ class ManualEntryAssetStore:
 
     def _remove(self, asset_ref: str) -> ReleaseResult:
         """Remove one unowned canonical file after a serialized reference check."""
-        parsed = self._parse_asset_ref(asset_ref)
+        parsed = parse_asset_ref(asset_ref)
         if parsed is None:
             return "absent"
         path = self._safe_path_for(*parsed)
@@ -132,13 +124,6 @@ class ManualEntryAssetStore:
 
     def _path_for(self, digest: str, ext: str) -> Path:
         return self._root / digest[:2] / f"{digest}.{ext}"
-
-    @staticmethod
-    def _parse_asset_ref(asset_ref: str) -> tuple[str, str] | None:
-        match = _ASSET_REF_PATTERN.fullmatch(str(asset_ref or ""))
-        if match is None:
-            return None
-        return match.group("digest"), match.group("ext")
 
     def _safe_path_for(self, digest: str, ext: str) -> Path | None:
         """Resolve one asset path and reject symlink or traversal escapes."""
