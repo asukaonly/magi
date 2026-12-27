@@ -4,17 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-_JSON_SCHEMA_TYPE_ALIASES: dict[str, str] = {
-    "float": "number",
-    "file": "string",
-}
-
-
-def to_json_schema_type(raw: Any) -> str:
-    """Return a JSON-Schema-valid type string for a tool parameter type."""
-    text = str(raw or "string").strip().lower() or "string"
-    return _JSON_SCHEMA_TYPE_ALIASES.get(text, text)
-
 
 def build_tools_parameter(tool_registry: Any, selected_tools: list[str]) -> list[dict[str, Any]]:
     """Build the OpenAI-style tools parameter for selected tools and skills."""
@@ -33,7 +22,7 @@ def build_tools_parameter(tool_registry: Any, selected_tools: list[str]) -> list
         triggers = (tool_info.get("metadata") or {}).get("invocation_triggers")
         if triggers is not None and "model" not in triggers:
             continue
-        exported_name = _exported_name(tool_registry, tool_name)
+        exported_name = tool_registry.exported_tool_name(tool_name)
         tools.append(_registry_tool_definition(exported_name, tool_info))
 
     # Emit a deterministic, name-sorted order so an unchanged tool SET produces
@@ -47,15 +36,6 @@ def _is_skill_tool(tool_registry: Any, tool_name: str) -> bool:
     return tool_name.startswith("/") or tool_registry.is_skill(tool_name.lstrip("/"))
 
 
-def _exported_name(tool_registry: Any, name: str, *, skill: bool = False) -> str:
-    exporter = getattr(tool_registry, "exported_tool_name", None)
-    if callable(exporter):
-        exported = exporter(name, skill=skill)
-        if isinstance(exported, str):
-            return exported
-    return f"skill_{name}" if skill else name
-
-
 def _skill_tool_definition(tool_registry: Any, tool_name: str) -> dict[str, Any] | None:
     skill_name = tool_name.lstrip("/")
     skill = tool_registry.get_skill_metadata(skill_name)
@@ -64,7 +44,7 @@ def _skill_tool_definition(tool_registry: Any, tool_name: str) -> dict[str, Any]
     return {
         "type": "function",
         "function": {
-            "name": _exported_name(tool_registry, skill_name, skill=True),
+            "name": tool_registry.exported_tool_name(skill_name, skill=True),
             "description": skill.description,
             "parameters": {
                 "type": "object",
@@ -83,59 +63,14 @@ def _skill_tool_definition(tool_registry: Any, tool_name: str) -> dict[str, Any]
 
 
 def _registry_tool_definition(tool_name: str, tool_info: dict[str, Any]) -> dict[str, Any]:
-    if tool_info.get("input_schema") is not None:
-        return {
-            "type": "function",
-            "function": {
-                "name": tool_name,
-                "description": build_tool_description(tool_info),
-                "parameters": tool_info["input_schema"],
-            },
-        }
-    properties, required = _tool_parameter_schema(tool_info.get("parameters", []))
-    tool_def: dict[str, Any] = {
+    return {
         "type": "function",
         "function": {
             "name": tool_name,
             "description": build_tool_description(tool_info),
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-            },
+            "parameters": tool_info["input_schema"],
         },
     }
-    tool_def["function"]["parameters"]["properties"] = properties
-    tool_def["function"]["parameters"]["required"] = required
-    return tool_def
-
-
-def _tool_parameter_schema(
-    parameters: list[dict[str, Any]],
-) -> tuple[dict[str, Any], list[str]]:
-    properties: dict[str, Any] = {}
-    required: list[str] = []
-    for param in parameters:
-        param_name = param.get("name")
-        if not param_name:
-            continue
-        properties[param_name] = _tool_parameter_property(param)
-        if param.get("required", False):
-            required.append(param_name)
-    return properties, required
-
-
-def _tool_parameter_property(param: dict[str, Any]) -> dict[str, Any]:
-    prop_def: dict[str, Any] = {"type": to_json_schema_type(param.get("type", "string"))}
-    if param.get("type") == "array":
-        prop_def["items"] = {
-            "type": to_json_schema_type(param.get("array_item_type", "string")),
-        }
-    if param.get("description"):
-        prop_def["description"] = param["description"]
-    if param.get("enum"):
-        prop_def["enum"] = param["enum"]
-    return prop_def
 
 
 def build_tool_description(tool_info: dict[str, Any]) -> str:

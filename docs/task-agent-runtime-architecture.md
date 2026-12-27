@@ -818,7 +818,9 @@ Only the schemas admitted to the next decision can be used. Tool results
 cannot supply future instructions or
 argument defaults. Only an explicit, scoped user instruction can do so.
 The model sees the tool's description, optional author-supplied usage hint
-and parameter schema. Registry labels for intents, domains, operations and
+and the SDK's complete input schema. The registry alone binds provider
+function names, including aliases for skills and connected tools. Registry
+labels for intents, domains, operations and
 query shapes inform discovery only. They imply no ordering, prerequisites
 or additional tools. Side effects, authorization and required verification
 come from the host's capability and execution contracts.

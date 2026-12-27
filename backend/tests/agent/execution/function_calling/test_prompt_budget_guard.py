@@ -5,13 +5,15 @@ from typing import Any
 
 import pytest
 
+from agent.agent_run_helpers import StubToolNames
+
 from magi.agent.execution.function_calling.orchestrator import FunctionCallingOrchestrator
 from magi.agent.execution.function_calling.step_models import FunctionCallingStepState
 from magi.llm.model_context import ModelContextProfile
 from magi.llm.model_context import ResolvedModel
 
 
-class _ToolRegistry:
+class _ToolRegistry(StubToolNames):
     def __init__(self, descriptions: dict[str, str]) -> None:
         self._descriptions = descriptions
         self._skills: dict[str, Any] = {}
@@ -28,7 +30,7 @@ class _ToolRegistry:
         return {
             "name": name,
             "description": description,
-            "parameters": [],
+            "input_schema": {"type": "object", "properties": {}, "required": []},
         }
 
     def is_skill(self, name: str) -> bool:

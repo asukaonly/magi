@@ -4,7 +4,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from agent.agent_run_helpers import run_agent
+from agent.agent_run_helpers import StubToolNames, run_agent
 from agent.permission_helpers import AllowAllPermissionGateway
 
 from magi.agent.execution.checkpoint import AgentRunCheckpoint
@@ -26,12 +26,15 @@ from magi.utils.model_context_messages import (
 )
 
 
-class _FakeToolRegistry:
+class _FakeToolRegistry(StubToolNames):
     def is_skill(self, _tool_name: str) -> bool:
         return False
 
     def get_tool_info(self, name: str):  # type: ignore[no-untyped-def]
-        return {"name": name, "description": name, "parameters": []}
+        return {
+            "name": name, "description": name,
+            "input_schema": {"type": "object", "properties": {}, "required": []},
+        }
 
     def get_tool(self, tool_name: str):  # type: ignore[no-untyped-def]
         schema = SimpleNamespace(
@@ -1009,7 +1012,11 @@ async def test_step_executor_serializes_tool_messages_without_ascii_escaping(mon
 async def test_step_executor_appends_tools_recommended_by_find_relevant_tools(monkeypatch) -> None:
     orchestrator = _build_orchestrator()
     orchestrator.tool_registry = SimpleNamespace(
-        get_tool_info=lambda name: {"name": name, "description": f"{name} desc", "category": "test", "parameters": []}
+        exported_tool_name=StubToolNames.exported_tool_name,
+        get_tool_info=lambda name: {
+            "name": name, "description": f"{name} desc", "category": "test",
+            "input_schema": {"type": "object", "properties": {}, "required": []},
+        }
         if name in {"memory_query", "find-relevant-tools", "weather"}
         else None,
         requestable_names=lambda context: {"memory_query", "find-relevant-tools", "weather"},

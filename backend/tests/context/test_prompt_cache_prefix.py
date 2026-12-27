@@ -14,6 +14,8 @@ These tests pin the prefix-stabilising guarantees for prompt layers:
 
 from __future__ import annotations
 
+from agent.agent_run_helpers import StubToolNames
+
 from magi.agent.execution.function_calling.tools import build_tools_parameter
 from magi.config.constants import SYSTEM_PROMPT_CACHE_BOUNDARY
 from magi.context.assembler import PromptContextRenderer
@@ -234,12 +236,12 @@ def test_persona_identity_in_head_per_turn_steer_in_tail() -> None:
     assert "[User: bye]" in layers_b.working_context
 
 
-class _FakeToolRegistry:
+class _FakeToolRegistry(StubToolNames):
     def is_skill(self, name: str) -> bool:  # noqa: D401 - test stub
         return False
 
     def get_tool_info(self, name: str) -> dict:
-        return {"description": f"desc-{name}", "parameters": []}
+        return {"description": f"desc-{name}", "input_schema": {"type": "object", "properties": {}, "required": []}}
 
 
 def test_build_tools_parameter_order_is_name_stable() -> None:

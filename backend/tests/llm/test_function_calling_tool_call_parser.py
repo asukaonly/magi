@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 import pytest
-from agent.agent_run_helpers import run_agent
+from agent.agent_run_helpers import StubToolNames, run_agent
 
 from magi.llm.base import LLMAdapter
 from magi.llm.provider_bridge import ProviderResponse, ProviderToolCall
@@ -82,7 +82,7 @@ class _DummyLLMAdapter(LLMAdapter):
         return "openai"
 
 
-class _RecordingToolRegistry:
+class _RecordingToolRegistry(StubToolNames):
     def __init__(self) -> None:
         self.calls: List[tuple[str, Dict[str, Any]]] = []
 
@@ -98,7 +98,7 @@ class _RecordingToolRegistry:
             return {
                 "name": name,
                 "description": name,
-                "parameters": [],
+                "input_schema": {"type": "object", "properties": {}, "required": []},
                 "dangerous": False,
             }
         return None
@@ -109,7 +109,7 @@ class _RecordingToolRegistry:
         return ToolResult(success=True, data={"ok": True, "tool": name, "arguments": arguments})
 
 
-class _SequencedToolRegistry:
+class _SequencedToolRegistry(StubToolNames):
     def __init__(self, results: Dict[str, List[ToolResult]]) -> None:
         self._results = {name: list(items) for name, items in results.items()}
         self.calls: List[tuple[str, Dict[str, Any]]] = []
@@ -125,7 +125,7 @@ class _SequencedToolRegistry:
         return {
             "name": name,
             "description": name,
-            "parameters": [],
+            "input_schema": {"type": "object", "properties": {}, "required": []},
             "dangerous": False,
         }
 

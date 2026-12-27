@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
+from agent.agent_run_helpers import StubToolNames
+
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.failures import execution_failure_code
 from magi.agent.execution.function_calling.llm import _prepare_llm_call
@@ -334,7 +336,7 @@ async def test_llm_resolution_failure_does_not_consume_budget() -> None:
 
 @pytest.mark.asyncio
 async def test_last_budget_slot_forces_a_tool_turn_to_finalize() -> None:
-    class _ToolRegistry:
+    class _ToolRegistry(StubToolNames):
         @staticmethod
         def is_skill(name: str) -> bool:
             _ = name
@@ -345,7 +347,7 @@ async def test_last_budget_slot_forces_a_tool_turn_to_finalize() -> None:
             return {
                 "name": name,
                 "description": "Demo tool",
-                "parameters": [],
+                "input_schema": {"type": "object", "properties": {}, "required": []},
             }
 
     adapter = SimpleNamespace(model_name="fake-model", provider_name="fake-provider")
@@ -404,7 +406,11 @@ async def test_generation_retry_preserves_finalization_budget(monkeypatch, retry
 
     registry = SimpleNamespace(
         is_skill=lambda name: False,
-        get_tool_info=lambda name: {"name": name, "description": "Demo tool", "parameters": []},
+        exported_tool_name=StubToolNames.exported_tool_name,
+        get_tool_info=lambda name: {
+            "name": name, "description": "Demo tool",
+            "input_schema": {"type": "object", "properties": {}, "required": []},
+        },
     )
     orchestrator = FunctionCallingOrchestrator(
         llm_adapter=SimpleNamespace(model_name="fake", provider_name="fake"),
