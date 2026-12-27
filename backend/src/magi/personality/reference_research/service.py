@@ -61,7 +61,12 @@ Include this field in the JSON result:
 "source_assessments":[{"source_id":"","source_type":"official|first_party|reputable_secondary|community|search_snippet","authority":0.0,"directness":0.0,"scope":"identity|event|pattern|unknown","usable":true,"warnings":[]}]. Use one option for each enum."""
 
 IDENTITY_VERIFICATION_SYSTEM_PROMPT = (
-    """Verify the selected fictional character or public person. Return ONLY JSON:
+    """Verify who the selected fictional character or public person is.
+One confirmed spelling of the subject and work suffices when the source uniquely identifies them.
+Keep required identifiers (work, version, account and identifying event) strict. A shared name alone is insufficient.
+Other alternate spellings, incidental biographical details and the requested style need not appear in a source.
+Rate directness for identification only. Evidence of identity alone cannot verify any behavior or private facts.
+State material limitations in warning. Return ONLY JSON:
 {"status":"verified|ambiguous|unverified","confidence":0.0,"canonical_identity":{},"alternatives":[],
 "supporting_source_ids":[],"citations":[{"source_id":"","excerpt":""}],"warning":null}
 """
