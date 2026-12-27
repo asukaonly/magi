@@ -310,7 +310,25 @@ class BackgroundTask:
 
     @property
     def needs_reconciliation(self) -> bool:
-        return self.error in {"uncertain_effect", "unverified_effect", "shell_job_pending"}
+        if self.error in {"uncertain_effect", "unverified_effect", "shell_job_pending"}:
+            return True
+        if self.result_payload.get("delivery_status") == "uncertain":
+            return True
+        effects = self.result_payload.get("effects")
+        return isinstance(effects, dict) and bool(
+            effects.get("uncertain")
+            or (effects.get("applied") and self.status in {BackgroundTaskStatus.CANCELLED, BackgroundTaskStatus.FAILED})
+        )
+
+    def retain_interrupted_effects(self, result: dict[str, Any]) -> None:
+        """Discard late content and keep only observed ledger counts on interruption."""
+        raw = result.get("effects")
+        self.result_payload = {}
+        if not isinstance(raw, dict):
+            return
+        counts = {name: raw.get(name) for name in ("applied", "failed_no_effect", "uncertain")}
+        if all(type(value) is int and value >= 0 for value in counts.values()) and any(counts.values()):
+            self.result_payload = {"effects": counts}
 
     @staticmethod
     def allocate_id() -> str:

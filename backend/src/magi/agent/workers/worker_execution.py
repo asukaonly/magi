@@ -14,7 +14,8 @@ from ...context.runtime_world_state import build_runtime_world_state
 from ...core.logger import get_logger
 from ...llm.streaming_events import stream_source
 from .worker_state import WorkerRunState
-from ..execution.child_result import ChildRunResult, validate_child_result
+from ..execution.child_result import ChildRunResult, child_delivery
+from ..execution.function_calling.types import ExecutionOutcome
 from .worker_prompting import WorkerPromptLayers
 
 logger = get_logger(__name__)
@@ -107,15 +108,15 @@ class WorkerExecutionMixin:
             permission_gateway_provider=host._permission_gateway_provider,
         )
 
-    async def _handle_worker_outcome(self, run_state: WorkerRunState, outcome: Any) -> None:
+    async def _handle_worker_outcome(self, run_state: WorkerRunState, outcome: ExecutionOutcome) -> None:
         _mark_worker_finished(run_state)
         run_state.failure_reason = outcome.failure_reason
-        if outcome.status == "cancelled":
+        if outcome.status in {"cancelled", "retracted"}:
             await self._handle_cancelled_outcome(run_state)
             return
 
         validated_result = self._validated_worker_result_or_none(run_state, outcome)
-        if outcome.succeeded and validated_result:
+        if validated_result is not None:
             await self._handle_validated_worker_result(
                 run_state,
                 outcome=outcome,
@@ -128,15 +129,13 @@ class WorkerExecutionMixin:
     def _validated_worker_result_or_none(
         self,
         run_state: WorkerRunState,
-        outcome: Any,
+        outcome: ExecutionOutcome,
     ) -> ChildRunResult | None:
-        if not outcome.succeeded:
+        if not (outcome.succeeded or outcome.partially_delivered):
+            run_state.failure_reason = outcome.rejection_reason
             return None
         try:
-            return validate_child_result(
-                preset=run_state.preset,
-                content=outcome.content,
-            )
+            return child_delivery(run_state.preset, outcome)
         except ValueError as exc:
             run_state.failure_reason = "INVALID_WORKER_RESULT"
             run_state.error = str(exc)
@@ -146,10 +145,10 @@ class WorkerExecutionMixin:
         self,
         run_state: WorkerRunState,
         *,
-        outcome: Any,
+        outcome: ExecutionOutcome,
         validated_result: ChildRunResult,
     ) -> None:
-        run_state.result = validated_result.to_dict()
+        run_state.result = {**validated_result.to_dict(), **outcome.receipt()}
         run_state.result_preview = validated_result.summary[:400]
         if validated_result.result_status == "failed":
             await self._handle_reported_worker_failure(
@@ -164,7 +163,7 @@ class WorkerExecutionMixin:
         self,
         run_state: WorkerRunState,
         *,
-        outcome: Any,
+        outcome: ExecutionOutcome,
         validated_result: ChildRunResult,
     ) -> None:
         run_state.status = "failed"
@@ -184,12 +183,11 @@ class WorkerExecutionMixin:
         host = cast(_WorkerExecutionHostProtocol, self)
         await host._emit_worker_completed_trace(run_state)
 
-    async def _handle_failed_outcome(self, run_state: WorkerRunState, outcome: Any) -> None:
+    async def _handle_failed_outcome(self, run_state: WorkerRunState, outcome: ExecutionOutcome) -> None:
         run_state.status = "failed"
         run_state.error = (
             run_state.error
-            or getattr(outcome, "error_text", None)
-            or outcome.failure_reason
+            or run_state.failure_reason
             or "Worker execution failed"
         )
         host = cast(_WorkerExecutionHostProtocol, self)

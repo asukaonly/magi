@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from .action_binding import ActionReceipt
 from .contracts import EvidenceRef
+from .tool_effects import ToolEffectState
 
 
 def text_evidence_ref(reference: str, text: str) -> EvidenceRef:
@@ -38,10 +39,13 @@ class ToolExecutionEvidence:
     created_at_ms: int = field(default_factory=lambda: int(time.time() * 1000))
     evidence_id: str = field(default_factory=lambda: uuid4().hex)
     action_receipts: tuple[ActionReceipt, ...] = ()
+    effect_state: ToolEffectState | None = None
 
     @property
     def uncertain(self) -> bool:
-        return self.error_code == "TOOL_EFFECT_UNCERTAIN"
+        return self.error_code == "TOOL_EFFECT_UNCERTAIN" or self.effect_state in {
+            ToolEffectState.ATTEMPTING, ToolEffectState.UNCERTAIN,
+        }
 
     def to_ref(self) -> EvidenceRef:
         payload = {
@@ -63,6 +67,7 @@ class ToolExecutionEvidence:
             created_at_ms=self.created_at_ms,
             metadata={
                 "effect_class": self.effect_class,
+                "effect_state": self.effect_state.value if self.effect_state is not None else None,
                 "replay_policy": self.replay_policy,
                 "error_code": self.error_code,
                 "tool_call_id": self.tool_call_id,
@@ -81,6 +86,7 @@ class ToolExecutionEvidence:
             "tool_call_id": self.tool_call_id,
             "created_at_ms": self.created_at_ms,
             "action_receipts": [asdict(receipt) for receipt in self.action_receipts],
+            "effect_state": self.effect_state.value if self.effect_state is not None else None,
         }
 
     @classmethod
@@ -98,6 +104,26 @@ class ToolExecutionEvidence:
             ),
             created_at_ms=int(value["created_at_ms"]),
             action_receipts=tuple(ActionReceipt(**row) for row in value["action_receipts"]),
+            effect_state=ToolEffectState(value["effect_state"]) if value["effect_state"] is not None else None,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EffectCounts:
+    """Ledger observations, distinct from both task fulfillment and read success."""
+
+    applied: int = 0
+    failed_no_effect: int = 0
+    uncertain: int = 0
+
+    @classmethod
+    def collect(cls, evidence: list[ToolExecutionEvidence]) -> "EffectCounts":
+        return cls(
+            applied=sum(item.effect_state is ToolEffectState.SUCCEEDED and not item.uncertain for item in evidence),
+            failed_no_effect=sum(
+                item.effect_state is ToolEffectState.FAILED_NO_EFFECT and not item.uncertain for item in evidence
+            ),
+            uncertain=sum(item.uncertain for item in evidence),
         )
 
 

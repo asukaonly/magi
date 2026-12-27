@@ -154,6 +154,7 @@ class BackgroundTaskExecutor:
             # concurrently (e.g. checked between the last probe and
             # return). Treat the attempt as cancelled so the UI reflects
             # user intent.
+            task.retain_interrupted_effects(result.result_payload)
             await self._transition_to_cancelled(
                 task, reason=cancel_token.reason or "cancelled"
             )

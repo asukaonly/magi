@@ -342,7 +342,7 @@ async def test_foreground_child_delivery(status, expected):
     run = _state()
     coordinator = ChildRunCoordinator()
     outcome = ExecutionOutcome(
-        status="completed", content=json.dumps({
+        status="completed", delivery_status="completed", content=json.dumps({
             "result_status": status, "summary": "Part one", "records": [{"id": 1}],
             "findings": [], "evidence": [], "gaps": ["gap"], "next_steps": ["finish"],
             "failure_reason": "NO_SOURCE" if status == "failed" else None,
@@ -390,3 +390,22 @@ def test_group_defaults_do_not_override_explicit_child_options():
     assert [(item.max_iterations, item.preset, item.inherit_context) for item in request.assignments()] == [
         (7, ChildRunPreset.READ_ONLY, True), (2, ChildRunPreset.REVIEW, False),
     ]
+
+@pytest.mark.asyncio
+async def test_foreground_success_is_partial_when_the_loop_exhausts_its_budget():
+    from magi.agent.execution.function_calling.types import ExecutionOutcome
+
+    run = _state()
+    coordinator = ChildRunCoordinator()
+    outcome = ExecutionOutcome(
+        status="completed", delivery_status="partial", stop_reason="task_budget",
+        content=json.dumps({
+            "result_status": "success", "summary": "Part one", "records": [{"id": 1}],
+            "findings": [], "evidence": [], "gaps": [], "next_steps": [],
+        }),
+    )
+    await coordinator._handle_worker_outcome(run, outcome)
+    delivered = coordinator._build_run_result(run)
+    assert not delivered.success
+    assert delivered.data["status"] == delivered.data["result"]["result_status"] == "partial"
+    assert delivered.data["result"]["records"] == [{"id": 1}]

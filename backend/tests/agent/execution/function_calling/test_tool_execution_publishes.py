@@ -213,6 +213,11 @@ async def test_stop_records_only_dispatched_effects(runtime, runtime_paths_with_
         state, ExecutionOutcome(status="retracted", content=""),
     )
     assert final.delivery_status == {"admission": "none", "during": "uncertain", "settling": "partial"}[when]
+    assert final.effects.applied == int(when == "settling")
+    assert final.effects.uncertain == int(when == "during")
+    assert not final.succeeded
+    for item in state.tool_evidence:
+        assert type(item).from_dict(item.to_dict()).effect_state is item.effect_state
     assert secret not in repr(state.journal.events) + repr(state.tool_evidence)
     await drain_pending()
     if when == "during":

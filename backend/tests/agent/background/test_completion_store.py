@@ -181,3 +181,34 @@ async def test_cancel_wins_race_before_attempt_start_without_running_work(
     assert finished.status is BackgroundTaskStatus.CANCELLED
     assert run_calls == 0
     assert await store.count_pending_completion_intents() == 1
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop", ["durable", "token", "both"])
+async def test_cancellation_preserves_effect_receipts_but_never_late_content(runtime_paths_with_schema, stop):
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    task = BackgroundTask.new(_spec())
+    await store.create_task(task)
+    token = EventCancelToken()
+
+    async def run_fn(running, _token):
+        if stop != "token":
+            await store.persist_cancellation_request(task_id=running.task_id, reason="stop", updated_at=100.0)
+        if stop != "durable":
+            token.cancel("stop")
+        return BackgroundTaskRunResult(
+            summary="Private late answer",
+            result_payload={
+                "effects": {"applied": 1, "failed_no_effect": 0, "uncertain": 2, "content": "private"},
+                "snapshot": {"text": "private"}, "content": "private",
+            },
+        )
+
+    executor = BackgroundTaskExecutor(
+        default_timeout_seconds=60, store=store, run_fn=run_fn, clock=lambda: 101.0,
+    )
+    await executor.execute(task, token)
+    current = await store.get_task(task.task_id)
+    assert current.status is BackgroundTaskStatus.CANCELLED
+    assert current.needs_reconciliation
+    assert current.result_payload == {"effects": {"applied": 1, "failed_no_effect": 0, "uncertain": 2}}
+    assert current.summary is None

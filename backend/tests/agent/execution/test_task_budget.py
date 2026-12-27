@@ -109,6 +109,7 @@ async def test_orchestrator_root_budget_is_independent_from_local_iteration_limi
             await reserve_task_llm_calls(2)
             return ExecutionOutcome(
                 status="completed",
+                delivery_status="completed",
                 content=str(budget.max_llm_calls),
             )
 
@@ -671,6 +672,7 @@ async def test_registry_worker_launch_reuses_parent_continuation_reservation(
             await reserve_task_llm_calls()
             return ExecutionOutcome(
                 status="completed",
+                delivery_status="completed",
                 content=json.dumps(
                     {
                         "result_status": "success",

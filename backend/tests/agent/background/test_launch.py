@@ -307,7 +307,7 @@ class _BudgetConsumingOrchestrator:
         self.roots.append(budget.root_turn_id if budget is not None else None)
         await consume_task_llm_calls()
         return ExecutionOutcome(
-            status="completed",
+            status="completed", delivery_status="completed",
             content="done",
             tool_failures=[],
             iterations=1,
@@ -317,7 +317,7 @@ class _BudgetConsumingOrchestrator:
 @pytest.mark.asyncio
 async def test_run_fn_wraps_execute_with_tools_outcome() -> None:
     outcome = ExecutionOutcome(
-        status="completed",
+        status="completed", delivery_status="completed",
         content="final answer",
         tool_failures=[],
         iterations=3,
@@ -404,7 +404,8 @@ async def test_run_fn_rejects_blocked_agent_outcome() -> None:
     assert result.status is BackgroundTaskStatus.FAILED
     assert result.error == "uncertain_effect"
     assert result.summary == "Completion was blocked."
-    assert result.result_payload == {"status": "blocked", "iterations": 0}
+    assert result.result_payload == orchestrator._outcome.receipt()
+    assert "error_text" not in result.result_payload
 
 
 @pytest.mark.asyncio
@@ -528,7 +529,7 @@ async def test_chat_background_run_continues_root_turn_budget(
 @pytest.mark.asyncio
 async def test_run_fn_resumes_from_agent_checkpoint() -> None:
     outcome = ExecutionOutcome(
-        status="completed", content="resumed answer", tool_failures=[], iterations=2
+        status="completed", delivery_status="completed", content="resumed answer", tool_failures=[], iterations=2
     )
     orchestrator = _RecordingOrchestrator(outcome)
     run_fn = build_background_run_fn(
@@ -664,3 +665,28 @@ async def test_foreground_stop_before_detach_commit_rolls_back_the_insert(manage
     assert len(inserted) == 1
     assert await manager.store.list_tasks() == []
     assert manager.active_count() == 0
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("delivery", "status"), [
+    ("partial", "partial"), ("completed", "succeeded"), ("uncertain", "failed"),
+    ("unknown", "failed"), ("none", "failed"),
+])
+async def test_loop_termination_does_not_imply_business_success(delivery, status):
+    from magi.agent.background.contracts import BackgroundTask
+
+    outcome = ExecutionOutcome(
+        status="completed", delivery_status=delivery, content="observations",
+        iterations=29, stop_reason="task_budget" if delivery == "partial" else "completed",
+    )
+    run_fn = build_background_run_fn(
+        function_calling_orchestrator=_RecordingOrchestrator(outcome), run_plan_store=ControlSessionStore(),
+    )
+    task = BackgroundTask.new(BackgroundTaskSpec(
+        user_id="u", session_id="s", origin_turn_id="t", title="T", goal="g",
+    ))
+    result = await run_fn(task, null_cancel_token())
+    assert result.status.value == status
+    assert result.result_payload["delivery_status"] == delivery
+    assert result.result_payload["stop_reason"] == outcome.stop_reason
+    assert result.result_payload["iterations"] == 29
+    assert outcome.succeeded == (delivery == "completed")

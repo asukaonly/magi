@@ -1235,9 +1235,13 @@ localized pending notice without the proposed answer, internal job IDs or
 repair instructions. Finalization checks the same gate, but cannot start a
 repair, advance its counter or inject an instruction for an unfunded step.
 
-An accepted response and a failed attempt are different chat records. Only a
-completed run or a separate successful launch acknowledgement can be stored
-as a successful answer. When a suspended run reaches chat without a handoff,
+A run can finish the loop without fulfilling its task. The terminal receipt
+records loop status, stop reason, delivery, resumability and counts of ledger
+outcomes separately. A completed delivery requires both a completed loop and
+fulfilled work. The ledger tracks applied effects, known no-effect failures and
+unresolved attempts independently of successful reads. Only a completed
+delivery or a separate successful launch acknowledgement can be stored as a
+successful answer. When a suspended run reaches chat without a handoff,
 it is blocked. An unconfirmed detach is a failed handoff. Neither enters
 assistant memory. In-flight cancellation and retraction are silent. Execution
 exceptions use stable failure categories in the trace and model context. Chat
@@ -1606,6 +1610,13 @@ business result. Invalid and reported failures end as failed. Partial delivery
 is a distinct terminal state in storage, notifications and the task view.
 Preserve structured findings and gaps on partial or reported failure. Only a
 successful business result can satisfy the parent as a completed child.
+
+The same rule applies in both child execution paths. A model's success claim
+cannot promote a partial host delivery. Unknown or uncertain host delivery
+cannot supply a successful child result. Interrupted background attempts drop
+late content but retain observed effect counts. Runs with unresolved effects
+or applied changes followed by failure or cancellation need reconciliation
+before any retry. A fresh attempt cannot blindly repeat them.
 
 All child actions require the same user, session and parent run. A handle is
 an identifier, never a grant. The parent can request cancellation through the

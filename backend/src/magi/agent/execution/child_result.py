@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any
 
 from .child_preset import ChildRunPreset
+
+if TYPE_CHECKING:
+    from .function_calling.types import ExecutionOutcome
 
 MAX_CHILD_RESULT_RECORDS = 500
 
@@ -169,6 +172,16 @@ __all__ = [
     "MAX_CHILD_RESULT_RECORDS",
     "validate_child_result",
 ]
+
+
+def child_delivery(preset: ChildRunPreset, outcome: ExecutionOutcome) -> ChildRunResult:
+    """A child's claims may narrow but never promote the host's delivery receipt."""
+    if not (outcome.succeeded or outcome.partially_delivered):
+        raise ValueError("This run has no deliverable child result")
+    child = validate_child_result(preset, outcome.content)
+    if outcome.partially_delivered and child.result_status == "success":
+        return replace(child, result_status="partial")
+    return child
 
 
 def validate_child_result(

@@ -15,7 +15,7 @@ from ...control.run_control import null_run_control
 from ...context.runtime_world_state import build_runtime_world_state
 from ..turn_input import UserTurnInput
 from ..execution.child_preset import ChildRunPreset
-from ..execution.child_result import validate_child_result
+from ..execution.child_result import child_delivery
 from ..execution.checkpoint import AgentRunCheckpoint
 from ..execution.function_calling.run_input import AgentRunRequest
 from ..execution.reasoning import ReasoningPolicy
@@ -234,22 +234,25 @@ def build_background_run_fn(
                 )
             )
         summary = (outcome.content or "").strip()
+        receipt = outcome.receipt()
         if outcome.status in {"cancelled", "retracted"}:
+            task.retain_interrupted_effects(receipt)
             raise asyncio.CancelledError
-        if outcome.status != "completed":
+        is_child = spec.execution_preset.startswith("child_")
+        if not (outcome.succeeded or outcome.partially_delivered):
             return BackgroundTaskRunResult(
                 status=BackgroundTaskStatus.FAILED,
-                error=outcome.failure_reason or outcome.status,
-                summary=summary or None,
-                result_payload={"status": outcome.status, "iterations": outcome.iterations},
+                error=outcome.rejection_reason,
+                summary=None if is_child else summary or None,
+                result_payload=receipt,
             )
-        if spec.execution_preset and spec.execution_preset.startswith("child_"):
+        if is_child:
             preset = ChildRunPreset(spec.execution_preset.removeprefix("child_"))
             try:
-                child = validate_child_result(preset, summary)
+                child = child_delivery(preset, outcome)
             except ValueError:
                 return BackgroundTaskRunResult(
-                    status=BackgroundTaskStatus.FAILED, error="INVALID_WORKER_RESULT",
+                    status=BackgroundTaskStatus.FAILED, error="INVALID_WORKER_RESULT", result_payload=receipt,
                 )
             return BackgroundTaskRunResult(
                 status={
@@ -259,9 +262,10 @@ def build_background_run_fn(
                 }[child.result_status],
                 error=child.failure_reason if child.result_status == "failed" else None,
                 summary=child.summary,
-                result_payload=child.to_dict(),
+                result_payload={**child.to_dict(), **receipt},
             )
         return BackgroundTaskRunResult(
+            status=BackgroundTaskStatus.SUCCEEDED if outcome.succeeded else BackgroundTaskStatus.PARTIAL,
             summary=summary,
             result_payload=outcome.to_dict(),
         )
