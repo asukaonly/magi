@@ -2223,6 +2223,13 @@ and tool execution. Successful user-facing results are projected back to the
 originating chat as ordinary assistant outcomes while background rows remain
 available for audit.
 
+For a scheduled agent run the background store also coalesces ticks while
+a previous task for that owner, session and schedule is pending, running,
+waiting for input or cancelling. The check and admission share the same
+write transaction. The scheduler reports the existing task ID and a
+coalesced flag. A terminal attempt releases the slot. Independent schedules
+and ordinary chat turns cannot block one another through this rule.
+
 Batch work has one explicit per-item prompt. The optional tools list selects
 approved reads, with an empty list allowing only item reporting. The driver
 does not invoke skills. Each launch uses the background deadline and the

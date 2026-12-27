@@ -291,3 +291,46 @@ async def test_edit_at_same_firing_time_survives_previous_attempt(tmp_path, when
         assert service._scheduler.get_job(scheduled.schedule_id) is not None
     finally:
         await service.stop()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["pending", "running", "suspended_waiting_user", "cancelling"])
+async def test_concurrent_ticks_coalesce_until_prior_work_settles(runtime_paths_with_schema, phase):
+    import asyncio
+    from magi.agent.background import BackgroundTask, BackgroundTaskStatus, BackgroundTaskStore
+
+    path = str(runtime_paths_with_schema.background_tasks_db_path)
+    store = BackgroundTaskStore(db_path=path)
+
+    class Queue:
+        async def enqueue(self, spec):
+            task = BackgroundTask.new(spec)
+            await BackgroundTaskStore(db_path=path).create_pending_group(
+                [task], cancel_token=None, on_committing=None,
+            )
+            return task
+
+    class Scheduler:
+        def register_handler(self, _target, handler):
+            self.handler = handler
+
+        async def run_user_agent_effect(self, context, operation):
+            return await operation()
+
+    scheduler = Scheduler()
+    await UserAgentTaskScheduleContributor(Queue()).register_schedules(scheduler)
+    first, duplicate = await asyncio.gather(scheduler.handler(_context()), scheduler.handler(_context()))
+    assert {first.message, duplicate.message} == {"background_task_active", "background_task_enqueued"}
+    task_id = first.stats["background_task_id"]
+    assert task_id == duplicate.stats["background_task_id"]
+    (task,) = await store.list_tasks()
+    task.status = BackgroundTaskStatus(phase)
+    await store.update_task(task)
+    repeated = await scheduler.handler(_context())
+    assert repeated.stats == {"background_task_id": task_id, "coalesced": True}
+    assert len(await store.list_tasks()) == 1
+
+    task.status = BackgroundTaskStatus.PARTIAL
+    await store.update_task(task)
+    next_run = await scheduler.handler(_context())
+    assert next_run.stats["background_task_id"] != task_id
+    assert len(await store.list_tasks()) == 2

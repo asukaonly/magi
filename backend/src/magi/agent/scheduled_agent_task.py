@@ -21,7 +21,7 @@ from ..scheduler.service import SchedulerService
 from magi_plugin_sdk.run_trigger import RunTrigger
 
 from .background import BackgroundTaskAdmissionBlockedError
-from .background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource
+from .background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource, ScheduledTaskActive
 
 
 async def verify_scheduled_scope(task: BackgroundTask) -> None:
@@ -104,6 +104,11 @@ class UserAgentTaskScheduleContributor:
 
         try:
             task = await scheduler.run_user_agent_effect(context, enqueue)
+        except ScheduledTaskActive as active:
+            return ScheduledExecutionResult(
+                success=True, message="background_task_active",
+                stats={"background_task_id": active.task_id, "coalesced": True},
+            )
         except ScheduleConflictError:
             return ScheduledExecutionResult(success=False, message="schedule_changed")
         except BackgroundTaskAdmissionBlockedError as exc:

@@ -24,6 +24,14 @@ from magi_plugin_sdk.run_trigger import RunTrigger
 from pydantic.json_schema import SkipJsonSchema
 
 
+class ScheduledTaskActive(RuntimeError):
+    """A previous tick of this schedule owns a nonterminal execution."""
+
+    def __init__(self, task_id: str) -> None:
+        super().__init__("A scheduled task is already active")
+        self.task_id = task_id
+
+
 class BackgroundTaskStatus(str, Enum):
     """Lifecycle states for a background task.
 
