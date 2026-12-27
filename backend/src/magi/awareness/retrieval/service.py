@@ -15,7 +15,7 @@ from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
 from ...core.deadline import Deadline
 from ...memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE
-from ...memory.fact_guidance import page_guidance, review_question
+from ...memory.fact_guidance import assess_fact_page, review_question
 from ...memory.answer_support import FactLimit, fact_limit
 from ...memory.source_read_governance import EvidenceRead
 from ...memory.use_context import current_use
@@ -469,9 +469,12 @@ class PersonalRetrievalService:
             unconfirmed_subject = not request.read_event_id and named_subject_unconfirmed(
                 payload, evidence, recall.get("structured_results", []),
             )
+        assessment = None
+        if check_support and not (current or exhaustive or live or latest_observation):
+            assessment = assess_fact_page(question, payload.trace, evidence, events=payload.l1_events)
         rejection = FactLimit.SUBJECT if unconfirmed_subject else None
         if not rejection and check_support:
-            rejection = fact_limit(
+            rejection = assessment.limit if assessment and evidence else fact_limit(
                 question, payload.trace, evidence[:1] if latest_resolved else evidence,
                 events=payload.l1_events,
             )
@@ -557,19 +560,18 @@ class PersonalRetrievalService:
         elif recall["answering_hints"].pop("subject_evidence_unconfirmed", False):
             recall["answering_hints"]["prefer_direct_findings"] = True
 
-        if check_support and not (current or exhaustive or live or latest_observation):
-            guidance = page_guidance(question, payload.trace, evidence, events=payload.l1_events)
-            if guidance:
-                if unconfirmed_subject or unresolved:
-                    guidance = {"strategy": "clarify", "facts": [], "missing": [
-                        "conflicting_records" if unresolved else "identity_uncertain",
-                    ]}
-                elif not enough and guidance["strategy"] == "answer":
-                    guidance.update(strategy="qualify", missing=["historical_only"])
-                recall["answering_hints"]["fact_guidance"] = guidance
-                if guidance["strategy"] != "answer":
-                    recall["summary"] = "Follow the supported details and limits in fact_guidance."
-                    recall["answering_hints"]["prefer_direct_findings"] = False
+        if assessment:
+            guidance = assessment.hints()
+            if unconfirmed_subject or unresolved:
+                guidance = {"strategy": "clarify", "facts": [], "missing": [
+                    "conflicting_records" if unresolved else "identity_uncertain",
+                ]}
+            elif not enough and guidance["strategy"] == "answer":
+                guidance.update(strategy="qualify", missing=["historical_only"])
+            recall["answering_hints"]["fact_guidance"] = guidance
+            if guidance["strategy"] != "answer":
+                recall["summary"] = "Follow the supported details and limits in fact_guidance."
+                recall["answering_hints"]["prefer_direct_findings"] = False
 
         if leads_only:
             recall["answering_hints"].pop("fact_guidance", None)

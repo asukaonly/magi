@@ -877,6 +877,14 @@ conditional or multiply selected sentence cannot supply this shortcut.
 Two direct originals with different wording can corroborate the same exact
 literal for a single property. Agreement cannot turn an incomplete review
 into a complete answer or override an identity, version or scope restriction.
+When a single question has incompatible direct values for a recognized
+property, or the reviewer identifies competing answers, the page binds the
+conflict to the surviving originals. It emits `conflicting_fact_values` only
+when there are distinct literals, one per original, with no other missing
+detail or independent question. A reviewer label by itself is insufficient.
+The same assessment supplies the task limit and the model guidance. A
+reviewer that misses a competitor can still be wrong. The host cannot
+guarantee disambiguation for an identity absent from the entity index.
 
 - `answer` uses complete direct evidence within its scope.
 - `qualify` states supported details and identifies the missing fact or condition.

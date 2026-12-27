@@ -16,6 +16,7 @@ from magi.core.chat_expression import is_memory_call_text
 from magi.llm.provider_bridge.tool_protocol import discard_narration
 from magi.i18n import t
 from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, get_stream_sink
+from magi.memory.answer_support import FactLimit
 from magi.memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE, requests_prior_reply
 from magi.memory.fact_delivery import FactDelivery, delivered_fact_guidance, verified_reply_original
 from magi.runtime_trace.run_events import AgentRunEventType
@@ -74,6 +75,8 @@ def _lookup_problem(result: ToolCallResult) -> str | None:
         return "failed"
     if recall.get("status") in {"failed", "error", "invalidated"}:
         return "failed"
+    if recall.get("fact_limit") == FactLimit.CONFLICT:
+        return "ambiguous"
     return None
 
 

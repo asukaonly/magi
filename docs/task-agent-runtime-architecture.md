@@ -1828,7 +1828,11 @@ implicit resubmission. They never enqueue assistant memory or post-turn
 processing. Subsequent model context records the runtime status and reason.
 
 A lookup-only turn without usable evidence after a timeout, lost grant or
-changed memory ends with a host-owned blocked receipt. It cannot request a
+changed memory ends with a host-owned blocked receipt. A registered person
+collision or a [bound conflict between distinct values](memory-system/retrieval.md#evidence-sufficient-for-a-direct-answer)
+also stops the lookup with a clarification before the model can act on one
+of the candidates. A merely unreviewed result or a missing independent
+detail does not trigger this stop. A blocked lookup cannot request a
 speculative final answer. The retained retrieval owner can [repeat an early
 read timeout](memory-system/retrieval.md#incomplete-searches) within the
 original time bound. The loop never replays the whole lookup.

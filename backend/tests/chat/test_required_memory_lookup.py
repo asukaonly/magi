@@ -610,6 +610,19 @@ async def test_personal_fact_uses_governed_first_read_and_model_for_reply(chat_r
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("question", [QUESTION, "我之前看的冬季轮渡改线后，从哪坐船？"])
+async def test_conflicting_bound_values_stop_before_the_model_can_pick_one(runtime, question):
+    conflict = _guided("clarify", "contextual", "conflicting_records")
+    conflict["recall"]["fact_limit"] = "conflicting_fact_values"
+    runtime[1].return_value = conflict
+    outcome = await run(runtime, question)
+    assert outcome.status == "blocked"
+    assert outcome.failure_reason == "lookup_ambiguous"
+    assert "你指的是" in outcome.content
+    assert "青鹭码头" not in outcome.content and not outcome.message_payload
+
+
+@pytest.mark.asyncio
 async def test_host_first_read_respects_denial_without_invoking_provider(runtime, monkeypatch):
     async def deny(*, tool_call, **_):
         return ToolCallResult(tool_call.id, tool_call.name, False, error_code="PERMISSION_DENIED")

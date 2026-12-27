@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from magi.memory.answer_support import fact_limit
-from magi.memory.fact_guidance import bind_details, page_guidance, review_question
+from magi.memory.fact_guidance import bind_details, assess_fact_page, review_question
 from magi.memory.hybrid_retrieval.grounding_filter import GroundingFilter
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 
@@ -47,8 +47,8 @@ async def test_verification_uses_original_question_and_keeps_untouched_candidate
     assert fact_limit(query, result.trace, findings, events=events, order=True) is None
     assert findings[0]["memory_ref"] == "record-1"
     assert result.l1_events[0]["event_id"] == "record-0"
-    assert page_guidance(query, result.trace, findings[:1], events=events)["strategy"] == "answer"
-    assert page_guidance(query, result.trace, findings[1:], events=events)["strategy"] == "abstain"
+    assert assess_fact_page(query, result.trace, findings[:1], events=events).strategy == "answer"
+    assert assess_fact_page(query, result.trace, findings[1:], events=events).strategy == "abstain"
 
 
 @pytest.mark.parametrize("operation", ["count", "enumerate", "aggregate", "latest_observation", "existence"])
@@ -66,16 +66,16 @@ def test_each_detail_must_still_be_visible_after_paging():
     question = "What material did we need and which room was booked?"
     trace = _review(events, _claim("linen"), _claim("3B", 2))
     page = _page(events)
-    assert page_guidance(question, trace, page, events=events)["strategy"] == "answer"
+    assert assess_fact_page(question, trace, page, events=events).strategy == "answer"
     assert fact_limit(question, trace, page, events=events) is None
     for subset in (page[:1], page[1:], [page[0], dict(page[1], statement="Workshop room")]):
-        guidance = page_guidance(question, trace, subset, events=events)
-        assert guidance["strategy"] == "qualify"
-        assert len(guidance["facts"]) == 1 and guidance["missing"] == ["other_requested_detail"]
+        guidance = assess_fact_page(question, trace, subset, events=events)
+        assert guidance.strategy == "qualify"
+        assert len(guidance.facts) == 1 and guidance.missing == ["other_requested_detail"]
         assert fact_limit(question, trace, subset, events=events)
     for invalid in (_claim("linen"), _claim("no such room", 2), _claim("3B", True)):
         trace = _review(events, _claim("linen"), invalid)
-        assert page_guidance(question, trace, page, events=events)["strategy"] == "qualify"
+        assert assess_fact_page(question, trace, page, events=events).strategy == "qualify"
 
 
 @pytest.mark.parametrize(("question", "text", "value", "limit"), [
@@ -91,9 +91,9 @@ def test_each_detail_must_still_be_visible_after_paging():
 def test_model_cannot_promote_a_known_mismatch(question, text, value, limit):
     events = _events(text)
     trace = _review(events, _claim(value))
-    result = page_guidance(question, trace, _page(events), events=events)
-    assert result["strategy"] == "qualify" and result["missing"] == [limit]
-    assert result["facts"][0]["quote"] == text
+    result = assess_fact_page(question, trace, _page(events), events=events)
+    assert result.strategy == "qualify" and result.missing == [limit]
+    assert result.facts[0]["quote"] == text
 
 
 def test_no_evidence_from_changed_or_unidentifiable_original():
@@ -102,9 +102,9 @@ def test_no_evidence_from_changed_or_unidentifiable_original():
     trace = _review(events, _claim("Fern Lake"))
     page = _page(events)
     for extra in ({"status": "conflicted"}, {"truncated": True}, {"correction_status": "later_corrected"}):
-        assert page_guidance(question, trace, [dict(page[0], **extra)], events=events)["strategy"] == "abstain"
+        assert assess_fact_page(question, trace, [dict(page[0], **extra)], events=events).strategy == "abstain"
     trace["named_fact_subject_event_ids"] = []
-    assert page_guidance(question, trace, page, events=events)["strategy"] == "abstain"
+    assert assess_fact_page(question, trace, page, events=events).strategy == "abstain"
     for value, text in [("Lake", "Lake one. Lake two."), ("Hill", "Fern Lake."), ("Lake", "x"*4100+"Lake")]:
         events = _events(text)
         trace = _review(events, _claim(value))
@@ -116,41 +116,66 @@ def test_different_originals_can_corroborate_the_same_literal(complete):
     events = _events("My jacket was red.", "The photo shows that my jacket was red.")
     trace = _review(events, _claim("red"), _claim("red", 2), complete=complete)
     question = "What color was my jacket?"
-    result = page_guidance(question, trace, _page(events), events=events)
-    assert result["strategy"] == ("answer" if complete else "qualify")
-    assert result["missing"] == ([] if complete else ["other_requested_detail"])
-    assert [fact["value"] for fact in result["facts"]] == ["red", "red"]
-    assert [fact["memory_ref"] for fact in result["facts"]] == ["record-0", "record-1"]
+    result = assess_fact_page(question, trace, _page(events), events=events)
+    assert result.strategy == ("answer" if complete else "qualify")
+    assert result.missing == ([] if complete else ["other_requested_detail"])
+    assert [fact["value"] for fact in result.facts] == ["red", "red"]
+    assert [fact["memory_ref"] for fact in result.facts] == ["record-0", "record-1"]
 
 
 def test_conflicting_specific_values_require_clarification():
     events = _events("My jacket was red.", "My jacket was blue.")
     trace = _review(events, _claim("red"), _claim("blue", 2))
-    result = page_guidance("What color was my jacket?", trace, _page(events), events=events)
-    assert result["strategy"] == "clarify"
-    assert result["missing"] == ["conflicting_records"]
-    assert all(f["support"] != "direct" for f in result["facts"])
+    result = assess_fact_page("What color was my jacket?", trace, _page(events), events=events)
+    assert result.strategy == "clarify"
+    assert result.missing == ["conflicting_records"]
+    assert all(f["support"] != "direct" for f in result.facts)
+
+
+@pytest.mark.parametrize("relations", [("direct", "direct"), ("direct", "ambiguous"), ("ambiguous", "ambiguous")])
+def test_competing_values_require_two_bound_originals_for_one_detail(relations):
+    events = _events("My jacket was red.", "My jacket was blue.")
+    question = "What color was my jacket?"
+    trace = _review(events, _claim("red", relation=relations[0]), _claim("blue", 2, relation=relations[1]))
+    page = _page(events)
+    assert fact_limit(question, trace, page, events=events) == "conflicting_fact_values"
+    assert fact_limit(question, trace, page[:1], events=events) != "conflicting_fact_values"
+    assert fact_limit(
+        question, trace, [page[0], dict(page[1], truncated=True)], events=events,
+    ) != "conflicting_fact_values"
+
+
+def test_competing_values_do_not_swallow_independent_answers_or_identical_literals():
+    events = _events("My jacket was red.", "My bag was blue.")
+    trace = _review(events, _claim("red"), _claim("blue", 2, relation="ambiguous"))
+    question = "What color was my jacket and what color was my bag?"
+    assert fact_limit(question, trace, _page(events), events=events) == "conditional_fact_support"
+    events = _events("My jacket was red.", "The other jacket was red.")
+    trace = _review(events, _claim("red"), _claim("red", 2, relation="ambiguous"))
+    assert fact_limit(
+        "What color was my jacket?", trace, _page(events), events=events,
+    ) == "conditional_fact_support"
 
 
 @pytest.mark.parametrize("claim", [None, {}, _claim(3), _claim("yes", relation=[]), _claim("yes", 0)])
 def test_malformed_review_cannot_unlock_a_direct_answer(claim):
     events = _events("yes")
     trace = _review(events, claim)
-    result = page_guidance("What did I say?", trace, _page(events), events=events)
-    assert result["strategy"] == "abstain" and result["facts"] == []
+    result = assess_fact_page("What did I say?", trace, _page(events), events=events)
+    assert result.strategy == "abstain" and result.facts == []
 
 def test_two_values_from_one_sentence_do_not_complete_two_independent_questions():
     events = _events("Bring linen and silk to the lesson.")
     trace = _review(events, _claim("linen"), _claim("silk"))
-    guidance = page_guidance("What material did we need and which room was booked?", trace, _page(events), events=events)
-    assert guidance["strategy"] == "qualify"
-    assert guidance["missing"] == ["other_requested_detail"]
+    guidance = assess_fact_page("What material did we need and which room was booked?", trace, _page(events), events=events)
+    assert guidance.strategy == "qualify"
+    assert guidance.missing == ["other_requested_detail"]
 
 
 def test_direct_literal_preserves_source_units_and_original_sentence():
     events = _events("The note raised the cap from 24 to 72 hours.")
     trace = _review(events, _claim("72 hours"))
-    fact = page_guidance("How long was the new cap?", trace, _page(events), events=events)["facts"][0]
+    fact = assess_fact_page("How long was the new cap?", trace, _page(events), events=events).facts[0]
     assert fact["value"] == "72 hours"
     assert fact["quote"] == events[0]["content"]
     assert "72 hours" not in json.dumps(trace)
@@ -159,8 +184,8 @@ def test_direct_literal_preserves_source_units_and_original_sentence():
 def test_multiple_literals_in_one_sentence_do_not_privilege_one_value():
     events = _events("The swatches were green and gold.")
     trace = _review(events, _claim("green"), _claim("gold"))
-    guidance = page_guidance("What colors were the swatches?", trace, _page(events), events=events)
-    assert len(guidance["facts"]) == 1 and "value" not in guidance["facts"][0]
+    guidance = assess_fact_page("What colors were the swatches?", trace, _page(events), events=events)
+    assert len(guidance.facts) == 1 and "value" not in guidance.facts[0]
 
 
 @pytest.mark.parametrize(("question", "text", "selected"), [
@@ -176,9 +201,9 @@ def test_multiple_literals_in_one_sentence_do_not_privilege_one_value():
 ])
 def test_a_literal_with_the_wrong_type_is_never_direct(question, text, selected):
     events = _events(text)
-    guidance = page_guidance(question, _review(events, _claim(selected)), _page(events), events=events)
-    assert guidance["strategy"] in {"qualify", "abstain"}
-    assert all(fact["support"] != "direct" and "value" not in fact for fact in guidance["facts"])
+    guidance = assess_fact_page(question, _review(events, _claim(selected)), _page(events), events=events)
+    assert guidance.strategy in {"qualify", "abstain"}
+    assert all(fact["support"] != "direct" and "value" not in fact for fact in guidance.facts)
 
 
 @pytest.mark.parametrize(("question", "text", "selected"), [
@@ -192,9 +217,9 @@ def test_a_literal_with_the_wrong_type_is_never_direct(question, text, selected)
 ])
 def test_a_checked_value_keeps_its_units_and_identifier(question, text, selected):
     events = _events(text)
-    guidance = page_guidance(question, _review(events, _claim(selected)), _page(events), events=events)
-    assert guidance["strategy"] == "answer"
-    assert guidance["facts"][0]["value"] == selected
+    guidance = assess_fact_page(question, _review(events, _claim(selected)), _page(events), events=events)
+    assert guidance.strategy == "answer"
+    assert guidance.facts[0]["value"] == selected
 
 
 def test_a_literal_must_identify_one_occurrence_inside_the_selected_sentence():

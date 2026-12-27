@@ -22,6 +22,7 @@ class FactLimit(str, Enum):
     SUBJECT = "unconfirmed_fact_subject"
     ATTRIBUTE = "unconfirmed_fact_attribute"
     CONDITIONAL = "conditional_fact_support"
+    CONFLICT = "conflicting_fact_values"
 
     def project(self, hints: dict[str, Any]) -> str:
         """Expose one position on the released page, without promoting a search hit."""
@@ -34,6 +35,8 @@ class FactLimit(str, Enum):
         if self is FactLimit.SUBJECT:
             hints["subject_evidence_unconfirmed"] = True
             return "The records do not establish a fact about the requested subject."
+        if self is FactLimit.CONFLICT:
+            return "The originals give competing values. Ask which record applies before using either value."
         if self is FactLimit.CONDITIONAL:
             return CONDITIONAL_GUIDANCE
         return "The records do not establish the requested detail."
@@ -335,13 +338,11 @@ def fact_limit(
     """Separate an unchecked relationship from a known constraint on this page."""
     if not findings:
         return None
-    from .fact_guidance import page_guidance
+    from .fact_guidance import assess_fact_page
 
-    guidance = page_guidance(query, trace, findings, events=events, order=order)
-    if guidance:
-        if guidance["strategy"] == "answer":
-            return None
-        return FactLimit.CONDITIONAL if guidance["facts"] else FactLimit.ATTRIBUTE
+    assessment = assess_fact_page(query, trace, findings, events=events, order=order)
+    if assessment:
+        return assessment.limit
     parts = fact_parts(query)
     if len(parts) > 1 and all(is_fact_question(part) for part in parts):
         if len(parts) > 4 or any(requested_fact(part, trace) is None for part in parts):
