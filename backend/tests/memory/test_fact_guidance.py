@@ -111,6 +111,18 @@ def test_no_evidence_from_changed_or_unidentifiable_original():
         assert trace["fact_verification"] == {"details": [], "complete": False}
 
 
+@pytest.mark.parametrize("complete", [True, False])
+def test_different_originals_can_corroborate_the_same_literal(complete):
+    events = _events("My jacket was red.", "The photo shows that my jacket was red.")
+    trace = _review(events, _claim("red"), _claim("red", 2), complete=complete)
+    question = "What color was my jacket?"
+    result = page_guidance(question, trace, _page(events), events=events)
+    assert result["strategy"] == ("answer" if complete else "qualify")
+    assert result["missing"] == ([] if complete else ["other_requested_detail"])
+    assert [fact["value"] for fact in result["facts"]] == ["red", "red"]
+    assert [fact["memory_ref"] for fact in result["facts"]] == ["record-0", "record-1"]
+
+
 def test_conflicting_specific_values_require_clarification():
     events = _events("My jacket was red.", "My jacket was blue.")
     trace = _review(events, _claim("red"), _claim("blue", 2))

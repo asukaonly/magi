@@ -874,6 +874,9 @@ sentence so the model can reproduce names, units and quantities without
 conversion. It is derived from checked offsets, must still be present in
 the final quotation, and adds no evidence or coverage. A conflicting,
 conditional or multiply selected sentence cannot supply this shortcut.
+Two direct originals with different wording can corroborate the same exact
+literal for a single property. Agreement cannot turn an incomplete review
+into a complete answer or override an identity, version or scope restriction.
 
 - `answer` uses complete direct evidence within its scope.
 - `qualify` states supported details and identifies the missing fact or condition.

@@ -150,7 +150,10 @@ def page_guidance(
     # Preserve both originals for clarification without privileging rank.
     if not multiple and requirements[0] and (requirements[0].field or requirements[0].attribute):
         direct = [fact for fact in facts if fact["support"] == "direct"]
-        if len({fact["quote"] for fact in direct}) > 1:
+        literals = {
+            value for fact in direct for value in selected[(fact["memory_ref"], fact["quote"])]
+        }
+        if len(literals) > 1 and len({fact["quote"] for fact in direct}) > 1:
             for fact in direct:
                 fact.update(support="contextual", limitation="conflicting_records")
     facts = [fact for i, fact in enumerate(facts) if fact not in facts[:i]]
