@@ -381,7 +381,7 @@ export function PersonaReferenceEditor({
                   value={value.version}
                   maxLength={240}
                   disabled={disabled}
-                  onChange={(event) => changeIdentity({ version: event.target.value })}
+                  onChange={(event) => onChange({ ...value, version: event.target.value })}
                   placeholder={t(value.sourceKind === 'public_person_reference'
                     ? 'personaPreview.reference.periodPlaceholder' : 'personaPreview.reference.versionPlaceholder')}
                   className={cn('mt-1.5', MUTED_FIELD_CLASS)}
@@ -395,7 +395,7 @@ export function PersonaReferenceEditor({
                   maxLength={1000}
                   disabled={disabled}
                   rows={2}
-                  onChange={(event) => changeIdentity({ context: event.target.value })}
+                  onChange={(event) => onChange({ ...value, context: event.target.value })}
                   placeholder={t('personaPreview.reference.contextPlaceholder')}
                   className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
                 />
@@ -413,7 +413,7 @@ export function PersonaReferenceEditor({
                 value={value.context}
                 disabled={disabled}
                 rows={2}
-                onChange={(event) => changeIdentity({ context: event.target.value })}
+                onChange={(event) => onChange({ ...value, context: event.target.value })}
                 placeholder={t('personaPreview.reference.privateDetailsPlaceholder')}
                 className={cn('mt-1.5 min-h-0 resize-none leading-6', MUTED_FIELD_CLASS)}
               />

@@ -437,7 +437,6 @@ export function updateCreationDescription(
     ...draft,
     phase: "editing",
     description,
-    descriptionOnly: false,
     identityVerified: false,
     referenceUrlsText: "",
     verificationChoice: undefined,

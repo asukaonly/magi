@@ -378,6 +378,40 @@ describe('reference identity, research consent and recovery', () => {
     expect(screen.getByTestId('persona-reference-use-description')).toHaveTextContent('personaPreview.reference.allowPrior');
   });
 
+  it('preserves description-only consent across corrections and a new public candidate until explicitly changed', async () => {
+    const { generate, submit, verify } = await openReference();
+    verify.mockResolvedValueOnce({
+      success: true, message: 'ok', data: {
+        status: 'ambiguous', canonical_identity: first, alternatives: [{ ...second, aliases: ['Another'] }],
+        confidence: 0.4, requires_confirmation: true, sources: [],
+      },
+    });
+    fireEvent.click(submit);
+    fireEvent.click(await screen.findByTestId('persona-reference-candidate-verified-candidate-1'));
+    fireEvent.click(screen.getByTestId('persona-reference-use-description'));
+    fireEvent.click(screen.getByTestId('persona-reference-candidate-verified-candidate-2'));
+    fireEvent.change(screen.getByTestId('persona-reference-version'), { target: { value: 'Early' } });
+    fireEvent.change(screen.getByTestId('persona-reference-context'), { target: { value: 'Public TV' } });
+    expect(screen.getByTestId('persona-reference-aliases')).toHaveValue('Another');
+    fireEvent.change(screen.getByTestId('persona-reference-name'), { target: { value: 'New name' } });
+    fireEvent.change(screen.getByTestId('persona-reference-aliases'), { target: { value: 'New spelling' } });
+    expect(screen.getByTestId('persona-reference-use-description')).toHaveTextContent('personaPreview.reference.allowPrior');
+    fireEvent.click(submit);
+    await waitFor(() => expect(generate).toHaveBeenCalledOnce());
+    expect(verify).toHaveBeenCalledOnce();
+    expect(generate.mock.calls[0][0].intent).toMatchObject({
+      description_only: true, reference: { name: 'New name', aliases: ['New spelling'] },
+      research: { preference: 'disabled', identity_verified: false, verification_fingerprint: null },
+    });
+    fireEvent.click(await screen.findByTestId('persona-reference-edit'));
+    fireEvent.click(screen.getByTestId('persona-reference-use-description'));
+    fireEvent.click(screen.getByTestId('persona-custom-generate'));
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+    expect(generate.mock.calls[1][0].intent).toMatchObject({
+      description_only: false, research: { preference: 'disabled' },
+    });
+  });
+
   it('keeps manual creation offline and bypasses automatic detection', async () => {
     const { generate, resolve, verify } = setupApis();
     render(<PersonalityModern embedded authoringLocale="zh" />);

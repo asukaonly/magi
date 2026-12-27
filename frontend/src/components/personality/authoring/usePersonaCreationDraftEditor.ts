@@ -140,7 +140,7 @@ export function usePersonaCreationDraftEditor({
         reference,
         verificationChoice: picked ? "selected" : undefined,
         referenceFocus: reference.sourceKind === "original" ? undefined : current.referenceFocus,
-        descriptionOnly: !unsearchable && sameIdentity && current.descriptionOnly,
+        descriptionOnly: !unsearchable && current.descriptionOnly,
         forceResearchRefresh: sameIdentity && current.forceResearchRefresh,
         referenceConfirmed: true,
         referenceModified: true,
