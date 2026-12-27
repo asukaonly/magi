@@ -154,15 +154,6 @@ def _file_edit_metadata() -> dict[str, Any]:
         "domains": ["codebase", "config"],
         "operations": ["edit"],
         "query_shapes": ["targeted_patch", "exact_replacement"],
-        "followed_by": ["file_read"],
-        "avoid_task_intents": [
-            "explore_codebase",
-            "research_external",
-            "clarify_requirement",
-            "recall_context",
-        ],
-        "requires_known_target": True,
-        "cost": "medium",
         "tool_hint": (
             "Use after reading the target slice and confirming the exact "
             "replacement; best for surgical in-place edits."

@@ -103,8 +103,6 @@ class VerifyTool(Tool):
             "task_intents": ["verify_change"],
             "domains": ["codebase", "config"],
             "operations": ["verify"],
-            "requires_known_target": False,
-            "cost": "medium",
             "tool_hint": (
                 "Call after editing source files to confirm the change still "
                 "compiles. Default mode=changed picks up everything you edited "

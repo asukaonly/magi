@@ -130,8 +130,6 @@ class ReadChatAttachmentTool(Tool):
                 "domains": ["chat", "attachments"],
                 "operations": ["read", "inspect"],
                 "query_shapes": ["attachment_id", "followup_reference"],
-                "requires_known_target": True,
-                "cost": "medium",
                 "tool_hint": (
                     "Use for previously uploaded/generated chat attachments referenced by attachment_id. "
                     "Use file_read instead when the user gives a concrete filesystem path."

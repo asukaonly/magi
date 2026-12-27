@@ -57,10 +57,7 @@ from .step_executor import (
 )
 from .tool_expansion import apply_tool_expansion_from_results
 from .tool_execution import FunctionCallingToolExecutionMixin
-from .tools import (
-    build_tool_description,
-    build_tools_parameter,
-)
+from .tools import build_tools_parameter
 from .tracing import FunctionCallingTracingMixin
 from .types import ExecutionOutcome
 
@@ -691,8 +688,6 @@ class FunctionCallingOrchestrator:
 
     def _build_tools_parameter(self, selected_tools: List[str]) -> List[Dict]:
         return build_tools_parameter(self.tool_registry, selected_tools)
-
-    _build_tool_description = staticmethod(build_tool_description)
 
 
 class _FunctionCallingOperations(

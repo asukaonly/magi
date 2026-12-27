@@ -139,51 +139,8 @@ def _tool_parameter_property(param: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_tool_description(tool_info: dict[str, Any]) -> str:
-    """Build provider-facing tool guidance from registry metadata."""
-    description = str(tool_info.get("description", "") or "").strip()
-    metadata = tool_info.get("metadata") if isinstance(tool_info.get("metadata"), dict) else {}
-    if not metadata:
-        return description
-
-    guidance_parts: list[str] = []
-    _append_metadata_guidance(guidance_parts, metadata)
-    if metadata.get("requires_known_target"):
-        guidance_parts.append("Best when the target is already known.")
-    if metadata.get("blocks_on_user"):
-        guidance_parts.append("Blocks on user input.")
-
-    if not guidance_parts:
-        return description
-    guidance = " ".join(guidance_parts)
-    if description:
-        return f"{description}\n\nTool guidance: {guidance}"
-    return f"Tool guidance: {guidance}"
-
-
-def _append_metadata_guidance(
-    guidance_parts: list[str],
-    metadata: dict[str, Any],
-) -> None:
-    tool_hint = str(metadata.get("tool_hint") or "").strip()
-    if tool_hint:
-        guidance_parts.append(tool_hint)
-    _append_list_guidance(guidance_parts, "Best for tasks", metadata.get("task_intents", []))
-    _append_list_guidance(guidance_parts, "Domain", metadata.get("domains", []))
-    _append_list_guidance(guidance_parts, "Typical operations", metadata.get("operations", []))
-    _append_list_guidance(guidance_parts, "Query shape", metadata.get("query_shapes", []))
-    _append_list_guidance(guidance_parts, "Usually followed by", metadata.get("followed_by", []))
-    _append_list_guidance(
-        guidance_parts,
-        "Avoid for task types",
-        metadata.get("avoid_task_intents", []),
-    )
-
-
-def _append_list_guidance(
-    guidance_parts: list[str],
-    label: str,
-    values: Any,
-) -> None:
-    items = [str(item).strip() for item in values if str(item).strip()]
-    if items:
-        guidance_parts.append(f"{label}: {', '.join(items)}.")
+    """Only authored usage belongs in the provider schema. Ranking signals stay local."""
+    description = str(tool_info.get("description") or "").strip()
+    metadata = tool_info.get("metadata")
+    hint = str(metadata.get("tool_hint") or "").strip() if isinstance(metadata, dict) else ""
+    return "\n\n".join(part for part in (description, hint) if part)

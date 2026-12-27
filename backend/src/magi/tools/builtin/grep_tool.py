@@ -380,13 +380,6 @@ def _grep_metadata() -> dict[str, Any]:
         "domains": ["codebase"],
         "operations": ["narrow", "verify"],
         "query_shapes": ["symbol_or_literal", "regex"],
-        "followed_by": ["file_read"],
-        "avoid_task_intents": [
-            "research_external",
-            "clarify_requirement",
-            "recall_context",
-        ],
-        "cost": "cheap",
         "tool_hint": "Use after narrowing scope to find symbols, strings, routes, flags, or config keys before confirming them in file_read.",
     }
 

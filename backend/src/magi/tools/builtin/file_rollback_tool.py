@@ -79,8 +79,6 @@ class FileRollbackTool(Tool):
                 "task_intents": ["recover_state"],
                 "domains": ["codebase", "config"],
                 "operations": ["restore"],
-                "requires_known_target": False,
-                "cost": "low",
                 "tool_hint": (
                     "Use after a file_edit or file_write that produced an "
                     "unwanted change. Default mode=last is enough for a "

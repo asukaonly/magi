@@ -97,7 +97,6 @@ class FindRelevantToolsTool(Tool):
                 "task_intents": ["expand_toolset", "recover_execution_path"],
                 "domains": ["tooling"],
                 "operations": ["discover", "narrow"],
-                "cost": "cheap",
                 "tool_hint": "Use only when the current tool set is missing a needed capability for the next step.",
             },
         )
