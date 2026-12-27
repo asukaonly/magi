@@ -233,7 +233,7 @@ async def test_link_failures_are_retained_and_later_queries_get_fetch_slots() ->
         _URL: {**_PAGE, "final_url": "https://final.test/blue", "content_truncated": True},
     }
     web = _Web(pages, search=True)
-    sources, documents = await gather_documents(["one", "two"], list(pages), web, web, limit=4)
+    sources, documents, _ = await gather_documents(["one", "two"], list(pages), web, web, limit=4)
     assert web.urls[:4] == list(pages)
     assert web.urls[4:] == ["https://host-1-0.test/p", "https://host-2-0.test/p"]
     assert all(s.fetch_status == "failed" and s.warnings for s in sources[:3])
@@ -251,7 +251,7 @@ async def test_duplicate_content_and_redirects_are_not_independent() -> None:
         "https://mirror.test/c": dict(_PAGE),
     }
     web = _Web(pages)
-    sources, documents = await gather_documents([], list(pages), web, web, limit=4)
+    sources, documents, _ = await gather_documents([], list(pages), web, web, limit=4)
     assert len(documents) == 1 and len(sources) == 3
     assert all(s.warnings and s.fetch_status == "fetched" for s in sources[1:])
 
@@ -301,3 +301,42 @@ async def test_caveats_and_multiple_excerpts_can_still_establish_identity(
     )
     assert result.status == "verified" and result.sources[0].warnings
     assert all(c["excerpt"] in result.sources[0].summary for c in payload["citations"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provided", [True, False])
+async def test_failed_search_is_visible_and_does_not_hide_supplied_links(
+    monkeypatch: pytest.MonkeyPatch, provided: bool,
+) -> None:
+    class Blocked(_Web):
+        async def search(self, query: str, *, limit: int = 6) -> list[dict[str, Any]]:
+            raise RuntimeError("private provider diagnostic")
+
+    web = Blocked({_URL: _PAGE})
+    _llm(monkeypatch, _verdict())
+    links = [_URL] if provided else []
+    verification = await service.verify_reference_identity(
+        _PUBLIC, target_language="English", search_port=web, fetch_port=web, reference_urls=links,
+    )
+    assert verification.status == ("verified" if provided else "unverified")
+    dossier = await service.research_reference(
+        _PUBLIC, research_level="representative", target_language="English",
+        search_port=web, fetch_port=web, reference_urls=links,
+    )
+    for output in (verification, dossier):
+        assert output.discovery_status == "unavailable"
+        assert [page.url for page in output.sources if page.fetch_status == "fetched"] == links
+        assert "private provider diagnostic" not in output.model_dump_json()
+
+
+@pytest.mark.asyncio
+async def test_empty_success_and_mixed_search_results_remain_distinct() -> None:
+    class Mixed(_Web):
+        async def search(self, query: str, *, limit: int = 6) -> list[dict[str, Any]]:
+            if query == "blocked":
+                raise RuntimeError("blocked")
+            return []
+
+    web = Mixed({})
+    for queries, expected in ((["ok"], "completed"), (["ok", "blocked"], "partial"), ([], None)):
+        assert await gather_documents(queries, [], web, web, limit=4) == ([], [], expected)

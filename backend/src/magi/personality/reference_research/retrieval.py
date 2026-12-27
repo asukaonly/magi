@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from .evidence import document_key, site
 from .identity import normalize
-from .models import ReferenceSource
+from .models import ReferenceDiscoveryStatus, ReferenceSource
 from .ports import ReferenceFetchError, ReferenceFetchPort, ReferenceSearchPort
 
 
@@ -34,13 +34,20 @@ def _host(url: str) -> str | None:
 async def _search_all(
     queries: list[str],
     search_port: ReferenceSearchPort,
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], ReferenceDiscoveryStatus | None]:
+    if not queries:
+        return [], None
     results = await asyncio.gather(
         *(search_port.search(query, limit=6) for query in queries),
         return_exceptions=True,
     )
     batches = [batch[:6] for batch in results if isinstance(batch, list)]
-    return [item for rank in zip_longest(*batches) for item in rank if isinstance(item, dict)]
+    # Never return provider exceptions to the authoring client. An empty successful
+    # result is distinct from a blocked provider, even if a supplied URL works.
+    if not batches:
+        return [], "unavailable"
+    rows = [item for rank in zip_longest(*batches) for item in rank if isinstance(item, dict)]
+    return rows, "completed" if len(batches) == len(queries) else "partial"
 
 
 def _candidates(raw_results: list[dict[str, Any]], urls: list[str]) -> list[ReferenceSource]:
@@ -170,10 +177,10 @@ async def gather_documents(
     fetch_port: ReferenceFetchPort,
     *,
     limit: int,
-) -> tuple[list[ReferenceSource], list[dict[str, Any]]]:
+) -> tuple[list[ReferenceSource], list[dict[str, Any]], ReferenceDiscoveryStatus | None]:
     """Reserve slots for every submitted link before considering discovery results."""
     urls = list(dict.fromkeys(url.strip() for url in (reference_urls or []) if url.strip()))
-    fetched, results = await asyncio.gather(
+    fetched, (results, discovery) = await asyncio.gather(
         _fetch_sources(urls, fetch_port),
         _search_all(queries, search_port),
     )
@@ -181,4 +188,4 @@ async def gather_documents(
     selected = _select_sources(candidates, max(limit, len(urls) + 2))
     discoveries = [source.url for source in selected if not source.user_provided]
     fetched.update(await _fetch_sources(discoveries, fetch_port))
-    return selected, _process_fetches(selected, fetched)
+    return selected, _process_fetches(selected, fetched), discovery

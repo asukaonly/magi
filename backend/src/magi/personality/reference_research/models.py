@@ -18,6 +18,7 @@ ReferenceGroundingStatus = Literal[
     "unavailable",
     "insufficient",
 ]
+ReferenceDiscoveryStatus = Literal["completed", "partial", "unavailable"]
 ReferenceIdentityStatus = Literal["verified", "ambiguous", "unverified"]
 ReferenceSourceType = Literal[
     "official",
@@ -130,6 +131,7 @@ class ReferenceDossier(BaseModel):
     identity_status: ReferenceIdentityStatus
     grounding_status: ReferenceGroundingStatus
     research_level: ReferenceResearchLevel
+    discovery_status: ReferenceDiscoveryStatus | None = None
     canonical_identity: Optional[ReferenceIdentity] = None
     identity_mismatch: bool = False
     model_inferences: list[Annotated[str, Field(max_length=500)]] = Field(
@@ -153,6 +155,7 @@ class ReferenceIdentityVerification(BaseModel):
     """Reviewable identity verification result returned before generation."""
 
     status: ReferenceIdentityStatus
+    discovery_status: ReferenceDiscoveryStatus | None = None
     canonical_identity: Optional[ReferenceIdentity] = None
     alternatives: list[ReferenceIdentity] = Field(default_factory=list, max_length=4)
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)

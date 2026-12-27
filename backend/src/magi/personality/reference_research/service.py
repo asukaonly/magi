@@ -195,7 +195,7 @@ async def verify_reference_identity(
     adapter_factory: Callable[..., Any] = create_llm_adapter,
 ) -> ReferenceIdentityVerification:
     """Verify a selection without silently substituting a namesake or translation."""
-    sources, documents = await gather_documents(
+    sources, documents, discovery = await gather_documents(
         _queries(identity, _targets(identity)[:2]),
         reference_urls,
         search_port,
@@ -205,6 +205,7 @@ async def verify_reference_identity(
     if not documents:
         return ReferenceIdentityVerification(
             status="unverified",
+            discovery_status=discovery,
             canonical_identity=identity,
             requires_confirmation=False,
             reference_fingerprint=build_reference_fingerprint(identity),
@@ -236,6 +237,7 @@ async def verify_reference_identity(
     confidence = score(payload.get("confidence"))
     result = ReferenceIdentityVerification(
         status="unverified",
+        discovery_status=discovery,
         canonical_identity=canonical,
         requires_confirmation=False,
         alternatives=alternatives,
@@ -397,7 +399,7 @@ async def research_reference(
         adapter_resolver=adapter_resolver,
         adapter_factory=adapter_factory,
     )
-    sources, documents = await gather_documents(
+    sources, documents, discovery = await gather_documents(
         queries,
         reference_urls,
         search_port,
@@ -409,6 +411,7 @@ async def research_reference(
             reference_fingerprint=fingerprint,
             identity_status="unverified",
             grounding_status="unavailable",
+            discovery_status=discovery,
             research_level=research_level,
             canonical_identity=identity,
             sources=sources,
@@ -429,7 +432,8 @@ async def research_reference(
         max_tokens=4400,
     )
     dossier = _assemble_dossier(identity, research_level, sources, documents, payload)
-    if cacheable and dossier.sufficient and dossier.volatility == "stable":
+    dossier.discovery_status = discovery
+    if cacheable and discovery == "completed" and dossier.sufficient and dossier.volatility == "stable":
         if len(_DOSSIER_CACHE) >= 32:
             _DOSSIER_CACHE.pop(next(iter(_DOSSIER_CACHE)))
         _DOSSIER_CACHE[cache_key] = (time.time(), dossier.model_copy(deep=True))
