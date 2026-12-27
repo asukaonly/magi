@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import type { DemoOriginal, DemoState } from '@/runtime/demo/contracts';
+import { readerLinkClass } from './ReaderControls';
 import { RecordSourceIcon } from './RecordRow';
 
 type SourceCounts = DemoState['edition']['sources'];
@@ -53,8 +54,8 @@ export function SongSources({ records, counts }: { records: DemoOriginal[]; coun
   return (
     <Sheet>
       <SheetTrigger asChild>
-        <Button variant="ghost" size="xs" className="mt-1 text-accent-foreground">
-          {t('origin.open')}<ChevronRight aria-hidden className="size-3.5" />
+        <Button variant="ghost" size="sm" className={readerLinkClass}>
+          {t('origin.open')}<ChevronRight aria-hidden className="size-4 shrink-0" />
         </Button>
       </SheetTrigger>
       <SheetContent size="sm">

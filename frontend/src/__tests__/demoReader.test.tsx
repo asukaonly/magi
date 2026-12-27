@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { demoResponses, type DemoScale } from '@/runtime/demo/contracts';
@@ -9,7 +9,7 @@ import { DemoTimeline } from '@/components/demo/DemoTimeline';
 import { DemoChat } from '@/components/demo/DemoChat';
 import { DemoSearch } from '@/components/demo/DemoSearch';
 import { DemoExperiences } from '@/components/demo/DemoExperiences';
-import { DemoMemories, type MemorySection } from '@/components/demo/DemoMemories';
+import { DemoMemories, DemoMemoryNavigation, type MemorySection } from '@/components/demo/DemoMemories';
 import type { ReaderProps } from '@/components/demo/visit';
 import manifest from '../../../demo-content/cheng/manifest.json';
 import stories from '../../../demo-content/cheng/stories.json';
@@ -19,6 +19,11 @@ import records from '../../../demo-content/cheng/days/03.json';
 import turns from '../../../demo-content/cheng/turns.json';
 import memories from '../../../demo-content/cheng/memories.json';
 import dialogues from '../../../demo-content/cheng/dialogues.json';
+
+const reducedMotion = vi.hoisted(() => vi.fn(() => false));
+vi.mock('framer-motion', async importOriginal => ({
+  ...await importOriginal<typeof import('framer-motion')>(), useReducedMotion: reducedMotion,
+}));
 
 const revision = 'a'.repeat(32);
 const day = '2025-11-24';
@@ -87,12 +92,67 @@ function CalendarView({ day, ...props }: ReaderProps & { day: string; recordId?:
 
 beforeEach(async () => { await i18n.changeLanguage('zh-CN'); });
 
+it.each([false, true])('reveals the opening only once, with reduced motion set to %s', reduced => {
+  const { props, show } = visit();
+  const [train] = trainState.transcript;
+  const count = dialogues.find(item => item.id === 'count')!;
+  const first = { ...state, prompts: [{ id: train.id, user: train.user, after: null }] };
+  const result = { ...trainState, prompts: [{ id: count.id, user: count.user, after: train.id }] };
+  const chat = (data: ReaderProps['state']) => show(<StrictMode>
+    <DemoChat {...props} state={data} opening storyId="sky" goMemory={vi.fn()} find={vi.fn()} />
+  </StrictMode>);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  reducedMotion.mockReturnValue(reduced);
+  vi.useFakeTimers();
+  try {
+    const view = render(chat(first));
+    view.rerender(chat(result));
+    expect(props.ask).toHaveBeenCalledExactlyOnceWith('train');
+    if (!reduced) {
+      expect(screen.queryByText(train.user)).toBeNull();
+      expect(screen.queryByRole('textbox')).toBeNull();
+      const skip = screen.getByRole('button', { name: '跳过演示' });
+      act(() => vi.advanceTimersByTime(1600));
+      expect(screen.getByText(train.user)).toBeVisible();
+      expect(screen.queryByText(train.parts[0].text)).toBeNull();
+      act(() => vi.advanceTimersByTime(600));
+      expect(screen.getByText(train.parts[0].text)).toBeVisible();
+      expect(screen.queryByText(train.parts[1].text)).toBeNull();
+      expect(skip).not.toHaveFocus();
+      act(() => vi.advanceTimersByTime(900));
+    }
+    expect(screen.queryByText('跳过演示')).toBeNull();
+    expect(screen.getByText(train.parts[1].text)).toBeVisible();
+    expect(screen.getByRole('button', { name: '4 条记忆引用' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('去时间线看 11 月 24 日')).toBeNull();
+    const followUp = screen.getByRole('button', { name: count.user });
+    expect(followUp.closest('article')).toBeNull();
+    expect(props.ask).toHaveBeenCalledTimes(1);
+    fireEvent.click(followUp);
+    expect(props.ask).toHaveBeenLastCalledWith('count');
+    expect(props.client.search).not.toHaveBeenCalled();
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+    reducedMotion.mockReturnValue(false);
+    vi.unstubAllGlobals();
+  }
+});
+
 it('explains the song using only its sources, then shows all manifest counts without connecting anything', async () => {
   const { props, show } = visit();
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   try {
-    render(show(<DemoChat {...props} state={trainState} storyId="sky" ask={vi.fn()} goMemory={vi.fn()} find={vi.fn()} />));
-    fireEvent.click(await screen.findByRole('button', { name: '这些记录是怎么留下来的？' }));
+    const find = vi.fn();
+    render(show(<DemoChat {...props} state={trainState} storyId="sky" goMemory={vi.fn()} find={find} />));
+    expect(props.client.evidence).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '4 条记忆引用' }));
+    fireEvent.click(await screen.findByRole('button', { name: '去时间线看 11 月 24 日' }));
+    expect(props.goDay).toHaveBeenCalledWith(day, '1124-1035');
+    fireEvent.click(screen.getByRole('button', { name: '查这首歌的记录' }));
+    expect(find).toHaveBeenCalledWith('花の塔', 'music');
+    expect(props.ask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '这些记录是怎么留下来的？' }));
     const sheet = within(screen.getByRole('dialog'));
     expect(sheet.getByText(/没有读取你的应用或文件/)).toBeVisible();
     expect(sheet.getByText(/已经同步的记录需要单独删除/)).toBeVisible();
@@ -120,11 +180,11 @@ it('keeps the song answer evidence distinct from nearby highlights and their cha
   expect(screen.getByText('京都府·车厢内')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '找歌用到的 4 条记录' }));
   expect(props.openEvidence).toHaveBeenCalledWith(['1124-0912', '1124-1019', '1124-1035', '1124-1126'], '找歌用到的 4 条记录');
-  fireEvent.click(screen.getByRole('button', { name: '小澄 21:16 的手记' }));
-  expect(props.openEvidence).toHaveBeenLastCalledWith(['1124-2116'], '小澄 21:16 的手记');
+  fireEvent.click(screen.getByRole('button', { name: '21:16 的手记' }));
+  expect(props.openEvidence).toHaveBeenLastCalledWith(['1124-2116'], '21:16 的手记');
   expect(props.goFriday).not.toHaveBeenCalled();
   fireEvent.click(screen.getAllByText('整章依据 · 4 条')[0]);
-  expect(props.openEvidence).toHaveBeenLastCalledWith(['1124-1035', '1124-1038', '1124-1041', '1124-1126'], '「来不及拍的一张」整章依据');
+  expect(props.openEvidence).toHaveBeenLastCalledWith(['1124-1035', '1124-1038', '1124-1041', '1124-1126'], '「去宇治的电车」整章依据');
   fireEvent.click(screen.getByText('查看全天'));
   expect(screen.queryByText(/当天精选/)).toBeNull();
   expect(screen.getAllByRole('listitem')).toHaveLength(28);
@@ -142,19 +202,22 @@ it('surfaces a genuine review, keeps the clarification outside the profile and l
     }));
   function Profile({ state }: Pick<ReaderProps, 'state'>) {
     const [section, setSection] = useState<MemorySection>('about');
-    return <DemoMemories {...props} state={state} section={section} onSectionChange={setSection} />;
+    return <>
+      <DemoMemoryNavigation section={section} onSectionChange={setSection} onSearch={vi.fn()} />
+      <DemoMemories {...props} state={state} section={section} onSectionChange={setSection} />
+    </>;
   }
   const view = render(show(<Profile state={{ ...state, actions: { camp: [{ to: 'clarified' }] } }} />));
-  fireEvent.click(await screen.findByRole('button', { name: '七号有件事想问问小澄' }));
-  expect(screen.getByRole('radio', { name: '待确认' })).toBeChecked();
+  fireEvent.click(await screen.findByRole('button', { name: '七号有件事想问问你' }));
+  expect(screen.getByRole('button', { name: '待确认' })).toHaveAttribute('aria-current', 'page');
   expect(screen.queryByText('这条猜错了')).toBeNull();
   fireEvent.click(screen.getByText('补一句，帮阿禾查的'));
   expect(props.decide).toHaveBeenCalledWith('camp', 'clarified');
   view.rerender(show(<Profile state={updated} />));
   expect(await screen.findByText(/这几次是帮阿禾查的/)).toBeVisible();
-  fireEvent.click(screen.getByRole('radio', { name: '关于小澄' }));
-  expect(screen.queryByText('七号有件事想问问小澄')).toBeNull();
-  expect(screen.getByRole('status')).toHaveTextContent('8 条浏览记录都还在，没把露营算作小澄的爱好。');
+  fireEvent.click(screen.getByRole('button', { name: '关于你' }));
+  expect(screen.queryByText('七号有件事想问问你')).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('8 条浏览记录都还在，没把露营算作你的爱好。');
   expect(screen.getByRole('status').closest('li')).toBeNull();
   fireEvent.click(screen.getByText('看 8 条原始记录'));
   expect(props.openEvidence).toHaveBeenCalledWith(memories.find(row => row.id === 'camp')!.refs);
@@ -174,9 +237,9 @@ it('surfaces a genuine review, keeps the clarification outside the profile and l
 it('pairs the train and river chapters with the old conversation without using replies as evidence', async () => {
   const { props, show } = visit();
   render(show(<CalendarView {...props} day={day} recordId="1124-1035" />));
-  expect(await screen.findByText('来不及拍的一张')).toBeVisible();
+  expect(await screen.findByText('去宇治的电车')).toBeVisible();
   expect(screen.queryByText(/找歌用到的/)).toBeNull();
-  expect(screen.getByText('没赶下一站')).toBeVisible();
+  expect(screen.getByText('在宇治川边过了一下午')).toBeVisible();
   expect(screen.getByText(/花の塔 · さユり/)).toBeVisible();
   expect(screen.getByText(/我没去伏见稻荷/)).toBeVisible();
   expect(screen.getByText(/鸟肯走了吗/)).toBeVisible();
@@ -184,7 +247,7 @@ it('pairs the train and river chapters with the old conversation without using r
   fireEvent.click(screen.getByText(/这条消息就当那一张/));
   expect(props.openThread).toHaveBeenCalledWith('trip', '1124-1038.a');
   fireEvent.click(screen.getAllByText('整章依据 · 4 条')[0]);
-  expect(props.openEvidence).toHaveBeenCalledWith(['1124-1035', '1124-1038', '1124-1041', '1124-1126'], '「来不及拍的一张」整章依据');
+  expect(props.openEvidence).toHaveBeenCalledWith(['1124-1035', '1124-1038', '1124-1041', '1124-1126'], '「去宇治的电车」整章依据');
   fireEvent.click(screen.getByText('25 天后，回到周五晚上'));
   expect(props.goFriday).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByText('查看全天'));
@@ -193,10 +256,10 @@ it('pairs the train and river chapters with the old conversation without using r
   fireEvent.click(screen.getByText('25 天后，回到周五晚上'));
   expect(props.goFriday).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByText('读一读当天的两章'));
-  expect(screen.getByText('没赶下一站')).toBeVisible();
+  expect(screen.getByText('在宇治川边过了一下午')).toBeVisible();
   fireEvent.click(screen.getByRole('radio', { name: '周' }));
   expect(screen.queryByText('25 天后，回到周五晚上')).not.toBeInTheDocument();
-  expect(screen.queryByText('小澄 21:16 的手记')).toBeNull();
+  expect(screen.queryByText('21:16 的手记')).toBeNull();
 });
 
 it('continues to Friday from the train song results only during its story', async () => {
@@ -244,9 +307,9 @@ it('limits period navigation to the edition and drills through its home calendar
   const view = render(show(<CalendarView {...props} day={first} />));
   expect(screen.getByRole('button', { name: '前一天' })).toBeDisabled();
   fireEvent.click(screen.getByRole('radio', { name: '月' }));
-  fireEvent.click(await screen.findByText('一双太安静的鞋'));
+  fireEvent.click(await screen.findByText('换了鞋底'));
   expect(screen.getByRole('button', { name: '上一周' })).toBeDisabled();
-  fireEvent.click(await screen.findByText('一双太安静的鞋'));
+  fireEvent.click(await screen.findByText('换了鞋底'));
   expect(props.client.timeline).toHaveBeenLastCalledWith(first, 'day', expect.any(AbortSignal));
   expect(props.client.memories).toHaveBeenCalledOnce();
   view.rerender(show(<CalendarView key="last" {...props} day={last} />));
@@ -267,8 +330,8 @@ it('only labels a period with an exact recap and otherwise uses its real sources
   );
   vi.mocked(props.client.timeline).mockResolvedValueOnce(month);
   render(show(<DemoTimeline {...props} day={first} scale="month" onPeriodChange={vi.fn()} />));
-  expect(await screen.findByText('想做的地图，想拍的椅子')).toBeVisible();
-  expect(screen.queryByText('假期头两天')).not.toBeInTheDocument();
+  expect(await screen.findByText('想按地点整理照片')).toBeVisible();
+  expect(screen.queryByText('开始做摄影地图')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: /浏览记录 · 音乐.*8 条记录/ })).toBeVisible();
   expect(screen.queryByText(/太聪明/)).not.toBeInTheDocument();
   expect(demoResponses.timeline.safeParse({
@@ -292,7 +355,7 @@ it('cancels the old date on navigation and leaves the quiet day blank', async ()
 it('opens originals and the Uji chapter route from the saved journey', async () => {
   const { props, show } = visit();
   const view = render(show(<DemoExperiences {...props} />));
-  fireEvent.click(await screen.findByText('京都五天，慢下来的那一格'));
+  fireEvent.click(await screen.findByText('京都五天'));
   expect(props.goExperience).toHaveBeenCalledWith('journey');
   view.rerender(show(<DemoExperiences {...props} experienceId="journey" />));
   fireEvent.click(screen.getAllByText('看 4 条原始记录')[0]);

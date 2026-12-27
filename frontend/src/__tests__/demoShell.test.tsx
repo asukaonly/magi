@@ -1,0 +1,109 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import i18n from '@/i18n';
+import { PreAppWindowFrame } from '@/components/layout/PreAppWindowFrame';
+import { DemoWorkspace } from '@/components/demo/DemoWorkspace';
+import { demoResponses } from '@/runtime/demo/contracts';
+import type { DemoClient } from '@/runtime/demo/client';
+import edition from '../../../demo-content/cheng/manifest.json';
+import recaps from '../../../demo-content/cheng/recaps.json';
+import stories from '../../../demo-content/cheng/stories.json';
+import dialogues from '../../../demo-content/cheng/dialogues.json';
+
+const revision = 'a'.repeat(32);
+const state = demoResponses.state.parse({
+  revision, edition, stories, mode: 'offline_sample', search: 'local_keyword', answers: 'scripted',
+  days: Array.from({ length: 90 }, (_, i) => ({
+    date: new Date(Date.parse(edition.begins) + i * 86400000).toISOString().slice(0, 10), count: 0,
+  })),
+  transcript: [{ ...dialogues.find(turn => turn.id === 'train'), origin: 'scripted' }],
+  prompts: [], actions: {}, decisions: {},
+});
+
+function workspace() {
+  const client: DemoClient = {
+    ask: vi.fn(), decide: vi.fn(), dispose: vi.fn(), evidence: vi.fn(), reset: vi.fn(),
+    thread: vi.fn(), state: vi.fn(),
+    memories: vi.fn().mockResolvedValue({ revision, items: [], recaps }),
+    search: vi.fn().mockResolvedValue({ revision, records: [], next_cursor: null }),
+    timeline: vi.fn().mockReturnValue(new Promise(() => {})),
+    experiences: vi.fn().mockResolvedValue({ revision, saved: [], suggestions: [] }),
+  };
+  const exit = vi.fn();
+  const cache = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  render(<PreAppWindowFrame>
+    <QueryClientProvider client={cache}>
+      <DemoWorkspace session={{ state, client }} onExit={exit} restart={vi.fn()} />
+    </QueryClientProvider>
+  </PreAppWindowFrame>);
+  return { client, exit, user: userEvent.setup(), button: (name: string) => screen.getByRole('button', { name }) };
+}
+
+beforeEach(async () => {
+  await i18n.changeLanguage('zh-CN');
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it('shows six isolated sessions and keeps timeline and memory controls in one title bar', async () => {
+  const { client, user, button, exit } = workspace();
+  const side = within(screen.getByRole('complementary'));
+  expect(side.getByText('七号')).toBeVisible();
+  expect(side.getByText('示例空间 · 陪伴 90 天')).toBeVisible();
+  expect(side.getAllByRole('button')).toHaveLength(9);
+  for (const story of stories) {
+    expect(side.getByRole('button', { name: story.short })).not.toHaveAttribute('aria-haspopup');
+  }
+  await user.click(side.getByRole('button', { name: stories[1].short }));
+  await user.click(button('时间线'));
+  const title = screen.getByTestId('desktop-title-bar');
+  expect(title).toContainElement(button('按时间'));
+  const experiences = button('经历');
+  await user.click(experiences);
+  expect(experiences).toHaveAttribute('aria-current', 'page');
+  expect(experiences).toHaveFocus();
+  expect(button('时间线')).toHaveAttribute('aria-current', 'page');
+  await user.click(button('记忆'));
+  expect(title).toContainElement(button('关于你'));
+  await user.click(button('回顾'));
+  const summaries = await screen.findAllByRole('listitem');
+  expect(summaries).toHaveLength(recaps.length);
+  for (const [index, recap] of recaps.entries()) {
+    const dates = summaries[index].querySelectorAll('time');
+    expect(Array.from(dates, item => item.dateTime)).toEqual([...new Set([recap.start, recap.end])]);
+  }
+  await user.click(button('找记忆'));
+  expect(button('记忆')).toHaveAttribute('aria-current', 'page');
+  expect(button('找记忆')).toHaveAttribute('aria-current', 'page');
+  expect(client.search).toHaveBeenCalledTimes(1);
+  await user.click(button('返回上一页'));
+  expect(button('回顾')).toHaveAttribute('aria-current', 'page');
+  await user.click(button('对话'));
+  expect(side.getByRole('button', { name: stories[1].short })).toHaveAttribute('aria-current', 'page');
+  expect(client.ask).not.toHaveBeenCalled();
+  await user.click(button('退出示例'));
+  expect(exit).toHaveBeenCalledWith('welcome');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('keeps the temporary controls available when the sidebar is collapsed', async () => {
+  const { user, button, client } = workspace();
+  await user.click(button(i18n.t('shell.hideSidebar', { ns: 'app' })));
+  expect(screen.queryByRole('complementary')).toBeNull();
+  const title = within(screen.getByTestId('desktop-title-bar'));
+  expect(title.getByText('示例空间')).toBeVisible();
+  await user.click(button('更多操作'));
+  await user.click(await screen.findByRole('menuitem', { name: '从头体验' }));
+  const confirm = await screen.findByRole('dialog');
+  await user.click(within(confirm).getByRole('button', { name: i18n.t('common.cancel', { ns: 'app' }) }));
+  expect(client.reset).not.toHaveBeenCalled();
+  await waitFor(() => expect(button('更多操作')).toHaveFocus());
+  await user.click(button(i18n.t('shell.showSidebar', { ns: 'app' })));
+  expect(screen.getByRole('complementary')).toBeVisible();
+});
