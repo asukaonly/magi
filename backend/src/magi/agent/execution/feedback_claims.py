@@ -12,15 +12,19 @@ from ...i18n import catalog_reply_locale, get_current_language, t
 # substantive sentence ends the prefix, leaving all subsequent wording intact.
 _ACK = r"(?:好[的嘞]?|行|嗯|懂了|明白了|收到|知道了|没问题|ok(?:ay)?|got it|sure)"
 _UNCONFIRMED = re.compile(
-    r"(?P<ack>(?:" + _ACK + r"(?:[，,、 \t]+|[。!.]\s*)){0,3})(?:"
+    r"(?:" + _ACK + r"(?:[，,、 \t]+|[。!.]\s*)){0,3}(?:"
     r"(?:这(?:个|点|句|条|账)(?:偏好|约定)?[，, \t]*)?(?:我(?:会|已经|这就)?)?(?:已经)?"
     r"(?:记住|记下|记牢|保存|存好|存下|记在心里)(?:了|啦|来|来了|的)?(?:这(?:个|点|句|条)(?:偏好|约定)?)?"
     r"|(?:i(?:['’]ve| have)? )?(?:noted|saved|memorized)(?: (?:it|that|this|your preference))?"
     r"|i(?:['’]ll| will) (?:remember (?:this|that|it)|keep (?:that|this) in mind)"
-    r"|(?P<future>(?:我)?(?:以后|今后|往后|下次|从现在起|从今以后)[，, \t]*(?:我)?"
-    r"(?:先|再也不|不会|一定|不跟|都|就|会|改成)[^？?。！!‖\n]{1,100}"
-    r"|(?:next time|from now on|in future),? i(?:['’]ll| will)\b[^.?!‖\n]{0,90}))"
-    r"(?:[。！!.‖\n]+|$)", re.I,
+    r"|(?:我)?(?:以后|今后|往后|下次|从现在起|从今以后)[，, \t]*(?:我)?"
+    r"(?:先|再也不|不会|一定|都|就|会|改成|不再|不){0,3}"
+    r"(?:(?:陪你|跟你|和你|跟着别人|跟着他们)(?:一起|一块儿?)?(?:吐槽|骂|聊|损|笑|起哄|说|调侃)"
+    r"|听你(?:说|讲|聊|吐槽)|给你建议|叫你|称呼你|回复你|记住|记下|照你说的)"
+    r"[^？?。！!‖\n]{0,100}"
+    r"|(?:next time|from now on|in future),? i(?:['’]ll| will) "
+    r"(?:remember|listen|respond|call you|keep that in mind|follow your)\b[^.?!‖\n]{0,90})"
+    r"(?:[。！!.‖\n]+|[，,](?=\s*(?:我)?(?:以后|今后|往后|下次|从现在起|从今以后))|$)", re.I,
 )
 
 
@@ -36,13 +40,10 @@ def requires_feedback_review(reply: Any) -> bool:
 def without_feedback_promises(content: str) -> str:
     """Keep the substantive reply, withholding unsupported promises of persistence."""
     remaining = content.lstrip()
-    removed = False
+    original = remaining
     while match := _UNCONFIRMED.match(remaining):
-        if match["future"] and not (removed or match["ack"]):
-            break
-        removed = True
         remaining = remaining[match.end():].lstrip(" \t\r\n‖")
-    if not removed:
+    if remaining == original:
         return content
     if remaining:
         return remaining

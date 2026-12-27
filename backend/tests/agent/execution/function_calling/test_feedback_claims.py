@@ -54,7 +54,8 @@ def test_unverified_feedback_context(target: object) -> None:
 @pytest.mark.parametrize("content", [
     "你说的「行，记下了。」是这个意思吗？", "我没记住。", "行，记下了？",
     "下次我就戴猫耳来。", "我记住了这个笑话。", "Not saved.", "I'll remember the cat.",
-    "他说。记住了。", "  刚才是我起哄了。", "行，先听你的。",
+    "行，下次我跟你去开会。", "好，下次我就戴猫耳来。", "行，下次我先把那块地砖抓起来审问，它凭什么绊你。",
+    "Okay, next time I will wear cat ears.", "他说。记住了。", "  刚才是我起哄了。", "行，先听你的。",
 ])
 def test_preserve_unrelated_content(content: str) -> None:
     assert without_feedback_promises(content) == content
@@ -62,7 +63,7 @@ def test_preserve_unrelated_content(content: str) -> None:
 
 @pytest.mark.parametrize("prefix", [
     "行，记住了。‖", "行，这账我记下了。\n", "行，收到。下次先跟你一块儿骂痛快了再说别的。\n\n",
-    "Got it, I'll keep that in mind. ", "I've saved your preference. ",
+    "好，记住了，以后不跟着别人损你。", "Got it, I'll keep that in mind. ", "I've saved your preference. ",
 ])
 def test_preserve_original_followup(prefix: str) -> None:
     rest = "这会怎么开出续集了？‖ 还没完？"
