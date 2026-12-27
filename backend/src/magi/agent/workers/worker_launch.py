@@ -15,7 +15,7 @@ from ..background.manager import BackgroundTaskAdmissionBlockedError
 from ..background.contracts import BackgroundTask, BackgroundTaskSpec, BackgroundTaskTriggerSource
 from magi.control.cancel import EventCancelToken
 from ...core.async_cleanup import finish_cleanup
-from ..execution.task_budget import current_task_budget, reserve_task_worker_launches
+from ..execution.task_budget import reserve_task_worker_launches
 from ..execution.child_preset import (
     ChildRunPreset,
     parent_reasoning_policy_from_env,
@@ -207,22 +207,10 @@ class WorkerLaunchMixin:
             )
         prepared = [self._background_spec(spec) for spec in specs]
 
-        async def admit() -> list[BackgroundTask]:
-            budget = current_task_budget()
-            if budget is not None:
-                await budget.reserve_worker_launches(len(prepared))
-            try:
-                admitted: list[BackgroundTask] = await manager.enqueue_group(
-                    prepared, parallel=parallel, cancel_token=context.cancellation,
-                )
-                return admitted
-            except BaseException:
-                if budget is not None:
-                    await budget.release_worker_launches(len(prepared))
-                raise
-
         try:
-            tasks = await finish_cleanup(admit())
+            tasks: list[BackgroundTask] = await finish_cleanup(
+                manager.enqueue_group(prepared, parallel=parallel, cancel_token=context.cancellation)
+            )
         except BackgroundTaskAdmissionBlockedError as exc:
             return ToolResult(
                 success=False, error=str(exc), error_code=ToolErrorCode.POLICY_BLOCKED.value,

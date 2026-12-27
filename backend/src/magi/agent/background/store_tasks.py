@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections.abc import Callable
 
 import aiosqlite
 
@@ -31,6 +32,7 @@ class BackgroundTaskRowStoreMixin:
 
     async def create_pending_group(
         self, tasks: list[BackgroundTask], *, cancel_token: CancelToken | None,
+        on_committing: Callable[[], None] | None,
     ) -> None:
         """Publish every task and its first transition in one SQLite transaction."""
         await self.initialize()
@@ -46,6 +48,9 @@ class BackgroundTaskRowStoreMixin:
                     ))
                 if cancel_token and await cancel_token.is_cancelled():
                     raise asyncio.CancelledError
+                # From this point a lost reply cannot prove that the transaction rolled back.
+                if on_committing is not None:
+                    on_committing()
                 await db.commit()
             except BaseException:
                 await db.rollback()

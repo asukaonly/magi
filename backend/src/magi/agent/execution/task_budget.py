@@ -6,7 +6,7 @@ import asyncio
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import AsyncIterator, Iterator, Protocol
+from typing import AsyncIterator, Callable, Iterator, Protocol
 from uuid import uuid4
 
 DEFAULT_TASK_MAX_LLM_CALLS = 30
@@ -413,6 +413,25 @@ async def _release_prepaid_frame(
     return 0
 
 
+@asynccontextmanager
+async def worker_launch_reservation(count: int) -> AsyncIterator[Callable[[], None]]:
+    """Reserve a group and refund only until its durable commit starts."""
+    budget = current_task_budget()
+    if budget is not None:
+        await budget.reserve_worker_launches(count)
+    committing = False
+
+    def begin_commit() -> None:
+        nonlocal committing
+        committing = True
+
+    try:
+        yield begin_commit
+    finally:
+        if budget is not None and not committing:
+            await budget.release_worker_launches(count)
+
+
 async def reserve_task_worker_launches(count: int = 1) -> None:
     """Reserve worker starts atomically when a task budget is active."""
     budget = current_task_budget()
@@ -435,4 +454,5 @@ __all__ = [
     "reserve_task_worker_launches",
     "task_budget_snapshot",
     "task_execution_budget_scope",
+    "worker_launch_reservation",
 ]

@@ -997,6 +997,12 @@ background tasks store the equivalent counters on their `background_tasks` row,
 keyed by the stable task id, so another attempt or process restart rehydrates the
 same allowance.
 
+A child group reserves its launch count before queue admission. An admission
+failure can return that capacity only before the queue starts its durable
+commit. A missing commit acknowledgement or failed notification leaves the
+charge intact. An unused model reservation is claimed before issuing its refund,
+so unwinding a cancelled branch cannot retry an ambiguous subtraction.
+
 Chat model context is intentionally separate from the visible transcript:
 
 - `chat_model_context_events` is the append-only provider-neutral event log;

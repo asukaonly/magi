@@ -20,6 +20,7 @@ import structlog
 from magi.control.cancel import CancelToken, EventCancelToken
 from magi.core.async_cleanup import finish_cleanup
 from magi.config.models import BackgroundTasksSettings
+from ..execution.task_budget import worker_launch_reservation
 from .admission import ConversationScope
 from .authorization import DispatchAuthority, LiveGrant
 from .contracts import (
@@ -259,12 +260,14 @@ class BackgroundTaskManager:
             BackgroundTask.new(replace(spec, serial_task_ids=() if parallel else ids), task_id=task_id)
             for spec, task_id in zip(specs, ids, strict=True)
         ]
-        await self._admit_tasks(tasks, cancel_token=cancel_token)
+        async with worker_launch_reservation(len(tasks)) as begin_commit:
+            await self._admit_tasks(tasks, cancel_token=cancel_token, on_committing=begin_commit)
         return tasks
 
     async def _admit_tasks(
         self, tasks: list[BackgroundTask], *, cancel_token: CancelToken | None,
         on_admitted: Callable[[str], Awaitable[None]] | None = None,
+        on_committing: Callable[[], None] | None = None,
     ) -> None:
         async with self._admission_lock:
             self._require_accepting_work()
@@ -281,7 +284,9 @@ class BackgroundTaskManager:
             queue = self._queue
 
             async def commit() -> None:
-                await self._store.create_pending_group(tasks, cancel_token=cancel_token)
+                await self._store.create_pending_group(
+                    tasks, cancel_token=cancel_token, on_committing=on_committing,
+                )
                 if on_admitted is not None:
                     try:
                         await on_admitted(tasks[0].task_id)
