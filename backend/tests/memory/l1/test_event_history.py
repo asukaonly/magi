@@ -7,6 +7,7 @@ from magi_plugin_sdk.storage_models.source_facets import SOURCE_LABEL_FACETS
 
 from magi.memory.evidence import L1RetrievalScope
 from magi.memory.l1.ports import EventHistoryQuery
+from magi.memory.l1.source_facets import SourceFacet
 from magi.memory.l1.storage.event_queries import _history_statement
 from .test_event_repository import command, repository  # noqa: F401
 from .test_mysql_event_repository import mysql_environment  # noqa: F401
@@ -62,6 +63,33 @@ async def test_history_filters_before_order_and_stable_position(history_reposito
     assert await ids(replace(query, text='"')) == []
     mark = (await repo.history_watermark())[1]
     assert await ids(replace(query, seek=(10, "b"), watermark=mark)) == ["aa", "a"]
+
+
+async def test_source_label_candidates_preserve_account_and_seek_order(history_repository):
+    repo = history_repository
+    for index, connection in enumerate(("home", "home", "work", "home")):
+        key = f"track-{index}"
+        item = command(key)
+        item.event.source = "player"
+        item.event.timestamp = 100.0 + index
+        label = "Night%_Sky" if index < 3 else "Night sky"
+        await repo.append(replace(
+            item, metadata={"source_connection_id": connection},
+            source_facets=(SourceFacet(key, "player", "music.album", text_value=label),),
+        ))
+    _, mark = await repo.history_watermark()
+    spec = EventHistoryQuery(
+        user_id="local_user", watermark=mark, source_type="player", source_connection_id="home",
+        text="ght%_s", source_label_facets=SOURCE_LABEL_FACETS, limit=1,
+    )
+
+    async def ids(query):
+        return [record.event.event_id for record in await repo.query_event_history(query)]
+
+    assert await ids(spec) == ["track-1"]
+    assert await ids(replace(spec, seek=(101.0, "track-1"))) == ["track-0"]
+    assert await ids(replace(spec, source_connection_id="work")) == ["track-2"]
+    assert await ids(replace(spec, source_label_facets=())) == []
 
 
 def test_sqlite_deep_pages_seek_from_the_last_key_in_both_directions(request):
