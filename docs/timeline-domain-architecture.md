@@ -317,8 +317,8 @@ the annotation revision and independently uploaded cover untouched. Removing
 an experience locally clears its selection. A source change invalidates the
 reader and any open image, and returning to the window rechecks source images.
 
-The protected timeline asset route supports a single `thumbnail://256/` or
-`thumbnail://640/` prefix on the original reference. The gateway issues a
+The protected timeline asset route supports a single `thumbnail://256/`,
+`thumbnail://640/` or `thumbnail://1280/` (wide cover) prefix on the original reference. The gateway issues a
 ticket for that exact descriptor. The service holds the source grant through
 the in-memory transform, revalidates the binding and visibility after I/O and
 does not persist the derivative. Decode failures return unavailable. The

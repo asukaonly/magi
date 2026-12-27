@@ -15,7 +15,7 @@ from ..memory.manual_entries.asset_types import ASSET_SCHEME, parse_asset_ref
 from ..memory.personal_history import HistoryChanged, PersonalHistory
 from .cover_preferences import TimelineCoverRepository
 
-_THUMBNAIL_EDGES = {"256": 256, "640": 640}
+_THUMBNAIL_EDGES = {"256": 256, "640": 640, "1280": 1280}
 
 
 class TimelineAssets:

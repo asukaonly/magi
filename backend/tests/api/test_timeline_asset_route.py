@@ -255,7 +255,7 @@ def test_public_timeline_asset_route_streams_manual_entry_asset(
     asyncio.run(apply_memory_shared_schema(str(memory_db_path)))
     asset_store = ManualEntryAssetStore(media_root=tmp_path / "media")
     photo = BytesIO()
-    Image.new("RGBA", (400, 800), (10, 20, 30, 70)).save(photo, format="PNG")
+    Image.new("RGBA", (800, 1600), (10, 20, 30, 70)).save(photo, format="PNG")
     asset_ref = asset_store.store_bytes(photo.getvalue(), content_type="image/png")
     entry_store = ManualEntryStore(db_path=str(memory_db_path))
     asyncio.run(
@@ -296,6 +296,12 @@ def test_public_timeline_asset_route_streams_manual_entry_asset(
     with Image.open(BytesIO(small.content)) as rendered:
         assert rendered.size == (320, 640) and rendered.getpixel((0, 0))[-1] == 70
 
+    banner = f"/api/timeline/asset/{quote('thumbnail://1280/' + asset_ref, safe='')}"
+    large = client.get(banner)
+    assert large.headers["cache-control"] == "private, no-store"
+    with Image.open(BytesIO(large.content)) as rendered:
+        assert rendered.size == (640, 1280)
+
     assert asyncio.run(
         entry_store.request_delete(
             "entry-route-asset",
@@ -305,6 +311,7 @@ def test_public_timeline_asset_route_streams_manual_entry_asset(
     hidden = client.get(f"/api/timeline/asset/{quote(asset_ref, safe='')}")
     assert hidden.status_code == 404
     assert client.get(preview).status_code == 404
+    assert client.get(banner).status_code == 404
     assert asyncio.run(
         entry_store.finalize_delete(
             "entry-route-asset",

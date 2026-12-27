@@ -1578,6 +1578,7 @@ async fn timeline_resource_ticket_binds_the_exact_thumbnail_variant() {
     for (path, expected) in [
         (url.replace(prefix, ""), 401),
         (url.replace(prefix, "thumbnail%3A%2F%2F640%2F"), 401),
+        (url.replace(prefix, "thumbnail%3A%2F%2F1280%2F"), 401),
         (url.to_owned(), 200),
     ] {
         let response = router
