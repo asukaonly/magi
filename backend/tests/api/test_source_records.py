@@ -1,7 +1,7 @@
 """Source browsing on the public memory router, with isolated L1 and shared governance."""
 
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -65,12 +65,12 @@ async def test_source_records_bind_visible_images_to_exact_accounts_and_devices(
     client, memory = records
     for minute, connection in enumerate(("home", "work", "local", "wrong-owner")):
         await memory.l1.store(replace(
-            _event(connection, timestamp=datetime(2026, 3, 15, 0, minute).timestamp(), content=f"Photo {connection}"),
+            _event(connection, timestamp=datetime(2026, 3, 15, 0, minute, tzinfo=timezone.utc).timestamp(), content=f"Photo {connection}"),
             user_id="another-user" if connection == "wrong-owner" else CANONICAL_LOCAL_USER,
             source="library", media_path="file:///private",
             metadata_json={**_metadata(connection), "local_only": connection == "local"},
         ))
-    query = {"source": "library", "start_date": "2026-03-15", "end_date": "2026-03-15"}
+    query = {"source": "library", "timezone": "UTC", "start_date": "2026-03-15", "end_date": "2026-03-15"}
     result = await client.get("source-records", params=query)
     assert result.status_code == 200
     page = result.json()
@@ -164,3 +164,31 @@ def test_missing_ambiguous_and_corrected_evidence_has_only_original_text():
     ):
         record = source_record(event)
         assert record.content == "the original" and record.presentation is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("zone", "day", "first", "until"), [
+    ("Asia/Shanghai", "2026-03-15", "2026-03-14T16:00Z", "2026-03-15T16:00Z"),
+    ("America/New_York", "2026-03-08", "2026-03-08T05:00Z", "2026-03-09T04:00Z"),
+    ("America/New_York", "2026-11-01", "2026-11-01T04:00Z", "2026-11-02T05:00Z"),
+])
+async def test_source_record_dates_follow_viewer_calendar(records, zone, day, first, until):
+    client, memory = records
+    start = datetime.fromisoformat(first.replace("Z", "+00:00")).timestamp()
+    end = datetime.fromisoformat(until.replace("Z", "+00:00")).timestamp()
+    for key, stamp in (("before", start - 1), ("first", start), ("last", end - 1), ("after", end)):
+        await memory.l1.store(replace(
+            _event(key, timestamp=stamp, content=key), source="library", user_id=CANONICAL_LOCAL_USER,
+        ))
+    dates = {"source": "library", "start_date": day, "end_date": day, "limit": 1}
+    for invalid in ({}, {"timezone": "Some/Unknown"}, {"timezone": "../UTC"}):
+        assert (await client.get("source-records", params={**dates, **invalid})).status_code == 422
+    params = {**dates, "timezone": zone}
+    page = (await client.get("source-records", params=params)).json()
+    assert [item["event_id"] for item in page["items"]] == ["last"]
+    assert page["next_cursor"]
+    more = {**params, "cursor": page["next_cursor"]}
+    assert (await client.get("source-records", params={**more, "timezone": "UTC"})).status_code == 409
+    page = (await client.get("source-records", params=more)).json()
+    assert [item["event_id"] for item in page["items"]] == ["first"]
+    assert page["next_cursor"] is None

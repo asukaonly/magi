@@ -20,6 +20,16 @@ const response = (data: unknown) => ({ success: true, data, message: 'ok' });
 describe('governed source records', () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it('binds every calendar page to the same timezone as the displayed dates', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue(response(page));
+    const dates = { ...params, start_date: '2026-03-08', end_date: '2026-03-08' };
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    await memoryApi.getSourceRecords(dates);
+    await memoryApi.getSourceRecords({ ...dates, cursor: 'next-page' });
+    expect(get).toHaveBeenNthCalledWith(1, '/memory/l1/source-records', { params: { ...dates, timezone } });
+    expect(get).toHaveBeenNthCalledWith(2, '/memory/l1/source-records', { params: { ...dates, timezone, cursor: 'next-page' } });
+  });
+
   it('sends account filters and accepts only event-bound locators', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue(response(page));
     await expect(memoryApi.getSourceRecords(params)).resolves.toEqual(page);

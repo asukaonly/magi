@@ -77,6 +77,11 @@ The model-only flag `exclude_from_llm` does not prevent the owner reading an
 original. Records marked `local_only` for reading require the authenticated
 local owner. Source and connection filters narrow the host's retained scope.
 
+Date filters on `GET /api/memory/l1/source-records` require the viewer's IANA
+timezone. Include the first local midnight and exclude midnight after the
+last selected day. Resolve both boundaries separately, including on days
+with daylight saving changes. The continuation binds the resulting interval.
+
 `POST /api/timeline/find` takes literal title/body text in the body and optional
 half-open occurrence bounds. The SQLite reader and the retained reader use
 Unicode case folding on literal substrings, including fragments inside words.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date, datetime, time, timedelta
 from typing import Optional
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException, Query, Request, status
 
@@ -29,6 +30,7 @@ async def get_source_records(
     query: str = Query(default="", max_length=256),
     start_date: date | None = None,
     end_date: date | None = None,
+    timezone: str | None = Query(default=None, min_length=1, max_length=128),
     cursor: str | None = Query(default=None, min_length=1, max_length=256),
     limit: int = Query(default=50, ge=1, le=100),
 ) -> SourceRecordsPage:
@@ -36,14 +38,19 @@ async def get_source_records(
     client_id = owner_device(request)
     if "\x00" in query or (start_date and end_date and start_date > end_date):
         raise HTTPException(422, "Invalid source record filters")
+    if (start_date or end_date) and not timezone:
+        raise HTTPException(422, "Source record dates require a timezone")
+    try:
+        zone = ZoneInfo(timezone) if timezone else None
+        start = datetime.combine(start_date, time.min, zone).timestamp() if start_date else None
+        end = datetime.combine(end_date + timedelta(days=1), time.min, zone).timestamp() if end_date else None
+        if start is not None and end is not None and start >= end:
+            raise ValueError("Empty source record date interval")
+    except (OverflowError, OSError, ValueError, ZoneInfoNotFoundError) as exc:
+        raise HTTPException(422, "Unsupported source record date or timezone") from exc
     memory = dependencies._resolve_unified_memory()
     if not memory or not memory.l1:
         return SourceRecordsPage(items=[], next_cursor=None, partial=True)
-    try:
-        start = datetime.combine(start_date, time.min).timestamp() if start_date else None
-        end = datetime.combine(end_date + timedelta(days=1), time.min).timestamp() if end_date else None
-    except (OverflowError, OSError, ValueError) as exc:
-        raise HTTPException(422, "Unsupported source record date") from exc
     history = PersonalHistory(memory, user_id=CANONICAL_LOCAL_USER, client_id=client_id)
     try:
         rows, continuation, partial = await history.page(

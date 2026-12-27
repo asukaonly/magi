@@ -536,8 +536,12 @@ export const memoryApi = {
   // L1 Event Stream
   getL1Events: async (params?: L1EventQueryParams): Promise<PaginatedResponse<L1Event>> =>
     unwrapMemoryResponse(await api.get<PaginatedResponse<L1Event>>('/memory/l1/events', { params })),
-  getSourceRecords: async (params: SourceRecordsQuery): Promise<SourceRecordsPage> =>
-    parseSourceRecords(unwrapMemoryResponse(await api.get<unknown>('/memory/l1/source-records', { params })), params),
+  getSourceRecords: async (query: SourceRecordsQuery): Promise<SourceRecordsPage> => {
+    const params = query.start_date || query.end_date
+      ? { ...query, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+      : query;
+    return parseSourceRecords(unwrapMemoryResponse(await api.get<unknown>('/memory/l1/source-records', { params })), query);
+  },
   deleteL1Event: async (eventId: string): Promise<DeleteL1EventResponse> =>
     afterWithdrawal(parseDeletedEvent(await api.delete<unknown>(`/memory/l1/events/${encodeURIComponent(eventId)}`), eventId)),
 
