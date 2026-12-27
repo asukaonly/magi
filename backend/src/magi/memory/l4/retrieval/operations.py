@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Tuple
 
 import aiosqlite
 
+from ....config.memory_models import MemoryL4Settings
 from ....core.sqlite import sqlite_connection_async
 from ...sql_search import build_like_search_clause
 from ...hybrid_retrieval.fts_utils import escape_fts_query, tokenize_for_fts
@@ -37,6 +38,9 @@ class L4ProceduralRetrievalMixin:
     _initialized: bool
     _embedding_service: MemoryEmbeddingService | None
     _vector_index: Any | None
+
+    def _learning_settings(self) -> MemoryL4Settings | None:
+        raise NotImplementedError
 
     async def initialize(self) -> None:
         raise NotImplementedError
@@ -80,9 +84,6 @@ class L4ProceduralRetrievalMixin:
                 "skills.skill_category",
                 "skills.skill_type",
                 "skills.circuit_breaker_state",
-                "skills.optimized_prompt",
-                "skills.optimized_params",
-                "skills.context_affinity",
                 "skills.source_event_ids",
             ],
             query,
@@ -116,9 +117,6 @@ class L4ProceduralRetrievalMixin:
                 "skills.skill_category",
                 "skills.skill_type",
                 "skills.circuit_breaker_state",
-                "skills.optimized_prompt",
-                "skills.optimized_params",
-                "skills.context_affinity",
                 "skills.source_event_ids",
             ],
             query,
@@ -136,10 +134,10 @@ class L4ProceduralRetrievalMixin:
     async def get_tool_advisory(
         self,
         tool_names: List[str],
-        task_context: str | None = None,
     ) -> List[Dict[str, Any]]:
         """Return lightweight advisory for each requested tool."""
-        if not tool_names:
+        settings = self._learning_settings()
+        if not tool_names or settings is None or not settings.enabled:
             return []
         await self.initialize()
         placeholders = ", ".join("?" for _ in tool_names)
@@ -149,7 +147,6 @@ class L4ProceduralRetrievalMixin:
                 f"""
                 SELECT skills.skill_name, skills.circuit_breaker_state,
                        skills.success_rate, skills.total_attempts,
-                       skills.optimized_prompt, skills.context_affinity,
                        skills.failure_count, skills.last_failure_at
                 FROM procedural_skills AS skills
                 WHERE skills.skill_category = 'tool'
@@ -167,16 +164,18 @@ class L4ProceduralRetrievalMixin:
             row = known.get(name)
             if row is None:
                 continue
-            result.append(build_tool_advisory(row=row, tool_name=name, task_context=task_context))
+            result.append(build_tool_advisory(row=row, tool_name=name))
 
         return result
 
     async def get_notable_advisories(
         self,
-        task_context: str | None = None,
         limit: int = 10,
     ) -> List[Dict[str, Any]]:
         """Return advisories for tools with actionable status."""
+        settings = self._learning_settings()
+        if settings is None or not settings.enabled:
+            return []
         await self.initialize()
         async with sqlite_connection_async(self.db_path) as db:
             db.row_factory = aiosqlite.Row
@@ -184,14 +183,12 @@ class L4ProceduralRetrievalMixin:
                 f"""
                 SELECT skills.skill_name, skills.circuit_breaker_state,
                        skills.success_rate, skills.total_attempts,
-                       skills.optimized_prompt, skills.context_affinity,
                        skills.failure_count, skills.last_failure_at
                 FROM procedural_skills AS skills
                 WHERE skills.skill_category = 'tool'
                   AND {workflow_predicate()}
                   AND (
                       skills.circuit_breaker_state != 'closed'
-                      OR (skills.optimized_prompt IS NOT NULL AND skills.optimized_prompt != '' AND skills.optimized_prompt != '{{}}')
                       OR (skills.success_rate < 0.7 AND skills.total_attempts >= 3)
                   )
                 ORDER BY skills.updated_at DESC
@@ -206,7 +203,6 @@ class L4ProceduralRetrievalMixin:
             advisory = build_tool_advisory(
                 row=row,
                 tool_name=str(row["skill_name"]),
-                task_context=task_context,
             )
             if not is_tool_advisory_notable(advisory):
                 continue
@@ -229,7 +225,7 @@ class L4ProceduralRetrievalMixin:
                 f"""
                 SELECT skills.*
                 FROM procedural_skills AS skills
-                WHERE (skills.skill_name LIKE ? OR COALESCE(skills.optimized_prompt, '') LIKE ?)
+                WHERE (skills.skill_name LIKE ? OR skills.skill_category LIKE ?)
                   AND {workflow_predicate()}
                 ORDER BY skills.success_rate DESC, skills.updated_at DESC
                 LIMIT ?
@@ -309,7 +305,7 @@ class L4ProceduralRetrievalMixin:
                 f"""
                 SELECT skills.skill_id
                 FROM procedural_skills AS skills
-                WHERE (skills.skill_name LIKE ? ESCAPE '\\' OR COALESCE(skills.optimized_prompt, '') LIKE ? ESCAPE '\\')
+                WHERE (skills.skill_name LIKE ? ESCAPE '\\' OR skills.skill_category LIKE ? ESCAPE '\\')
                   AND {workflow_predicate()}
                 ORDER BY skills.success_rate DESC, skills.updated_at DESC
                 LIMIT ?
@@ -358,7 +354,7 @@ class L4ProceduralRetrievalMixin:
         async with sqlite_connection_async(self.db_path) as db:
             async with db.execute(f"""
                 SELECT skills.skill_id, skills.skill_name,
-                       skills.skill_category, skills.optimized_prompt
+                       skills.skill_category
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id NOT IN (SELECT skill_id FROM l4_skills_fts)
                   AND {workflow_predicate()}

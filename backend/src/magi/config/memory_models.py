@@ -497,19 +497,7 @@ class MemoryL3Settings(BaseModel):
 MAX_TRACES_PER_SKILL = 50
 
 
-class MemoryL4LearningSettings(BaseModel):
-    """Public policy for learning strategies from procedural traces."""
-
-    skill_extraction_enabled: bool = Field(
-        default=True, strict=True, description="Allow a model to extract strategies from recorded attempts.",
-    )
-    strategy_extraction_threshold: int = Field(
-        default=5, ge=1, le=MAX_TRACES_PER_SKILL, strict=True,
-        description="Base number of pending traces for adaptive strategy extraction.",
-    )
-
-
-class MemoryL4Settings(MemoryL4LearningSettings):
+class MemoryL4Settings(BaseModel):
     """L4 procedural-memory settings."""
 
     enabled: bool = Field(default=True)
@@ -758,7 +746,6 @@ __all__ = [
     "MemoryL2LimitsSettings",
     "MemoryL2Settings",
     "MemoryL3Settings",
-    "MemoryL4LearningSettings",
     "MemoryL4Settings",
     "MemoryRerankerSettings",
     "MemorySettings",

@@ -62,7 +62,6 @@ async def _seed_skill(store: L4ProceduralMemoryStore, **overrides) -> None:
     skill_id = overrides.get("skill_id", "sk-001")
     skill_name = overrides.get("skill_name", "test_skill")
     skill_category = overrides.get("skill_category", "general")
-    optimized_prompt = overrides.get("optimized_prompt", None)
 
     async with aiosqlite.connect(store.db_path) as db:
         await db.execute(
@@ -71,9 +70,9 @@ async def _seed_skill(store: L4ProceduralMemoryStore, **overrides) -> None:
                 skill_id, skill_name, skill_category, skill_type,
                 proficiency, total_attempts, success_count, failure_count,
                 success_rate, source_event_ids, created_at, updated_at,
-                optimized_prompt, circuit_breaker_state,
+                circuit_breaker_state,
                 circuit_breaker_failure_count, circuit_breaker_success_count
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 skill_id,
@@ -88,14 +87,13 @@ async def _seed_skill(store: L4ProceduralMemoryStore, **overrides) -> None:
                 json.dumps(overrides.get("source_event_ids", [])),
                 overrides.get("created_at", now),
                 overrides.get("updated_at", now),
-                optimized_prompt,
                 "closed",
                 0,
                 0,
             ),
         )
         # Sync FTS
-        fts_content = f"{skill_name} {skill_category} {optimized_prompt or ''}"
+        fts_content = f"{skill_name} {skill_category}"
         tokenized = tokenize_for_fts(fts_content)
         await db.execute("DELETE FROM l4_skills_fts WHERE skill_id = ?", (skill_id,))
         await db.execute(
@@ -357,13 +355,12 @@ class TestL4HandlerTriplePath:
         assert results == []
 
 
-    async def test_keyword_matches_optimized_prompt(self, l4_store: L4ProceduralMemoryStore) -> None:
+    async def test_keyword_matches_skill_category(self, l4_store: L4ProceduralMemoryStore) -> None:
         await l4_store.initialize()
         await _seed_skill(
             l4_store, skill_id="sk-1",
             skill_name="generic_tool",
-            skill_category="misc",
-            optimized_prompt="Kubernetes cluster management and scaling",
+            skill_category="Kubernetes",
         )
 
         handler = L4Handler(l4_store)
@@ -431,14 +428,14 @@ async def test_source_filters_refill_summary_and_skill_paths_before_fusion(tmp_p
             )
             await _seed_skill(
                 memory.l4, skill_id=f"skill-{i}", skill_name=f"deploy_{i}",
-                optimized_prompt="deploy deploy" if i else "a much longer note about a procedure",
+                skill_category="deploy deploy" if i else "a much longer note about a procedure",
                 source_event_ids=refs, updated_at=i,
             )
 
         # The display sample omits a previous attempt from another source.
         for key in ("mixed", "missing"):
             await _seed_skill(
-                memory.l4, skill_id=key, skill_name=f"deploy_{key}", optimized_prompt="deploy deploy",
+                memory.l4, skill_id=key, skill_name=f"deploy_{key}", skill_category="deploy deploy",
                 source_event_ids=["manual"], total_attempts=2,
             )
         async with aiosqlite.connect(memory.l4.db_path) as db:

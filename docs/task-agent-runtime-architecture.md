@@ -805,6 +805,9 @@ measures provider messages and reserves generation space for chat, task executio
 If the first surface is insufficient, the model may use the resident,
 bounded `find-relevant-tools` capability during the loop. Metadata retrieval and
 L4 advisory reranking happen only inside that explicit discovery step.
+When permitted, the advisory exposes availability, breaker state, attempt
+count and success rate. Tool results cannot supply future instructions or
+argument defaults. Only an explicit, scoped user instruction can do so.
 Search indexes local descriptions and optional `metadata.search_terms` without
 putting those terms into provider schemas. It tokenizes contiguous Han text
 with overlapping character pairs on both sides. Exact eligible identifiers

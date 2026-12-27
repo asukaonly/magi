@@ -146,13 +146,21 @@ async def test_live_learning_policy_controls_writes_and_reads(store):
 
 
 @pytest.mark.asyncio
-async def test_workflow_publication_cannot_mutate_or_index_a_user_instruction(store):
-    from magi.memory.l4.learning.strategy import ExtractedStrategy
-
-    rule = await _write(store, task_scope="C++")
-    await store._persist_strategy(
-        skill_id=rule, strategy=ExtractedStrategy(recommended_approach="unverified proposal", confidence=1.0),
-    )
+async def test_rebuilding_procedure_search_cannot_index_a_user_instruction(store):
+    await _write(store, task_scope="C++")
+    await store.backfill_fts()
     assert not await _read(store, context_text="用 C# 写")
     assert (await _read(store, context_text="用 C++ 写"))[0]["summary"] == "以后周报先写风险"
-    assert not await store.bm25_search("proposal")
+    assert not await store.bm25_search("风险")
+
+@pytest.mark.asyncio
+async def test_user_instruction_is_never_counted_as_a_vector_source(store, monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    from magi.memory.embedding import vector_admin
+
+    paths = SimpleNamespace(memory_db_path=Path(store.db_path), l1_memory_db_path=Path(store.db_path).with_name("l1"))
+    monkeypatch.setattr(vector_admin, "get_runtime_paths", lambda: paths)
+    assert await _write(store)
+    assert (await vector_admin.collect_vector_rebuild_source_counts())["l4"] == 0
+    assert (await vector_admin.collect_vector_ready_counts())["l4"] == 0

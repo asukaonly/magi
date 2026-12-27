@@ -3,7 +3,6 @@
 Runs every 5 minutes (configurable) and performs four sub-jobs in one tick:
 - Decay open circuit breakers to half-open after breaker_open_timeout_seconds.
 - Close half-open breakers idle for breaker_halfopen_idle_seconds.
-- Warn on skills with stuck pending_trace_count (> threshold * 2).
 - Soft-delete skills with last_used_at older than inactive_skill_retention_days
   AND total_attempts < inactive_skill_min_attempts.
 """
@@ -23,7 +22,6 @@ from ...scheduler.contracts import (
 )
 from ...scheduler.service import SchedulerService
 from ..provider import get_unified_memory
-from .learning.extraction import adaptive_extraction_threshold
 from .source_event_governance import workflow_predicate
 
 logger = get_logger(__name__)
@@ -39,7 +37,6 @@ class _MaintenanceStats:
     breakers_decayed_to_halfopen: int = 0
     breakers_closed_from_halfopen: int = 0
     skills_soft_deleted: int = 0
-    pending_warnings: int = 0
 
 
 async def handle_l4_maintenance(context: ScheduledExecutionContext) -> ScheduledExecutionResult:
@@ -71,7 +68,6 @@ async def handle_l4_maintenance(context: ScheduledExecutionContext) -> Scheduled
 
         try:
             async with sqlite_connection_async(db_path) as db:
-                await _check_pending_traces(db, cfg=cfg, stats=stats)
                 if await _has_due_mutations(db, now=now, cfg=cfg):
                     await _decay_breakers(db, now=now, cfg=cfg, stats=stats)
                     await _soft_delete_inactive(db, now=now, cfg=cfg, stats=stats)
@@ -91,7 +87,6 @@ async def handle_l4_maintenance(context: ScheduledExecutionContext) -> Scheduled
                 "breakers_decayed_to_halfopen": stats.breakers_decayed_to_halfopen,
                 "breakers_closed_from_halfopen": stats.breakers_closed_from_halfopen,
                 "skills_soft_deleted": stats.skills_soft_deleted,
-                "pending_warnings": stats.pending_warnings,
             },
         )
 
@@ -146,34 +141,6 @@ async def _decay_breakers(db, *, now, cfg, stats) -> None:
         (now, halfopen_idle_cutoff),
     )
     stats.breakers_closed_from_halfopen = cur.rowcount or 0
-
-
-async def _check_pending_traces(db, *, cfg, stats) -> None:
-    if not cfg.skill_extraction_enabled:
-        return
-    async with db.execute(
-        f"""
-        SELECT skills.skill_id, skills.skill_name, skills.pending_trace_count, skills.total_attempts
-        FROM procedural_skills AS skills
-        WHERE skills.pending_trace_count > ?
-          AND {workflow_predicate("skills")}
-        """,
-        (cfg.strategy_extraction_threshold * 2,),
-    ) as cur:
-        rows = await cur.fetchall()
-    for row in rows:
-        skill_id, skill_name, pending, attempts = row
-        threshold = adaptive_extraction_threshold(cfg.strategy_extraction_threshold, attempts) * 2
-        if pending <= threshold:
-            continue
-        logger.warning(
-            "L4 skill pending_trace_count is stuck above threshold",
-            skill_id=skill_id,
-            skill_name=skill_name,
-            pending_trace_count=pending,
-            threshold=threshold,
-        )
-        stats.pending_warnings += 1
 
 
 async def _soft_delete_inactive(db, *, now, cfg, stats) -> None:

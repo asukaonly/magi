@@ -101,6 +101,7 @@ MEMORY_SHARED_MIGRATIONS: tuple[str, ...] = (
     "v78_chat_turn_links.py",
     "v79_identity_evidence.py",
     "v80_task_defaults.py",
+    "v81_l4_attempts.py",
 )
 
 

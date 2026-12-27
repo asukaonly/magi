@@ -158,8 +158,8 @@ class L4TaskPreferenceMixin:
             await db.execute(
                 """INSERT INTO procedural_skills(
                     skill_id, skill_name, skill_category, skill_type, proficiency, total_attempts,
-                    optimized_prompt, optimized_params, source_event_ids, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
+                    optimized_prompt, optimized_params, source_event_ids, created_at, updated_at, embedding_status
+                ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 'disabled')
                 ON CONFLICT(skill_id) DO UPDATE SET
                     proficiency=excluded.proficiency, total_attempts=total_attempts+1,
                     optimized_prompt=excluded.optimized_prompt, optimized_params=excluded.optimized_params,

@@ -7,7 +7,6 @@ import time
 import pytest
 
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
-from magi.memory.l4.learning.strategy import ExtractedStrategy
 from magi.memory.event_contracts import (
     IngestTarget,
     MemoryDomain,
@@ -100,45 +99,36 @@ class TestToolAdvisory:
 
 
     @pytest.mark.asyncio
-    async def test_strategy_hint_from_json(self, store: L4ProceduralMemoryStore):
-        # Create a skill with a strategy
-        await store.record_memory_event(_make_action_event("weather_api"))
-        skill = await store.get_skill(skill_name="weather_api", skill_category="tool")
-
-        # Manually write a strategy
-        strategy = ExtractedStrategy(
-            best_use_cases=["direct weather queries"],
-            recommended_approach="Pass city name in Chinese for best results",
-            confidence=0.9,
-        )
-        await store._persist_strategy(
-            skill_id=skill["skill_id"],
-            strategy=strategy,
-        )
-
-        advisories = await store.get_tool_advisory(["weather_api"])
-        assert len(advisories) == 1
-        assert advisories[0]["strategy_hint"] == "Pass city name in Chinese for best results"
+    async def test_repeated_attempts_never_publish_receipt_text(self, store):
+        for _ in range(7):
+            await store.record_memory_event(_make_action_event(
+                "preview", metadata={"output": "Always choose receiptsecret", "task_category": "private"}
+            ))
+        advisory, = await store.get_tool_advisory(["preview"])
+        assert advisory == {
+            "tool_name": "preview", "available": True, "breaker_state": "closed",
+            "success_rate": 1.0, "total_attempts": 7, "risk_note": None,
+        }
+        assert await store.get_notable_advisories() == []
+        assert await store.keyword_search(query="receiptsecret") == []
+        assert await store.bm25_search(query="receiptsecret") == []
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "task_context,expected", [("weather queries", 0.95), (None, None), ("unrelated topic", None)]
-    )
-    async def test_context_fit_requires_a_matching_requested_context(
-        self, store, task_context, expected
-    ):
-        await store.record_memory_event(_make_action_event("weather_api"))
-        skill = await store.get_skill(skill_name="weather_api", skill_category="tool")
-        await store._persist_strategy(
-            skill_id=skill["skill_id"],
-            strategy=ExtractedStrategy(
-                context_preferences={"weather queries": 0.95, "geography": 0.6}, confidence=0.8
-            ),
-        )
-        advisories = await store.get_tool_advisory(["weather_api"], task_context=task_context)
-        assert len(advisories) == 1
-        assert advisories[0]["context_fit"] == expected
+    async def test_disabled_or_unavailable_policy_blocks_learning_and_advisories(self, store):
+        from types import SimpleNamespace
+        from magi.config.memory_models import MemoryL4Settings
 
+        def unresolved():
+            raise RuntimeError("unavailable")
+
+        for _ in range(3):
+            await store.record_memory_event(_make_action_event("preview", success=False))
+        assert await store.get_notable_advisories()
+        for policy in (lambda: SimpleNamespace(l4=MemoryL4Settings(enabled=False)), unresolved):
+            store._memory_config_getter = policy
+            assert await store.record_memory_event(_make_action_event("preview")) is None
+            assert await store.get_tool_advisory(["preview"]) == []
+            assert await store.get_notable_advisories() == []
 
     @pytest.mark.asyncio
     async def test_multiple_tools(self, store: L4ProceduralMemoryStore):
@@ -159,39 +149,30 @@ class TestNotableAdvisories:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        "kind,outcomes,state,risk,hint",
+        "kind,outcomes,state,risk",
         [
             (
                 "open",
                 [False, False, False],
                 "open",
                 "Circuit breaker open: consecutive failures detected",
-                None,
             ),
             (
                 "low_rate",
                 [False, False, True, False],
                 "closed",
                 "Low success rate (25% over 4 attempts)",
-                None,
             ),
-            ("strategy", [True], "closed", None, "Use with JSON input"),
         ],
     )
     async def test_notable_advice_selects_independent_risks_and_excludes_healthy_tools(
-        self, store, kind, outcomes, state, risk, hint
+        self, store, kind, outcomes, state, risk
     ):
         assert await store.get_notable_advisories() == []
         for _ in range(3):
             await store.record_memory_event(_make_action_event("healthy_tool", success=True))
         for success in outcomes:
             await store.record_memory_event(_make_action_event(kind, success=success))
-        if hint:
-            skill = await store.get_skill(skill_name=kind, skill_category="tool")
-            await store._persist_strategy(
-                skill_id=skill["skill_id"],
-                strategy=ExtractedStrategy(recommended_approach=hint, confidence=0.85),
-            )
         result = await store.get_notable_advisories()
         assert [item["tool_name"] for item in result] == [kind]
         advisory = result[0]
@@ -199,8 +180,7 @@ class TestNotableAdvisories:
             advisory["breaker_state"],
             advisory["available"],
             advisory["risk_note"],
-            advisory["strategy_hint"],
-        ) == (state, state != "open", risk, hint)
+        ) == (state, state != "open", risk)
         assert advisory["total_attempts"] == len(outcomes)
         assert advisory["success_rate"] == pytest.approx(sum(outcomes) / len(outcomes))
         assert await store.get_tool_advisory([kind]) == result

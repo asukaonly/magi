@@ -493,7 +493,6 @@ EXPERIENCE_RECORDS = (
             _field("success_rate", "number"),
             _field("optimized_prompt", "string|null"),
             _json_field("optimized_parameters", "object|array|null", "optimized_params"),
-            _json_field("context_affinity", "object|array|null"),
             _json_field("source_event_ids", "array"),
             _field("last_used_at", "number|null"),
             _field("last_success_at", "number|null"),

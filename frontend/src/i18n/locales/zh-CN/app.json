@@ -2912,7 +2912,7 @@
         },
         "enable_l4": {
           "label": "启用经验学习",
-          "description": "从成功和失败的经验中总结可复用的策略，让 AI 越来越好用。"
+          "description": "记住你明确保存的任务默认设置，并记录工具的成功率和故障状态。"
         },
         "l0_checkpoint_interval_seconds": {
           "label": "自动存档间隔（秒）"
@@ -2940,14 +2940,6 @@
         "l3_retention_days": {
           "label": "回顾总结保留天数",
           "description": "普通回顾总结超过该天数后会进入清理；用户确认过、待确认或与经历相关的总结会被保留。"
-        },
-        "l4_skill_extraction_enabled": {
-          "label": "让模型总结执行经验",
-          "description": "关闭后仍记录执行情况，并保留已学到的策略。重新开启后，下次执行会一并考虑保留的记录。"
-        },
-        "l4_strategy_extraction_threshold": {
-          "label": "首次总结所需的执行次数",
-          "description": "可设为 1 到 50 次。常用技能会逐渐延长总结间隔，连续失败可能提前触发总结。"
         },
         "l4_inactive_skill_retention_days": {
           "label": "低活跃技能保留天数",

@@ -2,18 +2,15 @@
 
 [Memory System Design](../memory-system-design.md)
 
-`L4` distills "how to do things better next time" execution experience.
+`L4` stores two kinds of evidence with different uses. An explicit user
+instruction can guide a later task. Execution attempts can show the
+reliability of an operation. Repeated success says nothing about whether a
+user accepted a particular result or wants it repeated.
 
-It answers:
-
-- What approach usually works best here?
-- Which workflows frequently fail?
-- Which workflow should be prioritized next time?
-- Which tools or strategies should be avoided?
-
-`L4` does not recount historical facts; it distills future execution guidelines.
-
-Authoritative tool execution truth lives in `runtime_trace.trace_tools`. Exact tool attempts, provider challenges, errors, latency, and success counts should be read from runtime trace when a surface needs auditable execution facts. The current L4 store also maintains denormalized procedural rollups such as `total_attempts`, `success_rate`, bounded `l4_execution_traces`, circuit-breaker state, strategy hints, and context affinity for skill learning and fast advisory reads. Treat those L4 fields as cached procedural overlays that must be reconcilable with runtime trace, not as the canonical source for execution-history inspection.
+For auditable attempts, provider challenges, errors and latency, read
+`runtime_trace.trace_tools`. L4 maintains denormalized counters,
+`success_rate`, a bounded `l4_execution_traces` history and breaker state.
+These aggregates must be reconcilable with runtime trace.
 
 ### User task defaults
 
@@ -42,32 +39,32 @@ results. It omits withdrawn, disallowed and masked instructions. The same
 view must still be current at dispatch. The current request overrides a
 default. Access, recipients, execution and side effects always require
 their own authority. These instructions never enter workflow listings,
-generic strategy search, full-text or vector indexing, or strategy learning.
+generic search, full-text or vector indexing. An accepted template is a
+default only when the user explicitly tells Magi to reuse it and identifies
+what to use. A file write, a successful delivery and text produced by a tool
+never supply this authority.
 
-### Recording and learning
+### Execution reliability
 
-The runtime reads the live `agent.memory.l4` policy. With L4 disabled or
-the runtime policy unavailable, new execution events do not enter L4.
-Disabling `skill_extraction_enabled` keeps the bounded trace history, counters
-and breaker updates. It prevents strategy model requests and publication,
-including when a breaker opens. The provider checks again after queueing
-and the writer rechecks inside the publication transaction. A result that
-loses permission leaves its pending traces available for a later attempt.
+The runtime checks the live `agent.memory.l4` policy before recording an
+attempt or reading a discovery advisory. A disabled or unavailable policy
+blocks both. Each accepted attempt updates statistics, bounded traces, source
+links and breaker state together. Explicit tool discovery can use availability
+and measured reliability to order eligible candidates. Input, output and error
+text stay in bounded traces. Neither repetition nor an open breaker invokes
+a model to write reusable advice. An unreviewed receipt can otherwise steer
+later tool arguments across unrelated tasks.
 
-The base `strategy_extraction_threshold` defaults to 5 and accepts integers
-1–50. At each accepted event, the required pending count is the integer
-square root of the base times the greater of the base and total attempts,
-capped at 50 retained traces. A newly opened breaker can trigger an earlier
-sample. The first event counts. Re-enabling extraction evaluates pending
-work on the next event. Only covered traces are marked as processed.
-Empty or malformed advice, non-finite or out-of-range scores, and
-model-supplied trace provenance cannot replace existing advice or consume
-samples. Trace counts and publication times come from the host.
+Only operation name and category contribute to search and embeddings.
+Index jobs carry an ID and reload current identity and evidence. Publication
+rechecks the active parent, identity and update time. Backup staging applies
+the same visibility rule to full-text and pending vector state.
 
-Tool results and task output belong to traces. Recording an attempt never
-writes a strategy or changes its revision. A successful strategy publication
-updates search and embedding projections. Explicit task preferences have
-their own writer. Tool hints require structured strategy data.
+Migration `v81_l4_attempts` discards generated advice on tool and workflow
+rows, retires the sampling backlog and removes its search text and chunks.
+Affected active vectors require refreshed chunks before recall. Index rebuild
+prunes orphaned vectors. Downgrading restores only the former schema.
+Statistics and explicit user defaults retain their separate ownership.
 
 Every source-backed L4 update records an unbounded skill-to-event link in
 addition to the bounded source list on the visible skill row. Because a learned
@@ -78,7 +75,7 @@ same event from recreating or updating procedural state. This does not rewrite
 the separate authoritative runtime trace; retention and deletion of runtime
 execution truth remain governed by the runtime-trace domain.
 
-Hybrid strategy recall returns current procedural advice across sessions.
+Hybrid recall returns current operation statistics across sessions.
 A historical date applies to facts and summary periods. It does not imply
 that a skill existed or had its current behavior on that date. For an explicit
 source or domain filter, the service reads the full skill-to-event links
@@ -88,16 +85,6 @@ keyword paths skip disallowed skills before filling their fusion budgets.
 The service checks the selected skills again before reranking. A retained
 connection scope continues to restrict hybrid planning to original L1 events.
 
-`L4` vector index uses `skill` as the parent object and `chunk` as the retrieval unit.
-
-`L1` / `L2` / `L3` / `L4` vector write pipelines share a common embedding pipeline; each layer defines only its own text builder, chunk strategy, parent-table status writeback, and retrieval collapse logic.
-
-Examples:
-
-- Common workflow templates
-- Circuit-breaker states for unstable tools
-- Successful strategy templates for task categories
-- Context-dependent execution preferences
-- Explicit task-handling preferences stated by the user
-
----
+The L4 vector index uses the skill as the parent and the chunk as the
+retrieval unit. It shares the embedding pipeline with L1, L2 and L3. Each
+layer owns its text builder, chunking, parent status and result grouping.

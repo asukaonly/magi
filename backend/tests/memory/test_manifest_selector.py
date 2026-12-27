@@ -49,7 +49,7 @@ def _sample_payload() -> RetrievalPayload:
             {"summary_id": "s1", "content": "User exercises regularly", "period": "2024-W01"},
         ],
         l4_procedures=[
-            {"skill_id": "sk1", "optimized_prompt": "Search web for restaurant reviews"},
+            {"skill_id": "sk1", "skill_name": "web-search", "skill_category": "tool"},
         ],
     )
 
@@ -122,7 +122,7 @@ def test_manifest_candidates_bind_each_text_to_its_exact_payload_position():
         (("L2", "Alice [sleep]: rested"), ("l2_assertions", 0)),
         (("L2", "Field trip: Explored the coast"), ("l2_experiences", 0)),
         (("L3", "[2024-W01] User exercises regularly"), ("l3_reflections", 0)),
-        (("L4", "Search web for restaurant reviews"), ("l4_procedures", 0)),
+        (("L4", "web-search tool"), ("l4_procedures", 0)),
     ]
 
 

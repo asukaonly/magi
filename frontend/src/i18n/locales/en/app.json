@@ -2913,7 +2913,7 @@
         },
         "enable_l4": {
           "label": "Enable experience learning",
-          "description": "Learn reusable strategies from successes and failures to make AI increasingly helpful."
+          "description": "Keep task defaults you explicitly save and track tool success rates and failures."
         },
         "l0_checkpoint_interval_seconds": {
           "label": "Auto-save interval (seconds)"
@@ -2941,14 +2941,6 @@
         "l3_retention_days": {
           "label": "Review summary retention (days)",
           "description": "Ordinary review summaries older than this are eligible for cleanup; user-confirmed, pending, or experience-related summaries are kept."
-        },
-        "l4_skill_extraction_enabled": {
-          "label": "Learn strategies from execution history",
-          "description": "When off, Magi still records attempts and keeps learned strategies. When you turn it back on, the next attempt can use retained history."
-        },
-        "l4_strategy_extraction_threshold": {
-          "label": "Attempts before the first summary",
-          "description": "Choose 1–50. Frequent use can increase the interval. Repeated failures can trigger an earlier summary."
         },
         "l4_inactive_skill_retention_days": {
           "label": "Low-activity skill retention (days)",

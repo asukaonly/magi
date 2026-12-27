@@ -2745,20 +2745,6 @@
             "title": "Inactive Skill Retention Days",
             "type": "integer"
           },
-          "skill_extraction_enabled": {
-            "default": true,
-            "description": "Allow a model to extract strategies from recorded attempts.",
-            "title": "Skill Extraction Enabled",
-            "type": "boolean"
-          },
-          "strategy_extraction_threshold": {
-            "default": 5,
-            "description": "Base number of pending traces for adaptive strategy extraction.",
-            "maximum": 50,
-            "minimum": 1,
-            "title": "Strategy Extraction Threshold",
-            "type": "integer"
-          },
           "vectors_enabled": {
             "default": true,
             "title": "Vectors Enabled",
@@ -2766,8 +2752,6 @@
           }
         },
         "required": [
-          "skill_extraction_enabled",
-          "strategy_extraction_threshold",
           "enabled",
           "vectors_enabled",
           "inactive_skill_retention_days",

@@ -34,14 +34,12 @@ def build_skill_embedding_text(
     *,
     skill_name: str,
     skill_category: str,
-    optimized_prompt: str | None,
 ) -> str:
     return cast(
         str,
         build_l4_embedding_text(
             skill_name=skill_name,
             skill_category=skill_category,
-            optimized_prompt=optimized_prompt,
         ),
     )
 

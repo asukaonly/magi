@@ -333,8 +333,6 @@ class L4SourceEventGovernanceMixin:
                         circuit_breaker_success_count = 0,
                         optimized_prompt = NULL,
                         optimized_params = '{{}}',
-                        optimization_score = NULL,
-                        context_affinity = '{{}}',
                         source_event_ids = '[]',
                         last_used_at = NULL,
                         last_success_at = NULL,
@@ -343,7 +341,6 @@ class L4SourceEventGovernanceMixin:
                         embedding_profile_id = NULL,
                         embedding_chunk_count = 0,
                         last_embedded_at = NULL,
-                        pending_trace_count = 0,
                         deleted_at = COALESCE(deleted_at, ?),
                         updated_at = ?
                     WHERE skill_id IN ({placeholders})

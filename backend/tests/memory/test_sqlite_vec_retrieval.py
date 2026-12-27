@@ -194,12 +194,11 @@ async def test_l3_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "query, expected",
-    [("opaque-request-gamma", "browser.open"), ("opaque-request-beta", "calendar.create")],
+    [("opaque-request-gamma", "stress.browser.open"), ("opaque-request-beta", "calm.calendar.create")],
 )
 async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatch, query, expected):
     from magi.events.events import Event, EventLevel, EventTypes
     from magi.memory.event_contracts import normalize_runtime_event
-    from magi.memory.l4.learning.strategy import ExtractedStrategy
     from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
 
     store = L4ProceduralMemoryStore(
@@ -215,7 +214,7 @@ async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
                 Event(
                     type=EventTypes.ACTION_EXECUTED,
                     data={
-                        "action_type": "browser.open",
+                        "action_type": "stress.browser.open",
                         "success": True,
                         "execution_time": 0.3,
                         "optimized_prompt": "untrusted calm",
@@ -232,7 +231,7 @@ async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
                 Event(
                     type=EventTypes.ACTION_EXECUTED,
                     data={
-                        "action_type": "calendar.create",
+                        "action_type": "calm.calendar.create",
                         "success": True,
                         "execution_time": 0.2,
                         "optimized_prompt": "untrusted stress",
@@ -245,14 +244,9 @@ async def test_l4_store_uses_sqlite_vec_for_semantic_search(tmp_path, monkeypatc
             )
         )
 
-        # Only a validated, published strategy can contribute advice to a vector.
-        for skill_id, approach in ((browser, "browser stress workflow"), (calendar, "calm calendar workflow")):
-            snapshot = await store._skill_embedding_snapshot(skill_id=skill_id, display_skill_name="")
-            assert not snapshot["optimized_prompt"]
-            await store._persist_strategy(
-                skill_id=skill_id,
-                strategy=ExtractedStrategy(recommended_approach=approach, confidence=0.9),
-            )
+        for skill_id in (browser, calendar):
+            snapshot = await store._skill_embedding_snapshot(skill_id=skill_id)
+            assert "optimized_prompt" not in snapshot
 
         assert store._vector_index is not None
         search_calls = []

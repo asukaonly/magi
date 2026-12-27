@@ -280,7 +280,6 @@ class HeuristicRetrievalReranker(BaseRetrievalReranker):
             for part in [
                 str(item.get("skill_name") or "").strip(),
                 str(item.get("skill_category") or "").strip(),
-                str(item.get("optimized_prompt") or "").strip(),
             ]
             if part
         )

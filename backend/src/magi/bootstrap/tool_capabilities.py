@@ -225,17 +225,17 @@ class _HostMemoryQueryPort:
         from magi.memory.hybrid_retrieval.models import ConversationTurn
         return ConversationTurn(**kwargs)
 
-    async def get_tool_advisory(self, *, tool_names, task_context):
+    async def get_tool_advisory(self, *, tool_names: list[str]) -> list[dict[str, Any]]:
         """Read advisory data while keeping memory persistence host-owned."""
         try:
             from magi.memory.provider import get_unified_memory
             unified_memory = get_unified_memory()
         except Exception:
             return []
-        store = getattr(unified_memory, "l4", None)
+        store = unified_memory.l4
         if store is None:
             return []
-        return await store.get_tool_advisory(tool_names=tool_names, task_context=task_context)
+        return await store.get_tool_advisory(tool_names=tool_names)
 
 
 class _HostChatPort:

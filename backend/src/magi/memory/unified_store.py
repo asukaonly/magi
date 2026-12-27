@@ -442,7 +442,6 @@ class UnifiedMemoryStore(
             embedding_service=context.embedding_service,
             vector_index_factory=context.vector_indexes,
             memory_config_getter=context.memory_config_getter,
-            scenario_llm_pool=context.scenario_llm_pool,
             vector_enabled=context.tuning.enable_l4_vectors,
             async_embeddings=context.tuning.async_embeddings,
         )

@@ -26,7 +26,7 @@ from ..hybrid_retrieval.fts_utils import tokenize_for_fts
 from ..l3.retrieval.search import fts_backfill_row as l3_fts_backfill_row
 from ..l3.source_event_governance import active_summary_predicate
 from ..l4.retrieval.search import fts_backfill_row as l4_fts_backfill_row
-from ..l4.source_event_governance import active_skill_predicate
+from ..l4.source_event_governance import workflow_predicate
 from ..manual_entries.asset_types import MAX_UPLOAD_BYTES
 from .errors import MemoryPortabilityError
 from .models import VAULT_OPTIONAL_DATABASE_BY_PURPOSE, BackupManifest, VaultDatabaseTarget
@@ -431,9 +431,9 @@ def _rebuild_full_text_indexes(database_paths: Mapping[VaultDatabaseTarget, Path
             skill_rows = connection.execute(
                 f"""
                 SELECT skills.skill_id, skills.skill_name,
-                       skills.skill_category, skills.optimized_prompt
+                       skills.skill_category
                 FROM procedural_skills AS skills
-                WHERE {active_skill_predicate('skills')}
+                WHERE {workflow_predicate('skills')}
                 ORDER BY skills.skill_id
                 """
             ).fetchall()

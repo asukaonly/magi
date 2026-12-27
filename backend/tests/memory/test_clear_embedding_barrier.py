@@ -14,7 +14,6 @@ from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.l3.models import L3Candidate
 from magi.memory.l3.summary_store import L3SummaryStore
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
-from magi.memory.l4.learning.strategy import ExtractedStrategy
 from magi.memory.operation_barrier import AsyncOperationBarrier
 
 
@@ -72,9 +71,6 @@ async def _record_workflow(store, *, name, advice):
     ))
     skill_id = await store.record_memory_event(event)
     assert skill_id
-    await store._persist_strategy(
-        skill_id=skill_id, strategy=ExtractedStrategy(recommended_approach=advice, confidence=0.9),
-    )
     return skill_id
 
 
@@ -277,17 +273,9 @@ async def test_l4_embedding_worker_cancels_active_model_phase_and_drops_queued_i
     assert store._embedding_queue is not None
     store._embedding_worker = asyncio.create_task(store._run_embedding_worker())
 
-    def item(skill_id: str) -> dict[str, str | None]:
-        return {
-            "skill_id": skill_id,
-            "skill_name": skill_id,
-            "skill_category": "test",
-            "optimized_prompt": None,
-        }
-
-    await store._embedding_queue.put(item("old-active"))
+    await store._embedding_queue.put("old-active")
     await asyncio.wait_for(active_entered.wait(), timeout=1)
-    await store._embedding_queue.put(item("old-queued"))
+    await store._embedding_queue.put("old-queued")
 
     clear_entered = asyncio.Event()
 
@@ -305,7 +293,7 @@ async def test_l4_embedding_worker_cancels_active_model_phase_and_drops_queued_i
 
     store._embedding_worker = asyncio.create_task(store._run_embedding_worker())
     assert store._embedding_queue is not None
-    await store._embedding_queue.put(item("new"))
+    await store._embedding_queue.put("new")
     await asyncio.wait_for(new_processed.wait(), timeout=1)
     assert processed == ["new"]
     await store.abort_for_clear()
@@ -552,12 +540,7 @@ async def test_l4_slow_embedding_crosses_clear_without_restoring_old_skill(tmp_p
         )
         service.block_next = True
         stale_embedding = asyncio.create_task(
-            store._maybe_upsert_skill_embedding(
-                skill_id=old_skill_id,
-                skill_name="planning",
-                skill_category="workflow",
-                optimized_prompt=None,
-            )
+            store._maybe_upsert_skill_embedding(skill_id=old_skill_id)
         )
         await asyncio.wait_for(service.started.wait(), timeout=2.0)
 
@@ -607,17 +590,17 @@ async def test_l4_late_old_embedding_cannot_overwrite_newer_skill_version(tmp_pa
         assert skill_id is not None
         service.block_next = True
         stale_embedding = asyncio.create_task(
-            store._maybe_upsert_skill_embedding(
-                skill_id=skill_id,
-                skill_name="planning",
-                skill_category="workflow",
-                optimized_prompt=None,
-            )
+            store._maybe_upsert_skill_embedding(skill_id=skill_id)
         )
         await asyncio.wait_for(service.started.wait(), timeout=2.0)
 
-        updated_skill_id = await _record_workflow(store, name="planning", advice="coding")
-        assert updated_skill_id == skill_id
+        async with aiosqlite.connect(store.db_path) as db:
+            await db.execute(
+                "UPDATE procedural_skills SET skill_name='coding', updated_at=updated_at+1 WHERE skill_id=?",
+                (skill_id,),
+            )
+            await db.commit()
+        await store._maybe_upsert_skill_embedding(skill_id=skill_id)
         service.release.set()
         await asyncio.wait_for(stale_embedding, timeout=2.0)
 
