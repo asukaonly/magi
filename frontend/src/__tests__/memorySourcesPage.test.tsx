@@ -1766,6 +1766,7 @@ describe('source media through the detail route', () => {
     await waitFor(() => expect(memoryApi.getSourceRecords).toHaveBeenCalledTimes(2));
     expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
     expect(requests).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '查看图片 · Home bridge' })).toBeDisabled();
     const payload = multiAccountPayload();
     payload.sources[1] = { ...payload.sources[1], connection_revision: 4 };
     await act(async () => pending.resolve(payload as never));
@@ -1869,6 +1870,7 @@ describe('source media through the detail route', () => {
     expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
     await waitFor(() => expect(screen.queryByText('Home bridge')).toBeNull(), { timeout: 3000 });
     expect(await accountSwitch('Home')).toBeChecked();
+    await waitFor(() => expect(document.querySelector('[data-photo-reader]')).toHaveFocus());
     await user.click(await accountSwitch('Home'));
     expect(screen.queryByRole('switch')).toBeNull();
   });

@@ -104,7 +104,7 @@ export function SourceRecords({
     onLayoutChange?.(next);
   }
   return (
-    <section className="min-w-0 rounded-2xl bg-[hsl(var(--memory-panel-elevated)/0.58)] px-4 py-5 shadow-[0_16px_42px_hsl(var(--memory-shadow)/0.035)] sm:px-6">
+    <section tabIndex={-1} data-photo-reader className="min-w-0 rounded-2xl bg-[hsl(var(--memory-panel-elevated)/0.58)] px-4 py-5 shadow-[0_16px_42px_hsl(var(--memory-shadow)/0.035)] sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-lg font-semibold tracking-[-0.015em] text-[hsl(var(--memory-title))]">

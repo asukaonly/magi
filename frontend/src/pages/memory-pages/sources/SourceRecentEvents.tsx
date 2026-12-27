@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { ExternalLink, Trash2 } from 'lucide-react';
+import { ExternalLink, Image, Trash2 } from 'lucide-react';
 import type { L1Event } from '@/api/modules/memory';
 import type { SourceStatusItem } from '@/api/modules/sources';
 import { MemoryEvidenceButton, MemoryEvidenceDetail } from '@/components/memory/evidence/MemoryEvidenceButton';
@@ -29,14 +29,18 @@ function SourcePreview({ event, asset, title, date, grid, fail }: {
   event: string; asset: string; title: string; date: string; grid: boolean; fail: (ref: string) => void;
 }) {
   const { t } = useTranslation('app');
+  const suspended = useContext(TimelineMediaSuspended);
   const label = t('memory.sourcesPage.detail.enlarge', { title, date });
   return <PhotoViewer title={title} meta={date} trigger={
-    <Button variant="ghost" aria-label={label}
-      className={'h-auto cursor-zoom-in overflow-hidden p-0 ' + (grid ? 'aspect-4/3 w-full' : 'size-12 shrink-0')}>
-      <TimelineImage asset={asset} size={256} className="size-full object-cover" fail={fail} />
+    <Button variant="ghost" aria-label={label} disabled={suspended}
+      className={'h-auto cursor-zoom-in overflow-hidden p-0 disabled:bg-muted disabled:opacity-100 ' + (grid ? 'aspect-4/3 w-full' : 'size-12 shrink-0')}>
+      {suspended ? <Image aria-hidden className="size-4 text-muted-foreground" />
+        : <TimelineImage asset={asset} size={256} className="size-full object-cover" fail={fail} />}
     </Button>
   } actions={<MemoryEvidenceButton target={{ title, eventIds: [event] }} label={t('timeline.find.original')} />}>
-    <TimelineImage asset={asset} alt={title} className={photoPreviewClass} fail={fail} />
+    {suspended ? <p role="status" className="grid h-44 place-items-center rounded-lg bg-muted text-sm text-muted-foreground">
+      {t('memory.sourcesPage.detail.previewChecking')}
+    </p> : <TimelineImage asset={asset} alt={title} className={photoPreviewClass} fail={fail} />}
   </PhotoViewer>;
 }
 
