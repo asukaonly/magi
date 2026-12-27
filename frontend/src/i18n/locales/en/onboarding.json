@@ -293,6 +293,18 @@
     "chatAction": "Chat with me",
     "profileAction": "View profile",
     "createCustomTitle": "Create your own persona",
+    "creationMethod": {
+      "label": "Creation method",
+      "generate": "Generate from a sentence",
+      "freeform": "Write or paste"
+    },
+    "freeform": {
+      "placeholder": "Write or paste the full persona prompt here…",
+      "hint": "Magi uses your exact words for the persona. General rules and permissions for tools and memory stay the same. Sending a trial message shares the prompt with the model.",
+      "apply": "Use prompt and try chatting",
+      "edit": "Edit prompt"
+    },
+    "resumeDraft": "Resume your unfinished draft",
     "authoringLanguage": {
       "zh": "Draft language · Chinese",
       "en": "Draft language · English"
@@ -1248,6 +1260,7 @@
       "expertMissing": "Optional refinements: {{fields}}"
     },
     "validationIssues": {
+      "freeformLength": "The persona prompt cannot exceed 12,000 characters",
       "situationalShiftCount": "at least one situational shift",
       "situationalShiftShape": "complete situational shifts",
       "seriousClampRequired": "at least one serious-moment style clamp",
@@ -1257,6 +1270,7 @@
     },
     "fields": {
       "name": "Name",
+      "freeformPrompt": "Persona prompt",
       "age": "Age",
       "gender": "Gender",
       "description": "Description (for card)",

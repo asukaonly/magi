@@ -51,12 +51,21 @@ export function personaAuthoringLocale(
   return communicationLanguage === "auto" ? centerDefault : communicationLanguage;
 }
 
+export function generationInProgress(phase?: string): boolean {
+  return phase === "resolving" || phase === "verifying" || phase === "generating";
+}
+
 export const creationDraftSchema = z.object({
   draftId: z.string().min(1),
   authoringLocale: language.optional(),
   personaId: z.uuid(),
   phase: z.enum(["editing", "resolving", "reviewing", "verifying", "generating", "failed"]),
   description: z.string(),
+  freeform: z.object({
+    active: z.boolean(),
+    name: z.string(),
+    text: z.string(),
+  }).optional(),
   resolution: personaIntentResolutionSchema.optional(),
   reference: z.object({
     candidateId: z.string().optional(),
@@ -89,8 +98,9 @@ export const creationDraftSchema = z.object({
   generationJobId: z.string().min(1).optional(),
   editingPersonaSlug: z.string().min(1).optional(),
   revision,
-});
+}).refine((draft) => !draft.freeform?.active || !generationInProgress(draft.phase));
 export type PersonaCreationDraft = z.infer<typeof creationDraftSchema>;
+export type FreeformDraft = NonNullable<PersonaCreationDraft["freeform"]>;
 export type EditablePersonaReference = PersonaCreationDraft["reference"];
 
 export type FakeIpCompatibilityRetry =

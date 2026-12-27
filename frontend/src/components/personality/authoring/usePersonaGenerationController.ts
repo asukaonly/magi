@@ -17,6 +17,7 @@ import {
   canConfirmReference,
   buildGenerationIntent,
   createStableId,
+  generationInProgress,
   type PersonaCreationDraft,
   type GeneratedPersonaDraft,
 } from "./personaCreationModel";
@@ -264,15 +265,12 @@ export function usePersonaGenerationController({
   const handleResolveOrGenerate = useCallback(async () => {
     const sourceDraft = creationDraftRef.current;
     const description = sourceDraft?.description.trim() || "";
-    const isGenerating =
-      sourceDraft?.phase === "resolving" ||
-      sourceDraft?.phase === "verifying" ||
-      sourceDraft?.phase === "generating";
     if (
       !sourceDraft ||
+      sourceDraft.freeform?.active ||
       disabled ||
       !description ||
-      isGenerating ||
+      generationInProgress(sourceDraft.phase) ||
       submissionOwnerRef.current !== null
     ) {
       return;
@@ -464,10 +462,7 @@ export function usePersonaGenerationController({
   }, [beginOperation, isActiveOperation]);
 
   const creationDraft = state.creationDraft;
-  const generating =
-    creationDraft?.phase === "resolving" ||
-    creationDraft?.phase === "verifying" ||
-    creationDraft?.phase === "generating";
+  const generating = generationInProgress(creationDraft?.phase);
   const creationNeedsConfirmation =
     creationDraft?.phase === "reviewing" ||
     creationDraft?.phase === "failed";
@@ -488,6 +483,7 @@ export function usePersonaGenerationController({
       dispatch({ type: "setDescriptionExpanded", value }),
     startNewCreation: editor.startNewCreation,
     cancelCreation: editor.cancelCreation,
+    updateFreeform: editor.updateFreeform,
     editDescription: editor.editDescription,
     chooseManualSource: editor.chooseManualSource,
     updateReference: editor.updateReference,

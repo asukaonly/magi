@@ -9,6 +9,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 import { ChevronDown, Eye } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { isFreeform } from '@/components/personality/authoring/freeform';
 import type {
   ClosenessGrowth,
   PersonaRegister,
@@ -287,6 +288,15 @@ export function PersonaProfilePanel({ config }: PersonaProfilePanelProps): JSX.E
     },
     [shouldReduceMotion],
   );
+
+  if (isFreeform(config)) {
+    return (
+      <div data-testid="persona-profile-panel" className="min-h-0 flex-1 overflow-y-auto rounded-xl bg-muted/25 p-6">
+        <h3 className="mb-3 text-sm font-medium text-muted-foreground">{t('personality.fields.freeformPrompt')}</h3>
+        <p className="whitespace-pre-wrap wrap-anywhere leading-7">{identity.identity_statement}</p>
+      </div>
+    );
+  }
 
   return (
     <div

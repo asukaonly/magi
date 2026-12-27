@@ -17,7 +17,9 @@ import { usePersonaGenerationController } from "@/components/personality/authori
 import { usePersonaPreviewConversation } from "./persona-preview/usePersonaPreviewConversation";
 import { PreviewAvatar } from "./persona-preview/PersonaPreviewPrimitives";
 import { PersonaPicker } from "./persona-preview/PersonaPicker";
-import { PersonaCreationPanel } from "@/components/personality/authoring/PersonaCreationPanel";
+import { createFreeformPersona, isFreeform } from "@/components/personality/authoring/freeform";
+import { isReadyPersonaConfig } from "@/utils/personaValidation";
+import { OnboardingPersonaCreator } from "./persona-preview/OnboardingPersonaCreator";
 import { PersonaPreviewDetail } from "./persona-preview/PersonaPreviewDetail";
 import type { PersonaPreviewRoute } from "./persona-preview/personaPreviewRoute";
 import { ONBOARDING_TITLE_CLASS } from "./onboardingStyles";
@@ -154,7 +156,48 @@ export function PersonaPreviewChat({
     startNewCreation,
     cancelCreation,
     editCustomReference,
+    updateFreeform,
   } = generation;
+
+  const applyFreeform = () => {
+    const draft = generation.creationDraftRef.current;
+    if (!draft?.freeform?.active || disabled || generating) return;
+    const source = draftsRef.current.find((item) => item.personaId === draft.personaId);
+    const { name, text } = draft.freeform;
+    const config = createFreeformPersona(name, text, source?.config);
+    if (!isReadyPersonaConfig(config)) return;
+    if (source && isFreeform(source.config) && source.config.name === name &&
+        source.config.identity_core.identity_statement === text) {
+      onActiveSeedChange(source.slug);
+      changeRoute("chat");
+    } else {
+      handleGenerated({
+        personaId: draft.personaId,
+        name,
+        description: config.description,
+        config,
+        revision: draft.revision,
+        authoringLocale: generation.authoringLocale,
+      }, draft.editingPersonaSlug);
+    }
+    cancelCreation();
+  };
+
+  const editCustomPersona = (draft: CustomPersonaDraft, refresh = false) => {
+    if (creationDraft?.editingPersonaSlug === draft.slug && !refresh) {
+      handleEditRequested();
+    } else if (!isFreeform(draft.config)) {
+      editCustomReference(draft, refresh);
+    } else {
+      updateFreeform({
+        active: true,
+        name: draft.config.name,
+        text: draft.config.identity_core.identity_statement,
+      }, draft);
+    }
+  };
+  const hasOtherDraft = creationDraft && creationDraft.editingPersonaSlug !== activeItem?.slug &&
+    (creationDraft.freeform?.text || creationDraft.freeform?.name || creationDraft.description);
 
   useEffect(() => {
     if (
@@ -287,7 +330,8 @@ export function PersonaPreviewChat({
           ) : (
             <h1 className={ONBOARDING_TITLE_CLASS}>
               {stage === 'detail' && mode === 'create'
-                ? t('personaPreview.createCustomTitle')
+                ? t(creationDraft?.editingPersonaSlug && creationDraft.freeform?.active
+                  ? 'personaPreview.freeform.edit' : 'personaPreview.createCustomTitle')
                 : t('steps.personaPreview')}
             </h1>
           )}
@@ -357,7 +401,7 @@ export function PersonaPreviewChat({
             shouldReduceMotion={shouldReduceMotion}
             onSelect={onActiveSeedChange}
             onEnter={enterPersona}
-            onCreate={startNewCreation}
+            onCreate={creationDraft ? handleEditRequested : startNewCreation}
           />
         ) : (
           <motion.div
@@ -375,9 +419,10 @@ export function PersonaPreviewChat({
       {/* Detail: either the preview chat or the custom-persona composer.
           人格切换统一回到 picker 完成,这里不再有左侧 rail。 */}
       {mode === "create" ? (
-        <PersonaCreationPanel
+        <OnboardingPersonaCreator
           controller={generation}
           shouldReduceMotion={shouldReduceMotion}
+          onApplyFreeform={applyFreeform}
           onCancel={() => {
             changeRoute("picker");
             cancelCreation();
@@ -398,7 +443,8 @@ export function PersonaPreviewChat({
               void loadPresetProfile(activeItem, true);
             }
           }}
-          onEditReference={editCustomReference}
+          onEdit={editCustomPersona}
+          onResumeDraft={hasOtherDraft ? handleEditRequested : undefined}
         />
       )}
       </fieldset>

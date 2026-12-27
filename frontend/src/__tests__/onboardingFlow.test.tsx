@@ -35,10 +35,11 @@ import {
   type HistoryImportJob,
 } from "@/api/modules/historyImports";
 import { messagesApi } from "@/api/modules/messages";
-import { personasApi } from "@/api/modules/personas";
+import { personasApi, type PersonalityConfig } from "@/api/modules/personas";
 import { pluginsApi } from "@/api/modules/plugins";
 import * as systemSuggestions from "@/api/modules/systemSuggestions";
 import OnboardingFlow from "@/components/onboarding/OnboardingFlow";
+import { createFreeformPersona } from "@/components/personality/authoring/freeform";
 import type { DemoVisitProps } from '@/components/demo/visit';
 import { FIRST_CONTEXT_QUESTION_IDS } from "@/domain/chat/first-context";
 import { useConversationStore } from "@/stores/conversation-store";
@@ -286,7 +287,7 @@ function deferred<T>(): {
   return { promise, resolve };
 }
 
-const generatedPersonaDetail = (config: ReturnType<typeof generatedPersonaConfig>, updatedAt = 14) => ({
+const generatedPersonaDetail = (config: PersonalityConfig, updatedAt = 14) => ({
   success: true,
   message: "ok",
   data: {
@@ -2887,6 +2888,49 @@ describe("OnboardingFlow (linear 5-step)", () => {
     expect(personasApi.setActive).toHaveBeenCalledTimes(1);
   });
 
+  it("saves and revises a handwritten persona under one ID without generation or a trial request", async () => {
+    const user = userEvent.setup();
+    localStorageMock.getItem.mockReturnValue(null);
+    vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(CUSTOM_PERSONA_ID);
+    const prompt = "  小城的园艺师。\n少用比喻。  ";
+    const initial = createFreeformPersona("青", prompt);
+    const revised = createFreeformPersona("青", prompt + "少提问。");
+    const created = vi.spyOn(personasApi, "create").mockResolvedValue(generatedPersonaDetail(initial));
+    const updated = vi.spyOn(personasApi, "update").mockResolvedValue(generatedPersonaDetail(revised, 15));
+    const generate = vi.spyOn(personasApi, "generateWithProgress").mockRejectedValue(new Error("Unexpected generation"));
+    render(<OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: "a".repeat(64) }} />);
+    await enterPersonaStep(user);
+    await user.click(screen.getByTestId("persona-create-custom"));
+    await user.click(screen.getByRole("radio", { name: "personaPreview.creationMethod.freeform" }));
+    await user.type(screen.getByLabelText("personality.fields.name"), "青");
+    await user.click(screen.getByLabelText("personality.fields.freeformPrompt"));
+    await user.paste(prompt);
+    expect(screen.getByRole("button", { name: "actions.next" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "personaPreview.freeform.apply" }));
+    expect(created).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "actions.next" }));
+    await screen.findByText("firstContext.title");
+    expect(created).toHaveBeenCalledWith({
+      persona_id: CUSTOM_PERSONA_ID, slug: `onboarding-custom-${CUSTOM_PERSONA_ID}`,
+      locale: "zh", config_json: JSON.stringify(initial), reference_dossier: undefined,
+    });
+    await user.click(screen.getByRole("button", { name: "actions.previous" }));
+    await user.click(await screen.findByRole("button", { name: "personaPreview.freeform.edit" }));
+    expect(screen.getByLabelText("personality.fields.freeformPrompt")).toHaveValue(prompt);
+    await user.type(screen.getByLabelText("personality.fields.freeformPrompt"), "少提问。");
+    await user.click(screen.getByRole("button", { name: "personaPreview.freeform.apply" }));
+    await user.click(screen.getByRole("button", { name: "actions.next" }));
+    await screen.findByText("firstContext.title");
+    expect(created).toHaveBeenCalledTimes(1);
+    expect(updated).toHaveBeenCalledWith(CUSTOM_PERSONA_ID, {
+      expected_updated_at: 14, config_json: JSON.stringify(revised), reference_dossier: null,
+    });
+    expect(personasApi.setActive).toHaveBeenLastCalledWith(CUSTOM_PERSONA_ID);
+    expect(personasApi.resolveGenerationIntent).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+    expect(streamChatPreviewMock).not.toHaveBeenCalled();
+  });
+
   it("updates the stored version when returning to adjust a custom persona", async () => {
     const user = userEvent.setup();
     localStorageMock.getItem.mockReturnValue(null);
@@ -3137,6 +3181,7 @@ describe("OnboardingFlow (linear 5-step)", () => {
     await user.click(screen.getByTestId("persona-custom-generate"));
 
     // Footer Next is disabled while the generation is in flight...
+    expect(screen.getByRole("radio", { name: "personaPreview.creationMethod.freeform" })).toBeDisabled();
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "actions.next" }),
@@ -3147,6 +3192,8 @@ describe("OnboardingFlow (linear 5-step)", () => {
     expect(
       screen.getByRole("button", { name: "actions.next" }),
     ).toBeDisabled();
+    await user.click(screen.getByTestId("persona-create-custom"));
+    expect(screen.getByRole("radio", { name: "personaPreview.creationMethod.freeform" })).toBeDisabled();
 
     // ...and re-enabled once it resolves.
     resolveGen({

@@ -293,6 +293,18 @@
     "chatAction": "和我聊聊",
     "profileAction": "看看简介",
     "createCustomTitle": "创建你自己的人格",
+    "creationMethod": {
+      "label": "创建方式",
+      "generate": "一句话生成",
+      "freeform": "自己写或粘贴"
+    },
+    "freeform": {
+      "placeholder": "在这里写下或粘贴完整的人格设定…",
+      "hint": "原文会直接用作人格设定，通用规则、工具和记忆权限保持不变。发送试聊消息时，原文会随消息发给模型。",
+      "apply": "使用原文并试聊",
+      "edit": "编辑原文"
+    },
+    "resumeDraft": "继续编辑未完成的草稿",
     "authoringLanguage": {
       "zh": "设定语言 · 中文",
       "en": "设定语言 · 英文"
@@ -1248,6 +1260,7 @@
       "expertMissing": "可继续完善：{{fields}}"
     },
     "validationIssues": {
+      "freeformLength": "人格原文不能超过 12,000 个字符",
       "situationalShiftCount": "至少一条情境变化",
       "situationalShiftShape": "完整的情境变化",
       "seriousClampRequired": "至少一条严肃场景收敛规则",
@@ -1257,6 +1270,7 @@
     },
     "fields": {
       "name": "名称",
+      "freeformPrompt": "人格原文",
       "age": "年龄",
       "gender": "性别",
       "description": "描述（卡片展示）",

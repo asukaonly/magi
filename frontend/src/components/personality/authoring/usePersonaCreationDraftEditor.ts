@@ -10,8 +10,11 @@ import {
   type EditablePersonaReference,
   createEmptyCreationDraft,
   createReferenceEditDraft,
+  generationInProgress,
   updateCreationDescription,
+  type CustomPersonaDraft,
   type EditablePersonaDraft,
+  type FreeformDraft,
   type PersonaCreationDraft,
 } from "./personaCreationModel";
 
@@ -84,6 +87,29 @@ export function usePersonaCreationDraftEditor({
     publishDraft(null);
     resetFeedback();
   }, [publishDraft, resetFeedback, supersedeOperation]);
+
+  const updateFreeform = useCallback(
+    (freeform: FreeformDraft, source?: CustomPersonaDraft) => {
+      const current = creationDraftRef.current;
+      if (generationInProgress(current?.phase)) return;
+      if (source) {
+        supersedeOperation();
+        resetFeedback();
+        publishDraft({
+          ...createEmptyCreationDraft(),
+          personaId: source.personaId,
+          authoringLocale: source.authoringLocale,
+          editingPersonaSlug: source.slug,
+          revision: (source.revision ?? 1) + 1,
+          freeform,
+        });
+        onEditRequested?.();
+      } else {
+        publishDraft({ ...(current ?? createEmptyCreationDraft()), freeform });
+      }
+    },
+    [creationDraftRef, onEditRequested, publishDraft, resetFeedback, supersedeOperation],
+  );
 
   const editDescription = useCallback(
     (description: string) => {
@@ -241,6 +267,7 @@ export function usePersonaCreationDraftEditor({
     editCustomReference,
     startNewCreation,
     cancelCreation,
+    updateFreeform,
     editDescription,
     chooseManualSource,
     updateReference,

@@ -1,5 +1,6 @@
 import { DEFAULT_PERSONALITY_CONFIG } from "@/api/modules/personas";
 import { createEmptyCreationDraft } from "@/components/personality/authoring/personaCreationModel";
+import { createFreeformPersona } from "@/components/personality/authoring/freeform";
 import { centerStorageKey } from '@/runtime/center-storage';
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SYSTEM_CONFIG } from "../api/modules/config";
@@ -258,6 +259,33 @@ describe("onboarding progress restoration", () => {
     expect(restored.customPersonas).toEqual([]);
     expect(restored.personaCreationDraft).toBeNull();
     expect(restored.seedSlug).toBe("qihao");
+  });
+
+  it("restores a handwritten edit separately from its accepted draft and rejects a conflicting job", () => {
+    const state = restoreOnboardingProgress(null, DEFAULT_SYSTEM_CONFIG, null);
+    const created = createEmptyCreationDraft();
+    const slug = `onboarding-custom-${created.personaId}`;
+    const config = createFreeformPersona("青", "安静。\n善于倾听。");
+    state.customPersonas = [{
+      slug, personaId: created.personaId, config, name: config.name,
+      description: "", revision: 1, saved: { updatedAt: 14, revision: 1 },
+    }];
+    state.personaPreviewRoute = "create";
+    state.personaCreationDraft = {
+      ...created, editingPersonaSlug: slug, revision: 2,
+      freeform: { active: true, name: "青", text: "安静。\n善于倾听。  \n不打断对方。" },
+    };
+    const restored = restoreOnboardingProgress(
+      sanitizeStoredOnboardingProgress(serializeOnboardingProgress(state)), DEFAULT_SYSTEM_CONFIG, null,
+    );
+    expect(restored.personaCreationDraft).toEqual(state.personaCreationDraft);
+    expect(restored.customPersonas).toEqual(state.customPersonas);
+    expect(restored.personaPreviewRoute).toBe("create");
+    state.personaCreationDraft.phase = "generating";
+    state.personaCreationDraft.generationJobId = "conflicting-job";
+    const conflicting = restoreOnboardingProgress(serializeOnboardingProgress(state), DEFAULT_SYSTEM_CONFIG, null);
+    expect(conflicting.personaCreationDraft).toBeNull();
+    expect(conflicting.customPersonas).toEqual(state.customPersonas);
   });
 
   it("keeps a retained draft inactive when no persona subview was saved", () => {

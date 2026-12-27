@@ -1,9 +1,10 @@
 import { PersonaReferenceSummary } from "@/components/personality/authoring/PersonaReferenceSummary";
+import { isFreeform } from "@/components/personality/authoring/freeform";
 import type { CustomPersonaDraft } from "@/components/personality/authoring/personaCreationModel";
 import { Input } from '@/components/ui/input';
 import { useRef, type RefObject } from "react";
 import { shouldSubmitOnEnter } from '@/utils/keyboard';
-import { Loader2 } from "lucide-react";
+import { Loader2, PencilLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import type { LanguageCode } from "@/api/modules/config";
@@ -27,7 +28,8 @@ interface PersonaPreviewDetailProps {
   transcriptScrollRef: RefObject<HTMLDivElement>;
   conversation: PersonaPreviewConversationController;
   onRetryProfile: () => void;
-  onEditReference: (
+  onResumeDraft?: () => void;
+  onEdit: (
     draft: CustomPersonaDraft,
     forceResearchRefresh?: boolean,
   ) => void;
@@ -43,10 +45,12 @@ export function PersonaPreviewDetail({
   transcriptScrollRef,
   conversation,
   onRetryProfile,
-  onEditReference,
+  onEdit,
+  onResumeDraft,
 }: PersonaPreviewDetailProps): JSX.Element {
   const { t } = useTranslation("onboarding");
   const customDraft = item?.customDraft;
+  const freeform = customDraft && isFreeform(customDraft.config);
   const composing = useRef(false);
   const composingAdjustment = useRef(false);
   const {
@@ -65,8 +69,22 @@ export function PersonaPreviewDetail({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      {customDraft && (
-        <PersonaReferenceSummary draft={customDraft} onEdit={(refresh) => onEditReference(customDraft, refresh)} />
+      {customDraft && onResumeDraft && (
+        <button type="button" className="self-start text-sm text-primary hover:underline" onClick={onResumeDraft}>
+          {t("personaPreview.resumeDraft")}
+        </button>
+      )}
+      {customDraft && !onResumeDraft && freeform && (
+        <button type="button" onClick={() => onEdit(customDraft)} disabled={busy}
+          className="flex items-center gap-1.5 self-start text-sm text-primary hover:underline disabled:opacity-50">
+          <PencilLine className="size-4" aria-hidden="true" />
+          {t("personaPreview.freeform.edit")}
+        </button>
+      )}
+      {customDraft && !freeform && (!onResumeDraft || customDraft.intent?.reference) && (
+        <fieldset disabled={Boolean(onResumeDraft)} className="min-w-0">
+          <PersonaReferenceSummary draft={customDraft} onEdit={(refresh) => onEdit(customDraft, refresh)} />
+        </fieldset>
       )}
 
       {mode === "profile" ? (
@@ -186,7 +204,7 @@ export function PersonaPreviewDetail({
 
           <PersonaPreviewStarterChips locale={locale} onPick={setDraft} />
 
-          {item?.customDraft ? (
+          {customDraft && !freeform ? (
             <div
               data-testid="persona-adjustment-panel"
               className="rounded-lg border border-border/55 bg-muted/20 p-3"

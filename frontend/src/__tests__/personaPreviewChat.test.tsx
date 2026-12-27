@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   PersonaPreviewChat,
   type CustomPersonaDraft,
+  type PersonaCreationDraft,
 } from '../components/onboarding/PersonaPreviewChat';
+import { createEmptyCreationDraft, creationDraftSchema } from '../components/personality/authoring/personaCreationModel';
+import { createFreeformPersona, FREEFORM_LIMIT } from '../components/personality/authoring/freeform';
 import {
   buildPreviewHistory,
   PREVIEW_HISTORY_TURN_LIMIT,
@@ -166,6 +169,97 @@ describe('PersonaPreviewChat', () => {
     await user.click(screen.getByRole('button', { name: 'personaPreview.cancelCreate' }));
     expect(await screen.findByTestId('persona-pick-nova')).toBeInTheDocument();
     expect(screen.queryByTestId('persona-custom-description')).not.toBeInTheDocument();
+  });
+
+  it('retains both inputs across method changes and reload, without starting generation or research', async () => {
+    const user = userEvent.setup();
+    const onCreationDraftChange = vi.fn<(value: PersonaCreationDraft | null) => void>();
+    const generate = vi.spyOn(personasApi, 'generateWithProgress').mockRejectedValue(new Error('Unexpected generation'));
+    const { unmount } = renderPersonaPreview({ previews, stayInPicker: true, onCreationDraftChange });
+    await user.click(screen.getByTestId('persona-create-custom'));
+    await user.type(screen.getByTestId('persona-custom-description'), 'A quiet gardener');
+    await user.click(screen.getByRole('radio', { name: 'personaPreview.creationMethod.freeform' }));
+    expect(screen.queryByTestId('persona-custom-generate')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('persona-reference-manual')).not.toBeInTheDocument();
+    const prompt = screen.getByLabelText('personality.fields.freeformPrompt');
+    const apply = screen.getByRole('button', { name: 'personaPreview.freeform.apply' });
+    expect(apply).toBeDisabled();
+    await user.type(screen.getByLabelText('personality.fields.name'), '柳');
+    fireEvent.change(prompt, { target: { value: '  \n  ' } });
+    expect(apply).toBeDisabled();
+    const full = '🌱'.repeat(FREEFORM_LIMIT);
+    fireEvent.change(prompt, { target: { value: full + 'x' } });
+    expect(prompt).toHaveValue(full + 'x');
+    expect(screen.getByRole('alert')).toHaveTextContent('personality.validationIssues.freeformLength');
+    expect(apply).toBeDisabled();
+    fireEvent.change(prompt, { target: { value: full } });
+    expect(apply).toBeEnabled();
+    const text = '  每晚去屋顶看星星。\n\n留出回答的空间。  ';
+    fireEvent.change(prompt, { target: { value: text } });
+    await user.click(screen.getByRole('radio', { name: 'personaPreview.creationMethod.generate' }));
+    expect(screen.getByTestId('persona-custom-description')).toHaveValue('A quiet gardener');
+    await user.click(screen.getByRole('radio', { name: 'personaPreview.creationMethod.freeform' }));
+    const saved = creationDraftSchema.parse(onCreationDraftChange.mock.calls.at(-1)?.[0]);
+    unmount();
+    renderPersonaPreview({ previews, initialCreationDraft: saved });
+    expect(screen.getByLabelText('personality.fields.name')).toHaveValue('柳');
+    expect(screen.getByLabelText('personality.fields.freeformPrompt')).toHaveValue(text);
+    expect(screen.getByRole('radio', { name: 'personaPreview.creationMethod.freeform' })).toBeChecked();
+    expect(personasApi.resolveGenerationIntent).not.toHaveBeenCalled();
+    expect(personasApi.verifyReferenceIdentity).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+    expect(mockStream).not.toHaveBeenCalled();
+  });
+
+  it('tries the exact prompt only on send and reopens the same persona without an AI edit', async () => {
+    const user = userEvent.setup();
+    const initial = createEmptyCreationDraft();
+    const text = '  Quiet and precise.\n\nTalk about 🌱.  ';
+    const onCustomPersonasChange = vi.fn<(drafts: CustomPersonaDraft[]) => void>();
+    renderPersonaPreview({
+      previews, onCustomPersonasChange,
+      initialCreationDraft: {
+        ...initial, description: 'Unrelated generation idea',
+        freeform: { active: true, name: 'Ivy', text },
+      },
+    });
+    await user.click(screen.getByRole('button', { name: 'personaPreview.freeform.apply' }));
+    const draft = onCustomPersonasChange.mock.calls[0][0][0];
+    expect(draft).toMatchObject({ name: 'Ivy', personaId: initial.personaId, authoringLocale: 'zh', revision: 1 });
+    expect(draft.config).toEqual(createFreeformPersona('Ivy', text));
+    expect(draft.intent).toBeUndefined();
+    expect(draft.referenceDossier).toBeUndefined();
+    expect(draft.originalDescription).toBeUndefined();
+    expect(mockStream).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('persona-adjustment-panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('persona-reference-manual')).not.toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText(/composerPlaceholder/i), 'Hello{Enter}');
+    expect(await screen.findByText('hello world')).toBeInTheDocument();
+    expect(mockStream).toHaveBeenCalledWith(expect.objectContaining({
+      persona_override: draft.config, seed_slug: undefined, history: [],
+    }));
+    await user.click(screen.getByTestId('persona-mode-profile'));
+    expect(screen.getByTestId('persona-profile-panel').textContent).toContain(text);
+    expect(screen.queryByTestId('persona-profile-section-voice')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'personaPreview.freeform.edit' }));
+    expect(screen.getByLabelText('personality.fields.freeformPrompt')).toHaveValue(text);
+    await user.click(screen.getByRole('button', { name: 'personaPreview.freeform.apply' }));
+    expect(screen.getByText('hello world')).toBeInTheDocument();
+    expect(onCustomPersonasChange).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'personaPreview.freeform.edit' }));
+    await user.type(screen.getByLabelText('personality.fields.freeformPrompt'), 'One more line.');
+    await user.click(screen.getByTestId('persona-back-to-picker'));
+    await user.click(screen.getByTestId(`persona-chat-${draft.slug}`));
+    await user.click(screen.getByRole('button', { name: 'personaPreview.freeform.edit' }));
+    expect(screen.getByLabelText('personality.fields.freeformPrompt')).toHaveValue(text + 'One more line.');
+    await user.click(screen.getByRole('button', { name: 'personaPreview.freeform.apply' }));
+    expect(onCustomPersonasChange).toHaveBeenLastCalledWith([{
+      ...draft, revision: 2, config: createFreeformPersona('Ivy', text + 'One more line.'),
+    }]);
+    expect(screen.queryByText('hello world')).not.toBeInTheDocument();
+    expect(personasApi.resolveGenerationIntent).not.toHaveBeenCalled();
+    expect(personasApi.verifyReferenceIdentity).not.toHaveBeenCalled();
+    expect(mockStream).toHaveBeenCalledTimes(1);
   });
 
   it('renders a picker card for every seed preview', () => {
