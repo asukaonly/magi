@@ -7,6 +7,7 @@ import { parseChatSession, parseConversationHistory, parseSessionList } from '..
  */
 import { api, unwrapGatewayPayload } from '../client';
 import { DEFAULT_USER_ID } from '@/constants';
+import type { RecordSelection } from '@/domain/chat/record-selection';
 import type { ReplyFeedbackScope } from '@/domain/chat/reply-feedback';
 import type { RecallFeedbackRequest } from '@/domain/chat/recall-feedback';
 import { captureClientEnvironment, type ClientEnvironment } from '../client-environment';
@@ -33,6 +34,7 @@ export interface OnboardingPrecondition {
 
 export interface UserMessageRequest {
   delivery_targets?: EndpointRef[];
+  record_selection?: RecordSelection;
   personal_task_id?: string;
   message: string;
   user_id?: string;

@@ -65,6 +65,8 @@ class PersonalRetrievalService:
             return []
         candidates = []
         for candidate in self.registry.list_queryable_sources(domain=scope.domain or None):
+            if use and use.records and (candidate.connection_id, candidate.source.source_id) not in use.records.targets:
+                continue
             spec = self.registry.get_spec(candidate.source_id)
             connection = self.get_connection(candidate.connection_id)
             if connection is None:
@@ -192,6 +194,11 @@ class PersonalRetrievalService:
                 raise PermissionError("No private memory grant for this recipient")
             await use.recheck()
         native_only = bool(use and not use.allows_external)
+        records = use.records if use else None
+        if records:
+            if retrieval_policy == "verify_source":
+                raise PermissionError("This turn is restricted to saved records")
+            retrieval_policy = "memory_only"
         if native_only:
             if retrieval_policy == "verify_source" or any(explicit.model_dump().values()):
                 raise PermissionError("External records require an explicit owner request")
@@ -209,15 +216,24 @@ class PersonalRetrievalService:
         source_boundary = None
         if explicit.domain or explicit.provider or explicit.account:
             source_boundary = self._retained_scope(explicit, self.candidates(explicit))
+        if records and use:
+            narrower = source_boundary
+            source_boundary = RetainedSourceScope(
+                ("turn", use.cache_partition, *(narrower.key if narrower else ())),
+                lambda event: use.allows_event(event) and (narrower is None or narrower.allows(event)),
+            )
         # Queryable providers are a subset of the retained sources. Preserve
         # caller filters and check each original under the bound scope.
         with (
             bind_retained_scope(source_boundary), timing_scope() as durations,
             capture_structured_dependencies() as dependencies,
         ):
-            payload = await self._read_local(
-                local_request, boundary=boundary, cancellation=cancellation, dependencies=dependencies,
-            )
+            if records and native_only and not records.selection.include_chat:
+                payload = RetrievalPayload(trace={"outside_record_selection": True})
+            else:
+                payload = await self._read_local(
+                    local_request, boundary=boundary, cancellation=cancellation, dependencies=dependencies,
+                )
             if payload is None:
                 return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}
             if payload.trace.get("local_retrieval_incomplete"):
@@ -225,18 +241,19 @@ class PersonalRetrievalService:
         if use:
             await use.recheck()
         shape = parse_recall_shape(payload.trace.get("recall_shape"))
-        scope = SourceScope() if native_only else SourceScope(
+        scope = explicit if records or native_only else SourceScope(
             domain=explicit.domain or (shape.domain_hint if shape.domain_hint != "unknown" else ""),
             provider=explicit.provider or shape.provider_hint,
             account=explicit.account or shape.account_hint,
             object_id=explicit.object_id, thread_id=explicit.thread_id,
         )
-        selected = [] if native_only else self.candidates(scope)
+        selected = [] if native_only or records else self.candidates(scope)
         # Semantic domain hints choose follow-up, while explicitly named sources constrain evidence.
         restricted = bool(explicit.domain or scope.provider or scope.account or scope.object_id or scope.thread_id)
-        if restricted:
+        if restricted and not records:
             authority = scope.model_copy(update={"domain": explicit.domain})
             source_boundary = self._retained_scope(authority, self.candidates(authority))
+        if source_boundary:
             structured = payload.structured_results
             payload = await source_boundary.restrict_verified(
                 payload, memory=self.memory, request=local_request,
@@ -245,7 +262,7 @@ class PersonalRetrievalService:
                 payload.structured_results = structured
         if not payload.structured_results:
             dependencies.clear()
-        names = {} if native_only else await self._canonical_names(payload)
+        names = {} if native_only or records else await self._canonical_names(payload)
         recall = asdict(project_historical_recall(
             payload=payload, request=local_request, canonical_names=names,
         ))
@@ -367,7 +384,7 @@ class PersonalRetrievalService:
                                     "unqueried_count": len(selected) - self.max_sources})
         elif needs_source:
             reports.append({"satisfied": False, "complete": False,
-                            "reason": "native_chat_only" if native_only else "memory_only"})
+                            "reason": "native_chat_only" if native_only and not records else "memory_only"})
         await check_cancellation(cancellation)
         if not await self.governance.unchanged(boundary):
             return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}
@@ -579,6 +596,21 @@ class PersonalRetrievalService:
         if use:
             await use.recheck()
         access = retrieval_access(recall, native_only=native_only, policy=retrieval_policy, reports=reports)
+        if records:
+            access.update(
+                permitted="selected_records", include_chat=records.selection.include_chat,
+                selected_sources=len(records.selection.sources), available_sources=len(records.targets),
+                start=records.selection.start, end=records.selection.end,
+            )
+            if payload.trace.get("outside_record_selection"):
+                access["checked"] = []
+            if len(records.targets) != len(records.selection.sources):
+                recall["coverage"].update(kind="partial", can_claim_total=False, total_count=None,
+                                          reason="selected_source_unavailable")
+                recall["answering_hints"].update(can_claim_total=False, must_not_claim_absence=True)
+                if exhaustive or recall.get("structured_results"):
+                    limit_structured_claims(recall)
+                    recall.update(insufficient_evidence=True, answerability="partial")
         recall["access"] = access
         return {"recall": recall, "debug": {"retrieval_trace": {**payload.trace, "access": access}}}
 

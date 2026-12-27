@@ -1,15 +1,41 @@
 """Task-local ownership checks for explicitly scoped retrieval, kept off query DTOs."""
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from magi_plugin_sdk.storage_models.source_facets import extract_source_facets
 
+from ...core.record_selection import RecordSelection
+from .intent_time import parse_raw_time_range
 from .models import RetrievalPayload, RetrievalQuery
+
+
+def within_selection(request: RetrievalQuery, selection: RecordSelection) -> RetrievalQuery | None:
+    """Intersect caller filters before ranking. The original-level guard remains authoritative."""
+    if selection.start is None and selection.end is None:
+        return request
+    bound = parse_raw_time_range(request.time_range) if request.time_range else None
+    if request.time_range and bound is None:
+        raise ValueError("Invalid time range")
+    start, end = bound.start if bound else None, bound.event_end if bound else None
+    if selection.start is not None:
+        start = selection.start if start is None else max(start, selection.start)
+    if selection.end is not None:
+        last = math.nextafter(float(selection.end), -math.inf)
+        end = last if end is None else min(end, last)
+    if start is not None and end is not None and start > end:
+        return None
+    if bound and bound.as_of is not None:
+        # Retain point-in-time semantics. A snapshot outside the user's
+        # interval cannot be silently shifted to another instant.
+        return request if end == bound.as_of else None
+    interval = {"start": start, "end": end}
+    return replace(request, time_range={key: value for key, value in interval.items() if value is not None})
 
 
 @dataclass(frozen=True)
@@ -120,13 +146,19 @@ def record_structured_dependencies(events: list[dict[str, Any]]) -> None:
         return
     for event in events:
         metadata = parse_event_metadata(event.get("metadata_json") or event.get("metadata"))
+        identity = {
+            name: metadata[name]
+            for name in (
+                "source_connection_id", "source_id", "source_object_id", "source_object_version",
+                "source_domain", "source_provider", "source_plugin_id", "thread_id",
+            )
+            if isinstance(metadata.get(name), str)
+        }
+        if "history_import" in metadata:
+            identity["history_import"] = True
         dependencies.append({
             "event_id": event["event_id"], "timestamp": event["timestamp"], "source": event["source"],
+            "user_id": event.get("user_id"), "memory_domain": event.get("memory_domain"),
             "_facet_domains": retained_facet_domains(event),
-            "metadata": {
-                name: metadata[name] for name in (
-                    "source_connection_id", "source_id", "source_object_id", "source_object_version",
-                    "source_domain", "source_provider", "source_plugin_id", "thread_id",
-                ) if isinstance(metadata.get(name), str)
-            },
+            "metadata": identity,
         })

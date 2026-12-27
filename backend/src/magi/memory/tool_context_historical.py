@@ -110,6 +110,12 @@ def _render_historical_recall(
             "If the answer depends on another source, state this limit."
         )
 
+    if access.get("permitted") == "selected_records":
+        sections.append(
+            "Only the selected saved records and interval are in scope. No live source was queried. "
+            "If a selected source was unavailable, explain that gap. Never assume no matching activity."
+        )
+
     # ---- Findings ----
     if delivered:
         rendered = _render_findings(delivered, max_text_chars=text_budget)

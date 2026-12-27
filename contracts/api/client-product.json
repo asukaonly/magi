@@ -7812,6 +7812,85 @@
         "title": "RecallFeedbackRequestModel",
         "type": "object"
       },
+      "RecordSelection": {
+        "additionalProperties": false,
+        "description": "A local archive selection with a half-open interval in Unix seconds.",
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": -62135596800.0,
+                "maximum": 253402300800.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "include_chat": {
+            "title": "Include Chat",
+            "type": "boolean"
+          },
+          "sources": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RecordSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 253402300800.0,
+                "minimum": -62135596800.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "required": [
+          "include_chat"
+        ],
+        "title": "RecordSelection",
+        "type": "object"
+      },
+      "RecordSource": {
+        "additionalProperties": false,
+        "description": "A user's selection of a specific source on one connection revision.",
+        "properties": {
+          "connection_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "connection_revision": {
+            "minimum": 0.0,
+            "title": "Connection Revision",
+            "type": "integer"
+          },
+          "source_name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Source Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "source_name",
+          "connection_revision"
+        ],
+        "title": "RecordSource",
+        "type": "object"
+      },
       "RenameSessionRequest": {
         "description": "Session rename request.",
         "properties": {
@@ -10120,6 +10199,17 @@
               }
             ],
             "description": "Optional one-turn recall correction request"
+          },
+          "record_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecordSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One private turn's selection of saved records. Never authorizes a live query."
           },
           "reply_feedback_scope": {
             "anyOf": [

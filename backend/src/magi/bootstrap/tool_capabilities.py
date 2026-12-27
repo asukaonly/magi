@@ -203,7 +203,7 @@ class _HostMemoryQueryPort:
 
         parent = current_use()
         async with model_lookup(parent.owner_id if parent else None) as use:
-            if not use.allows_external:
+            if not use.allows_external or use.records:
                 return {}
             return await get_canonical_names(self._get_service().memory_db_path, entity_ids)
 

@@ -9,6 +9,7 @@ from enum import Enum
 from typing import Any, Optional, TypeAlias
 
 from ....agent.runtime.contracts import FactRecord
+from ....core.record_selection import RecordSelection
 from ....events.first_context import (
     FIRST_CONTEXT_STORY_INTERACTION_KIND,
     first_context_from_metadata,
@@ -65,6 +66,7 @@ class UserMessagePayload:
     turn_id: Optional[str] = None
     reply_to_message_id: Optional[str] = None
     recall_feedback: RecallFeedbackRequest | None = None
+    record_selection: RecordSelection | None = None
     reply_feedback_scope: ReplyFeedbackScope | None = None
     interaction_kind: str | None = None
     first_context: dict[str, str] | None = None
@@ -92,6 +94,8 @@ class UserMessagePayload:
             payload["reply_to_message_id"] = self.reply_to_message_id
         if self.reply_feedback_scope is not None:
             payload["reply_feedback_scope"] = self.reply_feedback_scope
+        if self.record_selection is not None:
+            payload["record_selection"] = self.record_selection.model_dump(mode="json")
         if self.recall_feedback is not None:
             payload["recall_feedback"] = self.recall_feedback.to_dict()
         if self.interaction_kind is not None and self.first_context is not None:
@@ -121,6 +125,7 @@ class UserMessagePayload:
             if isinstance(raw_attachments, list)
             else []
         )
+        selection = payload.get("record_selection", metadata.get("record_selection"))
         raw_source = payload.get("source")
         normalized_first_context = first_context_from_metadata(
             {
@@ -155,6 +160,7 @@ class UserMessagePayload:
                 or _optional_string(metadata.get("reply_to_message_id"))
             ),
             reply_feedback_scope=scope,
+            record_selection=RecordSelection.model_validate(selection) if selection is not None else None,
             recall_feedback=RecallFeedbackRequest.from_value(
                 payload.get("recall_feedback") or metadata.get("recall_feedback")
             ),

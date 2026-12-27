@@ -6,38 +6,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 from magi_plugin_sdk import PluginConnection, SourceCoverage, SourceCoverageScope
-from magi_plugin_sdk.source_query import SourceQueryCapabilities, SourceQueryResult, SourceEvidence
-from magi_plugin_sdk.sources import SourceSpec
-from magi.awareness.source_store import SourceStore
-from magi.awareness.retrieval.service import PersonalRetrievalService
+from magi_plugin_sdk.source_query import SourceQueryResult, SourceEvidence
 from magi.awareness.retrieval.policy import assess_coverage
 from magi.memory.hybrid_retrieval.models import RetrievalPayload, RetrievalQuery
 from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
-from magi.plugins.sources import SourceRegistry
-
-
-def make_source(registry, connections, name="work", provider="gmail", query=None):
-    connection = PluginConnection(connection_id=name, plugin_id=provider, display_name=name, enabled=True)
-    connections[name] = connection
-    source = SimpleNamespace(source_id="mail", source_type="mail", connection=connection,
-                             query_source=query or AsyncMock())
-    registry.register(provider, name + ":mail", source, SourceSpec(
-        source_id=name + ":mail", display_name=name, domain="mail",
-        query_capabilities=SourceQueryCapabilities(provider=provider, operations=["search", "read", "thread"], fields=["content", "thread", "labels"]),
-        metadata={"connection_id": name},
-    ))
-    return source
-
-
-def local_event(account="work", text="A travel plan", version="1"):
-    return {"event_id": "event-" + account, "content": text, "source": "mail", "timestamp": 100,
-            "metadata": {"source_connection_id": account, "source_id": "mail", "source_object_id": "m1",
-                         "source_object_version": version, "source_content_fields": ["content"], "thread_id": "t1"}}
-
-
-def local_payload(events=(), **shape):
-    return RetrievalPayload(l1_events=list(events), trace={"recall_shape": {
-        "domain_hint": "mail", "operation": "search", "search_query": "travel", **shape}})
+from _shared.personal_retrieval import local_event, local_payload, make_source, setup_service
 
 
 def source_result(request, *, items=True, snapshot=True):
@@ -47,16 +20,6 @@ def source_result(request, *, items=True, snapshot=True):
         coverage=SourceCoverage(scope=request.scope, fields=request.fields, checked_at=now,
             snapshot_as_of=now if snapshot else None, consistency="snapshot" if snapshot else "best_effort",
             completeness="complete"))
-
-
-def setup_service(tmp_path, payload):
-    registry, connections = SourceRegistry(), {}
-    memory = SimpleNamespace(query=AsyncMock(return_value=payload), memory_db_path="unused")
-    governance = SimpleNamespace(capture=AsyncMock(return_value="epoch"), unchanged=AsyncMock(return_value=True),
-                                 visible=AsyncMock(return_value=True), all_visible=AsyncMock(return_value=True))
-    service = PersonalRetrievalService(memory=memory, registry=registry, store=SourceStore(tmp_path / "sources.db"),
-        get_connection=connections.get, governance=governance)
-    return service, registry, connections
 
 
 @pytest.mark.asyncio

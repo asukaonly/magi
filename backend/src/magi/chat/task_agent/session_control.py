@@ -17,6 +17,7 @@ from magi.chat.contracts import (
     CHAT_DELIVERY_STATE_TERMINAL,
 )
 from magi.core.logger import get_logger
+from magi.core.memory_lookup_policy import restricts_to_chat
 from magi.events.events import EventTypes
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.run_contracts import (
@@ -551,6 +552,8 @@ class ChatSessionControlMixin:
                 payload.attachments,
                 payload.reply_to_message_id,
                 payload.recall_feedback,
+                payload.record_selection,
+                restricts_to_chat(payload.content),
                 payload.first_context,
                 payload.skill_invocation,
                 payload.reasoning_preference,

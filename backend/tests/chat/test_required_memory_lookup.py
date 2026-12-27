@@ -758,3 +758,43 @@ async def test_owner_can_narrow_both_chat_and_later_tool_calls_to_conversation(m
     context, _ = admit("聊聊我的相册")
     context.active_run = context.active_persona_id = None
     assert (await turn_memory_use(context, None)).allows_external == (policy == "chat_association")
+
+@pytest.mark.asyncio
+async def test_owner_selection_drives_one_composite_read_and_is_revocable_between_dispatches():
+    from dataclasses import replace
+
+    from magi.core.record_selection import RecordSelection, RecordSource
+    from magi.chat.task_agent.memory_access import turn_memory_use
+    from magi.memory.use_context import bind_use, model_lookup
+
+    source = RecordSource(connection_id="A", source_name="mail", connection_revision=1)
+    selection = RecordSelection(include_chat=False, sources=(source,), start=100, end=200)
+    context, decision = admit("把上周的决定整理成一份周报。", record_selection=selection)
+    assert decision.verify_personal_fact and not decision.required_memory_query
+    context.active_run = context.active_persona_id = None
+    active = {source: "inbox"}
+    use = await turn_memory_use(context, None, resolve_source=active.get)
+    assert not use.allows_external and use.explicit_lookup
+    assert use.cache_partition != replace(use, records=None).cache_partition
+    event = {"source": "mail", "user_id": "owner", "timestamp": 100,
+             "metadata": {"source_connection_id": "A", "source_id": "inbox"}}
+    with bind_use(use):
+        with pytest.raises(PermissionError):
+            with bind_use(replace(use, records=None)):
+                pytest.fail("Nested scope was widened")
+        async with model_lookup("owner") as read:
+            assert read.allows_event(event)
+            assert read.allows_event({**event, "timestamp": 199.999})
+            for fields in [
+                {"timestamp": 200}, {"timestamp": 99}, {"timestamp": None}, {"user_id": "another"},
+                {"metadata": {"source_connection_id": "B", "source_id": "inbox"}},
+                {"metadata": {"source_connection_id": "A", "source_id": "photos"}},
+                {"source": "chat", "metadata": {}},
+            ]:
+                assert not read.allows_event({**event, **fields})
+        active.clear()
+        with pytest.raises(RuntimeError, match="authorization changed"):
+            await use.recheck()
+    assert admit("按记录补充这张表", record_selection=selection, attachments=[{"id": "table"}])[1].verify_personal_fact
+    assert not admit("不要查记忆，直接起草", record_selection=selection)[1].allow_memory_lookup
+    assert not admit("不要查记忆，直接起草", record_selection=selection)[1].verify_personal_fact

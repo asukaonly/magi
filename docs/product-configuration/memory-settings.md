@@ -204,6 +204,12 @@ The current settings surface should support at least:
 
 ### External records in conversation
 
+For one private message, an owner may specify saved sources, include or
+exclude chat and limit the dates. That search reads stored originals only.
+Disabled, removed or changed connections cannot be replaced with a different
+account. A selection does not change the policy for subsequent conversation
+or authorize external delivery. A retry must keep the submitted scope.
+
 Memory settings exposes `agent.memory.external_memory_use` for the local owner.
 The default `query_only` permits a lookup when the host recognizes a standalone
 request to search records or recall a personal detail. For an ambiguous question,

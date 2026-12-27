@@ -174,6 +174,8 @@ async def dispatch_user_message(
     # Only the trusted ingress adapter can supply an origin; metadata cannot.
     metadata = dict(metadata or {})
     metadata.pop("ingress", None)
+    if source != "api":
+        metadata.pop("record_selection", None)
     metadata.pop("delivery_targets", None)
     if delivery_targets is not None:
         if len(delivery_targets) > 32 or len(set(delivery_targets)) != len(delivery_targets):

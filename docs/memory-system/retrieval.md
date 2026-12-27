@@ -50,6 +50,24 @@ Nested calls and cache entries preserve this ceiling. An inferred account or
 provider cannot displace a native chat match or trigger discovery. A query
 outside the permitted scope is rejected before source access.
 
+A private API message can carry a typed `record_selection` for one turn.
+It selects native chat and/or named saved sources on exact connection revisions,
+optionally within a half-open Unix-seconds interval. The host resolves those
+identities before search and revalidates them at release. A missing binding
+contributes no results. A changed binding invalidates a pending release.
+The original must satisfy owner, source, interval and privacy checks before
+ranking, including direct reads, archive expansion, counted evidence and
+continuations. A model can narrow the interval, never widen it. A selected
+read does not query a live source. A refusal to search or a narrower
+chat-only instruction still applies. This bounds new recall, not the user's
+current message, attachments or already visible conversation.
+
+The selection travels in the authenticated command and retry identity,
+never in arbitrary caller metadata. Composite instructions continue after
+the first read. Their reply stays in the current chat without inheriting
+additional destinations. Selections cannot be merged into another running
+turn, used as feedback, or applied to skill and onboarding submissions.
+
 The personal retrieval result and diagnostic trace distinguish the permitted
 universe and effective read policy from completed checks and the number of
 retained and live findings on this page. Source reports identify actual
