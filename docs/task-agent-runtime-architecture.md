@@ -1214,8 +1214,12 @@ It enforces these current invariants:
 - verification follows the artifact type: code retains compile/parse/type checks,
   YAML and CSV use safe format parsers, and Markdown/plain documents use complete
   byte readback matched to the written content version. Document readback proves
-  persistence and integrity, not syntax or semantic correctness; it can satisfy
-  a document-save task without a code syntax checker;
+  persistence and integrity only. A confirmed built-in write or edit already
+  performed that full readback. Its bound receipt supplies the same check
+  for that document revision without a separate model decision or another
+  read. Partial observations, arbitrary tool payloads, format-specific files
+  and unknown formats cannot supply this check. A later command or mutation
+  that invalidates the version still requires fresh verification.
 - Static checks in `verify` do not execute workspace code. `mode=project`
   requires explicit paths and a fresh, one-shot user approval in an interactive
   run. Its effect ledger treats local compiler execution as non-idempotent.

@@ -11,6 +11,7 @@ from .contracts import CompletionDecision, CompletionOutcome, EvidenceRef
 from .evidence import (
     ToolExecutionEvidence,
     failed_validation_evidence,
+    has_inline_file_validation,
     has_inline_validation,
     inconclusive_validation_evidence,
     successful_validation_evidence,
@@ -390,7 +391,7 @@ def _effects_have_current_validation(
                     and index > last_command
                     and (
                         index > effect_index
-                        or (index == effect_index and evidence[index].tool_name == "file_rollback")
+                        or (index == effect_index and has_inline_file_validation(evidence[index]))
                     )
                 )
                 or (

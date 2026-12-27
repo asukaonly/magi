@@ -18,7 +18,7 @@ from magi_plugin_sdk.workspace_cache import EditOp
 
 from ..schema import ToolErrorCode, ToolExecutionContext, ToolResult
 from ._edit_journal import record_edit_after, snapshot_before_edit
-from ._file_validation import file_content_digest
+from ..file_validation import file_content_digest
 from ._read_constraint import require_prior_read
 
 

@@ -20,7 +20,7 @@ from ..schema import (
     ToolResult,
     ToolSchema,
 )
-from ._file_validation import file_content_digest
+from ..file_validation import file_content_digest
 from ._verifiers import VerifyOutcome, verify_file, verify_typescript_projects
 
 logger = get_logger(__name__)
