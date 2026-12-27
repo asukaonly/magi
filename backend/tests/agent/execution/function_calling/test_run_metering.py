@@ -47,7 +47,7 @@ class _Reads:
 
     async def execute(self, name, arguments, context):
         self.reads.append(arguments["path"])
-        if self.case == "poll" and len(self.reads) < 6:
+        if self.case in {"poll", "slow_poll"} and len(self.reads) < (6 if self.case == "poll" else 20):
             return ToolResult(success=True, data={"status": "pending", "retryable": True})
         if self.case == "timeout":
             return ToolResult(success=False, error_code="TIMEOUT", error="Temporarily unavailable")
@@ -86,6 +86,7 @@ class _Reads:
         ("diagnostics", 60, None, 0, 62, 1, (4, 1, 4)),
         ("cycle", 30, 30, 0, 32, 1, (5, 1, 5)),
         ("poll", 30, 30, 0, 6, 1, (7, 0, 6)),
+        ("slow_poll", 30, None, 0, 20, 1, (21, 0, 20)),
         ("timeout", 30, 30, 0, 32, 1, (7, 1, 7)),
         ("versions", 30, 30, 0, 12, 1, (13, 0, 12)),
         ("reindex", 30, 30, 0, 3, 1, (4, 0, 3)),
@@ -120,7 +121,7 @@ async def test_meter_reconstructs_budget_without_private_data(
         for index in range(batch):
             key = len(dispatches) * batch + index
             path = key
-            if case in {"stuck", "diagnostics", "poll", "timeout", "versions"}:
+            if case in {"stuck", "diagnostics", "poll", "slow_poll", "timeout", "versions"}:
                 path = 1
             elif case in {"cycle", "reindex"}:
                 path = key % 2
@@ -178,6 +179,9 @@ async def test_meter_reconstructs_budget_without_private_data(
     assert len({row["call_digest"] for row in reads}) == len(set(registry.reads))
     assert "private-" not in json.dumps(events)
     assert last["stop_reason"] == outcome.stop_reason
+    if case == "slow_poll":
+        assert [r["unchanged"] for r in progress if r["response"] == "poll"] == [9, 18]
+        assert outcome.succeeded
     if case == "same_reason":
         assert registry.reads == [f"private-path-{index}" for index in range(1, 5)]
         assert outcome.delivery_status == "completed"

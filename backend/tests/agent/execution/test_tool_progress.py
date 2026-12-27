@@ -103,3 +103,27 @@ def test_distinct_text_observations_remain_distinct_even_when_data_is_identical(
     for text in ("{truncated", "ready", '{"code":"one"}', '{"code":"two"}'):
         result.model_text = text
         assert progress.observe([(target, result)], revision=1).novel == 1
+
+def test_only_live_poll_results_get_periodic_notices_instead_of_a_stall_stop():
+    for row in ({"status": "ready", "retryable": True}, {"status": "pending", "terminal": True},
+                {"status": "running", "retryable": False}, {"retryable": True}):
+        progress = ToolProgress()
+        for _ in range(4):
+            result = progress.observe([_read("same", row)], revision=1)
+        assert result.response == "finalize"
+    progress = ToolProgress()
+    for _ in range(10):
+        result = progress.observe([_read("same", {"status": "pending"})], revision=1)
+    assert result.response == "poll"
+    restored = ToolProgress.from_dict(progress.to_dict())
+    assert restored.observe([_read("same", {"status": "pending"})], revision=1).response == "continue"
+    assert restored.observe([_read("same", {"status": "ready"})], revision=1).unchanged == 0
+
+
+def test_a_single_pending_result_cannot_hide_a_mixed_batch_spin():
+    progress = ToolProgress()
+    for _ in range(7):
+        batch = progress.observe(
+            [_read("a", {"status": "queued"}), _read("b", {"code": 4})], revision=1,
+        )
+    assert batch.response == "finalize"

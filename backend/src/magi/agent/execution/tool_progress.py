@@ -14,9 +14,11 @@ if TYPE_CHECKING:
     from .function_calling.types import ToolCallResult
 
 
-ProgressResponse = Literal["continue", "redirect", "finalize"]
+ProgressResponse = Literal["continue", "poll", "redirect", "finalize"]
 _STATIC_REPEATS = 2
-_WAITING_REPEATS = 5
+_TRANSIENT_REPEATS = 5
+_POLL_NOTICE_INTERVAL = 9
+_PENDING_STATES = frozenset({"pending", "queued", "running", "in_progress", "processing"})
 _TRANSIENT = frozenset({
     "LLM_RATE_LIMIT", "RATE_LIMITED", "TIMEOUT", "TOOL_TIMEOUT", "TEMPORARILY_UNAVAILABLE", "WORKER_TIMEOUT",
 })
@@ -84,6 +86,7 @@ class ToolProgress:
 
         observed = novel = 0
         waiting = False
+        polling = True
         for target, result in results:
             observed += 1
             metadata = result.effect_metadata
@@ -92,17 +95,19 @@ class ToolProgress:
                 novel += 1
                 continue
             data = result.data
-            if result.success and isinstance(data, dict):
-                waiting |= (
-                    data.get("retryable") is True
-                    or str(data.get("status", "")).lower() in {"pending", "queued", "running", "in_progress", "processing"}
-                )
+            pending = (
+                result.success and isinstance(data, dict)
+                and data.get("terminal") is not True and data.get("retryable") is not False
+                and str(data.get("status", "")).lower() in _PENDING_STATES
+            )
+            waiting |= pending
+            polling &= pending
             # A fresh call ID, duration or error description cannot establish progress.
             if result.success:
                 observation = stable_hash([target, "read", _read_observation(data), _model_observation(result.model_text)])
             elif can_revisit_read(result):
                 # Ruling out a different candidate is useful even if every lookup missed.
-                waiting |= result.error_code in _TRANSIENT
+                waiting |= str(result.error_code or "").upper() in _TRANSIENT
                 observation = stable_hash([target, "failure", result.error_code])
             else:
                 # Changing rejected arguments does not establish a new observation.
@@ -112,12 +117,14 @@ class ToolProgress:
                 novel += 1
         if observed:
             self.unchanged = 0 if novel else self.unchanged + 1
-            threshold = _WAITING_REPEATS if waiting else _STATIC_REPEATS
             if novel:
                 self.response = "continue"
-            elif self.response != "continue":
+            elif self.response in ("redirect", "finalize"):
                 self.response = "finalize"
-            elif self.unchanged >= threshold:
+            elif polling:
+                # An in-flight operation can complete independently of the model.
+                self.response = "poll" if self.unchanged % _POLL_NOTICE_INTERVAL == 0 else "continue"
+            elif self.unchanged >= (_TRANSIENT_REPEATS if waiting else _STATIC_REPEATS):
                 self.response = "redirect"
         return BatchProgress(observed, novel, self.unchanged, waiting, self.response)
 
@@ -139,7 +146,7 @@ class ToolProgress:
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> ToolProgress:
         response = value["response"]
-        if response not in ("continue", "redirect", "finalize"):
+        if response not in ("continue", "poll", "redirect", "finalize"):
             raise ValueError("Invalid tool progress response")
         return cls(
             revision=int(value["revision"]), unchanged=int(value["unchanged"]),

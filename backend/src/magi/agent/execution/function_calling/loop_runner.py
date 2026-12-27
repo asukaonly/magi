@@ -131,7 +131,7 @@ class FunctionCallingLoopRunner:
             if progress.revision == state.instruction_version:
                 if progress.response == "finalize":
                     return await self._finalize(state, run_input, control, "no_tool_progress")
-                if progress.response == "redirect":
+                if progress.response in ("redirect", "poll"):
                     self._redirect_stalled_decision(state)
             await refresh_contextual_tools(self._host, state=state, run_input=run_input)
             capability_outcome = await self._model_capability_flow.prepare(
@@ -202,6 +202,11 @@ class FunctionCallingLoopRunner:
         # Dynamic layers are rebuilt on resume. Materialize the pending redirect
         # after control has been drained and before measuring the next prompt.
         message = build_working_context_message(
+            f"The tool is still pending after {state.tool_progress.unchanged} unchanged checks. "
+            "Use a native wait or notification if available. Keep polling only if the user or tool set "
+            "an explicit finite count or deadline that is still open. If there is no such bound, stop "
+            "polling now, report the pending state and say what remains unverified."
+            if state.tool_progress.response == "poll" else
             "Recent calls returned the same observations for previously checked targets. "
             "Do not repeat them without a new condition. Try a different source, use an available "
             "bounded wait for pending work, or return what is confirmed and identify any unresolved part."
