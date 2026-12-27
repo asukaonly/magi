@@ -259,6 +259,10 @@ watch. No assistant-inferred interest silently becomes a standing instruction.
 Each creation, edit or resume starts a new observation window. Only records
 captured during that window and admitted after it began qualify. A device
 may upload those observations out of order. A pause closes the window.
+A connected source must identify one enabled, queryable account with the
+same settings revision. A missing or ambiguous account stops progress.
+An explicit edit with the current source starts a new grant. This also
+applies after upgrading definitions saved with source labels alone.
 The service inspects at most hourly and spends at most two model checks per
 rolling day on each watch, with up to 24 eligible records per check. Watches
 never search the web. The last successful check time excludes attempts that

@@ -33,6 +33,7 @@ def test_watch_migration_keeps_effects_and_reopens_only_active_windows(tmp_path:
             ("paused", 3, 300, 0, 400, 400, 0, "waiting", None),
             ("active", 3, 300, 0, None, 400, 1, "waiting", None),
         ]
+        assert db.execute("SELECT DISTINCT source_bindings_json FROM attention_watches").fetchall() == [("{}",)]
         assert "cursor_time" not in {row[1] for row in db.execute("PRAGMA table_info(attention_watches)")}
     command.downgrade(cfg, "v2_attention_watches")
     command.upgrade(cfg, "head")

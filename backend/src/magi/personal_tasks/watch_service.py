@@ -3,7 +3,7 @@
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import AsyncContextManager, Protocol
 
 from pydantic import BaseModel, ConfigDict
@@ -42,7 +42,9 @@ class WatchEvidencePort(Protocol):
     def digest(self, event: dict) -> str: ...
     async def current(self, user_id: str, identities: list[str]) -> list[dict]: ...
     async def governance_revision(self) -> str: ...
-    async def watch_sources(self, user_id: str) -> list[str]: ...
+    async def watch_sources(
+        self, user_id: str, selected: list[str] | None = None, *, events: Sequence[dict] = (),
+    ) -> dict[str, str]: ...
     async def watch_position(self) -> int: ...
     async def watch_pending(self, user_id: str, sources: list[str], *, after: int) -> bool: ...
     async def watch_changes(
@@ -76,9 +78,11 @@ class AttentionWatchService:
         generation = self.tasks._generation
         if self.tasks._clearing:
             raise RuntimeError("Attention watch writes are paused for data clearing")
+        bindings = {}
         if command.fields:
-            sources = await self.evidence.watch_sources(user_id)
-            if not set(command.fields.sources).issubset(sources):
+            sources = await self.evidence.watch_sources(user_id, command.fields.sources)
+            bindings = {key: value for key, value in sources.items() if value}
+            if set(command.fields.sources) != sources.keys():
                 raise ValueError(
                     "Choose sources with authorized saved material before creating a watch"
                 )
@@ -87,7 +91,9 @@ class AttentionWatchService:
             start_after = await self.evidence.watch_position()
         if generation != self.tasks._generation:
             raise RuntimeError("Attention watch operation crossed a data clear")
-        result = await self.tasks.mutate_watch(user_id, command, start_after=start_after)
+        result = await self.tasks.mutate_watch(
+            user_id, command, start_after=start_after, source_bindings=bindings,
+        )
         if result.watch:
             try:
                 result.watch = await self.get(user_id, result.watch.id)
@@ -95,15 +101,20 @@ class AttentionWatchService:
                 result.watch = None
         return result
 
+    async def _sources_current(self, row: dict, names: list[str], events: Sequence[dict] = ()) -> bool:
+        current = await self.evidence.watch_sources(row["user_id"], names, events=events)
+        return current.keys() == set(names) and {
+            key: value for key, value in current.items() if value
+        } == json.loads(row["source_bindings_json"])
+
     async def _valid(self, row: dict) -> AttentionWatch:
         if row["result_json"]:
             expected = json.loads(row["evidence_json"])
-            current = {
-                event["event_id"]: self.evidence.digest(event)
-                for event in await self.evidence.current(row["user_id"], list(expected))
-            }
+            events = await self.evidence.current(row["user_id"], list(expected))
+            current = {event["event_id"]: self.evidence.digest(event) for event in events}
             if (
                 current != expected
+                or not await self._sources_current(row, watch_from_row(row).sources, events)
                 or row["governance_revision"] != await self.evidence.governance_revision()
             ):
                 await self.tasks.store.invalidate_watch_result(row)
@@ -116,7 +127,7 @@ class AttentionWatchService:
             rows = await self.tasks.store.watch_rows(user_id, offset=offset)
             return WatchPage(
                 items=[await self._valid(row) for row in rows[:50]],
-                sources=await self.evidence.watch_sources(user_id),
+                sources=list(await self.evidence.watch_sources(user_id)),
                 next_offset=offset + 50 if len(rows) > 50 else None,
             )
 
@@ -167,7 +178,7 @@ class AttentionWatchService:
                 return
             watch = watch_from_row(row)
             try:
-                if not set(watch.sources).issubset(await self.evidence.watch_sources(row["user_id"])):
+                if not await self._sources_current(row, watch.sources):
                     await self.tasks.store.interrupt_watch_check(row, "source_unavailable")
                     return
                 revision = await self.evidence.governance_revision()
@@ -176,6 +187,9 @@ class AttentionWatchService:
                     row["user_id"], watch.sources, started_at=row["updated_at"], after=row["scan_after"],
                 )
                 batch = prepare_watch_batch(watch.condition, held, scan, self.fits)
+                if batch and batch.events and not await self._sources_current(row, watch.sources, batch.events):
+                    await self.tasks.store.interrupt_watch_check(row, "source_unavailable")
+                    return
             except Exception:
                 await self.tasks.store.interrupt_watch_check(row, "failed")
                 raise
@@ -205,13 +219,11 @@ class AttentionWatchService:
                 return False
             if current["scan_after"] != row["scan_after"] or current["last_attempt_at"] != claimed_at:
                 return False
-            if not set(watch.sources).issubset(await self.evidence.watch_sources(row["user_id"])):
+            originals = await self.evidence.current(row["user_id"], list(snapshot))
+            if not await self._sources_current(row, watch.sources, originals):
                 await self.tasks.store.interrupt_watch_check(row, "source_unavailable")
                 return False
-            current_evidence = {
-                event["event_id"]: self.evidence.digest(event)
-                for event in await self.evidence.current(row["user_id"], list(snapshot))
-            }
+            current_evidence = {event["event_id"]: self.evidence.digest(event) for event in originals}
             if (
                 current_evidence != snapshot
                 or revision != await self.evidence.governance_revision()

@@ -1,4 +1,4 @@
-"""One chat turn's explicit upper bound on retained originals."""
+"""Owner selections and registered identities for retained originals."""
 
 from __future__ import annotations
 
@@ -18,6 +18,16 @@ class RecordSource(BaseModel):
     connection_id: str = Field(min_length=1, max_length=256)
     source_name: str = Field(min_length=1, max_length=256)
     connection_revision: StrictInt = Field(ge=0)
+
+
+@dataclass(frozen=True, slots=True)
+class SavedSource:
+    """A registered source resolved against its current connection settings."""
+
+    identity: RecordSource
+    local_id: str
+    plugin_id: str
+    query_allowed: bool
 
 
 class RecordSelection(BaseModel):

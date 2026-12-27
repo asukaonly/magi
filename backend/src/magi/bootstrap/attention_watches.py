@@ -12,7 +12,8 @@ from ..llm.provider_bridge import LLMProviderBridge
 
 from ..identity.defaults import CANONICAL_LOCAL_USER
 from ..outreach.governor import in_quiet_hours
-from ..memory.reflection_evidence import ReflectionEvidenceReader
+from ..memory.watch_evidence import WatchEvidenceReader
+from ..plugins.provider import resolve_saved_source
 from ..notifications.service import _emit_notification_added_signal
 from ..notifications.store import NotificationRow, get_notification_store
 from ..personal_tasks.service import get_personal_task_service
@@ -46,7 +47,7 @@ class AttentionWatchesModule(LifecycleModule):
         self._memory = require_initialized(self._context.memory.unified_memory, "memory")
         self._service = AttentionWatchService(
             self._tasks,
-            ReflectionEvidenceReader(self._memory),
+            WatchEvidenceReader(self._memory, resolve_saved_source),
             evaluate_watch_condition,
             fits_watch_input,
             self._authorize,

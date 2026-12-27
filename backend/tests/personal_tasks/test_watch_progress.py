@@ -9,7 +9,8 @@ import pytest
 
 from _shared.memory_stores import build_l1_store
 from magi.memory.event_contracts import IngestTarget, MemoryDomain, MemoryEvent, RetentionClass, TomDepth
-from magi.memory.reflection_evidence import ReflectionEvidenceReader
+from magi.memory.watch_evidence import WatchEvidenceReader
+from magi.plugins.provider import resolve_saved_source
 from magi.personal_tasks.service import PersonalTaskService
 from magi.personal_tasks.store import PersonalTaskStore
 from magi.personal_tasks.watch_models import WatchFields, WatchMutation
@@ -60,7 +61,7 @@ async def timeline(tmp_path, personal_service, monkeypatch, ensure_db_schema):
 
     def open_service():
         service = PersonalTaskService(PersonalTaskStore(personal_service.store.db_path))
-        return AttentionWatchService(service, ReflectionEvidenceReader(memory), generate, lambda prompt: True)
+        return AttentionWatchService(service, WatchEvidenceReader(memory, resolve_saved_source), generate, lambda prompt: True)
 
     service = open_service()
     try:
@@ -293,3 +294,138 @@ async def test_provisional_evidence_forgotten_between_passes_cannot_return(timel
     await h.restart().tick(USER)
     assert h.prompts == [["second"]]
     assert (await h.service.get(USER, h.identity)).result is None
+
+def mail(name: str, captured: float, connection_id: str = "work") -> MemoryEvent:
+    return event(name, captured, source="mail", event_type="SOURCE_EVENT", author_type="external",
+                 memory_domain=MemoryDomain.EXTERNAL_ACTIVITY,
+                 metadata_json={"source_connection_id": connection_id, "source_plugin_id": "gmail", "source_id": "mail",
+                                "source_object_id": name, "source_object_version": "1"})
+
+
+@pytest.fixture
+async def mail_watch(timeline, tmp_path, monkeypatch):
+    from _shared.personal_retrieval import local_payload, make_source, setup_service
+    from magi.plugins import provider
+
+    h = timeline
+    _, registry, connections = setup_service(tmp_path, local_payload())
+    source = make_source(registry, connections)
+    monkeypatch.setattr(provider, "resolve_source_registry", lambda: registry)
+    monkeypatch.setattr(provider, "resolve_plugin_manager", lambda: SimpleNamespace(connection_store=connections))
+    await h.add(mail("existing-mail", START - 1))
+    h.fields = WatchFields(
+        title="Release", condition="Tell me when a release is confirmed", sources=["mail"],
+        expires_at=START + 2 * 86400,
+    )
+    watch = await h.service.mutate(USER, WatchMutation(request_id="mail", action="create", fields=h.fields))
+    h.mail_id = watch.watch.id
+    h.connections = connections
+    h.source = source
+    h.registry = registry
+    return h
+
+
+@pytest.mark.parametrize("change", ["disabled", "removed", "settings", "query", "revision", "replaced", "ambiguous"])
+async def test_saved_records_cannot_keep_a_disconnected_grant_alive(mail_watch, change):
+    from _shared.personal_retrieval import make_source
+
+    h = mail_watch
+    await h.add(mail("upcoming", START + 1))
+    old = h.connections["work"]
+    if change == "removed":
+        h.connections.clear()
+    elif change == "ambiguous":
+        make_source(h.registry, h.connections, "home")
+    elif change == "replaced":
+        assert h.registry.unregister("work:mail", plugin_id="gmail")
+        make_source(h.registry, h.connections, "home")
+        await h.add(mail("replacement", START + 2, "home"))
+    else:
+        settings = {
+            "disabled": {"enabled": False},
+            "revision": {"revision": 2},
+            "settings": {"settings": {"sources": {"mail": {"enabled": False}}}},
+            "query": {"settings": {"sources": {"mail": {"allow_query": False}}}},
+        }
+        h.connections["work"] = h.source.connection = old.model_copy(update=settings[change])
+    h.clock.now += 3600
+    service = h.restart()
+    await service.tick(USER)
+    watch = await service.get(USER, h.mail_id)
+    assert watch.check_status == "source_unavailable"
+    assert watch.last_checked_at is None and h.prompts == []
+    if change not in {"revision", "replaced"}:
+        assert "mail" not in (await service.page(USER)).sources
+    h.source.query_source.assert_not_awaited()
+
+
+async def test_all_originals_must_belong_to_the_bound_account(mail_watch):
+    h = mail_watch
+    await h.add(mail("foreign-mail", START + 1, "home"))
+    await h.add(mail("latest", START + 2))
+    h.clock.now += 3600
+    await h.service.tick(USER)
+    assert h.prompts == []
+    assert (await h.service.get(USER, h.mail_id)).check_status == "source_unavailable"
+
+
+@pytest.mark.parametrize("stage", ["queue", "read"])
+async def test_revalidate_source_before_generation_and_after_completion(mail_watch, stage):
+    h = mail_watch
+    await h.add(mail("confirmed", START + 1))
+    h.clock.now += 3600
+
+    async def generate(prompt, review, before_dispatch):
+        if stage == "queue":
+            h.source.connection = h.connections["work"] = h.source.connection.model_copy(update={"revision": 1})
+        await before_dispatch()
+        h.prompts.append(prompt)
+        if review:
+            return '{"condition_met":true,"supported":true}'
+        return json.dumps({"matched": True, "summary": "Released", "citations": [
+            {"event_id": "confirmed", "quote": "release confirmed"}]})
+
+    h.service.generate = generate
+    await h.service.tick(USER)
+    if stage == "queue":
+        assert not h.prompts
+        assert (await h.service.get(USER, h.mail_id)).check_status == "source_unavailable"
+    else:
+        assert (await h.service.get(USER, h.mail_id)).result
+        h.connections.clear()
+        assert (await h.service.get(USER, h.mail_id)).result is None
+        assert not (await h.service.tasks.store.watch_row(USER, h.mail_id))["result_json"]
+
+@pytest.mark.parametrize("scenario", ["unbound", "resumed"])
+async def test_only_an_explicit_edit_can_rebind_a_connection(mail_watch, scenario):
+    from magi.core.sqlite import sqlite_connection_async
+
+    h = mail_watch
+    version = 1
+    if scenario == "unbound":
+        async with sqlite_connection_async(h.service.tasks.store.db_path) as db:
+            await db.execute("UPDATE attention_watches SET source_bindings_json='{}' WHERE id=?", (h.mail_id,))
+            await db.commit()
+    else:
+        await h.service.mutate(USER, WatchMutation(
+            request_id="pause", action="pause", watch_id=h.mail_id, expected_version=1,
+        ))
+        h.source.connection = h.connections["work"] = h.source.connection.model_copy(update={"revision": 1})
+        await h.service.mutate(USER, WatchMutation(
+            request_id="again", action="resume", watch_id=h.mail_id, expected_version=2,
+        ))
+        version = 3
+    await h.add(mail("outside", START + 1))
+    h.clock.now += 3600
+    await h.service.tick(USER)
+    assert not h.prompts
+    assert (await h.service.get(USER, h.mail_id)).check_status == "source_unavailable"
+
+    await h.service.mutate(USER, WatchMutation(
+        request_id="edit", action="update", fields=h.fields, watch_id=h.mail_id, expected_version=version,
+    ))
+    await h.add(mail("selected", h.clock.now + 1))
+    h.clock.now += 3600
+    await h.restart().tick(USER)
+    assert h.prompts == [["selected"]]
+    h.source.query_source.assert_not_awaited()

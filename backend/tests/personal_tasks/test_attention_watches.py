@@ -37,7 +37,7 @@ def watches(personal_service):
     evidence = SimpleNamespace(
         digest=evidence_digest,
         memory=SimpleNamespace(memory_operation_guard=guard, memory_operation_epoch=lambda: 1),
-        watch_sources=AsyncMock(return_value=["release-notes"]),
+        watch_sources=AsyncMock(return_value={"release-notes": ""}),
         governance_revision=AsyncMock(return_value="r1"),
         watch_position=AsyncMock(return_value=0),
         watch_pending=AsyncMock(return_value=False),
@@ -390,14 +390,14 @@ async def test_a_lost_source_preserves_progress_and_prevents_publication(watches
     h = watches
     watch = await create(h)
     if stage == "before_scan":
-        h.evidence.watch_sources.return_value = []
+        h.evidence.watch_sources.return_value = {}
 
     async def generate(_prompt, review, dispatch):
         if stage == ("review" if review else "generation"):
-            h.evidence.watch_sources.return_value = []
+            h.evidence.watch_sources.return_value = {}
         await dispatch()
         if review and stage == "publish":
-            h.evidence.watch_sources.return_value = []
+            h.evidence.watch_sources.return_value = {}
         return json.dumps({"condition_met": True, "supported": True} if review else h.matched)
 
     h.generate.side_effect = generate

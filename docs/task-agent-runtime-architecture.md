@@ -1550,7 +1550,12 @@ and prepared results. `attention_watch_update` requires an exact excerpt from th
 current user's visible message, host-owned user/session/turn identity, an explicit
 watch request, and optimistic versions. It does not infer standing requests from
 interests, assistant suggestions or imported material. Source IDs must belong to
-the user's authorized saved material. Ordinary task reminders remain independent.
+the user's authorized saved material. The memory reader resolves only the
+selected names on checks. For a connected source, a unique live registration,
+current query permission, the original connection revision and the provenance
+of every submitted record must agree. Recheck on admission, dispatch, exposure
+and notification. Neither resuming nor replaying a command rebinds an account.
+Ordinary task reminders remain independent.
 
 `runtime_attention_watches` registers the existing scheduler's `attention_watch`
 target every 15 minutes. It defers while foreground task agents are busy; each

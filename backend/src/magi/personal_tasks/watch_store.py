@@ -62,7 +62,7 @@ class PersonalWatchStoreMixin:
             return [dict(row) for row in await cursor.fetchall()]
 
     async def mutate_watch(
-        self, user_id: str, command: WatchMutation, *, start_after: int | None,
+        self, user_id: str, command: WatchMutation, *, start_after: int | None, source_bindings: dict[str, str],
     ) -> WatchMutationResult:
         digest = hashlib.sha256(command.model_dump_json().encode()).hexdigest()
         now = time.time()
@@ -135,16 +135,17 @@ class PersonalWatchStoreMixin:
                         )
                 if command.action == "create":
                     await db.execute(
-                        "INSERT INTO attention_watches (id,user_id,fields_json,version,status,created_at,updated_at,scan_after) VALUES (?,?,?,1,?,?,?,?)",
-                        (identity, user_id, fields.model_dump_json(), status, now, now, start_after),
+                        "INSERT INTO attention_watches (id,user_id,fields_json,version,status,created_at,updated_at,scan_after,source_bindings_json) VALUES (?,?,?,1,?,?,?,?,?)",
+                        (identity, user_id, fields.model_dump_json(), status, now, now, start_after, json.dumps(source_bindings)),
                     )
                 elif command.action in {"update", "resume"}:
                     fields_json = (
                         command.fields.model_dump_json() if command.fields else row["fields_json"]
                     )
                     await db.execute(
-                        "UPDATE attention_watches SET fields_json=?,version=version+1,status=?,updated_at=?,scan_after=?,last_attempt_at=NULL,has_backlog=0,result_json=NULL,evidence_json='{}',check_status='waiting',last_checked_at=NULL WHERE id=?",
-                        (fields_json, status, now, start_after, identity),
+                        "UPDATE attention_watches SET fields_json=?,version=version+1,status=?,updated_at=?,scan_after=?,source_bindings_json=?,last_attempt_at=NULL,has_backlog=0,result_json=NULL,evidence_json='{}',check_status='waiting',last_checked_at=NULL WHERE id=?",
+                        (fields_json, status, now, start_after,
+                         json.dumps(source_bindings) if command.fields else row["source_bindings_json"], identity),
                     )
                 else:
                     await db.execute(

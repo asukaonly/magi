@@ -308,6 +308,13 @@ Completed results, paused definitions and request and attempt receipts remain
 intact. All later create, edit and resume operations bind a fresh high-water
 sequence. Downgrading restarts capture-time scanning at the current grant.
 
+`personal_tasks/v4_watch_sources` saves per-source digests over the connection
+ID, revision, plugin and source identity at creation or explicit edit.
+Connection-free originals need no binding. No previous label alone can grant
+access to a connected account. Existing connected watches therefore require
+an edit to select the source again. Pending or completed results without
+verifiable bindings cannot be delivered. A downgrade discards these digests.
+
 Runtime-trace migration `v10` moves notification-center rows from the old
 `default_user` owner to the canonical `local_user`; all notification producers
 and the center feed use that canonical owner.

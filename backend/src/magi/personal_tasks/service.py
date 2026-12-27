@@ -81,7 +81,7 @@ class PersonalTaskService:
         return await self._after_commit(user_id, result)
 
     async def mutate_watch(
-        self, user_id: str, command: WatchMutation, *, start_after: int | None,
+        self, user_id: str, command: WatchMutation, *, start_after: int | None, source_bindings: dict[str, str],
     ) -> WatchMutationResult:
         generation = self._generation
         if self._clearing:
@@ -89,7 +89,7 @@ class PersonalTaskService:
         async with self.lock:
             if generation != self._generation:
                 raise RuntimeError("Attention watch operation crossed a data clear")
-            return await self.store.mutate_watch(user_id, command, start_after=start_after)
+            return await self.store.mutate_watch(user_id, command, start_after=start_after, source_bindings=source_bindings)
 
     async def _after_commit(self, user_id: str, result: MutationResult) -> MutationResult:
         if self.on_changed:
