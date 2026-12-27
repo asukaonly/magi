@@ -5,6 +5,7 @@ import { api, unwrapGatewayPayload } from '../client';
 import { z } from 'zod';
 import type { GatewayResponse } from '../client';
 import type { EmbeddingVectorIdentity, VectorLayerId } from './config';
+import { parseSourceRecords, type SourcePresentation, type SourceRecordsPage, type SourceRecordsQuery } from './memory/sourceRecords';
 
 import type {
   L0Session,
@@ -36,6 +37,7 @@ import type {
 export * from './memory/attention';
 export type * from './memory/knowledge';
 export type * from './memory/episodes';
+export type * from './memory/sourceRecords';
 
 export interface ModelDownloadStatus {
   model: string;
@@ -47,6 +49,8 @@ export interface ModelDownloadStatus {
 
 // L1 Event Types
 export interface L1Event {
+  presentation?: SourcePresentation | null;
+  correction_status?: 'uncorrected' | 'later_corrected' | 'unknown';
   id?: number;
   event_id: string;
   correlation_id?: string | null;
@@ -532,6 +536,8 @@ export const memoryApi = {
   // L1 Event Stream
   getL1Events: async (params?: L1EventQueryParams): Promise<PaginatedResponse<L1Event>> =>
     unwrapMemoryResponse(await api.get<PaginatedResponse<L1Event>>('/memory/l1/events', { params })),
+  getSourceRecords: async (params: SourceRecordsQuery): Promise<SourceRecordsPage> =>
+    parseSourceRecords(unwrapMemoryResponse(await api.get<unknown>('/memory/l1/source-records', { params })), params),
   deleteL1Event: async (eventId: string): Promise<DeleteL1EventResponse> =>
     afterWithdrawal(parseDeletedEvent(await api.delete<unknown>(`/memory/l1/events/${encodeURIComponent(eventId)}`), eventId)),
 

@@ -57,6 +57,7 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/l0/workbench/{session_id}": {"GET"},
         "/l1/events": {"GET"},
         "/l1/events/{event_id}": {"DELETE"},
+        "/l1/source-records": {"GET"},
         "/clear": {"DELETE"},
         "/eval/replay": {"POST"},
         "/eval/query": {"POST"},

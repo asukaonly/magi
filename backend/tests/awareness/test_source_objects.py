@@ -13,6 +13,7 @@ from magi_plugin_sdk.sources import SourceSpec
 from PIL import Image
 
 from magi.api.routers import timeline
+from magi.api.routers.memory import dependencies, memory_router
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.awareness.source_forgetting import forget_source_evidence
 from magi.awareness.source_objects import SourceObjects
@@ -63,6 +64,8 @@ async def test_public_asset_and_revocation(tmp_path, monkeypatch, revoke):
     app = FastAPI()
     app.include_router(_build_public_router(timeline.timeline_router, _PUBLIC_ROUTE_METHODS["timeline"]),
                        prefix="/api/timeline")
+    app.include_router(_build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory")
+    monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: memory)
     monkeypatch.setattr(timeline, "get_timeline_service", lambda: service)
     try:
         await sync(contrib)
@@ -75,6 +78,14 @@ async def test_public_asset_and_revocation(tmp_path, monkeypatch, revoke):
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test", headers={"x-magi-client-id": "local-owner"},
         ) as client:
+            account = {"source": "notes", "source_connection_id": connection.connection_id}
+            records = await client.get("/api/memory/l1/source-records", params=account)
+            assert records.status_code == 200
+            record, = records.json()["items"]
+            assert record["presentation"]["image"] == {
+                "event_id": image.event_id, "source": "notes", "connection_id": connection.connection_id,
+                "asset_ref": image.asset_ref,
+            }
             forged = path[:-1] + ("1" if path[-1] != "1" else "2")
             assert (await client.get(forged)).status_code == 404
             assert (await client.get(preview[:-1] + forged[-1])).status_code == 404

@@ -668,6 +668,11 @@
     },
     {
       "method": "GET",
+      "path": "/api/memory/l1/source-records",
+      "surface": "management"
+    },
+    {
+      "method": "GET",
       "path": "/api/memory/l2/assertions",
       "surface": "management"
     },

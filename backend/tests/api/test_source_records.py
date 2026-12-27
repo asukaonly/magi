@@ -1,0 +1,166 @@
+"""Source browsing on the public memory router, with isolated L1 and shared governance."""
+
+from dataclasses import replace
+from datetime import datetime
+
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+import pytest
+import pytest_asyncio
+
+from magi.api.routers.memory import dependencies, memory_router
+from magi.api.routers.memory.l1.source_records import source_record
+from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+from magi.identity import CANONICAL_LOCAL_USER
+from magi.media.objects import EventImage
+from memory.test_durable_forgetting import _build_memory, _event
+
+
+def _metadata(connection="home"):
+    return {
+        "source_connection_id": connection,
+        "source_plugin_id": "photo-library",
+        "source_id": "pictures",
+        "source_object_id": "private-object",
+        "source_object_version": "v1",
+        "source_evidence_ref": {
+            "connection_id": connection, "version": "v1", "resource_id": "private-evidence",
+        },
+        "media_object": {"kind": "image", "location": "Kyoto"},
+        "source_facets": [{"name": "photo.count", "numeric": 3}],
+        "raw_payload_ref": "file:///private",
+    }
+
+
+def _row(metadata):
+    return {
+        "event_id": "event1", "source": "library", "event_type": "SOURCE_EVENT",
+        "timestamp": 50, "memory_domain": "external_activity", "retention_class": "compressible",
+        "content": "the original", "importance_score": 0.5, "cognition_eligible": True,
+        "correction_status": "uncorrected", "metadata_json": metadata,
+    }
+
+
+@pytest_asyncio.fixture
+async def records(tmp_path, monkeypatch):
+    memory = _build_memory(tmp_path)
+    await memory.initialize(start_workers=False)
+    monkeypatch.setattr(dependencies, "_resolve_unified_memory", lambda: memory)
+    app = FastAPI()
+    app.include_router(
+        _build_public_router(memory_router, _PUBLIC_ROUTE_METHODS["memory"]), prefix="/api/memory",
+    )
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test/api/memory/l1/",
+            headers={"x-magi-client-id": "local-owner"},
+        ) as client:
+            yield client, memory
+    finally:
+        await memory.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_source_records_bind_visible_images_to_exact_accounts_and_devices(records):
+    client, memory = records
+    for minute, connection in enumerate(("home", "work", "local", "wrong-owner")):
+        await memory.l1.store(replace(
+            _event(connection, timestamp=datetime(2026, 3, 15, 0, minute).timestamp(), content=f"Photo {connection}"),
+            user_id="another-user" if connection == "wrong-owner" else CANONICAL_LOCAL_USER,
+            source="library", media_path="file:///private",
+            metadata_json={**_metadata(connection), "local_only": connection == "local"},
+        ))
+    query = {"source": "library", "start_date": "2026-03-15", "end_date": "2026-03-15"}
+    result = await client.get("source-records", params=query)
+    assert result.status_code == 200
+    page = result.json()
+    assert "private" not in result.text
+    assert "total" not in page and not page["partial"] and page["next_cursor"] is None
+    assert [row["event_id"] for row in page["items"]] == ["local", "work", "home"]
+    for row in page["items"]:
+        key = row["event_id"]
+        expected = EventImage.from_event(await memory.l1.get_event(key))
+        assert row["metadata_json"] == {"source_connection_id": key}
+        assert row["presentation"] == {
+            "kind": "photo", "photo_count": 3, "location": "Kyoto",
+            "image": {
+                "event_id": key, "source": "library", "connection_id": key, "asset_ref": expected.asset_ref,
+            },
+        }
+
+    client.headers["x-magi-client-id"] = "paired"
+    params = {**query, "query": "PHOTO", "limit": 1}
+    first = (await client.get("source-records", params=params)).json()
+    assert [row["event_id"] for row in first["items"]] == ["work"]
+    assert first["next_cursor"]
+    more = {**params, "cursor": first["next_cursor"]}
+    second = (await client.get("source-records", params=more)).json()
+    assert [row["event_id"] for row in second["items"]] == ["home"]
+    assert second["next_cursor"] is None
+    assert (await client.get("source-records", params={**more, "source_connection_id": "work"})).status_code == 409
+    for override in (
+        {"source": "other"}, {"source_connection_id": "local"},
+        {"start_date": "2026-03-14", "end_date": "2026-03-14"},
+    ):
+        empty = await client.get("source-records", params={**query, **override})
+        assert empty.json() == {"items": [], "next_cursor": None, "partial": False}
+    for invalid in ({"query": "x" * 257}, {"query": "\x00"}, {"end_date": "2026-03-14"}):
+        assert (await client.get("source-records", params={**query, **invalid})).status_code == 422
+    client.headers["x-magi-client-id"] = "local-owner"
+    assert (await client.get("source-records", params=more)).status_code == 409
+    home = {**query, "source_connection_id": "home"}
+    assert (await client.get("source-records", params=home)).json()["items"] == [page["items"][-1]]
+    assert await memory.forget_source_event("home")
+    assert not (await client.get("source-records", params=home)).json()["items"]
+    client.headers["x-magi-collector-source"] = "library"
+    assert (await client.get("source-records", params=query)).status_code == 403
+    client.headers.clear()
+    assert (await client.get("source-records", params=query)).status_code == 403
+
+
+def test_music_uses_facets_and_only_an_evidence_bound_object_for_artwork():
+    metadata = {
+        **_metadata(), "album_cover_url": "https://example.com/cover.jpg",
+        "source_facets": [
+            {"name": "music.track", "text": "Song"}, {"name": "music.album", "text": "Collection"},
+            {"name": "music.artist", "text": "Artist"}, {"name": "music.track_id", "text": "12345"},
+        ],
+    }
+    expected = {"kind": "music", "title": "Song", "artist": "Artist", "album": "Collection"}
+    record = source_record(_row(metadata))
+    assert record.presentation.image.asset_ref.startswith("source-object://event1.")
+    assert "https:" not in record.model_dump_json()
+    for field, wrong in (("connection_id", "other"), ("version", "old")):
+        invalid = {**metadata, "source_evidence_ref": {**metadata["source_evidence_ref"], field: wrong}}
+        assert source_record(_row(invalid)).presentation.model_dump(exclude_unset=True) == expected
+    del metadata["media_object"]
+    assert source_record(_row(metadata)).presentation.model_dump(exclude_unset=True) == expected
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.example.com/trip", "https://example.com/trip", "http://example.com/",
+    "https://user:password@example.com/", "https://example.com@other.net/", "https://example.com.evil.net/",
+    "https://[invalid/", "https://example.com\\@other.net/", "javascript:alert(1)", "file:///tmp/picture",
+])
+def test_browser_only_offers_same_domain_https_navigation(url):
+    metadata = {
+        "source_connection_id": "mobile", "source_facets": [
+            {"name": "browser.title", "text": "Trip"}, {"name": "browser.domain", "text": "example.com"},
+            {"name": "browser.url", "text": url}, {"name": "browser.visit_count", "numeric": 2},
+        ],
+    }
+    record = source_record(_row(metadata)).presentation
+    assert (record.kind, record.title, record.domain, record.visit_count) == ("browser", "Trip", "example.com", 2)
+    assert record.open_url == (url if url in {"https://www.example.com/trip", "https://example.com/trip"} else None)
+
+
+def test_missing_ambiguous_and_corrected_evidence_has_only_original_text():
+    for event in (
+        _row({}), _row({"source_connection_id": "a", "source_facets": [{"name": "custom.render", "text": "html"}]}),
+        _row({**_metadata(), "source_connection_id": ""}),
+        _row({**_metadata(), "source_facets": [*_metadata()["source_facets"], {"name": "music.track", "text": "Song"}]}),
+        {**_row(_metadata()), "correction_status": "unknown"},
+        {**_row(_metadata()), "correction_status": "later_corrected"},
+    ):
+        record = source_record(event)
+        assert record.content == "the original" and record.presentation is None

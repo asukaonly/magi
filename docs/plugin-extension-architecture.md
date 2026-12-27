@@ -826,6 +826,32 @@ the source item or plugin cache. The host owns the `L1` facet index and the
 query-side expansion logic; plugins should not import memory internals or decide
 whether a total-count claim is safe.
 
+Source detail uses a host-owned presentation vocabulary. A plugin contributes
+facts through the same facets and can implement `Source.object_store` for one
+representative image. It supplies no client component, markup, path, remote
+thumbnail or executable action.
+
+| Presentation | Declared facets | Image |
+| --- | --- | --- |
+| Photo | `photo.primary_location` or `photo.location_name`, `photo.count` | The revision's representative image |
+| Music | `music.track`, optional `music.artist` and `music.album` | Optional artwork from that same revision |
+| Browser | `browser.title`, `browser.domain`, `browser.visit_count`, `browser.url` | None |
+
+`GET /api/memory/l1/source-records` reads active originals through
+`PersonalHistory` for one source and optionally one exact connection. Its
+continuation is bound to the device, filters and governance state. The page
+contains no raw provider metadata or unfiltered count. Each record keeps its
+original text and connection identity. Ambiguous, corrected or unsupported
+data falls back to text. A declared image with a valid evidence binding can
+also stand alone as a photo. A browser URL is offered only for user-initiated
+HTTPS navigation to the declared domain or its `www` host.
+
+The image locator derives from the host-stamped revision described above.
+It grants no access by itself. Clients use the existing authenticated timeline
+asset flow, which rechecks the original and source authorization when reading
+bytes. Never substitute a different account, load a remote album cover or
+turn a preview into evidence for a separate event.
+
 Important ownership split:
 
 - plugins own `activity` and `narration`
