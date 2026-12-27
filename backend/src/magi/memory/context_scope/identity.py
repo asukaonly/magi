@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterator
 import os
 import re
 import unicodedata
@@ -20,13 +21,22 @@ def normalize_alias(value: str) -> str:
     return _WHITESPACE_RE.sub(" ", text).casefold()
 
 
+def alias_occurrences(text: str, alias: str) -> Iterator[tuple[int, int]]:
+    """Locate explicit aliases using the same boundaries as catalog matching."""
+    if len(alias) < 2:
+        if text == alias:
+            yield 0, len(text)
+        return
+    pattern = re.escape(alias)
+    if re.fullmatch(r"[a-z0-9][a-z0-9 ._\-/]*", alias):
+        pattern = rf"(?<![a-z0-9]){pattern}(?![a-z0-9])"
+    for match in re.finditer(pattern, text):
+        yield match.span()
+
+
 def alias_is_mentioned(text: str, alias: str) -> bool:
     """Match explicit aliases while avoiding substrings inside Latin words."""
-    if len(alias) < 2:
-        return text == alias
-    if re.fullmatch(r"[a-z0-9][a-z0-9 ._\-/]*", alias):
-        return re.search(rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])", text) is not None
-    return alias in text
+    return next(alias_occurrences(text, alias), None) is not None
 
 
 def canonical_workspace_path(workspace_path: str) -> str:

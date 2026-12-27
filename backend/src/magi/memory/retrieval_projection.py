@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, is_dataclass
 from typing import Any, Iterable
 
+from .evidence.recall import AMBIGUOUS_PERSON_REFERENCE
 from .fact_guidance import review_question
 from .answer_support import FactLimit, fact_limit
 
@@ -50,6 +51,14 @@ def project_historical_recall(
     """
     normalized_payload = _coerce_payload(payload)
     normalized_request = _coerce_request(request)
+    if normalized_payload.trace.get(AMBIGUOUS_PERSON_REFERENCE):
+        return HistoricalRecallPayload(
+            status="ambiguous", query_mode=_projected_query_mode(normalized_payload, normalized_request),
+            summary="Several people share this name. Clarify the person before using a record.",
+            insufficient_evidence=True,
+            coverage={"kind": "partial", "reason": AMBIGUOUS_PERSON_REFERENCE, "can_claim_total": False},
+            answering_hints={"must_not_claim_absence": True, "prefer_direct_findings": False, "can_claim_total": False},
+        )
     if normalized_payload.trace.get(ANCHOR_EXCEEDS_WINDOW):
         return HistoricalRecallPayload(
             status="ambiguous", query_mode=_projected_query_mode(normalized_payload, normalized_request),

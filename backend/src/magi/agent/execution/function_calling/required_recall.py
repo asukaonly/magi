@@ -16,7 +16,7 @@ from magi.core.chat_expression import is_memory_call_text
 from magi.llm.provider_bridge.tool_protocol import discard_narration
 from magi.i18n import t
 from magi.llm.streaming_events import LLMStreamEvent, emit_stream_event, get_stream_sink
-from magi.memory.evidence.recall import requests_prior_reply
+from magi.memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE, requests_prior_reply
 from magi.memory.fact_delivery import FactDelivery, delivered_fact_guidance, verified_reply_original
 from magi.runtime_trace.run_events import AgentRunEventType
 
@@ -60,6 +60,8 @@ def _timeout(result: ToolCallResult) -> bool:
 def _lookup_problem(result: ToolCallResult) -> str | None:
     recall = _recall(result)
     coverage = recall.get("coverage")
+    if isinstance(coverage, dict) and coverage.get("reason") == AMBIGUOUS_PERSON_REFERENCE:
+        return "ambiguous_person"
     if isinstance(coverage, dict) and coverage.get("reason") == "memory_changed":
         return "changed"
     if _timeout(result):

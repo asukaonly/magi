@@ -302,6 +302,14 @@ async def test_runtime_error_stops_without_exposing_error_or_guessing(runtime):
 
 
 @pytest.mark.asyncio
+async def test_ambiguous_identity_stops_before_an_action_with_a_clear_question(runtime):
+    runtime[1].return_value = recall(findings=[], coverage={"reason": "ambiguous_person_reference"})
+    result = await run(runtime)
+    assert result.status == "blocked" and result.failure_reason == "lookup_ambiguous_person"
+    assert "哪位" in result.content and not result.message_payload
+
+
+@pytest.mark.asyncio
 async def test_lookup_never_replays_an_entire_retrieval_after_local_recovery(runtime):
     runtime[1].side_effect = [
         recall(findings=[], coverage={"reason": "local_retrieval_timeout"}), recall(),

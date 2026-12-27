@@ -1155,3 +1155,18 @@ def test_historical_scope_survives_external_source_identity():
     }])
     assert read.event_ids == ("event-work",)
     assert read.historical
+
+
+@pytest.mark.asyncio
+async def test_ambiguous_person_preempts_unrelated_live_lookup_and_hides_candidate_values(tmp_path):
+    payload = local_payload([local_event(text="hidden tag")], freshness="current")
+    payload.trace["ambiguous_person_reference"] = True
+    service, registry, connections = setup_service(tmp_path, payload)
+    source = make_source(registry, connections, query=AsyncMock(side_effect=source_result))
+    result = await service.retrieve(RetrievalQuery(query="Which tag is Chris using now?", user_id="owner"))
+    recall = result["recall"]
+    assert recall["status"] == "ambiguous"
+    assert recall["insufficient_evidence"] and not recall["findings"]
+    assert recall["coverage"]["reason"] == "ambiguous_person_reference"
+    assert "hidden tag" not in str(recall)
+    source.query_source.assert_not_awaited()

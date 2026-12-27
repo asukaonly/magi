@@ -120,7 +120,7 @@ class PromptSelfMemoryMixin:
 
         checks = [check for check in (
             association.before_dispatch if association else None,
-            state.before_dispatch, verify_brief, payload.get("verify_preferences"),
+            state.before_dispatch, verify_brief, payload.get("verify_retrieved_context"),
         ) if check is not None]
 
         if use and use.visibility_scope == OWNER_PRIVATE:

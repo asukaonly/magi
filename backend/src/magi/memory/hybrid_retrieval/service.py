@@ -553,8 +553,14 @@ class HybridRetrievalService(
         payload: RetrievalPayload,
         fact_subject: str | None = None,
     ) -> RetrievalPayload:
+        from ..evidence.recall import AMBIGUOUS_PERSON_REFERENCE
+        from ..person_references import ambiguous_person_fact
         from .statement_governance import govern_reported_claims
 
+        mode = payload.trace.get("query_mode") or request.query_mode
+        if (recall_shape.operation in {"search", "latest_observation"}
+                and await ambiguous_person_fact(self._memory, request, mode)):
+            return RetrievalPayload(trace={"query_mode": mode, AMBIGUOUS_PERSON_REFERENCE: True})
         await govern_reported_claims(self._memory, payload, request)
         if not payload.trace.get("planned_for_day"):
             payload = await measure("grounding", self._grounding_filter.apply(payload, request))

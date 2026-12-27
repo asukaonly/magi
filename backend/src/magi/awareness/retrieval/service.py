@@ -14,6 +14,7 @@ from magi_plugin_sdk.runtime import SourceCoverageScope
 from magi_plugin_sdk.source_query import SourceQueryRequest, SourceScope
 from ...core.operation_timing import timing_scope
 from ...core.deadline import Deadline
+from ...memory.evidence.recall import AMBIGUOUS_PERSON_REFERENCE
 from ...memory.fact_guidance import page_guidance, review_question
 from ...memory.answer_support import FactLimit, fact_limit
 from ...memory.source_read_governance import EvidenceRead
@@ -328,7 +329,7 @@ class PersonalRetrievalService:
             local_answer = any(item.get("memory_ref") in eligible for item in recall["findings"])
         # A missing semantic review is not a reason to contact an external provider.
         pending_review = recall.get("fact_limit") == FactLimit.UNREVIEWED and recall["status"] == "found"
-        needs_source = (
+        needs_source = not payload.trace.get(AMBIGUOUS_PERSON_REFERENCE) and (
             bool(scope.object_id or scope.thread_id) or current or (exhaustive and not local_exhaustive)
             or (not local_answer and (not pending_review or bool(scope.domain) or restricted))
         )
@@ -629,7 +630,7 @@ class PersonalRetrievalService:
             )
             if payload.trace.get("outside_record_selection"):
                 access["checked"] = []
-            if len(records.targets) != len(records.selection.sources):
+            if len(records.targets) != len(records.selection.sources) and not payload.trace.get(AMBIGUOUS_PERSON_REFERENCE):
                 recall["coverage"].update(kind="partial", can_claim_total=False, total_count=None,
                                           reason="selected_source_unavailable")
                 recall["answering_hints"].update(can_claim_total=False, must_not_claim_absence=True)

@@ -9,6 +9,7 @@ from typing import Any
 from ..memory.chat_association import ChatAssociation, related_user_quotes
 from ..memory.chat_turn_links import ExchangeVerifier, OriginalVerifier
 from ..memory.hybrid_retrieval import build_query
+from ..memory.hybrid_retrieval.models import RetrievalQuery
 from ..memory.l0.contracts import AttentionExchange
 from ..memory.model_egress import MemoryModelEgress
 from ..memory.person_references import resolve_person_references
@@ -83,10 +84,12 @@ class ContextRetrievalService:
             return self._empty_payload()
 
         normalized_layers = self._normalize_allowed_layers(allowed_layers)
+        reference_query = RetrievalQuery(user_id=user_id, query=context_text)
         person_references = (
-            await resolve_person_references(self._unified_memory, user_id=user_id, text=context_text)
+            await resolve_person_references(self._unified_memory, reference_query)
             if include_person_references and context_text and user_id else []
         )
+
         async def read_preferences() -> list[dict[str, Any]]:
             return await self._load_l4_task_preferences(
                 user_id=user_id, persona_id=persona_id, task_category=task_category, context_text=context_text,
@@ -94,11 +97,15 @@ class ContextRetrievalService:
 
         task_preferences = await read_preferences()
 
-        async def verify_preferences() -> None:
-            if await read_preferences() != task_preferences:
+        async def verify_retrieved_context() -> None:
+            if task_preferences and await read_preferences() != task_preferences:
                 raise RuntimeError("Task preferences changed before dispatch")
+            if person_references and await resolve_person_references(
+                self._unified_memory, reference_query,
+            ) != person_references:
+                raise RuntimeError("Person references changed before dispatch")
 
-        checks = {"verify_preferences": verify_preferences} if task_preferences else {}
+        checks = {"verify_retrieved_context": verify_retrieved_context} if task_preferences or person_references else {}
         if normalized_layers == ("L0",):
             association = None
             if chat_association and task_category == "general" and session_id:
