@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from ...event_contracts import MemoryEvent
-from ...evidence import EvidenceClassification, PolicyDecision
+from ...evidence import EvidenceClassification, PolicyDecision, allows_candidate_claim_extraction
 from ..batch_models import L2BatchEvent
 from ..phase1_models import L2AssertionMode, L2Phase1FactClaim
 from ..document_policy import is_personal_document
@@ -49,9 +49,7 @@ def grounded_claim_evidence_class(
     """Classify the grounded proposition without changing its L1 event policy."""
     if (
         claim.assertion_mode is L2AssertionMode.ASSERTED
-        and classification.evidence_class in {"user_self_report", "user_question", "user_request"}
-        and classification.speaker_role == "user"
-        and classification.semantic_owner == "user"
+        and allows_candidate_claim_extraction(classification)
     ):
         return "user_self_report"
     return classification.evidence_class

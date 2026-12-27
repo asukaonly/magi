@@ -119,6 +119,14 @@ third parties, casual chat or uncertainty. This hint supplies no memory evidence
 """
 
 
+_PRIVATE_FEEDBACK_GUIDANCE = """
+A turn marked relationship_feedback is a private request to this persona. Only propose
+a shared_norm if the full user statement specifies a self-contained way to interact.
+Do not infer a rule from complaints, approval, ambiguous references or proposed persona edits.
+Do not use this turn for other observations, milestones, attention or links.
+"""
+
+
 @dataclass(frozen=True, slots=True)
 class BatchInteractionAnalysis:
     """Validated output of one shared batch-understanding call."""
@@ -166,7 +174,10 @@ async def analyze_interaction_batch(
     started_at = time.monotonic()
     try:
         raw = await bridge.chat(
-            system_prompt=_SYSTEM_PROMPT + (LINK_INSTRUCTIONS if view else ""),
+            system_prompt=(
+                _SYSTEM_PROMPT + (LINK_INSTRUCTIONS if view else "")
+                + (_PRIVATE_FEEDBACK_GUIDANCE if any(turn.relationship_feedback for turn in batch) else "")
+            ),
             messages=[{"role": "user", "content": prompt}],
             max_tokens=8_192,
             temperature=0.1,
@@ -265,6 +276,7 @@ def parse_interaction_batch(
         return None
     analyses: dict[str, InteractionAnalysis] = {}
     user_messages = {turn.turn_id: turn.user_message for turn in batch}
+    private = {turn.turn_id for turn in batch if turn.relationship_feedback}
     ordinary_budget = 3
     total_observations = 0
     proposed_observations = 0
@@ -300,6 +312,7 @@ def parse_interaction_batch(
             )
         observations = select_turn_observations(
             observations, user_message=user_messages[turn_id], ordinary_budget=ordinary_budget,
+            relationship_feedback=turn_id in private,
         )
         ordinary_budget -= sum(not item.is_shared_norm for item in observations)
         total_observations += len(observations)
@@ -436,6 +449,7 @@ def _batch_excerpts(batch: AttentionBatch) -> list[dict[str, str]]:
             "turn_id": turn.turn_id,
             "user_message": _truncate_for_batch(turn.user_message, user_budget),
             "assistant_response": _truncate_for_batch(turn.assistant_response, response_budget),
+            **({"relationship_feedback": "true"} if turn.relationship_feedback else {}),
         }
         for turn in batch
     ]

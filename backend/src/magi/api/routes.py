@@ -187,6 +187,7 @@ _PUBLIC_ROUTE_METHODS: dict[str, dict[str, set[str]]] = {
         "/onboarding-status": {"GET"},
         "/onboarding-template": {"GET"},
         "/onboarding-draft": {"PUT"},
+        "/onboarding-prepare": {"POST"},
         "/onboarding-complete": {"POST"},
     },
     "llm": {

@@ -230,7 +230,7 @@ export const ChatPage: React.FC = () => {
     reconcilePendingSendBeforeExternalTurn,
     trackPendingResponseTurn,
     trackSubmittedResponseTurn,
-    recallFeedbackDraft,
+    feedbackDraft,
     removeDraftAttachment,
     replyTarget,
     reasoningPreference,
@@ -241,7 +241,9 @@ export const ChatPage: React.FC = () => {
     setInputValue,
     setReplyTarget,
     startRecallFeedback,
-    cancelRecallFeedback,
+    startReplyFeedback,
+    setReplyFeedbackScope,
+    cancelFeedback,
     convertRecallFeedbackToNormal,
     waitingForReply,
   } = useChatComposerController({
@@ -345,7 +347,7 @@ export const ChatPage: React.FC = () => {
   currentSessionId, clearHistoryBoundDraftState, resetTraceDrawer, setCurrentSessionId,
   allowInterjection, activeCancelableTurnId, requestRunCancel, runSkillExpansion,
   currentWorkspacePath: currentSession?.workspace_path, setInputValue, composerTextareaRef, activePendingAsk: Boolean(activePendingAsk), activeFirstContextQuestion: Boolean(activeFirstContextQuestion),
-  recallFeedbackDraft, mentions,
+  feedbackDraft, mentions,
   });
   const handleReasoningPreferenceChange = React.useCallback((
     preference: ReasoningPreference,
@@ -377,7 +379,7 @@ export const ChatPage: React.FC = () => {
   });
   const handleKeyDownWithMentions = React.useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (recallFeedbackDraft) {
+      if (feedbackDraft) {
         handleComposerKeyDown(event);
         return;
       }
@@ -385,8 +387,15 @@ export const ChatPage: React.FC = () => {
       if (commands.onKeyDown(event)) return;
       handleComposerKeyDown(event);
     },
-    [commands, handleComposerKeyDown, mentions, recallFeedbackDraft],
+    [commands, handleComposerKeyDown, mentions, feedbackDraft],
   );
+
+  const feedbackTargetId = feedbackDraft?.kind === 'reply_feedback' ? feedbackDraft.targetMessageId : null;
+  useEffect(() => {
+    if (feedbackTargetId && !messages.some(message => message.messageId === feedbackTargetId)) {
+      cancelFeedback();
+    }
+  }, [cancelFeedback, feedbackTargetId, messages]);
 
   const { timelineScrollRef, timelineContentRef, handleLoadOlderHistory } = useChatHistoryViewport({
     currentSessionId, messages, waitingForReply, inputValue,
@@ -432,8 +441,9 @@ export const ChatPage: React.FC = () => {
     && !!answeredMessage.turnId?.trim() && !isDeletingTurn(answeredMessage.turnId)
     && !historyReadState?.stale && !(clearHistoryLoading && clearHistorySessionId === currentSessionId);
   const stageReply = useTimelineEvent((reply: ChatTimelineReplyPreview | null) => {
+    if (feedbackDraft?.kind === 'reply_feedback') return;
     setReplyTarget(reply);
-    if (reply && !recallFeedbackDraft && !activePendingAsk && !activeFirstContextQuestion) {
+    if (reply && !feedbackDraft && !activePendingAsk && !activeFirstContextQuestion) {
       composerTextareaRef.current?.focus({ preventScroll: true });
     }
   });
@@ -480,7 +490,7 @@ export const ChatPage: React.FC = () => {
         />
       )}
       <ChatTimelinePane
-        replyFeedback={currentSessionId && canShowReceipt && answeredMessage?.messageId?.trim() ? (
+        replyFeedback={feedbackDraft?.kind !== 'reply_feedback' && currentSessionId && canShowReceipt && answeredMessage?.messageId?.trim() ? (
           <ChatMemoryFeedback
             key={answeredMessage.turnId}
             sessionId={currentSessionId}
@@ -516,22 +526,24 @@ export const ChatPage: React.FC = () => {
         onApplyLabelToMessage={applyTimelineLabel}
         onCopyMessage={handleCopyMessageEvent}
         onDeleteMessage={handleDeleteMessageEvent}
-        recallFeedbackDisabled={Boolean(activePendingAsk)}
+        onStartReplyFeedback={activePendingAsk || activeFirstContextQuestion || feedbackDraft || sendingMessage
+          ? undefined : startReplyFeedback}
+        recallFeedbackDisabled={Boolean(activePendingAsk || feedbackDraft?.kind === 'reply_feedback')}
         onStartRecallFeedback={startRecallFeedback}
       />
 
-      <QuietThoughtSuggestion busy={!currentSessionId || sendingMessage || waitingForReply || Boolean(inputValue || activePendingAsk || recallFeedbackDraft || activeFirstContextQuestion)} onDiscuss={setInputValue} />
-      <SuggestedChatDraft disabled={!currentSessionId || sendingMessage || Boolean(activePendingAsk || recallFeedbackDraft || activeFirstContextQuestion)}
+      <QuietThoughtSuggestion busy={!currentSessionId || sendingMessage || waitingForReply || Boolean(inputValue || activePendingAsk || feedbackDraft || activeFirstContextQuestion)} onDiscuss={setInputValue} />
+      <SuggestedChatDraft disabled={!currentSessionId || sendingMessage || Boolean(activePendingAsk || feedbackDraft || activeFirstContextQuestion)}
         onInsert={(text) => setInputValue(inputValue ? `${inputValue}\n${text}` : text)} />
       <ChatComposerPane
         deliverySlot={<ComposerDeliveryControl
           value={deliveryTargets}
           onChange={setDeliveryTargets}
-          disabled={!currentSessionId || sendingMessage || Boolean(pendingResponseTurnId || activePendingAsk || recallFeedbackDraft || activeFirstContextQuestion)}
+          disabled={!currentSessionId || sendingMessage || Boolean(pendingResponseTurnId || activePendingAsk || feedbackDraft || activeFirstContextQuestion)}
         />}
         voiceSlot={activePendingAsk && !activePendingAsk.allowFreeText ? null : <ComposerVoiceRecorder
           ref={voiceRecorderRef}
-          scopeKey={`${currentSessionId ?? 'new'}:${activePendingAsk?.requestId ?? ''}:${recallFeedbackDraft ? 'feedback' : 'message'}:${activeFirstContextQuestion?.questionId ?? ''}`}
+          scopeKey={`${currentSessionId ?? 'new'}:${activePendingAsk?.requestId ?? ''}:${feedbackDraft?.kind ?? 'message'}:${feedbackDraft?.targetMessageId ?? ''}:${activeFirstContextQuestion?.questionId ?? ''}`}
           draft={inputValue}
           textareaRef={composerTextareaRef}
           onInsert={handleInputChangeWithMentions}
@@ -540,12 +552,12 @@ export const ChatPage: React.FC = () => {
         composerRef={composerRef}
         textareaRef={composerTextareaRef}
         replyTarget={
-          recallFeedbackDraft || activePendingAsk || activeFirstContextQuestion
+          feedbackDraft || activePendingAsk || activeFirstContextQuestion
             ? null
             : replyTarget
         }
         onCancelReply={() => setReplyTarget(null)}
-        attachments={recallFeedbackDraft ? [] : draftAttachments}
+        attachments={feedbackDraft ? [] : draftAttachments}
         onRemoveAttachment={removeDraftAttachment}
         inputValue={inputValue}
         draftSaveWarning={draftSaveWarning}
@@ -586,8 +598,9 @@ export const ChatPage: React.FC = () => {
           )
         )}
         onPrimaryAction={asEventHandler(async () => { voiceRecorderRef.current?.cancel(); await handleComposerPrimaryAction(); })}
-        recallFeedbackDraft={recallFeedbackDraft}
-        onCancelRecallFeedback={cancelRecallFeedback}
+        feedbackDraft={feedbackDraft}
+        onReplyFeedbackScopeChange={setReplyFeedbackScope}
+        onCancelFeedback={cancelFeedback}
         onConvertRecallFeedbackToNormal={convertRecallFeedbackToNormal}
         reasoningPreference={reasoningPreference}
         onReasoningPreferenceChange={handleReasoningPreferenceChange}
@@ -601,7 +614,7 @@ export const ChatPage: React.FC = () => {
             expiresAtMs={activePendingAsk.expiresAtMs}
             onPick={handleAskQuickReplyPicked}
           />
-        ) : !recallFeedbackDraft
+        ) : !feedbackDraft
           && !waitingForReply
           && activeFirstContextQuestion ? (
           <FirstContextContinuationCard
@@ -610,7 +623,7 @@ export const ChatPage: React.FC = () => {
             onDismiss={handleDismissFirstContext}
             onChangeQuestion={handleChangeFirstContextQuestion}
           />
-        ) : !recallFeedbackDraft
+        ) : !feedbackDraft
           && !firstChatSourceHandoff
           && firstContextSelection?.mode !== 'dismissed'
           && canOfferFirstContextContinuation(messages, waitingForReply) ? (
@@ -622,7 +635,7 @@ export const ChatPage: React.FC = () => {
             onContinue={handleContinueFirstContext}
             onDismiss={handleDismissFirstContext}
           />
-        ) : !recallFeedbackDraft
+        ) : !feedbackDraft
           && !waitingForReply
           && firstChatSourceHandoff !== null
           && userMessageCount < 2 ? (
@@ -636,7 +649,7 @@ export const ChatPage: React.FC = () => {
           />
         ) : undefined}
         pickerSlot={
-          recallFeedbackDraft || activePendingAsk || activeFirstContextQuestion
+          feedbackDraft || activePendingAsk || activeFirstContextQuestion
             ? undefined
             : (
           <>

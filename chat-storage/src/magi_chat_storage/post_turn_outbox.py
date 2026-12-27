@@ -12,6 +12,7 @@ from magi_plugin_sdk.storage_models.chat import ChatMessageRecord
 from magi_plugin_sdk.storage_models.post_turn import (
     PostTurnBatchLease,
     PostTurnLeaseLost,
+    PostTurnReplyFeedback,
 )
 
 from magi_chat_storage.relational import AsyncChatConnection, ChatDatabase
@@ -80,6 +81,33 @@ async def insert_post_turn_intent(
          last.user_id, last.persona_id, json.dumps([item.message_id for item in messages]),
          int(accepted_at_ms), execution_mode, delivery_attempt_no, task_id, task_attempt),
     )
+
+
+async def _feedback_receipts(db: AsyncChatConnection, batch_id: str) -> tuple[PostTurnReplyFeedback, ...]:
+    """Read the authoritative user controls for both live and recovered batches."""
+    rows = await db.execute_fetchall(
+        """SELECT o.outcome_id, o.persona_id AS owner, m.persona_id, m.message_id,
+                  m.reply_to_message_id, m.payload_json, m.is_visible
+           FROM chat_post_turn_outcomes AS o JOIN chat_messages AS m
+             ON m.turn_id=o.source_turn_id AND m.session_id=o.session_id AND m.user_id=o.user_id
+           WHERE o.batch_id=? AND m.role='user' AND m.message_kind='user_text'""",
+        (batch_id,),
+    )
+    receipts: dict[str, PostTurnReplyFeedback] = {}
+    for row in rows:
+        payload = json.loads(row["payload_json"] or "{}")
+        if not isinstance(payload, dict) or "reply_feedback_scope" not in payload:
+            continue
+        outcome = row["outcome_id"]
+        scope = payload.get("reply_feedback_scope")
+        valid = (
+            isinstance(scope, str) and row["is_visible"] and row["owner"]
+            and row["owner"] == row["persona_id"] and row["reply_to_message_id"]
+            and row["reply_to_message_id"] == payload.get("feedback_target_message_id")
+            and payload.get("feedback_target_turn_id") and outcome not in receipts
+        )
+        receipts[outcome] = PostTurnReplyFeedback(outcome, row["message_id"], scope if valid else "")
+    return tuple(receipts.values())
 
 
 class PostTurnOutbox:
@@ -188,10 +216,12 @@ class PostTurnOutbox:
             if cursor.rowcount != 1:
                 return None
             batch = (await db.execute_fetchall("SELECT * FROM chat_post_turn_batches WHERE batch_id=?", (batch_id,)))[0]
+            feedback = await _feedback_receipts(db, batch_id)
             await db.commit()
             return PostTurnBatchLease(batch_id, token, outcome_ids, int(batch["attempt_count"]),
                                       json.loads(batch["analysis_json"]) if batch["analysis_json"] else None,
-                                      frozenset(json.loads(batch["settled_json"])), str(rows[0]["persona_id"] or ""))
+                                      frozenset(json.loads(batch["settled_json"])), str(rows[0]["persona_id"] or ""),
+                                      reply_feedback=feedback)
 
     async def ensure_post_turn_lease(self, lease: PostTurnBatchLease) -> None:
         """Renew a live lease or fail closed after revocation or replacement."""

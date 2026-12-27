@@ -67,6 +67,7 @@ def build_contract() -> dict:
         ("PUT", "/preferences/language"): ConfigResponse,
         ("GET", "/template"): ConfigResponse,
         ("PUT", "/onboarding-draft"): ConfigResponse,
+        ("POST", "/onboarding-prepare"): ConfigResponse,
         ("POST", "/onboarding-complete"): ConfigResponse,
         ("GET", "/onboarding-status"): OnboardingStatusResponse,
         ("GET", "/onboarding-template"): OnboardingTemplateResponse,

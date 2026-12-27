@@ -43,7 +43,9 @@ function harness(progress: FirstContextProgress, waitForRuntimeReady: () => Prom
       readProgress: () => progressRef.current,
       updateProgress,
       finishOnboarding,
-      waitForRuntimeReady,
+      prepareFirstTurn: async () => (await waitForRuntimeReady()).runtime_ready
+        ? { revision: "a".repeat(64), persona_id: "persona" } : null,
+      onAdmissionConflict: vi.fn(),
     }),
   );
   return { ...hook, progressRef, updateProgress, finishOnboarding };

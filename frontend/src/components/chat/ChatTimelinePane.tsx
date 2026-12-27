@@ -87,6 +87,7 @@ type ChatTimelinePaneProps = {
   onOpenTraceDrawer: (turnId: string) => void;
   onRequestRunCancel: (turnId: string) => void;
   onRequestRunDetach: (turnId: string) => void;
+  onStartReplyFeedback?: (target: ChatTimelineReplyPreview) => void;
   onCloseMessageContextMenu: () => void;
   onOpenMessageContextMenu: (message: ChatTimelineMessage, anchor: PointMenuAnchor) => void;
   onApplyLabelToMessage: TranscriptTimelineInteractions['onApplyLabelToMessage'];
@@ -121,6 +122,7 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
   onOpenTraceDrawer,
   onRequestRunCancel,
   onRequestRunDetach,
+  onStartReplyFeedback,
   onCloseMessageContextMenu,
   onOpenMessageContextMenu,
   onApplyLabelToMessage,
@@ -301,6 +303,7 @@ export const ChatTimelinePane = memo(function ChatTimelinePane({
       <ChatMessageContextMenuOverlay
         messageContextMenu={messageContextMenu}
         onSetReplyTarget={onSetReplyTarget}
+        onStartReplyFeedback={historyReadState?.stale ? undefined : onStartReplyFeedback}
         onCloseMessageContextMenu={onCloseMessageContextMenu}
         onCopyMessage={onCopyMessage}
         onDeleteMessage={onDeleteMessage}

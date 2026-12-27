@@ -148,8 +148,8 @@ class ConfigLoaderFileOpsMixin:
             logger.error(f"Failed to load config file {path}: {e}")
             return {}
 
-    def _write_yaml_file(self, path: Path, data: Dict[str, Any]) -> None:
-        """Serialize only safe YAML values before atomically replacing the file."""
+    def _write_yaml_file(self, path: Path, data: Dict[str, Any]) -> tuple[str, int, int]:
+        """Atomically replace a YAML file and identify the exact version written."""
         text = yaml.dump(
             data, Dumper=getattr(yaml, "CSafeDumper", yaml.SafeDumper),
             default_flow_style=False, allow_unicode=True, sort_keys=False,
@@ -169,7 +169,9 @@ class ConfigLoaderFileOpsMixin:
                 f.write(text)
                 f.flush()
                 os.fsync(f.fileno())
+            stat = tmp_path.stat()
             os.replace(tmp_path, path)
+            return str(path), stat.st_mtime_ns, stat.st_size
         finally:
             if tmp_fd is not None:
                 os.close(tmp_fd)

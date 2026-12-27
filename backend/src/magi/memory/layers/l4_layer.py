@@ -7,6 +7,7 @@ from typing import Any
 from ...events.events import EventTypes
 from ..event_contracts import MemoryEvent
 from ..layer_protocol import FanOutContext, LayerIngestResult, WILDCARD_EVENT_TYPES
+from ..reply_feedback import feedback_scope
 
 
 class L4Layer:
@@ -20,6 +21,8 @@ class L4Layer:
 
     def accepts(self, event: MemoryEvent, ctx: FanOutContext) -> bool:
         if self._store is None:
+            return False
+        if event.source == "chat" and feedback_scope(event.metadata_json):
             return False
         if event.event_type == EventTypes.ACTION_EXECUTED:
             return True

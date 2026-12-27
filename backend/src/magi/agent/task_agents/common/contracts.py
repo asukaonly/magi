@@ -13,6 +13,7 @@ from ....events.first_context import (
     FIRST_CONTEXT_STORY_INTERACTION_KIND,
     first_context_from_metadata,
 )
+from ....events.reply_feedback import ReplyFeedbackScope, REPLY_FEEDBACK_SCOPES
 from ....events.recall_feedback import RecallFeedbackRequest
 
 
@@ -64,6 +65,7 @@ class UserMessagePayload:
     turn_id: Optional[str] = None
     reply_to_message_id: Optional[str] = None
     recall_feedback: RecallFeedbackRequest | None = None
+    reply_feedback_scope: ReplyFeedbackScope | None = None
     interaction_kind: str | None = None
     first_context: dict[str, str] | None = None
     reasoning_preference: str | None = None
@@ -88,6 +90,8 @@ class UserMessagePayload:
             payload["turn_id"] = self.turn_id
         if self.reply_to_message_id is not None:
             payload["reply_to_message_id"] = self.reply_to_message_id
+        if self.reply_feedback_scope is not None:
+            payload["reply_feedback_scope"] = self.reply_feedback_scope
         if self.recall_feedback is not None:
             payload["recall_feedback"] = self.recall_feedback.to_dict()
         if self.interaction_kind is not None and self.first_context is not None:
@@ -125,6 +129,9 @@ class UserMessagePayload:
                 "first_context": payload.get("first_context") or metadata.get("first_context"),
             }
         )
+        scope = payload.get("reply_feedback_scope", metadata.get("reply_feedback_scope"))
+        if scope is not None and scope not in REPLY_FEEDBACK_SCOPES:
+            raise ValueError("Invalid reply feedback scope")
         raw_ingress = payload.get("ingress", metadata.get("ingress"))
         raw_targets = payload.get("delivery_targets", metadata.get("delivery_targets"))
         targets = None
@@ -147,6 +154,7 @@ class UserMessagePayload:
                 _optional_string(payload.get("reply_to_message_id"))
                 or _optional_string(metadata.get("reply_to_message_id"))
             ),
+            reply_feedback_scope=scope,
             recall_feedback=RecallFeedbackRequest.from_value(
                 payload.get("recall_feedback") or metadata.get("recall_feedback")
             ),

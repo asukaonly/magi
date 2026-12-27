@@ -11,6 +11,22 @@ Its `/api/demo/` routes are absent from every deployment and from the public
 product export. A sample client must keep its transport and caches separate
 from all configured centers.
 
+## Feedback on a chat reply
+
+`POST /api/messages/send` accepts optional `reply_feedback_scope` with a nonempty
+text (at most 1,600 characters), session and `reply_to_message_id`. The default
+feedback control sends `turn`; `relationship` or `user` require a separate user
+choice. Omit the field for normal quotes. These are learning ceilings, never
+commands to change a persona or to save a preference unconditionally.
+
+The service resolves the selected final bubble in a completed, visible
+exchange for the signed-in owner, session and active persona. It binds the
+target identifiers and scope to the accepted user message and its projection,
+without copying the old answer. Retrying a client turn preserves this decision.
+Feedback cannot answer a pending ask, change delivery destinations, invoke
+a skill or double as recall correction. Use the ordinary memory controls for
+correction, explicit storage and forgetting.
+
 ## Contract ownership
 
 - Product contracts cover sessions, messages, turn status, interactions, personal

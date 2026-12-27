@@ -12,7 +12,10 @@ from fastapi import APIRouter, HTTPException, Request
 
 from ... import i18n as core_i18n
 from ...utils.yaml_loader import safe_load_yaml
-from ...config.loader import config_write_guard, get_config, get_config_file_path, get_loader, get_user_preference, reload_config, save_config
+from ...config.loader import (
+    OnboardingConfigChanged, config_write_guard, get_config, get_config_file_path, get_loader,
+    get_user_preference, mark_onboarding_complete, reload_config, save_config,
+)
 from magi.core.runtime_bindings import require_runtime_command_queue
 from ...events.contracts import RefreshLLMConfigCommand
 from ...core.logger import get_logger
@@ -35,6 +38,7 @@ from ..services.revisions import require_snapshot_revision, snapshot_revision
 from ..services.config_onboarding import (
     build_onboarding_template as _build_onboarding_template_service,
     read_onboarding_completed,
+    onboarding_revision,
 )
 from ..services.config_secrets import (
     is_masked_api_key,
@@ -59,6 +63,7 @@ from .config_schemas import (
     LanguagePreferenceUpdateRequest,
     NetworkProxyConfigModel,
     OnboardingConfigUpdateRequest,
+    OnboardingRevisionRequest,
     OnboardingStatusDataModel,
     OnboardingStatusResponse,
     OnboardingTemplateDataModel,
@@ -199,12 +204,7 @@ def _build_update_paths(
 def _build_onboarding_snapshot(mask_secrets: bool = True) -> SystemConfigModel:
     """Scope onboarding edits to the settings this flow actually owns."""
     config = _build_system_config(mask_secrets=False)
-    config.revision = snapshot_revision({
-        "llm": config.llm.model_dump(mode="json"),
-        "language": config.preferences.language,
-        "communication_language": config.preferences.communication_language,
-        "completed": config.preferences.onboarding_completed,
-    })
+    config.revision = onboarding_revision(config.llm, config.preferences)
     return mask_system_config_secrets(config) if mask_secrets else config
 
 
@@ -343,6 +343,10 @@ async def _refresh_or_initialize_runtime_after_config_update(
         timeout_seconds=ONBOARDING_RUNTIME_INIT_RESPONSE_BUDGET_SECONDS,
     )
 
+    # Setup runs in the lifecycle owner. Its initialization already applies the
+    # selected models. A second, queued reload could invalidate the first turn.
+    if reason == "onboarding_draft_updated":
+        return
     if paths is not None and not deferred and not _affects(paths, "llm", "network"):
         return
     await _run_with_response_budget(
@@ -387,7 +391,7 @@ async def _persist_config_update(
                     raise HTTPException(status_code=500, detail=save_error_detail)
                 reload_config()
                 receipt = (read_receipt or _build_system_config)()
-            token = _refresh_paths.set(frozenset(updates) if reason == "config_updated" else None)
+            token = _refresh_paths.set(frozenset(updates))
             try:
                 await _refresh_or_initialize_runtime_after_config_update(reason=reason)
             finally:
@@ -589,14 +593,14 @@ async def get_onboarding_status(request: Request):
 
 
 def _prepare_onboarding_update(
-    request: Request, payload: OnboardingConfigUpdateRequest, *, complete: bool,
+    request: Request, payload: OnboardingConfigUpdateRequest,
 ) -> tuple[Dict[str, Any], SystemConfigModel]:
     require_snapshot_revision(payload.revision, _build_onboarding_snapshot().revision)
     draft = SystemConfigModel(llm=payload.llm)
     draft.preferences.language = payload.language
     with core_i18n.language_context(_request_language(request)):
         normalized = _normalize_masked_secrets(draft)
-        updates = _build_onboarding_update_paths(normalized, complete=complete)
+        updates = _build_onboarding_update_paths(normalized)
     if payload.communication_language is not None:
         updates["preferences.communication_language"] = payload.communication_language
     proposed = _build_system_config(mask_secrets=False).model_copy(update={"llm": normalized.llm}, deep=True)
@@ -611,7 +615,7 @@ async def update_onboarding_draft(
     try:
 
         receipt = await _persist_config_update(
-            prepare_update=lambda: _prepare_onboarding_update(request, payload, complete=False),
+            prepare_update=lambda: _prepare_onboarding_update(request, payload),
             reason="onboarding_draft_updated",
             before_commit=lambda: require_snapshot_revision(payload.revision, _build_onboarding_snapshot().revision),
             read_receipt=_build_onboarding_snapshot,
@@ -693,39 +697,56 @@ async def test_telegram_connection(request: Request, payload: TestTelegramConnec
         )
 
 
+def _require_onboarding_draft(request: Request, payload: OnboardingRevisionRequest) -> SystemConfigModel:
+    _ensure_onboarding_incomplete(request)
+    snapshot = _build_onboarding_snapshot()
+    require_snapshot_revision(payload.revision, snapshot.revision)
+    return snapshot
+
+
+@config_router.post("/onboarding-prepare", response_model=ConfigResponse)
+async def prepare_onboarding(request: Request, payload: OnboardingRevisionRequest) -> ConfigResponse:
+    """Fence the first message against the acknowledged draft and its live model configuration."""
+    from ...bootstrap.backend import ensure_model_configuration_applied
+
+    with config_write_guard():
+        _require_onboarding_draft(request, payload)
+        expected = get_config()
+    # A slow draft activation can outlive the save receipt. Never hold the
+    # persistence lock across lifecycle startup, and check the revision again.
+    applied = await ensure_model_configuration_applied(expected)
+    with config_write_guard():
+        snapshot = _require_onboarding_draft(request, payload)
+    if not applied:
+        raise HTTPException(status_code=503, detail="Model configuration is not active")
+    return ConfigResponse(success=True, message="OK", data=snapshot)
+
+
 @config_router.post("/onboarding-complete", response_model=ConfigResponse)
 async def complete_onboarding(
     request: Request,
-    payload: OnboardingConfigUpdateRequest,
-):
+    payload: OnboardingRevisionRequest,
+) -> ConfigResponse:
+    """Finish setup without replacing settings captured by an accepted chat turn."""
     try:
-
-        receipt = await _persist_config_update(
-            prepare_update=lambda: _prepare_onboarding_update(request, payload, complete=True),
-            reason="onboarding_completed",
-            before_commit=lambda: require_snapshot_revision(payload.revision, _build_onboarding_snapshot().revision),
-            read_receipt=_build_onboarding_snapshot,
-            save_error_detail=_t(
-                request,
-                "config.onboarding.save_failed",
-                "Failed to save onboarding configuration",
-            ),
-            before_save=lambda: _ensure_onboarding_incomplete(request),
-        )
-
-        # Clients seed and activate a persona through the persona API before
-        # completing setup; configuration persistence does not create personas.
+        async with _ONBOARDING_WRITE_LOCK:
+            with config_write_guard():
+                _require_onboarding_draft(request, payload)
+                mark_onboarding_complete()
+                receipt = _build_onboarding_snapshot()
 
         return ConfigResponse(
             success=True,
             message=_t(request, "config.onboarding.saved", "Onboarding configuration saved"),
             data=receipt,
         )
+    except OnboardingConfigChanged as exc:
+        raise HTTPException(status_code=409, detail="Onboarding configuration changed") from exc
     except HTTPException:
         raise
     except Exception as exc:
         logger.exception("Failed to complete onboarding")
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail="Failed to complete onboarding") from exc
 
 
 @config_router.get("/security-status", response_model=SecurityStatusResponse)

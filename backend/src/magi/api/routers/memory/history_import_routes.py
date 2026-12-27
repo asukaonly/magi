@@ -9,6 +9,8 @@ from fastapi import HTTPException, Response, status
 from magi_plugin_sdk.history_imports import MAX_HISTORY_IMPORT_SOURCES
 from pydantic import BaseModel, ConfigDict, Field
 
+from ....llm import LLMScenario
+from ....llm.foreground import reserve_foreground
 from ....memory.history_imports.markdown_parser import DOCUMENT_AUTHOR
 from ....memory.history_imports.models import HistoryImportDetectedKind, HistoryImportStatus
 from ....memory.history_imports.service import (
@@ -28,6 +30,7 @@ class MarkdownHistoryPreviewBody(BaseModel):
 
 class HistoryImportConfirmBody(BaseModel):
     confirm_personal_writing: bool = False
+    anticipate_recall: bool = False
     included_source_ids: list[str] = Field(
         default_factory=list,
         max_length=MAX_HISTORY_IMPORT_SOURCES,
@@ -499,6 +502,9 @@ async def confirm_history_import(
     job_id: str,
     body: HistoryImportConfirmBody,
 ) -> HistoryImportJobResponse:
+    # The first L1 insert can wake cognition before confirm() returns. Keep
+    # this transient UI intent out of the import scope and durable job.
+    ticket = reserve_foreground(LLMScenario.AUXILIARY, ttl_seconds=5.0) if body.anticipate_recall else None
     try:
         job = await _require_service().confirm(
             job_id=job_id,
@@ -506,10 +512,17 @@ async def confirm_history_import(
             included_source_ids=body.included_source_ids,
             self_participant_ids=body.self_participant_ids,
         )
+        response = _response(job)
+        if ticket and job.quick_ready and job.imported_count and job.status != "failed":
+            ticket.renew(ttl_seconds=5.0)
+            ticket = None  # Consumed by foreground admission or expiry.
+        return response
     except Exception as exc:
         _raise_service_error(exc)
         raise
-    return _response(job)
+    finally:
+        if ticket is not None:
+            ticket.release()
 
 
 @memory_router.post(

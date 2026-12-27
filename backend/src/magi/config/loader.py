@@ -46,6 +46,7 @@ from .plugin_layout import ConfigPluginLayoutMixin
 from ..utils.diagnostic_logging import set_full_content_logging_enabled
 from ..utils.log_redaction import refresh_known_log_secrets
 from ..utils.packaged_paths import get_backend_root
+from ..utils.yaml_loader import safe_load_yaml
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +137,10 @@ class ConfigLoader(ConfigLoaderPersistenceMixin, ConfigLoaderFileOpsMixin, Confi
         Returns:
             AppConfig: Merged configuration
         """
+        with self._persistence_lock:
+            return self._load()
+
+    def _load(self) -> AppConfig:
         if self._config is not None:
             current_signature = self._snapshot_config_signature()
             if self._config_signature == current_signature:
@@ -161,10 +166,38 @@ class ConfigLoader(ConfigLoaderPersistenceMixin, ConfigLoaderFileOpsMixin, Confi
 
     def reload(self) -> AppConfig:
         """Reload configuration from file."""
-        self._config = None
-        self._yaml_data = {}
-        self._config_signature = None
-        return self.load()
+        with self._persistence_lock:
+            self._config = None
+            self._yaml_data = {}
+            self._config_signature = None
+            return self._load()
+
+    def complete_onboarding(self) -> None:
+        """Commit only the setup marker, preserving the live authorization snapshot."""
+        with self._persistence_lock:
+            # The caller checked its revision against this exact cached snapshot.
+            signature = self._config_signature
+            if signature is None or signature != self._snapshot_config_signature():
+                raise OnboardingConfigChanged
+            with self._config_file.open("r", encoding="utf-8") as stream:
+                raw = safe_load_yaml(stream)
+            if not isinstance(raw, dict) or not isinstance(raw.get("preferences", {}), dict):
+                raise ValueError("Invalid onboarding preferences")
+            if raw.setdefault("preferences", {}).get("onboarding_completed", False) is not False:
+                raise OnboardingConfigChanged
+            # Write the unhydrated document, never cached plaintext credentials.
+            raw["preferences"]["onboarding_completed"] = True
+            if signature != self._snapshot_config_signature():
+                raise OnboardingConfigChanged
+            written = self._write_yaml_file(self._config_file, raw)
+            self._yaml_data = {
+                **self._yaml_data,
+                "preferences": {**self._yaml_data.get("preferences", {}), "onboarding_completed": True},
+            }
+            # Only acknowledge our own file. Other split files may have changed externally.
+            self._config_signature = tuple(
+                written if before[0] == written[0] else before for before in signature
+            )
 
     def get_config_path(self) -> Path:
         """Get the runtime config file path."""
@@ -188,6 +221,17 @@ class ConfigLoader(ConfigLoaderPersistenceMixin, ConfigLoaderFileOpsMixin, Confi
 # =============================================================================
 
 _loader: Optional[ConfigLoader] = None
+
+
+class OnboardingConfigChanged(RuntimeError):
+    """The persisted onboarding state changed after revision validation."""
+
+
+def mark_onboarding_complete() -> None:
+    """Commit the product-owned marker under an existing configuration write guard."""
+    if _loader is None:
+        raise RuntimeError("Configuration has not been loaded")
+    _loader.complete_onboarding()
 
 
 def get_config() -> AppConfig:

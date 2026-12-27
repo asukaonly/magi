@@ -8,7 +8,9 @@ from typing import Any
 from ..core.sqlite import sqlite_connection_async
 from .evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES
 from .history_governance import governed_history
+from .chat_turn_links import is_chat_original
 from .model_egress import MemoryModelEgress
+from .reply_feedback import feedback_scope
 from .use_context import native_chat, private_original
 from .source_event_governance import source_event_derivation_block_ids
 from .l2.corrections.repository import MemoryCorrectionRepository
@@ -103,6 +105,22 @@ class ReflectionEvidenceReader:
                 and row.get("content") and not row.get("deleted_at") and policy.allows(row)]
 
 
+def _journal_eligible(row: dict[str, Any]) -> bool:
+    """Only the original, scoped relationship receipt can bypass global cognition exclusion."""
+    scope = feedback_scope(row.get("metadata_json"))
+    if scope == "turn":
+        return False
+    if scope == "relationship":
+        return bool(
+            row.get("memory_domain") == "interaction"
+            and row.get("evidence_class") == "user_request"
+            and row.get("l1_retrieval_scope") == "conversation_only"
+            and row.get("turn_id") and row.get("session_id")
+            and is_chat_original(row, role="user")
+        )
+    return bool(row.get("cognition_eligible"))
+
+
 class JournalEvidenceReader(ReflectionEvidenceReader):
     """Check individual originals on every use. Leave watch revisions independent."""
 
@@ -120,7 +138,7 @@ class JournalEvidenceReader(ReflectionEvidenceReader):
         # conversations can require several pages, even for a small prompt.
         for page in range(4):
             rows = await self.memory.l1.query_events(
-                user_id=user_id, source_filters=["chat"], cognition_eligible=True, query=query,
+                user_id=user_id, source_filters=["chat"], query=query,
                 l1_retrieval_scopes=list(USER_VISIBLE_L1_RETRIEVAL_SCOPES), limit=page_size,
                 offset=page * page_size, order_by="created_at_desc", include_embedding_fields=False,
             )
@@ -176,7 +194,7 @@ class JournalEvidenceReader(ReflectionEvidenceReader):
         # identity and occurrence time even before external cleanup finishes.
         eligible = [row for row in rows if row.get("user_id") == user_id and native_chat(row)
                     and private_original(row, user_id) and row.get("author_type") in {"user", "assistant"}
-                    and row.get("cognition_eligible") and row.get("content")
+                    and _journal_eligible(row) and row.get("content")
                     and row.get("memory_domain") not in {"runtime_telemetry", "system_control"}
                     and row.get("l1_retrieval_scope") in USER_VISIBLE_L1_RETRIEVAL_SCOPES
                     and not row.get("deleted_at")]

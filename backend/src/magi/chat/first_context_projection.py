@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from ..core.logger import get_logger
 from ..events.events import EventTypes
 from ..events.first_context import FIRST_CONTEXT_METADATA_KEY
+from ..events.reply_feedback import REPLY_FEEDBACK_FIELDS
 
 if TYPE_CHECKING:
     from ..memory.event_contracts import MemoryEvent
@@ -17,13 +18,16 @@ logger = get_logger(__name__)
 
 _FIRST_CONTEXT_PROJECTION_CONFIRM_TIMEOUT_SECONDS = 1.0
 _FIRST_CONTEXT_PROJECTION_CONFIRM_INTERVAL_SECONDS = 0.02
+# First-run storage initialization can overlap the first guided submission.
+# Recovery and ordinary receipt probes retain their own shorter budgets.
+GUIDED_PROJECTION_TIMEOUT_SECONDS = 4.0
 
 
 def extract_chat_projection_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
     """Keep only metadata consumed by the durable chat projection path."""
 
-    context = metadata.get(FIRST_CONTEXT_METADATA_KEY)
-    return {FIRST_CONTEXT_METADATA_KEY: context} if context is not None else {}
+    fields = (FIRST_CONTEXT_METADATA_KEY, *REPLY_FEEDBACK_FIELDS)
+    return {key: metadata[key] for key in fields if metadata.get(key) is not None}
 
 
 async def wait_for_chat_memory_projection(
@@ -57,6 +61,7 @@ async def wait_for_chat_memory_projection(
     has_projection_job = getattr(l2_store, "has_projection_job", None)
     timeout = _FIRST_CONTEXT_PROJECTION_CONFIRM_TIMEOUT_SECONDS if timeout_seconds is None else max(0.0, timeout_seconds)
     deadline = time.monotonic() + timeout
+    interval = _FIRST_CONTEXT_PROJECTION_CONFIRM_INTERVAL_SECONDS
     while True:
         event_id = await finder(
             source="chat",
@@ -79,9 +84,12 @@ async def wait_for_chat_memory_projection(
                     return False
                 if await has_projection_job(event_id=event_id):
                     return True
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             return False
-        await asyncio.sleep(_FIRST_CONTEXT_PROJECTION_CONFIRM_INTERVAL_SECONDS)
+        await asyncio.sleep(min(interval, remaining))
+        if timeout > _FIRST_CONTEXT_PROJECTION_CONFIRM_TIMEOUT_SECONDS:
+            interval = min(0.1, interval * 2)
 
 
 def _event_requires_l2_projection(memory_event: MemoryEvent) -> bool:

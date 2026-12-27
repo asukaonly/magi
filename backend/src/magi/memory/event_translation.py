@@ -120,7 +120,9 @@ def _from_user_message(event: Event) -> MemoryEvent:
         for key, value in dict(p.metadata or {}).items()
         if key == "first_context" and value is not None
     }
-    if event.source == "chat" and p.metadata.get("explicit_memory") is True:
+    if memory_event.metadata_json:
+        memory_metadata.update(memory_event.metadata_json)
+    elif event.source == "chat" and p.metadata.get("explicit_memory") is True:
         memory_metadata["explicit_memory"] = True
         memory_metadata["projection"] = {"retrieval_terms": ["明确记忆", "explicitly saved memory"]}
     if p.interaction_kind:

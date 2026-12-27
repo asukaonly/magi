@@ -198,3 +198,48 @@ def test_public_preview_discard_never_falls_back_to_deleting_an_import(monkeypat
         service.discard_preview.side_effect = HistoryImportValidationError("history_import_selection_locked")
         assert client.delete(path).status_code == 409
         service.delete.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["ordinary", "guided", "empty", "failed", "cancelled", "error"])
+async def test_only_quick_ready_guided_imports_leave_an_expiring_recall_opportunity(monkeypatch, case):
+    import asyncio
+    from unittest.mock import Mock
+
+    reserve = Mock()
+    ticket = reserve.return_value
+    job = SimpleNamespace(
+        quick_ready=True, imported_count=int(case != "empty"), status="failed" if case == "failed" else "ready",
+    )
+
+    async def confirm(*, job_id, confirm_personal_writing, included_source_ids, self_participant_ids):
+        assert job_id == "id" and confirm_personal_writing
+        if case != "ordinary":
+            reserve.assert_called_once_with(history_import_routes.LLMScenario.AUXILIARY, ttl_seconds=5.0)
+        if case == "cancelled":
+            raise asyncio.CancelledError()
+        if case == "error":
+            raise HistoryImportNotFoundError()
+        return job
+
+    monkeypatch.setattr(history_import_routes, "reserve_foreground", reserve)
+    monkeypatch.setattr(history_import_routes, "_require_service", lambda: SimpleNamespace(confirm=confirm))
+    monkeypatch.setattr(history_import_routes, "_response", lambda item: item)
+    request = history_import_routes.HistoryImportConfirmBody(
+        confirm_personal_writing=True,
+        anticipate_recall=case != "ordinary",
+    )
+    result = history_import_routes.confirm_history_import("id", request)
+    if case in ("cancelled", "error"):
+        with pytest.raises(asyncio.CancelledError if case == "cancelled" else HTTPException):
+            await result
+    else:
+        assert await result is job
+    if case == "ordinary":
+        reserve.assert_not_called()
+    elif case == "guided":
+        ticket.renew.assert_called_once_with(ttl_seconds=5.0)
+        ticket.release.assert_not_called()
+    else:
+        ticket.release.assert_called_once_with()
+        ticket.renew.assert_not_called()

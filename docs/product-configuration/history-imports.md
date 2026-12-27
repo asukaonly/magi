@@ -67,6 +67,14 @@ messages.
 
 ## Confirmation and first chat
 
+The guided first-context and first-chat return flows send `anticipate_recall`
+on confirmation. This scheduling hint reserves a foreground opportunity on
+the constrained auxiliary model before L1 can wake projection. It lasts up to
+five seconds, with one renewal on quick readiness with imported records.
+Failure or cancellation releases it. Leaving the guide needs no cleanup request:
+an unused opportunity expires automatically. This hint grants no access, changes
+no selection, and is never persisted. Ordinary imports omit it.
+
 Confirmation prepares a bounded recent raw slice for first-chat context without
 waiting for durable conclusions. The first-contact opening may use at most one
 low-sensitivity detail from this explicitly selected user writing, must treat archive

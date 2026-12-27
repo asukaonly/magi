@@ -58,9 +58,10 @@ export function usePersonaConfirmation({
   const { t } = useTranslation("onboarding");
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmedFingerprint, setConfirmedFingerprint] = useState<
-    string | null
-  >(null);
+  const [confirmed, setConfirmed] = useState<{
+    fingerprint: string;
+    personaId: string;
+  } | null>(null);
   const requestIdRef = useRef(0);
   const inFlightRef = useRef(false);
   const fingerprint = useMemo(
@@ -92,7 +93,7 @@ export function usePersonaConfirmation({
     inFlightRef.current = false;
     setConfirming(false);
     setError(null);
-    setConfirmedFingerprint(null);
+    setConfirmed(null);
   }, []);
 
   const confirm = useCallback(
@@ -105,11 +106,11 @@ export function usePersonaConfirmation({
         requestIdRef.current += 1;
         inFlightRef.current = false;
         setConfirming(false);
-        setConfirmedFingerprint(null);
+        setConfirmed(null);
         setError(t("messages.personaSelectionRequired"));
         return false;
       }
-      if (confirmedFingerprint === selectedFingerprint) {
+      if (confirmed?.fingerprint === selectedFingerprint) {
         return true;
       }
       if (inFlightRef.current) {
@@ -120,7 +121,7 @@ export function usePersonaConfirmation({
       inFlightRef.current = true;
       setConfirming(true);
       setError(null);
-      setConfirmedFingerprint(null);
+      setConfirmed(null);
 
       const assertCurrentRequest = () => {
         if (
@@ -171,10 +172,11 @@ export function usePersonaConfirmation({
             t("messages.personaActivationFailed"),
           );
         }
+        return personaId;
       };
 
       try {
-        await withTimeout(
+        const personaId = await withTimeout(
           runConfirmation(),
           PERSONA_SETUP_TIMEOUT_MS,
           t("messages.personaSetupTimedOut"),
@@ -183,7 +185,7 @@ export function usePersonaConfirmation({
         inFlightRef.current = false;
         setConfirming(false);
         setError(null);
-        setConfirmedFingerprint(selectedFingerprint);
+        setConfirmed({ fingerprint: selectedFingerprint, personaId });
         return true;
       } catch (caught: unknown) {
         if (
@@ -196,7 +198,7 @@ export function usePersonaConfirmation({
         requestIdRef.current += 1;
         inFlightRef.current = false;
         setConfirming(false);
-        setConfirmedFingerprint(null);
+        setConfirmed(null);
         setError(
           caught instanceof PersonaConfirmationError
             ? caught.message
@@ -208,7 +210,7 @@ export function usePersonaConfirmation({
       }
     },
     [
-      confirmedFingerprint,
+      confirmed,
       fingerprint,
       seedLocale,
       seedSlug,
@@ -218,6 +220,7 @@ export function usePersonaConfirmation({
   );
 
   return {
+    confirmedPersonaId: confirmed?.fingerprint === fingerprint ? confirmed.personaId : null,
     confirming,
     error,
     invalidate,

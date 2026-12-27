@@ -153,7 +153,9 @@ async def _read_norms(
                       CASE WHEN persona_id=:owner THEN evidence_text ELSE '' END,
                       confidence, created_at, updated_at,
                       CASE WHEN :manage THEN '[]' ELSE
-                        (SELECT json_group_array(json_extract(value, '$.refs')) FROM json_each(evidence_entries_json))
+                        (SELECT json_group_array(json_extract(value, '$.refs')) FROM json_each(evidence_entries_json)
+                         WHERE relationship_norms.persona_id=:owner
+                           OR json_extract(value, '$.shared_limit')=relationship_norms.shared_limit)
                       END, persona_id, shared_limit
                FROM relationship_norms
                WHERE user_id=:uid AND (persona_id=:owner OR (:runtime AND shared_limit <> ''))
@@ -244,7 +246,7 @@ class GrowthNormsMixin:
         self, *, user_id: str, category: str, content: str, evidence_text: str = "",
         confidence: float = 0.8, outcome_id: str | None = None, effect_kind: str | None = None,
         source_turn_id: str = "", source_session_id: str = "", source_event_ids: Iterable[str] = (),
-        now: float | None = None,
+        now: float | None = None, private_only: bool = False,
     ) -> RelationshipNorm | NormRevocation | None:
         """Apply a validated statement and its replay receipt in one write transaction."""
         host = self._norms_host
@@ -275,7 +277,7 @@ class GrowthNormsMixin:
         # after withdrawal must not be deletable by an old management view.
         nid = "norm_" + _digest(*parts, *refs, str(at))[:24]
         entry = {"refs": list(refs), "content": text, "quote": evidence, "category": cat,
-                 "score": score, "at": at, "shared_limit": scope.shared_limit if evidence == text else ""}
+                 "score": score, "at": at, "shared_limit": scope.shared_limit if not private_only and evidence == text else ""}
 
         async with sqlite_connection_async(host._expanded_db_path) as db:
             await db.execute("BEGIN IMMEDIATE")

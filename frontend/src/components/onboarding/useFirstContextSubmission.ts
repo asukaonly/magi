@@ -6,11 +6,9 @@ import { FIRST_CONTEXT_QUESTION_IDS } from "@/domain/chat/first-context";
 import {
   continueFirstContextWithoutConfirmation,
   submitFirstContextStory,
-  waitForRuntimeReadyAfterOnboarding,
   type FirstContextCompletionOptions,
   type FirstContextProgressUpdate,
   type FirstContextSubmissionDependencies,
-  type RuntimeReadySnapshot,
 } from "./firstContextSubmissionFlow";
 import type { FirstContextProgress } from "./onboardingProgress";
 
@@ -29,7 +27,8 @@ interface UseFirstContextSubmissionOptions {
   finishOnboarding: (
     options: FirstContextCompletionOptions,
   ) => Promise<boolean>;
-  waitForRuntimeReady?: () => Promise<RuntimeReadySnapshot | null>;
+  prepareFirstTurn: FirstContextSubmissionDependencies["prepareFirstTurn"];
+  onAdmissionConflict: () => void;
 }
 
 export interface UseFirstContextSubmissionResult {
@@ -49,7 +48,8 @@ export function useFirstContextSubmission({
   readProgress,
   updateProgress,
   finishOnboarding,
-  waitForRuntimeReady = waitForRuntimeReadyAfterOnboarding,
+  prepareFirstTurn,
+  onAdmissionConflict,
 }: UseFirstContextSubmissionOptions): UseFirstContextSubmissionResult {
   const { t } = useTranslation("onboarding");
   const [submitting, setSubmitting] = useState(false);
@@ -62,14 +62,16 @@ export function useFirstContextSubmission({
     readProgress,
     t,
     updateProgress,
-    waitForRuntimeReady,
+    prepareFirstTurn,
+    onAdmissionConflict,
   });
   dependenciesRef.current = {
     finishOnboarding,
     readProgress,
     t,
     updateProgress,
-    waitForRuntimeReady,
+    prepareFirstTurn,
+    onAdmissionConflict,
   };
 
   useEffect(() => {
@@ -168,8 +170,8 @@ export function useFirstContextSubmission({
         dependenciesRef.current.updateProgress(update),
       finishOnboarding: (options) =>
         dependenciesRef.current.finishOnboarding(options),
-      waitForRuntimeReady: () =>
-        dependenciesRef.current.waitForRuntimeReady(),
+      prepareFirstTurn: () => dependenciesRef.current.prepareFirstTurn(),
+      onAdmissionConflict: () => dependenciesRef.current.onAdmissionConflict(),
       translate: (key) => dependenciesRef.current.t(key),
       isOwner: () => isOwner(ownerToken),
       setError: (message) => {

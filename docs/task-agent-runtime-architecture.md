@@ -2,6 +2,20 @@
 
 A user message enters through [chat ingress](../backend/src/magi/chat/ingress.py). Accepted submissions and replay fingerprints belong to [turn receipts](../backend/src/magi/chat/ingress_receipts.py). [Delivery](../backend/src/magi/chat/ingress_delivery.py) hands an accepted turn to memory and the runtime command queue.
 
+Before projection can wake background inference, a persisted turn ready for
+delivery signals up to two seconds of foreground demand for its core model.
+The first guided turn allows four seconds to observe the L1 receipt and
+required durable L2 job on cold storage, with a five-second demand signal.
+It exits on confirmation without waiting for extraction. A missing receipt
+still fails closed and can be retried with the same turn ID.
+The signal holds no permit or database lock. Failure before enqueue releases
+it, and retries of queued turns do not renew it. Memory still drains durable
+handoffs while a constrained shared model is busy, deferring automatic L2
+claims outside the operation guard. One poll interval bounds voluntary
+deferral even if slow handoffs interrupt the capacity checks. In-flight
+handoffs finish normally. Only the limiter governs actual dispatch.
+See also [guided import](product-configuration/history-imports.md#confirmation-and-first-chat).
+
 ## Purpose
 
 This document is the source of truth for Magi's current task-agent runtime. It

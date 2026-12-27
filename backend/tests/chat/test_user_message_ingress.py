@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -292,6 +292,46 @@ async def test_client_environment_is_turn_bound_and_excluded_from_memory_and_ret
     assert "client_environment" not in store.created_turns[0]["message_payload"]
     assert "client_environment" not in queue.commands[0].metadata
     assert "Asia/Shanghai" not in str(projector.user_messages)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [None, "projection", "enqueue", "cancel"])
+async def test_turn_reserves_before_projection_only_until_runtime_handoff(monkeypatch, failure):
+    queue = _FakeRuntimeCommandQueue()
+    store = _FakeChatStore()
+    reserve = Mock()
+    ticket = reserve.return_value
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_store", lambda: store)
+    monkeypatch.setattr(service, "reserve_foreground", reserve)
+
+    async def project(submission, persisted):
+        reserve.assert_called_once_with(service.LLMScenario.CORE, ttl_seconds=2.0)
+        assert store.created_turns and not queue.commands
+        ticket.release.assert_not_called()
+        if failure == "cancel":
+            raise asyncio.CancelledError()
+        if failure == "projection":
+            return False, ingress_delivery._chat_projection_failed_outcome(submission, persisted)
+        return True, None
+
+    monkeypatch.setattr(service, "_project_user_message", project)
+    if failure == "enqueue":
+        monkeypatch.setattr(queue, "enqueue_user_message", AsyncMock(side_effect=RuntimeError("offline")))
+    kwargs = dict(source="api", user_id="u1", session_id="session", client_turn_id="turn", message="hello")
+    if failure == "cancel":
+        with pytest.raises(asyncio.CancelledError):
+            await service.dispatch_user_message(**kwargs)
+    else:
+        result = await service.dispatch_user_message(**kwargs)
+        assert result.success is (failure is None)
+    if failure:
+        ticket.release.assert_called_once_with()
+        assert not queue.commands
+    else:
+        assert (await service.dispatch_user_message(**kwargs)).success
+        assert len(queue.commands) == len(store.created_turns) == reserve.call_count == 1
+        ticket.release.assert_not_called()
 
 
 @dataclass(slots=True)
@@ -2084,6 +2124,43 @@ async def test_first_context_projection_policy_error_stays_retriable(
 
 
 @pytest.mark.asyncio
+async def test_guided_turn_waits_for_slow_cold_write_and_durable_job(monkeypatch):
+    store, queue = _FakeChatStore(), _FakeRuntimeCommandQueue()
+    l1 = _ProjectionConfirmationL1(event_id=None, memory_event=object())
+    l2 = _ProjectionConfirmationL2([False, True])
+    clock = 0.0
+
+    async def advance(seconds):
+        nonlocal clock
+        assert not queue.commands
+        clock += seconds
+        if clock >= 1.6:
+            l1.event_id = "event-1"
+
+    monkeypatch.setattr(projection_confirmation, "time", SimpleNamespace(monotonic=lambda: clock))
+    monkeypatch.setattr(projection_confirmation, "asyncio", SimpleNamespace(sleep=advance))
+    monkeypatch.setattr(projection_confirmation, "_resolve_projection_memory", lambda: _confirmation_memory(l1=l1, l2=l2))
+    monkeypatch.setattr(projection_confirmation, "_memory_layer_enabled", lambda layer: True)
+    monkeypatch.setattr(projection_confirmation, "_event_requires_l2_projection", lambda event: True)
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_store", lambda: store)
+    monkeypatch.setattr(service, "_mark_first_context_bootstrap_started", AsyncMock(return_value=None))
+    reserve = Mock()
+    monkeypatch.setattr(service, "reserve_foreground", reserve)
+    outcome = await service.dispatch_user_message(
+        source="api", user_id="u1", message="I like jazz.", session_id="session-cold",
+        client_turn_id="turn-cold", interaction_kind="first_context_story",
+        first_context={
+            "question_id": "recent_feeling",
+            "question_text": "What small thing recently changed your mood, even a little?",
+        },
+    )
+    assert outcome.success and len(queue.commands) == 1
+    assert 1.6 <= clock < 2.0 and l2.calls == 2
+    reserve.assert_called_once_with(service.LLMScenario.CORE, ttl_seconds=5.0)
+
+
+@pytest.mark.asyncio
 async def test_first_context_async_publish_without_durable_l1_stays_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2098,11 +2175,7 @@ async def test_first_context_async_publish_without_durable_l1_stays_pending(
         lambda: _confirmation_memory(l1=l1, l2=_ProjectionConfirmationL2([False])),
     )
     monkeypatch.setattr(projection_confirmation, "_memory_layer_enabled", lambda layer: True)
-    monkeypatch.setattr(
-        projection_confirmation,
-        "_FIRST_CONTEXT_PROJECTION_CONFIRM_TIMEOUT_SECONDS",
-        0,
-    )
+    monkeypatch.setattr(ingress_delivery, "GUIDED_PROJECTION_TIMEOUT_SECONDS", 0)
 
     outcome = await service.dispatch_user_message(
         source="api",
@@ -2279,3 +2352,124 @@ async def test_retry_reuses_admission_when_endpoint_discovery_fails(monkeypatch)
     assert len(queue.commands) == 1
     with pytest.raises(RuntimeError, match="Discovery unavailable"):
         await service.dispatch_user_message(**{**args, "client_turn_id": "new-device-request"})
+
+
+@pytest.mark.asyncio
+async def test_feedback_binds_selected_bubble_and_replays_accepted_scope(monkeypatch):
+    from magi.agent.task_agents.common import UserMessagePayload
+    from magi.chat.task_agent.reply_context import ChatReplyContextMixin
+
+    queue = _FakeRuntimeCommandQueue()
+    store, projector = _FakeChatStore(), _FakeChatProjector()
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_store", lambda: store)
+    monkeypatch.setattr(ingress_delivery, "get_chat_projector", lambda: projector)
+    active = AsyncMock(return_value="seven")
+    monkeypatch.setattr(ingress_receipts, "_resolve_active_persona_id", active)
+    base = dict(
+        turn_id="first", session_id="s", user_id="local_user", persona_id="seven", is_final=True,
+        is_visible=True, replaced_by_message_id=None, message_kind="assistant_rhythm_segment", role="assistant",
+    )
+    first = SimpleNamespace(**{**base, "message_kind": "user_text", "role": "user"}, message_id="q")
+    good = SimpleNamespace(**base, message_id="b1", content_text="private earlier bubble")
+    target = SimpleNamespace(**base, message_id="b2", content_text="the advice")
+    store.get_message = AsyncMock(return_value=target)
+    store.load_completed_transcripts = AsyncMock(return_value={"first": [first, good, target]})
+    args = dict(
+        source="api", user_id="local_user", session_id="s", message="别急着分析", client_turn_id="fb",
+        reply_to_message_id="b2", metadata={"reply_feedback_scope": "turn", "feedback_target_turn_id": "forged"},
+    )
+    for key, invalid in (
+        ("role", "user"), ("message_kind", "assistant_interim"), ("is_final", False), ("is_visible", False),
+        ("persona_id", "chichi"), ("session_id", "other"), ("user_id", "other"), ("replaced_by_message_id", "new"),
+    ):
+        with monkeypatch.context() as scoped:
+            scoped.setattr(target, key, invalid)
+            assert (await service.dispatch_user_message(**args)).error_code == "REPLY_FEEDBACK_UNAVAILABLE"
+    assert not store.created_turns and not queue.commands and not projector.user_messages
+    assert (await service.dispatch_user_message(**args)).success
+    expected = {"reply_feedback_scope": "turn", "feedback_target_message_id": "b2", "feedback_target_turn_id": "first"}
+    assert store.created_turns[0]["message_payload"] == expected
+    assert projector.user_messages[0]["metadata"] == expected
+    payload = UserMessagePayload.from_dict(
+        {"user_id": "local_user", "session_id": "s", "turn_id": "fb", "metadata": queue.commands[0].metadata},
+        fallback_user_id="local_user",
+    )
+    assert payload.to_dict()["reply_feedback_scope"] == "turn"
+    current = SimpleNamespace(**{**base, "turn_id": "fb"}, reply_to_message_id="b2")
+    store.get_latest_message_for_turn = AsyncMock(return_value=current)
+    resolver = ChatReplyContextMixin()
+    resolver._chat_store = store
+    context = await resolver._resolve_reply_context(payload)
+    assert context.content_excerpt == "the advice"
+    assert context.structured_payload == {"reply_feedback_scope": "turn"}
+    target.is_visible = False
+    assert await resolver._resolve_reply_context(payload) is None
+    active.return_value = "chichi"
+    assert (await service.dispatch_user_message(**args)).success
+    conflict = await service.dispatch_user_message(**{**args, "metadata": {"reply_feedback_scope": "user"}})
+    assert conflict.error_code == ingress_receipts.CHAT_TURN_CONFLICT
+    assert len(queue.commands) == len(store.created_turns) == 1
+
+
+def test_guided_answer_rechecks_context_only_for_new_turns(monkeypatch, tmp_path, _default_chat_projector):
+    """A change after setup readiness must not admit text under a different recipient."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from magi.api.routes import _build_public_router, _PUBLIC_ROUTE_METHODS
+    from magi.api.routers import config, messages, messages_dispatch
+    from magi.api.routers.config_schemas import FullPersonalityConfigModel
+    from magi.api.services import message_dispatch_service
+    from magi.config import loader
+
+    active = AsyncMock(return_value="persona-active")
+    hook = AsyncMock(return_value=None)
+    store = _FakeChatStore()
+    queue = _FakeRuntimeCommandQueue()
+    monkeypatch.setattr(loader, "get_magi_home", lambda: tmp_path)
+    monkeypatch.setattr(loader, "_loader", None)
+    monkeypatch.setattr(config, "_load_full_personality", FullPersonalityConfigModel)
+    monkeypatch.setattr(messages_dispatch, "get_runtime_system_status", AsyncMock(return_value={"runtime_ready": True}))
+    monkeypatch.setattr(message_dispatch_service, "require_user_message_dispatcher", lambda: service.dispatch_user_message)
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_store", lambda: store)
+    monkeypatch.setattr(service, "_apply_user_prompt_submit_hook", hook)
+    monkeypatch.setattr(ingress_receipts, "_resolve_active_persona_id", active)
+    monkeypatch.setattr(ingress_delivery, "wait_for_chat_memory_projection", AsyncMock(return_value=True))
+    monkeypatch.setattr(service, "_mark_first_context_bootstrap_started", AsyncMock(return_value=None))
+    app = FastAPI()
+    app.include_router(_build_public_router(messages.user_messages_router, _PUBLIC_ROUTE_METHODS["messages"]),
+                       prefix="/api/messages")
+    guard = {"revision": config._build_onboarding_snapshot().revision, "persona_id": "persona-active"}
+    body = {
+        "message": "Lin", "session_id": "s-guided", "client_turn_id": "t-guided",
+        "interaction_kind": "first_context_story",
+        "first_context": {"question_id": "preferred_name", "question_text": "希望 Magi 平时怎么称呼你？昵称就可以。"},
+        "onboarding_precondition": guard, "metadata": {"onboarding_precondition": {"revision": "fake"}},
+    }
+    with TestClient(app) as client:
+        url = "/api/messages/send"
+        assert client.post(url, json={**body, "client_turn_id": None}).status_code == 422
+        assert client.post(url, json={**body, "first_context": None, "interaction_kind": None}).status_code == 422
+        active.return_value = "other"
+        assert client.post(url, json=body).status_code == 409
+        active.return_value = "persona-active"
+        old_language = config._build_onboarding_snapshot().preferences.language
+        assert loader.save_config({"preferences.language": "en" if old_language == "zh" else "zh"})
+        assert client.post(url, json=body).status_code == 409
+        hook.assert_not_awaited()
+        guard["revision"] = config._build_onboarding_snapshot().revision
+        active.side_effect = ["persona-active", "other"]
+        assert client.post(url, json=body).status_code == 409
+        hook.assert_awaited_once()
+        assert not store.created_turns and not queue.commands and not _default_chat_projector.user_messages
+        active.side_effect = None
+        accepted = client.post(url, json=body).json()
+        assert accepted["success"]
+        active.return_value = "other"
+        guard["revision"] = "f" * 64
+        replay = client.post(url, json=body).json()
+        assert replay["success"] and replay["data"]["message_id"] == accepted["data"]["message_id"]
+        assert "onboarding_precondition" not in str(store.created_turns)
+        assert len(store.created_turns) == len(queue.commands) == len(_default_chat_projector.user_messages) == 1

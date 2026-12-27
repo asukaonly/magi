@@ -107,6 +107,7 @@ def test_history_import_confirmation_exposes_source_and_identity_scope() -> None
 
     assert set(schema["properties"]) == {
         "confirm_personal_writing",
+        "anticipate_recall",
         "included_source_ids",
         "self_participant_ids",
     }

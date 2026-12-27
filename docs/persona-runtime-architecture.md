@@ -162,6 +162,33 @@ Long-term relationship depth uses two complementary layers controlled by `state_
    - A user and persona retain all boundaries plus up to five `style` or `shared_moment` items. The prompt can display five, selected from currently governed candidates. A compact protective clause may cross personas for the same user. Invitations, anecdotes and quotes remain private to the pair. See [scope, expiry and editing](./product-configuration/personas.md#scope-and-changes-to-relationship-boundaries).
    - Acceptance time orders scoped replacements. Independent confirmations retain their source identities and wording. Source withdrawal reprojects surviving confirmations. Removing a rule leaves replay barriers without its text. Users can inspect or delete rules on the originating Persona page via `GET /api/personas/{persona_id}/relationship` and `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}`.
 
+### Reply feedback and learning scope
+
+The [reply feedback contract](./client-server-contract.md#feedback-on-a-chat-reply)
+binds a user's own words to a single assistant bubble. Each post-turn claim
+reads the accepted scope from chat storage before analyzing new or frozen
+batches. A retry never derives authority from a model response.
+
+- `turn` affects the current exchange. The transcript remains visible. Neither
+  the feedback nor its acknowledgement can train the observer or journal.
+  A narrow check also excludes unmistakably local evaluations in ordinary
+  speech, leaving unrelated statements about recent events eligible.
+- `relationship` permits only an explicit, self-contained shared norm from the
+  complete user message. Ambiguous references cannot borrow a meaning from the
+  assistant. Session and date qualifiers still apply. The observer cannot project
+  the feedback into L0 constraints, trust, milestones, user profiles or task
+  preferences. Even protective clauses stay with the selected persona. Other
+  personas can use only independently shareable confirmations.
+- `user` goes through [reviewed L2 communication choices](./memory-system/grounded-claims.md).
+  The post-turn observer cannot write a second copy. Neither durable scope
+  changes the persona definition, enrolls the user in background reflection or
+  turns a single rating into a general character trait.
+
+An agreement rests on its explicit user statement. It is rechecked against
+live source evidence and withdrawn through the existing relationship store.
+A self-review that depends on the response also requires the exact original
+bubble. Its separate validity requirements are described below.
+
 ### Modulator B: Session Micro-State Carryover
 
 Instead of persistent numeric mood/energy/stress dashboards (`EmotionalStateEngine`, now retired), Magi uses lightweight **session micro-state carryover** controlled independently by `state_transition_enabled`:
@@ -664,6 +691,23 @@ without implying approval, causality or a general convention. The independent
 reviewer sees each thought's attributed excerpts with the same order and
 turn numbers, never the other messages in the window. It still
 has to judge paraphrases and unsupported inferences. Its verdict is fallible.
+
+Turn-only feedback and its reply stay outside the reflection window. For
+explicit relationship or general feedback, the chat owner verifies the scope
+and quoted message against the saved receipt. The journal admits the pair
+only when the original question and complete answer are still in its
+authorized, same-persona window. It identifies the selected bubble within
+that answer using verified transcript boundaries. A missing, changed or
+out-of-window target withholds the feedback and its response.
+
+A thought citing explicit feedback must be a self-review with both the user's
+words and an excerpt of that exact bubble. The independent reviewer gets
+the link and the cited excerpts only. Feedback never lets the journal set
+preferences, grant permissions or change persona configuration. The generation
+receipt binds the bubble alongside the existing source dependencies. A later
+change to the selected bubble invalidates the thought even if the combined
+reply text stays the same. Normal correction and withdrawal checks cover
+both turns, including rechecks before dispatch and publication.
 
 Within a journal evidence check, the host verifies session availability once
 per owner and session and reads each completed turn once for both speakers.

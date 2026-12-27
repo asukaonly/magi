@@ -8,22 +8,28 @@ from ..model_egress import MemoryModelEgress
 from ..privacy_filter import (
     is_active_chat_llm_local,
     is_excluded_from_llm,
-    is_local_llm_endpoint,
     redact_structured_for_cloud,
     resolve_privacy_filter_settings,
     should_exclude_event_from_llm,
 )
+from .model_binding import RetrievalModel
 from .models import RetrievalPayload, RetrievalQuery
+
+
+def _policy(bridge: Any) -> MemoryModelEgress:
+    if isinstance(bridge, RetrievalModel):
+        return bridge.policy
+    return MemoryModelEgress.for_adapter(getattr(bridge, "llm", None))
 
 
 def is_local_retrieval_model(bridge: Any) -> bool:
     """Use the adapter that will receive this call, including unknown endpoints."""
-    return is_local_llm_endpoint(getattr(getattr(bridge, "llm", None), "base_url", None))
+    return _policy(bridge).is_local
 
 
 def should_mask_model_previews(bridge: Any) -> bool:
     """Mask complete values before shortening them into model-facing candidate previews."""
-    return MemoryModelEgress.for_adapter(getattr(bridge, "llm", None)).masks_text
+    return _policy(bridge).masks_text
 
 
 def prepare_model_prompt(
@@ -33,7 +39,7 @@ def prepare_model_prompt(
     records: Iterable[dict[str, Any]] = (),
 ) -> str | None:
     """Return a cloud-safe prompt, or skip the optional call to retain local-only candidates."""
-    policy = MemoryModelEgress.for_adapter(getattr(bridge, "llm", None))
+    policy = _policy(bridge)
     if not policy.is_local and any(not policy.allows(row) for row in records):
         return None
     return policy.prepare_text(text)

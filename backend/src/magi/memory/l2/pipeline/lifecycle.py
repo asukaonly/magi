@@ -115,6 +115,7 @@ class PipelineLifecycle:
             self.state.reconcile_worker,
             self.state.snapshot_worker,
         ]
+        interrupted = tuple(self.workers.active_attempts.values())
         for worker in workers:
             if worker is not None and not worker.done():
                 worker.cancel()
@@ -122,6 +123,13 @@ class PipelineLifecycle:
             *(worker for worker in workers if worker is not None),
             return_exceptions=True,
         )
+        # Also used for non-destructive snapshots. Only the exclusive owner
+        # releases interrupted leases, after all workers and heartbeats stop.
+        if self.state.cognition_store is not None:
+            for leases in interrupted:
+                await self.state.cognition_store.projection_jobs.defer_projection_jobs(
+                    leases, until=0.0, reason="projection_interrupted",
+                )
         self.state.extract_workers = []
         self.state.flush_worker = None
         self.state.reconcile_worker = None

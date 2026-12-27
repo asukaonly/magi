@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+
+# Admission checks are transient and never become part of a turn or its receipt.
+NewTurnValidator = Callable[[str | None], None]
 
 CHAT_STORE_NOT_INITIALIZED = "CHAT_STORE_NOT_INITIALIZED"
 CHAT_STORE_PERSIST_FAILED = "CHAT_STORE_PERSIST_FAILED"
@@ -54,6 +58,7 @@ __all__ = [
     "MALFORMED_ATTACHMENTS",
     "MESSAGE_DISPATCHER_NOT_INITIALIZED",
     "MessageDispatchOutcome",
+    "NewTurnValidator",
     "RUNTIME_COMMAND_QUEUE_ENQUEUE_FAILED",
     "RUNTIME_COMMAND_QUEUE_NOT_INITIALIZED",
     "RECALL_FEEDBACK_PENDING_ASK",

@@ -22,6 +22,7 @@ from ..llm_json_client import L2LLMCallError
 from ..models import (
     EpisodeCandidateJob,
     L2BatchJob,
+    L2ProjectionLease,
     ReconciledTraitOutcome,
 )
 
@@ -64,6 +65,7 @@ class ProjectionWorkers:
     _chat_locks: WeakValueDictionary[tuple[str | None, str | None], asyncio.Lock] = field(
         default_factory=WeakValueDictionary, init=False,
     )
+    active_attempts: dict[str, tuple[L2ProjectionLease, ...]] = field(default_factory=dict, init=False)
 
     async def _load_evidence_timestamps(self, entity_id: str) -> dict[str, float]:
         """Load durable L1 timestamps used by deterministic reconciliation."""
@@ -100,9 +102,13 @@ class ProjectionWorkers:
                 # One durable prefix may split into multiple token-bounded jobs.
                 scope = (job.user_id, job.session_id)
                 guard = self._chat_locks.setdefault(scope, asyncio.Lock()) if job.interactive else nullcontext()
-                async with guard, self.state.memory_operation_guard():
+                if job.projection_leases:
+                    self.active_attempts[job.attempt_key] = tuple(job.projection_leases)
+                async with guard:
                     await self._process_extract_job(job)
             finally:
+                if job is not None and job.projection_leases:
+                    self.active_attempts.pop(job.attempt_key, None)
                 self.state.extract_queue.task_done()
                 if job is not None and job.interactive:
                     self.state.projection_wakeup.set()
@@ -111,7 +117,9 @@ class ProjectionWorkers:
         if self.state.cognition_store is None:
             await self._process_extract_job_locked(job)
             return
-        async with projection_write_scope(self.state.cognition_store, job):
+        async with projection_write_scope(
+            self.state.cognition_store, job, self.state.memory_operation_guard,
+        ):
             await self._process_extract_job_locked(job)
 
     async def _process_extract_job_locked(self, job: L2BatchJob) -> None:

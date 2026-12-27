@@ -176,6 +176,7 @@ export function clearOnboardingContentState(
       historyPreparedCount: 0,
       submitted: false,
       sendUncertain: false,
+      admission: undefined,
     };
     centerLocalStorage().setItem(storageKey, JSON.stringify(snapshot));
 

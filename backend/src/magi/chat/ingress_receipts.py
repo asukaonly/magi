@@ -14,6 +14,7 @@ from ..events.first_context import (
     FIRST_CONTEXT_STORY_INTERACTION_KIND,
     controlled_first_context_metadata,
 )
+from ..events.reply_feedback import REPLY_FEEDBACK_FIELDS, REPLY_FEEDBACK_SCOPES
 from ..events.recall_feedback import (
     RecallFeedbackRequest,
 )
@@ -21,9 +22,11 @@ from ..events.user_message_dispatch import (
     CHAT_STORE_PERSIST_FAILED,
     CHAT_TURN_CONFLICT,
     MessageDispatchOutcome,
+    NewTurnValidator,
 )
 from ..i18n import t
 from .errors import ChatTurnConflictError
+from .reply_feedback import resolve_feedback_target
 from .ingress_models import (
     _PersistedUserTurn,
     _UserMessageSubmission,
@@ -168,13 +171,38 @@ def _persisted_user_turn_from_result(result: Any) -> _PersistedUserTurn:
 async def _persist_user_message_turn(
     chat_store: Any,
     submission: _UserMessageSubmission,
+    *,
+    validate_new_turn: NewTurnValidator | None = None,
 ) -> tuple[_PersistedUserTurn | None, MessageDispatchOutcome | None]:
     created_at = time.time()
     created_at_ms = int(created_at * 1000)
     active_persona_id = await _resolve_active_persona_id()
+    if validate_new_turn is not None:
+        validate_new_turn(active_persona_id)
+    submission.metadata.pop("feedback_target_message_id", None)
+    submission.metadata.pop("feedback_target_turn_id", None)
+    if submission.source != "api":
+        submission.metadata.pop("reply_feedback_scope", None)
     recall_feedback = RecallFeedbackRequest.from_value(submission.metadata.get("recall_feedback"))
     try:
         message_payload: dict[str, object] = {}
+        scope = submission.metadata.get("reply_feedback_scope")
+        if scope is not None:
+            target = await resolve_feedback_target(
+                chat_store, user_id=submission.user_id, session_id=submission.session_id,
+                persona_id=active_persona_id, message_id=submission.reply_to_message_id,
+            )
+            if target is None or scope not in REPLY_FEEDBACK_SCOPES:
+                return None, MessageDispatchOutcome(
+                    success=False, user_id=submission.user_id, session_id=submission.session_id,
+                    turn_id=submission.turn_id, error_code="REPLY_FEEDBACK_UNAVAILABLE",
+                    error_message=t("chat.dispatch.errors.reply_feedback_unavailable"),
+                )
+            submission.metadata.update(
+                feedback_target_message_id=target.message_id,
+                feedback_target_turn_id=target.turn_id,
+            )
+            message_payload.update({key: submission.metadata[key] for key in REPLY_FEEDBACK_FIELDS})
         if recall_feedback is not None:
             message_payload["recall_feedback"] = recall_feedback.to_dict()
         if submission.interaction_kind is not None:

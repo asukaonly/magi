@@ -11,7 +11,7 @@ class _InMemoryOutbox:
     async def claim_post_turn_batch(self, outcome_ids):
         return PostTurnBatchLease(
             "unit-batch", "unit-token", outcome_ids, 1, None, frozenset(),
-            self.outcomes[outcome_ids[0]].persona_id or "",
+            self.outcomes[outcome_ids[0]].persona_id or "", reply_feedback=(),
         )
 
     async def finish_post_turn_batch(self, lease, **kwargs):

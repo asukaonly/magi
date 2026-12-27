@@ -8,10 +8,11 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Iterable
 
+from ..events.reply_feedback import excludes_durable_feedback, is_local_reply_critique, is_single_turn_request
 from ..memory.l2.profile_protection import requires_profile_confirmation
 from .growth_norms import ALLOWED_NORM_CATEGORIES, MAX_NORM_CONTENT_CHARS
 from .interaction_analyzer import InteractionObservation
-from .relationship_boundaries import is_boundary_request, is_single_turn_request
+from .relationship_boundaries import is_boundary_request
 
 _PROFILE_FAMILIES = {
     "preference_profile",
@@ -36,16 +37,25 @@ _AMBIGUOUS_NORM = re.compile(
 )
 
 
+_DIRECT_RELATIONSHIP_REQUEST = re.compile(
+    r"请|希望你|跟我|陪我|让我|听我|叫我|喊我|告诉我|先说|先问|先听|提醒我|"
+    r"\b(?:please|i want you to|let me|call me|ask me|tell me|listen to me)\b", re.I,
+)
+
+
 def select_turn_observations(
     observations: Iterable[InteractionObservation], *, user_message: str, ordinary_budget: int,
+    relationship_feedback: bool = False,
 ) -> list[InteractionObservation]:
     """Reserve one whole-utterance slot per turn, also when replaying a frozen batch."""
+    if is_local_reply_critique(user_message):
+        return []
     ordinary: list[InteractionObservation] = []
     norm = None
     for item in observations:
         args = item.arguments
         if not item.is_shared_norm:
-            if len(ordinary) < ordinary_budget:
+            if not relationship_feedback and len(ordinary) < ordinary_budget:
                 ordinary.append(item)
             continue
         category = _text(args.get("category")).casefold()
@@ -57,7 +67,7 @@ def select_turn_observations(
             or not 0.65 <= confidence <= 1
             or not _is_norm_grounded(
                 norm_text=_text(args.get("norm_text")), evidence_text=_text(args.get("evidence_text")),
-                user_message=user_message,
+                user_message=user_message, relationship_feedback=relationship_feedback,
             )
         ):
             continue
@@ -82,6 +92,7 @@ async def apply_interaction_observations(
     turn_id: str | None = None,
     source_event_ids: Iterable[str] = (),
     accepted_at: float | None = None,
+    relationship_feedback: bool = False,
     before_effect: Callable[[], Awaitable[None]] | None = None,
 ) -> bool:
     """Apply validated observer candidates to the stores that own them."""
@@ -93,7 +104,11 @@ async def apply_interaction_observations(
     )
 
     updated = False
-    selected = select_turn_observations(observations or (), user_message=user_message, ordinary_budget=3)
+    if relationship_feedback and not persona_id:
+        return False
+    selected = select_turn_observations(
+        observations or (), user_message=user_message, ordinary_budget=3, relationship_feedback=relationship_feedback,
+    )
     for index, observation in enumerate(selected):
         if before_effect is not None:
             await before_effect()
@@ -116,7 +131,7 @@ async def apply_interaction_observations(
                 user_message=user_message, user_id=normalized_user_id,
                 persona_id=persona_id, session_id=session_id, turn_id=turn_id,
                 source_event_ids=normalized_source_event_ids, accepted_at=accepted_at,
-                outcome_id=outcome_id, effect_id=str(index),
+                outcome_id=outcome_id, effect_id=str(index), relationship_feedback=relationship_feedback,
             ) or updated
     return updated
 
@@ -234,6 +249,7 @@ async def _apply_persona_relationship_signal(
     accepted_at: float | None,
     outcome_id: str,
     effect_id: str,
+    relationship_feedback: bool,
 ) -> bool:
     if self_memory is None or not hasattr(self_memory, "record_observer_relationship_signal"):
         return False
@@ -249,7 +265,7 @@ async def _apply_persona_relationship_signal(
     if signal_type.casefold() == "shared_norm" and not _is_norm_grounded(
         norm_text=norm_text,
         evidence_text=evidence_text,
-        user_message=user_message,
+        user_message=user_message, relationship_feedback=relationship_feedback,
     ):
         return False
 
@@ -270,6 +286,8 @@ async def _apply_persona_relationship_signal(
     }
     if signal_type.casefold() == "shared_norm" and accepted_at is not None:
         kwargs["accepted_at"] = accepted_at
+    if relationship_feedback:
+        kwargs["private_only"] = True
     if source_event_ids:
         kwargs["source_event_ids"] = source_event_ids
     return bool(await self_memory.record_observer_relationship_signal(**kwargs))
@@ -295,7 +313,9 @@ def _has_meaningful_evidence(compact_evidence: str) -> bool:
     return len(alnum_chars) >= 4
 
 
-def _is_norm_grounded(*, norm_text: str, evidence_text: str, user_message: str) -> bool:
+def _is_norm_grounded(
+    *, norm_text: str, evidence_text: str, user_message: str, relationship_feedback: bool = False,
+) -> bool:
     """Only admit a complete, unambiguous utterance that fits the durable norm."""
     message = user_message.strip()
     return (
@@ -303,8 +323,11 @@ def _is_norm_grounded(*, norm_text: str, evidence_text: str, user_message: str) 
         and _has_meaningful_evidence(_compact_for_match(message))
         and evidence_text.strip() == message
         and (not norm_text or norm_text.strip() == message)
-        and (bool(_DURABLE_NORM_CUE.search(message)) or is_boundary_request(message))
-        and not is_single_turn_request(message)
+        and (
+            bool(_DURABLE_NORM_CUE.search(message)) or is_boundary_request(message)
+            or (relationship_feedback and bool(_DIRECT_RELATIONSHIP_REQUEST.search(message)))
+        )
+        and not (excludes_durable_feedback(message) if relationship_feedback else is_single_turn_request(message))
         and not _AMBIGUOUS_NORM.search(message)
     )
 

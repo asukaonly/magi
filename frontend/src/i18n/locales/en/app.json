@@ -1303,6 +1303,24 @@
         "procedure": "Procedure"
       }
     },
+    "replyFeedback": {
+      "action": "This reply missed the mark",
+      "cancel": "Cancel feedback and return to draft",
+      "send": "Send feedback",
+      "scope": "Feedback scope",
+      "scopes": {
+        "turn": "Just this time",
+        "relationship": "With this persona",
+        "user": "All personas"
+      },
+      "notes": {
+        "turn": "This stays in chat history without teaching a lasting preference.",
+        "relationship": "Describe how you want this persona to respond in future. Memory settings apply.",
+        "user": "Describe the communication preference you want all personas to follow. Memory settings apply."
+      },
+      "inputPlaceholder": "What felt off? How would you like me to respond?",
+      "tooLong": "Keep feedback to {{limit}} characters or fewer."
+    },
     "recallFeedback": {
       "answerAction": "The conclusion doesn't match the references",
       "itemAction": "Not relevant this time",

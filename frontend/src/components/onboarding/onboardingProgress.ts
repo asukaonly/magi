@@ -1,5 +1,6 @@
 import { centerLocalStorage } from '@/runtime/center-storage';
 import { useCallback, useReducer, useRef } from "react";
+import type { OnboardingPrecondition } from "@/api/modules/messages";
 import type { SystemConfig } from "../../api/modules/config";
 import {
   FIRST_CONTEXT_QUESTION_IDS,
@@ -42,6 +43,7 @@ export interface FirstContextProgress {
   historyPreparedCount: number;
   submitted: boolean;
   sendUncertain: boolean;
+  admission?: OnboardingPrecondition;
 }
 
 export const DEFAULT_FIRST_CONTEXT_PROGRESS: FirstContextProgress = {
@@ -172,6 +174,13 @@ function normalizeFirstContextProgress(
       ? candidate.messageId.trim()
       : null;
   const submitted = Boolean(candidate.submitted && sessionId && turnId);
+  const sendUncertain = Boolean(candidate.sendUncertain && sessionId && turnId && !submitted);
+  const pending = candidate.admission;
+  const admission = sendUncertain && pending &&
+    typeof pending.revision === "string" && /^[a-f0-9]{64}$/.test(pending.revision) &&
+    typeof pending.persona_id === "string" && pending.persona_id.trim() && pending.persona_id.length <= 256
+    ? { revision: pending.revision, persona_id: pending.persona_id.trim() }
+    : undefined;
   const historyImportJobId =
     typeof candidate.historyImportJobId === "string" &&
     candidate.historyImportJobId.trim()
@@ -205,9 +214,8 @@ function normalizeFirstContextProgress(
         ? Math.max(0, Math.floor(candidate.historyPreparedCount))
         : 0,
     submitted,
-    sendUncertain: Boolean(
-      candidate.sendUncertain && sessionId && turnId && !submitted,
-    ),
+    sendUncertain,
+    ...(admission ? { admission } : {}),
   };
 }
 

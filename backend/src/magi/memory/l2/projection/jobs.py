@@ -253,6 +253,11 @@ class ProjectionJobs:
             completion_callback=_entity_link_completion_callback(self._links),
         )
 
+    async def check_running_attempt(self, leases: Iterable[L2ProjectionLease]) -> None:
+        """Require the full active attempt without recording a new heartbeat."""
+        await self._database.initialize()
+        await self._projection_queue.check_running_attempt(leases)
+
     async def touch_running_projection_jobs(
         self,
         leases: Iterable[L2ProjectionLease],

@@ -63,6 +63,7 @@ class L2Pipeline:
         l1_store: Optional[L1EventStore] = None,
         entity_catalog: Optional[L2EntityCatalog] = None,
         llm_service: Optional[L2LLMService] = None,
+        projection_delay: Callable[[], float] | None = None,
         state_change_callback: (
             Callable[[str, str, list[ReconciledTraitOutcome]], Awaitable[None]] | None
         ) = None,
@@ -93,7 +94,7 @@ class L2Pipeline:
         self.context = ProjectionContext(state=self.state, values=self.values)
         self.entity_evidence = EntityEvidence(state=self.state, values=self.values)
         self.entity_ids = EntityIdentifier(state=self.state, values=self.values)
-        self.queues = ProjectionQueues(state=self.state, values=self.values)
+        self.queues = ProjectionQueues(state=self.state, values=self.values, projection_delay=projection_delay)
         self.claim_graph = ClaimGraphProjector(values=self.values)
         self.entity_hints = StructuredEntityHints(state=self.state, values=self.values)
         self.links = EntityLinks(entity_evidence=self.entity_evidence, state=self.state)

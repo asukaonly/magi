@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from ...reply_feedback import feedback_scope
 from ..models import (
     L2BatchEvent,
     L2ClaimEvidenceMode,
@@ -41,6 +42,21 @@ def ground_phase1_fact_claims(
     """Keep only claims grounded in exact current-window evidence."""
     eligible_events = _eligible_evidence_events(event_window)
     event_ids = {event.event_id for event, _content in eligible_events}
+    feedback_ids = {
+        event.event_id for event in event_window.events if feedback_scope(event.metadata_json)
+    }
+    if feedback_ids:
+        # A feedback window is scheduled independently. Its only allowable
+        # output is a reviewed literal communication choice.
+        phase1_result.remember_event_ids = tuple(
+            key for key in phase1_result.remember_event_ids if key not in feedback_ids
+        )
+        phase1_result.person_alias_declarations = [
+            item for item in phase1_result.person_alias_declarations if item.event_id not in feedback_ids
+        ]
+        if event_ids <= feedback_ids:
+            phase1_result.entities.clear()
+            phase1_result.resolved_refs.clear()
     context_frame = _normalized_context_frame(context_messages)
     grounded_claims: list[L2Phase1FactClaim] = []
     rejected_count = 0
@@ -57,6 +73,11 @@ def ground_phase1_fact_claims(
             claim=claim,
             eligible_events=eligible_events,
         )
+        if feedback_ids.intersection(grounded_event_ids) and not _reviewed_communication_choice(
+            claim, grounded_event_ids, event_window
+        ):
+            rejected_count += 1
+            continue
         if not grounded_event_ids or _contextual_claim_rejection_reason(
             claim,
             eligible_events=eligible_events,
@@ -77,6 +98,25 @@ def ground_phase1_fact_claims(
         "rejected": rejected_count,
         "rebound": rebound_count,
     }
+
+
+def _reviewed_communication_choice(
+    claim: L2Phase1FactClaim, grounded_ids: list[str], window: L2EventWindow,
+) -> bool:
+    """A user scope permits review, never a standing instruction by itself."""
+    instruction = claim.chat_instruction
+    return bool(
+        instruction and instruction.action in {"set", "change", "correct", "stop", "remember"}
+        and grounded_ids == [instruction.event_id]
+        and claim.evidence_span is not None and claim.evidence_span.event_id == instruction.event_id
+        and claim.predicate.upper() in {
+            "PREFERRED_COMMUNICATION_STYLE", "PREFERRED_FORM_OF_ADDRESS", "DISALLOWED_FORM_OF_ADDRESS",
+        }
+        and any(
+            event.event_id == instruction.event_id and feedback_scope(event.metadata_json) == "user"
+            for event in window.events
+        )
+    )
 
 
 def _grounded_event_ids(

@@ -28,7 +28,7 @@ export function useFirstChatImportReturn() {
   const navigate = useAppNavigate();
   const location = useLocation();
   const state: unknown = location.state;
-  const [origin] = useState(() => (
+  const [origin, setOrigin] = useState(() => (
     state && typeof state === 'object' && 'firstChatImport' in state &&
     typeof state.firstChatImport === 'string' && state.firstChatImport === firstChatImportOrigin()
       ? state.firstChatImport : null
@@ -45,6 +45,7 @@ export function useFirstChatImportReturn() {
         clearFirstChatSourceHandoff();
       }
       active.current = false;
+      setOrigin(null);
       editorJobId.current = null;
       setReady(null);
     };
@@ -100,6 +101,7 @@ export function useFirstChatImportReturn() {
   };
 
   return {
+    anticipateRecall: Boolean(origin && !ready),
     onEditorChange: origin ? onEditorChange : undefined,
     onRemoved,
     returnToChat: ready ? () => {

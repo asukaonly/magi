@@ -15,6 +15,17 @@ use tokio::sync::broadcast::error::RecvError;
 
 use super::{security::SESSION_TOKEN_HEADER, state::ApiState};
 
+// WebKit may hold the last chunk of a burst until the next network write.
+// Wait for a quiet interval so the comment is sent separately from the reply.
+const CHAT_BURST_IDLE: Duration = Duration::from_millis(16);
+
+#[derive(PartialEq, Eq)]
+enum StreamPhase {
+    Live,
+    FlushOnIdle,
+    Finished,
+}
+
 #[derive(Default, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventScope {
@@ -37,9 +48,9 @@ pub async fn subscribe(State(state): State<ApiState>, Query(query): Query<EventQ
     if after.is_some_and(|id| id.len() > 100) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let hub = match query.scope {
-        EventScope::Product => Arc::clone(&state.events),
-        EventScope::Diagnostics => state.events.diagnostics(),
+    let (hub, product) = match query.scope {
+        EventScope::Product => (Arc::clone(&state.events), true),
+        EventScope::Diagnostics => (state.events.diagnostics(), false),
     };
     let Some(subscription) = hub.subscribe(after) else {
         return StatusCode::TOO_MANY_REQUESTS.into_response();
@@ -51,28 +62,37 @@ pub async fn subscribe(State(state): State<ApiState>, Query(query): Query<EventQ
         .to_owned();
     let auth = Arc::clone(&state.security.auth);
     let stream = stream::unfold(
-        (subscription, false),
-        move |(mut subscription, finished)| {
+        (subscription, StreamPhase::Live),
+        move |(mut subscription, mut phase)| {
             let auth = Arc::clone(&auth);
             let token = token.clone();
             let hub = Arc::clone(&hub);
             async move {
-                if finished {
+                if phase == StreamPhase::Finished {
                     return None;
                 }
                 loop {
                     // Long-lived connections lose authorization when their device or session expires.
                     auth.authenticate(&token)?;
                     if let Some(event) = subscription.replay.pop_front() {
+                        if product && matches!(
+                            event.envelope.event_type.as_str(),
+                            "agent_response" | "chat_message_upserted" | "chat_memory_projected"
+                        ) {
+                            phase = StreamPhase::FlushOnIdle;
+                        }
                         let frame = Event::default()
                             .event("magi")
                             .id(&event.envelope.event_id)
                             .data(&event.json);
-                        return Some((Ok::<_, Infallible>(frame), (subscription, false)));
+                        return Some((Ok::<_, Infallible>(frame), (subscription, phase)));
                     }
-                    match tokio::time::timeout(Duration::from_secs(2), subscription.receiver.recv())
-                        .await
-                    {
+                    let wait = if phase == StreamPhase::FlushOnIdle {
+                        CHAT_BURST_IDLE
+                    } else {
+                        Duration::from_secs(2)
+                    };
+                    match tokio::time::timeout(wait, subscription.receiver.recv()).await {
                         Ok(Ok(event)) => subscription.replay.push_back(event),
                         Ok(Err(RecvError::Lagged(_))) => {
                             // Tell the client to rebuild its snapshot, then release the congested stream.
@@ -81,9 +101,13 @@ pub async fn subscribe(State(state): State<ApiState>, Query(query): Query<EventQ
                                 .event("magi")
                                 .id(&event.envelope.event_id)
                                 .data(&event.json);
-                            return Some((Ok(frame), (subscription, true)));
+                            return Some((Ok(frame), (subscription, StreamPhase::Finished)));
                         }
                         Ok(Err(RecvError::Closed)) => return None,
+                        Err(_) if phase == StreamPhase::FlushOnIdle => {
+                            let comment = Event::default().comment("flush");
+                            return Some((Ok(comment), (subscription, StreamPhase::Live)));
+                        }
                         Err(_) => {}
                     }
                 }

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { replyFeedbackSignature } from '@/domain/chat/reply-feedback';
+import { buildFeedbackOperation } from '@/hooks/chatFeedbackSend';
 import {
   CHAT_RETRYABLE_SEND_STORAGE_KEY,
   CHAT_RETRYABLE_SEND_STORAGE_VERSION,
@@ -125,6 +127,37 @@ describe('chat retryable send storage', () => {
     const loaded = loadRetryableChatSends(NOW_MS + 10, window.sessionStorage);
     expect(loaded.get(selected.sessionId)?.request.delivery_targets).toEqual(selected.request.delivery_targets);
     expect(loaded.get(originOnly.sessionId)?.request.delivery_targets).toEqual([]);
+  });
+
+  it('rejects corrupted feedback retries instead of changing scope, target or interaction kind', () => {
+    const message = 'Please keep this short.';
+    const draftSignature = replyFeedbackSignature(message, 'bubble-2', 'turn');
+    const entry = buildFeedbackOperation({
+      sessionId: 'session', draftIdentity: 'draft', draftSignature, pendingLabel: 'pending', message,
+      draft: {
+        kind: 'reply_feedback', targetMessageId: 'bubble-2',
+        targetMessageExcerpt: 'Original answer', scope: 'turn', customText: message,
+      },
+    });
+    const { request, pendingTurn } = entry;
+    const variants = [
+      { ...entry, request: { ...request, reply_to_message_id: 'bubble-1' } },
+      { ...entry, request: { ...request, reply_feedback_scope: 'invalid' } },
+      { ...entry, request: { ...request, reply_feedback_scope: 'user' },
+        pendingTurn: { ...pendingTurn, payload: { reply_feedback_scope: 'user' } } },
+      { ...entry, request: { ...request, recall_feedback: {
+        kind: 'answer_evidence_mismatch', target_message_id: 'bubble-2',
+      } } },
+      { ...entry, request: { ...request, delivery_targets: undefined } },
+      { ...entry, draftKind: 'normal' },
+      { ...entry, pendingTurn: undefined },
+    ];
+    for (const operation of variants) {
+      window.sessionStorage.setItem(CHAT_RETRYABLE_SEND_STORAGE_KEY, JSON.stringify({
+        version: CHAT_RETRYABLE_SEND_STORAGE_VERSION, operations: [operation],
+      }));
+      expect(loadRetryableChatSends(entry.createdAtMs, window.sessionStorage).size).toBe(0);
+    }
   });
 
   it('round-trips complete JSON attachment metadata', () => {

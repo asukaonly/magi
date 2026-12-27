@@ -5,7 +5,8 @@ import { cn } from '@/lib/utils';
 import { SessionSafetyControl } from '@/components/control';
 import { useContextUsageStore } from '@/stores/context-usage';
 import type { ChatTimelineReplyPreview } from '@/domain/chat/state';
-import type { RecallFeedbackDraft } from '@/domain/chat/recall-feedback';
+import type { ChatFeedbackDraft, ReplyFeedbackScope } from '@/domain/chat/reply-feedback';
+import { ComposerReplyFeedback } from './ComposerReplyFeedback';
 import { ComposerAttachmentMenu } from './ComposerAttachmentMenu';
 import { ComposerDraftAttachments } from './ComposerDraftAttachments';
 import { ComposerReplyPreview } from './ComposerReplyPreview';
@@ -63,8 +64,9 @@ export type ChatComposerShellProps = {
   sendingMessage: boolean;
   stoppingReply?: boolean;
   onPrimaryAction: () => void;
-  recallFeedbackDraft?: RecallFeedbackDraft | null;
-  onCancelRecallFeedback?: () => void;
+  feedbackDraft?: ChatFeedbackDraft | null;
+  onReplyFeedbackScopeChange?: (scope: ReplyFeedbackScope) => void;
+  onCancelFeedback?: () => void;
   onConvertRecallFeedbackToNormal?: () => void;
   reasoningPreference: ReasoningPreference;
   onReasoningPreferenceChange: (value: ReasoningPreference) => void;
@@ -106,8 +108,9 @@ export const ChatComposerShell = ({
   sendingMessage,
   stoppingReply = false,
   onPrimaryAction,
-  recallFeedbackDraft = null,
-  onCancelRecallFeedback,
+  feedbackDraft = null,
+  onReplyFeedbackScopeChange,
+  onCancelFeedback,
   onConvertRecallFeedbackToNormal,
   reasoningPreference,
   onReasoningPreferenceChange,
@@ -117,7 +120,11 @@ export const ChatComposerShell = ({
   deliverySlot,
 }: ChatComposerShellProps) => {
   const { t } = useTranslation();
-  const feedbackMode = recallFeedbackDraft !== null;
+  const feedbackMode = feedbackDraft !== null;
+  const replyFeedback = feedbackDraft?.kind === 'reply_feedback';
+  const actionLabel = replyFeedback ? t('chat.replyFeedback.send')
+    : feedbackMode ? t('chat.recallFeedback.send')
+      : waitingForReply ? t('chat.stop') : t('chat.send');
   const effectiveWaitingForReply = waitingForReply && !feedbackMode;
   const inputDisabled = !sessionId || effectiveWaitingForReply || choiceOnlyAsk;
   const hasContextSnapshot = useContextUsageStore((state) => Boolean(sessionId && state.usage[sessionId]));
@@ -125,7 +132,6 @@ export const ChatComposerShell = ({
     Boolean(inputValue.trim())
     || attachments.length > 0
     || effectiveWaitingForReply
-    || feedbackMode
     || (choiceOnlyAsk && validChoiceSelected)
   );
 
@@ -140,10 +146,18 @@ export const ChatComposerShell = ({
         'dark:focus-within:shadow-[0_6px_21px_hsl(var(--shadow-color)/0.12),inset_0_0_0_1px_hsl(var(--ring)/0.75)]',
       )}
     >
-      {recallFeedbackDraft && onCancelRecallFeedback && onConvertRecallFeedbackToNormal ? (
+      {replyFeedback && onCancelFeedback && onReplyFeedbackScopeChange ? (
+        <ComposerReplyFeedback
+          draft={feedbackDraft}
+          onCancel={onCancelFeedback}
+          onScopeChange={onReplyFeedbackScopeChange}
+          disabled={sendingMessage}
+        />
+      ) : null}
+      {feedbackDraft && !replyFeedback && onCancelFeedback && onConvertRecallFeedbackToNormal ? (
         <ComposerRecallFeedbackBanner
-          draft={recallFeedbackDraft}
-          onCancel={onCancelRecallFeedback}
+          draft={feedbackDraft}
+          onCancel={onCancelFeedback}
           onConvertToNormal={onConvertRecallFeedbackToNormal}
         />
       ) : null}
@@ -179,9 +193,9 @@ export const ChatComposerShell = ({
               ? t('chat.waitingForReply')
               : choiceOnlyAsk
                 ? t('chat.askChoiceOnlyPlaceholder')
-                : feedbackMode
-                  ? t('chat.recallFeedback.inputPlaceholder')
-                  : inputPlaceholder || t('chat.inputPlaceholder')}
+                : replyFeedback ? t('chat.replyFeedback.inputPlaceholder')
+                  : feedbackMode ? t('chat.recallFeedback.inputPlaceholder')
+                    : inputPlaceholder || t('chat.inputPlaceholder')}
           onKeyDown={onKeyDown}
           onPaste={feedbackMode || answeringAsk ? undefined : onPaste}
           disabled={inputDisabled}
@@ -235,6 +249,7 @@ export const ChatComposerShell = ({
               !sessionId
               || sendingMessage
               || stoppingReply
+              || (replyFeedback && !inputValue.trim())
               || (choiceOnlyAsk && !validChoiceSelected)
             }
             className={cn(
@@ -243,12 +258,8 @@ export const ChatComposerShell = ({
                 ? 'bg-primary text-primary-foreground shadow-[0_4px_12px_hsl(var(--primary)/0.16)] hover:bg-[hsl(var(--primary)/0.92)]'
                 : 'bg-[hsl(var(--secondary))] text-muted-foreground hover:bg-[hsl(var(--sidebar-hover))] hover:text-foreground',
             )}
-            aria-label={feedbackMode
-              ? t('chat.recallFeedback.send')
-              : effectiveWaitingForReply ? t('chat.stop') : t('chat.send')}
-            title={feedbackMode
-              ? t('chat.recallFeedback.send')
-              : effectiveWaitingForReply ? t('chat.stop') : t('chat.send')}
+            aria-label={actionLabel}
+            title={actionLabel}
           >
             {sendingMessage || stoppingReply ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

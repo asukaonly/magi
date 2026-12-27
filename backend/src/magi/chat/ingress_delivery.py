@@ -31,6 +31,7 @@ from .contracts import (
     CHAT_DELIVERY_STATE_TERMINAL,
 )
 from .first_context_projection import (
+    GUIDED_PROJECTION_TIMEOUT_SECONDS,
     extract_chat_projection_metadata,
     wait_for_chat_memory_projection,
 )
@@ -186,6 +187,7 @@ async def _project_user_message(
                 message_id=persisted.created_turn.message_id,
                 user_id=submission.user_id, session_id=submission.session_id,
                 turn_id=submission.turn_id, accepted_at=persisted.created_at_ms / 1000.0,
+                timeout_seconds=GUIDED_PROJECTION_TIMEOUT_SECONDS,
             )
             if not confirmed:
                 return False, _chat_projection_failed_outcome(submission, persisted)

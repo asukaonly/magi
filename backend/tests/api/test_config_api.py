@@ -1580,7 +1580,7 @@ def test_llm_provider_test_endpoint_does_not_restore_an_explicitly_cleared_key(
     "method,path,reason",
     [
         ("PUT", "/config/", "config_updated"),
-        ("POST", "/config/onboarding-complete", "onboarding_completed"),
+        ("PUT", "/config/onboarding-draft", "onboarding_draft_updated"),
     ],
 )
 def test_update_config_reloads_config_and_refreshes_runtime_llm_cache(
@@ -1634,7 +1634,7 @@ def test_update_config_reloads_config_and_refreshes_runtime_llm_cache(
     monkeypatch.setattr(config_module, "_read_onboarding_completed", lambda: False)
     request_payload = (
         _config_write_payload(payload)
-        if method == "PUT"
+        if path == "/config/"
         else {
             "revision": config_module._build_onboarding_snapshot().revision,
             "language": "zh",
@@ -1644,7 +1644,10 @@ def test_update_config_reloads_config_and_refreshes_runtime_llm_cache(
     response = client.request(method, path, json=request_payload)
 
     assert response.status_code == 200
-    assert calls == ["save", "reload", "refresh", "enqueue"]
+    expected = ["save", "reload", "refresh"]
+    if path == "/config/":
+        expected.append("enqueue")
+    assert calls == expected
 
 
 def test_embedding_config_change_waits_for_rebuild_cancel_before_save_and_resumes_after_refresh(
@@ -2050,19 +2053,7 @@ def test_update_config_round_trips_changed_settings_through_disk(monkeypatch, ex
     assert reloaded["preferences"]["onboarding_completed"] is existing_onboarding
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "reason"),
-    [
-        ("PUT", "/config/onboarding-draft", "onboarding_draft_updated"),
-        ("POST", "/config/onboarding-complete", "onboarding_completed"),
-    ],
-)
-def test_onboarding_embedding_change_uses_rebuild_coordination(
-    monkeypatch: pytest.MonkeyPatch,
-    method: str,
-    path: str,
-    reason: str,
-):
+def test_onboarding_embedding_change_uses_rebuild_coordination(monkeypatch: pytest.MonkeyPatch):
     client = _config_client()
     calls: list[str] = []
     current = _remote_embedding_config(model="text-embedding-3-small")
@@ -2084,7 +2075,7 @@ def test_onboarding_embedding_change_uses_rebuild_coordination(
     monkeypatch.setattr(
         config_module,
         "_build_onboarding_update_paths",
-        lambda _config, complete: {},
+        lambda _config: {},
     )
     monkeypatch.setattr(
         config_module,
@@ -2114,17 +2105,17 @@ def test_onboarding_embedding_change_uses_rebuild_coordination(
     monkeypatch.setattr(config_module, "_read_onboarding_completed", lambda: False)
 
     response = client.request(
-        method,
-        path,
+        "PUT",
+        "/config/onboarding-draft",
         json={"revision": config_module._build_onboarding_snapshot().revision, "language": "zh", "llm": proposed.llm.model_dump(mode="json")},
     )
 
     assert response.status_code == 200
-    assert calls == ["pause", "save", "reload", f"refresh:{reason}", "resume"]
+    assert calls == ["pause", "save", "reload", "refresh:onboarding_draft_updated", "resume"]
 
 
 @pytest.mark.asyncio
-async def test_complete_onboarding_returns_before_initialization_finishes(monkeypatch):
+async def test_onboarding_draft_returns_before_initialization_finishes(monkeypatch):
     from httpx import ASGITransport, AsyncClient
 
     app = FastAPI()
@@ -2143,9 +2134,9 @@ async def test_complete_onboarding_returns_before_initialization_finishes(monkey
         finished.set()
 
     async def enqueue(*, reason):
-        assert reason == "onboarding_completed"
+        pytest.fail("Draft activation must not schedule a second model refresh")
 
-    monkeypatch.setattr(config_module, "_build_onboarding_update_paths", lambda _, complete: {})
+    monkeypatch.setattr(config_module, "_build_onboarding_update_paths", lambda _: {"llm.providers": {}})
     monkeypatch.setattr(config_module, "save_config", lambda _: True)
     monkeypatch.setattr(config_module, "reload_config", get_config)
     monkeypatch.setattr(config_module, "_enqueue_runtime_llm_refresh_command", enqueue)
@@ -2160,7 +2151,7 @@ async def test_complete_onboarding_returns_before_initialization_finishes(monkey
     request_task = None
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            request_task = asyncio.create_task(client.post("/config/onboarding-complete", json=payload))
+            request_task = asyncio.create_task(client.put("/config/onboarding-draft", json=payload))
             # Config snapshots and persistence precede the initialization budget.
             await asyncio.wait_for(started.wait(), timeout=10)
             done, _ = await asyncio.wait({request_task}, timeout=10)

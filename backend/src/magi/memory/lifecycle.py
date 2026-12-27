@@ -12,7 +12,7 @@ from ..core.logger import get_logger
 from ..llm import get_llm_usage_store
 from ..config import get_config
 from ..config.models import LLMScenario
-from ..llm.provider_bridge import LLMProviderBridge
+from ..llm.scenario_pool import ScenarioLLMPool
 from ..utils.runtime import memory_archive_dir
 from . import MemoryStoreTuning, UnifiedMemoryStore
 from .embedding.embedding_service import MemoryEmbeddingService
@@ -23,6 +23,7 @@ from .manual_entries.asset_store import ManualEntryAssetStore
 from .archives.sqlite import SqliteArchiveRepository
 from .l3.daily_mood.store import DailyMoodAggregateStore
 from .hybrid_retrieval import HybridRetrievalService, RetrievalConfig
+from .hybrid_retrieval.model_binding import RetrievalModel
 from .hybrid_retrieval.service import build_retrieval_config_from_app_config
 from .integration import MemoryIntegrationModule
 
@@ -265,15 +266,17 @@ class MemoryProcessingModule(LifecycleModule):
         if store is not None and store.l2_pipeline is not None:
             await store.l2_pipeline.shutdown()
 
-    def _build_hybrid_retrieval_service(self, scenario_llm_pool: Any) -> HybridRetrievalService:
+    def _build_hybrid_retrieval_service(self, scenario_llm_pool: ScenarioLLMPool) -> HybridRetrievalService:
         unified_memory = require_initialized(
             self._context.memory.unified_memory,
             "unified memory",
         )
+        # Validate activation before starting projection workers, but keep the pool live.
+        scenario_llm_pool.get(LLMScenario.AUXILIARY)
         return HybridRetrievalService(
             unified_memory,
             config_getter=lambda: build_retrieval_config_from_app_config(get_config()),
-            llm_provider_bridge=LLMProviderBridge(scenario_llm_pool.get(LLMScenario.AUXILIARY)),
+            llm_provider_bridge=RetrievalModel(lambda: scenario_llm_pool.get(LLMScenario.AUXILIARY)),
         )
 
 

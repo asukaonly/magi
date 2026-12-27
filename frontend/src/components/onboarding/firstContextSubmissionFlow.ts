@@ -1,5 +1,5 @@
 import { apiClient } from "@/api/client";
-import { messagesApi } from "@/api/modules/messages";
+import { messagesApi, type OnboardingPrecondition } from "@/api/modules/messages";
 import { DEFAULT_USER_ID } from "@/constants/app";
 import type { FirstContextQuestionId } from "@/domain/chat/first-context";
 import { createClientTurnId } from "@/domain/chat/state";
@@ -43,7 +43,8 @@ export interface FirstContextSubmissionDependencies {
   finishOnboarding: (
     options: FirstContextCompletionOptions,
   ) => Promise<boolean>;
-  waitForRuntimeReady: () => Promise<RuntimeReadySnapshot | null>;
+  prepareFirstTurn: () => Promise<OnboardingPrecondition | null>;
+  onAdmissionConflict: () => void;
   translate: (key: string) => string;
   isOwner: () => boolean;
   setError: (message: string) => void;
@@ -134,10 +135,14 @@ export async function submitFirstContextStory(
 ): Promise<void> {
   let progress = dependencies.readProgress();
 
-  if (!progress.submitted) {
-    const runtimeSnapshot = await dependencies.waitForRuntimeReady();
+  // A lost response must reach the existing receipt before fresh settings
+  // can reject it. Only the original precondition can admit a missing turn.
+  const recovering = progress.sendUncertain;
+  let admission = progress.admission;
+  if (!progress.submitted && !recovering) {
+    admission = (await dependencies.prepareFirstTurn()) ?? undefined;
     if (!dependencies.isOwner()) return;
-    if (!runtimeSnapshot?.runtime_ready) {
+    if (!admission) {
       dependencies.setError(
         dependencies.translate("firstContext.story.errors.runtimeNotReady"),
       );
@@ -182,7 +187,11 @@ export async function submitFirstContextStory(
   }
 
   if (!progress.submitted) {
-    progress = dependencies.updateProgress({ sendUncertain: true });
+    if (!admission) {
+      dependencies.setError(dependencies.translate("firstContext.story.errors.confirmationUnavailable"));
+      return;
+    }
+    progress = dependencies.updateProgress({ sendUncertain: true, admission });
     const questionText = dependencies.translate(
       `firstContext.story.questions.${progress.questionId}`,
     );
@@ -199,6 +208,7 @@ export async function submitFirstContextStory(
         message,
         client_turn_id: turnId,
         interaction_kind: "first_context_story",
+        onboarding_precondition: admission,
         first_context: {
           question_id: progress.questionId,
           question_text: questionText,
@@ -214,7 +224,7 @@ export async function submitFirstContextStory(
           "firstContext.story.errors.confirmationUnavailable",
         );
       } else if (!sendAccepted && !acceptedMessageId) {
-        progress = dependencies.updateProgress({ sendUncertain: false });
+        if (!recovering) dependencies.updateProgress({ sendUncertain: false, admission: undefined });
       } else if (!sendAccepted) {
         sendErrorMessage = dependencies.translate(
           "firstContext.story.errors.confirmationUnavailable",
@@ -223,8 +233,13 @@ export async function submitFirstContextStory(
           messageId: acceptedMessageId,
         });
       }
-    } catch {
+    } catch (error) {
       if (!dependencies.isOwner()) return;
+      if (typeof error === "object" && error !== null && "status" in error && error.status === 409) {
+        dependencies.updateProgress({ sendUncertain: false, admission: undefined });
+        dependencies.onAdmissionConflict();
+        return;
+      }
       sendErrorMessage = dependencies.translate(
         "firstContext.story.errors.confirmationUnavailable",
       );
@@ -238,6 +253,7 @@ export async function submitFirstContextStory(
       messageId: acceptedMessageId,
       submitted: true,
       sendUncertain: false,
+      admission: undefined,
     });
   }
 

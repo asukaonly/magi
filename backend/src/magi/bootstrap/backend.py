@@ -12,7 +12,7 @@ from ..core.logger import get_logger
 from .context import RuntimeBootstrapContext
 from .lifecycle import ModuleLifecycleOrchestrator
 from .builder import build_runtime_modules
-from .runtime_startup_state import set_runtime_startup_state
+from .runtime_startup_state import get_runtime_startup_snapshot, set_runtime_startup_state
 from .runtime_worker_builder import describe_runtime_worker_phase_plan
 
 logger = get_logger(__name__)
@@ -70,6 +70,39 @@ async def initialize_agent_runtime() -> None:
         if generation != _runtime_generation or _runtime_stopping:
             return
         await _initialize_agent_runtime()
+
+
+async def ensure_model_configuration_applied(expected: AppConfig) -> bool:
+    """Join a pending lifecycle update, retrying a failed or stale model activation."""
+    generation = _runtime_generation
+    if _runtime_stopping:
+        return False
+    async with _runtime_lifecycle_lock:
+        if generation != _runtime_generation or _runtime_stopping:
+            return False
+        # A newer save owns activation of its own models. Do not accidentally
+        # reconcile it on behalf of an older client waiting behind startup.
+        current = get_config()
+        if current.llm != expected.llm or current.network != expected.network:
+            return False
+        if not _uses_model_configuration(expected):
+            await _initialize_agent_runtime()
+        return _uses_model_configuration(expected)
+
+
+def _uses_model_configuration(target: AppConfig) -> bool:
+    context = _resolve_from_container("runtime_bootstrap_context")
+    if context is None or get_runtime_startup_snapshot().startup_state != "ready":
+        return False
+    applied = context.core.config
+    return (
+        applied is not None
+        and applied.llm == target.llm
+        and applied.network == target.network
+        and context.llm.scenario_llm_pool is not None
+        and context.llm.llm_adapter is not None
+        and not context.runtime_commands.full_clear_recovery_pending
+    )
 
 
 def _runtime_owner() -> tuple[ModuleLifecycleOrchestrator, RuntimeBootstrapContext]:

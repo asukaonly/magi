@@ -103,7 +103,7 @@ async def test_pipeline_abort_drops_job_waiting_behind_clear() -> None:
     async def process(_job) -> None:
         processed.set()
 
-    pipeline.workers._process_extract_job = process  # type: ignore[method-assign]
+    pipeline.workers._process_extract_job_locked = process  # type: ignore[method-assign]
     await pipeline.start()
     job = L2BatchJob(
         job_id="old-job",

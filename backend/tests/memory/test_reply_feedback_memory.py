@@ -1,0 +1,227 @@
+"""End-to-end provenance and scope checks for chat reply feedback."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from magi.events.domain_payloads import TaskContext, UserMessageReceived
+from magi.events.events import Event, EventTypes
+from magi.memory.event_contracts import MemoryDomain
+from magi.memory.event_translation import translate
+from magi.memory.evidence import classify_event_evidence, event_allows_l2_projection, resolve_l2_policy
+from magi.memory.layer_protocol import FanOutContext
+from magi.memory.layers.l4_layer import L4Layer
+from magi.memory.l2.llm_service import L2LLMService
+from magi.memory.l2.corrections.models import CorrectionKind, CorrectionTargetKind, NewMemoryCorrection
+from magi.memory.l2.corrections.repository import MemoryCorrectionRepository
+from magi.memory.l2.models import L2BatchEvent, L2EventWindow
+from magi.memory.l2.pipeline.claim_evidence import grounded_claim_evidence_class
+from magi.memory.l2.pipeline.claim_grounding import ground_phase1_fact_claims
+from magi.memory.l2.pipeline.context import ProjectionContext
+from magi.memory.l2.pipeline.extraction import build_l2_extraction_plan
+from magi.memory.l2.phase1_models import L2Phase1FactClaim
+from magi.memory.reflection_evidence import JournalEvidenceReader, ReflectionEvidenceReader
+from memory.l2.test_llm_service import _FakeAdapter, _FakeScenarioPool, _preferred_address_phase1_response
+from memory.test_cognition_handoffs import _memory
+
+
+def _event(scope="turn", *, content="以后请先给结论", kind=None, explicit=False, key="feedback", omit=()):
+    metadata = {
+        "source_item_id": key, "idempotency_key": key,
+        "author_type": "user", "content_type": "text",
+        "untrusted_excerpt": "never copy",
+    }
+    if scope is not None:
+        metadata.update(
+            reply_feedback_scope=scope, feedback_target_message_id="bubble-2",
+            feedback_target_turn_id="original",
+        )
+    if explicit:
+        metadata["explicit_memory"] = True
+    for field in omit:
+        metadata.pop(field)
+    payload = UserMessageReceived(
+        content=content, context=TaskContext("chat", key, None, "local_user"),
+        interaction_kind=kind, metadata=metadata,
+    )
+    event = translate(Event(
+        type=EventTypes.USER_MESSAGE_RECEIVED, source="chat", data=payload, event_id=key,
+    ))
+    assert event is not None
+    return event
+
+
+@pytest.mark.parametrize("scope", ["turn", "relationship", "invalid"])
+def test_one_off_and_relationship_are_conversation_only_even_in_forced_batches(scope):
+    event = _event(scope)
+    assert not event.cognition_eligible and event.memory_domain == MemoryDomain.INTERACTION
+    assert event.metadata_json == {
+        "reply_feedback_scope": "turn" if scope == "invalid" else scope,
+        "feedback_target_message_id": "bubble-2", "feedback_target_turn_id": "original",
+    }
+    classified = classify_event_evidence(event)
+    assert resolve_l2_policy(classified).l1_retrieval_scope == "conversation_only"
+    assert grounded_claim_evidence_class(L2Phase1FactClaim(), classified) == "user_request"
+    assert not event_allows_l2_projection(event)
+    assert not build_l2_extraction_plan([replace(event, cognition_eligible=True)]).eligible_decisions
+    ctx = FanOutContext()
+    ctx.markers["l1_written"] = True
+    assert not L4Layer(object()).accepts(event, ctx)
+
+
+def test_ordinary_local_critique_and_broken_receipts_grant_no_preference_or_memory_authority():
+    for event in (
+        _event(None, content="我不喜欢你刚才这句"),
+        _event(None, content="I disliked your last reply"),
+        _event("user", omit=("feedback_target_turn_id",)),
+        _event("relationship", omit=("feedback_target_message_id",)),
+        _event("user", content="x" * 1601),
+        _event("turn", explicit=True),
+    ):
+        assert not event.cognition_eligible and not event_allows_l2_projection(event)
+        assert event.metadata_json["reply_feedback_scope"] == "turn"
+        assert "explicit_memory" not in event.metadata_json
+    assert event_allows_l2_projection(_event(None, content="我喜欢橙子"))
+    assert _event(None, content="我不喜欢你刚才这句", explicit=True).metadata_json["explicit_memory"]
+    assert _event(None, content="我不喜欢你刚才这句", kind="recall_feedback").metadata_json == {
+        "interaction_kind": "recall_feedback"
+    }
+
+
+async def test_feedback_survives_ingestion_without_global_learning_and_respects_withdrawal(
+    runtime_paths_with_schema,
+):
+    memory = _memory(runtime_paths_with_schema)
+    await memory.initialize(start_projection_workers=False)
+    try:
+        journal = JournalEvidenceReader(memory)
+        shared = ReflectionEvidenceReader(memory)
+        for scope in ("turn", "relationship", "user"):
+            result = await memory.ingest_event(_event(scope, key=scope))
+            assert result["l1_written"]
+            assert result["l2_job_enqueued"] is (scope == "user")
+            row = await memory.l1.get_user_visible_event(scope)
+            assert row["metadata_json"]["feedback_target_message_id"] == "bubble-2"
+            assert row["l1_retrieval_scope"] == "conversation_only"
+        assert {e["event_id"] for e in await journal.recent("local_user")} == {"relationship", "user"}
+        assert {e["event_id"] for e in await shared.recent("local_user")} == {"user"}
+        assert await journal.current("other", ["relationship"]) == []
+        assert await journal.current("local_user", ["turn"]) == []
+        assert not await memory.l2.has_projection_job(event_id="relationship")
+        await memory.drain_l1_cognition_handoffs()
+        assert not await memory.l2.has_projection_job(event_id="turn")
+        assert not await memory.l2.has_projection_job(event_id="relationship")
+        await MemoryCorrectionRepository(memory.memory_db_path).create(NewMemoryCorrection(
+            correction_id="correction", request_id="request", actor_id="local_user",
+            target_kind=CorrectionTargetKind.ASSERTION, target_id="style", slot_key="style",
+            claim_fingerprint="style", correction_kind=CorrectionKind.RECORD_ERROR,
+            before={"evidence_events": ["relationship"]}, request_fingerprint="correction",
+            created_at=17,
+        ), subject_keys=["subject"])
+        assert not await journal.current("local_user", ["relationship"])
+        await memory.forget_source_events(["relationship"], reason="user_request")
+        assert not await journal.current("local_user", ["relationship"])
+        replay = await memory.ingest_event(_event("relationship", key="relationship"))
+        assert replay["skip_reason"] == "source_event_forgotten"
+        assert await journal.current("local_user", ["user"])
+        await memory.forget_source_events(["user"], reason="user_request")
+        assert not await journal.recent("local_user")
+    finally:
+        await memory.shutdown()
+
+
+async def test_later_confirmation_cannot_bind_to_scoped_critique_or_its_acknowledgement():
+    event = replace(_event(None, content="对"), session_seq=4)
+    rows = [
+        dict(event_id="old", turn_id="old", session_seq=1, content="Always use short replies.", author_type="user"),
+        dict(_event("turn").to_dict(), session_seq=2),
+        dict(event_id="reply", turn_id="feedback", session_seq=3, content="Sure.", author_type="assistant"),
+    ]
+    store = SimpleNamespace(query_session_event_window=AsyncMock(return_value=rows))
+    context = ProjectionContext(state=SimpleNamespace(l1_store=store), values=None)
+    assert not await context.load_context_messages(event)
+
+
+@pytest.mark.parametrize(("scope", "action", "cue", "expected"), [
+    ("user", "set", "stable", True),
+    ("user", "none", "unspecified", False),
+    ("user", "suggest", "stable", False),
+    ("user", "temporary", "stable", False),
+    ("user", "set", "one_off", False),
+    ("turn", "set", "stable", False),
+    ("relationship", "set", "stable", False),
+])
+async def test_only_direct_reviewed_communication_instruction_can_leave_feedback_window(
+    scope, action, cue, expected,
+):
+    event = _event(scope, content="请先给结论。")
+    batch = L2EventWindow(events=[L2BatchEvent.from_dict(event.to_dict())])
+    payload = json.loads(_preferred_address_phase1_response(temporal_cue=cue))
+    payload["fact_claims"][0].update(predicate="PREFERRED_COMMUNICATION_STYLE", object_ref="先给结论")
+    payload["fact_claims"].append(dict(payload["fact_claims"][0], predicate="REAL_NAME"))
+    review = {"claim_index": 0, "verdict": "supported", "chat_action": action, "directive_ref": "E1.S1"}
+    adapter = _FakeAdapter(json.dumps(payload), review_responses=[json.dumps(
+        {"reviews": [review, dict(review, claim_index=1)]}
+    )])
+    result = await L2LLMService(_FakeScenarioPool(adapter)).extract_phase1(
+        event_window=batch, focal_subject={"entity_ref": "user:self"},
+    )
+    result.remember_event_ids = (event.event_id,)
+    ground_phase1_fact_claims(result, batch)
+    assert not result.remember_event_ids
+    assert [c.predicate for c in result.fact_claims] == (["PREFERRED_COMMUNICATION_STYLE"] if expected else [])
+
+
+async def test_only_reviewed_user_feedback_produces_a_withdrawable_style_preference(tmp_path):
+    from _shared.memory_schema import apply_memory_shared_schema
+    from memory.journeys.test_chinese_memory_journey import memory_at, wait_for_projection
+
+    payload = json.loads(_preferred_address_phase1_response(temporal_cue="stable"))
+    payload["fact_claims"][0].update(predicate="PREFERRED_COMMUNICATION_STYLE", object_ref="先给结论")
+    adapter = _FakeAdapter(json.dumps(payload), review_responses=[json.dumps({
+        "reviews": [{"claim_index": 0, "verdict": "supported", "chat_action": "set", "directive_ref": "E1.S1"}],
+    })])
+    await apply_memory_shared_schema(str(tmp_path / "memory.db"))
+    memory = memory_at(tmp_path, adapter)
+    await memory.initialize()
+    try:
+        for scope in ("turn", "relationship", "user"):
+            await memory.ingest_event(_event(scope, key=scope))
+        await wait_for_projection(memory, timeout=20, poll_interval=0.02)
+        choices = await memory.l2.list_current_assertions(entity_id="user:local_user")
+        assert [(row["trait_name"], row["trait_value"], row["user_feedback"]) for row in choices] == [
+            ("communication.response_style.preferred", "先给结论", "confirmed")
+        ]
+        assert len(adapter.calls) == len(adapter.review_calls) == 1
+        await memory.forget_source_events(["user"], reason="user_request")
+        assert not await memory.l2.list_current_assertions(entity_id="user:local_user")
+        assert await memory.l1.get_user_visible_event("relationship")
+    finally:
+        await memory.shutdown()
+
+
+@pytest.mark.parametrize("text", [
+    "我喜欢刚才那道菜", "我不喜欢刚才那家餐厅", "我不喜欢你刚才说的那家餐厅",
+    "我喜欢上面的房子", "我不喜欢你刚才这句，以后别叫我老板",
+])
+def test_recent_reference_alone_does_not_turn_ordinary_preferences_into_feedback(text):
+    event = _event(None, content=text)
+    assert "reply_feedback_scope" not in (event.metadata_json or {})
+    assert event_allows_l2_projection(event)
+
+
+@pytest.mark.parametrize("scope", ["relationship", "user"])
+@pytest.mark.parametrize("text", [
+    "这次请先给结论。", "我不喜欢你刚才那句。", "以后就这样吧。", "请把你的人设改成毒舌。",
+    "Just this once, call me Max.", "Please change your name to Max.",
+])
+def test_scope_cannot_promote_a_local_reaction_or_persona_edit(scope, text):
+    event = _event(scope, content=text)
+    assert event.metadata_json["feedback_target_message_id"] == "bubble-2"
+    assert event.metadata_json["reply_feedback_scope"] == "turn"
+    assert not event.cognition_eligible and not event_allows_l2_projection(event)

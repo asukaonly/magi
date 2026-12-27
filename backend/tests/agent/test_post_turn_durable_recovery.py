@@ -630,3 +630,87 @@ async def test_link_retry_preserves_settled_primary_effects_and_frozen_targets(r
     write.assert_awaited_with(user_id="user", session_id="session", links=[link])
     assert len(runtime.calls) == 1
     assert await _sql(runtime.paths.growth_db_path, "SELECT total_interactions FROM relationships") == [(1,)]
+
+
+@pytest.mark.asyncio
+async def test_claim_reads_scopes_from_committed_user_messages_on_retry(runtime):
+    store = ChatStore(db_path=str(runtime.paths.chat_db_path))
+    ordinary = await accept_chat_outcome(store, suffix="prior")
+    local = await accept_chat_outcome(store, suffix="critic", feedback_scope="turn")
+    private = await accept_chat_outcome(store, suffix="private", feedback_scope="relationship")
+    ids = (ordinary, local, private)
+    first = await store.claim_post_turn_batch(ids)
+    assert {x.outcome_id: x.scope for x in first.reply_feedback} == {local: "turn", private: "relationship"}
+    assert all(x.message_id and not x.message_id.startswith("assistant") for x in first.reply_feedback)
+    await store.finish_post_turn_batch(first, error="Retry")
+    await _sql(store.db_path, "UPDATE chat_post_turn_batches SET next_attempt_at_ms=0")
+    second = await store.claim_post_turn_batch(ids)
+    assert second.reply_feedback == first.reply_feedback
+    await store.finish_post_turn_batch(second)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["turn", "user", "unrecognized", None])
+async def test_local_and_global_feedback_cannot_teach_the_post_turn_observer(runtime, scope):
+    store = ChatStore(db_path=str(runtime.paths.chat_db_path))
+    text = "以后请先给结论" if scope else "我不喜欢你刚才那句话"
+    await accept_chat_outcome(store, suffix="feedback", text=text, feedback_scope=scope)
+    await _drain(runtime.service(store))
+    assert not runtime.calls
+    assert await _sql(store.db_path, "SELECT COUNT(*) FROM chat_post_turn_outcomes") == [(0,)]
+    assert await _sql(runtime.paths.growth_db_path, "SELECT COUNT(*) FROM relationships") == [(0,)]
+    assert await _sql(runtime.paths.growth_db_path, "SELECT COUNT(*) FROM relationship_norms") == [(0,)]
+    assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM tom_trait_assertions") == [(0,)]
+    assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM procedural_skills") == [(0,)]
+
+
+@pytest.mark.asyncio
+async def test_scoped_norm_replay_rejects_other_effects_and_honors_source_forgetting(runtime, monkeypatch):
+    store = ChatStore(db_path=str(runtime.paths.chat_db_path))
+    text = "以后别学我口音。"
+    outcome = await accept_chat_outcome(store, text=text, feedback_scope="relationship", execution_mode="agent_run")
+    user = await store.get_latest_message_for_turn("turn-one", message_kind="user_text")
+    norm = InteractionObservation("persona_relationship_signal", dict(
+        signal_type="shared_norm", category="boundary", norm_text=text, evidence_text=text, confidence=0.99,
+    ))
+    observations = [
+        InteractionObservation("task_preference", {"preference": "imitate", "confidence": 1, "evidence_text": text}),
+        InteractionObservation("profile_signal", dict(
+            trait_family="preference_profile", trait_name="preference.length", trait_value="brief",
+            evidence_text=text, confidence=1,
+        )), norm,
+        InteractionObservation("persona_relationship_signal", {
+            "signal_type": "trust_delta", "trust_delta": 0.2, "evidence_text": text, "confidence": 1,
+        }),
+    ]
+    analysis = BatchInteractionAnalysis(
+        turn_analyses={outcome: replace(DEFAULT_ANALYSIS, memory_observations=observations)},
+        attention_actions=(AttentionUpdateAction(
+            action=AttentionActionType.ADD, kind=AttentionKind.CONSTRAINT,
+            summary="Always keep answers brief", source_turn_ids=(outcome,),
+        ),),
+    )
+    run = AsyncMock(return_value=analysis)
+    monkeypatch.setattr("magi.agent.post_turn_batch.analyze_interaction_batch", run)
+    original = runtime.persona.record_observer_relationship_signal
+    with monkeypatch.context() as patch:
+        patch.setattr(runtime.persona, "record_observer_relationship_signal", AsyncMock(side_effect=RuntimeError("retry")))
+        await _drain(runtime.service(store))
+    assert run.await_count == 1
+    assert run.await_args.args[0][0].relationship_feedback
+    await _sql(store.db_path, "UPDATE chat_post_turn_batches SET next_attempt_at_ms=0")
+    called = AsyncMock(wraps=original)
+    monkeypatch.setattr(runtime.persona, "record_observer_relationship_signal", called)
+    await _drain(runtime.service())
+    assert run.await_count == 1
+    called.assert_awaited_once()
+    assert called.await_args.kwargs["private_only"] is True
+    assert user.message_id in called.await_args.kwargs["source_event_ids"]
+    assert await _sql(runtime.paths.growth_db_path, "SELECT content, shared_limit FROM relationship_norms") == [(text, "")]
+    assert await _sql(runtime.paths.growth_db_path, "SELECT COUNT(*) FROM relationships") == [(0,)]
+    assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM tom_trait_assertions") == [(0,)]
+    assert await _sql(runtime.paths.memory_db_path, "SELECT COUNT(*) FROM procedural_skills") == [(0,)]
+    assert not (await runtime.memory.l0.get_attention_snapshot("session"))["items"]
+    assert await runtime.persona._growth_engine.forget_norm_sources([user.message_id]) == 1
+    assert not await original(**{**called.await_args.kwargs, "outcome_id": "retry-again"})
+    assert await _sql(runtime.paths.growth_db_path, "SELECT COUNT(*) FROM relationship_norms") == [(0,)]

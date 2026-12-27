@@ -6,7 +6,7 @@ import asyncio
 import json
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional, Protocol, cast
 
@@ -18,10 +18,11 @@ from ...llm import (
     ProviderResponse,
     ScenarioLLMPool,
 )
-from ..model_egress import MemoryModelEgress
-from .model_egress import bound_recipient
 from ...llm.background_budget import BackgroundBudgetExceededError, get_background_llm_budget_guard
 from ...llm.error_classifier import ClassifiedError, classify_exception, is_rate_limit_exception
+from ...llm.provider_bridge import ModelDispatchRejected
+from .model_egress import RecipientSnapshot, bound_recipient
+from .pipeline.model_window import ProjectionDispatchContended, check_projection_dispatch
 
 logger = get_logger("magi.memory.l2.llm_service")
 _RATE_LIMIT_BACKOFF_SECONDS = (1.0, 2.0, 4.0)
@@ -91,6 +92,7 @@ class _L2JsonCall:
     disable_thinking: bool
     priority: LLMRequestPriority
     request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    before_dispatch: Callable[[], Awaitable[None]] | None = None
 
 
 @dataclass(slots=True)
@@ -146,10 +148,23 @@ class L2LLMJsonClientMixin:
                 f"No L2 LLM adapter is available for {call.request_kind}"
             )
         recipient = bound_recipient(self)
-        policy = (
-            recipient.policy if recipient and recipient.target and recipient.target[0] is target.adapter
-            else MemoryModelEgress.for_adapter(target.adapter)
+        snapshot = (
+            recipient.snapshot if recipient and recipient.target and recipient.target[0] is target.adapter
+            else RecipientSnapshot.capture(target.adapter)
         )
+
+        async def before_dispatch() -> None:
+            try:
+                await check_projection_dispatch()
+                snapshot.check(target.adapter, self._get_adapter(scenario=scenario))
+                # A separate reviewer still receives a draft derived from the bound sources.
+                if recipient and recipient.target and snapshot is not recipient.snapshot:
+                    recipient.snapshot.check(recipient.target[0], self._get_adapter())
+            except Exception as exc:
+                raise ModelDispatchRejected("Projection dispatch rejected") from exc
+
+        call.before_dispatch = before_dispatch
+        policy = snapshot.policy
         safe_prompt = policy.prepare_text(call.prompt)
         if recipient and recipient.policy.is_local and not policy.is_local:
             # A local draft can repeat any source field, including a restricted alias or credential.
@@ -267,13 +282,23 @@ class L2LLMJsonClientMixin:
         started_at: float,
     ) -> ProviderResponse:
         max_output_tokens = self._resolve_max_output_tokens(scenario=call.scenario)
-        for attempt_index in range(len(_RATE_LIMIT_BACKOFF_SECONDS) + 1):
+        attempt_index = 0
+        while True:
             try:
                 return await self._call_json_once(
                     call=call,
                     provider_bridge=target.provider_bridge,
                     max_output_tokens=max_output_tokens,
                 )
+            except ModelDispatchRejected as exc:
+                # No transport attempt was made. Preserve projection recovery semantics.
+                if isinstance(exc.__cause__, ProjectionDispatchContended):
+                    # Keep the exact request (including repairs) and its retry budget.
+                    await exc.__cause__.wait_until_available()
+                    continue
+                if exc.__cause__ is not None:
+                    raise exc.__cause__ from None
+                raise
             except BackgroundBudgetExceededError as exc:
                 raise L2LLMBudgetExceededError(exc.decision) from exc
             except Exception as exc:
@@ -283,6 +308,7 @@ class L2LLMJsonClientMixin:
                     context=context,
                     started_at=started_at,
                 ):
+                    attempt_index += 1
                     continue
                 raise L2LLMCallError(
                     request_kind=call.request_kind,
@@ -290,7 +316,6 @@ class L2LLMJsonClientMixin:
                     cause_type=type(exc).__name__,
                     request_id=call.request_id,
                 ) from exc
-        raise AssertionError("L2 provider retry loop exited without a result")
 
     async def _call_json_once(
         self,
@@ -317,6 +342,7 @@ class L2LLMJsonClientMixin:
                 "agent_id": "memory:l2",
             },
             priority=call.priority,
+            before_dispatch=call.before_dispatch,
         )
 
     async def _handle_json_call_failure(

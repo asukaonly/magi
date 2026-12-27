@@ -687,6 +687,7 @@ export const MemorySourcesPage = () => {
           </>
         )}
         <HistoryImportsSection
+          anticipateRecall={firstChat.anticipateRecall}
           onAvailabilityChange={setHistoryImportsAvailability}
           onEditorChange={firstChat.onEditorChange}
           onRemoved={firstChat.onRemoved}

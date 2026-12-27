@@ -1589,8 +1589,10 @@ as a null section and the UI displays unavailable, preserving other measured dat
 The gateway notification bridge polls authenticated `runtime.notifications` IPC,
 not `runtime_trace.db`. The owner reads the watermark and rows in one snapshot,
 bounds both row count and payload size, decodes JSON and supplies authoritative
-routing fields. Missing/rewound cursors and malformed/oversized payloads request a
-snapshot resync. Worker generations, storage readiness and the maintenance gate
+routing fields. Both final chat replies and streaming chunks persist their
+turn ID in the notification column. The feed discards payload-only routing
+IDs before SSE delivery. Missing/rewound cursors and malformed/oversized
+payloads request a snapshot resync. Worker generations, storage readiness and the maintenance gate
 fence in-flight reads before events reach SSE. Gateway database access is enforced
 to `auth/storage.rs`; the former business SQL/path helpers have been removed.
 
@@ -1819,6 +1821,12 @@ Internal key columns are removed by the driver row mapper. Read revisions,
 clear barriers, post-turn invalidation and outbound content scrubbing remain
 in the same native database transaction. Production selection is controlled by
 `structured_storage.chat`.
+
+For both relational backends, each post-turn lease re-reads the accepted
+user-message feedback scope and source message ID in the claim transaction.
+The outbox holds references only. Resuming a frozen analysis after restart
+cannot promote a scoped reply to an ordinary learning input. No feedback
+transcript, second consent store or migration is needed.
 
 The shared read/cleanup workflows also run against native MySQL through
 `MysqlChatReadDatabase`. A bounded synchronous pool serves isolated read-service

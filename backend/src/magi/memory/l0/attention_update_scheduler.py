@@ -72,6 +72,7 @@ class AcceptedL0AttentionTurn:
     execution_mode: str | None = None
     immediate: bool = False
     batch_id: str | None = None
+    relationship_feedback: bool = False
 
 
 AttentionBatch = tuple[AcceptedL0AttentionTurn, ...]

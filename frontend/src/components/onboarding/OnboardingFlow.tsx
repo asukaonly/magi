@@ -25,6 +25,7 @@ import {
 } from "@/domain/chat/first-context";
 import { syncOnboardingCompleted } from "@/runtime/desktop";
 import { configApi } from "../../api/modules/config";
+import { personasApi } from "@/api/modules/personas";
 import type {
   LanguageCode,
   LLMConfig,
@@ -489,7 +490,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       return false;
     } finally {
       draftWriteInFlightRef.current = false;
-      if (mountedRef.current) setSaving(false);
+      if (mountedRef.current && !finishInFlightRef.current) setSaving(false);
     }
   };
 
@@ -584,27 +585,24 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     setSaving(true);
 
     try {
+      // Source-only and skip paths may still have unsaved language changes.
+      // An accepted or uncertain chat must never write its settings again.
+      if (!options.sessionId && !(await persistOnboardingDraft())) return false;
       const values = readConfig();
-      values.preferences.onboarding_completed = true;
-      // Ensure the latest LLM state and selected persona slug land in the payload.
-      values.llm = llmValue;
       await withTimeout(
         configApi.completeOnboarding({
           revision: onboardingRevisionRef.current ?? '',
-          language: values.preferences.language,
-          communication_language: values.preferences.communication_language,
-          llm: values.llm,
         }),
         ONBOARDING_SAVE_TIMEOUT_MS,
         t("messages.saveTimedOut"),
       );
 
-      setFinishingRuntime(true);
-      const runtimeSnapshot = await waitForRuntimeReadyAfterOnboarding();
-      setFinishingRuntime(false);
-
-      if (!runtimeSnapshot?.runtime_ready) {
-        toast.warning(t("messages.runtimeStartingSlow"));
+      if (!options.sessionId) {
+        setFinishingRuntime(true);
+        const runtimeSnapshot = await waitForRuntimeReadyAfterOnboarding();
+        if (!runtimeSnapshot?.runtime_ready) {
+          toast.warning(t("messages.runtimeStartingSlow"));
+        }
       }
 
       enterAppAfterCompletion(
@@ -617,7 +615,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       if (await recoverCompletedOnboarding(options)) {
         return true;
       }
-      recordWriteIssue(error);
+      if (!options.sessionId || !(error instanceof OnboardingTimeoutError)) recordWriteIssue(error);
       const message = options.onError
         ? t("firstContext.story.errors.finishFailed")
         : error instanceof OnboardingTimeoutError
@@ -642,9 +640,34 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       onboardingProgressRef.current.firstContextProgress,
     updateProgress: updateFirstContextProgress,
     finishOnboarding: handleFinish,
+    onAdmissionConflict: () => setWriteIssue("conflict"),
+    prepareFirstTurn: async () => {
+      if (!(await persistOnboardingDraft())) return null;
+      const revision = onboardingRevisionRef.current;
+      const personaId = personaConfirmation.confirmedPersonaId;
+      if (!revision || !personaId || !mountedRef.current) return null;
+      try {
+        const result = await withTimeout(
+          configApi.prepareOnboarding({ revision }),
+          ONBOARDING_SAVE_TIMEOUT_MS,
+          t("messages.saveTimedOut"),
+        );
+        if (!mountedRef.current || !result.success || result.data?.revision !== revision) return null;
+        const active = await personasApi.getActive();
+        if (!active.success || active.persona_id !== personaId) {
+          if (mountedRef.current) setWriteIssue("conflict");
+          return null;
+        }
+        const snapshot = await waitForRuntimeReadyAfterOnboarding();
+        return snapshot?.runtime_ready ? { revision, persona_id: personaId } : null;
+      } catch (error) {
+        if (mountedRef.current && !(error instanceof OnboardingTimeoutError)) recordWriteIssue(error);
+        return null;
+      }
+    },
   });
   const firstContextStorySubmitting = firstContextSubmission.submitting;
-  const firstContextStoryError = firstContextSubmission.error;
+  const firstContextStoryError = writeIssue ? null : firstContextSubmission.error;
 
   /** Keep device language available throughout setup. */
   const handleLanguageChange = (language: LanguageCode) => {
@@ -982,7 +1005,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       current={current}
       language={onboardingLanguage}
       onLanguageChange={handleLanguageChange}
-      languageDisabled={navigationPending}
+      languageDisabled={previousDisabled}
       column={current === LLM_SETUP_STEP ? "models" :
         current === FIRST_CONTEXT_STEP && firstContextProgress.route === "activity" ? "sources" : "workspace"}
       scrollable={current === LLM_SETUP_STEP}

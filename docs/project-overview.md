@@ -336,6 +336,10 @@ same-machine proxy before remote access; loopback does not bypass Magi auth.
 `Last-Event-ID`. Envelopes include center identity, stream epoch, sequence,
 event id, type and domain payload. Replay is bounded to 256 events and 8 MiB;
 frames are capped at 64 KiB and oversized hints request a fresh snapshot.
+On product streams, a burst containing a chat message upsert, reply or memory
+feedback triggers one SSE comment after 16 ms of inactivity. This separate
+write releases a final chunk buffered by WebKit. Comments carry no event id,
+do not enter replay history and are never scheduled by individual tokens.
 Slow subscribers are disconnected with `resync_required`, and device revocation
 or session expiry terminates subscriptions. A process restart or runtime reset
 changes the stream epoch; clients must reload authoritative state. Replay is

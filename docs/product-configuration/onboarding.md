@@ -21,7 +21,7 @@ Safety and configuration ownership rules:
 - the client persists onboarding as one versioned progress snapshot; unsupported or malformed snapshots fall back safely, while valid snapshots retain persona drafts, source progress, and first-context work without restoring transient request ownership
 - onboarding configuration has one typed progress owner; model editors receive explicit values and change callbacks, without a second untyped form state or implicit field-binding wrapper
 - the browser-owned progress snapshot contains UI progress, language, and user-authored onboarding drafts, but never LLM configuration or credential fields; the backend owns the complete LLM draft and credentials, persists it when model setup is verified, and returns only masked credentials when an unfinished setup is resumed
-- changing the welcome-screen language is device-local; an explicit onboarding save sets the center fallback and explicitly selected communication language alongside LLM configuration and completion flags; agent, memory, network, personality, tool, timeline, and unrelated preference settings must remain unchanged
+- changing the welcome-screen language is device-local. Explicit draft saves set the center fallback, communication language and LLM configuration. Only the final handoff writes the completion flag. Agent, memory, network, personality, tool, timeline and unrelated preference settings must remain unchanged
 - onboarding completion is server-owned state; ordinary settings saves must preserve it and cannot move a completed installation back into onboarding
 - onboarding template and save responses carry a revision scoped to LLM
   configuration, center fallback language, communication language and completion state.
@@ -32,6 +32,38 @@ Safety and configuration ownership rules:
   receipt advances the editor baseline; conflicts and save timeouts preserve the
   draft and offer explicit reload without resubmitting it. All configuration
   save receipts are captured under the persistence lock before runtime refresh.
+
+**First-turn configuration handoff**
+
+1. `PUT /config/onboarding-draft` is the only setup operation that saves model
+   settings. Its receipt confirms persistence. The lifecycle owner applies the
+   configuration, including model pool activation, without scheduling a second
+   asynchronous configuration reload. A slow startup can outlive the draft receipt.
+2. Before starting the first real chat, persist any pending changes (including a
+   last-minute language switch). `POST /config/onboarding-prepare` takes only the
+   saved revision. It checks the draft before and after joining lifecycle startup
+   and verifies that the intended model and network configuration are active.
+   A failed activation can be retried before creating a session. The client
+   also checks the active persona and service readiness. On the guided
+   `POST /messages/send` it supplies the acknowledged `onboarding_precondition`
+   (`revision`, `persona_id`). The server checks for a matching receipt first.
+   For a new turn it validates the precondition before hooks and again at
+   persistence. A stale draft or persona returns 409 before writing the turn.
+   A lost response retains the original condition and turn key for retry.
+   Neither the stored message nor its identity includes this condition.
+   Regular chat and later optional questions do not send it.
+3. After message acceptance, `POST /config/onboarding-complete` takes only the
+   acknowledged revision. The same operation finishes a skip, import, source
+   connection or console setup after its last draft save. It atomically changes
+   only `preferences.onboarding_completed` and updates the raw preference cache
+   and file signature. It never reloads the running configuration or waits for
+   a reply or memory inference. An outstanding turn keeps its existing access
+   checks. A real configuration reload, including removal and restoration of
+   a grant, still invalidates its authorization.
+4. A missing send acknowledgment retains the session and turn identities.
+   A confirmed send followed by a lost completion response checks persisted
+   status and can retry completion alone. The server continues to reject
+   onboarding writes after completion.
 
 First use begins with a device-owned welcome screen. When no profile is active,
 the user can [explore Cheng's sample](#offline-sample-service) or go straight

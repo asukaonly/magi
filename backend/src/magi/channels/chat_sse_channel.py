@@ -165,6 +165,7 @@ class ChatSseChannel(Channel):
                     channel=AGENT_RESPONSE,
                     user_id=str(target.magi_user_id or ""),
                     session_id=session_id,
+                    turn_id=content.turn_id,
                     payload=agent_response_payload(
                         user_id=str(target.magi_user_id or ""),
                         session_id=session_id,

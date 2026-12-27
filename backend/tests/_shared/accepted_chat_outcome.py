@@ -20,12 +20,19 @@ COMMITTED_EXIT_CODE = 73
 async def accept_chat_outcome(
     store: SqliteChatRepository, *, suffix: str = "one", persona_id: str = "original",
     execution_mode: str = "direct_llm",
+    text: str = "Correction: please keep answers brief.",
+    feedback_scope: str | None = None,
 ) -> str:
     now = int(time.time() * 1000)
     turn_id = f"turn-{suffix}"
     created = await store.create_user_turn_once(
         session_id="session", user_id="user", turn_id=turn_id,
-        message_text="Correction: please keep answers brief.", created_at_ms=now,
+        message_text=text, created_at_ms=now,
+        reply_to_message_id="assistant-prior" if feedback_scope else None,
+        message_payload={
+            "reply_feedback_scope": feedback_scope, "feedback_target_message_id": "assistant-prior",
+            "feedback_target_turn_id": "turn-prior",
+        } if feedback_scope else None,
         persona_id=persona_id, runtime_envelope={"message": "synthetic"},
         request_fingerprint=suffix,
     )

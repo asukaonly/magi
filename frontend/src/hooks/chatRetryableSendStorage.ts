@@ -2,6 +2,7 @@ import { centerSessionStorage } from '@/runtime/center-storage';
 import { endpointRefSchema } from '@/api/modules/channelEndpoints';
 import { z } from 'zod';
 import type { ChatAttachment, UserMessageRequest } from '@/api';
+import { replyFeedbackSignature, replyFeedbackScopes, REPLY_FEEDBACK_LIMIT } from '@/domain/chat/reply-feedback';
 import type { ChatTimelineReplyPreview } from '@/domain/chat/state';
 import type { ChatSendConfirmation } from './chatSendReliability';
 
@@ -25,6 +26,7 @@ export type RetryableSendDraftKind =
   | 'normal'
   | 'first_context'
   | 'recall_feedback'
+  | 'reply_feedback'
   | 'pending_ask';
 
 export type RetryablePendingTurn = {
@@ -233,6 +235,7 @@ const requestSchema = z.object({
   run_disposition: z.enum(['message', 'replace']).optional(),
   skill_invocation: skillInvocationSchema.optional(),
   recall_feedback: recallFeedbackSchema.optional(),
+  reply_feedback_scope: z.enum(replyFeedbackScopes).optional(),
   interaction_kind: z.literal('first_context_story').optional(),
   first_context: firstContextSchema.optional(),
   metadata: askMetadataSchema.optional(),
@@ -259,6 +262,9 @@ const replyPreviewSchema = z.object({
   contentExcerpt: z.string(),
 }).strict();
 const pendingPayloadSchema = z.union([
+  z.object({
+    reply_feedback_scope: z.enum(replyFeedbackScopes),
+  }).strict(),
   z.object({
     recall_feedback: recallFeedbackSchema,
   }).strict(),
@@ -298,7 +304,7 @@ const operationSchema = z.object({
   createdAtMs: finiteNumber,
   draftIdentity: z.string(),
   draftSignature: z.string(),
-  draftKind: z.enum(['normal', 'first_context', 'recall_feedback', 'pending_ask']),
+  draftKind: z.enum(['normal', 'first_context', 'recall_feedback', 'reply_feedback', 'pending_ask']),
   request: requestSchema,
   confirmation: confirmationSchema,
   pendingTurn: pendingTurnSchema.optional(),
@@ -326,6 +332,27 @@ const operationSchema = z.object({
     )
   ) {
     addIssue('Pending turn fields do not match the request');
+  }
+  const { request, pendingTurn } = operation;
+  const scope = request.reply_feedback_scope;
+  const pendingScope = pendingTurn?.payload && 'reply_feedback_scope' in pendingTurn.payload
+    ? pendingTurn.payload.reply_feedback_scope : undefined;
+  if (operation.draftKind === 'reply_feedback' || scope || pendingScope
+    || operation.draftSignature.startsWith('["reply_feedback",')) {
+    const target = request.reply_to_message_id;
+    if (operation.draftKind !== 'reply_feedback'
+      || !scope || pendingScope !== scope
+      || !target?.trim() || pendingTurn?.replyTo?.messageId !== target
+      || pendingTurn.replyTo.role !== 'assistant' || pendingTurn.attachments
+      || !request.message.trim() || Array.from(request.message).length > REPLY_FEEDBACK_LIMIT
+      || operation.draftSignature !== replyFeedbackSignature(request.message, target, scope, request.workspace_path)
+      || operation.confirmation.kind !== 'turn' || operation.confirmation.turnId !== operation.turnId
+      || operation.askAnswer || request.metadata || request.attachments || request.delivery_targets?.length !== 0
+      || request.interaction_kind || request.first_context || request.recall_feedback
+      || request.reasoning_preference || request.run_disposition || request.skill_invocation) {
+      addIssue('Reply feedback does not match the selected target and scope');
+    }
+    return;
   }
   if (operation.draftKind === 'normal') {
     if (
@@ -431,6 +458,7 @@ const inlineSkillOperationSchema = z.object({
     || operation.request.client_turn_id !== operation.confirmation.turnId
     || operation.request.attachments
     || operation.request.reply_to_message_id
+    || operation.request.reply_feedback_scope
     || operation.request.recall_feedback
     || operation.request.interaction_kind
     || operation.request.first_context
@@ -500,7 +528,13 @@ export const saveRetryableChatSends = (
     .filter((operation) => isRetryableChatSendFresh(operation, nowMs))
     .map((operation) => operationSchema.safeParse(operation))
     .filter((result) => result.success)
-    .map((result) => result.data as RetryableChatSendOperation)
+    .map(({ data }) => {
+      // Only the live composer needs the original assistant excerpt.
+      if (data.draftKind === 'reply_feedback' && data.pendingTurn?.replyTo) {
+        data.pendingTurn.replyTo.contentExcerpt = '';
+      }
+      return data;
+    })
     .sort((left, right) => left.createdAtMs - right.createdAtMs)
     .slice(-MAX_RETRYABLE_SENDS);
   try {

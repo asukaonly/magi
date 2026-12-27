@@ -13,7 +13,7 @@ import {
 import { useHistoryImportSources } from "./useHistoryImportSources";
 
 export function useHistoryImportSession(
-  { initialJobId = null, onJobUpdate, onActionStateChange }: HistoryImportFlowProps,
+  { initialJobId = null, onJobUpdate, onActionStateChange, anticipateRecall }: HistoryImportFlowProps,
   ref: React.ForwardedRef<HistoryImportFlowHandle>,
 ) {
   const { t } = useTranslation("onboarding");
@@ -228,10 +228,11 @@ export function useHistoryImportSession(
     setError(null);
     try {
       const nextJob = await historyImportsApi.confirm(job.job_id, {
-          confirmPersonalWriting: job.detected_kind === "document",
-          includedSourceIds: job.included_source_ids,
-          selfParticipantIds,
-        });
+        confirmPersonalWriting: job.detected_kind === "document",
+        includedSourceIds: job.included_source_ids,
+        selfParticipantIds,
+        ...(anticipateRecall && { anticipateRecall }),
+      });
       if (
         !mountedRef.current ||
         jobMutationVersionRef.current !== mutationVersion
@@ -253,7 +254,7 @@ export function useHistoryImportSession(
         setCurrentAction(null);
       }
     }
-  }, [applyJob, canConfirmSelection, job, selfParticipantIds, setCurrentAction]);
+  }, [anticipateRecall, applyJob, canConfirmSelection, job, selfParticipantIds, setCurrentAction]);
 
   const resumeImport = useCallback(async (): Promise<boolean> => {
     if (

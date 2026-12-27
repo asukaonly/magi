@@ -172,6 +172,11 @@
       "surface": "management"
     },
     {
+      "method": "POST",
+      "path": "/api/config/onboarding-prepare",
+      "surface": "management"
+    },
+    {
       "method": "GET",
       "path": "/api/config/onboarding-status",
       "surface": "management"

@@ -16,6 +16,7 @@ export type ChatTurnAdmissionResult<T> =
 export type ChatTurnSubmissionKind =
   | 'message'
   | 'recall_feedback'
+  | 'reply_feedback'
   | 'ask_response'
   | 'inline_skill'
   | 'background_skill';

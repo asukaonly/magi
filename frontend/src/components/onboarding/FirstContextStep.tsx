@@ -264,6 +264,7 @@ export function FirstContextStep({
         <p className={BODY_CLASS}>{t("firstContext.history.body")}</p>
       </div>
       <HistoryImportFlow
+        anticipateRecall
         ref={historyImportFlowRef}
         initialJobId={historyImportJobId}
         onJobUpdate={onHistoryImportUpdate}

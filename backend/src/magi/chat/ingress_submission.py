@@ -109,6 +109,14 @@ async def _apply_user_prompt_submit_hook(
             error_message=submit_decision.reason or "User prompt rejected by hook",
         )
     if submit_decision.outcome == HookOutcome.MODIFY:
+        if submission.metadata.get("reply_feedback_scope") and submit_decision.modified_user_message not in (
+            None, submission.message,
+        ):
+            return MessageDispatchOutcome(
+                success=False, user_id=submission.user_id, session_id=submission.session_id,
+                turn_id=submission.turn_id, error_code="HOOK_DENIED",
+                error_message=t("chat.dispatch.errors.reply_feedback_modified"),
+            )
         return _apply_modified_user_message(submission, submit_decision.modified_user_message)
     if submit_decision.outcome == HookOutcome.INJECT_CONTEXT and submit_decision.additional_context:
         submission.metadata.setdefault("hook_injected_context", submit_decision.additional_context)

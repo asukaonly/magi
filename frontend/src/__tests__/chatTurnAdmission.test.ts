@@ -10,6 +10,7 @@ describe('ChatTurnAdmissionCoordinator', () => {
   it.each<ChatTurnSubmissionKind>([
     'message',
     'recall_feedback',
+    'reply_feedback',
     'inline_skill',
   ])('blocks %s while the same session has a pending turn', async (kind) => {
     const coordinator = new ChatTurnAdmissionCoordinator();

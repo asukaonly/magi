@@ -111,6 +111,35 @@ describe('useChatComposerController pending ask drafts', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it('retires accepted feedback behind an ask without dropping the answer or ordinary text', () => {
+    const hook = renderController('session-a', null);
+    act(() => hook.result.current.setInputValue('Normal draft'));
+    act(() => { hook.result.current.startReplyFeedback({ messageId: 'm', contentExcerpt: 'Original', role: 'assistant' }); });
+    act(() => hook.result.current.setInputValue('Feedback'));
+    const submitted = latestSendOptions();
+    hook.rerender({ session: 'session-a', currentAsk: ask('session-a', 'ask'), currentFirstContextQuestion: null });
+    act(() => hook.result.current.setInputValue('Yes'));
+    act(() => submitted.clearComposerDraftIfUnchanged(submitted.composerDraftIdentity, 'reply_feedback'));
+    expect(hook.result.current.inputValue).toBe('Yes');
+    hook.rerender({ session: 'session-a', currentAsk: null, currentFirstContextQuestion: null });
+    expect(hook.result.current.feedbackDraft).toBeNull();
+    expect(hook.result.current.inputValue).toBe('Normal draft');
+  });
+
+  it('retains an identical feedback draft reopened before an earlier send completed', () => {
+    const hook = renderController('session-a', null);
+    const start = () => {
+      act(() => { hook.result.current.startReplyFeedback({ messageId: 'm', contentExcerpt: 'Original', role: 'assistant' }); });
+      act(() => hook.result.current.setInputValue('Feedback'));
+    };
+    start();
+    const submitted = latestSendOptions();
+    act(() => hook.result.current.cancelFeedback());
+    start();
+    act(() => submitted.clearComposerDraftIfUnchanged(submitted.composerDraftIdentity, 'reply_feedback'));
+    expect(hook.result.current.inputValue).toBe('Feedback');
+  });
+
   it('keeps changed destinations when an earlier draft completes and resets after its own send', () => {
     const hook = renderController('session-a', null);
     const previous = latestSendOptions();
