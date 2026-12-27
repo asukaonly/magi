@@ -150,10 +150,8 @@ def normalize_asset_ref(item: Any) -> dict[str, Any] | None:
         or item.get("content_type")
         or ("file" if media_path else "")
     ).strip()
-    if kind == "text":
+    if not kind or kind == "text":
         return None
-    if not kind:
-        kind = "file"
 
     normalized: dict[str, Any] = {
         "asset_ref_id": asset_ref_id or media_path,

@@ -849,6 +849,10 @@ locations, missing dates and dates based only on a file modification remain
 unresolved. Rolled windows accept digits and simple number words from one
 to ten. Quoted and negated latest instructions do not select that operation.
 
+A record ID identifies an original. Only an asset kind or media path
+can also identify an attachment. An untyped text record must not reappear
+as an independent file in the evidence manifest.
+
 Search and original-detail reads show the same bounded source details for
 a matching retained event and activity snapshot. Apply the projection before
 privacy filtering, paging and token budgets. A local reindex leaves the
