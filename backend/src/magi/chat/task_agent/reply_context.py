@@ -9,6 +9,7 @@ from magi.agent.asset_refs import normalize_asset_ref_list, normalize_asset_ref_
 from magi.chat import ChatMessageRecord, ChatRepository
 from magi.chat.reply_feedback import resolve_feedback_target
 from magi.agent.task_agents.handlers.contracts import ChatReplyContext
+from magi.events.reply_feedback import excludes_durable_feedback
 
 
 class ChatReplyContextMixin:
@@ -46,6 +47,10 @@ class ChatReplyContextMixin:
             )
             if target is None:
                 return None
+            # Narrow only this run's guidance. The accepted scope stays on the transcript.
+            feedback = str(getattr(latest_payload, "content", "") or "").strip()
+            if not feedback or excludes_durable_feedback(feedback):
+                scope = "turn"
             return ChatReplyContext(
                 message_id=target.message_id, role="assistant",
                 content_excerpt=(target.content_text or "").strip()[:1600],

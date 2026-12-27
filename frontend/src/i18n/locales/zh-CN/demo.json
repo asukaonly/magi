@@ -1,5 +1,5 @@
 {
-  "sample": "示例空间 · $t(demo:cast.user)的 90 天",
+  "sample": "示例空间",
   "back": "返回欢迎页",
   "exit": "退出示例",
   "exitTitle": "退出示例，回到欢迎页？",
@@ -7,13 +7,13 @@
   "retry": "重试",
   "restart": "重新打开示例",
   "reset": "从头体验",
-  "resetTitle": "从头体验$t(demo:cast.user)的 90 天？",
-  "resetDescription": "这次的问答和选择会清空。$t(demo:cast.user)原来的记录都还在。",
+  "resetTitle": "从头体验示例空间？",
+  "resetDescription": "这次的问答和选择会清空，原始记录会保留。",
   "close": "关闭",
   "previous": "返回上一页",
   "opening": {
-    "title": "没拍到的那片天",
-    "opening": "正在本机打开$t(demo:cast.user)的记录…",
+    "title": "示例对话",
+    "opening": "正在本机打开示例记录…",
     "closing": "正在关闭示例空间…",
     "failed": "没能打开示例。可以重试，也可以直接开始配置。",
     "closeFailed": "还没能关闭示例空间。请再选一次去向。"
@@ -22,9 +22,12 @@
     "updated": "没能确认刚才的操作。已重新读取示例，请核对后再选。",
     "unavailable": "示例空间已断开。重新打开会清空这次的问答和选择。"
   },
-  "nav": { "chat": "对话", "timeline": "时间线", "experiences": "经历", "memory": "记忆", "search": "找记录" },
-  "stories": "换个话题",
-  "temporary": "这里的人和事都是虚构的。离开后，本次问答和选择会清空。",
+  "nav": { "chat": "对话", "timeline": "时间线", "experiences": "经历", "memory": "记忆", "search": "找记忆" },
+  "stories": "最近会话",
+  "companion": "示例空间 · 陪伴 90 天",
+  "more": "更多操作",
+  "byTime": "按时间",
+  "you": "你",
   "chat": {
     "scene": "12 月 19 日 · 杭州",
     "friday": "12 月 19 日 · 周五 19:30 · 杭州",
@@ -50,22 +53,22 @@
   "origin": {
     "open": "这些记录是怎么留下来的？",
     "sample": "这段故事用的是虚构记录。示例在本机运行，没有读取你的应用或文件。",
-    "song": "$t(demo:cast.user)不用特意记下歌名",
+    "song": "不用特意记下歌名",
     "trace": {
-      "browser": "她出发前查了去宇治的电车，浏览器里还留着网页标题。",
+      "browser": "出发前查过去宇治的电车，浏览器里还留着网页标题。",
       "photo": "京都站和宇治站的两张照片，留下了拍摄时间和地点。",
       "music": "两次拍照之间，播放器记下了当时的曲名。"
     },
     "all": "查看全部来源",
     "collapse": "收起全部来源",
     "connected": "这 90 天里，连接应用后留下的记录",
-    "written": "$t(demo:cast.user)写下的手记和她与$t(demo:cast.assistant)的对话",
+    "written": "你的手记和你与$t(demo:cast.assistant)的对话",
     "records_one": "{{count}} 条",
     "records_other": "{{count}} 条",
     "messages_one": "{{count}} 条消息",
     "messages_other": "{{count}} 条消息",
     "context": "消息数包含$t(demo:cast.assistant)的回复。回复只用来还原当时的对话。",
-    "control": "换成你，可以只连一个应用",
+    "control": "可以先连接一个常用的应用",
     "permission": "在「记忆 → 来源」里选择应用，查看它能读取的内容，再决定是否授权。你可以暂停同步，已经同步的记录需要单独删除。",
     "privacy": "使用云端模型时，允许发送的内容可能交给模型服务商处理。"
   },
@@ -80,10 +83,10 @@
     "scheduled": "{{start}} 计划 · {{title}}"
   },
   "memory": {
-    "title": "关于$t(demo:cast.user)的记忆示例",
-    "about": "关于$t(demo:cast.user)",
+    "title": "记忆",
+    "about": "关于你",
     "pending": "待确认",
-    "review": "$t(demo:cast.assistant)有件事想问问$t(demo:cast.user)",
+    "review": "$t(demo:cast.assistant)有件事想问问你",
     "recaps": "回顾",
     "threads": "过去的对话",
     "current": "现在",
@@ -100,8 +103,8 @@
   },
   "feedback": {
     "camp": {
-      "dismissed": "这条猜测撤下了，8 条浏览记录都还在。$t(demo:cast.user)喜不喜欢露营，暂时不知道。",
-      "clarified": "这几次是帮阿禾查的。8 条浏览记录都还在，没把露营算作$t(demo:cast.user)的爱好。"
+      "dismissed": "这条猜测撤下了，8 条浏览记录都还在。你喜不喜欢露营，暂时不知道。",
+      "clarified": "这几次是帮阿禾查的。8 条浏览记录都还在，没把露营算作你的爱好。"
     },
     "pin": {
       "accepted": "摄影地图续写到了 12 月 18 日，补上了两次提交。",

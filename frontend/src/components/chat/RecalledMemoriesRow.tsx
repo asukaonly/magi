@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import type { RecalledMemory, RecalledMemorySummary } from '@/domain/chat/state';
 import {
   compactRecallFeedbackFindingLabel,
   type RecallFeedbackDraftInput,
 } from '@/domain/chat/recall-feedback';
-import { cn } from '@/lib/utils';
+import { MemoryDisclosure } from './MemoryDisclosure';
 import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenceButton';
 
 const formatRelativeTime = (occurredAt: number | null | undefined, locale: string): string => {
@@ -77,10 +77,6 @@ export const RecalledMemoriesRow = ({
     && summary.coverageKind === 'exhaustive';
   const totalCount = summary?.totalCount ?? memories.length;
   const hasAdditionalCoverage = hasExhaustiveStructuredCoverage && totalCount > memories.length;
-  const summaryText = t('chat.recalledMemories.summary', {
-    defaultValue: '{{count}} 条记忆引用',
-    count: memories.length,
-  });
   const canStartFeedback = Boolean(targetMessageId && onStartFeedback && !feedbackDisabled);
 
   if (memories.length === 0 && !hasExhaustiveStructuredCoverage) {
@@ -106,23 +102,12 @@ export const RecalledMemoriesRow = ({
       className="flex flex-col text-xs"
       data-testid="recalled-memories-row"
     >
-      <button
-        type="button"
-        aria-controls={detailId}
-        aria-expanded={expanded}
-        onClick={() => setExpanded((current) => !current)}
-        className={cn(
-          "relative -ml-1.5 inline-flex w-fit items-center gap-1 rounded-md px-1.5 py-1 text-left text-muted-foreground after:absolute after:inset-x-0 after:-inset-y-1.5 after:rounded-md after:content-['']",
-          'transition-colors hover:bg-muted/35 hover:text-foreground',
-          'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
-        )}
-      >
-        <ChevronRight
-          className={cn('h-3.5 w-3.5 shrink-0 transition-transform', expanded && 'rotate-90')}
-          aria-hidden="true"
-        />
-        <span>{summaryText}</span>
-      </button>
+      <MemoryDisclosure
+        count={memories.length}
+        detailId={detailId}
+        expanded={expanded}
+        onToggle={() => setExpanded(current => !current)}
+      />
       {expanded ? (
         <div
           ref={detailRef}

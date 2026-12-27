@@ -9,6 +9,7 @@ from typing import Any
 from ...config import get_config
 from ...config.models import LLMScenario
 from ...events.first_context import first_context_from_metadata
+from ..reply_feedback import feedback_scope
 from .chat_intent import directive_target_is_grounded, reviewed_chat_instruction
 from .llm_priority import l2_llm_priority_for_event_window
 from .models import L2BatchEvent, L2EventWindow, L2Phase1FactClaim, L2Phase1Result
@@ -305,6 +306,14 @@ async def review_self_report_claims(
     scenario, disable_thinking = _resolve_self_report_review_scenario()
     messages = [_review_message(event) for event in event_window.events]
     instructions = SELF_REPORT_REVIEW_PROMPT
+    if len(event_window.events) == 1 and feedback_scope(event_window.events[0].metadata_json) == "user":
+        instructions += (
+            "\nFor reply feedback, verify the entire style value is a standing communication "
+            "instruction. Reject unrelated details, temporary requests and missing restrictions. "
+            "A clear rule for a recurring situation can be supported with its full condition. "
+            "A style instruction containing a prohibition uses positive polarity and set, "
+            "change or correct. Reserve stop for a forbidden name."
+        )
     if any("question_context_only" in message for message in messages):
         instructions += (
             "\nA displayed question is context for its own reply only, never evidence. "

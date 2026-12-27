@@ -11,6 +11,7 @@ from ..memory.reflection_evidence import JournalEvidenceReader
 from .growth_norms import RelationshipNorm, effective_relationship_norms
 from .reflection_models import ReflectionDraft
 from .relationship_boundaries import is_proactive_limit
+from .response_timing import timing_for_turn
 
 Use = Literal["display", "chat", "reflect", "share"]
 # Extract only an explicit condition. A missing match must not silently turn
@@ -63,10 +64,17 @@ def _terms(text: str) -> set[str]:
 
 def _subject(text: str) -> set[str]:
     condition = _CONDITION.search(text)
+    mention = _MENTION.search(text)
+    # An independent "when I ask" in a later sentence cannot change the
+    # subject of an earlier non-disclosure or non-mention instruction.
+    if mention and condition and mention.start() < condition.start():
+        clause, *rest = re.split(r"[。！？.!?;；]", text[mention.end():], maxsplit=1)
+        if rest and mention.end() + len(clause) < condition.start():
+            return _terms(clause)
     if condition:
         return _terms(next(part for part in condition.groups() if part))
-    if match := _MENTION.search(text):
-        return _terms(text[match.end():].strip("我跟你 ,，的事。!！."))
+    if mention:
+        return _terms(text[mention.end():].strip("我跟你 ,，的事。!！."))
     if _GUESS.search(text):
         # Unconditional "do not guess" must also cover unnamed subjects.
         return {key for key in _terms(text) if key in {"父亲", "母亲"}}
@@ -81,7 +89,13 @@ def select_norms(norms: list[dict], query: str, *, limit: int = 5) -> list[dict]
         content = str(norm.get("content") or "")
         subject = _subject(content)
         matches = bool(terms & (subject or _terms(content)))
-        if subject and not matches:
+        can_defer = norm.get("category") in {"style", "boundary"} and not norm.get("shared_limit")
+        timed = timing_for_turn(content, query) if can_defer else content
+        if timed is None:
+            continue
+        if timed != content:
+            norm = dict(norm, content=timed)
+        elif subject and not matches:
             if norm.get("shared_limit"):
                 norm = dict(norm, content=norm["shared_limit"])
             elif norm.get("category") != "boundary" or is_proactive_limit(content):

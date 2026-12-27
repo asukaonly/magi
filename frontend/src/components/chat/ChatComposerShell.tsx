@@ -1,3 +1,4 @@
+import { composerFrameClass } from './chat-styles';
 import type { ClipboardEventHandler, KeyboardEventHandler, ReactNode, Ref } from 'react';
 import { ArrowUp, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -138,13 +139,7 @@ export const ChatComposerShell = ({
   return (
     <div
       ref={composerRef}
-      className={cn(
-        'rounded-xl bg-[hsl(var(--composer-background))] transition-shadow duration-200',
-        'shadow-[0_2px_10px_-2px_hsl(var(--shadow-color)/0.05),inset_0_0_0_1px_hsl(var(--composer-border)/0.72)]',
-        'focus-within:shadow-[0_6px_20px_-4px_hsl(var(--shadow-color)/0.08),inset_0_0_0_1px_hsl(var(--ring))]',
-        'dark:shadow-[0_6px_21px_hsl(var(--shadow-color)/0.08),inset_0_0_0_1px_hsl(var(--composer-border))]',
-        'dark:focus-within:shadow-[0_6px_21px_hsl(var(--shadow-color)/0.12),inset_0_0_0_1px_hsl(var(--ring)/0.75)]',
-      )}
+      className={composerFrameClass}
     >
       {replyFeedback && onCancelFeedback && onReplyFeedbackScopeChange ? (
         <ComposerReplyFeedback

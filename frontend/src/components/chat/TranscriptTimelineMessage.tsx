@@ -8,7 +8,7 @@ import { normalizeAssistantMarkdownContent } from '@/domain/chat/markdown';
 import { readReasoningPreference } from '@/domain/chat/reasoning';
 import { createMarkdownComponents } from '@/components/ui/markdown-components';
 import { useStreamingText } from '@/hooks/useStreamingText';
-import { assistantNameClass } from './chat-styles';
+import { assistantNameClass, userBubbleClass, assistantBodyClass, userTextClass, assistantTextClass } from './chat-styles';
 
 type TranscriptTimelineMessageProps = {
   message: ChatTimelineMessage;
@@ -135,12 +135,12 @@ export const TranscriptTimelineMessage = ({
           tabIndex={onOpenContextMenu ? 0 : undefined}
           {...contextMenuTrigger}
           className={isUserMessage
-            ? 'w-fit max-w-full rounded-2xl rounded-tr-md bg-[hsl(var(--chat-user-background)/0.82)] px-4 py-2.5 text-[hsl(var(--chat-user-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--chat-user-border)/0.36)]'
-            : 'w-full max-w-none bg-transparent py-0.5 text-foreground'}
+            ? userBubbleClass
+            : assistantBodyClass}
         >
           {bubbleTop}
           {message.role === 'assistant' ? (
-            <div className="max-w-none wrap-anywhere text-[15px] leading-7 text-current">
+            <div className={assistantTextClass}>
               {runtimePanel === undefined ? (
                 <AssistantRuntimePanel runtimeStatuses={message.runtimeStatuses} reasoning={message.reasoning} toolCalls={message.toolCalls} streaming={message.streaming} showProgress={showProgress} shouldReduceMotion={shouldReduceMotion} />
               ) : runtimePanel}
@@ -151,7 +151,7 @@ export const TranscriptTimelineMessage = ({
             </div>
           ) : displayContent || reasoningPreference ? (
             <>
-              <p className="m-0 whitespace-pre-wrap wrap-anywhere text-[14px] leading-6">
+              <p className={userTextClass}>
                 {reasoningPreference ? (
                   <>
                     <span className="text-primary">/{reasoningPreference}</span>

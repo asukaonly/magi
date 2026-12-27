@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from magi.events.first_context import first_context_from_metadata
 
 from magi.utils.calendar_timezone import calendar_timezone_id_from_metadata
+from ....reply_feedback import feedback_scope
 from ...models import L2EventWindow
 from ...entity_types import render_entity_type_instructions
 from ...claim_spans import ClaimSpanIndex
@@ -223,6 +224,16 @@ def render_phase1_extract_prompt(
         parts.append("## Source-Specific Instructions")
         parts.append(extraction_instructions.strip())
         parts.append("")
+
+    if len(event_window.events) == 1 and feedback_scope(event_window.events[0].metadata_json) == "user":
+        parts.append(
+            "## Reply feedback\nOnly extract a standing address or reply-style instruction "
+            "explicitly stated by the user. A critique alone is insufficient. For a recurring "
+            "situation, preserve the full instruction including its trigger, exceptions, "
+            "negation and stopping condition. A request to avoid a response style is an "
+            "asserted, positive PREFERRED_COMMUNICATION_STYLE explicit_fact with the prohibition "
+            "inside object_ref. Omit temporary, ambiguous or hypothetical requests.\n"
+        )
 
     parts.append("## Language and Script Contract")
     parts.append(

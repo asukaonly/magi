@@ -12,6 +12,13 @@ from magi.control.run_control import RunControl
 from magi.llm.streaming_events import LLMStreamEvent
 
 
+_FEEDBACK_SCOPE_NOTES = {
+    "turn": "The user chose this exchange only, even if their wording mentions the future.",
+    "relationship": "Only a possible agreement with this persona is under consideration.",
+    "user": "A possible communication preference across personas still needs review.",
+}
+
+
 class ChatPromptService:
     """Own direct LLM invocation and turn-local prompt augmentation."""
 
@@ -141,6 +148,16 @@ class ChatPromptService:
             f'- message: "{reply_context.content_excerpt}"',
         ]
         if reply_context.structured_payload:
+            scope = reply_context.structured_payload.get("reply_feedback_scope")
+            note = _FEEDBACK_SCOPE_NOTES.get(scope) if isinstance(scope, str) else None
+            if note and reply_context.is_explicit_reply and reply_context.role == "assistant":
+                lines.extend([
+                    note,
+                    "Respond to the situation again, applying the feedback now. "
+                    "No lasting change is confirmed. Do not claim to remember or save it, "
+                    "promise future behavior, or narrate the settings.",
+                ])
+                return "\n".join(lines)
             lines.extend(
                 [
                     "- reusable reply data:",

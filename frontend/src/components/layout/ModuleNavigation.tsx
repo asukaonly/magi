@@ -1,7 +1,7 @@
 import { Link, useLocation } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useDeveloperMode } from '@/hooks/useDeveloperMode';
-import { cn } from '@/lib/utils';
+import { ModuleTabs, moduleLinkClass } from './TitleBarElements';
 import { useBackgroundTaskStore } from '@/stores/background-tasks';
 import { usePendingMemoryCountStore } from '@/stores/pending-memory-count';
 import { useChatShellStore } from '@/stores/chat-shell';
@@ -37,15 +37,6 @@ const taskLinks: Destination[] = [
   { label: 'shell.tasks.activity', path: '/tasks/schedules/activity', operator: true },
 ];
 
-export function titleBarSelectionClass(active: boolean) {
-  return cn(
-    'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-    active
-      ? 'bg-[hsl(var(--sidebar-active)/0.68)] text-[hsl(var(--sidebar-active-foreground))]'
-      : 'text-muted-foreground hover:bg-[hsl(var(--sidebar-hover)/0.62)] hover:text-foreground',
-  );
-}
-
 export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' | 'timeline' }) {
   const { t } = useTranslation('app');
   const { pathname } = useLocation();
@@ -60,8 +51,7 @@ export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' | 't
   };
   const links = section === 'memory' ? memoryLinks : section === 'timeline' ? timelineLinks : taskLinks;
   return (
-    <nav aria-label={t(section === 'memory' ? 'shell.memory' : section === 'timeline' ? 'shell.timeline' : 'shell.tasks.label')}
-      className="mx-auto flex min-w-0 items-center gap-0.5 overflow-x-auto px-1">
+    <ModuleTabs label={t(section === 'memory' ? 'shell.memory' : section === 'timeline' ? 'shell.timeline' : 'shell.tasks.label')}>
       {links.filter((link) => !link.operator || developer).map((link) => {
         const active = path === link.path || link.related?.includes(path)
           || (link.path === '/memory/sources' && path.startsWith('/memory/sources/'))
@@ -73,13 +63,12 @@ export function ModuleNavigation({ section }: { section: 'memory' | 'tasks' | 't
             onClick={path === '/timeline' && link.path === '/timeline/experiences'
               ? () => useChatShellStore.getState().timelinePanel.rememberPosition?.() : undefined}
             aria-current={active ? 'page' : undefined} aria-label={t(link.label)}
-            className={cn('flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium',
-              titleBarSelectionClass(active))}>
+            className={moduleLinkClass(active)}>
             {t(link.label)}
             {count > 0 && <span className="text-xs tabular-nums text-primary">{Math.min(count, 99)}</span>}
           </Link>
         );
       })}
-    </nav>
+    </ModuleTabs>
   );
 }

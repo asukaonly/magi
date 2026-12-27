@@ -13,7 +13,7 @@ from magi.i18n import catalog_reply_locale, get_current_language, t
 
 from .action_binding import ActionReceipt
 from .action_claims import (
-    ActionGoal, disclaims_action, explicit_targets, requested_actions, unsupported_read_claim,
+    ActionGoal, claims_draft_delivery, disclaims_action, explicit_targets, requested_actions, unsupported_read_claim,
 )
 from .action_time import matches_time
 from .evidence import ToolExecutionEvidence
@@ -175,6 +175,8 @@ def action_coverage(
 ) -> ActionCoverage:
     """Check every requested target against settled, non-superseded evidence."""
     goals = requested_actions(user_input)
+    if reply and not any(g.kind == "send" for g in goals) and claims_draft_delivery(user_input, reply):
+        goals += (ActionGoal("send", ""),)
     if not goals or (reply and disclaims_action(goals, reply)):
         return ActionCoverage((), ())
     available = _current(evidence, refs)

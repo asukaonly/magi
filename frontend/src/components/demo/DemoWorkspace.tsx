@@ -133,7 +133,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
             {story.short}
           </Button>;
         })}
-        <p className="mt-auto hidden px-3 py-4 text-xs leading-5 text-muted-foreground md:block">{t('temporary')}</p>
+        <p className="mt-auto hidden px-3 py-4 text-xs leading-5 text-muted-foreground md:block">{t('companion')}</p>
       </nav>}
       <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/70 bg-[hsl(var(--chat-surface))]">
         {problem && <div role="alert" className="flex items-center justify-between gap-2 px-6 py-3 text-sm">

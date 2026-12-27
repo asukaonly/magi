@@ -29,7 +29,7 @@ export function RecordRow({ record, onClick, showDay, compact }: RecordRowProps)
       case 'calendar': return record.start === at ? record.title : t('record.scheduled', { title: record.title, start: record.start.slice(5, 16).replace('T', ' ') });
     }
   };
-  const label = record.source === 'chat' ? t(`cast.${record.role}`)
+  const label = record.source === 'chat' ? t(record.role === 'user' ? 'you' : 'cast.assistant')
     : record.source === 'music' && record.kind === 'local_recording' ? t('record.recording')
     : t(`sources.${source}`);
   const body = <>

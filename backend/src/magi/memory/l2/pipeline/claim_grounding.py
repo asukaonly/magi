@@ -13,14 +13,16 @@ from ..models import (
     L2Phase1FactClaim,
     L2Phase1Result,
 )
-from ..phase1_models import L2AssertionMode, L2TemporalCue
+from ..phase1_models import L2AssertionMode, L2FactKind, L2TemporalCue
 from ..claim_spans import ClaimSpanIndex
 from ..claim_text import claim_object_is_literal
-from ..literal_grounding import grounded_literal_surface
+from ..literal_grounding import MAX_LITERAL_LENGTH, grounded_literal_surface
 from .claim_evidence import locate_claim
 
 _CONTEXTUAL_CLAIM_CONFIDENCE_CAP = 0.75
 _SENTENCE_END = re.compile(r"[。！？.!?；;\n]")
+_STYLE = "PREFERRED_COMMUNICATION_STYLE"
+_REQUEST_PREFIX = re.compile(r"(?:以后|今后)?请?|(?:from now on,? )?(?:please )?", re.I)
 _EXPERIENCE_CUE = re.compile(
     r"比[^，,。！？\n]{1,10}(?:[好难][吃喝看听用]|更香|可口)"
     r"|[替帮给为](?:我的?|一[个位]|好|老)?(?:朋友|同学|家人|同事|别人|[他她])[^，,。！？\n]{0,8}(?:试|挑选)"
@@ -73,11 +75,18 @@ def ground_phase1_fact_claims(
             claim=claim,
             eligible_events=eligible_events,
         )
-        if feedback_ids.intersection(grounded_event_ids) and not _reviewed_communication_choice(
-            claim, grounded_event_ids, event_window
-        ):
-            rejected_count += 1
-            continue
+        if feedback_ids.intersection(grounded_event_ids):
+            if not _reviewed_communication_choice(claim, grounded_event_ids, event_window):
+                rejected_count += 1
+                continue
+            if claim.predicate.upper() == _STYLE:
+                # Only a reviewed, direct standing instruction can establish this
+                # explicit profile fact. Leave generic preference routing alone.
+                if claim.object_ref != _feedback_style_value(claim):
+                    rejected_count += 1
+                    continue
+                if claim.fact_kind is L2FactKind.STABLE_PREFERENCE:
+                    claim.fact_kind = L2FactKind.EXPLICIT_FACT
         if not grounded_event_ids or _contextual_claim_rejection_reason(
             claim,
             eligible_events=eligible_events,
@@ -100,6 +109,19 @@ def ground_phase1_fact_claims(
     }
 
 
+def _feedback_style_value(claim: L2Phase1FactClaim) -> str | None:
+    """Keep conditions, exceptions and negations in the literal sent for review."""
+    sentence = claim.evidence_text.rstrip("。.!！;；").rstrip()
+    # A complete standalone request can omit a courtesy prefix. Any other
+    # omitted words could limit when or how the instruction applies.
+    prefix, sep, suffix = sentence.partition(claim.object_ref)
+    value = claim.object_ref if sep and not suffix and _REQUEST_PREFIX.fullmatch(prefix) else sentence
+    # Profile normalization must never cut off a condition at the storage limit.
+    if len(unicodedata.normalize("NFKC", value)) > MAX_LITERAL_LENGTH:
+        return None
+    return value or None
+
+
 def _reviewed_communication_choice(
     claim: L2Phase1FactClaim, grounded_ids: list[str], window: L2EventWindow,
 ) -> bool:
@@ -110,7 +132,7 @@ def _reviewed_communication_choice(
         and grounded_ids == [instruction.event_id]
         and claim.evidence_span is not None and claim.evidence_span.event_id == instruction.event_id
         and claim.predicate.upper() in {
-            "PREFERRED_COMMUNICATION_STYLE", "PREFERRED_FORM_OF_ADDRESS", "DISALLOWED_FORM_OF_ADDRESS",
+            _STYLE, "PREFERRED_FORM_OF_ADDRESS", "DISALLOWED_FORM_OF_ADDRESS",
         }
         and any(
             event.event_id == instruction.event_id and feedback_scope(event.metadata_json) == "user"
@@ -243,6 +265,21 @@ def normalize_phase1_claim_contract(
             context_frame=context_frame,
         )
         rejection_reason = rejection_reason or _literal_claim_rejection_reason(typed_claim, context_frame)
+        if (
+            not rejection_reason
+            and typed_claim.predicate.upper() == _STYLE
+            and any(
+                event.event_id in grounded_event_ids and feedback_scope(event.metadata_json) == "user"
+                for event, _ in eligible_events
+            )
+        ):
+            # Check the original extraction first. Never repair an invented
+            # value or expand a candidate after the reviewer has approved it.
+            value = _feedback_style_value(typed_claim)
+            if value is None:
+                rejection_reason = "feedback instruction cannot be retained whole"
+            else:
+                candidate["object_ref"] = value
         if rejection_reason:
             rejected_count += 1
             normalizations.append(f"fact_claims[{index}]: dropped candidate ({rejection_reason})")
@@ -314,8 +351,9 @@ def _contextual_claim_rejection_reason(
     grounded_event_ids: list[str],
     context_frame: list[dict[str, object]],
 ) -> str | None:
-    if claim.assertion_mode is not L2AssertionMode.ASSERTED:
-        return f"non_asserted_proposition:{claim.assertion_mode.value}"
+    assertion_mode = L2AssertionMode(claim.assertion_mode)
+    if assertion_mode is not L2AssertionMode.ASSERTED:
+        return f"non_asserted_proposition:{assertion_mode.value}"
     mode = L2ClaimEvidenceMode.from_value(claim.evidence_mode)
     antecedent_ids = _unique_event_ids(claim.antecedent_event_ids)
     if mode is L2ClaimEvidenceMode.DIRECT:
