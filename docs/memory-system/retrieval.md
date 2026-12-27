@@ -69,7 +69,12 @@ additional destinations. Selections cannot be merged into another running
 turn, used as feedback, or applied to skill and onboarding submissions.
 A run with a turn-specific scope cannot consume the next ordinary message
 as a continuation. Its trigger carries only an isolation flag. A direct
-refusal or cancellation can still interrupt the active read.
+refusal or cancellation can still interrupt the active read. Admission and
+in-flight control share the same refusal policy. The user can withdraw an
+ongoing search without restating its source. A refusal naming private records
+overrides a selection before connection resolution. After a read, withdrawal
+cancels the pending result before the next generation. It cannot retract a
+request a provider has already received.
 
 The personal retrieval result and diagnostic trace distinguish the permitted
 universe and effective read policy from completed checks and the number of

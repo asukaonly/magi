@@ -197,17 +197,21 @@ async def test_follow_up_decline_disables_host_and_model_reads(chat, explicit):
 
 
 @pytest.mark.asyncio
-async def test_follow_up_withdrawal_stops_pending_read_before_generation(chat):
+@pytest.mark.parametrize("withdrawal", [
+    "Don't use my records.", "别查了。", "先别再看邮件了。", "Stop searching.", "Stop checking my inbox.",
+])
+async def test_follow_up_withdrawal_stops_pending_read_before_generation(chat, withdrawal):
     from magi.control.run_control import RunInputMessage, null_run_control
 
     control = null_run_control()
 
     async def deliver_and_decline(*, tool_call, **kwargs):
-        await control.input_queue.push(RunInputMessage(content="Don't use my records."))
+        await control.input_queue.push(RunInputMessage(content=withdrawal))
         return ToolCallResult(tool_call.id, tool_call.name, True, data={
             "recall": {"status": "found", "findings": [{"statement": "Private ferry."}]},
         })
 
+    chat._call_llm_with_tools.return_value = reply("This answer must not run.")
     chat._execute_tool_call.side_effect = deliver_and_decline
     result = await run_agent(
         chat, control=control, system_prompt="system prompt", selected_tools=["memory_query"],

@@ -699,6 +699,7 @@ async def test_add_fact_ordinary_message_queues_active_run_input() -> None:
 @pytest.mark.parametrize(("root_scope", "incoming_scope", "expected_input"), [
     ("selected", "", False), ("", "selected", False), ("chat", "", False), ("", "chat", False),
     ("selected", "selected", False), ("selected", "decline", True),
+    ("selected", "stop", True), ("chat", "stop", True),
 ])
 async def test_active_inputs_do_not_inherit_or_replace_one_turn_record_scopes(root_scope, incoming_scope, expected_input):
     from magi.core.record_selection import RecordSelection
@@ -706,7 +707,9 @@ async def test_active_inputs_do_not_inherit_or_replace_one_turn_record_scopes(ro
     agent = ChatTaskAgent(agent_id="u-chat", llm_adapter=_FakeLLMAdapter())
 
     def message(scope):
-        return {"chat": "只查聊天记录，整理要点", "decline": "请不要查我的记录。"}.get(scope, "整理一下会议。")
+        return {
+            "chat": "只查聊天记录，整理要点", "decline": "请不要查我的记录。", "stop": "别查了。",
+        }.get(scope, "整理一下会议。")
 
     selection = RecordSelection(include_chat=True, start=100, end=200)
     agent._session_run_coordinator.handle_user_turn(UserMessagePayload(

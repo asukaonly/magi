@@ -505,6 +505,9 @@ def test_declining_a_lookup_disables_new_reads_for_this_turn(text):
 
 @pytest.mark.parametrize("text", [
     "他说‘不要查我的记忆’是什么意思？", "Don't search the web. What did I write yesterday?",
+    "不要用红色的标签。", "先别发邮件，只查聊天。", "别查网页，查我上次的记录。",
+    "Stop checking the weather.", "Don't email my notes.", "Do not call the restaurant.",
+    "Explain 'Stop searching my email.'", "Do not use mail merge.",
     "要不要查我的记录？", "别查天气，改查我的行程。", "不要查别人的账号。", "你好",
 ])
 def test_mentions_and_unrelated_negations_do_not_disable_memory(text):
@@ -829,6 +832,14 @@ async def test_owner_selection_drives_one_composite_read_and_is_revocable_betwee
     ("不要调用。", False),
     ("不确定就别查。", False),
     ("别读取记录。如无法确定则不要调用。", False),
+    ("别查了，直接起草。", False),
+    ("先别看我的邮箱。", False),
+    ("先别再翻我的旧照片了。", False),
+    ("我上次订的哪家酒店？不要读取私人资料。", False),
+    ("I said stop searching my saved records.", False),
+    ("Stop searching.", False),
+    ("Do not consult my emails.", False),
+    ("Don't read my mail. Just draft the label.", False),
     ("不要调用 memory_query，直接起草。", False),
     ("Do not call memory_query. Just draft a label.", False),
     ("只看这句话，直接起草。", False),
