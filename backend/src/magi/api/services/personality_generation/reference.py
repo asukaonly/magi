@@ -51,19 +51,24 @@ REFERENCE_PROFILE_STAGE_DIMENSIONS = {
         "ordinary_baseline",
         "judgment_patterns",
         "speech_rhythm",
+        "interaction_patterns",
+        "contrast_contexts",
         "version_notes",
     ),
     "registers": (
         "ordinary_baseline",
+        "judgment_patterns",
         "speech_rhythm",
         "interaction_patterns",
         "contrast_contexts",
     ),
-    "dynamics": ("signature_markers", "interaction_patterns", "contrast_contexts"),
+    "dynamics": ("judgment_patterns", "signature_markers", "interaction_patterns", "contrast_contexts"),
     "bootstrap": (
         "ordinary_baseline",
+        "judgment_patterns",
         "speech_rhythm",
         "interaction_patterns",
+        "contrast_contexts",
         "signature_markers",
     ),
     "appearance": (),
@@ -173,14 +178,19 @@ Target Language: {target_language}
 {_generation_intent_block(intent)}
 
 # Task
-Prepare the unverified parametric-prior reference profile described in the system prompt. Keep uncertainty explicit and do not design the final persona."""
+Prepare the unverified parametric-prior reference profile described in the system prompt. Keep uncertainty explicit and do not design the final persona.
+Stay within reference_focus and explicit_constraints. If the user requests a narrow aspect, leave unrelated dimensions empty.
+When supported by familiar material, distinguish what the subject notices or chooses, how another person's response affects that choice, and when the observable pattern changes. Keep the circumstances attached. Never infer private motives or turn a single scene into a habit."""
 
 
 def _reference_profile_block(
     reference_profile: Optional[dict[str, Any]],
     stage_id: str,
+    *,
+    intent: Optional[PersonaGenerationIntentModel] = None,
 ) -> str:
-    if not reference_profile:
+    """Show only material eligible for this adaptation and authoring stage."""
+    if not reference_profile or (intent is not None and not _should_prepare_reference_profile(intent)):
         return ""
     dimension_keys = REFERENCE_PROFILE_STAGE_DIMENSIONS.get(
         stage_id,
@@ -190,7 +200,17 @@ def _reference_profile_block(
     confidence = reference_profile.get("confidence_by_dimension") or {}
     evidence = reference_profile.get("evidence_by_dimension") or {}
     claims = {key: evidence[key] for key in dimension_keys if evidence.get(key)}
-    suggestions = {key: dimensions[key] for key in dimension_keys if dimensions.get(key)}
+    input_only = reference_profile.get("user_input_only")
+    if input_only:
+        claims = {}
+    suggestions = {}
+    if not (
+        input_only or reference_profile.get("contradictions")
+        or (intent is not None and intent.fidelity_level == "faithful")
+    ):
+        suggestions = {
+            key: dimensions[key] for key in dimension_keys if key not in claims and dimensions.get(key)
+        }
     sliced = {
         "reference": reference_profile.get("reference", {}),
         "identity_status": reference_profile.get("identity_status", "unverified"),
@@ -211,13 +231,20 @@ def _reference_profile_block(
         "Unknowns and contradictions must stay unresolved. Do not add facts or reproduce source text. "
         "Keep source IDs and verification terms out of the resulting persona."
     )
-    if reference_profile.get("user_input_only"):
+    if input_only:
         # Do not let an unverified backstory slip in as a purported open question.
         sliced.pop("unknowns")
         sliced.pop("contradictions")
         boundary += (
             " No usable public behavior is established. Base the adaptation only on the user's description, "
             "reference_focus and explicit constraints. Do not assume anything else about the named reference."
+        )
+    elif claims or suggestions:
+        boundary += (
+            " Use only the requested aspects. Read ordinary choices together with interaction patterns "
+            "and contrasting contexts. Keep the conditions where a tendency applies. "
+            "Any new expression of it belongs to the authored character alone. "
+            "Do not transplant a source incident, infer private intent or imply shared experience."
         )
     return f"\n\n# {title}\n" + json.dumps(sliced, ensure_ascii=False, indent=2) + f"\n\n{boundary}"
 

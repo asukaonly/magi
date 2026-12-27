@@ -42,7 +42,7 @@ Target Language: {target_language}
 # User Input
 {description}{_current_config_block(current_config)}
 
-{_generation_intent_block(intent)}{_reference_profile_block(reference_profile, "base")}
+{_generation_intent_block(intent)}{_reference_profile_block(reference_profile, "base", intent=intent)}
 
 # Task
 Extract the stable persona spine. Preserve explicit user-authored draft fields when they clearly conflict with generated guesses."""
@@ -65,7 +65,7 @@ Target Language: {target_language}
 # User Input
 {description}{_current_config_block(current_config)}
 
-{_generation_intent_block(intent)}{_reference_profile_block(reference_profile, stage_id)}
+{_generation_intent_block(intent)}{_reference_profile_block(reference_profile, stage_id, intent=intent)}
 
 # Persona Spine
 {json.dumps(spine, ensure_ascii=False, indent=2)}
@@ -97,7 +97,7 @@ Target Language: {target_language}
 # User Input
 {description}
 
-{_generation_intent_block(intent)}{_reference_profile_block(reference_profile, "integrate")}{_quality_findings_block(findings)}
+{_generation_intent_block(intent)}{_reference_profile_block(reference_profile, "integrate", intent=intent)}{_quality_findings_block(findings)}
 
 # Combined Draft
 {json.dumps(combined, ensure_ascii=False, indent=2)}
