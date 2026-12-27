@@ -11,9 +11,37 @@ from ...asset_refs import normalize_asset_ref_payload
 from ..action_claims import unconfirmed_message
 from ..action_receipts import action_coverage, receipt_gap
 from ..contracts import CompletionDecision
-from ..evidence import ToolExecutionEvidence
+from ..evidence import EffectCounts, ToolExecutionEvidence
 from .postprocessor import FunctionCallingPostprocessor, has_reviewed_recall
-from .types import ToolCallResult
+from .types import ExecutionOutcome, ToolCallResult
+
+
+def exhausted_task_outcome(
+    *, user_input: str, evidence: list[ToolExecutionEvidence], iteration: int,
+    failures: list[dict[str, Any]],
+) -> ExecutionOutcome:
+    """Preserve settled work without sending a prompt or copying a tool payload."""
+    language = get_current_language(default="") or catalog_reply_locale(user_input)
+    effects = EffectCounts.collect(evidence)
+    coverage = action_coverage(user_input, evidence)
+    reads = sum(item.success and item.effect_class == "read_only" for item in evidence)
+    lines: list[str] = []
+    if coverage.verified:
+        lines.append(coverage.partial_message(user_input))
+    elif effects.applied or reads:
+        lines.append(t("chat.delivery.execution_receipt", language=language, reads=reads, effects=effects.applied))
+    if effects.uncertain:
+        lines.append(t("chat.delivery.execution_uncertain", language=language))
+    partial = bool(lines) and not effects.uncertain
+    if lines:
+        lines.insert(0, t("chat.delivery.execution_budget_exhausted", language=language))
+    return ExecutionOutcome(
+        status="completed" if partial else "failed",
+        content="\n".join(lines), iterations=iteration, tool_failures=list(failures),
+        failure_reason=None if partial else "TASK_BUDGET_EXCEEDED",
+        delivery_status="uncertain" if effects.uncertain else "partial" if partial else "none",
+        effects=effects,
+    )
 
 
 def blocked_outcome_message(

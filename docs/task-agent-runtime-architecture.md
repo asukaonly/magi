@@ -1777,6 +1777,13 @@ unused releases, instruction version, stop reason, resumability and delivery
 independently. A resource-limited answer may end the loop with partial
 delivery. An execution result does not prove external delivery.
 
+When no call remains for finalization, the host reports
+`task_budget_exhausted` without contacting a provider. Only settled receipts
+can name a verified user goal. Otherwise the host can report successful
+read and effect counts without exposing tool payloads. Uncertain effects
+still require reconciliation. Without any verified work the task fails.
+A local partial receipt cannot be learned as a successful assistant reply.
+
 For repeated reads, the comparison excludes the top-level transport fields
 `request_id`, `trace_id`, `tool_call_id` and `latency_ms` in the result and its JSON
 text. Nested record identities, page tokens, versions and substantive text

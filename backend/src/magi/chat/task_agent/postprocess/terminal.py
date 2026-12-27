@@ -63,6 +63,8 @@ def terminal_reply(result: ExecutionResult, *, user_input: str) -> TerminalReply
     outcome = result.execution_outcome
     if status in {"uncertain", "partial"}:
         code = outcome.get("failure_reason") or outcome.get("stop_reason") or status
+        if outcome.get("stop_reason") == "task_budget_exhausted" and text:
+            return TerminalReply(status, code, raw, text)
         if status == "uncertain" and text and outcome.get("status") in {"blocked", "failed"}:
             return TerminalReply(status, code, raw, text)
         key = "execution_uncertain" if status == "uncertain" else (

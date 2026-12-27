@@ -195,12 +195,16 @@ async def test_meter_reconstructs_budget_without_private_data(
         else:
             assert last["stop_reason"] == ("max_iterations_reached" if case == "root_only" else "task_budget_finalization")
         assert outcome.delivery_status == last["delivery_status"] == "partial"
+    if case == "exhausted":
+        assert outcome.status == "failed" and outcome.delivery_status == "none"
+        assert outcome.stop_reason == "task_budget_exhausted"
+        assert outcome.failure_reason == "TASK_BUDGET_EXCEEDED" and not outcome.content
     if case == "short":
         assert attempts[-1]["usage_available"] and attempts[-1]["input_tokens"] == 5
         assert last["branch_released"] == 1 and last["delivery_status"] == "completed"
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("intervention", ["handoff", "steer", "new_target"])
+@pytest.mark.parametrize("intervention", ["handoff", "steer", "new_target", "exhausted"])
 async def test_stalled_decisions_keep_one_recovery_across_handoff_and_respect_steering(monkeypatch, intervention):
     control = null_run_control()
     control.detach_signal = DetachSignal()
@@ -209,7 +213,7 @@ async def test_stalled_decisions_keep_one_recovery_across_handoff_and_respect_st
     class Reads(_Reads):
         async def execute(self, name, arguments, context):
             result = await super().execute(name, arguments, context)
-            if len(self.reads) == 3 and intervention == "handoff":
+            if len(self.reads) == 3 and intervention in {"handoff", "exhausted"}:
                 control.detach_signal.request()
             if len(self.reads) == 4 and intervention == "steer":
                 await control.input_queue.push(RunInputMessage(content="Read the new document instead"))
@@ -250,12 +254,23 @@ async def test_stalled_decisions_keep_one_recovery_across_handoff_and_respect_st
         turn=UserTurnInput(text="Check the document"), system_prompt=DEFAULT_HEADLESS_SYSTEM_PROMPT,
         selected_tools=["file_read"], user_id="test", run_revision=1, control=control,
     )
-    async with task_execution_budget_scope(max_llm_calls=12):
+    async with task_execution_budget_scope(max_llm_calls=12) as budget:
         outcome = await host.run(request)
-        if intervention == "handoff":
+        if intervention in {"handoff", "exhausted"}:
             assert outcome.resumable and outcome.snapshot is not None
             checkpoint = AgentRunCheckpoint.from_dict(json.loads(json.dumps(outcome.snapshot.to_dict())))
             assert checkpoint.tool_progress.response == "redirect"
+            if intervention == "exhausted":
+                await reserve_task_llm_calls(12 - budget.llm_calls)
+                dispatch = AsyncMock(side_effect=AssertionError("No quota left"))
+                monkeypatch.setattr(LLMProviderBridge, "chat_with_tools", dispatch)
+                monkeypatch.setattr(LLMProviderBridge, "chat_response", dispatch)
+                outcome = await host.run(replace(request, control=null_run_control(), checkpoint=checkpoint))
+                assert outcome.stop_reason == "task_budget_exhausted" and outcome.partially_delivered
+                assert "3" in outcome.content and "private" not in outcome.content
+                assert budget.llm_calls == 12 and registry.reads == ["same"] * 3
+                dispatch.assert_not_awaited()
+                return
             outcome = await host.run(replace(request, control=null_run_control(), checkpoint=checkpoint))
             assert outcome.stop_reason == "no_tool_progress"
             assert outcome.delivery_status == "partial"

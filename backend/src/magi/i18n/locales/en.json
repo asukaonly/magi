@@ -15,6 +15,7 @@
       "command_pending": "The command has no final result yet. Check its status before running it again.",
       "unverified_result": "Partial result (completion not verified)\n\n{content}",
       "uncertain": "I couldn’t verify the effect of this operation. Check the destination before retrying.",
+      "verified": "I verified {verified}.",
       "kind_file": "file read",
       "kind_save": "file saved",
       "kind_task": "task change",
@@ -86,6 +87,8 @@
       "authorization_changed": "Authorization changed. I stopped the task. Check the current permissions.",
       "instruction_changed": "The instructions changed. The previous answer was withheld.",
       "handoff_failed": "I couldn't confirm the background handoff. Check the background task list.",
+      "execution_receipt": "Successful reads: {reads}. Confirmed actions: {effects}. The remaining results are unverified.",
+      "execution_budget_exhausted": "The model call budget is exhausted. I stopped before completing the review.",
       "execution_limit_reached": "This task reached its execution limit and was stopped to avoid an unbounded loop. Narrow the request or start a new task.",
       "recovery_failed": "This message could not continue after the last interruption. Please send it again."
     },

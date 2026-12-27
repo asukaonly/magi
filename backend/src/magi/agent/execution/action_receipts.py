@@ -156,6 +156,11 @@ class ActionCoverage:
             label = t(f"chat.action.kind_{goal.kind}", language=language)
             return f"{label} {goal.target}".strip()
 
+        if self.verified and not self.missing:
+            return t(
+                "chat.action.verified", language=language,
+                verified=", ".join(dict.fromkeys(map(describe, self.verified))),
+            )
         message: str = t(
             "chat.action.partial", language=language,
             verified=", ".join(dict.fromkeys(map(describe, self.verified))),

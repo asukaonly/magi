@@ -2381,6 +2381,7 @@ async def test_handle_commits_final_chat_message_before_notification(
         ("detached", None, "failed", "后台"),
         ("completed", "no_tool_progress", "partial", "没有获得新信息"),
         ("completed", "task_budget_finalization", "partial", "只完成了部分"),
+        ("completed", "task_budget_exhausted", "partial", "额度已用完"),
         ("blocked", "uncertain_effect", "uncertain", "操作是否生效"),
         ("unexpected", None, "failed", "没能处理完成"),
     ],
@@ -2433,6 +2434,8 @@ async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
 
     if terminal == "partial":
         result.response_text = "已核实第一项"
+        if reason == "task_budget_exhausted":
+            result.response_text = "本次模型调用额度已用完。已核实第一项"
         result.skip_emit = True
     from magi.i18n import language_context
 
@@ -2456,6 +2459,8 @@ async def test_unsuccessful_run_is_not_accepted_as_assistant_memory(
     assert fragment in messages[-1].content_text
     if terminal == "partial":
         assert "已核实第一项" in messages[-1].content_text
+        if reason == "task_budget_exhausted":
+            assert messages[-1].content_text == result.response_text
     assert "upstream-private-input" not in messages[-1].content_text
     assert expected_error not in messages[-1].content_text
     assert await chat_store.get_assistant_memory_projection(messages[-1].message_id) is None

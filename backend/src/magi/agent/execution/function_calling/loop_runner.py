@@ -34,7 +34,7 @@ from ..model_context_port import ModelContextRunClosedError
 from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls, task_step_limit
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
 from .required_recall import execute_required_recall, failed_lookup_step
-from .responses import blocked_outcome_message
+from .responses import blocked_outcome_message, exhausted_task_outcome
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -224,6 +224,12 @@ class FunctionCallingLoopRunner:
             control=control,
             final_response_reason=reason,
         )
+        if outcome.failure_reason == "TASK_BUDGET_EXCEEDED":
+            state.stop_reason = "task_budget_exhausted"
+            return exhausted_task_outcome(
+                user_input=state.owner_input, evidence=state.tool_evidence, iteration=state.iteration,
+                failures=state.tool_failures,
+            )
         return await self._gate_fallback_outcome(state, run_input, outcome)
 
     def _build_initial_state(self, run_input: AgentRunRequest) -> FunctionCallingStepState:
@@ -725,6 +731,12 @@ class FunctionCallingLoopRunner:
                 return pending
         await pre_poll_run_control(control)
         state.stop_reason = final_response_reason
+        try:
+            await prepay_task_llm_calls(1)
+        except TaskBudgetExceeded:
+            return ExecutionOutcome(
+                status="failed", content="", failure_reason="TASK_BUDGET_EXCEEDED", iterations=state.iteration,
+            )
         context_failure = await self._host._prepare_context_for_model(
             state,
             include_tools=False,
