@@ -203,3 +203,13 @@ async def test_only_reviewed_user_feedback_produces_a_withdrawable_style_prefere
         assert await memory.l1.get_user_visible_event("relationship")
     finally:
         await memory.shutdown()
+
+
+@pytest.mark.parametrize("text", [
+    "我喜欢刚才那道菜", "我不喜欢刚才那家餐厅", "我不喜欢你刚才说的那家餐厅",
+    "我喜欢上面的房子", "我不喜欢你刚才这句，以后别叫我老板",
+])
+def test_recent_reference_alone_does_not_turn_ordinary_preferences_into_feedback(text):
+    event = _event(None, content=text)
+    assert "reply_feedback_scope" not in (event.metadata_json or {})
+    assert event_allows_l2_projection(event)
