@@ -26,6 +26,7 @@ _FORGET_BATCH_SIZE = 100
 _EVENT_BATCH_SIZE = 500
 _VECTOR_ENTITY_BATCH_SIZE = 500
 _FORGOTTEN_CATEGORY = "__forgotten__"
+TASK_PREFERENCE_CATEGORY = "task_preference"
 
 
 def active_skill_predicate(alias: str = "skills", *, include_inactive: bool = False) -> str:
@@ -49,6 +50,11 @@ def active_skill_predicate(alias: str = "skills", *, include_inactive: bool = Fa
             WHERE projection_links.skill_id = {alias}.skill_id
         )
     """
+
+
+def workflow_predicate(alias: str = "skills") -> str:
+    """Keep user instructions out of general strategy search, learning and indexing."""
+    return f"{alias}.skill_category <> '{TASK_PREFERENCE_CATEGORY}' AND {active_skill_predicate(alias)}"
 
 
 async def link_skill_source_event(

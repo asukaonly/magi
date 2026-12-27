@@ -20,7 +20,7 @@ from ...embedding.embedding_service import MemoryEmbeddingService
 from ...embedding.ports import VectorIndex
 from ...operation_barrier import optional_operation_guard
 from ..retrieval.search import ranked_semantic_skills
-from ..source_event_governance import active_skill_predicate
+from ..source_event_governance import workflow_predicate
 from ..table_names import SKILL_EVENT_LINKS_TABLE
 from ..storage.schema import (
     EMBEDDING_STATUS_READY,
@@ -66,7 +66,7 @@ class L4SkillEmbeddingMixin:
         async with sqlite_connection_async(self.db_path, profile="readonly") as db:
             cursor = await db.execute(
                 "SELECT COUNT(*) FROM procedural_skills AS skills "
-                f"WHERE skills.embedding_status='pending' AND {active_skill_predicate('skills')}",
+                f"WHERE skills.embedding_status='pending' AND {workflow_predicate()}",
             )
             row = await cursor.fetchone()
         return int(row[0])
@@ -106,7 +106,7 @@ class L4SkillEmbeddingMixin:
                             skill_category, optimized_prompt
                         FROM procedural_skills AS skills
                         WHERE rowid > ? AND rowid <= ?
-                          AND {active_skill_predicate("skills")}
+                          AND {workflow_predicate("skills")}
                         ORDER BY rowid ASC
                         LIMIT ?
                         """,
@@ -132,7 +132,7 @@ class L4SkillEmbeddingMixin:
                     FROM {SKILL_CHUNKS_TABLE} AS chunks
                     JOIN procedural_skills AS skills
                       ON skills.skill_id = chunks.skill_id
-                    WHERE {active_skill_predicate("skills")}
+                    WHERE {workflow_predicate("skills")}
                 """),
                 mutation_guard_factory=self.embedding_mutation_guard,
             )
@@ -271,7 +271,7 @@ class L4SkillEmbeddingMixin:
                        skills.optimized_prompt, skills.updated_at, skills.strategy_revision
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id = ?
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate("skills")}
                 """,
                 (skill_id,),
             ) as cursor:
@@ -305,7 +305,7 @@ class L4SkillEmbeddingMixin:
                        skills.optimized_prompt, skills.updated_at, skills.strategy_revision
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id = ?
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate("skills")}
                 """,
                 (str(snapshot["skill_id"]),),
             ) as cursor:
@@ -331,7 +331,7 @@ class L4SkillEmbeddingMixin:
                            skills.optimized_prompt, skills.updated_at, skills.strategy_revision
                     FROM procedural_skills AS skills
                     WHERE skills.skill_id = ?
-                      AND {active_skill_predicate("skills")}
+                      AND {workflow_predicate("skills")}
                     """,
                     (result.parent_id,),
                 ) as cursor:
@@ -423,7 +423,7 @@ class L4SkillEmbeddingMixin:
                 SELECT skills.*
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id IN ({placeholders})
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 """,
                 tuple(skill_ids),
             ) as cursor:

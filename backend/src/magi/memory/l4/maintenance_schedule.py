@@ -24,7 +24,7 @@ from ...scheduler.contracts import (
 from ...scheduler.service import SchedulerService
 from ..provider import get_unified_memory
 from .learning.extraction import adaptive_extraction_threshold
-from .source_event_governance import active_skill_predicate
+from .source_event_governance import workflow_predicate
 
 logger = get_logger(__name__)
 
@@ -125,7 +125,7 @@ async def _decay_breakers(db, *, now, cfg, stats) -> None:
         WHERE circuit_breaker_state = 'open'
           AND circuit_breaker_opened_at IS NOT NULL
           AND circuit_breaker_opened_at <= ?
-          AND {active_skill_predicate("skills")}
+          AND {workflow_predicate("skills")}
         """,
         (now, open_cutoff),
     )
@@ -141,7 +141,7 @@ async def _decay_breakers(db, *, now, cfg, stats) -> None:
         WHERE circuit_breaker_state = 'half_open'
           AND last_used_at IS NOT NULL
           AND last_used_at <= ?
-          AND {active_skill_predicate("skills")}
+          AND {workflow_predicate("skills")}
         """,
         (now, halfopen_idle_cutoff),
     )
@@ -156,7 +156,7 @@ async def _check_pending_traces(db, *, cfg, stats) -> None:
         SELECT skills.skill_id, skills.skill_name, skills.pending_trace_count, skills.total_attempts
         FROM procedural_skills AS skills
         WHERE skills.pending_trace_count > ?
-          AND {active_skill_predicate("skills")}
+          AND {workflow_predicate("skills")}
         """,
         (cfg.strategy_extraction_threshold * 2,),
     ) as cur:
@@ -183,7 +183,7 @@ async def _soft_delete_inactive(db, *, now, cfg, stats) -> None:
         f"""
         UPDATE procedural_skills AS skills
         SET deleted_at = ?, updated_at = ?
-        WHERE {active_skill_predicate("skills")}
+        WHERE {workflow_predicate("skills")}
           AND last_used_at IS NOT NULL
           AND last_used_at <= ?
           AND total_attempts < ?

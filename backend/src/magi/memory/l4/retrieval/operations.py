@@ -14,7 +14,7 @@ from ...sql_search import build_like_search_clause
 from ...hybrid_retrieval.fts_utils import escape_fts_query, tokenize_for_fts
 from ...embedding.embedding_service import MemoryEmbeddingService
 from ..advisory.tools import build_tool_advisory, is_tool_advisory_notable
-from ..source_event_governance import active_skill_predicate
+from ..source_event_governance import workflow_predicate
 from ..table_names import SKILL_EVENT_LINKS_TABLE
 from ..storage.schema import EXECUTION_TRACES_TABLE, SKILL_CHUNKS_TABLE
 from ..storage.serialization import row_to_execution_trace_dict, row_to_skill_dict
@@ -57,7 +57,7 @@ class L4ProceduralRetrievalMixin:
                 SELECT skills.*
                 FROM procedural_skills AS skills
                 WHERE skills.skill_name = ? AND skills.skill_category = ?
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 """,
                 (skill_name, skill_category),
             ) as cursor:
@@ -70,7 +70,7 @@ class L4ProceduralRetrievalMixin:
         sql = f"""
             SELECT COUNT(*)
             FROM procedural_skills AS skills
-            WHERE {active_skill_predicate("skills")}
+            WHERE {workflow_predicate()}
         """
         args: list[Any] = []
         search_sql, search_args = build_like_search_clause(
@@ -106,7 +106,7 @@ class L4ProceduralRetrievalMixin:
         sql = f"""
             SELECT skills.*
             FROM procedural_skills AS skills
-            WHERE {active_skill_predicate("skills")}
+            WHERE {workflow_predicate()}
         """
         args: list[Any] = []
         search_sql, search_args = build_like_search_clause(
@@ -154,7 +154,7 @@ class L4ProceduralRetrievalMixin:
                 FROM procedural_skills AS skills
                 WHERE skills.skill_category = 'tool'
                   AND skills.skill_name IN ({placeholders})
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 """,
                 tuple(tool_names),
             ) as cursor:
@@ -188,7 +188,7 @@ class L4ProceduralRetrievalMixin:
                        skills.failure_count, skills.last_failure_at
                 FROM procedural_skills AS skills
                 WHERE skills.skill_category = 'tool'
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                   AND (
                       skills.circuit_breaker_state != 'closed'
                       OR (skills.optimized_prompt IS NOT NULL AND skills.optimized_prompt != '' AND skills.optimized_prompt != '{{}}')
@@ -230,7 +230,7 @@ class L4ProceduralRetrievalMixin:
                 SELECT skills.*
                 FROM procedural_skills AS skills
                 WHERE (skills.skill_name LIKE ? OR COALESCE(skills.optimized_prompt, '') LIKE ?)
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 ORDER BY skills.success_rate DESC, skills.updated_at DESC
                 LIMIT ?
                 """,
@@ -249,6 +249,7 @@ class L4ProceduralRetrievalMixin:
                     row = await cursor.fetchone()
                     count = int(row[0]) if row else 0
                 await db.execute("DELETE FROM procedural_skills")
+                await db.execute("DELETE FROM l4_task_defaults")
                 await db.execute(f"DELETE FROM {SKILL_CHUNKS_TABLE}")
                 await db.execute(f"DELETE FROM {EXECUTION_TRACES_TABLE}")
                 await db.execute("DELETE FROM l4_skills_fts")
@@ -283,7 +284,7 @@ class L4ProceduralRetrievalMixin:
                     JOIN procedural_skills AS skills
                       ON skills.skill_id = l4_skills_fts.skill_id
                     WHERE l4_skills_fts MATCH ?
-                      AND {active_skill_predicate("skills")}
+                      AND {workflow_predicate()}
                     ORDER BY score
                     LIMIT ?
                     """,
@@ -309,7 +310,7 @@ class L4ProceduralRetrievalMixin:
                 SELECT skills.skill_id
                 FROM procedural_skills AS skills
                 WHERE (skills.skill_name LIKE ? ESCAPE '\\' OR COALESCE(skills.optimized_prompt, '') LIKE ? ESCAPE '\\')
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 ORDER BY skills.success_rate DESC, skills.updated_at DESC
                 LIMIT ?
                 """,
@@ -337,7 +338,7 @@ class L4ProceduralRetrievalMixin:
                 SELECT skills.*{lineage}
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id IN ({placeholders})
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 """,
                 tuple(skill_ids),
             ) as cursor:
@@ -360,7 +361,7 @@ class L4ProceduralRetrievalMixin:
                        skills.skill_category, skills.optimized_prompt
                 FROM procedural_skills AS skills
                 WHERE skills.skill_id NOT IN (SELECT skill_id FROM l4_skills_fts)
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 """) as cursor:
                 batch: list[tuple[str, str]] = []
                 async for row in cursor:
@@ -402,7 +403,7 @@ class L4ProceduralRetrievalMixin:
                 JOIN procedural_skills AS skills
                   ON skills.skill_id = traces.skill_id
                 WHERE traces.skill_id = ?
-                  AND {active_skill_predicate("skills")}
+                  AND {workflow_predicate()}
                 ORDER BY traces.created_at DESC
                 LIMIT ?
                 """,

@@ -26,6 +26,7 @@ def _revision(agent: Any) -> str:
     values = (
         agent.memory.privacy_filter.model_dump(mode="json"),
         agent.memory.external_memory_use,
+        agent.memory.l4.enabled,
         sorted(agent.memory.owner_channel_refs),
         agent.personality.enable_state_memory,
     )
@@ -91,6 +92,10 @@ class UseContext:
     def state_enabled(self) -> bool:
         """The archive may remain queryable with relationship memory disabled."""
         return bool(self.current() and self._agent.personality.enable_state_memory)
+
+    @property
+    def procedures_enabled(self) -> bool:
+        return bool(self.current() and self._agent.memory.l4.enabled)
 
     @property
     def allows_external(self) -> bool:

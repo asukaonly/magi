@@ -14,6 +14,7 @@ from magi.memory.embedding.embedding_service import EmbeddingResult
 from magi.memory.l3.models import L3Candidate
 from magi.memory.l3.summary_store import L3SummaryStore
 from magi.memory.l4.procedural_memory import L4ProceduralMemoryStore
+from magi.memory.l4.learning.strategy import ExtractedStrategy
 from magi.memory.operation_barrier import AsyncOperationBarrier
 
 
@@ -61,6 +62,20 @@ class _BlockingNextEmbeddingService(_DeterministicEmbeddingService):
             self.started.set()
             await self.release.wait()
         return await super().embed_texts(texts)
+
+
+async def _record_workflow(store, *, name, advice):
+    event = normalize_runtime_event(Event(
+        type=EventTypes.TASK_COMPLETED,
+        data={"task_id": name, "content": advice, "user_id": "user:u1", "session_id": "session-1"},
+        source="worker", level=EventLevel.INFO, event_id=f"event-{name}-{advice}", timestamp=10.0,
+    ))
+    skill_id = await store.record_memory_event(event)
+    assert skill_id
+    await store._persist_strategy(
+        skill_id=skill_id, strategy=ExtractedStrategy(recommended_approach=advice, confidence=0.9),
+    )
+    return skill_id
 
 
 def _user_message(*, event_id: str, content: str):
@@ -345,27 +360,27 @@ async def test_l4_vector_index_survives_clear_and_accepts_new_embeddings(tmp_pat
     )
     await store.initialize()
     try:
-        old_skill_id = await store.record_task_preference(
-            user_id="user:u1",
-            task_category="travel",
-            preference="Prefer travel plans with quiet hotels.",
-        )
+        old_skill_id = await _record_workflow(store, name="travel", advice="travel")
         assert old_skill_id is not None
-        assert await store._semantic_query_strategies(query="travel", limit=10)
+        assert store._vector_index is not None
+        assert await store._vector_index.search(
+            embedding=_DeterministicEmbeddingService._result("travel"), limit=10,
+        )
+        assert await store.query_strategies(query="travel")
 
         await store.abort_for_clear()
         assert await store.clear() == 1
         await store.initialize()
         assert await store._semantic_query_strategies(query="travel", limit=10) == []
 
-        new_skill_id = await store.record_task_preference(
-            user_id="user:u1",
-            task_category="coding",
-            preference="Prefer coding changes with tests.",
-        )
+        new_skill_id = await _record_workflow(store, name="coding", advice="coding")
         assert new_skill_id is not None
-        recalled = await store._semantic_query_strategies(query="coding", limit=10)
-        assert [item["skill_id"] for item in recalled] == [new_skill_id]
+        assert store._vector_index is not None
+        hits = await store._vector_index.search(
+            embedding=_DeterministicEmbeddingService._result("coding"), limit=10,
+        )
+        assert hits and all(new_skill_id in hit.entity_id for hit in hits)
+        assert await store.query_strategies(query="coding")
     finally:
         await store.shutdown()
 
@@ -398,11 +413,7 @@ async def test_clear_removes_existing_vectors_without_loading_an_embedding_model
                 insight_key="topic:seeded",
             )
         )
-        assert await seeded_l4.record_task_preference(
-            user_id="user:u1",
-            task_category="travel",
-            preference="Prefer quiet hotels",
-        )
+        assert await _record_workflow(seeded_l4, name="travel", advice="travel")
         async with aiosqlite.connect(db_path) as db:
             for table in ("l3_summary_chunk_vectors", "l4_skill_chunk_vectors"):
                 async with db.execute(f"SELECT COUNT(*) FROM {table}") as cursor:
@@ -527,21 +538,8 @@ async def test_l4_slow_embedding_crosses_clear_without_restoring_old_skill(tmp_p
     store.set_operation_guard_factory(barrier.operation)
     await store.initialize()
     try:
-        old_skill_id = await store.record_task_preference(
-            user_id="user:u1",
-            task_category="planning",
-            preference="Keep plans explicit",
-            evidence_text="travel",
-        )
+        old_skill_id = await _record_workflow(store, name="planning", advice="travel")
         assert old_skill_id is not None
-        old_item = (
-            await store.get_task_preferences(
-                user_id="user:u1",
-                task_category="planning",
-                limit=1,
-            )
-        )[0]
-
         async with aiosqlite.connect(store.db_path) as db:
             async with db.execute(
                 "SELECT chunk_id FROM l4_skill_chunks WHERE skill_id = ?", (old_skill_id,)
@@ -556,8 +554,8 @@ async def test_l4_slow_embedding_crosses_clear_without_restoring_old_skill(tmp_p
         stale_embedding = asyncio.create_task(
             store._maybe_upsert_skill_embedding(
                 skill_id=old_skill_id,
-                skill_name=str(old_item["skill_name"]),
-                skill_category="task_preference",
+                skill_name="planning",
+                skill_category="workflow",
                 optimized_prompt=None,
             )
         )
@@ -568,12 +566,7 @@ async def test_l4_slow_embedding_crosses_clear_without_restoring_old_skill(tmp_p
             assert await store.clear() == 1
         assert not stale_embedding.done()
 
-        new_skill_id = await store.record_task_preference(
-            user_id="user:u1",
-            task_category="coding",
-            preference="Keep changes tested",
-            evidence_text="coding",
-        )
+        new_skill_id = await _record_workflow(store, name="coding", advice="coding")
         assert new_skill_id is not None
         service.release.set()
         await asyncio.wait_for(stale_embedding, timeout=2.0)
@@ -584,10 +577,7 @@ async def test_l4_slow_embedding_crosses_clear_without_restoring_old_skill(tmp_p
                 (new_skill_id,),
             ) as cursor:
                 chunk_ids = [str(row[0]) for row in await cursor.fetchall()]
-        assert (
-            await store.get_task_preferences(user_id="user:u1", task_category="planning", limit=10)
-            == []
-        )
+        assert not await store.fetch_by_ids([old_skill_id])
         async with aiosqlite.connect(store.db_path) as db:
             async with db.execute(
                 "SELECT chunk_id FROM l4_skill_chunks WHERE skill_id = ?", (old_skill_id,)
@@ -613,36 +603,20 @@ async def test_l4_late_old_embedding_cannot_overwrite_newer_skill_version(tmp_pa
     )
     await store.initialize()
     try:
-        skill_id = await store.record_task_preference(
-            user_id="user:u1",
-            task_category="planning",
-            preference="Keep plans explicit",
-            evidence_text="travel",
-        )
+        skill_id = await _record_workflow(store, name="planning", advice="travel")
         assert skill_id is not None
-        old_item = (await store.get_task_preferences(
-            user_id="user:u1",
-            task_category="planning",
-            limit=1,
-        ))[0]
-
         service.block_next = True
         stale_embedding = asyncio.create_task(
             store._maybe_upsert_skill_embedding(
                 skill_id=skill_id,
-                skill_name=str(old_item["skill_name"]),
-                skill_category="task_preference",
+                skill_name="planning",
+                skill_category="workflow",
                 optimized_prompt=None,
             )
         )
         await asyncio.wait_for(service.started.wait(), timeout=2.0)
 
-        updated_skill_id = await store.record_task_preference(
-            user_id="user:u1",
-            task_category="planning",
-            preference="Keep plans explicit",
-            evidence_text="coding",
-        )
+        updated_skill_id = await _record_workflow(store, name="planning", advice="coding")
         assert updated_skill_id == skill_id
         service.release.set()
         await asyncio.wait_for(stale_embedding, timeout=2.0)

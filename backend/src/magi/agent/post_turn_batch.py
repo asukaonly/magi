@@ -556,8 +556,9 @@ class PostTurnBatchProcessor:
         lease: PostTurnBatchLease,
     ) -> bool:
         if request.incoming_fact_kind != "user_message":
-            # Worker updates cannot authorize a relationship change.
-            observations = [item for item in observations if not item.is_shared_norm]
+            # Worker updates cannot authorize a relationship change or task default.
+            observations = [item for item in observations
+                            if not item.is_shared_norm and item.kind != "task_preference"]
         return bool(
             await apply_interaction_observations(
                 outcome_id=request.outcome_id,

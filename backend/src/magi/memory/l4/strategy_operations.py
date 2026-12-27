@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List
 import aiosqlite
 
 from ...core.sqlite import sqlite_connection_async
-from .source_event_governance import active_skill_predicate
+from .source_event_governance import workflow_predicate
 from .storage.schema import EXECUTION_TRACES_TABLE
 from .storage.records import sync_skill_fts
 from .learning.strategy import ExtractedStrategy
@@ -44,7 +44,7 @@ async def stratified_traces(
             FROM {EXECUTION_TRACES_TABLE} AS traces
             JOIN procedural_skills AS skills ON skills.skill_id = traces.skill_id
             WHERE traces.skill_id = ? AND traces.success = 0
-              AND {active_skill_predicate("skills")}
+              AND {workflow_predicate("skills")}
               AND traces.strategy_processed_at IS NULL
             ORDER BY traces.created_at DESC LIMIT ?
             """,
@@ -58,7 +58,7 @@ async def stratified_traces(
             FROM {EXECUTION_TRACES_TABLE} AS traces
             JOIN procedural_skills AS skills ON skills.skill_id = traces.skill_id
             WHERE traces.skill_id = ? AND traces.success = 1
-              AND {active_skill_predicate("skills")}
+              AND {workflow_predicate("skills")}
               AND traces.strategy_processed_at IS NULL
             ORDER BY traces.created_at DESC LIMIT ?
             """,
@@ -72,7 +72,7 @@ async def stratified_traces(
             FROM {EXECUTION_TRACES_TABLE} AS traces
             JOIN procedural_skills AS skills ON skills.skill_id = traces.skill_id
             WHERE traces.skill_id = ?
-              AND {active_skill_predicate("skills")}
+              AND {workflow_predicate("skills")}
               AND traces.strategy_processed_at IS NULL
             ORDER BY traces.created_at DESC LIMIT ?
             """,
@@ -141,7 +141,7 @@ async def get_duration_baseline(*, db_path: str, skill_id: str) -> Dict[str, flo
             f"""
             SELECT skills.avg_execution_time_ms, skills.p95_execution_time_ms
             FROM procedural_skills AS skills
-            WHERE skills.skill_id = ? AND {active_skill_predicate("skills")}
+            WHERE skills.skill_id = ? AND {workflow_predicate("skills")}
             """,
             (skill_id,),
         ) as cursor:
@@ -174,7 +174,7 @@ async def enrich_with_recovery(
             WHERE t.turn_id IN ({placeholders})
               AND t.skill_id != ?
               AND t.success = 1
-              AND {active_skill_predicate("s")}
+              AND {workflow_predicate("s")}
             ORDER BY t.turn_id, t.created_at ASC
             """,
             (*unique_turn_ids, current_skill_id),
@@ -200,7 +200,7 @@ async def persist_strategy(
         db.row_factory = aiosqlite.Row
         await db.execute("BEGIN IMMEDIATE")
         async with db.execute(
-            f"SELECT * FROM procedural_skills AS skills WHERE skill_id = ? AND {active_skill_predicate('skills')}",
+            f"SELECT * FROM procedural_skills AS skills WHERE skill_id = ? AND {workflow_predicate('skills')}",
             (skill_id,),
         ) as cursor:
             current = await cursor.fetchone()

@@ -70,6 +70,7 @@ class TestContextRetrievalService(unittest.IsolatedAsyncioTestCase):
             session_id="s1",
             query="today",
             task_category="chat",
+            persona_id="one", context_text="today",
             allowed_layers=("L0",),
         )
 
@@ -103,12 +104,13 @@ class TestContextRetrievalService(unittest.IsolatedAsyncioTestCase):
             session_id="s1",
             query="fix this bug",
             task_category="coding",
+            persona_id="one", context_text="fix this bug",
             allowed_layers=("L0",),
         )
 
         self.assertEqual(
             unified_memory.l4.calls,
-            [{"user_id": "u1", "task_category": "coding", "limit": 4}],
+            [{"user_id": "u1", "persona_id": "one", "task_category": "coding", "context_text": "fix this bug", "limit": 4}],
         )
         self.assertEqual(payload["l4_procedural_memory"][0]["skill_category"], "task_preference")
 

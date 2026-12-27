@@ -10,6 +10,7 @@ from ..memory.chat_association import ChatAssociation, related_user_quotes
 from ..memory.chat_turn_links import ExchangeVerifier, OriginalVerifier
 from ..memory.hybrid_retrieval import build_query
 from ..memory.l0.contracts import AttentionExchange
+from ..memory.model_egress import MemoryModelEgress
 from ..memory.person_references import resolve_person_references
 from ..memory.use_context import current_use
 from ..utils.model_context_messages import is_runtime_owned_context_message, runtime_message_provenance
@@ -70,6 +71,7 @@ class ContextRetrievalService:
         query: str,
         task_category: str,
         context_text: str = "",
+        persona_id: str | None = None,
         workspace_path: str | None = None,
         allowed_layers: tuple[str, ...] = ("L0",),
         include_person_references: bool = False,
@@ -85,10 +87,18 @@ class ContextRetrievalService:
             await resolve_person_references(self._unified_memory, user_id=user_id, text=context_text)
             if include_person_references and context_text and user_id else []
         )
-        task_preferences = await self._load_l4_task_preferences(
-            user_id=user_id,
-            task_category=task_category,
-        )
+        async def read_preferences() -> list[dict[str, Any]]:
+            return await self._load_l4_task_preferences(
+                user_id=user_id, persona_id=persona_id, task_category=task_category, context_text=context_text,
+            )
+
+        task_preferences = await read_preferences()
+
+        async def verify_preferences() -> None:
+            if await read_preferences() != task_preferences:
+                raise RuntimeError("Task preferences changed before dispatch")
+
+        checks = {"verify_preferences": verify_preferences} if task_preferences else {}
         if normalized_layers == ("L0",):
             association = None
             if chat_association and task_category == "general" and session_id:
@@ -107,6 +117,7 @@ class ContextRetrievalService:
                 **({"chat_association": association} if association else {}),
                 "l3_reflection_memory": [],
                 "l4_procedural_memory": task_preferences,
+                **checks,
             }
 
         if self._retrieval_service is None:
@@ -135,6 +146,7 @@ class ContextRetrievalService:
             "l2_entity_cards": payload.l2_entity_cards if "L2" in normalized_layers else [],
             "person_references": person_references,
             "l3_reflection_memory": payload.l3_reflections if "L3" in normalized_layers else [],
+            **checks,
             "l4_procedural_memory": self._merge_l4_procedures(
                 payload.l4_procedures if "L4" in normalized_layers else [],
                 task_preferences,
@@ -212,19 +224,27 @@ class ContextRetrievalService:
         self,
         *,
         user_id: str,
+        persona_id: str | None,
         task_category: str,
+        context_text: str,
     ) -> list[dict[str, Any]]:
+        use = current_use()
+        if not persona_id or not context_text:
+            return []
+        if use and (not use.procedures_enabled or not use.permits_private(user_id, persona_id)):
+            return []
         l4 = getattr(self._unified_memory, "l4", None) if self._unified_memory is not None else None
         if l4 is None or not hasattr(l4, "get_task_preferences"):
             return []
         try:
-            return list(
-                await l4.get_task_preferences(
-                    user_id=user_id,
-                    task_category=task_category,
-                    limit=4,
-                )
+            rows = await l4.get_task_preferences(
+                user_id=user_id, persona_id=persona_id, task_category=task_category,
+                context_text=context_text, limit=4,
             )
+            # A turn may select a different recipient after assembly. Do not
+            # suggest a redacted or partly suppressed instruction as a default.
+            guard = MemoryModelEgress.for_adapter(None)
+            return [row for row in rows if guard.prepare_text(row["summary"]) == row["summary"]]
         except Exception:
             return []
 

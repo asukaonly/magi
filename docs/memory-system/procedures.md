@@ -15,6 +15,35 @@ It answers:
 
 Authoritative tool execution truth lives in `runtime_trace.trace_tools`. Exact tool attempts, provider challenges, errors, latency, and success counts should be read from runtime trace when a surface needs auditable execution facts. The current L4 store also maintains denormalized procedural rollups such as `total_attempts`, `success_rate`, bounded `l4_execution_traces`, circuit-breaker state, strategy hints, and context affinity for skill learning and fast advisory reads. Treat those L4 fields as cached procedural overlays that must be reconcilable with runtime trace, not as the canonical source for execution-history inspection.
 
+### User task defaults
+
+A recurring-task instruction has one active revision per owner, persona,
+task category, literal task name and named aspect. A statement without an
+aspect defines a task-wide default. The ordinary post-turn observer can locate
+literal names and propose a set or withdrawal. The host requires a complete
+user statement, future intent or explicit removal, a valid accepted turn and
+the matching persona. Quoted, temporary, critical and ambiguous instructions
+are ineligible. A worker update, a tool success and a relationship-only reply
+cannot install defaults. The stored instruction is the user's exact statement,
+including negation. Matching normalizes width, case and word boundaries. A
+previously registered aspect named in the sentence can resolve an omitted
+label. Multiple matches are ambiguous.
+
+The current record uses L4 source governance. The order of acceptance wins
+over worker completion order. A replacement gets independent source links.
+Identical repetitions keep complete lineage. The small `l4_task_defaults` index
+keeps the slot digest, opaque record id, accepted timestamp and revision so
+a delayed older statement cannot undo deletion. It retains no instruction.
+A full clear resets both stores. No unscoped row can enter this index through
+inference or a data backfill.
+
+The prompt reader filters by identity and current task before limiting
+results. It omits withdrawn, disallowed and masked instructions. The same
+view must still be current at dispatch. The current request overrides a
+default. Access, recipients, execution and side effects always require
+their own authority. These instructions never enter workflow listings,
+generic strategy search, full-text or vector indexing, or strategy learning.
+
 ### Recording and learning
 
 The runtime reads the live `agent.memory.l4` policy. With L4 disabled or

@@ -84,7 +84,7 @@ DEFAULT_ANALYSIS = InteractionAnalysis(
 )
 
 
-def _compact_observation_args(args: dict[str, Any]) -> dict[str, Any]:
+def _compact_observation_args(args: dict[str, Any], *, task_rule: bool = False) -> dict[str, Any]:
     compacted: dict[str, Any] = {}
     norm = str(args.get("signal_type") or "").strip().casefold() == "shared_norm"
     for key, value in args.items():
@@ -92,7 +92,7 @@ def _compact_observation_args(args: dict[str, Any]) -> dict[str, Any]:
         if not key_text:
             continue
         if isinstance(value, str):
-            if norm and key_text in {"norm_text", "evidence_text"}:
+            if task_rule or (norm and key_text in {"norm_text", "evidence_text"}):
                 # Preserve the exact source, including whitespace. Never turn a
                 # longer fabricated candidate into an apparent match by clipping.
                 if len(value.strip()) > MAX_NORM_CONTENT_CHARS:

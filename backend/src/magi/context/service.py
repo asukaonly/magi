@@ -145,6 +145,7 @@ class ContextAssemblyService:
                     query=policy.retrieval_query,
                     task_category=task_category,
                     context_text=user_message,
+                    persona_id=resolved_persona_id,
                     workspace_path=resolved_workspace_path,
                     allowed_layers=policy.allowed_layers,
                     include_person_references=scenario == Scenario.CHAT,

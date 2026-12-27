@@ -123,6 +123,7 @@ async def apply_interaction_observations(
                 observation=observation, unified_memory=unified_memory,
                 user_message=user_message, user_id=normalized_user_id,
                 persona_id=persona_id, session_id=session_id, turn_id=turn_id,
+                source_event_ids=normalized_source_event_ids, accepted_at=accepted_at,
                 effect_key=json.dumps([outcome_id, index, "task_preference"]),
             ) or updated
         elif observation.kind == "persona_relationship_signal":
@@ -198,6 +199,20 @@ async def _apply_profile_signal(
     return True
 
 
+_TASK_DEFAULT = re.compile(
+    r"以后|今后|从现在起|每次|默认|我(?:更?喜欢|不喜欢|偏好|习惯|不希望)|别再|不要再|"
+    r"\b(?:always|never|whenever|from now on|in (?:the )?future|by default|i (?:prefer|like|dislike))\b", re.I,
+)
+_WITHDRAW_REQUEST = re.compile(
+    r"撤回|撤销|取消|不再沿用|清除|不再要求|不再默认|"
+    r"\b(?:withdraw|revoke|remove|clear|drop|stop using|no longer apply)\b", re.I,
+)
+_LEARNING_VETO = re.compile(
+    r"(?:不要|别|不用|无需)(?:再)?(?:记住|记下|记录|保存|学习|把.+记)|"
+    r"\b(?:never|do not|don't|don’t) (?:remember|save|record|store|learn)\b", re.I,
+)
+
+
 async def _apply_task_preference(
     *,
     observation: InteractionObservation,
@@ -207,31 +222,39 @@ async def _apply_task_preference(
     persona_id: str | None,
     session_id: str | None,
     turn_id: str | None,
+    source_event_ids: tuple[str, ...],
+    accepted_at: float | None,
     effect_key: str,
 ) -> bool:
-    l4 = getattr(unified_memory, "l4", None) if unified_memory is not None else None
-    if l4 is None or not hasattr(l4, "record_task_preference"):
+    l4 = getattr(unified_memory, "l4", None)
+    if l4 is None or not persona_id or not turn_id or not accepted_at:
         return False
-    args = observation.arguments or {}
-    preference = _text(args.get("preference"))
-    confidence = _clamp_float(args.get("confidence"), default=0.0)
-    if not preference or confidence < 0.65:
+    args = observation.arguments
+    scope, aspect = args.get("task_scope"), args.get("dimension")
+    operation, confidence = args.get("operation"), args.get("confidence")
+    message = user_message.strip()
+    if (
+        not isinstance(scope, str) or not _has_meaningful_evidence(_compact_for_match(scope))
+        or not isinstance(aspect, str) or scope not in message or aspect not in message
+        or not 0 < len(message) <= MAX_NORM_CONTENT_CHARS or args.get("evidence_text") != message
+        or type(confidence) not in (int, float) or not 0.65 <= confidence <= 1
+        or _AMBIGUOUS_NORM.search(message) or excludes_durable_feedback(message)
+        or _LEARNING_VETO.search(message)
+    ):
         return False
-    evidence_text = _text(args.get("evidence_text"))
-    if not _is_grounded_in_user_message(evidence_text, user_message):
+    # The observer locates the task and aspect, never the new value or its sign.
+    # Only a complete user statement can become a reusable instruction.
+    if _WITHDRAW_REQUEST.search(message):
+        if operation != "withdraw":
+            return False
+    elif operation != "set" or not _TASK_DEFAULT.search(message):
         return False
     return bool(
         await l4.record_task_preference(
-            user_id=user_id,
-            persona_id=_text(persona_id),
-            task_category=_text(args.get("task_category")) or "chat",
-            preference=preference,
-            polarity=_text(args.get("polarity")) or "prefer",
-            evidence_text=evidence_text,
-            confidence=confidence,
-            turn_id=_text(turn_id),
-            session_id=_text(session_id),
-            post_turn_effect_key=effect_key,
+            user_id=user_id, persona_id=persona_id, task_category="general",
+            task_scope=scope, dimension=aspect, preference=message, operation=operation,
+            confidence=confidence, turn_id=turn_id, source_event_ids=source_event_ids,
+            session_id=_text(session_id), accepted_at=accepted_at, post_turn_effect_key=effect_key,
         )
     )
 
