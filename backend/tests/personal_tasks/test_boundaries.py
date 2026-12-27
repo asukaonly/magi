@@ -15,14 +15,14 @@ from magi.personal_tasks.tools import PersonalTaskQueryTool, PersonalTaskUpdateT
 
 
 @pytest.mark.asyncio
-async def test_public_route_tool_and_ui_share_ids_versions_and_provenance(personal_service):
+async def test_public_route_tool_and_ui_share_ids_versions_and_provenance(personal_service, private_tools):
     app = FastAPI()
     app.include_router(
         _build_public_router(personal_tasks_router, _PUBLIC_ROUTE_METHODS["personal_tasks"]),
         prefix="/api/personal-tasks",
     )
     context = ToolExecutionContext(
-        agent_id="chat",
+        agent_id="chat", capabilities=private_tools,
         env_vars={"user_id": "local_user", "session_id": "session-a", "turn_id": "turn-a"},
     )
     update = PersonalTaskUpdateTool()
@@ -86,7 +86,7 @@ async def test_public_route_tool_and_ui_share_ids_versions_and_provenance(person
 
 @pytest.mark.asyncio
 async def test_dated_capture_uses_host_client_timezone_and_rejects_missing_context(
-    personal_service,
+    personal_service, private_tools,
 ):
     tool = PersonalTaskUpdateTool()
     assert {p.name for p in tool.schema.parameters if p.required} >= {"request_id", "action"}
@@ -96,12 +96,13 @@ async def test_dated_capture_uses_host_client_timezone_and_rejects_missing_conte
         "fields": {"title": "Collect camera", "due": "2030-01-05"},
     }
     context = ToolExecutionContext(
-        agent_id="chat",
+        agent_id="chat", capabilities=private_tools,
         env_vars={"user_id": "local_user", "session_id": "session", "turn_id": "turn"},
     )
     denied = await tool.execute(params, context)
     assert not denied.success and "timezone" in denied.error
     context.capabilities = ToolCapabilities(
+        private_caller=private_tools.private_caller,
         environment=SimpleNamespace(
             read_client=AsyncMock(return_value={"status": "available", "timezone": "Asia/Shanghai"})
         )
@@ -171,7 +172,7 @@ async def test_invalid_plugin_candidates_are_rejected_before_any_task_write(
 
 
 @pytest.mark.asyncio
-async def test_query_keeps_lists_bounded_and_returns_complete_detail_history(personal_service):
+async def test_query_keeps_lists_bounded_and_returns_complete_detail_history(personal_service, private_tools):
     from magi.personal_tasks.models import TaskMutation, ItemPatch
 
     body = "Preserve original context. " * 300
@@ -199,7 +200,7 @@ async def test_query_keeps_lists_bounded_and_returns_complete_detail_history(per
             ),
             actor="user",
         )
-    context = ToolExecutionContext(agent_id="chat", env_vars={"user_id": "local_user"})
+    context = ToolExecutionContext(agent_id="chat", capabilities=private_tools, env_vars={"user_id": "local_user"})
     tool = PersonalTaskQueryTool()
     listing = await tool.execute({}, context)
     assert (
@@ -215,7 +216,7 @@ async def test_query_keeps_lists_bounded_and_returns_complete_detail_history(per
 
 
 @pytest.mark.asyncio
-async def test_first_date_on_an_undated_capture_binds_client_timezone(personal_service):
+async def test_first_date_on_an_undated_capture_binds_client_timezone(personal_service, private_tools):
     from magi.personal_tasks.models import TaskMutation, ItemPatch
 
     item = (
@@ -231,6 +232,7 @@ async def test_first_date_on_an_undated_capture_binds_client_timezone(personal_s
         agent_id="chat",
         env_vars={"user_id": "local_user", "session_id": "session", "turn_id": "turn"},
         capabilities=ToolCapabilities(
+            private_caller=private_tools.private_caller,
             environment=SimpleNamespace(
                 read_client=AsyncMock(
                     return_value={"status": "available", "timezone": "Asia/Shanghai"}

@@ -1557,6 +1557,14 @@ of every submitted record must agree. Recheck on admission, dispatch, exposure
 and notification. Neither resuming nor replaying a command rebinds an account.
 Ordinary task reminders remain independent.
 
+The host grants personal task and watch tools only inside a current private
+chat for the same principal. Mark their tool material as non-replayable for
+the current turn. A watch result is a new governed read. It cannot widen a
+chat-only or explicitly selected archive scope. Query results register the
+matched ID and version for the turn's release check before further model,
+action or delivery decisions. Reopen each result and its originals at that
+boundary. Mutation receipts never include a prepared result.
+
 `runtime_attention_watches` registers the existing scheduler's `attention_watch`
 target every 15 minutes. It defers while foreground task agents are busy; each
 active watch is inspected at most hourly. A new window records the active L1

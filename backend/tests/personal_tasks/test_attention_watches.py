@@ -262,7 +262,7 @@ async def test_source_forgetting_scrubs_result_content(watches):
     assert_sqlite_fragment_absent(h.tasks.store.db_path, h.matched["summary"])
 
 
-async def test_filtered_http_routes_and_current_user_tool_authorization(watches):
+async def test_filtered_http_routes_and_current_user_tool_authorization(watches, private_tools):
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
     from magi.api.routers.personal_tasks import personal_tasks_router
@@ -288,7 +288,7 @@ async def test_filtered_http_routes_and_current_user_tool_authorization(watches)
     )
     watches.service.authorize = module._authorize
     context = ToolExecutionContext(
-        agent_id="chat",
+        agent_id="chat", capabilities=private_tools,
         env_vars={"user_id": "local_user", "session_id": "session", "turn_id": "turn"},
     )
     tool = AttentionWatchUpdateTool()
@@ -542,3 +542,66 @@ async def test_model_window_is_checked_for_both_calls_and_after_a_switch(monkeyp
         with pytest.raises(ValueError, match="model context window"):
             await module.evaluate_watch_condition(prompt, review, AsyncMock())
     chat.assert_not_awaited()
+
+@pytest.mark.parametrize("page", [True, False])
+async def test_watch_quotes_require_current_originals_for_the_whole_turn(watches, page):
+    from magi.bootstrap.tool_capabilities import build_tool_capabilities
+    from magi.core.tool_context import ToolExecutionContext
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use, requires_live_memory
+    from magi.personal_tasks.watch_tools import AttentionWatchQueryTool
+
+    h = watches
+    watch = await create(h)
+    await h.service.tick("local_user")
+    params = {} if page else {"watch_id": watch.id}
+    query = AttentionWatchQueryTool()
+    context = ToolExecutionContext(
+        agent_id="chat", capabilities=build_tool_capabilities(),
+        env_vars={"user_id": "local_user", "session_id": "session", "turn_id": "turn"},
+    )
+    use = UseContext.capture(owner_id="local_user", sender_ref="local_user", persona_id=None,
+                             purpose="chat", visibility_scope=OWNER_PRIVATE)
+    with bind_use(use):
+        assert not requires_live_memory()
+        result = await query.execute(params, context)
+        assert result.success and h.matched["summary"] in str(result.data)
+        from magi.chat.task_agent.tool_state_view import ChatToolStateView
+
+        cache = ChatToolStateView()
+        cache.record("local_user::session", {
+            "tool_name": "attention_watch_query", "status": "success", "turn_id": "turn",
+            "result_summary": h.matched["summary"], "result_data": result.data,
+        })
+        assert h.matched["summary"] not in str(cache.recent_state("local_user::session"))
+        assert requires_live_memory()
+        await use.recheck()
+        h.events.clear()
+        with pytest.raises(RuntimeError, match="watch"):
+            await use.recheck()
+    assert not requires_live_memory()
+
+
+@pytest.mark.parametrize("scope", ["absent", "other", "chat", "selected"])
+async def test_watch_read_cannot_supply_indirect_memory_outside_this_turn(watches, scope):
+    from contextlib import nullcontext
+
+    from magi.bootstrap.tool_capabilities import build_tool_capabilities
+    from magi.core.record_selection import RecordAccess, RecordSelection
+    from magi.core.tool_context import ToolExecutionContext
+    from magi.memory.use_context import OWNER_PRIVATE, UseContext, bind_use
+    from magi.personal_tasks.watch_tools import AttentionWatchQueryTool
+
+    h = watches
+    watch = await create(h)
+    await h.service.tick("local_user")
+    context = ToolExecutionContext(
+        agent_id="chat", capabilities=build_tool_capabilities(),
+        env_vars={"user_id": "local_user", "session_id": "session", "turn_id": "turn"},
+    )
+    owner = "other" if scope == "other" else "local_user"
+    records = RecordAccess.resolve(RecordSelection(include_chat=True), None) if scope == "selected" else None
+    use = UseContext.capture(owner_id=owner, sender_ref=owner, persona_id=None, purpose="chat",
+                             visibility_scope=OWNER_PRIVATE, chat_only=scope == "chat", records=records)
+    with nullcontext() if scope == "absent" else bind_use(use):
+        result = await AttentionWatchQueryTool().execute({"watch_id": watch.id}, context)
+        assert not result.success and h.matched["summary"] not in str(result)

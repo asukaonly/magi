@@ -9,9 +9,23 @@ from __future__ import annotations
 
 from typing import Any
 
-from magi.core.tool_capabilities import AskOutcome, ToolCapabilities
+from magi.core.tool_capabilities import AskOutcome, PrivateToolCaller, ToolCapabilities
 
 _capabilities: ToolCapabilities | None = None
+
+
+def _private_caller(owner: str) -> PrivateToolCaller:
+    from magi.memory.use_context import current_use
+
+    use = current_use()
+    if not use or use.purpose != "chat" or not use.permits_private(owner):
+        raise ValueError("A live private owner conversation is required")
+    use.evidence.protect_private_read()
+    return PrivateToolCaller(
+        user_id=owner,
+        may_read_watch_evidence=not use.chat_only and use.records is None,
+        protect=use.evidence.protect_private_read,
+    )
 
 
 class _HostTracePort:
@@ -401,6 +415,7 @@ def build_tool_capabilities() -> ToolCapabilities:
             delegation_artifacts=_HostDelegationArtifactPort(),
             background=_HostBackgroundPort(),
             memory_query=_HostMemoryQueryPort(),
+            private_caller=_private_caller,
             personal_retrieval=_HostPersonalRetrievalPort(),
             chat=_HostChatPort(),
             image_gen=_HostImageGenPort(),

@@ -63,9 +63,10 @@ async def create_reminder(service, clock):
 
 
 @pytest.mark.asyncio
-async def test_agent_corrects_invalid_reminder_before_any_write_and_schedules_exactly_once(reminders):
+async def test_agent_corrects_invalid_reminder_before_any_write_and_schedules_exactly_once(reminders, private_tools):
     _, clock, scheduled = reminders
     context = ToolExecutionContext(
+        capabilities=private_tools,
         agent_id="chat",
         env_vars={"user_id": "local_user", "session_id": "session", "turn_id": "turn"},
     )

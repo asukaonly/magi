@@ -121,7 +121,7 @@ class PersonalTaskQueryTool(Tool):
     ) -> ToolResult:
         try:
             query = TaskQuery.model_validate(parameters)
-            user_id = context.require_private_caller(self.schema.name)
+            user_id = context.require_private_caller(self.schema.name).user_id
             store = get_personal_task_service().store
             if query.item_id:
                 result = await store.get(
@@ -241,7 +241,7 @@ class PersonalTaskUpdateTool(Tool):
     ) -> ToolResult:
         try:
             command = TaskMutation.model_validate(parameters)
-            user_id = context.require_private_caller(self.schema.name)
+            user_id = context.require_private_caller(self.schema.name).user_id
             turn_id = context.env_vars.get("turn_id", "").strip()
             session_id = context.caller_session_id
             if not turn_id or not session_id:

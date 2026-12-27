@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 import math
 from typing import Any
@@ -143,6 +143,8 @@ class ReadDependencies:
 
     def __init__(self) -> None:
         self._origin: tuple[SourceReadGovernance, ReadBoundary] | None = None
+        self._private_read = False
+        self._checks: list[Callable[[], Awaitable[None]]] = []
         self._derived = False
         self._reads: set[EvidenceRead] = set()
         self._bindings: dict[tuple[str, str], Callable[[], Any]] = {}
@@ -150,7 +152,13 @@ class ReadDependencies:
     @property
     def bound(self) -> bool:
         """Whether new private working material relies on this live grant."""
-        return self._origin is not None
+        return self._private_read or self._origin is not None
+
+    def protect_private_read(self, check: Callable[[], Awaitable[None]] | None = None) -> None:
+        """Keep tool material out of replay and revalidate governed results on release."""
+        self._private_read = True
+        if check is not None:
+            self._checks.append(check)
 
     def include(
         self, governance: SourceReadGovernance, boundary: ReadBoundary, reads: Sequence[EvidenceRead],
@@ -168,15 +176,20 @@ class ReadDependencies:
 
     async def recheck(self) -> None:
         """Revalidate every contributed source before releasing the combined result."""
-        if self._origin is None:
-            return
-        governance, boundary = self._origin
+        checked = 0
         while True:
+            while checked < len(self._checks):
+                await self._checks[checked]()
+                checked += 1
+            if self._origin is None:
+                return
+            governance, boundary = self._origin
             reads, derived = tuple(self._reads), self._derived
             if not await governance.all_visible(boundary, reads, derived=derived):
                 raise RuntimeError("Retrieved evidence is no longer available")
             # Parallel reads share this turn. Include any finished during the await.
-            if len(reads) == len(self._reads) and derived == self._derived:
+            if (len(reads) == len(self._reads) and derived == self._derived
+                    and checked == len(self._checks)):
                 break
         for verify in tuple(self._bindings.values()):
             verify()

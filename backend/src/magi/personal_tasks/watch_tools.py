@@ -1,5 +1,6 @@
 """Chat tools for requests to keep an eye on explicitly selected sources."""
 
+from functools import partial
 import hashlib
 from typing import Any
 
@@ -7,7 +8,7 @@ from magi_plugin_sdk.tools import ParameterType, Tool, ToolParameter, ToolResult
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.tool_context import ToolExecutionContext
-from .watch_models import WatchMutation
+from .watch_models import AttentionWatch, WatchMutation
 from .watch_service import get_attention_watch_service
 
 
@@ -50,7 +51,10 @@ class AttentionWatchQueryTool(Tool):
         self, parameters: dict[str, Any], context: ToolExecutionContext
     ) -> ToolResult:
         try:
-            user_id = context.require_private_caller(self.schema.name)
+            caller = context.require_private_caller(self.schema.name)
+            if not caller.may_read_watch_evidence:
+                raise ValueError("Watch results are outside the selected record scope")
+            user_id = caller.user_id
             query = WatchQuery.model_validate(parameters)
             service = get_attention_watch_service()
             result = (
@@ -58,6 +62,9 @@ class AttentionWatchQueryTool(Tool):
                 if query.watch_id
                 else await service.page(user_id, query.offset)
             )
+            for watch in [result] if isinstance(result, AttentionWatch) else result.items:
+                if watch.result:
+                    caller.protect(partial(service.verify_result, user_id, watch.id, watch.version))
             return ToolResult(success=True, data=result.model_dump(mode="json"))
         except (ValueError, RuntimeError, LookupError) as exc:
             return ToolResult(
@@ -130,7 +137,7 @@ class AttentionWatchUpdateTool(Tool):
     ) -> ToolResult:
         try:
             authorized = AuthorizedWatchMutation.model_validate(parameters)
-            user_id = context.require_private_caller(self.schema.name)
+            user_id = context.require_private_caller(self.schema.name).user_id
             session_id = context.caller_session_id
             turn_id = context.env_vars.get("turn_id", "").strip()
             if not session_id or not turn_id:
@@ -148,7 +155,9 @@ class AttentionWatchUpdateTool(Tool):
             )
             result = await service.mutate(user_id, command)
             return ToolResult(
-                success=True, data={**result.model_dump(mode="json"), "path": "/tasks/watches"}
+                success=True, data={
+                    **result.model_dump(mode="json", exclude={"watch": {"result"}}), "path": "/tasks/watches",
+                }
             )
         except (ValueError, RuntimeError, LookupError) as exc:
             return ToolResult(

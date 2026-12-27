@@ -136,6 +136,15 @@ class AttentionWatchService:
             await self.tasks.store.expire_watches(user_id)
             return await self._valid(await self.tasks.store.watch_row(user_id, identity))
 
+    async def verify_result(self, user_id: str, identity: str, version: int) -> None:
+        """A prepared result is immutable for one matched watch version."""
+        try:
+            watch = await self.get(user_id, identity)
+        except TaskNotFoundError as exc:
+            raise RuntimeError("The watch is no longer available") from exc
+        if watch.version != version or watch.result is None:
+            raise RuntimeError("The watch evidence is no longer available")
+
     async def tick(self, user_id: str) -> None:
         if self._tick_lock.locked() or self.tasks._clearing:
             return
