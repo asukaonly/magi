@@ -7,6 +7,7 @@ from functools import partial
 
 from magi_plugin_sdk.objects import ObjectData
 
+from ..events.source_presentation import source_facts
 from ..media.objects import EventImage, ImageTransform, SourceImageReader
 from ..media.thumbnails import thumbnail
 from ..memory.assets import AssetReferenceRepository
@@ -65,13 +66,13 @@ class TimelineAssets:
             return None
         try:
             originals = await history.originals([event_id], include_archived=True)
-            image = EventImage.from_event(originals[0]) if originals else None
-            if not image or image.asset_ref != ref:
+            facts = source_facts(originals[0]) if originals else None
+            if not facts or not facts.image or facts.image.asset_ref != ref:
                 return None
-            result = await self._sources.read(image, transform=transform)
+            result = await self._sources.read(facts.image, transform=transform)
             if result is None:
                 return None
             current = await history.originals([event_id], include_archived=True)
-            return result if current and EventImage.from_event(current[0]) == image else None
+            return result if current and source_facts(current[0]) == facts else None
         except HistoryChanged:
             return None

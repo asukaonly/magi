@@ -11,6 +11,7 @@ from magi.media.objects import EventImage
 
 _LABELS = frozenset(SOURCE_LABEL_FACETS) - {"photo.location_name"}
 _COUNTS = {"browser.visit_count", "photo.count"}
+_IMAGE_ROLES = {"photo": "photo", "music": "album_art"}
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,10 @@ class SourceFacts:
     visit_count: int | None = None
     domain: str | None = None
     image: EventImage | None = None
+
+    @property
+    def image_role(self) -> str | None:
+        return _IMAGE_ROLES.get(self.kind) if self.image else None
 
 
 def _label(value: str | None) -> str | None:
@@ -79,6 +84,15 @@ def source_facts(event: dict[str, Any]) -> SourceFacts | None:
     image = EventImage.from_event(event)
     if image and EventImage.event_for_ref(image.asset_ref) != event["event_id"]:
         image = None
+    if image:
+        # Typed facts constrain an optional role. An image alone is not a personal photo.
+        family = next(iter(families), None)
+        declared = metadata["media_object"]
+        if family is None:
+            if declared.get("role") != "photo":
+                return None
+        elif "role" in declared and declared["role"] != _IMAGE_ROLES[family]:
+            return None
     if "music" in families:
         if "music.track" not in labels:
             return None
@@ -96,3 +110,12 @@ def source_facts(event: dict[str, Any]) -> SourceFacts | None:
             location=place or (_label(image.location) if image else None),
         )
     return None
+
+
+def source_photo(event: dict[str, Any]) -> EventImage | None:
+    """Only personal photos may represent a timeline interval or experience."""
+    metadata = event.get("metadata_json") or event.get("metadata")
+    if not isinstance(metadata, dict) or not metadata.get("media_object"):
+        return None
+    facts = source_facts(event)
+    return facts.image if facts and facts.image_role == "photo" else None

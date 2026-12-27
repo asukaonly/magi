@@ -55,7 +55,8 @@ a pull stream (512 KiB chunks, 16 MiB total) and release on a target bound to
 the source slot. There is no path lookup or object deletion API for clients.
 
 For one representative image per source revision, set `domain_payload.media_object`
-to `{"kind":"image"}` with an optional `location`. The timeline derives its
+to `{"kind":"image","role":"photo"}` with an optional `location`. A host-defined
+role restricts how the original may be used. The timeline derives its
 locator from host-stamped event and revision identities. The owner must verify
 the object against its current selection at read time. For example, Apple
 Photos re-resolves a visible UUID in the configured library and Local Photos
@@ -833,8 +834,8 @@ thumbnail or executable action.
 
 | Presentation | Declared facets | Image |
 | --- | --- | --- |
-| Photo | `photo.primary_location` or `photo.location_name`, `photo.count` | The revision's representative image |
-| Music | `music.track`, optional `music.artist` and `music.album` | Optional artwork from that same revision |
+| Photo | `photo.primary_location` or `photo.location_name`, `photo.count` | `photo` for source, timeline and linked experience members |
+| Music | `music.track`, optional `music.artist` and `music.album` | `album_art` from that same revision, for the source card only |
 | Browser | `browser.title`, `browser.domain`, `browser.visit_count` | None |
 
 Card titles, artists, albums, domains, primary locations and counts are single
@@ -849,8 +850,13 @@ may stand in for it. Grouped locations may also be omitted.
 continuation is bound to the device, filters and governance state. The page
 contains no raw provider metadata or unfiltered count. Each record keeps its
 original text and connection identity. Ambiguous, corrected or unsupported
-data falls back to text. A declared image with a valid evidence binding can
-also stand alone as a photo.
+data falls back to text. A single recognized fact family determines the role
+of a valid evidence-bound image. If supplied, `media_object.role` must agree
+with that family. Standalone images require an explicit `photo` role. An
+unknown or conflicting role cannot create a usable image reference. Only
+personal photos qualify for timeline clusters, time windows, experience covers
+and chapters. The host verifies the presentation and source binding again
+after reading bytes. Roles never grant permission to read a source.
 
 The canonical `browser.url` facet serves grouping and retrieval only. To offer a
 user-initiated link, supply `domain_payload.browser_navigation.url` separately

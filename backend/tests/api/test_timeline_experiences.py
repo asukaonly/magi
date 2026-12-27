@@ -89,7 +89,7 @@ def _photo_metadata(ref):
             "version": "v1",
             "resource_id": f"private-resource-{ref}",
         },
-        "media_object": {"kind": "image", "location": "Kyoto"},
+        "media_object": {"kind": "image", "role": "photo", "location": "Kyoto"},
     }
 
 

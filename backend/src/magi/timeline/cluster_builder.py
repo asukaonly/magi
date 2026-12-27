@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from magi.events.source_activity_snapshot import activity_snapshot_from_metadata
+from magi.events.source_presentation import source_photo
 
-from ..media.objects import EventImage
 from .presentation_text import display_text, readable_label
 
 # Tag values that just restate the source name — surfacing them as the
@@ -374,7 +374,7 @@ class TimelineClusterBuilder:
     @staticmethod
     def _extract_representative_asset_ref(events: list[dict[str, Any]]) -> str:
         for event in events:
-            if image := EventImage.from_event(event):
+            if image := source_photo(event):
                 return image.asset_ref
         return ""
 

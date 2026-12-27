@@ -6,7 +6,7 @@ from bisect import bisect_left
 from collections.abc import Callable
 from typing import Any, Protocol
 
-from ..objects import EventImage
+from ...events.source_presentation import source_photo
 
 
 class _Events(Protocol):
@@ -38,7 +38,7 @@ class ObjectMediaSource:
             middle = len(windows) // 2
             first = await self.windows_with_assets(windows[:middle])
             return first | await self.windows_with_assets(windows[middle:])
-        times = sorted(image.occurred_at for event in events if (image := EventImage.from_event(event)))
+        times = sorted(image.occurred_at for event in events if (image := source_photo(event)))
         found = set()
         for start, end in windows:
             index = bisect_left(times, start)
@@ -49,7 +49,7 @@ class ObjectMediaSource:
     async def list_assets(self, *, start: float, end: float) -> list[dict[str, Any]]:
         assets = []
         for event in await self._events(start, end):
-            if image := EventImage.from_event(event):
+            if image := source_photo(event):
                 entry = {"ref": image.asset_ref, "timestamp": image.occurred_at}
                 if image.location:
                     entry["location"] = image.location

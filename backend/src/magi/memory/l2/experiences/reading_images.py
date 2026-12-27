@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ....media.objects import EventImage
+from ....events.source_presentation import source_photo
 from ...manual_entries.store import current_attachment_refs
 
 Row = dict[str, Any]
@@ -29,21 +29,19 @@ async def member_images(db_path: str, originals: dict[str, Row]) -> dict[str, li
                 if isinstance(entry_id, str) and entry_id:
                     notes[entry_id, event_id] = note
             continue
-        image = EventImage.from_event(event)
-        if not image:
+        image = source_photo(event)
+        if not image or image.event_id != event_id:
             continue
-        ref = image.asset_ref
-        if EventImage.event_for_ref(ref) == event_id:
-            images[event_id] = [
-                {
-                    "event_id": event_id,
-                    "asset_ref": ref,
-                    "timestamp": image.occurred_at,
-                    "source": image.source_type,
-                    "connection_id": image.connection_id,
-                    **({"location": image.location} if image.location else {}),
-                }
-            ]
+        images[event_id] = [
+            {
+                "event_id": event_id,
+                "asset_ref": image.asset_ref,
+                "timestamp": image.occurred_at,
+                "source": image.source_type,
+                "connection_id": image.connection_id,
+                **({"location": image.location} if image.location else {}),
+            }
+        ]
 
     owners = await current_attachment_refs(db_path, [entry for entry, _ in notes])
     for (entry_id, event_id), note in notes.items():

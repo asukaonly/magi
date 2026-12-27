@@ -28,7 +28,7 @@ from test_source_ingestion import NotesSource, owner, setup_runtime, sync
 class ImageSource(NotesSource):
     async def build_output(self, item):
         output = await super().build_output(item)
-        output.domain_payload["media_object"] = {"kind": "image", "location": "River"}
+        output.domain_payload["media_object"] = {"kind": "image", "role": "photo", "location": "River"}
         return output
 
 

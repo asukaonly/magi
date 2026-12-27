@@ -101,7 +101,7 @@ class _FakePhotoLibrarySource(Source):
             occurred_at=float(payload["timestamp"]),
             content_blocks=[ContentBlock(kind="text", value=summary)],
             tags=["photo_library"],
-            domain_payload={"media_object": {"kind": "image"}},
+            domain_payload={"media_object": {"kind": "image", "role": "photo"}},
         )
 
     async def extract_metadata(self, payload):

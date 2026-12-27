@@ -7,7 +7,7 @@ def image_metadata(key: str = "one") -> dict:
     return {
         "source_plugin_id": "album", "source_connection_id": "conn",
         "source_id": "album.local", "source_object_id": key,
-        "source_object_version": "v1", "media_object": {"kind": "image", "location": "River"},
+        "source_object_version": "v1", "media_object": {"kind": "image", "role": "photo", "location": "River"},
         "source_evidence_ref": {"resource_id": key, "connection_id": "conn", "version": "v1"},
     }
 
