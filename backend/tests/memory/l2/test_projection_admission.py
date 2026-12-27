@@ -66,3 +66,28 @@ async def test_cancelling_a_waiting_poll_leaves_no_claim_and_manual_flush_still_
     pipeline.state.cognition_store = object()
     assert await pipeline.flush_pending_projection_jobs() == 1
     claim.assert_awaited_once_with(limit=pipeline.state.extract_queue.maxsize, force=True)
+
+
+@pytest.mark.asyncio
+async def test_stopping_flush_worker_cannot_reclaim_after_waiting_for_capacity():
+    waiting = asyncio.Event()
+
+    def delay():
+        waiting.set()
+        return 0.01
+
+    pipeline = L2Pipeline(None, projection_delay=delay)
+    claim = AsyncMock(return_value=0)
+    state = pipeline.state
+    state.projection_consumer.claim = claim
+    state.stats.is_running = True
+    worker = state.flush_worker = asyncio.create_task(pipeline.queues.run_flush_worker())
+    try:
+        await asyncio.wait_for(waiting.wait(), timeout=1)
+        state.stats.is_running = False
+        pipeline.notify_projection_work()
+        await asyncio.wait_for(worker, timeout=1)
+        claim.assert_not_called()
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)

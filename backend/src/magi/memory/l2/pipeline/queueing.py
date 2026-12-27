@@ -105,6 +105,10 @@ class ProjectionQueues:
     def get_statistics(self) -> dict[str, Any]:
         return asdict(self.state.stats)
 
+    def _worker_stopping(self) -> bool:
+        """Keep a stopped worker out of the next memory guard during an exclusive clear."""
+        return self.state.flush_worker is not None and not self.state.stats.is_running
+
     async def _wait_for_capacity(self) -> None:
         """Drain durable handoffs on notification. Never sleep under a guard."""
         wakeup = self.state.projection_wakeup
@@ -112,19 +116,25 @@ class ProjectionQueues:
             # One short capacity tick bounds handoff latency and avoids spinning
             # when many arrivals notify a single constrained model.
             await asyncio.sleep(delay)
+            if self._worker_stopping():
+                return
             if wakeup.is_set():
                 wakeup.clear()
                 async with self.state.memory_operation_guard():
                     await self._drain_projection_handoffs()
+                if self._worker_stopping():
+                    return
 
     async def _poll_projection_jobs(self) -> float:
         async with self.state.memory_operation_guard():
             await self._drain_projection_handoffs()
-        if self.state.extract_queue.full():
+        if self._worker_stopping() or self.state.extract_queue.full():
             return DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS
 
         started = time.monotonic()
         await self._wait_for_capacity()
+        if self._worker_stopping():
+            return DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS
         deferred_ms = round((time.monotonic() - started) * 1000)
         async with self.state.memory_operation_guard():
             claimed = await self._claim_with_capacity()
