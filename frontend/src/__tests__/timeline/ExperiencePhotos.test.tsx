@@ -177,7 +177,7 @@ it('rejects stale, mismatched and unscoped locators at the API boundary',async (
   expect(issued()).toEqual([]);
 });
 
-it('rechecks the source on app focus with a preview open and drops images if the provider denies access', async () => {
+it.each(['focus', 'visibilitychange'])('rechecks open previews on %s and drops images after access denial', async signal => {
   await show();
   await toggle();
   await userEvent.click(screen.getByRole('button',{name:/Enlarge photo/}));
@@ -185,7 +185,9 @@ it('rechecks the source on app focus with a preview open and drops images if the
   await waitFor(() => expect(modal.querySelector('img')).toHaveAttribute('src'));
   const calls = issued().length;
   transport.post.mockRejectedValue(new Error('Permission revoked'));
-  fireEvent.focus(window);
+  if (signal === 'focus') fireEvent.focus(window);
+  else fireEvent(document, new Event('visibilitychange'));
+  expect(modal.querySelector('img[src]')).toBeNull();
   await waitFor(() => expect(issued().length).toBeGreaterThan(calls));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull();

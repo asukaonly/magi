@@ -260,6 +260,9 @@ experiences and drafts open at `/timeline/experiences/:id` and
   Three or more sections have a linked contents row. A chapter shows up to two photos before expansion.
   Open a photo for the original record and a link to its day. Missing or
   inaccessible photos leave the text available. No stock images are used.
+  Source images, including an open original, are concealed while the app is
+  hidden. On visibility recovery or window focus the viewer retires its old
+  tickets and rechecks access before displaying the images again.
 - Organization settings control automatic discovery and model assistance
   separately. Model assistance starts off. Review requests use permitted
   original excerpts and require confirmation before the result is adopted.
