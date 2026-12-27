@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, Globe, Grid2X2, List, Music2 } from 'lucide-react';
+import { ChevronRight, Globe, Grid2X2, Image, List, Music2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { SourceRecordFilters, type SourceFilters } from './SourceRecordFilters';
@@ -32,11 +32,11 @@ function RecordText({ row }: { row: SourceRecord }) {
 }
 
 function RecordItem({ row }: { row: SourceRecord }) {
-  const Icon = row.kind === 'music' ? Music2 : row.kind === 'browser' ? Globe : undefined;
+  const Icon = row.kind === 'music' ? Music2 : row.kind === 'browser' ? Globe : row.kind === 'photo' ? Image : undefined;
   return <article className="group flex min-w-0 items-center gap-3 py-3 md:px-1">
     <time className="hidden w-28 shrink-0 text-xs tabular-nums text-[hsl(var(--memory-muted))] md:block">{row.stamp}</time>
     {row.picture ? row.picture(false) : Icon &&
-      <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-[hsl(var(--memory-panel-subtle))] text-muted-foreground">
+      <span className="grid size-12 shrink-0 place-items-center rounded-lg bg-[hsl(var(--memory-panel-subtle))] text-muted-foreground">
         <Icon aria-hidden className="size-4"/>
       </span>}
     <div className="min-w-0 flex-1">
@@ -72,7 +72,7 @@ function PhotoDays({ photos }: { photos: SourceRecord[] }) {
                   onClick={e => row.onOpen?.(e.currentTarget)}>{row.title}</button>
               : <span className="truncate">{row.title}</span>}
           </div>
-          {!!row.details?.length && <p className="truncate text-xs text-muted-foreground">{row.details.filter(Boolean).join(' · ')}</p>}
+          {!!row.details?.some(Boolean) && <p className="truncate text-xs text-muted-foreground">{row.details.filter(Boolean).join(' · ')}</p>}
         </li>)}
       </ul>
     </section>)}
@@ -81,7 +81,6 @@ function PhotoDays({ photos }: { photos: SourceRecord[] }) {
 
 interface SourceRecordsProps {
   rows: SourceRecord[];
-  total?: number;
   loading: boolean;
   loadingMore: boolean;
   hasMore: boolean;
@@ -94,7 +93,7 @@ interface SourceRecordsProps {
 }
 
 export function SourceRecords({
-  rows, total, loading, loadingMore, hasMore, filters, onLoadMore, children, status, initialLayout, onLayoutChange,
+  rows, loading, loadingMore, hasMore, filters, onLoadMore, children, status, initialLayout, onLayoutChange,
 }: SourceRecordsProps) {
   const { t } = useTranslation('app');
   const [layout, setLayout] = useState<RecordLayout>(initialLayout ?? 'list');
@@ -112,11 +111,7 @@ export function SourceRecords({
             {t('memory.sourcesPage.detail.recentTitle')}
           </h2>
           {!loading && <p className="text-xs text-[hsl(var(--memory-muted))]" aria-live="polite">
-            {total === undefined
-              ? t('memory.sourcesPage.detail.recentCount', { count: rows.length })
-              : t('memory.sourcesPage.detail.recentCountDetailed', {
-                  total: total.toLocaleString(), shown: rows.length.toLocaleString(),
-                })}
+            {t('memory.sourcesPage.detail.recentCount', { count: rows.length })}
           </p>}
         </div>
         <SourceRecordFilters {...filters}/>

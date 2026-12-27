@@ -4,7 +4,10 @@ import { subscribeRuntimeReset } from '@/runtime/config';
 import { subscribeBrowserContentReset } from '@/lib/browserContentGeneration';
 
 /** Drop private reads immediately, before the debounced center refresh. */
-export function useTimelineInvalidation(clear: (reason: 'reset' | 'reauthorize') => void) {
+export function useTimelineInvalidation(
+  clear: (reason: 'reset' | 'reauthorize') => void,
+  { includePlugins = false }: { includePlugins?: boolean } = {},
+) {
   const latest = useRef(clear);
   latest.current = clear;
   useEffect(() => {
@@ -13,7 +16,7 @@ export function useTimelineInvalidation(clear: (reason: 'reset' | 'reauthorize')
       const detail: unknown = event instanceof CustomEvent ? event.detail : null;
       if (event.type === APP_EVENTS.CENTER_STATE_CHANGED && detail && typeof detail === 'object'
         && 'resource' in detail && typeof detail.resource === 'string'
-        && !['memory', 'sources', 'chat'].includes(detail.resource)) return;
+        && !(includePlugins && detail.resource === 'plugins') && !['memory', 'sources', 'chat'].includes(detail.resource)) return;
       if (event.type === APP_EVENTS.CENTER_STATE_CHANGED) latest.current('reauthorize');
       else invalidate();
     };
@@ -26,5 +29,5 @@ export function useTimelineInvalidation(clear: (reason: 'reset' | 'reauthorize')
       reset();
       contentReset();
     };
-  }, []);
+  }, [includePlugins]);
 }

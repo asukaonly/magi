@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { toast } from 'sonner';
 
@@ -8,6 +8,9 @@ import { historyImportsApi, type HistoryImportJob } from '@/api/modules/historyI
 import { memoryApi } from '@/api/modules/memory';
 import { pluginsApi } from '@/api/modules/plugins';
 import { sourcesApi } from '@/api/modules/sources';
+import { api } from '@/api/client';
+import { clearPrivateResourceAccessCache } from '@/api/modules/privateResources';
+import { centerLocalStorage, setCenterStorageScope } from '@/runtime/center-storage';
 import { APP_EVENTS } from '@/constants/events';
 import MemorySourceDetailPage from '@/pages/memory-pages/MemorySourceDetailPage';
 import MemorySourcesPage from '@/pages/memory-pages/MemorySourcesPage';
@@ -41,7 +44,7 @@ vi.mock('react-i18next', () => ({
         'memory.sourcesPage.gaps': '有 {{count}} 段尚未核实',
         'memory.sourcesPage.excluded': '本批按规则排除 {{count}} 条',
         'memory.sourcesPage.chooseConnection': '请选择连接，再同步或调整这个来源。',
-        'memory.sourcesPage.connectionScope': '记录与数量包含此来源的所有连接；操作仅作用于所选连接。',
+        'memory.sourcesPage.connectionScope': '数量按来源汇总。选择连接后，只显示和管理该连接的记录。',
         'memory.sourcesPage.title': '来源',
         'memory.sourcesPage.subtitle': '看看 Magi 今天从哪里形成记忆',
         'memory.sourcesPage.sections.pulse': '今日脉搏',
@@ -105,7 +108,12 @@ vi.mock('react-i18next', () => ({
         'memory.sourcesPage.syncModes.interval': '定时同步',
         'memory.sourcesPage.syncModes.manual': '手动同步',
         'memory.sourcesPage.detail.recentTitle': '最近进入记忆的内容',
-        'memory.sourcesPage.detail.recentCountDetailed': '已显示 {{shown}} / 共 {{total}} 条',
+        'timeline.find.original': '查看原始记录',
+        'memory.sourcesPage.detail.preview': '显示「{{name}}」的图片',
+        'memory.sourcesPage.detail.enlarge': '查看图片 · {{title}}',
+        'memory.sourcesPage.detail.mediaUnavailable': '图片不可用',
+        'memory.sourcesPage.detail.gallery': '有图记录 · {{count}}',
+        'memory.sourcesPage.detail.recentCount': '已显示 {{count}} 条',
         'memory.sourcesPage.detail.searchPlaceholder': '搜索内容',
         'memory.sourcesPage.detail.searchAction': '搜索',
         'memory.sourcesPage.detail.loadMore': '加载更多',
@@ -151,7 +159,7 @@ vi.mock('@/api/modules/memory', async () => {
     memoryApi: {
       ...actual.memoryApi,
       getDashboard: vi.fn(),
-      getL1Events: vi.fn(),
+      getSourceRecords: vi.fn(),
       getL2FailureRecords: vi.fn(),
     },
   };
@@ -468,7 +476,7 @@ beforeEach(() => {
   vi.mocked(pluginsApi.updateConnection).mockResolvedValue({} as never);
   useChatShellStore.setState({ activePanel: 'none', settingsNavigationIntent: null });
   usePluginInstallPanelStore.getState().closePanel();
-  vi.mocked(memoryApi.getL1Events).mockResolvedValue({
+  vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({
     items: [
       {
         event_id: 'evt-1',
@@ -480,13 +488,8 @@ beforeEach(() => {
         retention_class: 'normal',
         importance_score: 0.6,
         cognition_eligible: true,
-        metadata_json: {
-          source_facets: [
-            { name: 'browser.title', text: 'Opened docs about Magi memory sources' },
-            { name: 'browser.domain', text: 'docs.example.com' },
-            { name: 'browser.visit_count', numeric: 3 },
-          ],
-        },
+        metadata_json: { source_connection_id: 'chrome-work' },
+        presentation: { kind: 'browser', title: 'Opened docs about Magi memory sources', domain: 'docs.example.com', visit_count: 3 },
       },
       {
         event_id: 'evt-2',
@@ -500,9 +503,7 @@ beforeEach(() => {
         cognition_eligible: true,
       },
     ],
-    total: 2,
-    limit: 500,
-    offset: 0,
+    partial: false, next_cursor: null,
   } as never);
   vi.mocked(sourcesApi.requestSync).mockResolvedValue({ queued: true, source_name: 'chrome_history' } as never);
 });
@@ -661,7 +662,7 @@ describe('MemorySourcesPage', () => {
       { ...todayPayload.sources[0], last_event_at: new Date('2026-07-03T12:00:00').getTime() / 1000 },
       { ...todayPayload.sources[0], connection_id: 'chrome-home', count: 8, last_event_at: new Date('2026-07-03T01:00:00').getTime() / 1000 },
     ] } as never);
-    vi.mocked(memoryApi.getL1Events).mockResolvedValue({ items: [], total: 0, limit: 500, offset: 0 });
+    vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({ items: [], partial: false, next_cursor: null });
     render(<MemoryRouter><MemorySourcesPage /></MemoryRouter>);
     const row = await screen.findByTestId('source-pulse-row-chrome_history');
     const mark = row.querySelector<HTMLElement>('[style*="--pulse-center"]');
@@ -703,7 +704,7 @@ describe('MemorySourcesPage', () => {
     }
     expect(screen.getByTestId('memory-sources-pulse')).toHaveTextContent('1,061');
     expect(sourcesApi.getTodaySummary).toHaveBeenCalledWith({ includeActivity: true });
-    expect(memoryApi.getL1Events).not.toHaveBeenCalled();
+    expect(memoryApi.getSourceRecords).not.toHaveBeenCalled();
   });
 
   it('requires an explicit account and keeps semantic totals unchanged by selection', async () => {
@@ -723,7 +724,7 @@ describe('MemorySourcesPage', () => {
     await user.click(screen.getByRole('button', { name: '同步一次' }));
     await waitFor(() => expect(sourcesApi.requestSync).toHaveBeenCalledWith('chrome_history', 'chrome-home'));
     expect(within(screen.getByTestId('source-detail-facts')).getByText('233')).toBeInTheDocument();
-    expect(memoryApi.getL1Events).toHaveBeenCalledWith({ source: 'chrome_history', limit: 50, offset: 0 });
+    expect(memoryApi.getSourceRecords).toHaveBeenLastCalledWith({ source: 'chrome_history', limit: 50, source_connection_id: 'chrome-home' });
     await chooseConnection(user, '选择连接');
     expect(screen.queryByRole('button', { name: '同步一次' })).not.toBeInTheDocument();
   });
@@ -863,11 +864,9 @@ describe('MemorySourcesPage', () => {
       ...todayPayload,
       sources: [],
     } as never);
-    vi.mocked(memoryApi.getL1Events).mockResolvedValue({
+    vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({
       items: [],
-      total: 0,
-      limit: 500,
-      offset: 0,
+      partial: false, next_cursor: null,
     } as never);
 
     render(
@@ -921,11 +920,9 @@ describe('MemorySourcesPage', () => {
       ...todayPayload,
       sources: [],
     } as never);
-    vi.mocked(memoryApi.getL1Events).mockResolvedValue({
+    vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({
       items: [],
-      total: 0,
-      limit: 500,
-      offset: 0,
+      partial: false, next_cursor: null,
     } as never);
 
     render(
@@ -963,11 +960,9 @@ describe('MemorySourcesPage', () => {
       ...todayPayload,
       sources: [],
     } as never);
-    vi.mocked(memoryApi.getL1Events).mockResolvedValue({
+    vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({
       items: [],
-      total: 0,
-      limit: 500,
-      offset: 0,
+      partial: false, next_cursor: null,
     } as never);
 
     render(
@@ -1054,11 +1049,9 @@ describe('MemorySourcesPage', () => {
         last_event_at: 1783049000,
       }],
     } as never);
-    vi.mocked(memoryApi.getL1Events).mockResolvedValue({
+    vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({
       items: [buildEvent(1, { source: 'chat_projector' })],
-      total: 1,
-      limit: 500,
-      offset: 0,
+      partial: false, next_cursor: null,
     } as never);
 
     render(
@@ -1150,11 +1143,11 @@ describe('MemorySourcesPage', () => {
     );
 
     expect(await screen.findByText('Chrome 历史')).toBeInTheDocument();
-    expect(memoryApi.getL1Events).toHaveBeenCalledWith({ source: 'chrome_history', limit: 50, offset: 0 });
+    expect(memoryApi.getSourceRecords).toHaveBeenCalledWith({ source: 'chrome_history', limit: 50 });
     expect(screen.getByText('36')).toBeInTheDocument();
     expect(screen.getByText('定时同步')).toBeInTheDocument();
     expect(screen.queryByText('interval')).not.toBeInTheDocument();
-    expect(screen.getByText('已显示 2 / 共 2 条')).toBeInTheDocument();
+    expect(screen.getByText('已显示 2 条')).toBeInTheDocument();
     expect(within(screen.getByTestId('source-detail-facts')).getByText('本批按规则排除 1 条 · 有 2 段尚未核实')).toBeInTheDocument();
     expect(screen.getByText('docs.example.com')).toBeInTheDocument();
     expect(screen.getByText('访问 3 次')).toBeInTheDocument();
@@ -1474,11 +1467,9 @@ describe('MemorySourcesPage', () => {
   it('loads additional source detail events without replacing the first page', async () => {
     const firstPage = Array.from({ length: 50 }, (_, index) => buildEvent(index + 1));
     const secondPage = Array.from({ length: 25 }, (_, index) => buildEvent(index + 51));
-    vi.mocked(memoryApi.getL1Events).mockImplementation(async (params) => ({
-      items: params?.offset === 50 ? secondPage : firstPage,
-      total: 75,
-      limit: 50,
-      offset: params?.offset ?? 0,
+    vi.mocked(memoryApi.getSourceRecords).mockImplementation(async (params) => ({
+      items: params?.cursor === 'page2' ? secondPage : firstPage,
+      partial: false, next_cursor: params?.cursor ? null : 'page2',
     }) as never);
     const user = userEvent.setup();
 
@@ -1490,18 +1481,18 @@ describe('MemorySourcesPage', () => {
       </MemoryRouter>
     );
 
-    expect(await screen.findByText('已显示 50 / 共 75 条')).toBeInTheDocument();
+    expect(await screen.findByText('已显示 50 条')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '加载更多' }));
 
     expect(await screen.findByText('Chrome event 75')).toBeInTheDocument();
-    expect(screen.getByText('已显示 75 / 共 75 条')).toBeInTheDocument();
-    expect(memoryApi.getL1Events).toHaveBeenCalledWith({ source: 'chrome_history', limit: 50, offset: 50 });
-    const callsBeforeRefresh = vi.mocked(memoryApi.getL1Events).mock.calls.length;
+    expect(screen.getByText('已显示 75 条')).toBeInTheDocument();
+    expect(memoryApi.getSourceRecords).toHaveBeenCalledWith({ source: 'chrome_history', limit: 50, cursor: 'page2' });
+    const callsBeforeRefresh = vi.mocked(memoryApi.getSourceRecords).mock.calls.length;
     act(() => window.dispatchEvent(new Event(APP_EVENTS.CENTER_STATE_CHANGED)));
-    await waitFor(() => expect(memoryApi.getL1Events).toHaveBeenCalledTimes(callsBeforeRefresh + 2), { timeout: 3000 });
+    await waitFor(() => expect(memoryApi.getSourceRecords).toHaveBeenCalledTimes(callsBeforeRefresh + 2), { timeout: 3000 });
     expect(screen.getByText('Chrome event 75')).toBeInTheDocument();
-    expect(screen.getByText('已显示 75 / 共 75 条')).toBeInTheDocument();
+    expect(screen.getByText('已显示 75 条')).toBeInTheDocument();
   });
 
   it('keeps open-ended event filters when one date is cleared', async () => {
@@ -1513,17 +1504,15 @@ describe('MemorySourcesPage', () => {
     await user.click(screen.getByRole('button', { name: '结束日期' }));
     await user.click(await screen.findByRole('button', { name: 'controls.clear' }));
     await user.click(screen.getByRole('button', { name: '应用' }));
-    await waitFor(() => expect(memoryApi.getL1Events).toHaveBeenLastCalledWith({
-      source: 'chrome_history', limit: 50, offset: 0, start_date: '2026-06-01',
+    await waitFor(() => expect(memoryApi.getSourceRecords).toHaveBeenLastCalledWith({
+      source: 'chrome_history', limit: 50, start_date: '2026-06-01',
     }));
   });
 
   it('filters source detail events by text and a custom date range', async () => {
-    vi.mocked(memoryApi.getL1Events).mockResolvedValue({
+    vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({
       items: [buildEvent(1, { event_id: 'filtered-1', content: 'Bilibili result' })],
-      total: 1,
-      limit: 50,
-      offset: 0,
+      partial: false, next_cursor: null,
     } as never);
     const user = userEvent.setup();
 
@@ -1544,10 +1533,9 @@ describe('MemorySourcesPage', () => {
     await user.type(screen.getByPlaceholderText('搜索内容'), 'bilibili');
     await user.click(screen.getByRole('button', { name: '搜索' }));
 
-    await waitFor(() => expect(memoryApi.getL1Events).toHaveBeenLastCalledWith({
+    await waitFor(() => expect(memoryApi.getSourceRecords).toHaveBeenLastCalledWith({
       source: 'chrome_history',
       limit: 50,
-      offset: 0,
       start_date: '2026-07-01',
       end_date: '2026-07-03',
       query: 'bilibili',
@@ -1556,20 +1544,20 @@ describe('MemorySourcesPage', () => {
   });
 
   it('finishes loading the requested page while a source update arrives', async () => {
-    const pending = deferred<Awaited<ReturnType<typeof memoryApi.getL1Events>>>();
+    const pending = deferred<Awaited<ReturnType<typeof memoryApi.getSourceRecords>>>();
     const firstPage = Array.from({ length: 50 }, (_, i) => buildEvent(i + 1));
-    vi.mocked(memoryApi.getL1Events).mockImplementation(async (params) => {
-      if (params?.offset === 50) return pending.promise;
-      return { items: firstPage, total: 51, limit: 50, offset: 0 } as never;
+    vi.mocked(memoryApi.getSourceRecords).mockImplementation(async (params) => {
+      if (params?.cursor === 'page2') return pending.promise;
+      return { items: firstPage, partial: false, next_cursor: 'page2' } as never;
     });
     renderDetail();
-    await screen.findByText('已显示 50 / 共 51 条');
+    await screen.findByText('已显示 50 条');
     await userEvent.click(screen.getByRole('button', { name: '加载更多' }));
     const before = vi.mocked(sourcesApi.getStatus).mock.calls.length;
     act(() => window.dispatchEvent(new Event(APP_EVENTS.CENTER_STATE_CHANGED)));
     await waitFor(() => expect(vi.mocked(sourcesApi.getStatus).mock.calls.length).toBeGreaterThan(before));
-    await act(async () => pending.resolve({ items: [buildEvent(51)], total: 51, limit: 50, offset: 50 } as never));
-    expect(await screen.findByText('已显示 51 / 共 51 条')).toBeInTheDocument();
+    await act(async () => pending.resolve({ items: [buildEvent(51)], partial: false, next_cursor: null } as never));
+    expect(await screen.findByText('已显示 51 条')).toBeInTheDocument();
   });
 
   it('shows the first load error when a refresh supersedes the initial request', async () => {
@@ -1585,25 +1573,131 @@ describe('MemorySourcesPage', () => {
 
   it('ignores an old load-more response after changing the search query', async () => {
     const firstPage = Array.from({ length: 50 }, (_, index) => buildEvent(index + 1));
-    let finishAppend!: (value: Awaited<ReturnType<typeof memoryApi.getL1Events>>) => void;
-    const pendingAppend = new Promise<Awaited<ReturnType<typeof memoryApi.getL1Events>>>((resolve) => { finishAppend = resolve; });
-    vi.mocked(memoryApi.getL1Events).mockImplementation(async (params) => {
-      if (params?.offset === 50) return pendingAppend;
-      if (params?.query) return { items: [buildEvent(91, { content: 'Current search result' })], total: 1, limit: 50, offset: 0 } as never;
-      return { items: firstPage, total: 75, limit: 50, offset: 0 } as never;
+    let finishAppend!: (value: Awaited<ReturnType<typeof memoryApi.getSourceRecords>>) => void;
+    const pendingAppend = new Promise<Awaited<ReturnType<typeof memoryApi.getSourceRecords>>>((resolve) => { finishAppend = resolve; });
+    vi.mocked(memoryApi.getSourceRecords).mockImplementation(async (params) => {
+      if (params?.cursor === 'page2') return pendingAppend;
+      if (params?.query) return { items: [buildEvent(91, { content: 'Current search result' })], partial: false, next_cursor: null } as never;
+      return { items: firstPage, partial: false, next_cursor: 'page2' } as never;
     });
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={['/memory/sources/chrome_history']}><Routes>
       <Route path="/memory/sources/:sourceName" element={<MemorySourceDetailPage />} />
     </Routes></MemoryRouter>);
-    await screen.findByText('已显示 50 / 共 75 条');
+    await screen.findByText('已显示 50 条');
     await user.click(screen.getByRole('button', { name: '加载更多' }));
     await user.type(screen.getByPlaceholderText('搜索内容'), 'current');
     await user.click(screen.getByRole('button', { name: '搜索' }));
     await screen.findByText('Current search result');
-    await act(async () => { finishAppend({ items: [buildEvent(75)], total: 75, limit: 50, offset: 50 } as never); });
+    await act(async () => { finishAppend({ items: [buildEvent(75)], partial: false, next_cursor: null } as never); });
     expect(screen.getByText('Current search result')).toBeInTheDocument();
     expect(screen.queryByText('Chrome event 75')).not.toBeInTheDocument();
-    expect(screen.getByText('已显示 1 / 共 1 条')).toBeInTheDocument();
+    expect(screen.getByText('已显示 1 条')).toBeInTheDocument();
+  });
+});
+
+describe('source media through the detail route', () => {
+  const ticket = (ref: string) => ({
+    success: true, message: 'ok',
+    data: { access_url: '/api/timeline/asset/' + encodeURIComponent(ref) + '?resource_ticket=issued', expires_at_ms: Date.now() + 60_000 },
+  });
+  const photo = (id: string, title: string) => ({
+    ...buildEvent(1), event_id: id, content: title,
+    metadata_json: { source_connection_id: id },
+    presentation: {
+      kind: 'photo' as const,
+      image: { event_id: id, source: 'chrome_history', connection_id: id, asset_ref: 'source-object://' + id + '.' + 'a'.repeat(64) },
+    },
+  });
+  const home = photo('chrome-home', 'Home bridge');
+  const work = photo('chrome-work', 'Work hall');
+  const requests: string[] = [];
+  const accountSwitch = (name: string) => screen.findByRole('switch', { name: '显示「' + name + '」的图片' });
+
+  beforeEach(() => {
+    setCenterStorageScope('media-tests', 'source-epoch');
+    centerLocalStorage().clear();
+    clearPrivateResourceAccessCache();
+    requests.length = 0;
+    vi.spyOn(api, 'post').mockImplementation(async (path, body) => {
+      if (path !== '/private-resource-tickets' || !body || typeof body !== 'object' || !('asset_ref' in body)) {
+        throw new Error('Unexpected resource request');
+      }
+      requests.push(String(body.asset_ref));
+      return ticket(String(body.asset_ref));
+    });
+    vi.mocked(sourcesApi.getStatus).mockResolvedValue(multiAccountPayload() as never);
+    vi.mocked(memoryApi.getSourceRecords).mockImplementation(async ({ source_connection_id: account }) => ({
+      items: [home, work].filter(item => !account || item.event_id === account),
+      partial: false, next_cursor: null,
+    }));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearPrivateResourceAccessCache();
+    centerLocalStorage().clear();
+  });
+
+  it('requires independent grants, restricts requests to the chosen account and drops a revoked preview', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    expect(await accountSwitch('Home')).not.toBeChecked();
+    expect(requests).toEqual([]);
+    await user.click(await accountSwitch('Home'));
+    const ref = home.presentation.image.asset_ref;
+    await waitFor(() => expect(requests).toEqual(['thumbnail://256/' + ref]));
+    expect(await accountSwitch('Work')).not.toBeChecked();
+    await user.click(screen.getByText('有图记录 · 1'));
+    expect(screen.queryByText('Work hall')).toBeNull();
+    await user.click(screen.getByRole('button', { name: '查看图片 · Home bridge' }));
+    const viewer = await screen.findByRole('dialog');
+    expect(within(viewer).getByText('查看原始记录')).toBeVisible();
+    expect(requests).toContain(ref);
+    act(() => {
+      centerLocalStorage().clear();
+      window.dispatchEvent(new Event('storage'));
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
+    await chooseConnection(user, 'Work');
+    expect(await accountSwitch('Work')).not.toBeChecked();
+    expect(screen.queryByText('Home bridge')).toBeNull();
+    expect(requests.every(item => item.endsWith(ref))).toBe(true);
+    await user.click(await accountSwitch('Work'));
+    await waitFor(() => expect(requests).toContain('thumbnail://256/' + work.presentation.image.asset_ref));
+    await user.click(await accountSwitch('Work'));
+    expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
+  });
+
+  it('closes the viewer immediately on invalidation and drops a deleted record on refresh', async () => {
+    const user = userEvent.setup();
+    renderDetail('?connection=chrome-home');
+    await user.click(await accountSwitch('Home'));
+    await user.click(screen.getByRole('button', { name: '查看图片 · Home bridge' }));
+    await screen.findByRole('dialog');
+    vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({ items: [], partial: false, next_cursor: null });
+    act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'memory' } })));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('Home bridge')).toBeNull(), { timeout: 3000 });
+    expect(await accountSwitch('Home')).toBeChecked();
+    await user.click(await accountSwitch('Home'));
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('degrades to metadata on ticket refusal and requires fresh consent after a connection revision', async () => {
+    const user = userEvent.setup();
+    renderDetail('?connection=chrome-home');
+    vi.mocked(api.post).mockRejectedValueOnce(new Error('Access denied'));
+    await user.click(await accountSwitch('Home'));
+    expect(await screen.findByText('图片不可用')).toBeVisible();
+    expect(screen.getByText('Home bridge')).toBeVisible();
+    expect(screen.queryByText('有图记录 · 1')).toBeNull();
+    const payload = multiAccountPayload();
+    payload.sources[1] = { ...payload.sources[1], connection_revision: 25 };
+    vi.mocked(sourcesApi.getStatus).mockResolvedValue(payload as never);
+    act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED, { detail: { resource: 'plugins' } })));
+    await waitFor(async () => expect(await accountSwitch('Home')).not.toBeChecked(), { timeout: 3000 });
+    expect(requests).toEqual([]);
   });
 });

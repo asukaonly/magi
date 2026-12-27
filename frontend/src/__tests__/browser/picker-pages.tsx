@@ -44,7 +44,7 @@ memoryApi.getDashboard = async () => ({
   deltas: { today: { stored_records: 0, l1_events: 0, l2_assertions: 0, l3_summaries: 0, disk_usage_bytes: null } },
   pending_assertions: { items: [], total: 0, limit: 8, offset: 0 },
 });
-memoryApi.getL1Events = async () => ({ items: [], total: 0, limit: 50, offset: 0 });
+memoryApi.getSourceRecords = async () => ({ items: [], partial: false, next_cursor: null });
 sourcesApi.getTodaySummary = async () => ({ date: '2026-12-19', weekday: 6, sources: [] });
 sourcesApi.getStatus = async () => ({ sources: [{
   source_name: 'chrome_history', contribution_id: 'chrome_history', plugin_id: 'chrome-history',

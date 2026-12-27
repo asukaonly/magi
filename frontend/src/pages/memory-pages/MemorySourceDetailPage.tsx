@@ -42,9 +42,9 @@ import {
   memoryApi,
   type ForgetSourcePreview,
   type L1Event,
-  type L1EventQueryParams,
   type MemoryDashboard,
 } from '@/api/modules/memory';
+import { useSourceHistory } from './sources/useSourceHistory';
 import { pluginsApi } from '@/api/modules/plugins';
 import { mergeConnectionSettings } from '@/utils/plugin-connection-settings';
 import {
@@ -230,75 +230,6 @@ const sourceEnabledSettingKey = (
   source?.fields.find((field) => field.key.endsWith('.enabled'))?.key
   ?? `sources.${sourceName}.enabled`
 );
-
-const SOURCE_DETAIL_PAGE_SIZE = 50;
-
-const parseDateString = (value: string): Date => {
-  const [year, month, day] = value.split('-').map((part) => Number.parseInt(part, 10));
-  if (!year || !month || !day) {
-    return new Date();
-  }
-  return new Date(year, month - 1, day);
-};
-
-const formatDateString = (date: Date): string => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-const shiftDateString = (value: string, offsetDays: number): string => {
-  const date = parseDateString(value);
-  date.setDate(date.getDate() + offsetDays);
-  return formatDateString(date);
-};
-
-const buildSourceDetailEventParams = ({
-  sourceName,
-  timeRange,
-  query,
-  anchorDate,
-  customStartDate,
-  customEndDate,
-  offset,
-}: {
-  sourceName: string;
-  timeRange: SourceDetailTimeRange;
-  query: string;
-  anchorDate: string;
-  customStartDate: string;
-  customEndDate: string;
-  offset: number;
-}): L1EventQueryParams => {
-  const params: L1EventQueryParams = {
-    source: sourceName,
-    limit: SOURCE_DETAIL_PAGE_SIZE,
-    offset,
-  };
-  if (timeRange === 'today') {
-    params.start_date = anchorDate;
-    params.end_date = anchorDate;
-  } else if (timeRange === 'last7Days') {
-    params.start_date = shiftDateString(anchorDate, -6);
-    params.end_date = anchorDate;
-  } else if (timeRange === 'last30Days') {
-    params.start_date = shiftDateString(anchorDate, -29);
-    params.end_date = anchorDate;
-  } else if (timeRange === 'custom') {
-    if (customStartDate) {
-      params.start_date = customStartDate;
-    }
-    if (customEndDate) {
-      params.end_date = customEndDate;
-    }
-  }
-  const normalizedQuery = query.trim();
-  if (normalizedQuery) {
-    params.query = normalizedQuery;
-  }
-  return params;
-};
 
 function MemorySourcesError() {
   const { t } = useTranslation('app');
@@ -519,11 +450,7 @@ export const MemorySourceDetailPage = () => {
   const [dashboard, setDashboard] = useState<MemoryDashboard | null>(null);
   const [sourceStatus, setSourceStatus] = useState<SourceStatusResponse | null>(null);
   const [todaySummary, setTodaySummary] = useState<SourceTodaySummaryResponse | null>(null);
-  const [events, setEvents] = useState<L1Event[]>([]);
-  const [eventsTotal, setEventsTotal] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [eventsLoading, setEventsLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [metadataReady, setMetadataReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [backfillDialogOpen, setBackfillDialogOpen] = useState(false);
@@ -541,7 +468,6 @@ export const MemorySourceDetailPage = () => {
   const [query, setQuery] = useState('');
   const actionGenerationRef = useRef(0);
   const metadataRequestRef = useRef(0);
-  const eventsRequestRef = useRef(0);
   useEffect(() => {
     actionGenerationRef.current += 1;
     setTogglingEnabled(false);
@@ -576,6 +502,7 @@ export const MemorySourceDetailPage = () => {
       setTodaySummary(todayPayload);
       setMetadataReady(true);
     } catch (err) {
+      if (active() && silent) setSourceStatus(null);
       if (active() && !silent) {
         setError(err instanceof Error ? err.message : String(err));
         setMetadataReady(false);
@@ -587,59 +514,10 @@ export const MemorySourceDetailPage = () => {
     }
   }, []);
 
-  const loadedEventCount = useRef(0);
-  const loadEvents = useCallback(async (options?: {
-    offset?: number;
-    silent?: boolean;
-    append?: boolean;
-    cancelledRef?: { cancelled: boolean };
-    isCurrent?: () => boolean;
-  }) => {
-    const request = ++eventsRequestRef.current;
-    const active = () => !options?.cancelledRef?.cancelled && (options?.isCurrent?.() ?? true) && eventsRequestRef.current === request;
-    const offset = options?.offset ?? 0;
-    const append = Boolean(options?.append);
-    if (append) {
-      setLoadingMore(true);
-    } else if (!options?.silent) {
-      setLoadingMore(false);
-      setEventsLoading(true);
-    }
-    if (!options?.silent) setError(null);
-    try {
-      const nextEvents: L1Event[] = [];
-      const targetSize = options?.silent ? Math.max(1, loadedEventCount.current) : 1;
-      let total = 0;
-      do {
-        const eventsPayload = await memoryApi.getL1Events(buildSourceDetailEventParams({
-          sourceName, timeRange, query,
-          anchorDate: todaySummary?.date || formatDateString(new Date()),
-          customStartDate: customDateRange.start, customEndDate: customDateRange.end,
-          offset: offset + nextEvents.length,
-        }));
-        if (!active()) return;
-        const page = eventsPayload.items || [];
-        nextEvents.push(...page);
-        total = eventsPayload.total ?? nextEvents.length;
-        if (!page.length) break;
-      } while (nextEvents.length < targetSize && offset + nextEvents.length < total);
-      loadedEventCount.current = offset + nextEvents.length;
-      setEvents((current) => (append ? [...current, ...nextEvents] : nextEvents));
-      setEventsTotal(total);
-    } catch (err) {
-      if (active() && !options?.silent) {
-        setError(err instanceof Error ? err.message : String(err));
-      }
-    } finally {
-      if (active()) {
-        if (append) {
-          setLoadingMore(false);
-        } else {
-          setEventsLoading(false);
-        }
-      }
-    }
-  }, [sourceName, timeRange, query, todaySummary?.date, customDateRange.start, customDateRange.end]);
+  const history = useSourceHistory({
+    sourceName, connection: selectedConnectionId, timeRange, query, anchorDate: todaySummary?.date,
+    customStartDate: customDateRange.start, customEndDate: customDateRange.end, enabled: metadataReady,
+  });
 
   useEffect(() => {
     const cancelledRef = { cancelled: false };
@@ -650,22 +528,10 @@ export const MemorySourceDetailPage = () => {
     };
   }, [sourceName, loadMetadata]);
 
-  useEffect(() => {
-    if (!metadataReady) {
-      return undefined;
-    }
-    const cancelledRef = { cancelled: false };
-    void loadEvents({ cancelledRef });
-    return () => {
-      cancelledRef.cancelled = true;
-      eventsRequestRef.current += 1;
-    };
-  }, [metadataReady, loadEvents]);
-
   useCenterRefresh(() => Promise.all([
     loadMetadata(undefined, metadataReady),
-    metadataReady && !eventsLoading && !loadingMore ? loadEvents({ silent: true }) : Promise.resolve(),
-  ]), ["memory","sources","plugins"]);
+    history.refresh(),
+  ]), ['memory', 'sources', 'plugins', 'chat']);
 
   const rows = useMemo(
     () => buildSourceLedgerRows(dashboard?.source_counts ?? null, sourceStatus, t),
@@ -711,7 +577,7 @@ export const MemorySourceDetailPage = () => {
       if (source.sync_activity?.mode === 'backfill') notifyBackfillResult(source, row.label, t);
       const generation = actionGenerationRef.current;
       const isCurrent = () => actionGenerationRef.current === generation;
-      await Promise.all([loadMetadata(undefined, true, isCurrent), loadEvents({ isCurrent })]);
+      await Promise.all([loadMetadata(undefined, true, isCurrent), history.refresh()]);
     },
   });
   const sourceSyncActivity = sync.source?.sync_activity;
@@ -719,7 +585,6 @@ export const MemorySourceDetailPage = () => {
   const backfilling = sync.submitting === 'backfill';
   const activeBackfill = sync.busy === 'backfill';
   const todayCount = getTodayCountMap(todaySummary).get(normalizeSourceKey(row.key)) || 0;
-  const hasMore = events.length < eventsTotal;
 
   const handleSync = async () => {
     if (!selectedSource) return;
@@ -827,10 +692,6 @@ export const MemorySourceDetailPage = () => {
     setTimeRange('custom');
   };
 
-  const handleLoadMore = () => {
-    void loadEvents({ offset: events.length, append: true });
-  };
-
   const handleConfirmForgetEvent = async () => {
     if (!eventToForget) return;
     const targetId = eventToForget.event_id;
@@ -840,12 +701,7 @@ export const MemorySourceDetailPage = () => {
     try {
       await memoryApi.deleteL1Event(targetId);
       if (!isCurrent()) return;
-      eventsRequestRef.current += 1;
-      setEventsLoading(false);
-      setLoadingMore(false);
-      setEvents((current) => current.filter((item) => item.event_id !== targetId));
-      setEventsTotal((current) => Math.max(0, current - 1));
-      loadedEventCount.current = Math.max(0, loadedEventCount.current - 1);
+      history.remove(targetId);
       setEventToForget(null);
       toast.success(t('memory.sourcesPage.feedback.forgetEventSuccess'));
       await loadMetadata(undefined, true, isCurrent);
@@ -866,11 +722,7 @@ export const MemorySourceDetailPage = () => {
     try {
       const result = await memoryApi.forgetSource(sourceName, clearConnectionId, clearPreview.preview_token);
       if (!isCurrent()) return;
-      eventsRequestRef.current += 1;
-      setLoadingMore(false);
-      setEvents([]);
-      setEventsTotal(0);
-      loadedEventCount.current = 0;
+      history.remove();
       const totalDeleted = result.l1_events_deleted + result.archived_events_deleted;
       setClearDialogScope(null);
       toast.success(t('memory.sourcesPage.feedback.clearRecordsSuccess', {
@@ -879,7 +731,7 @@ export const MemorySourceDetailPage = () => {
       }));
       const generation = actionGenerationRef.current;
       const samePage = () => generation === actionGenerationRef.current;
-      await Promise.all([loadMetadata(undefined, true, samePage), loadEvents({ isCurrent: samePage })]);
+      await Promise.all([loadMetadata(undefined, true, samePage), history.refresh()]);
     } catch (err) {
       if (!isCurrent()) return;
       setClearPreview(null);
@@ -957,11 +809,18 @@ export const MemorySourceDetailPage = () => {
             } : undefined}
           /> : null}
           <SourceRecentEvents
-            events={events}
-            total={eventsTotal}
-            loading={eventsLoading}
-            loadingMore={loadingMore}
-            hasMore={hasMore}
+            key={JSON.stringify([sourceName, selectedConnectionId])}
+            events={history.records}
+            source={sourceName}
+            connection={selectedConnectionId}
+            connections={sourceConnections}
+            verified={history.verified}
+            loading={history.loading}
+            loadingMore={history.loadingMore}
+            hasMore={history.hasMore}
+            partial={history.partial}
+            failed={history.failed}
+            retry={history.refresh}
             timeRange={timeRange}
             customStartDate={customDateRange.start}
             customEndDate={customDateRange.end}
@@ -970,7 +829,7 @@ export const MemorySourceDetailPage = () => {
             onApplyCustomRange={handleApplyCustomRange}
             onQueryDraftChange={setQueryDraft}
             onSearch={handleSearch}
-            onLoadMore={handleLoadMore}
+            onLoadMore={history.loadMore}
             onRequestForgetEvent={setEventToForget}
           />
           {selectedSource ? <SourceSyncHistory

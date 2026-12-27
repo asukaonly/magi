@@ -90,7 +90,7 @@ function Preview({ id, src, record, grid, visit, framing, onError }: PreviewProp
     <Button type="button" variant="ghost" data-demo-photo={!header ? id : undefined} data-demo-cover={header ? id : undefined}
       aria-label={t('photos.preview', { alt })}
       className={cn('h-auto cursor-zoom-in overflow-hidden p-0 hover:ring-2 hover:ring-ring/60',
-        header ? 'size-full rounded-[inherit]' : grid ? 'aspect-4/3 w-full' : record ? 'my-1 mr-2 w-12 shrink-0' : 'rounded-lg')}>
+        header ? 'size-full rounded-[inherit]' : grid ? 'aspect-4/3 w-full' : record ? 'my-1 w-12 shrink-0' : 'rounded-lg')}>
       <img src={src} loading="lazy" decoding="async" width={1100} height={825}
         className={header ? experienceHeaderCoverClass : record ? 'aspect-4/3 w-full object-cover' : experiencePhotoClass}
         style={framing === 'side' ? { objectFit: 'contain' } : header ? { objectPosition: `50% ${framing}%` } : undefined}

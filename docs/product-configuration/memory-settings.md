@@ -111,6 +111,24 @@ and shows their most recent event time. A failed status read leaves every
 source's status and sync time unknown, including built-in streams. Source totals
 aggregate all connections. Account-specific names, batch sizes and sync
 timestamps appear only when one connection owns the row.
+
+In a source detail view, the summary still covers the source. Selecting an
+account scopes the record feed, future cursors and actions to that connection.
+Clearing the selection restores the combined feed. Report the number of
+loaded originals separately from aggregate counts. A change of scope retires
+old responses. Refresh the visible depth with fresh continuations after a
+source change. Reopen a record by event ID through the ordinary evidence viewer.
+
+The [source record projection](../plugin-extension-architecture.md) supplies
+photo, music and web fields. The host renders the list, gallery and preview.
+Web destinations open only on explicit request. Source preview preferences
+are off by default and independent of the experience reader. Save consent
+on this device for the current center epoch, profile, source, plugin,
+connection and connection revision. Allow revocation even when the
+connection or image is no longer available. An opt-in does not grant OS
+or plugin access. Fetch only visible thumbnails, requesting the full image
+when the user opens it. Drop open media on a binding or access change.
+Keep authorized text readable when images are unavailable.
 Processing status remains visible before the first memory is stored, and refreshing
 unavailable status does not replay failed jobs.
 

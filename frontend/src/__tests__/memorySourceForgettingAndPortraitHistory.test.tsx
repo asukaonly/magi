@@ -30,7 +30,7 @@ vi.mock('@/hooks/useInstallableSources', () => ({
 vi.mock('@/api/modules/memory', () => ({
   memoryApi: {
     getDashboard: vi.fn(),
-    getL1Events: vi.fn(),
+    getSourceRecords: vi.fn(),
     deleteL1Event: vi.fn(),
     forgetSource: vi.fn(),
     previewForgetSource: vi.fn(),
@@ -98,7 +98,7 @@ describe('P1-D1 source detail forgetting and portrait correction history', () =>
       source_counts: [{ source: 'chrome_history', count: 2, last_event_at: 1_760_000_000 }],
       pending_items: [],
     } as never);
-    vi.mocked(memoryApi.getL1Events).mockResolvedValue({
+    vi.mocked(memoryApi.getSourceRecords).mockResolvedValue({
       items: [
         {
           event_id: 'evt-chrome-1',
@@ -117,7 +117,7 @@ describe('P1-D1 source detail forgetting and portrait correction history', () =>
           metadata_json: {},
         },
       ],
-      total: 2,
+      partial: false, next_cursor: null,
     } as never);
     vi.mocked(memoryApi.deleteL1Event).mockResolvedValue({
       event_id: 'evt-chrome-1',
