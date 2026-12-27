@@ -1,3 +1,5 @@
+import { cn } from '@/lib/utils';
+
 export const assistantNameClass =
   'text-[12.5px] font-medium text-muted-foreground';
 
@@ -9,3 +11,19 @@ const composerCardClass =
 
 export const composerNoticeClass = `${composerCardClass} bg-[hsl(var(--composer-background))]`;
 export const composerSuggestionClass = `${composerCardClass} bg-[hsl(var(--composer-background)/0.88)] px-4 py-3`;
+
+export const userBubbleClass =
+  'w-fit max-w-full rounded-2xl rounded-tr-md bg-[hsl(var(--chat-user-background)/0.82)] px-4 py-2.5 text-[hsl(var(--chat-user-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--chat-user-border)/0.36)]';
+export const assistantBodyClass =
+  'w-full max-w-none bg-transparent py-0.5 text-foreground';
+export const assistantTextClass =
+  'max-w-none wrap-anywhere text-[15px] leading-7 text-current';
+export const userTextClass =
+  'm-0 whitespace-pre-wrap wrap-anywhere text-[14px] leading-6';
+export const composerFrameClass = cn(
+  'rounded-xl bg-[hsl(var(--composer-background))] transition-shadow duration-200',
+  'shadow-[0_2px_10px_-2px_hsl(var(--shadow-color)/0.05),inset_0_0_0_1px_hsl(var(--composer-border)/0.72)]',
+  'focus-within:shadow-[0_6px_20px_-4px_hsl(var(--shadow-color)/0.08),inset_0_0_0_1px_hsl(var(--ring))]',
+  'dark:shadow-[0_6px_21px_hsl(var(--shadow-color)/0.08),inset_0_0_0_1px_hsl(var(--composer-border))]',
+  'dark:focus-within:shadow-[0_6px_21px_hsl(var(--shadow-color)/0.12),inset_0_0_0_1px_hsl(var(--ring)/0.75)]',
+);
