@@ -18,6 +18,9 @@ logger = get_logger(__name__)
 
 _FIRST_CONTEXT_PROJECTION_CONFIRM_TIMEOUT_SECONDS = 1.0
 _FIRST_CONTEXT_PROJECTION_CONFIRM_INTERVAL_SECONDS = 0.02
+# First-run storage initialization can overlap the first guided submission.
+# Recovery and ordinary receipt probes retain their own shorter budgets.
+GUIDED_PROJECTION_TIMEOUT_SECONDS = 4.0
 
 
 def extract_chat_projection_metadata(metadata: dict[str, Any]) -> dict[str, Any]:
@@ -58,6 +61,7 @@ async def wait_for_chat_memory_projection(
     has_projection_job = getattr(l2_store, "has_projection_job", None)
     timeout = _FIRST_CONTEXT_PROJECTION_CONFIRM_TIMEOUT_SECONDS if timeout_seconds is None else max(0.0, timeout_seconds)
     deadline = time.monotonic() + timeout
+    interval = _FIRST_CONTEXT_PROJECTION_CONFIRM_INTERVAL_SECONDS
     while True:
         event_id = await finder(
             source="chat",
@@ -80,9 +84,12 @@ async def wait_for_chat_memory_projection(
                     return False
                 if await has_projection_job(event_id=event_id):
                     return True
-        if time.monotonic() >= deadline:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
             return False
-        await asyncio.sleep(_FIRST_CONTEXT_PROJECTION_CONFIRM_INTERVAL_SECONDS)
+        await asyncio.sleep(min(interval, remaining))
+        if timeout > _FIRST_CONTEXT_PROJECTION_CONFIRM_TIMEOUT_SECONDS:
+            interval = min(0.1, interval * 2)
 
 
 def _event_requires_l2_projection(memory_event: MemoryEvent) -> bool:

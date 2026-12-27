@@ -46,6 +46,7 @@ from .contracts import (
     CHAT_DELIVERY_STATE_READY,
     CHAT_DELIVERY_STATE_TERMINAL,
 )
+from .first_context_projection import GUIDED_PROJECTION_TIMEOUT_SECONDS
 from .ingress_delivery import (
     _build_successful_dispatch_outcome,
     _delivery_state_failed_outcome,
@@ -287,7 +288,10 @@ async def _deliver_accepted_turn(
     # Never block admission, or prolong the window on an already queued retry.
     with ExitStack() as rollback:
         if persisted.delivery_state == CHAT_DELIVERY_STATE_READY:
-            reservation = reserve_foreground(LLMScenario.CORE, ttl_seconds=2.0)
+            guided = submission.interaction_kind == FIRST_CONTEXT_STORY_INTERACTION_KIND
+            reservation = reserve_foreground(
+                LLMScenario.CORE, ttl_seconds=GUIDED_PROJECTION_TIMEOUT_SECONDS + 1.0 if guided else 2.0,
+            )
             rollback.callback(reservation.release)
         if not persisted.projection_completed:
             projection_confirmed, projection_error = await _project_user_message(submission, persisted)

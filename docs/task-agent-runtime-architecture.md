@@ -4,6 +4,10 @@ A user message enters through [chat ingress](../backend/src/magi/chat/ingress.py
 
 Before projection can wake background inference, a persisted turn ready for
 delivery signals up to two seconds of foreground demand for its core model.
+The first guided turn allows four seconds to observe the L1 receipt and
+required durable L2 job on cold storage, with a five-second demand signal.
+It exits on confirmation without waiting for extraction. A missing receipt
+still fails closed and can be retried with the same turn ID.
 The signal holds no permit or database lock. Failure before enqueue releases
 it, and retries of queued turns do not renew it. Memory still drains durable
 handoffs while a constrained shared model is busy, deferring automatic L2

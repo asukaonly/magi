@@ -2124,6 +2124,43 @@ async def test_first_context_projection_policy_error_stays_retriable(
 
 
 @pytest.mark.asyncio
+async def test_guided_turn_waits_for_slow_cold_write_and_durable_job(monkeypatch):
+    store, queue = _FakeChatStore(), _FakeRuntimeCommandQueue()
+    l1 = _ProjectionConfirmationL1(event_id=None, memory_event=object())
+    l2 = _ProjectionConfirmationL2([False, True])
+    clock = 0.0
+
+    async def advance(seconds):
+        nonlocal clock
+        assert not queue.commands
+        clock += seconds
+        if clock >= 1.6:
+            l1.event_id = "event-1"
+
+    monkeypatch.setattr(projection_confirmation, "time", SimpleNamespace(monotonic=lambda: clock))
+    monkeypatch.setattr(projection_confirmation, "asyncio", SimpleNamespace(sleep=advance))
+    monkeypatch.setattr(projection_confirmation, "_resolve_projection_memory", lambda: _confirmation_memory(l1=l1, l2=l2))
+    monkeypatch.setattr(projection_confirmation, "_memory_layer_enabled", lambda layer: True)
+    monkeypatch.setattr(projection_confirmation, "_event_requires_l2_projection", lambda event: True)
+    monkeypatch.setattr(service, "require_runtime_command_queue", lambda: queue)
+    monkeypatch.setattr(service, "get_chat_store", lambda: store)
+    monkeypatch.setattr(service, "_mark_first_context_bootstrap_started", AsyncMock(return_value=None))
+    reserve = Mock()
+    monkeypatch.setattr(service, "reserve_foreground", reserve)
+    outcome = await service.dispatch_user_message(
+        source="api", user_id="u1", message="I like jazz.", session_id="session-cold",
+        client_turn_id="turn-cold", interaction_kind="first_context_story",
+        first_context={
+            "question_id": "recent_feeling",
+            "question_text": "What small thing recently changed your mood, even a little?",
+        },
+    )
+    assert outcome.success and len(queue.commands) == 1
+    assert 1.6 <= clock < 2.0 and l2.calls == 2
+    reserve.assert_called_once_with(service.LLMScenario.CORE, ttl_seconds=5.0)
+
+
+@pytest.mark.asyncio
 async def test_first_context_async_publish_without_durable_l1_stays_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2138,11 +2175,7 @@ async def test_first_context_async_publish_without_durable_l1_stays_pending(
         lambda: _confirmation_memory(l1=l1, l2=_ProjectionConfirmationL2([False])),
     )
     monkeypatch.setattr(projection_confirmation, "_memory_layer_enabled", lambda layer: True)
-    monkeypatch.setattr(
-        projection_confirmation,
-        "_FIRST_CONTEXT_PROJECTION_CONFIRM_TIMEOUT_SECONDS",
-        0,
-    )
+    monkeypatch.setattr(ingress_delivery, "GUIDED_PROJECTION_TIMEOUT_SECONDS", 0)
 
     outcome = await service.dispatch_user_message(
         source="api",
