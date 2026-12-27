@@ -49,21 +49,25 @@ async def _resolve_new_turn_pending_interaction(
     metadata: dict[str, Any] | None,
 ) -> MessageDispatchOutcome | None:
     recall_feedback = RecallFeedbackRequest.from_value((metadata or {}).get("recall_feedback"))
-    if recall_feedback is not None or (metadata or {}).get("reply_feedback_scope") is not None:
+    reply_feedback = (metadata or {}).get("reply_feedback_scope") is not None
+    if recall_feedback is not None or reply_feedback:
         ask_state = _active_pending_ask_state(validated.session_id)
         if ask_state is not None:
             return MessageDispatchOutcome(
                 success=False,
                 user_id=user_id,
                 session_id=validated.session_id,
-                handled_as="recall_feedback",
+                handled_as="reply_feedback" if reply_feedback else "recall_feedback",
                 ask_request_id=ask_state.request_id,
-                error_code=RECALL_FEEDBACK_PENDING_ASK,
+                error_code="REPLY_FEEDBACK_PENDING_ASK" if reply_feedback else RECALL_FEEDBACK_PENDING_ASK,
                 error_message=t(
-                    "chat.dispatch.errors.recall_feedback_pending_ask",
+                    "chat.dispatch.errors.feedback_pending_ask" if reply_feedback
+                    else "chat.dispatch.errors.recall_feedback_pending_ask",
                     fallback="Answer the current question before rechecking an earlier reply.",
                 ),
             )
+        # Never reinterpret feedback as an answer to an ask that just arrived.
+        return None
     return await _resolve_pending_ask_response(
         user_id=user_id,
         session_id=validated.session_id,
