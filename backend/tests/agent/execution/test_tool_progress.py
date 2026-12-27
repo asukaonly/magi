@@ -73,3 +73,33 @@ def test_external_change_resets_prior_observations_without_treating_a_write_as_a
     )
     assert progress.observe([(stable_hash("edit"), write)], revision=1).unchanged == 0
     assert progress.observe([read], revision=1).novel == 1
+
+def test_request_tracing_cannot_disguise_a_spin_or_hide_business_evidence():
+    progress = ToolProgress()
+
+    def observe(sequence, **changes):
+        body = {
+            "request_id": f"req-{sequence}", "trace_id": f"trace-{sequence}",
+            "tool_call_id": sequence, "latency_ms": sequence * 2, "value": 42, **changes,
+        }
+        target, result = _read("same", body)
+        result.model_text = json.dumps(body)
+        batch = progress.observe([(target, result)], revision=1)
+        assert body["request_id"] == f"req-{sequence}"
+        assert json.loads(result.model_text) == body
+        return batch
+
+    assert [observe(i).response for i in range(4)] == ["continue", "continue", "redirect", "finalize"]
+    for key in ("version", "updated_at", "cursor", "task_id", "duration_ms"):
+        for sequence in (1, 2):
+            assert observe(sequence, **{key: sequence}).novel == 1
+    for request_id in ("order-42", "order-47"):
+        assert observe(3, record={"request_id": request_id}).novel == 1
+
+
+def test_distinct_text_observations_remain_distinct_even_when_data_is_identical():
+    progress = ToolProgress()
+    target, result = _read("same", {})
+    for text in ("{truncated", "ready", '{"code":"one"}', '{"code":"two"}'):
+        result.model_text = text
+        assert progress.observe([(target, result)], revision=1).novel == 1

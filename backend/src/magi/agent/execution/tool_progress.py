@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Iterable, Literal
 
@@ -20,6 +21,24 @@ _TRANSIENT = frozenset({
     "LLM_RATE_LIMIT", "RATE_LIMITED", "TIMEOUT", "TOOL_TIMEOUT", "TEMPORARILY_UNAVAILABLE", "WORKER_TIMEOUT",
 })
 _REVISITABLE = _TRANSIENT | {"NOT_FOUND", "FILE_NOT_FOUND"}
+_TRANSPORT_FIELDS = frozenset({"request_id", "trace_id", "tool_call_id", "latency_ms"})
+
+
+def _read_observation(value: Any) -> Any:
+    """Ignore top-level request diagnostics without altering evidence sent to the model."""
+    if isinstance(value, dict) and not _TRANSPORT_FIELDS.isdisjoint(value):
+        return {key: part for key, part in value.items() if key not in _TRANSPORT_FIELDS}
+    return value
+
+
+def _model_observation(text: str | None) -> Any:
+    """The same response may be mirrored in a JSON tool message."""
+    if text and text.lstrip().startswith("{"):
+        try:
+            return _read_observation(json.loads(text))
+        except (ValueError, RecursionError):
+            pass
+    return text
 
 
 def can_revisit_read(result: ToolCallResult) -> bool:
@@ -80,7 +99,7 @@ class ToolProgress:
                 )
             # A fresh call ID, duration or error description cannot establish progress.
             if result.success:
-                observation = stable_hash([target, "read", data, result.model_text])
+                observation = stable_hash([target, "read", _read_observation(data), _model_observation(result.model_text)])
             elif can_revisit_read(result):
                 # Ruling out a different candidate is useful even if every lookup missed.
                 waiting |= result.error_code in _TRANSIENT

@@ -1769,6 +1769,11 @@ unused releases, instruction version, stop reason, resumability and delivery
 independently. A resource-limited answer may end the loop with partial
 delivery. An execution result does not prove external delivery.
 
+For repeated reads, the comparison excludes the top-level transport fields
+`request_id`, `trace_id`, `tool_call_id` and `latency_ms` in the result and its JSON
+text. Nested record identities, page tokens, versions and substantive text
+are still evidence. The original tool response remains unchanged.
+
 Each finished tool batch emits one TOOL_PROGRESS event. The step owns the
 observation history. It counts distinct target and result pairs, including
 object revisions and pagination changes, and records repeated batches and

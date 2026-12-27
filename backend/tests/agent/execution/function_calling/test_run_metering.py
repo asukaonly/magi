@@ -51,6 +51,11 @@ class _Reads:
             return ToolResult(success=True, data={"status": "pending", "retryable": True})
         if self.case == "timeout":
             return ToolResult(success=False, error_code="TIMEOUT", error="Temporarily unavailable")
+        if self.case == "diagnostics":
+            return ToolResult(
+                success=True, data={"request_id": str(len(self.reads))},
+                model_text=json.dumps({"latency_ms": len(self.reads)}),
+            )
         if self.case == "versions":
             return ToolResult(success=True, data={"version": len(self.reads)})
         if self.case == "reindex" and len(self.reads) == 1:
@@ -78,6 +83,7 @@ class _Reads:
         ("blank", 30, 30, 0, 32, 1, (29, 1, 28)),
         ("parallel", 30, 30, 0, 32, 4, (9, 0, 32)),
         ("stuck", 30, 30, 0, 32, 1, (4, 1, 4)),
+        ("diagnostics", 60, None, 0, 62, 1, (4, 1, 4)),
         ("cycle", 30, 30, 0, 32, 1, (5, 1, 5)),
         ("poll", 30, 30, 0, 6, 1, (7, 0, 6)),
         ("timeout", 30, 30, 0, 32, 1, (7, 1, 7)),
@@ -114,7 +120,7 @@ async def test_meter_reconstructs_budget_without_private_data(
         for index in range(batch):
             key = len(dispatches) * batch + index
             path = key
-            if case in {"stuck", "poll", "timeout", "versions"}:
+            if case in {"stuck", "diagnostics", "poll", "timeout", "versions"}:
                 path = 1
             elif case in {"cycle", "reindex"}:
                 path = key % 2
@@ -156,7 +162,7 @@ async def test_meter_reconstructs_budget_without_private_data(
     assert last["branch_tool_results"] == len(reads)
     assert last["branch_tool_batches"] == len(progress)
     assert last["branch_retries"] == sum(row["attempt"] > 1 for row in attempts)
-    if case == "stuck":
+    if case in {"stuck", "diagnostics"}:
         assert [row["unchanged"] for row in progress] == list(range(len(reads)))
     elif case == "distinct_errors":
         assert all(row["unchanged"] == 0 for row in progress)
@@ -179,7 +185,7 @@ async def test_meter_reconstructs_budget_without_private_data(
         assert attempts[1]["attempt"] == 2 and attempts[1]["retry_reason"] == "blank_chat_retry"
         assert attempts[0]["decision_id"] == attempts[1]["decision_id"]
     if expected[1]:
-        if case in {"stuck", "cycle", "timeout"}:
+        if case in {"stuck", "diagnostics", "cycle", "timeout"}:
             assert last["stop_reason"] == "no_tool_progress"
             assert [r["response"] for r in progress].count("redirect") == 1
         else:
