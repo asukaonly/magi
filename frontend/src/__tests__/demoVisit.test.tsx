@@ -299,9 +299,10 @@ it.each([false, true])('offers cancel for slow launches and ignores late announc
   const startup = delayed<typeof launch>();
   invoke.mockImplementation(async (cmd: string) => cmd === 'start_demo_visit' ? startup.pending : undefined);
   const onExit = vi.fn();
+  const onOpened = vi.fn();
   vi.useFakeTimers();
   try {
-    render(<DemoVisit returnToSetup={returnToSetup} onExit={onExit} />);
+    render(<DemoVisit returnToSetup={returnToSetup} onExit={onExit} onOpened={onOpened} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(2999); });
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button')).toBeNull();
@@ -309,6 +310,7 @@ it.each([false, true])('offers cancel for slow launches and ignores late announc
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '取消' })); });
     expect(onExit).toHaveBeenCalledWith(returnToSetup ? 'location' : 'welcome');
     await act(async () => startup.finish(launch));
+    expect(onOpened).not.toHaveBeenCalled();
     expect(invoke).toHaveBeenCalledWith('stop_demo_visit', invoke.mock.calls[0][1]);
     expect(fetchSample).not.toHaveBeenCalled();
   } finally {

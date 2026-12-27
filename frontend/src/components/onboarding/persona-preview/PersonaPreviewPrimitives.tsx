@@ -20,7 +20,7 @@ export function PreviewAvatar({
 
   if (!url || failed) {
     return (
-      <div
+      <span
         className={cn(
           "flex shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground",
           boxClass,
@@ -28,7 +28,7 @@ export function PreviewAvatar({
         )}
       >
         {initial}
-      </div>
+      </span>
     );
   }
   return (

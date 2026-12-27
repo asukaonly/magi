@@ -289,6 +289,7 @@
     "starterPromptsLabel": "Opening questions",
     "createCustom": "Custom persona",
     "sampleCompanion": "From the sample",
+    "pickSampleCompanion": "Stay with {{name}}",
     "backToPicker": "Back to personas",
     "chatAction": "Chat with me",
     "profileAction": "View profile",
@@ -496,6 +497,8 @@
   "firstContext": {
     "kicker": "Before your first conversation · Entirely optional",
     "title": "How would you like Magi to start getting to know you?",
+    "afterSampleTitle": "Your first day with Magi",
+    "afterSampleBody": "The sample stays separate. Start with a few words or skip this step. You can add records later in Memory → Sources.",
     "body": "You can skip this step and add records later in Memory → Sources.",
     "routes": {
       "back": "Back to choices",

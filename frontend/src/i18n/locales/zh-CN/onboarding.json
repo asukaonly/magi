@@ -289,6 +289,7 @@
     "starterPromptsLabel": "试试开场问题",
     "createCustom": "自定义人格",
     "sampleCompanion": "示例空间中的人格",
+    "pickSampleCompanion": "继续使用{{name}}",
     "backToPicker": "返回人格列表",
     "chatAction": "和我聊聊",
     "profileAction": "看看简介",
@@ -496,6 +497,8 @@
   "firstContext": {
     "kicker": "第一次对话之前 · 完全可选",
     "title": "想让 Magi 从哪里开始认识你？",
+    "afterSampleTitle": "你和 Magi 的第一天，想从哪儿开始？",
+    "afterSampleBody": "示例记录没有带过来。可以先聊一句，也可以跳过，以后在「记忆 → 来源」添加记录。",
     "body": "这一步可以跳过。以后也能在「记忆 → 来源」添加记录。",
     "routes": {
       "back": "返回选择",

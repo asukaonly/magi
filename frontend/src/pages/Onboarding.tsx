@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
-import { useFirstPageReady } from '@/components/connections/firstConnectionHandoff';
+import { FirstConnectionHandoff, useFirstPageReady } from '@/components/connections/firstConnectionHandoff';
+import { SampleSetupScope, useSampleSetup } from '@/components/onboarding/SampleSetup';
 import OnboardingLoadError from '@/components/onboarding/OnboardingLoadError';
 import { PluginInstallPanel } from '@/components/plugins/PluginInstallPanel';
 import { PreAppTitleBarHost } from '@/components/layout/PreAppWindowFrame';
@@ -28,6 +29,8 @@ const withInitialLanguage = (config: SystemConfig): SystemConfig => {
 };
 
 const OnboardingPage: React.FC = () => {
+  const handoff = React.useContext(FirstConnectionHandoff);
+  const welcome = useSampleSetup();
   const [config, setConfig] = useState<SystemConfig | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const requestIdRef = useRef(0);
@@ -115,7 +118,7 @@ const OnboardingPage: React.FC = () => {
           className="relative min-h-0 flex-1 overflow-hidden"
           data-testid="onboarding-window-content"
         >
-          {content}
+          <SampleSetupScope initialSeen={!!handoff && welcome?.seen}>{content}</SampleSetupScope>
         </div>
       </PreAppTitleBarHost>
     </div>

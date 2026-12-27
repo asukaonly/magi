@@ -39,6 +39,7 @@ import { personasApi, type PersonalityConfig } from "@/api/modules/personas";
 import { pluginsApi } from "@/api/modules/plugins";
 import * as systemSuggestions from "@/api/modules/systemSuggestions";
 import OnboardingFlow from "@/components/onboarding/OnboardingFlow";
+import { SampleSetupScope } from "@/components/onboarding/SampleSetup";
 import { createFreeformPersona } from "@/components/personality/authoring/freeform";
 import type { DemoVisitProps } from '@/components/demo/visit';
 import { FIRST_CONTEXT_QUESTION_IDS } from "@/domain/chat/first-context";
@@ -61,8 +62,8 @@ vi.mock("react-router", () => ({
 }));
 
 vi.mock('@/components/demo/DemoVisit', () => ({
-  default: ({ onExit, returnToSetup }: DemoVisitProps) => (
-    <button onClick={() => onExit('location')}>{returnToSetup ? 'resume-setup' : 'start-setup'}</button>
+  default: ({ onExit, onOpened, returnToSetup }: DemoVisitProps) => (
+    <button onClick={() => { onOpened?.(); onExit('location'); }}>{returnToSetup ? 'resume-setup' : 'start-setup'}</button>
   ),
 }));
 
@@ -678,6 +679,20 @@ describe("OnboardingFlow (linear 5-step)", () => {
       "magi_language",
       "en",
     );
+  });
+
+  it('starts the reader’s own first day after visiting during setup and keeps all three choices', async () => {
+    const user = userEvent.setup();
+    render(<SampleSetupScope>
+      <OnboardingFlow initialConfig={{ ...DEFAULT_SYSTEM_CONFIG, revision: 'a'.repeat(64) }} />
+    </SampleSetupScope>);
+    await user.click(screen.getByRole('button', { name: 'sampleVisit.open' }));
+    await user.click(await screen.findByRole('button', { name: 'resume-setup' }));
+    await enterFirstContextStep(user);
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'firstContext.afterSampleTitle' })).toBeVisible());
+    for (const route of ['question', 'history', 'activity']) {
+      expect(screen.getByTestId('first-context-route-' + route)).toBeVisible();
+    }
   });
 
   it('reopens the sample in setup without saving, revealing or changing the current model draft', async () => {

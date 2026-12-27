@@ -10,7 +10,7 @@ import { DemoOpening } from './DemoOpening';
 import { DemoWorkspace } from './DemoWorkspace';
 import type { DemoVisitProps, Destination } from './visit';
 
-export default function DemoVisit({ onExit, returnToSetup = false, openingScreen }: DemoVisitProps) {
+export default function DemoVisit({ onExit, onOpened, returnToSetup = false, openingScreen }: DemoVisitProps) {
   const { t } = useTranslation('demo');
   const { t: setupT } = useTranslation('onboarding');
   const [confirmSetup, setConfirmSetup] = useState(false);
@@ -23,6 +23,10 @@ export default function DemoVisit({ onExit, returnToSetup = false, openingScreen
     // The private loopback server remains reachable without an internet connection.
     defaultOptions: { queries: { networkMode: 'always', retry: false, staleTime: Infinity, refetchOnWindowFocus: false } },
   }));
+
+  useEffect(() => {
+    if (session) onOpened?.();
+  }, [session, onOpened]);
 
   useEffect(() => {
     let active = true;

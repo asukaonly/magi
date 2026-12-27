@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import type { LanguageCode } from "@/api/modules/config";
 import { toI18nLanguage } from "@/utils/language";
 import { isDemoCompanion } from "@/runtime/demo/companion";
+import { useSampleSetup } from "../SampleSetup";
 import type { RailItem } from "./personaPreviewModel";
 import { PreviewAvatar } from "./PersonaPreviewPrimitives";
 
@@ -33,6 +34,7 @@ export function PersonaPicker({
 }: PersonaPickerProps): JSX.Element {
   const { t } = useTranslation("onboarding");
   const pickerId = useId();
+  const afterSample = useSampleSetup()?.seen;
 
   return (
     <motion.div
@@ -74,8 +76,30 @@ export function PersonaPicker({
                 aria-describedby={sampleId ? `${descriptionId} ${sampleId}` : descriptionId}
                 disabled={disabled}
                 onClick={() => onSelect(item.slug)}
-                className="absolute inset-0 rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-              />
+                className="w-full before:absolute before:inset-0 before:rounded-xl focus-visible:outline-hidden focus-visible:before:ring-2 focus-visible:before:ring-ring"
+              >
+                <span className="relative flex w-full flex-col items-center gap-1.5">
+                  <PreviewAvatar name={item.name} avatar={item.avatar} size="lg" />
+                  <span lang={lang} id={nameId} className="w-full truncate text-sm font-semibold text-foreground">
+                    {item.name}
+                  </span>
+                  <span
+                    id={descriptionId}
+                    lang={lang}
+                    className={cn("min-h-5 w-full wrap-anywhere text-xs leading-5 text-muted-foreground", item.isCustom && "line-clamp-2")}
+                  >
+                    {item.description}
+                  </span>
+                  {sampleId && (
+                    <span id={sampleId} className={cn("max-w-full rounded-full px-2.5 py-0.5 text-xs",
+                      afterSample && !selected ? "bg-accent text-accent-foreground" : "bg-muted text-muted-foreground")}>
+                      {afterSample && !selected
+                        ? t("personaPreview.pickSampleCompanion", { name: item.name })
+                        : t("personaPreview.sampleCompanion")}
+                    </span>
+                  )}
+                </span>
+              </button>
               {selected ? (
                 <span
                   aria-hidden="true"
@@ -84,28 +108,6 @@ export function PersonaPicker({
                   <Check className="h-3 w-3" />
                 </span>
               ) : null}
-              <span className="pointer-events-none flex w-full flex-col items-center gap-1.5">
-                <PreviewAvatar
-                  name={item.name}
-                  avatar={item.avatar}
-                  size="lg"
-                />
-                <span lang={lang} id={nameId} className="w-full truncate text-sm font-semibold text-foreground">
-                  {item.name}
-                </span>
-                <span
-                  id={descriptionId}
-                  lang={lang}
-                  className={cn("min-h-5 w-full wrap-anywhere text-xs leading-5 text-muted-foreground", item.isCustom && "line-clamp-2")}
-                >
-                  {item.description}
-                </span>
-                {sampleId && (
-                  <span id={sampleId} className="max-w-full rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
-                    {t("personaPreview.sampleCompanion")}
-                  </span>
-                )}
-              </span>
               <div className="relative mt-auto flex flex-wrap justify-center gap-1">
                 {(["chat", "profile"] as const).map((mode) => (
                   <Button

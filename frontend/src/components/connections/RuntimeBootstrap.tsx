@@ -5,6 +5,7 @@ import { APP_EVENTS } from '@/constants/events';
 import { setCenterStorageScope } from '@/runtime/center-storage';
 import { recoverPendingCenterMaintenance } from '@/hooks/clearAllMemory';
 import { ConnectionOnboarding } from '@/components/onboarding/ConnectionOnboarding';
+import { SampleSetupScope } from '@/components/onboarding/SampleSetup';
 import { connectionErrorKey } from '@/components/connections/connectionErrors';
 import { listConnectionProfiles, selectConnectionProfile, type ConnectionProfile } from '@/runtime/connections';
 import { FirstConnectionHandoff } from './firstConnectionHandoff';
@@ -267,7 +268,7 @@ export const RuntimeBootstrap: React.FC = () => {
   }, [diagnostics?.logExcerpt, error]);
 
   if (connectionEntry || ready) {
-    return <>
+    return <SampleSetupScope>
       {connectionEntry && <PreAppWindowFrame>
         <ConnectionOnboarding
           initialStep={connectionEntry}
@@ -285,7 +286,7 @@ export const RuntimeBootstrap: React.FC = () => {
           <div hidden={Boolean(connectionEntry)}><App /></div>
         </FirstConnectionHandoff.Provider>
       </CenterMaintenanceBoundary>}
-    </>;
+    </SampleSetupScope>;
   }
 
   if (offlineOpen && offline) return <PreAppWindowFrame><OfflineChatView

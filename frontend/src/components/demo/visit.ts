@@ -25,6 +25,7 @@ export interface ReaderProps {
 export type Destination = 'welcome' | 'location';
 export interface DemoVisitProps {
   onExit: (target: Destination) => void;
+  onOpened?: () => void;
   returnToSetup?: boolean;
   openingScreen?: (status: ReactNode) => ReactNode;
 }

@@ -20,7 +20,17 @@ vi.mock('@/components/plugins/PluginRequestRecoveryDialog', () => ({ PluginReque
 vi.mock('@/components/plugins/PluginInstallPanel', () => ({ PluginInstallPanel: () => null }));
 vi.mock('@/components/ui/sonner', () => ({ AppToaster: () => null }));
 vi.mock('@/components/layout/MainLayout', () => ({ default: () => <main>Connected app</main> }));
-vi.mock('@/components/onboarding/OnboardingFlow', () => ({ default: () => <main>Model setup</main> }));
+vi.mock('@/components/onboarding/OnboardingFlow', async () => {
+  const { useSampleSetup } = await import('@/components/onboarding/SampleSetup');
+  function SetupPage() {
+    return <main>{useSampleSetup()?.seen ? 'Setup after sample' : 'Model setup'}</main>;
+  }
+  return { default: SetupPage };
+});
+vi.mock('@/components/demo/DemoVisit', () => ({
+  default: ({ onOpened, onExit }: import('@/components/demo/visit').DemoVisitProps) =>
+    <button onClick={() => { onOpened?.(); onExit('location'); }}>Start setup</button>,
+}));
 
 const serverId = 'cde1b1d1-7f23-4b95-a5d4-04e84d209af0';
 const local = { id: 'local', mode: 'local' };
@@ -78,6 +88,19 @@ describe('first connection handoff', () => {
   });
 
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+  it('carries a viewed sample across the first redirect without writing its state to a profile', async () => {
+    const { RuntimeBootstrap } = await import('@/components/connections/RuntimeBootstrap');
+    render(<RuntimeBootstrap />);
+    fireEvent.click(await screen.findByRole('button', { name: 'welcome.trySample' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Start setup' }));
+    const next = screen.getByRole('button', { name: 'actions.next' });
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next);
+    expect(await screen.findByText('Setup after sample')).toBeVisible();
+    expect(invoke.mock.calls.find(([name]) => name === 'select_connection_profile')?.[1]).toEqual({ profileId: 'local' });
+    expect(JSON.stringify(localStorage)).not.toMatch(/sample|demo/i);
+  });
 
   it('keeps the same location controls through worker startup, redirects and template loading', async () => {
     const service = pause();

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { PersonaPicker } from '@/components/onboarding/persona-preview/PersonaPicker';
+import { SampleSetupScope } from '@/components/onboarding/SampleSetup';
 import i18n from '@/i18n';
 
 it.each([
@@ -41,4 +42,28 @@ it.each([
   expect(onSelect).not.toHaveBeenCalled();
   fireEvent.click(sample);
   expect(onSelect).toHaveBeenCalledWith(sampleSlug);
+});
+
+it('offers the companion by preset key after a visit and waits for an explicit selection', async () => {
+  await i18n.changeLanguage('zh-CN');
+  const onSelect = vi.fn();
+  const pick = (seen: boolean, disabled = false) => (
+    <SampleSetupScope initialSeen={seen} key={String(seen)}>
+      <PersonaPicker locale="zh" activeSeed="custom" items={[
+        { slug: 'custom', name: '七号', description: 'My own', isCustom: true },
+        { slug: 'qihao', name: '七号', description: 'Builtin', isCustom: false },
+      ]} disabled={disabled} onSelect={onSelect} shouldReduceMotion onCreate={vi.fn()} onEnter={vi.fn()} />
+    </SampleSetupScope>
+  );
+  const { rerender } = render(pick(true, true));
+  const builtin = screen.getByTestId('persona-pick-qihao');
+  expect(builtin).toHaveAccessibleDescription('Builtin 继续使用七号');
+  expect(screen.getByTestId('persona-pick-custom')).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByText('继续使用七号'));
+  expect(onSelect).not.toHaveBeenCalled();
+  rerender(pick(true));
+  fireEvent.click(screen.getByText('继续使用七号'));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith('qihao');
+  rerender(pick(false));
+  expect(screen.queryByText('继续使用七号')).toBeNull();
 });

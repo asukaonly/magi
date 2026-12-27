@@ -20,6 +20,7 @@ import type {
 import { EmptyStateAvailableSources } from "@/components/empty-state/EmptyStateAvailableSources";
 import { AppSourceCatalog } from "./AppSourceCatalog";
 import { OnboardingScrollPane } from "./OnboardingFrame";
+import { useSampleSetup } from "./SampleSetup";
 import { Button } from "@/components/ui/button";
 import type { PluginInstallDoneInfo } from "@/stores/pluginInstallPanel";
 import {
@@ -180,6 +181,7 @@ export function FirstContextStep({
   const storyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const routeHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const previousRouteRef = useRef<FirstContextRoute>(route);
+  const afterSample = useSampleSetup()?.seen;
   const selectedOff = memoryModelStatus === "selectedOff";
   const memoryModelMissing = memoryModelStatus === "missing";
 
@@ -202,10 +204,10 @@ export function FirstContextStep({
     <div className="space-y-6 [@media(max-height:760px)]:space-y-3" data-testid="first-context-route-chooser">
       <div>
         <h1 ref={routeHeadingRef} tabIndex={-1} className={HEADING_CLASS}>
-          {t("firstContext.title")}
+          {t(afterSample ? "firstContext.afterSampleTitle" : "firstContext.title")}
         </h1>
         <p className={BODY_CLASS}>
-          {t("firstContext.body")}
+          {t(afterSample ? "firstContext.afterSampleBody" : "firstContext.body")}
         </p>
       </div>
 

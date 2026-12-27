@@ -450,7 +450,13 @@ Setup from the welcome sample goes to the regular location selection. The user s
 chooses their own model, persona and optional first context.
 The persona picker labels the builtin Seven preset by seed slug, even if the
 user skipped the sample. This label preserves May (小满) as the default and
-leaves any existing selection unchanged.
+leaves any existing selection unchanged. After a successful visit, the
+card offers to keep chatting with that companion. Selecting it still
+requires an explicit click and the usual persona confirmation. Introduce
+the three optional starting points as the reader's own first day.
+Only an in-memory yes/no flag crosses the initial device handoff. Scope
+subsequent visits to the current setup page. A cancelled or failed launch
+does not count as a visit. Never write the flag to a profile or draft.
 
 ### Ownership and lifetime
 
