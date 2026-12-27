@@ -17,9 +17,10 @@ from ..core.logger import get_logger
 from ..llm.background_budget import get_background_llm_budget_guard
 from ..llm.provider import get_scenario_llm_pool
 from ..llm.provider_bridge import LLMProviderBridge
-from ..memory.reflection_evidence import JournalEvidenceReader, journal_digest
+from ..memory.reflection_evidence import JournalEvidenceReader
 from .loader import PersonalityConfig
 from .persona_repository import PersonaRepository
+from .reflection_feedback import journal_digests
 from .reflection_grounding import dialogue_window, has_grounded_authorship, review_payload, validate_citations
 from .reflection_lineage import ReflectionLineage, build_lineage
 from .reflection_models import ReflectionBatch, ReflectionDetail, ReflectionEvidenceDetail, ReflectionPage, ReflectionReview, ReflectionShare
@@ -85,6 +86,10 @@ Events are ordered by time. Matching turn numbers tie a reply to its user messag
 There can be gaps. Distinct sessions need not be connected. Later user words may revise
 your first impression. Cite what changed your view. A later message alone does not
 confirm the user approved, wanted advice or agreed to a lasting convention.
+reply_feedback identifies the exact bubble the user addressed. Use it only for a
+self_review of that response. Cite both the feedback and the selected part of its
+target_event_id. Preserve the user's stated context. Never infer a general preference,
+a permanent rule or disapproval of the other bubbles from a reaction.
 You may form a tentative opinion, reconsider your own documented response, or preserve an
 unresolved question. Never invent an interaction, feeling, user trait or action. Assistant
 text only documents what you wrote. Self-review requires your own response. Cite independent
@@ -164,7 +169,7 @@ class PersonaJournalService:
         manifests = {row["id"]: ReflectionLineage.read(row) for row in rows}
         ids = list(dict.fromkeys(key for manifest in manifests.values() if manifest for key in manifest.events))
         current = await self._current(user_id, persona_id, ids)
-        digests = {key: journal_digest(event) for key, event in current.items()}
+        digests = journal_digests(current)
         valid_rows = []
         for row in rows:
             manifest = manifests[row["id"]]
@@ -432,7 +437,7 @@ class PersonaJournalService:
                 # Preserve newest-first acquisition order for predecessor selection.
                 shown = {item["event_id"] for item in window}
                 events = [event for event in recent if event["event_id"] in shown]
-                snapshot = {event["event_id"]: journal_digest(event) for event in events}
+                snapshot = journal_digests({event["event_id"]: event for event in events})
                 run_key = hashlib.sha256(json.dumps([user_id, persona_id, persona_revision, revision, snapshot], sort_keys=True).encode()).hexdigest()
                 if not await self.store.reserve(user_id, persona_id, run_key, daily_limit=settings.reflection_daily_limit):
                     return "unchanged_or_budget"
@@ -455,7 +460,7 @@ class PersonaJournalService:
                         return False
                 return bool(
                     epoch == memory.memory_operation_epoch()
-                    and {key: journal_digest(event) for key, event in current.items()} == lineage.events
+                    and journal_digests(current) == lineage.events
                     and revision == await self.evidence.governance_revision()
                     and policy == await self._policy(user_id, persona_id)
                     and current_persona.updated_at == snapshot_updated_at
@@ -549,6 +554,8 @@ class PersonaJournalService:
                            "speakers, including writing as the user. Use the supplied order and turn numbers "
                            "to check which reply is being reconsidered. Later speech alone proves neither "
                            "agreement nor causation. Require the user's own evidence for claimed feedback. "
+                           "For reply_feedback, require a scoped self-review of the cited target_event_id. "
+                           "Reject assumed preferences, permissions, general rules or judgments of other bubbles. "
                            "Return JSON {\"supported\": [true,false,...]} in input order. Accept clearly tentative opinions "
                            "and questions inspired by evidence, and self-review of documented assistant behavior. Reject invented "
                            "interactions, ungrounded claims about the user, contradicted claims, or treating assistant text as "

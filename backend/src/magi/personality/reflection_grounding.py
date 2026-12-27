@@ -6,6 +6,7 @@ import json
 import re
 from collections.abc import Mapping
 
+from .reflection_feedback import feedback_anchors, grounded_feedback
 from .reflection_models import ReflectionDraft
 
 # This is a narrow check on reported words, not a semantic entailment test.
@@ -44,15 +45,30 @@ def dialogue_window(material: list[dict]) -> list[dict]:
     sessions: dict[str, int] = {}
     turns: dict[tuple[str, str], int] = {}
     ordered = sorted(originals, key=lambda e: (e["timestamp"], e["author_type"] != "user", e["event_id"]))
-    result = []
-    for i, event in enumerate(ordered, start=1):
+    anchors = feedback_anchors({e["event_id"]: e for e in ordered})
+    shown: set[str] = set()
+    result: list[dict] = []
+    for event in ordered:
         session = event["session_id"]
-        result.append({
-            "event_id": event["event_id"], "author": event["author_type"], "order": i,
+        turn = session, event["turn_id"]
+        identity = event["event_id"]
+        if event["author_type"] == "assistant" and turn not in turns:
+            continue
+        anchor = anchors.get(identity)
+        if identity in anchors and (not anchor or anchor.target_event_id not in shown):
+            continue
+        entry = {
+            "event_id": identity, "author": event["author_type"], "order": len(result) + 1,
             "session": sessions.setdefault(session, len(sessions) + 1),
-            "turn": turns.setdefault((session, event["turn_id"]), len(turns) + 1),
+            "turn": turns.setdefault(turn, len(turns) + 1),
             "content": event["content"],
-        })
+        }
+        if anchor:
+            entry["reply_feedback"] = {
+                "scope": anchor.scope, "target_event_id": anchor.target_event_id, "bubble": anchor.bubble,
+            }
+        result.append(entry)
+        shown.add(identity)
     return result
 
 
@@ -92,6 +108,8 @@ def has_grounded_authorship(draft: ReflectionDraft, by_id: Mapping[str, dict]) -
         validate_citations(draft, by_id)
     except ValueError:
         return False
+    if not grounded_feedback(draft, by_id):
+        return False
     authors = {by_id[c.event_id]["author_type"] for c in draft.citations}
     if draft.kind != "self_review" and not authors.intersection({"user", "external", "source"}):
         return False
@@ -105,6 +123,11 @@ def review_payload(thoughts: list[ReflectionDraft], window: list[dict]) -> str:
     """Give the independent reviewer only each thought's own attributed excerpts."""
     provenance = {item["event_id"]: {key: item[key] for key in ("author", "order", "session", "turn")}
                   for item in window}
+    for item in window:
+        if anchor := item.get("reply_feedback"):
+            provenance[item["event_id"]]["reply_feedback"] = {
+                "scope": anchor["scope"], "target_event_id": anchor["target_event_id"],
+            }
     records = []
     for draft in thoughts:
         citations = [

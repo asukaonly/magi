@@ -665,6 +665,23 @@ reviewer sees each thought's attributed excerpts with the same order and
 turn numbers, never the other messages in the window. It still
 has to judge paraphrases and unsupported inferences. Its verdict is fallible.
 
+Turn-only feedback and its reply stay outside the reflection window. For
+explicit relationship or general feedback, the chat owner verifies the scope
+and quoted message against the saved receipt. The journal admits the pair
+only when the original question and complete answer are still in its
+authorized, same-persona window. It identifies the selected bubble within
+that answer using verified transcript boundaries. A missing, changed or
+out-of-window target withholds the feedback and its response.
+
+A thought citing explicit feedback must be a self-review with both the user's
+words and an excerpt of that exact bubble. The independent reviewer gets
+the link and the cited excerpts only. Feedback never lets the journal set
+preferences, grant permissions or change persona configuration. The generation
+receipt binds the bubble alongside the existing source dependencies. A later
+change to the selected bubble invalidates the thought even if the combined
+reply text stays the same. Normal correction and withdrawal checks cover
+both turns, including rechecks before dispatch and publication.
+
 Within a journal evidence check, the host verifies session availability once
 per owner and session and reads each completed turn once for both speakers.
 Missing or ambiguous event IDs provide no evidence. These receipts live only

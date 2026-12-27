@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
+from ...events.reply_feedback import REPLY_FEEDBACK_FIELDS
 from ...personality.feature_flags import get_personality_feature_flags
 from ...memory.use_context import Participation
 from ...memory.chat_turn_links import Pair
+from ...memory.reply_feedback import feedback_scope
 from ..contracts import ChatMessageRecord
 from ..ports import ChatRepository
 
@@ -53,6 +56,34 @@ async def original_participation(
     return "current_persona" if source.persona_id == persona_id else "archive_only"
 
 
+def _journal_receipt(messages: list[ChatMessageRecord], event: dict[str, Any]) -> bool:
+    """Check user choices and attach ephemeral bubble boundaries to verified assistant rows."""
+    if event["author_type"] == "assistant":
+        parts = [m for m in messages if m.role == "assistant"
+                 and m.message_kind in {"assistant_final", "assistant_rhythm_segment"}]
+        bubbles = {m.message_id: (m.content_text or "").strip() for m in parts}
+        if len(bubbles) != len(parts):
+            return False
+        event["_journal_reply_parts"] = bubbles
+        return True
+    original = next(m for m in messages if m.message_id == event["source_item_id"])
+    try:
+        payload = json.loads(original.payload_json or "{}")
+    except (TypeError, ValueError):
+        return False
+    metadata = event.get("metadata_json") or {}
+    if not isinstance(payload, dict) or not isinstance(metadata, dict):
+        return False
+    scope = feedback_scope(metadata)
+    if scope is None and feedback_scope(payload) is None:
+        return True
+    return (
+        scope in ("relationship", "user")
+        and original.reply_to_message_id == metadata.get("feedback_target_message_id")
+        and all(payload.get(k) == metadata[k] for k in REPLY_FEEDBACK_FIELDS)
+    )
+
+
 async def verified_originals(
     store: ChatRepository, events: list[dict[str, Any]], persona_id: str,
 ) -> set[str]:
@@ -63,6 +94,7 @@ async def verified_originals(
     seen: set[str] = set()
     ambiguous: set[str] = set()
     for event in events:
+        event.pop("_journal_reply_parts", None)
         ref = event.get("event_id")
         if not ref:
             continue
@@ -83,7 +115,8 @@ async def verified_originals(
         )
         for event in batch:
             messages = transcripts.get(event["turn_id"], [])
-            if _matches(messages, event, persona_id=persona_id, role=event["author_type"]):
+            if (_matches(messages, event, persona_id=persona_id, role=event["author_type"])
+                    and _journal_receipt(messages, event)):
                 confirmed.add(event["event_id"])
     return confirmed - ambiguous
 

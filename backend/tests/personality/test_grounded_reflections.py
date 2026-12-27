@@ -697,3 +697,205 @@ async def test_core_change_retires_past_views_without_invalidating_or_copying_ev
     assert not (await h.service.page("u1", "p1")).items
     await h.store.forget_events(["e1"])
     assert await h.store.rows("u1", "p1") == []
+
+
+@pytest.fixture
+def bubble_feedback(harness):
+    """Exercise the real journal transcript receipt against a two-bubble reply."""
+    from functools import partial
+
+    from magi.chat.contracts import ChatMessageRecord
+    from magi.chat.task_agent.previous_exchange import verified_originals
+
+    h = harness
+    receipt = {
+        "reply_feedback_scope": "relationship",
+        "feedback_target_message_id": "second-bubble",
+        "feedback_target_turn_id": "early",
+    }
+
+    def message(identity, turn, text, role="assistant", **kwargs):
+        return ChatMessageRecord(
+            message_id=identity, user_id="u1", session_id="first", turn_id=turn,
+            role=role, message_kind="assistant_rhythm_segment" if role == "assistant" else "user_text",
+            content_text=text, payload_json=json.dumps(receipt if turn == "later" else {}),
+            is_final=True, is_visible=True, created_at_ms=1, sequence_no=1,
+            replaces_message_id=None, replaced_by_message_id=None, persona_id="p1", **kwargs,
+        )
+
+    h.transcript = {
+        "early": [message("question", "early", "Bad day.", "user"),
+                  message("first-bubble", "early", "All that work!"),
+                  message("second-bubble", "early", "Make a plan.")],
+        "later": [message("reaction", "later", "When I vent, don't make plans.", "user",
+                          reply_to_message_id="second-bubble"),
+                  message("ack", "later", "Got it.")],
+    }
+    h.events.clear()
+    for t, parts in h.transcript.items():
+        for role in ("user", "assistant"):
+            messages = [m for m in parts if m.role == role]
+            h.events.append({
+                "event_id": f"{t}-{role}", "session_id": "first", "turn_id": t, "user_id": "u1",
+                "source": "chat", "timestamp": len(h.events) + 1, "source_item_id": messages[0].message_id,
+                "author_type": role, "content": "\n".join(m.content_text for m in messages),
+                "metadata_json": receipt if role == "user" and t == "later" else {},
+            })
+    store = SimpleNamespace(load_completed_transcripts=AsyncMock(return_value=h.transcript))
+    h.service._allow_events = partial(verified_originals, store)
+    h.draft.update(
+        topic="Venting", content="My suggestion came too soon.", applicability="During a complaint",
+        citations=[{"event_id": "later-user", "quote": "When I vent"},
+                   {"event_id": "early-assistant", "quote": "Make a plan."}],
+    )
+    h.generate.return_value = json.dumps({"thoughts": [h.draft]})
+    return h
+
+
+async def test_feedback_review_targets_exact_bubble_and_binds_both_sources(bubble_feedback):
+    h = bubble_feedback
+    assert await h.service.reflect("u1", "p1") == "completed"
+    prompt = h.generate.await_args.args[0]
+    assert "second-bubble" not in prompt
+    events = json.loads(prompt)["events"]
+    anchor = {"scope": "relationship", "target_event_id": "early-assistant"}
+    assert events[2]["reply_feedback"] == {**anchor, "bubble": "Make a plan."}
+    reviewed = h.service._verify.await_args.args[0]
+    assert "All that work!" not in reviewed and "don't make plans" not in reviewed
+    assert json.loads(reviewed)["thoughts"][0]["citations"][0]["reply_feedback"] == anchor
+    assert len((await h.service.page("u1", "p1")).items) == 1
+    # The combined reply and its first source ID stay identical.
+    h.transcript["early"][2].message_id = "different-bubble"
+    assert not (await h.service.page("u1", "p1")).items
+
+
+@pytest.mark.parametrize("obstacle", ["turn", "other_persona", "wrong_target", "wrong_scope",
+                                      "wrong_session", "missing_target", "hidden", "clipped", "out_of_order"])
+async def test_feedback_requires_the_original_exchange_and_scope(bubble_feedback, obstacle):
+    h = bubble_feedback
+    target = h.transcript["early"][2]
+    feedback = h.events[2]
+    if obstacle == "turn":
+        feedback["metadata_json"]["reply_feedback_scope"] = "turn"
+        h.transcript["later"][0].payload_json = json.dumps(feedback["metadata_json"])
+    elif obstacle == "other_persona":
+        target.persona_id = "p2"
+    elif obstacle == "wrong_target":
+        feedback["metadata_json"]["feedback_target_message_id"] = "first-bubble"
+    elif obstacle == "wrong_scope":
+        feedback["metadata_json"]["reply_feedback_scope"] = "user"
+    elif obstacle == "wrong_session":
+        target.session_id = "other"
+    elif obstacle == "missing_target":
+        h.events.pop(1)
+    elif obstacle == "hidden":
+        target.is_visible = False
+    elif obstacle == "clipped":
+        h.events.pop(0)
+    elif obstacle == "out_of_order":
+        feedback["timestamp"] = 0
+    h.generate.return_value = '{"thoughts":[]}'
+    result = await h.service.reflect("u1", "p1")
+    if h.generate.await_count:
+        prompt = h.generate.await_args.args[0]
+        assert "When I vent" not in prompt and "Got it" not in prompt
+    else:
+        assert result == "no_material"
+    assert not (await h.service.page("u1", "p1")).items
+
+
+@pytest.mark.parametrize("unsupported", ["other_bubble", "wrong_turn", "preference", "missing_answer"])
+async def test_feedback_is_only_evidence_for_review_of_the_target(bubble_feedback, unsupported):
+    h = bubble_feedback
+    if unsupported == "other_bubble":
+        h.draft["citations"][1]["quote"] = "All that work!"
+    elif unsupported == "wrong_turn":
+        h.draft["citations"][1] = {"event_id": "later-assistant", "quote": "Got it."}
+    else:
+        h.draft["kind"] = "perspective"
+        if unsupported == "missing_answer":
+            h.draft["citations"].pop()
+    h.generate.return_value = json.dumps({"thoughts": [h.draft]})
+    assert await h.service.reflect("u1", "p1") == "completed"
+    h.service._verify.assert_not_awaited()
+    assert not (await h.service.page("u1", "p1")).items
+
+
+@pytest.mark.parametrize("source", ["early-user", "early-assistant", "later-user"])
+async def test_feedback_thought_is_withdrawn_with_any_source(bubble_feedback, source):
+    h = bubble_feedback
+    assert await h.service.reflect("u1", "p1") == "completed"
+    assert len((await h.service.page("u1", "p1")).items) == 1
+    h.events[:] = [event for event in h.events if event["event_id"] != source]
+    assert not (await h.service.page("u1", "p1")).items
+    await h.store.forget_events([source])
+    assert not await h.store.rows("u1", "p1")
+
+
+@pytest.mark.parametrize("source", ["early-assistant", "later-user"])
+async def test_projected_feedback_uses_the_same_correction_barriers_as_chat(
+    bubble_feedback, tmp_path, source,
+):
+    from dataclasses import replace
+
+    import aiosqlite
+
+    from _shared.memory_stores import build_memory_store
+    from magi.chat.projector import ChatProjector
+    from magi.memory.event_translation import translate
+    from magi.memory.reflection_evidence import JournalEvidenceReader
+
+    h = bubble_feedback
+    memory = build_memory_store(
+        persist_dir=str(tmp_path / "memory"), l1_db_path=str(tmp_path / "l1.db"),
+        memory_db_path=str(tmp_path / "memory.db"), enable_l0=False, enable_l2=False,
+        enable_l3=False, enable_l4=False,
+    )
+    await memory.initialize(start_workers=False)
+    try:
+        bus = AsyncMock()
+        projector = ChatProjector(event_bus=bus)
+        for event in h.events:
+            project = (projector.project_user_message if event["author_type"] == "user"
+                       else projector.project_assistant_message)
+            await project(
+                user_id=event["user_id"], session_id=event["session_id"], turn_id=event["turn_id"],
+                message_id=event["source_item_id"], created_at_ms=event["timestamp"] * 1000,
+                content=event["content"], metadata=event["metadata_json"],
+            )
+            row = translate(bus.publish.await_args.args[0])
+            await memory.ingest_event(replace(row, event_id=event["event_id"]))
+        h.service.evidence = JournalEvidenceReader(memory)
+        assert await h.service.reflect("u1", "p1") == "completed"
+        assert len((await h.service.page("u1", "p1")).items) == 1
+        async with aiosqlite.connect(memory.memory_db_path) as db:
+            await db.execute("""INSERT INTO memory_corrections(
+                correction_id,request_id,actor_id,target_kind,target_id,slot_key,claim_fingerprint,
+                correction_kind,before_json,source_event_id,created_at
+            ) VALUES('fix','req','u1','assertion','target','slot','fp','record_error','{}','new',1)""")
+            await db.execute("""INSERT INTO memory_correction_evidence_events(
+                correction_id,event_id,target_kind,created_at) VALUES('fix',?,'assertion',1)""", (source,))
+            await db.commit()
+        assert not (await h.service.page("u1", "p1")).items
+        assert not await h.service.relevant(user_id="u1", persona_id="p1", query="Venting")
+    finally:
+        await memory.shutdown()
+
+
+async def test_target_changed_during_generation_is_never_sent_for_review(bubble_feedback):
+    h = bubble_feedback
+
+    async def resegment(_prompt):
+        # Keep the same two message IDs and full source text, but change the
+        # selected bubble by moving a line across the bubble boundary.
+        first, second = h.transcript["early"][1:]
+        first.content_text = "All that work!"
+        second.content_text = "Really.\nMake a plan."
+        return h.generate.return_value
+
+    h.transcript["early"][1].content_text = "All that work!\nReally."
+    h.events[1]["content"] = "All that work!\nReally.\nMake a plan."
+    h.generate.side_effect = resegment
+    assert await h.service.reflect("u1", "p1") == "stale"
+    h.service._verify.assert_not_awaited()
+    assert not await h.store.rows("u1", "p1")
