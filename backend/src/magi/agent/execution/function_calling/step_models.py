@@ -61,11 +61,12 @@ class FunctionCallingStepState:
     model_context_port: ModelContextPort | None = None
     model_context_turn_id: str | None = None
     verify_personal_fact: bool = False
+    review_feedback: bool = False
 
     @property
     def hold_answer(self) -> bool:
         """A stateful call needs review even if the initial wording did not predict it."""
-        return requires_claim_review(self.owner_input) or any(
+        return self.review_feedback or requires_claim_review(self.owner_input) or any(
             item.uncertain or item.effect_class != ToolEffectClass.READ_ONLY.value
             for item in self.tool_evidence
         )

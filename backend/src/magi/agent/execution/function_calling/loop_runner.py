@@ -20,6 +20,7 @@ from ...turn_input import UserTurnInput
 from magi.control.run_control import RunControl
 from magi.llm.cancellable_client import CancellationRaised, RetractRaised, pre_poll_run_control
 from ..completion_gate import CompletionGate
+from ..feedback_claims import requires_feedback_review, without_feedback_promises
 from ..context_fingerprint import stable_hash
 from magi.runtime_trace.run_events import AgentRunEventType
 from magi.utils.model_message_protocol import repair_model_message_protocol
@@ -247,6 +248,7 @@ class FunctionCallingLoopRunner:
                 current_turn_id=run_input.turn_id,
             ),
         )
+        state.review_feedback = run_input.execution_preset == "chat" and requires_feedback_review(run_input.reply_context)
         state.owner_input = checkpoint.owner_input if checkpoint else run_input.turn.text
         state.run_id = run_input.run_id
         state.owner_id = run_input.user_id
@@ -507,6 +509,8 @@ class FunctionCallingLoopRunner:
             ),
         )
         if decision.outcome is CompletionOutcome.COMPLETE:
+            if state.review_feedback:
+                step_outcome.content = without_feedback_promises(step_outcome.content)
             return _build_completed_outcome(state, step_outcome)
         await emit_stream_event(
             LLMStreamEvent(

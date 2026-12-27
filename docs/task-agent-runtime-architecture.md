@@ -1210,6 +1210,13 @@ including compound requests. Questions, explanations and refusals can still be
 delivered. This does not establish the meaning of arbitrary prose or infer a
 recipient from a pronoun. These checks do not decide access or choose tools.
 
+Explicit, verified feedback on an assistant message also holds the reply
+until completion. Post-turn learning has no receipt yet. The host removes
+recognized opening claims that feedback was saved or promised for future
+turns, retaining the response to the situation. If only the claim remains,
+it acknowledges receipt in the reply language. The check does not grant
+permission to write memory or change feedback scope.
+
 Asking for wording the user can send creates no delivery obligation. The host
 still holds a message draft through completion to check for a delivery claim
 outside the proposed copy. A separate instruction to send it, or a claim that
