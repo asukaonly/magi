@@ -728,3 +728,33 @@ def test_host_lookup_requires_an_exact_turn_binding(field, question):
     setattr(context, field, "different")
     decision = ChatTurnAdmissionService().resolve(context)
     assert decision.required_memory_query is None and not decision.verify_personal_fact
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("question", [
+    "只查聊天记录，把上周的会议内容整理成周报",
+    "请仅从我们的对话中找我上次提到的衣服",
+    "我上次说选哪个？这次只看我们之前的聊天。",
+    "Use only our chat history to draft a reply.",
+    "Can you check our conversations only, then write a summary?",
+])
+@pytest.mark.parametrize("policy", ["query_only", "chat_association"])
+async def test_owner_can_narrow_both_chat_and_later_tool_calls_to_conversation(monkeypatch, question, policy):
+    from magi.config import get_config
+    from magi.chat.task_agent.memory_access import turn_memory_use
+    from magi.memory.use_context import bind_use, model_lookup
+
+    monkeypatch.setattr(get_config().agent.memory, "external_memory_use", policy)
+    context, _ = admit(question)
+    context.active_run = context.active_persona_id = None
+    use = await turn_memory_use(context, None)
+    assert use.permits_private("owner") and not use.allows_external
+    with bind_use(use):
+        async with model_lookup("owner") as lookup:
+            assert not lookup.allows_external and lookup.chat_only
+            assert lookup.allows_event({"user_id": "owner", "source": "chat"})
+            assert not lookup.allows_event({"user_id": "owner", "source": "mail"})
+            assert not lookup.allows_event({"user_id": "owner", "source": "chat",
+                                            "metadata_json": {"source_connection_id": "import"}})
+    context, _ = admit("聊聊我的相册")
+    context.active_run = context.active_persona_id = None
+    assert (await turn_memory_use(context, None)).allows_external == (policy == "chat_association")

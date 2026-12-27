@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from magi.agent.run_triggers import MAGI_NATIVE_SOURCES
 from magi.agent.task_agents.common import UserMessagePayload
 from magi.agent.task_agents.handlers.contracts import ChatRuntimeContext
+from magi.core.memory_lookup_policy import restricts_to_chat
 from magi.delivery.routing import build_delivery_plan
 from magi.memory.use_context import ChatReceipt, OWNER_PRIVATE, UseContext, bind_use
 
@@ -91,6 +92,7 @@ async def turn_memory_use(
         return denied
 
     source = payload.source if payload else None
+    message = payload.content if payload else None
     turn_id = payload.turn_id if payload else None
     destinations = tuple(payload.delivery_targets or ()) if payload else ()
 
@@ -115,7 +117,7 @@ async def turn_memory_use(
             and getattr(context.active_run, "trigger", None) == trigger
             and (not payload or (context.latest_payload is payload and payload.user_id == owner
                                  and payload.session_id == plan.session_id and payload.ingress == ingress
-                                 and payload.source == source and payload.turn_id == turn_id
+                                 and payload.source == source and payload.turn_id == turn_id and payload.content == message
                                  and tuple(payload.delivery_targets or ()) == destinations))
             and await resolve_bindings() == bindings
         )
@@ -132,5 +134,6 @@ async def turn_memory_use(
         explicit_lookup=bool(payload and payload.content == context.latest_user_message and (
             explicit_record_query(payload) or asks_personal_fact(payload)
         )),
+        chat_only=restricts_to_chat(message or ""),
         verify_delivery=verify, chat_receipt=chat_receipt,
     )

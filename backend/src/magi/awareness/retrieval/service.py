@@ -28,6 +28,7 @@ from ...memory.retrieval_projection import named_subject_unconfirmed, project_hi
 from ...memory.retrieval_projection_refs import build_entity_refs, dedupe_records
 from ...memory.l2.entities.catalog.lookup import get_canonical_names
 from .evidence import (
+    retrieval_access,
     annotate_local_findings, event_metadata, event_source_ref, merge_findings, retained_reads,
     rank_latest_observations, limit_structured_claims, structured_reads,
 )
@@ -197,7 +198,6 @@ class PersonalRetrievalService:
             retrieval_policy = "memory_only"
         boundary = await self.governance.capture()
         await check_cancellation(cancellation)
-        selected = self.candidates(explicit)
         # A fixed bounded candidate set keeps page boundaries independent of page size.
         # Share one absolute deadline across fallback passes. Keep time for
         # correction checks, final ranking and packing already retrieved evidence.
@@ -208,7 +208,7 @@ class PersonalRetrievalService:
         )
         source_boundary = None
         if explicit.domain or explicit.provider or explicit.account:
-            source_boundary = self._retained_scope(explicit, selected)
+            source_boundary = self._retained_scope(explicit, self.candidates(explicit))
         # Queryable providers are a subset of the retained sources. Preserve
         # caller filters and check each original under the bound scope.
         with (
@@ -225,13 +225,13 @@ class PersonalRetrievalService:
         if use:
             await use.recheck()
         shape = parse_recall_shape(payload.trace.get("recall_shape"))
-        scope = SourceScope(
+        scope = SourceScope() if native_only else SourceScope(
             domain=explicit.domain or (shape.domain_hint if shape.domain_hint != "unknown" else ""),
             provider=explicit.provider or shape.provider_hint,
             account=explicit.account or shape.account_hint,
             object_id=explicit.object_id, thread_id=explicit.thread_id,
         )
-        selected = self.candidates(scope)
+        selected = [] if native_only else self.candidates(scope)
         # Semantic domain hints choose follow-up, while explicitly named sources constrain evidence.
         restricted = bool(explicit.domain or scope.provider or scope.account or scope.object_id or scope.thread_id)
         if restricted:
@@ -328,7 +328,8 @@ class PersonalRetrievalService:
                         # Cached source completeness alone cannot make a Top-K memory result exhaustive.
                         if (retrieval_policy != "verify_source" and local_answer and local_exhaustive and cached["satisfied"]
                                 and recall["coverage"].get("kind") == "exhaustive"):
-                            return [], {**cached, "origin": "accepted_sync", "connection_id": candidate.connection_id}
+                            return [], {**cached, "origin": "accepted_sync", "connection_id": candidate.connection_id,
+                                        "source_id": candidate.source.source_id}
                         targeted = self._targeted_request(candidate, source_request, payload, current=current and not exhaustive)
                         discovery = targeted
                         if current and targeted.operation == "search" and "thread" in fields:
@@ -348,15 +349,15 @@ class PersonalRetrievalService:
                             thread_report["discovery_scope"] = targeted.scope.model_dump(mode="json")
                             thread_report["discovery_complete"] = bool(report.get("satisfied"))
                             items, report = thread_items, thread_report
-                        report["origin"] = "source"
+                        report.update(origin="source", source_id=candidate.source.source_id)
                         return items, report
                     except asyncio.CancelledError:
                         raise
                     except Exception as exc:
                         reason = "source_timeout" if isinstance(exc, TimeoutError) else (
                             "source_access_unavailable" if isinstance(exc, PermissionError) else "source_query_failed")
-                        return [], {"connection_id": candidate.connection_id, "satisfied": False,
-                                    "complete": False, "reason": reason, "error_type": type(exc).__name__}
+                        return [], {"connection_id": candidate.connection_id, "source_id": candidate.source.source_id,
+                                    "satisfied": False, "complete": False, "reason": reason, "error_type": type(exc).__name__}
                 results = await asyncio.gather(*(run(c) for c in selected[:self.max_sources]))
                 for items, report in results:
                     live.extend(items)
@@ -365,7 +366,8 @@ class PersonalRetrievalService:
                     reports.append({"satisfied": False, "complete": False, "reason": "source_budget_exhausted",
                                     "unqueried_count": len(selected) - self.max_sources})
         elif needs_source:
-            reports.append({"satisfied": False, "complete": False, "reason": "memory_only"})
+            reports.append({"satisfied": False, "complete": False,
+                            "reason": "native_chat_only" if native_only else "memory_only"})
         await check_cancellation(cancellation)
         if not await self.governance.unchanged(boundary):
             return {"recall": self._invalidated(), "debug": {"retrieval_trace": {"reason": "memory_changed"}}}
@@ -574,7 +576,11 @@ class PersonalRetrievalService:
                 recall["entity_refs"] = build_entity_refs(
                     payload, plugin_entity_refs=artifacts["entity_refs"], canonical_names=names,
                 )
-        return {"recall": recall, "debug": {"retrieval_trace": payload.trace}}
+        if use:
+            await use.recheck()
+        access = retrieval_access(recall, native_only=native_only, policy=retrieval_policy, reports=reports)
+        recall["access"] = access
+        return {"recall": recall, "debug": {"retrieval_trace": {**payload.trace, "access": access}}}
 
     @staticmethod
     def _targeted_request(candidate: Any, request: SourceQueryRequest, payload: RetrievalPayload, *, current: bool) -> SourceQueryRequest:

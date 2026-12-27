@@ -1071,3 +1071,43 @@ async def test_early_timeout_recovery_honors_changes_and_deadline(tmp_path, caus
             with pytest.raises(exception):
                 await operation
     service.memory.query.assert_awaited_once()
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_match", [True, False])
+async def test_native_recall_never_discovers_connections_from_semantic_hints(tmp_path, has_match):
+    from magi.memory.tool_context_historical import compact_historical_recall
+
+    chat = {"user_id": "u", "event_id": "chat-id", "source": "chat", "content": "Travel by train"}
+    payload = local_payload([chat] if has_match else [], provider_hint="gmail", account_hint="work")
+    service, registry, _ = setup_service(tmp_path, payload)
+    registry.list_queryable_sources = lambda **kwargs: pytest.fail("Native lookup must not discover connections")
+    use = UseContext.capture(
+        owner_id="u", sender_ref="u", persona_id=None, purpose="chat", visibility_scope=OWNER_PRIVATE,
+    )
+    with bind_use(use):
+        data = await service.retrieve(RetrievalQuery(query="travel", user_id="u"))
+        with pytest.raises(PermissionError):
+            await service.retrieve(RetrievalQuery(query="travel", user_id="u"), source_scope={"provider": "gmail"})
+    recall = data["recall"]
+    assert len(recall["findings"]) == int(has_match)
+    assert recall["access"] == data["debug"]["retrieval_trace"]["access"]
+    assert recall["access"]["permitted"] == "native_chat"
+    assert recall["access"]["checked"] == ["native_chat"]
+    assert recall["access"]["matched"] == {"retained": int(has_match), "live": 0}
+    text = compact_historical_recall(recall, max_items=4, max_text_chars=500)
+    assert "native_chat" in text and "gmail" not in text and "work" not in text
+    assert "no_matching_source" not in text
+
+
+@pytest.mark.asyncio
+async def test_source_permissions_and_successful_checks_do_not_imply_a_matching_record(tmp_path):
+    service, registry, connections = setup_service(tmp_path, local_payload())
+    source = make_source(registry, connections)
+    source.query_source.side_effect = lambda request: source_result(request, items=False)
+    data = await service.retrieve(RetrievalQuery(query="travel"))
+    recall = data["recall"]
+    assert recall["access"]["permitted"] == "private_records"
+    assert "live" in recall["access"]["checked"]
+    assert recall["source_checks"][0]["connection_id"] == "work"
+    assert recall["source_checks"][0]["source_id"] == "mail"
+    assert recall["access"]["matched"] == {"retained": 0, "live": 0}

@@ -136,3 +136,20 @@ def limit_structured_claims(recall: dict[str, Any]) -> None:
         )
         summary = result.get("summary") or {}
         result["summary"] = {key: summary[key] for key in ("metric_label", "scope_label") if key in summary}
+
+def retrieval_access(
+    recall: dict[str, Any], *, native_only: bool, policy: str, reports: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Keep authority, checked sources and page hits distinct. Never infer a read from eligibility."""
+    permitted = "native_chat" if native_only else "private_records"
+    incomplete = recall["coverage"].get("reason") == "local_retrieval_timeout"
+    checked = [] if incomplete else ["native_chat" if native_only else "retained_search"]
+    for origin, label in (("accepted_sync", "sync_coverage"), ("source", "live")):
+        if any(report.get("origin") == origin for report in reports):
+            checked.append(label)
+    findings = recall.get("findings") or []
+    live = sum(item.get("origin") == "source" for item in findings)
+    return {
+        "permitted": permitted, "policy": policy, "checked": checked,
+        "matched": {"retained": len(findings) - live, "live": live},
+    }

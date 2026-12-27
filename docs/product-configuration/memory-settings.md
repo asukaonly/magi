@@ -213,6 +213,11 @@ chat evidence and settings entered by the owner. The `chat_association` option
 also permits related imported records, notes and connected activity in owner
 chats. This setting applies to all personas in the installation.
 
+An explicit instruction such as “Use only our chat history” or “只查聊天记录”
+narrows this turn to native Magi conversation records under either setting.
+It does not change the installation default. Imported chats remain external.
+A source mentioned or guessed by a tool cannot widen this restriction.
+
 Both settings respect the source, correction and provider privacy controls.
 Neither setting authorizes background persona reflection over external records.
 This control governs new reads. Text already shared in a conversation remains

@@ -44,6 +44,20 @@ A model query, provider name, event ID or plugin callback cannot grant access.
 Plugin callbacks inherit the initiating tool's context in the host process.
 Outside an authenticated turn the memory tool ports refuse queries.
 
+An owner instruction to use only native conversation records narrows either
+policy for the turn. It applies to association, the profile, and each lookup.
+Nested calls and cache entries preserve this ceiling. An inferred account or
+provider cannot displace a native chat match or trigger discovery. A query
+outside the permitted scope is rejected before source access.
+
+The personal retrieval result and diagnostic trace distinguish the permitted
+universe and effective read policy from completed checks and the number of
+retained and live findings on this page. Source reports identify actual
+connection and contribution checks, including coverage reused from sync.
+Eligibility is not a completed read. A timeout or denial is not an empty
+search. Only records delivered within the model's evidence window are
+available as references. Page counts never imply completeness.
+
 Under `query_only`, automatic searches restrict the source and original before
 ranking. They skip live source discovery, coverage and provider fallback.
 Imported messages remain external even with a chat surface. A scoped profile

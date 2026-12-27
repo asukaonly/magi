@@ -27,3 +27,17 @@ _DECLINE = re.compile(
 def declines_record_lookup(text: str) -> bool:
     """Honor a direct instruction against opening saved records this turn."""
     return bool(_DECLINE.search(text.strip()))
+
+# Language may narrow a grant. It can never authorize an additional source.
+_CHAT = r"(?:(?:我(?:们)?|咱们|你我|之前|以前|历史|过往|的|之间|本次|本地){0,6})(?:聊天|对话)(?:记录|历史|内容)?"
+_EN_CHAT = r"(?:(?:the|our|my|previous|past|prior|old|local)\s+){0,4}(?:chats?|conversations?)(?:\s+history)?"
+_CHAT_ONLY = re.compile(
+    rf"(?:仅限|只|仅)(?:能|允许)?(?:查找|查询|查|查看|搜|翻|搜索|用|看|使用|参考|根据|从|在|限于)?(?:一下)?\s*{_CHAT}"
+    rf"|\b(?:(?:only\s+(?:check|read|search|use|look in)|(?:use|check|read|search|consult)\s+only|"
+    rf"based only on|only (?:from|in)|restricted to)\s+{_EN_CHAT}|{_EN_CHAT}\s+only)\b", re.I,
+)
+
+
+def restricts_to_chat(text: str) -> bool:
+    """Identify an owner instruction to use native conversation records only."""
+    return bool(_CHAT_ONLY.search(text))
