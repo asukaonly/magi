@@ -1549,6 +1549,51 @@ async fn expired_private_resource_ticket_is_rejected() {
 }
 
 #[tokio::test]
+async fn timeline_resource_ticket_binds_the_exact_thumbnail_variant() {
+    let guard = router_test_guard();
+    let (state, forwarded) = test_state_with_api_forward_response(serde_json::json!({
+        "status": 200,
+        "headers": {"content-type": "image/png"},
+        "body_encoding": "base64",
+        "body_base64": "cG5n"
+    }))
+    .await;
+    let router = api::build_router(state);
+    let asset = format!("source-object://photo1.{}", "b".repeat(64));
+    let request = serde_json::json!({
+        "kind": "timeline_asset",
+        "asset_ref": format!("thumbnail://256/{asset}")
+    });
+    let (status, grant) = request_json(
+        router.clone(),
+        "POST",
+        "/api/private-resource-tickets",
+        Some(&request.to_string()),
+    )
+    .await;
+    assert_eq!(status, 201);
+    let url = grant["data"]["access_url"].as_str().unwrap();
+    let prefix = "thumbnail%3A%2F%2F256%2F";
+    assert!(url.contains(prefix));
+    for (path, expected) in [
+        (url.replace(prefix, ""), 401),
+        (url.replace(prefix, "thumbnail%3A%2F%2F640%2F"), 401),
+        (url.to_owned(), 200),
+    ] {
+        let response = router
+            .clone()
+            .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+    }
+    let requests = forwarded.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["params"]["query"], "");
+    drop(guard);
+}
+
+#[tokio::test]
 async fn timeline_resource_ticket_is_removed_before_python_forwarding() {
     let guard = router_test_guard();
     let (state, forwarded_requests) = test_state_with_api_forward_response(serde_json::json!({
