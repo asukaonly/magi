@@ -129,6 +129,7 @@ def _glob_examples() -> list[dict[str, Any]]:
 
 def _glob_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["通配符", "按文件名查找", "匹配路径", "扩展名", "文件后缀"],
         "task_intents": ["explore_codebase", "trace_implementation"],
         "domains": ["codebase"],
         "operations": ["discover"],

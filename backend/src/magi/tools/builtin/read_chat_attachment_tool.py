@@ -122,6 +122,7 @@ class ReadChatAttachmentTool(Tool):
             effect_replay_policy="read_only",
             tags=["chat", "attachment", "read"],
             metadata={
+                "search_terms": ["聊天附件", "上传文件", "会话附件"],
                 "task_intents": [
                     "inspect_attachment",
                     "recall_context",

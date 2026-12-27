@@ -120,6 +120,7 @@ def _web_search_examples() -> list[dict[str, Any]]:
 
 def _web_search_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["网络检索", "上网", "公开网页", "新闻资讯"],
         "task_intents": ["research_external"],
         "domains": ["web"],
         "operations": ["discover"],

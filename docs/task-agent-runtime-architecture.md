@@ -818,7 +818,10 @@ and parameter schema. Registry labels for intents, domains, operations and
 query shapes inform discovery only. They imply no ordering, prerequisites
 or additional tools. Side effects, authorization and required verification
 come from the host's capability and execution contracts.
-Search indexes local descriptions and optional `metadata.search_terms` without
+Search scores descriptions and literal, tool-owned vocabulary in separate
+BM25 fields. Adding a translation does not affect unrelated description
+lengths or expand into English synonyms. The same scoring applies to memory,
+media, plugins and other tools. The index accepts optional `metadata.search_terms` without
 putting those terms into provider schemas. It tokenizes contiguous Han text
 with overlapping character pairs on both sides. Exact eligible identifiers
 resolve to their own entry, avoiding unrelated sibling operations.

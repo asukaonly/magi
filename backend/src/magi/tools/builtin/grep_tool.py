@@ -372,6 +372,7 @@ def _grep_examples() -> list[dict[str, Any]]:
 
 def _grep_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["查找内容", "文本搜索", "代码搜索", "正则表达式", "匹配行"],
         "task_intents": [
             "explore_codebase",
             "trace_implementation",

@@ -159,6 +159,7 @@ def _file_write_examples() -> list[dict[str, Any]]:
 
 def _file_write_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["新建文件", "创建文档", "写入内容", "追加文本", "保存文件"],
         "task_intents": ["apply_change", "create_artifact"],
         "domains": ["codebase", "docs"],
         "operations": ["edit", "create"],

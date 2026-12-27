@@ -86,6 +86,7 @@ def _file_read_examples() -> list[dict[str, Any]]:
 
 def _file_read_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["读取文件", "打开文本", "文件内容", "原文正文", "分段阅读"],
         "task_intents": [
             "trace_implementation",
             "verify_source_claim",

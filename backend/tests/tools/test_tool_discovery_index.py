@@ -317,3 +317,58 @@ def test_unsegmented_search_uses_local_terms_without_changing_provider_schemas(t
     definitions = build_tools_parameter(registry, ["file_list", "weather", "schedule", "image-generation"])
     assert "search_terms" not in str(definitions)
     assert "目录浏览" not in str(definitions)
+
+def test_local_search_terms_do_not_change_unrelated_scores_or_visibility():
+    from dataclasses import replace
+
+    from magi.tools.discovery_index import ToolDiscoveryCandidate
+
+    first = ToolDiscoveryCandidate("archive", "tool", "plugin", "Inspect saved records")
+    second = replace(first, name="library")
+    expanded = replace(first, metadata={"search_terms": ["文件正文", "目录属性", "天气", "图像附件"]})
+    baseline = ToolDiscoveryIndex([first, second])
+    localized = ToolDiscoveryIndex([expanded, second])
+    for query in ("inspect saved records", "file read write", "weather forecast"):
+        assert localized.search(query=query, limit=2) == baseline.search(query=query, limit=2)
+    assert [r["name"] for r in localized.search(query="查看文件正文", limit=2)] == ["archive"]
+    assert not localized.search(query="查看文件正文", limit=2, excluded_names={"archive"})
+
+
+def test_chinese_file_capabilities_are_discoverable_without_tool_schema_hints():
+    from magi.agent.execution.function_calling.tools import build_tools_parameter
+    from magi.tools.core_tools import CORE_TOOL_CLASSES
+
+    registry = ToolRegistry()
+    for cls in CORE_TOOL_CLASSES:
+        registry.register(cls)
+    index = ToolDiscoveryIndex.from_registry(registry)
+    cases = {
+        "file_info": "文件大小和属性",
+        "file_read": "打开文本看正文",
+        "file_write": "创建文档并写入内容",
+        "file_edit": "局部修改并替换文本",
+        "grep": "代码里查找内容",
+        "glob": "按文件名后缀查找",
+        "web-search": "检索网络新闻资讯",
+        "read_chat_attachment": "聊天附件",
+        "current_time": "现在几点",
+    }
+    for name, query in cases.items():
+        hits = index.search(query=query, limit=2)
+        assert name in {item["name"] for item in hits}, (query, hits)
+    definitions = build_tools_parameter(registry, list(cases))
+    assert all(
+        term not in str(definitions)
+        for name in cases
+        for term in registry.get_tool_info(name)["metadata"]["search_terms"]
+    )
+
+def test_generic_file_and_search_nouns_do_not_add_action_or_web_intent():
+    from magi.tools.discovery_index import ToolDiscoveryCandidate
+
+    index = ToolDiscoveryIndex([
+        ToolDiscoveryCandidate("save", "tool", "plugin", "write"),
+        ToolDiscoveryCandidate("load", "tool", "plugin", "read"),
+        ToolDiscoveryCandidate("request", "tool", "plugin", "web"),
+    ])
+    assert not index.search(query="文件搜索", limit=3)

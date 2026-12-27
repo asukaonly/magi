@@ -150,6 +150,7 @@ def _file_edit_examples() -> list[dict[str, Any]]:
 
 def _file_edit_metadata() -> dict[str, Any]:
     return {
+        "search_terms": ["编辑文件", "替换文本", "局部修改", "字符串替换"],
         "task_intents": ["apply_change"],
         "domains": ["codebase", "config"],
         "operations": ["edit"],
