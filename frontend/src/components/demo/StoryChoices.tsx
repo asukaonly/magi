@@ -11,6 +11,7 @@ import type { ReaderProps } from './visit';
 
 export interface ChatProps extends ReaderProps {
   opening?: boolean;
+  requestedId?: string;
   storyId: string;
   goMemory: (id: string) => void;
   find: (query: string, source: DemoSource) => void;

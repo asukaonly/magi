@@ -3,12 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { demoAvatar } from '@/runtime/demo/companion';
 import { MemoryDisclosure } from '@/components/chat/MemoryDisclosure';
-import { assistantBodyClass, assistantNameClass, assistantTextClass, composerFrameClass, userBubbleClass, userTextClass } from '@/components/chat/chat-styles';
+import { assistantBodyClass, assistantNameClass, assistantTextClass, userBubbleClass, userTextClass } from '@/components/chat/chat-styles';
 import type { DemoOriginal, DemoTurn } from '@/runtime/demo/contracts';
 import { evidenceKey, originalIds } from './readerQueries';
 import { answerAnchor, useConversationScroll } from './useConversationScroll';
 import { useDemoPlayback } from './useDemoPlayback';
-import { OpeningDraft } from './OpeningDraft';
+import { PlaybackFooter, StreamingReply } from './DemoPlayback';
 import { RecordRow } from './RecordRow';
 import { SongSources } from './SongSources';
 import { ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK } from './ReaderControls';
@@ -72,22 +72,23 @@ function Question({ text }: { text: string }) {
   </div>;
 }
 
-function Turn({ visit, turn, answerRef, firstPart }: {
-  visit: ChatProps; turn: DemoTurn; answerRef?: Ref<HTMLDivElement>; firstPart: boolean;
+function Turn({ visit, turn, answerRef, finish }: {
+  visit: ChatProps; turn: DemoTurn; answerRef?: Ref<HTMLDivElement>; finish?: () => void;
 }) {
   const { t } = useTranslation('demo');
-  return <article className="mb-7">
+  return <article aria-busy={finish ? true : undefined} className="mb-7">
     <Question text={turn.user} />
     <div className="flex items-start gap-3.5">
       <img src={demoAvatar} alt="" className="size-7 shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-center"><span className={assistantNameClass}>{t('cast.assistant')}</span></div>
         <div className={assistantBodyClass}>
-          <div ref={answerRef} data-reader-anchor={answerAnchor(turn.id)} tabIndex={-1} className="space-y-2 outline-none">
-            {(firstPart ? turn.parts.slice(0, 1) : turn.parts).map((part, index) =>
+          <div ref={answerRef} aria-hidden={!!finish} data-reader-anchor={answerAnchor(turn.id)}
+            tabIndex={finish ? undefined : -1} className="space-y-2 outline-none">
+            {finish ? <StreamingReply turn={turn} finish={finish} /> : turn.parts.map((part, index) =>
               <p key={index} className={assistantTextClass}>{part.text}</p>)}
           </div>
-          {!firstPart && <TurnEvidence visit={visit} turn={turn} />}
+          {!finish && <TurnEvidence visit={visit} turn={turn} />}
         </div>
       </div>
     </div>
@@ -95,17 +96,16 @@ function Turn({ visit, turn, answerRef, firstPart }: {
 }
 
 export function DemoChat(visit: ChatProps) {
-  const { state, storyId, opening = false } = visit;
-  const { t } = useTranslation('demo');
+  const { state, storyId } = visit;
   const story = state.stories.find(item => item.id === storyId) ?? state.stories[0];
-  const { active, pending, send, skip } = useDemoPlayback(visit, opening);
+  const { active, pending, send, finish } = useDemoPlayback(visit);
   const typing = active?.phase === 'typing';
-  const waiting = active && active.phase !== 'firstPart' ? active.prompt : pending;
+  const waiting = active && active.phase !== 'streaming' ? active.prompt : pending;
   const turns = state.transcript.filter(turn => story.dialogues.includes(turn.id) && turn.id !== waiting?.id);
   const latest = turns[turns.length - 1];
   const [revisitingQuiet] = useState(() => latest?.id === 'quiet');
   const firstPrompt = useRef<HTMLButtonElement>(null);
-  const { viewport, content, reply } = useConversationScroll(latest?.id, firstPrompt, visit.position, opening);
+  const { viewport, content, reply } = useConversationScroll(latest?.id, firstPrompt, visit.position, !!active || !!pending);
   const showIntro = !latest && !waiting && !visit.busy;
 
   return <>
@@ -119,21 +119,18 @@ export function DemoChat(visit: ChatProps) {
         </div>}
         <div aria-live="polite" aria-busy={!!active || !!pending}>
           {turns.map(turn => <Turn key={turn.id} visit={visit} turn={turn}
-            firstPart={active?.prompt.id === turn.id} answerRef={turn === latest ? reply : undefined} />)}
+            finish={active?.prompt.id === turn.id ? finish : undefined} answerRef={turn === latest ? reply : undefined} />)}
           {waiting && !typing && <Question text={waiting.user} />}
         </div>
       </div>
     </div>
     <footer className="max-h-[38%] shrink-0 overflow-y-auto px-4 pb-4">
       <div className="mx-auto w-full max-w-[760px] px-2">
-        {active?.prompt.id === 'train'
-          ? <OpeningDraft text={typing ? active.prompt.user : undefined} skip={skip} />
-          : waiting
-            ? <div className={composerFrameClass}>
-                <p role="status" className="min-h-24 px-4 py-3 text-sm text-muted-foreground">{t('chat.replying')}</p>
-              </div>
-            : <StoryChoices key={latest?.id} visit={visit} story={story} turns={turns}
-                firstChoice={firstPrompt} send={send} revisitingQuiet={revisitingQuiet} />}
+        {active || pending
+          ? <PlaybackFooter intro={!!active?.intro} text={typing ? active.prompt.user : undefined}
+              skip={active ? finish : undefined} />
+          : <StoryChoices key={latest?.id} visit={visit} story={story} turns={turns}
+              firstChoice={firstPrompt} send={send} revisitingQuiet={revisitingQuiet} />}
       </div>
     </footer>
   </>;

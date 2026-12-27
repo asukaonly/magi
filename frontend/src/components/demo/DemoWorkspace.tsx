@@ -112,6 +112,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
   function content() {
     switch (page.view) {
       case 'chat': return <DemoChat {...reader} storyId={page.story} opening={opening}
+        requestedId={actions.pendingPromptId}
         goMemory={memoryId => navigate({ view: 'memory', memoryId })}
         find={(query, source) => navigate({ view: 'search', query, source })} />;
       case 'timeline': return <DemoTimeline {...reader} {...page} onPeriodChange={period => navigate({ ...page, ...period }, true)} />;

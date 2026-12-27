@@ -10,7 +10,7 @@ type Command = { type: 'ask'; id: string } | { type: 'decide'; id: string; actio
 export function useVisitActions({ state: initial, client }: VisitSession) {
   const cache = useQueryClient();
   const [state, setState] = useState(initial);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<Command>();
   const [problem, setProblem] = useState<'updated' | 'unavailable'>();
   const [effect, setEffect] = useState<{ id: string; decision: string }>();
   const [generation, setGeneration] = useState(0);
@@ -26,7 +26,7 @@ export function useVisitActions({ state: initial, client }: VisitSession) {
     if (writing.current || problem === 'unavailable') return;
     const origin = location.current;
     writing.current = true;
-    setBusy(true);
+    setPending(command);
     setProblem(undefined);
     setEffect(undefined);
     try {
@@ -72,12 +72,13 @@ export function useVisitActions({ state: initial, client }: VisitSession) {
       setProblem(fresh ? 'updated' : 'unavailable');
     } finally {
       writing.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) setPending(undefined);
     }
   }
 
   return {
-    state, busy, problem, generation, effect,
+    state, busy: !!pending, problem, generation, effect,
+    pendingPromptId: pending?.type === 'ask' ? pending.id : undefined,
     dismissEffect: () => { location.current += 1; setEffect(undefined); },
     ask: (id: string) => { void apply({ type: 'ask', id }); },
     decide: (id: string, action: string) => { void apply({ type: 'decide', id, action }); },

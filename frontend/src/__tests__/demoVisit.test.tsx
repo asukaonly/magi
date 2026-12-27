@@ -266,6 +266,7 @@ it('stops suggesting prompts after the quiet reply and discards the visit transc
   render(<DemoVisit onExit={vi.fn()} />);
   fireEvent.click(within(await screen.findByRole('complementary')).getByRole('button', { name: '周五下班后' }));
   fireEvent.click(screen.getByText(quiet.user));
+  fireEvent.click(screen.getByText('直接看回复'));
   expect(await screen.findByText('嗯，我在。')).toBeVisible();
   expect(screen.queryByText(turn('full').user)).toBeNull();
   expect(screen.queryByText('再聊聊这个周末')).toBeNull();
@@ -347,6 +348,7 @@ it('retains expanded originals across a follow-up but reads them afresh after re
   fireEvent.click(screen.getByText(/条记忆引用/));
   const original = await screen.findByText('11/24 21:16');
   fireEvent.click(screen.getByText(quiet.user));
+  fireEvent.click(screen.getByText('直接看回复'));
   expect(await screen.findByText('嗯，我在。')).toBeVisible();
   expect(original).toBeInTheDocument();
   expect(fetchSample).toHaveBeenCalledTimes(4);
@@ -355,6 +357,7 @@ it('retains expanded originals across a follow-up but reads them afresh after re
   fireEvent.click(within(await screen.findByRole('complementary')).getByRole('button', { name: '周五下班后' }));
   await screen.findByText('12/19 18:38');
   fireEvent.click(screen.getByText(weekend.user));
+  fireEvent.click(screen.getByText('直接看回复'));
   fireEvent.click(await screen.findByText(/条记忆引用/));
   expect(await screen.findByText('11/24 21:16')).toBeVisible();
   expect(fetchSample).toHaveBeenCalledTimes(9);
@@ -423,6 +426,7 @@ it('keeps weekend as an open question and ties the correction and its next step 
   expect(ask).toHaveFocus();
   expect(screen.getByRole('button', { name: '看 8 条原始记录' })).toBeVisible();
   fireEvent.click(ask);
+  fireEvent.click(screen.getByText('直接看回复'));
   expect(await screen.findByText(turn('reject').parts[0].text)).toBeVisible();
   expect(fetchSample.mock.calls.filter(([url]) => String(url).endsWith('/ask'))).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: '返回上一页' }));
@@ -494,6 +498,7 @@ it('keeps a reader who scrolled up in place when another reply arrives', async (
   viewport.scrollTop = 120;
   fireEvent.scroll(viewport);
   fireEvent.click(screen.getByText(count.user));
+  fireEvent.click(screen.getByText('直接看回复'));
   await screen.findByText(count.parts[0].text);
   expect(viewport.scrollTop).toBe(120);
 });

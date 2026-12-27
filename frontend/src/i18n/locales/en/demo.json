@@ -31,6 +31,7 @@
   "chat": {
     "example": "Sample conversation",
     "skip": "Skip intro",
+    "showReply": "Show full reply",
     "replying": "$t(demo:cast.assistant) is replying…",
     "choose": "Choose a message to send",
     "other": "Other chats",

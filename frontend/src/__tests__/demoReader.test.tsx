@@ -113,13 +113,28 @@ it.each([false, true])('reveals the opening only once, with reduced motion set t
       expect(screen.queryByRole('textbox')).toBeNull();
       const skip = screen.getByRole('button', { name: '跳过演示' });
       act(() => vi.advanceTimersByTime(1600));
+      expect(screen.getByText(/^上回/)).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.queryByText(train.user)).toBeNull();
+      act(() => vi.advanceTimersByTime(800));
       expect(screen.getByText(train.user)).toBeVisible();
       expect(screen.queryByText(train.parts[0].text)).toBeNull();
-      act(() => vi.advanceTimersByTime(600));
+      expect(screen.getByRole('status')).toHaveTextContent('七号正在回复');
+      act(() => vi.advanceTimersByTime(950));
+      expect(screen.queryByRole('article')).toBeNull();
+      act(() => vi.advanceTimersByTime(50));
+      act(() => vi.advanceTimersByTime(180));
+      expect(screen.getByRole('article')).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByText(/^我猜/).parentElement).toHaveAttribute('aria-hidden', 'true');
+      expect(screen.queryByText(train.parts[0].text)).toBeNull();
+      act(() => vi.advanceTimersByTime(500));
       expect(screen.getByText(train.parts[0].text)).toBeVisible();
       expect(screen.queryByText(train.parts[1].text)).toBeNull();
+      act(() => vi.advanceTimersByTime(1200));
+      expect(screen.queryByText(train.parts[1].text)).toBeNull();
+      expect(screen.queryByRole('button', { name: '4 条记忆引用' })).toBeNull();
+      expect(screen.queryByText(count.user)).toBeNull();
       expect(skip).not.toHaveFocus();
-      act(() => vi.advanceTimersByTime(900));
+      act(() => vi.advanceTimersByTime(1600));
     }
     expect(screen.queryByText('跳过演示')).toBeNull();
     expect(screen.getByText(train.parts[1].text)).toBeVisible();
@@ -128,13 +143,67 @@ it.each([false, true])('reveals the opening only once, with reduced motion set t
     const followUp = screen.getByRole('button', { name: count.user });
     expect(followUp.closest('article')).toBeNull();
     expect(props.ask).toHaveBeenCalledTimes(1);
+    followUp.focus();
     fireEvent.click(followUp);
     expect(props.ask).toHaveBeenLastCalledWith('count');
+    const next = demoResponses.state.parse({
+      ...result, transcript: [train, { ...count, origin: 'scripted' }], prompts: [],
+    });
+    view.rerender(chat(next));
+    if (!reduced) {
+      const showReply = screen.getByRole('button', { name: '直接看回复' });
+      expect(showReply).toHaveFocus();
+      act(() => vi.advanceTimersByTime(900));
+      expect(screen.getAllByRole('article')).toHaveLength(1);
+      act(() => vi.advanceTimersByTime(100));
+      act(() => vi.advanceTimersByTime(300));
+      expect(screen.getAllByRole('article')[1]).toHaveAttribute('aria-busy', 'true');
+      expect(screen.queryByText(count.parts[0].text)).toBeNull();
+      fireEvent.click(showReply);
+      act(() => vi.advanceTimersByTime(5000));
+    }
+    expect(screen.queryByText('直接看回复')).toBeNull();
+    expect(screen.getByText(count.parts[1].text).parentElement).toHaveFocus();
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(props.ask).toHaveBeenCalledTimes(2);
     expect(props.client.search).not.toHaveBeenCalled();
     view.unmount();
   } finally {
     vi.useRealTimers();
     reducedMotion.mockReturnValue(false);
+    vi.unstubAllGlobals();
+  }
+});
+
+it('waits for the authoritative turn after a skip and releases a failed request without resending it', () => {
+  const { props, show } = visit();
+  const [train] = trainState.transcript;
+  const first = { ...state, prompts: [{ id: train.id, user: train.user, after: null }] };
+  const chat = (data: ReaderProps['state'], busy: boolean) => show(
+    <DemoChat {...props} state={data} busy={busy} opening storyId="sky" goMemory={vi.fn()} find={vi.fn()} />,
+  );
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.useFakeTimers();
+  try {
+    const view = render(chat(first, false));
+    view.rerender(chat(first, true));
+    act(() => vi.advanceTimersByTime(7000));
+    expect(screen.queryByRole('article')).toBeNull();
+    expect(screen.getByText(train.user)).toBeVisible();
+    fireEvent.click(screen.getByText('跳过演示'));
+    expect(screen.getByRole('status')).toHaveTextContent('七号正在回复');
+    expect(screen.queryByRole('button', { name: train.user })).toBeNull();
+    view.rerender(chat({ ...first, transcript: [] }, false));
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(props.ask).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: train.user }));
+    view.rerender(chat(trainState, false));
+    expect(props.ask).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByText('直接看回复'));
+    expect(screen.getByText(train.parts[1].text)).toBeVisible();
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });
