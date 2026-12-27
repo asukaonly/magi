@@ -43,6 +43,16 @@ withdrawal controls keep their own routes.
   suggestion or unrelated fact cannot become a profile choice through this
   channel. The original event remains conversation-only. The ordinary L2
   correction and source-withdrawal rules apply to an admitted choice.
+- For a style choice in this isolated `user` window, the extracted literal
+  must first occur in the cited authored sentence. The host then submits the
+  complete instruction from that sentence to the existing semantic reviewer.
+  A standalone request may omit a courtesy prefix. Triggers, exceptions,
+  prohibitions and conditions for resuming advice stay together. The reviewer
+  must reject mixed or incomplete values. An instruction that cannot fit in
+  the profile literal is withheld rather than clipped. A reviewed, supported
+  standing directive labeled `stable_preference` becomes an explicit style
+  fact before Claim persistence. This does not expand the general router's
+  accepted fact kinds or give unreviewed Claims directive authority.
 - No reply evaluation is a procedural skill recording. The post-turn
   observer must honor the same learning scope independently.
 

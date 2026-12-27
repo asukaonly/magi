@@ -10,6 +10,7 @@ from typing import Any
 
 from .ontology_aliases import canonicalize_predicate
 
+MAX_LITERAL_LENGTH = 200
 _DIGITS = {character: value for value, character in enumerate("零一二三四五六七八九")}
 _DIGITS.update({"〇": 0, "两": 2})
 _UNITS = {"十": 10, "百": 100, "千": 1000}
@@ -50,7 +51,7 @@ def canonical_literal_value(predicate: str, value: Any) -> str | int | None:
         integer = _integer_value(text)
         lower, upper = (1900, 2200) if canonical == "BIRTH_YEAR" else (0, 130)
         return integer if integer is not None and lower <= integer <= upper else None
-    return text[:200]
+    return text[:MAX_LITERAL_LENGTH]
 
 
 def grounded_literal_surface(

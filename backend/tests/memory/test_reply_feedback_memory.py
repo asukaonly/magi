@@ -177,12 +177,64 @@ async def test_only_direct_reviewed_communication_instruction_can_leave_feedback
     assert [c.predicate for c in result.fact_claims] == (["PREFERRED_COMMUNICATION_STYLE"] if expected else [])
 
 
-async def test_only_reviewed_user_feedback_produces_a_withdrawable_style_preference(tmp_path):
+@pytest.mark.parametrize(("text", "extracted", "verdict", "action", "reviewed"), [
+    ("出差时请先给结论。", "不要追问", "supported", "set", False),
+    ("请先给结论，" + "长" * 200 + "除外。", "先给结论", "supported", "set", False),
+    ("出差时请先给结论。", "先给结论", "unsupported", "set", True),
+    ("出差时请先给结论。", "先给结论", "supported", "none", True),
+    ("今天出差时请先给结论。", "先给结论", "supported", "temporary", True),
+])
+async def test_stable_style_label_cannot_bypass_literal_or_instruction_checks(
+    text, extracted, verdict, action, reviewed,
+):
+    batch = L2EventWindow(events=[L2BatchEvent.from_dict(_event("user", content=text).to_dict())])
+    payload = json.loads(_preferred_address_phase1_response(temporal_cue="stable"))
+    payload["fact_claims"][0].update(
+        predicate="PREFERRED_COMMUNICATION_STYLE", object_ref=extracted, fact_kind="stable_preference",
+    )
+    adapter = _FakeAdapter(json.dumps(payload), review_responses=[json.dumps({
+        "reviews": [{"claim_index": 0, "verdict": verdict, "chat_action": action, "directive_ref": "E1.S1"}],
+    })])
+    result = await L2LLMService(_FakeScenarioPool(adapter)).extract_phase1(
+        event_window=batch, focal_subject={"entity_ref": "user:self"},
+    )
+    ground_phase1_fact_claims(result, batch)
+    assert bool(adapter.review_calls) is reviewed
+    assert not result.fact_claims
+
+
+@pytest.mark.parametrize(("text", "extracted", "kind", "cue", "expected"), [
+    ("以后请先给结论", "先给结论", "explicit_fact", "stable", "先给结论"),
+    (
+        "以后聊到工作上的糟心事，先陪我吐槽一句，等我问再给建议。",
+        "先陪我吐槽一句，等我问再给建议", "explicit_fact", "unspecified",
+        "以后聊到工作上的糟心事,先陪我吐槽一句,等我问再给建议",
+    ),
+    (
+        "以后聊到工作上的糟心事，先陪我吐槽一句，等我问再给建议。",
+        "以后聊到工作上的糟心事，先陪我吐槽一句，等我问再给建议", "stable_preference", "stable",
+        "以后聊到工作上的糟心事,先陪我吐槽一句,等我问再给建议",
+    ),
+    (
+        "我讲自己的糗事时，别跟着别人一起损我。", "跟着别人一起损我", "stable_preference",
+        "unspecified", "我讲自己的糗事时,别跟着别人一起损我",
+    ),
+    (
+        "Keep it short unless I ask for details.", "Keep it short", "explicit_fact", "stable",
+        "Keep it short unless I ask for details",
+    ),
+])
+async def test_only_reviewed_user_feedback_produces_a_withdrawable_style_preference(
+    tmp_path, text, extracted, kind, cue, expected,
+):
     from _shared.memory_schema import apply_memory_shared_schema
     from memory.journeys.test_chinese_memory_journey import memory_at, wait_for_projection
 
-    payload = json.loads(_preferred_address_phase1_response(temporal_cue="stable"))
-    payload["fact_claims"][0].update(predicate="PREFERRED_COMMUNICATION_STYLE", object_ref="先给结论")
+    payload = json.loads(_preferred_address_phase1_response(temporal_cue=cue))
+    payload["fact_claims"][0].update(
+        predicate="PREFERRED_COMMUNICATION_STYLE", object_ref=extracted, fact_kind=kind,
+        raw_time_expression="以后" if cue == "stable" and text.startswith("以后") else "",
+    )
     adapter = _FakeAdapter(json.dumps(payload), review_responses=[json.dumps({
         "reviews": [{"claim_index": 0, "verdict": "supported", "chat_action": "set", "directive_ref": "E1.S1"}],
     })])
@@ -191,13 +243,16 @@ async def test_only_reviewed_user_feedback_produces_a_withdrawable_style_prefere
     await memory.initialize()
     try:
         for scope in ("turn", "relationship", "user"):
-            await memory.ingest_event(_event(scope, key=scope))
+            await memory.ingest_event(_event(scope, key=scope, content=text))
         await wait_for_projection(memory, timeout=20, poll_interval=0.02)
         choices = await memory.l2.list_current_assertions(entity_id="user:local_user")
         assert [(row["trait_name"], row["trait_value"], row["user_feedback"]) for row in choices] == [
-            ("communication.response_style.preferred", "先给结论", "confirmed")
+            ("communication.response_style.preferred", expected, "confirmed")
         ]
         assert len(adapter.calls) == len(adapter.review_calls) == 1
+        reviewed = json.loads(adapter.review_calls[0]["messages"][-1]["content"])["candidates"][0]
+        assert reviewed["object_ref"].replace("，", ",") == expected
+        assert reviewed["evidence_text"] == text
         await memory.forget_source_events(["user"], reason="user_request")
         assert not await memory.l2.list_current_assertions(entity_id="user:local_user")
         assert await memory.l1.get_user_visible_event("relationship")
