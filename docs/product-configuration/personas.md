@@ -186,6 +186,18 @@ edit. Saving remains explicit.
 
 On the persona page, saved personas also expose **Relationship & Shared Norms** (`GET /api/personas/{persona_id}/relationship`, `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}`), displaying the system-managed closeness stage (`Initial` / `Familiar` / `Close`), interaction counts and active days, and learned shared norms that the user can remove individually. Each complete, unambiguous user statement nominated by the observer has a separate relationship slot, independent of the three ordinary observations per batch. Boundaries are retained independently of the five most recent `style` and `shared_moment` entries. The management view lists all retained boundaries. The chat display budget never deletes one.
 
+### Feedback during a conversation
+
+[Feedback on one reply](chat-and-agents.md#feedback-on-one-reply) guides the
+next response to the selected bubble. **Just this time** takes precedence
+even when the text mentions future conversations. A one-off correction also
+stays local when a broader option is selected.
+
+**With this persona** and **All personas** submit a possible agreement or
+communication preference for review. The reply should apply the correction
+in the moment without promising future behavior. A conversational
+acknowledgement does not confirm that anything was saved.
+
 ### Scope and changes to relationship boundaries
 
 - The observer works on accepted user messages. Only a complete, directly grounded statement within the observer's 1,600-character window can establish a norm. Laughter, a worker update, a quoted demand or the assistant's own words cannot grant permission.

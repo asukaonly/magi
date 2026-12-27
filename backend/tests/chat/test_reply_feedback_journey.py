@@ -7,14 +7,19 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from _shared.accepted_chat_outcome import accept_chat_outcome
 from _shared.memory_stores import build_memory_store
 from magi.agent.post_turn_understanding import PostTurnUnderstandingService
+from magi.agent.task_agents.common import UserMessagePayload
 from magi.chat.first_context_projection import extract_chat_projection_metadata
 from magi.chat.projector import ChatProjector
 from magi.chat.reply_feedback import resolve_feedback_target
 from magi.chat.storage.sqlite_store import SqliteChatRepository
 from magi.chat.task_agent.previous_exchange import verified_originals
+from magi.chat.task_agent.prompt_service import ChatPromptService
+from magi.chat.task_agent.reply_context import ChatReplyContextMixin
 from magi.memory.event_translation import translate
 from magi.memory.reflection_evidence import JournalEvidenceReader
 from magi.personality.growth_memory import forget_persona_growth_sources
@@ -24,6 +29,41 @@ from magi.personality.interaction_batch_analyzer import BatchInteractionAnalysis
 from magi.personality.loader import PersonalityConfig
 from magi.personality.reflection_policy import read_policy
 from magi.personality.self_memory import SelfMemory
+
+
+@pytest.mark.parametrize(("scope", "content", "guidance"), [
+    ("turn", "以后聊到工作上的糟心事，先陪我吐槽一句，等我问再给建议。", "this exchange only"),
+    ("relationship", "我讲自己的糗事时，别跟着别人一起损我。", "with this persona"),
+    ("user", "When I share bad news, listen first.", "across personas"),
+    ("relationship", "Just this once, listen first.", "this exchange only"),
+    ("user", "这次先让我吐槽。", "this exchange only"),
+])
+async def test_feedback_guidance_is_local_and_cannot_acknowledge_storage(
+    runtime_paths_with_schema, scope, content, guidance,
+):
+    store = SqliteChatRepository(db_path=str(runtime_paths_with_schema.chat_db_path))
+    await accept_chat_outcome(store, suffix="prior")
+    await accept_chat_outcome(store, suffix="fb", text=content, feedback_scope=scope)
+    resolver = ChatReplyContextMixin()
+    resolver._chat_store = store
+    payload = UserMessagePayload(
+        user_id="user", session_id="session", turn_id="turn-fb", content=content,
+        reply_to_message_id="assistant-prior", reply_feedback_scope=scope,
+    )
+    context = await resolver._resolve_reply_context(payload)
+    service = ChatPromptService()
+    block = service.augment_working_context_with_reply_context(working_context="base", reply_context=context)
+    assert "I will keep answers brief." in block
+    assert guidance in block and "No lasting change is confirmed" in block
+    assert "promise future behavior" in block and "reusable reply data" not in block
+    assert payload.reply_feedback_scope == scope
+    assert service.augment_working_context_with_reply_context(working_context="base", reply_context=None) == "base"
+
+    quote = await resolver._resolve_reply_context(UserMessagePayload(
+        user_id="user", session_id="session", content="Tell me more.", reply_to_message_id="assistant-prior",
+    ))
+    ordinary = service.build_reply_context_block(quote)
+    assert "I will keep answers brief." in ordinary and "No lasting change" not in ordinary
 
 
 async def _project(store, memory):
