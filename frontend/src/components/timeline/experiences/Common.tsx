@@ -52,7 +52,7 @@ export function CoverControls({hasCover, upload, clear, disabled}: {
   </>;
 }
 
-export function OriginalDayLink({item, record}: {item: Experience; record: Evidence}) {
+export function OriginalDayLink({item, record}: {item: Experience; record: Pick<Evidence, 'event_id' | 'timestamp'>}) {
   const {t} = useTranslation('app');
   const stamp = new Date(record.timestamp * 1000);
   stamp.setHours(0, 0, 0, 0);

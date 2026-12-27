@@ -220,8 +220,11 @@ experiences and drafts open at `/timeline/experiences/:id` and
   Unfinished drafts show an editable or derived title, date and number of
   additions. A stale edit stops and requires checking the local changes
   before reloading. Source access changes invalidate private reads.
-- Confirmation opens the saved experience. A section of up to eight
-  originals shows every record by date. Longer sections include the first
+- Confirmation opens the saved experience. The reader keeps the user's
+  note and the accepted review separate. Sections with a summary or photos
+  initially fold the originals unless a linked original needs focus.
+  A section without either shows its records immediately. On expansion,
+  a section of up to eight originals shows every record by date. Longer sections include the first
   and last record, two intermediate samples and the linked original, if any.
   Expand around that record and read earlier or later pages independently.
   Paging moves the reading position to the adjacent new record and keeps
@@ -237,6 +240,19 @@ experiences and drafts open at `/timeline/experiences/:id` and
   suggestion applies to both the calendar and organization suggestions.
   Undo either decision from the immediate notification or the Suggestion
   feedback filter. Undoing one decision leaves the other in effect.
+- Photo settings lets you show photos from a connected source in all
+  experiences on this device. Each connection starts off. Its underlying
+  access must still be valid. The collection settings also list previous
+  display choices. Turning display off hides those photos without deleting
+  records or changing permissions for other uses. Manually attached photos
+  and uploaded covers remain independent.
+- Choose a cover from member photos, let Magi choose automatically, or hide
+  it. An uploaded cover takes priority by default. Use Organize to upload or
+  remove one. Choose chapter photos independently from that chapter's originals.
+  An automatic cover already visible at the start of the first chapter appears
+  only once in the reader. A chapter shows up to two photos before expansion.
+  Open a photo for the original record and a link to its day. Missing or
+  inaccessible photos leave the text available. No stock images are used.
 - Organization settings control automatic discovery and model assistance
   separately. Model assistance starts off. Review requests use permitted
   original excerpts and require confirmation before the result is adopted.

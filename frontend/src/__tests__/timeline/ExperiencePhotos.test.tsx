@@ -1,0 +1,171 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { experienceApi } from '@/api/modules/timelineExperiences';
+import { clearPrivateResourceAccessCache } from '@/api/modules/privateResources';
+import { APP_EVENTS } from '@/constants/events';
+import ExperienceDetailPage from '@/pages/timeline/ExperienceDetailPage';
+import { centerLocalStorage, setCenterStorageScope } from '@/runtime/center-storage';
+import i18n from '@/i18n';
+
+const transport = vi.hoisted(() => ({get:vi.fn(), post:vi.fn()}));
+vi.mock('@/api/client', async original => ({
+  ...await original<typeof import('@/api/client')>(), api: transport,
+}));
+vi.mock('@/api/modules/sources', () => ({sourcesApi:{getStatus:async () => ({sources:[]})}}));
+
+const event = {event_id:'photo1', timestamp:1794000000, source:'photo_library', content_preview:'Bridge at dusk'};
+const photo = {...event, connection_id:'local-photos', asset_ref:'source-object://photo1.' + 'a'.repeat(64), location:'Kyoto'};
+const other = {...event, event_id:'note1', source:'manual_entry', content_preview:'A quiet day'};
+const attachment = {...other, asset_ref:'manual-entry-asset://' + 'b'.repeat(64) + '.jpg'};
+const demo = {
+  experience_id:'trip', progress:'completed', status:'active', version:'v1', annotation_revision:'b'.repeat(64),
+  structure_revision:1, decision_revision:1, review_rejected:false, excluded_event_ids:[], excluded_evidence:[],
+  display_title:'Rail trip', title_correction_status:'uncorrected', user_pinned:false, time_start:event.timestamp,
+  time_end:event.timestamp, source_event_ids:['photo1','note1'], source_event_count:2, cover_candidates:[photo],
+  chapters:[{chapter_id:'day', title:'First day', summary:'Walk to the river.', event_ids:['photo1']}],
+  reading_sections:[
+    {chapter_id:'day',count:1,records:[event],images:[photo]},
+    {chapter_id:null,count:1,records:[other]},
+  ],
+};
+const response = (data: unknown) => ({success:true,message:'ok',data});
+const show = async () => {
+  const router = createMemoryRouter([{path:'/timeline/experiences/:id',element:<ExperienceDetailPage/>}],
+    {initialEntries:['/timeline/experiences/trip']});
+  render(<RouterProvider router={router}/>);
+  return screen.findByTestId('experience-cover-hero');
+};
+async function toggle() {
+  await userEvent.click(screen.getByRole('button',{name:'Photo settings'}));
+  await userEvent.click(await screen.findByRole('switch'));
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+}
+const issued = () => transport.post.mock.calls.map(([, request]) => String(request.asset_ref));
+beforeEach(async () => {
+  await i18n.changeLanguage('en');
+  vi.resetAllMocks();
+  clearPrivateResourceAccessCache();
+  setCenterStorageScope('center-testing-photos','content');
+  centerLocalStorage().clear();
+  transport.get.mockResolvedValue(response(demo));
+  transport.post.mockImplementation(async (path:string, body:{asset_ref:string}) => {
+    if (path !== '/private-resource-tickets') throw new Error('Unexpected request');
+    return {data:{access_url:'/api/timeline/asset/'+encodeURIComponent(body.asset_ref)+'?resource_ticket=issued',
+      expires_at_ms:Date.now()+60_000}};
+  });
+});
+afterEach(() => centerLocalStorage().clear());
+
+it('requires explicit per-connection consent, discloses originals and retires a live preview on a source change', async () => {
+  const header = await show();
+  expect(screen.getByText('Walk to the river.')).toBeVisible();
+  expect(screen.queryByText(event.content_preview)).toBeNull();
+  expect(screen.getByText(other.content_preview)).toBeVisible();
+  expect(issued()).toEqual([]);
+  await toggle();
+  await waitFor(() => expect(issued()).toContain('thumbnail://640/'+photo.asset_ref));
+  expect(issued()).not.toContain(photo.asset_ref);
+  await userEvent.click(screen.getByRole('button',{name:/View original records/}));
+  expect(screen.getByText(event.content_preview)).toBeVisible();
+  expect(header.querySelector('img')).toBeNull();
+  await userEvent.click(screen.getByRole('button',{name:/Enlarge photo/}));
+  const preview = await screen.findByRole('dialog');
+  expect(within(preview).getByText('Kyoto')).toBeVisible();
+  expect(issued()).toContain(photo.asset_ref);
+  expect(within(preview).getByRole('link')).toHaveAttribute('href','/timeline');
+  transport.get.mockResolvedValue(response({...demo,cover_candidates:[],reading_sections:[{...demo.reading_sections[0],images:[]}]}));
+  act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED,{detail:{resource:'sources'}})));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await screen.findByText('Walk to the river.');
+  expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull();
+  expect(document.querySelector('img[src*="resource_ticket"]')).toBeNull();
+});
+
+it('hides a disabled source immediately, does not authorize another connection, and honors new content epochs', async () => {
+  await show();
+  await toggle();
+  expect(screen.getAllByRole('button',{name:/Enlarge photo/})).toHaveLength(1);
+  const refresh = async (next: unknown) => {
+    transport.get.mockResolvedValue(response(next));
+    act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED,{detail:{resource:'memory'}})));
+    await screen.findByText('Walk to the river.');
+  };
+  const foreign = {...photo, connection_id:'another', asset_ref:'source-object://photo1.'+'e'.repeat(64)};
+  await refresh({...demo,cover_candidates:[foreign],reading_sections:[{...demo.reading_sections[0],images:[foreign]}]});
+  expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull();
+  expect(issued().some(url => url.endsWith(foreign.asset_ref))).toBe(false);
+  await refresh(demo);
+  await toggle();
+  expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull();
+  await toggle();
+  setCenterStorageScope('center-testing-photos','new-content');
+  await refresh(demo);
+  expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull();
+});
+
+it('uses an uploaded cover independently, shows a manual attachment, and preserves readable records after failures', async () => {
+  const upload = 'manual-entry-asset://'+'d'.repeat(64)+'.png';
+  transport.get.mockResolvedValue(response({...demo,user_cover_asset_ref:upload,cover_candidates:[attachment],
+    reading_sections:[{...demo.reading_sections[1],images:[attachment]}]}));
+  const header = await show();
+  await waitFor(() => expect(issued()).toContain('thumbnail://640/'+upload));
+  expect(within(header).queryByRole('button')).toBeNull();
+  const thumb = screen.getByRole('button',{name:/Enlarge photo/}).querySelector('img')!;
+  await waitFor(() => expect(thumb).toHaveAttribute('src'));
+  const before = issued().length;
+  fireEvent.error(thumb);
+  await waitFor(() => expect(issued().length).toBeGreaterThan(before));
+  fireEvent.error(thumb);
+  expect(await screen.findByText(other.content_preview)).toBeVisible();
+  expect(header.querySelector('img')).toBeInTheDocument();
+});
+
+it('rejects stale, mismatched and unscoped locators at the API boundary',async () => {
+  for (const candidate of [
+    {...photo, connection_id:undefined}, {...photo, asset_ref:'https://example.com/img.jpg'},
+    {...photo, event_id:'note1'}, {...photo, event_id:'gone',asset_ref:'source-object://gone.'+'f'.repeat(64)},
+    attachment,
+  ]) {
+    transport.get.mockResolvedValueOnce(response({...demo,reading_sections:[{...demo.reading_sections[0],images:[candidate]}]}));
+    await expect(experienceApi.get('trip',false)).rejects.toThrow();
+  }
+  expect(issued()).toEqual([]);
+});
+
+it('rechecks the source on app focus with a preview open and drops images if the provider denies access', async () => {
+  await show();
+  await toggle();
+  await userEvent.click(screen.getByRole('button',{name:/Enlarge photo/}));
+  const modal = await screen.findByRole('dialog');
+  await waitFor(() => expect(modal.querySelector('img')).toHaveAttribute('src'));
+  const calls = issued().length;
+  transport.post.mockRejectedValue(new Error('Permission revoked'));
+  fireEvent.focus(window);
+  await waitFor(() => expect(issued().length).toBeGreaterThan(calls));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull();
+  expect(screen.getByText('Walk to the river.')).toBeVisible();
+});
+
+it('keeps custom cover and chapter choices independent and never transfers a selection to another binding', async () => {
+  const header = await show();
+  await toggle();
+  await userEvent.click(screen.getByRole('button',{name:'Photo settings'}));
+  const sheet = within(await screen.findByRole('dialog'));
+  const covers = within(sheet.getByRole('region',{name:'Cover'}));
+  await userEvent.click(covers.getByRole('button',{name:/Use photo/}));
+  await userEvent.click(within(sheet.getByRole('region',{name:'First day'})).getByRole('button',{name:'Hide'}));
+  await userEvent.keyboard('{Escape}');
+  expect(within(header).getByRole('button',{name:/Enlarge photo/})).toBeVisible();
+  expect(screen.getAllByRole('button',{name:/Enlarge photo/})).toHaveLength(1);
+  const replacement = {...photo, asset_ref:'source-object://photo1.'+'f'.repeat(64)};
+  transport.get.mockResolvedValue(response({...demo,cover_candidates:[replacement],
+    reading_sections:[{...demo.reading_sections[0],images:[replacement]}]}));
+  act(() => window.dispatchEvent(new CustomEvent(APP_EVENTS.CENTER_STATE_CHANGED,{detail:{resource:'memory'}})));
+  await screen.findByText('Walk to the river.');
+  expect(screen.queryByRole('button',{name:/Enlarge photo/})).toBeNull();
+  expect(issued().some(url => url.endsWith(replacement.asset_ref))).toBe(false);
+});

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type Ref, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown } from 'lucide-react';
 import type { Evidence, ExperienceDetail } from '@/api/modules/timelineExperiences';
@@ -13,6 +13,9 @@ import { NearbyMoments } from '@/components/timeline/immersive/NearbyMoments';
 import { HistoryReader } from '@/components/timeline/HistoryReader';
 import { RecordCaption } from '@/components/timeline/RecordCaption';
 import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenceButton';
+import { ExperienceChapter } from '@/components/timeline/experiences/reading';
+import { ChapterPhotos } from '@/components/timeline/experiences/photos/ReaderPhoto';
+import { slotFor, type ExperiencePhotos } from '@/components/timeline/experiences/photos/useExperiencePhotos';
 import { cn } from '@/lib/utils';
 
 type Section = ExperienceDetail['reading_sections'][number];
@@ -27,13 +30,14 @@ function positionInReader(target: HTMLElement, kind: 'chapter' | 'record') {
 
 interface Reader {
   item: ExperienceDetail;
+  photos: ExperiencePhotos;
   active?: string;
   linked?: string;
   toggle: (id: string) => void;
   open: (id: string) => void;
 }
 
-export function ExperienceReading({item}: {item: ExperienceDetail}) {
+export function ExperienceReading({item, photos}: {item: ExperienceDetail; photos: ExperiencePhotos}) {
   const {t} = useTranslation('app');
   const {eventId, calendar} = useTimelineState();
   const [active, setActive] = useState(eventId);
@@ -41,7 +45,7 @@ export function ExperienceReading({item}: {item: ExperienceDetail}) {
   const draft = useStartDraft(item.version);
   const chapters = new Map(item.chapters.map(chapter => [chapter.chapter_id, chapter]));
   const reader: Reader = {
-    item, active, linked:eventId, open: setAround,
+    item, photos, active, linked:eventId, open: setAround,
     toggle: id => setActive(current => id === current ? undefined : id),
   };
   const positions = useRef<(HTMLElement | null)[]>([]);
@@ -63,10 +67,8 @@ export function ExperienceReading({item}: {item: ExperienceDetail}) {
         }}>{title}<span className="ml-1.5 text-xs tabular-nums text-muted-foreground">{group.count}</span></button>)}
     </nav>}
     {sections.map(({group, chapter, title}, index) =>
-      <section key={JSON.stringify(group.chapter_id)} tabIndex={-1} aria-label={title} ref={element => {positions.current[index] = element;}}
-        className="pt-5 pb-3 outline-hidden">
-        <ChapterSection group={group} title={title} index={chapter ? index + 1 : undefined} summary={chapter?.summary} reader={reader}/>
-      </section>)}
+      <ChapterSection key={JSON.stringify(group.chapter_id)} anchor={element => {positions.current[index] = element;}}
+        group={group} title={title} index={chapter ? index + 1 : undefined} summary={chapter?.summary} reader={reader}/>)}
     {around && <HistoryReader initialAnchor={around} onClose={() => setAround(undefined)} busy={draft.busy}
       disabledEventIds={item.source_event_ids} excludedEventIds={item.excluded_event_ids}
       onChoose={item.progress === 'ongoing' && item.status === 'active' ? ids =>
@@ -74,12 +76,17 @@ export function ExperienceReading({item}: {item: ExperienceDetail}) {
   </div>;
 }
 
-function ChapterSection({group, title, index, summary, reader}: {
-  group: Section; title: string; index?: number; summary?: string; reader: Reader;
+function ChapterSection({anchor, group, title, index, summary, reader}: {
+  anchor: Ref<HTMLElement>; group: Section; title: string; index?: number; summary?: string; reader: Reader;
 }) {
   const {t, i18n} = useTranslation('app');
   const {page, loading, failed, close, load} = useChapterWindow(reader.item, group, reader.active);
   const {count} = group;
+  const selection = reader.photos.selection(reader.item, slotFor(group.chapter_id), group.images);
+  const illustrated = selection.inline.length > 0;
+  const canFold = !!summary || illustrated;
+  const [disclosed, setDisclosed] = useState(() => group.records.some(r => r.event_id === reader.linked));
+  const showRecords = !canFold || disclosed;
   const expanded = !!(page || loading || failed);
   const records = page?.items ?? group.records;
   const dates = records.map(record => experienceDates(record.timestamp, record.timestamp, i18n.language));
@@ -88,32 +95,37 @@ function ChapterSection({group, title, index, summary, reader}: {
     {t('timeline.find.failed')}
     <Button size="sm" variant="ghost" onClick={() => void load(failed)}>{t('timeline.review.retry')}</Button>
   </div>;
-  return <>
-    <header className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-      {index && <span className="text-sm tabular-nums text-primary">{String(index).padStart(2, '0')}</span>}
-      <h2 className="text-lg font-medium wrap-anywhere">{title}</h2>
-      {index && <time className="text-xs text-muted-foreground">{experienceDates(group.records[0].timestamp, group.records[group.records.length-1].timestamp, i18n.language)}</time>}
+  return <ExperienceChapter ref={anchor} tabIndex={-1} aria-label={title} className="outline-hidden"
+    title={title} number={index} summary={summary}
+    meta={index && <time>{experienceDates(group.records[0].timestamp, group.records[group.records.length-1].timestamp, i18n.language)}</time>}
+    photos={selection.gallery.length > 0 && <ChapterPhotos item={reader.item} selection={selection} fail={reader.photos.fail}/>}>
+    {canFold && <button type="button" aria-expanded={disclosed}
+      className="inline-flex items-center gap-1 py-1 text-xs text-muted-foreground hover:text-foreground"
+      onClick={() => setDisclosed(!disclosed)}>
+      {t(disclosed ? 'timeline.readExperience.photos.closeRecords' : 'timeline.readExperience.photos.originals', {count})}
+      <ChevronDown aria-hidden className={cn('size-3', disclosed && 'rotate-180')}/>
+    </button>}
+    {showRecords && <div>
       {count > group.records.length && <button type="button" aria-expanded={expanded}
-        className="inline-flex items-center gap-1 py-1 text-sm text-primary hover:underline sm:ml-auto"
+        className="inline-flex items-center gap-1 py-1 text-sm text-primary hover:underline"
         onClick={() => {if (expanded) close(); else void load('start');}}>
         {t(expanded ? 'timeline.readExperience.collapse' : 'timeline.readExperience.show', {count})}
         <ChevronDown aria-hidden className={cn('size-4', expanded && 'rotate-180')}/>
       </button>}
-    </header>
-    {summary && <p className="mb-3 whitespace-pre-wrap text-sm leading-6 wrap-anywhere">{summary}</p>}
-    {failed !== 'later' && retry}
-    {loading && <p role="status" className="py-2 text-sm text-muted-foreground">{t('common.loading')}</p>}
-    {page?.previous_cursor && failed !== 'earlier' && <Button variant="outline" size="sm" disabled={loading}
-      onClick={() => void load('earlier')}>{t('timeline.find.before')}</Button>}
-    {records.map((record, position) => <Fragment key={record.event_id}>
-      {byDay && dates[position] !== dates[position - 1] &&
-        <h3 className="mt-4 border-b border-border/50 pb-1 text-sm font-medium text-muted-foreground">{dates[position]}</h3>}
-      <ReadingRow record={record} reader={reader} byDay={byDay} expanded={!!page} boundary={page?.boundary === record.event_id}/>
-    </Fragment>)}
-    {failed === 'later' && retry}
-    {page?.next_cursor && failed !== 'later' && <Button variant="outline" size="sm" disabled={loading}
-      onClick={() => void load('later')}>{t('timeline.find.after')}</Button>}
-  </>;
+      {failed !== 'later' && retry}
+      {loading && <p role="status" className="py-2 text-sm text-muted-foreground">{t('common.loading')}</p>}
+      {page?.previous_cursor && failed !== 'earlier' && <Button variant="outline" size="sm" disabled={loading}
+        onClick={() => void load('earlier')}>{t('timeline.find.before')}</Button>}
+      {records.map((record, position) => <Fragment key={record.event_id}>
+        {byDay && dates[position] !== dates[position - 1] &&
+          <h3 className="mt-4 border-b border-border/50 pb-1 text-sm font-medium text-muted-foreground">{dates[position]}</h3>}
+        <ReadingRow record={record} reader={reader} byDay={byDay} expanded={!!page} boundary={page?.boundary === record.event_id}/>
+      </Fragment>)}
+      {failed === 'later' && retry}
+      {page?.next_cursor && failed !== 'later' && <Button variant="outline" size="sm" disabled={loading}
+        onClick={() => void load('later')}>{t('timeline.find.after')}</Button>}
+    </div>}
+  </ExperienceChapter>;
 }
 
 function ReadingRow({reader, record, byDay, expanded, boundary}: {
@@ -149,7 +161,7 @@ function ReadingRow({reader, record, byDay, expanded, boundary}: {
   }, [active, reader.linked, record.event_id, expanded]);
 
   return <article ref={focus} tabIndex={-1} aria-current={active || undefined}
-    className={cn('group -mx-2 rounded-md px-2 py-3 outline-hidden focus-visible:ring-1 focus-visible:ring-ring', active && 'bg-accent/50')}>
+    className={cn('group rounded-md px-2 py-3 outline-hidden focus-visible:ring-1 focus-visible:ring-ring', active && 'bg-accent/50')}>
     <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
       <div className="min-w-0 flex-1 basis-56">
         <button type="button" className="flex max-w-full items-start gap-2.5 rounded-sm text-left hover:text-primary"

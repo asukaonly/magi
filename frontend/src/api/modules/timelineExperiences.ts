@@ -12,17 +12,27 @@ const evidence = z.object({
 const chapter = z.object({
   chapter_id: id, title: z.string(), event_ids: z.array(id).min(1), summary: z.string().optional(),
 });
+const attachment = z.string().regex(/^manual-entry-asset:\/\/[a-f0-9]{64}\.(?:jpg|png|gif|webp)$/);
+const image = z.object({
+  event_id: id, asset_ref: id, timestamp: z.number().finite(), source: id,
+  connection_id: id.optional(), location: z.string().optional(),
+}).refine(photo => photo.source === 'manual_entry'
+  ? !photo.connection_id && attachment.safeParse(photo.asset_ref).success
+  : !!photo.connection_id && /^source-object:\/\/[A-Za-z0-9_-]{1,128}\.[a-f0-9]{64}$/.test(photo.asset_ref)
+    && photo.asset_ref.startsWith('source-object://' + photo.event_id + '.'));
 const experience = z.object({
+  cover_candidates: z.array(image).optional(),
   experience_id: id, status: z.enum(['active', 'hidden']), progress: z.enum(['ongoing', 'completed']),
   title: z.string().nullish(), display_title: z.string(), title_correction_status: correction,
   user_label: z.string().nullish(),
-  user_note: z.string().nullish(), user_pinned: z.boolean(), user_cover_asset_ref: id.nullish(),
+  user_note: z.string().nullish(), user_pinned: z.boolean(), user_cover_asset_ref: attachment.nullish(),
   time_start: z.number(), time_end: z.number(), source_event_count: z.number().int().nonnegative(),
 });
 const listEntry = experience.extend({
   latest_evidence: evidence, chapter_titles: z.array(z.string()),
 });
 const section = z.object({
+  images: z.array(image).optional(),
   chapter_id: id.nullable(), count: z.number().int().positive(), records: z.array(evidence).min(1).max(8),
 });
 const detail = experience.extend({
@@ -38,7 +48,7 @@ const draftSummary = z.object({
   draft_id: id, title: z.string(), time_start: z.number(), time_end: z.number(),
   display_title: z.string(), title_correction_status: correction,
   source_event_count: z.number().int().nonnegative(),
-  user_cover_asset_ref: id.nullish(),
+  user_cover_asset_ref: attachment.nullish(),
 });
 const draft = draftSummary.extend({
   suggestion: z.boolean(), target_changed: z.boolean(),
@@ -67,6 +77,7 @@ const organization = z.object({
 });
 const ok = z.object({ ok: z.literal(true) });
 const page = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), next_cursor: id.nullable() });
+export type ExperienceImage = z.infer<typeof image>;
 export type Experience = z.infer<typeof experience>;
 export type ExperienceDetail = z.infer<typeof detail>;
 export type Evidence = z.infer<typeof evidence>;
@@ -93,6 +104,14 @@ const draftPath = (value: string) => `/timeline/drafts/${encodeURIComponent(valu
 const readDetail = (key: string, data: unknown) => {
   const result = detail.parse(data);
   if (result.experience_id !== key) throw new Error('Unexpected experience identity');
+  const members = new Set(result.source_event_ids);
+  const chapters = new Map(result.chapters.flatMap(chapter =>
+    chapter.event_ids.map(event => [event, chapter.chapter_id] as const)));
+  const validCover = result.cover_candidates?.every(photo => members.has(photo.event_id)) ?? true;
+  if (!validCover || result.reading_sections.some(group => group.images?.some(photo =>
+    !members.has(photo.event_id) || (chapters.get(photo.event_id) ?? null) !== group.chapter_id))) {
+    throw new Error('Experience photo does not belong to this section');
+  }
   return result;
 };
 const readDraft = (key: string, data: unknown) => {

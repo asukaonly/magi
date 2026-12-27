@@ -299,6 +299,32 @@ and revision. Subsequent requests use a cursor alone.
 The reader can therefore open a record beyond the first evidence page
 without fetching all earlier pages or inferring its chapter from time.
 
+Experience images are a read projection. The list and detail expose optional
+`cover_candidates`, and each reading section optionally exposes `images`.
+Memory derives them from authorized, uncorrected members **before** sampling
+the text. The original event ID, timestamp, source and optional location travel
+with each locator. Source photos also bind the connection and object version.
+Manual attachments must still belong to that entry and its current L1 projection.
+Within each pool, prefer authored attachments, then order by event time and
+stable event ID, deduplicating equal locators. No proximity search, model
+request, additional evidence edge or durable asset is created by this read.
+
+The desktop uses device-local, center/content-epoch and profile-scoped
+presentation settings. A source needs explicit display consent for that
+connection. Only match a saved choice against the current authorized pool,
+never load a locator from preference storage. Changing a selection leaves
+the annotation revision and independently uploaded cover untouched. Removing
+an experience locally clears its selection. A source change invalidates the
+reader and any open image, and returning to the window rechecks source images.
+
+The protected timeline asset route supports a single `thumbnail://256/` or
+`thumbnail://640/` prefix on the original reference. The gateway issues a
+ticket for that exact descriptor. The service holds the source grant through
+the in-memory transform, revalidates the binding and visibility after I/O and
+does not persist the derivative. Decode failures return unavailable. The
+reader requests original bytes only when opening a preview. Releasing the
+last reader for a locator retires its cached and pending ticket.
+
 With L2 disabled, authenticated experience, draft, organization, feedback
 and suggestion requests return HTTP 503. History search and adjacent
 originals remain available through L1, without experience previews.

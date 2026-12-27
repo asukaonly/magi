@@ -14,7 +14,9 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Suggestions } from '@/components/timeline/experiences/Suggestions';
 import { ExperienceReading } from './ExperienceReading';
-import { resolveTimelineAssetUrl } from '@/utils/timelineAssetUrl';
+import { ExperienceReader } from '@/components/timeline/experiences/reading';
+import { PhotoSettings } from '@/components/timeline/experiences/photos/PhotoSettings';
+import { useExperiencePhotos } from '@/components/timeline/experiences/photos/useExperiencePhotos';
 import { useExperienceEditor } from './useExperienceEditor';
 import { Members } from './Members';
 
@@ -38,6 +40,7 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
     item, editing, chapters, editAnnotation, editChapters, busy, loading, error, conflict,
     chapterConflict, confirm, setConfirm, write, retry, reload, cancel, continueEditing,
   } = useExperienceEditor(id, hidden);
+  const photos = useExperiencePhotos();
   if (!item) return <main className="mx-auto max-w-[860px] space-y-5 p-6"><ReturnLink/>
     {loading ? <p role="status">{t('common.loading')}</p> : <p role="alert">{t(`timeline.curate.${error === 'editInterrupted' ? 'failed' : error ?? 'unavailable'}`)}
       <Button variant="ghost" size="sm" onClick={retry}>{t('timeline.review.retry')}</Button></p>}
@@ -46,6 +49,7 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
     const key = crypto.randomUUID();
     void write(async () => {
       await experienceApi.apply(item, change, key);
+      if (change.action === 'delete') photos.forget(item.experience_id);
       return ['unhide', 'hide', 'delete'].includes(change.action) ? 'leave' : 'refresh';
     });
   };
@@ -58,19 +62,23 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
   };
   const annotate = (changes: Annotations) => void write(() => experienceApi.annotate(item, changes));
   const title = titleOf(item, t('timeline.curate.untitled'));
-  const cover = resolveTimelineAssetUrl(item.user_cover_asset_ref);
   const disabled = busy || !!editing || !!chapters;
   const changes: Annotations = {};
   if (editing?.title !== undefined && editing.title !== (item.user_label ?? '')) changes.user_label = editing.title;
   if (editing?.note !== undefined && editing.note !== (item.user_note ?? '')) changes.user_note = editing.note;
   const completed = item.progress === 'completed';
+  const showReviewFirst = !organizing && !item.review_rejected && !!item.experience_review;
+  const hasReviewControls = organizing || item.review_preview || item.review_status === 'queued' || item.review_status === 'failed';
+  const reviewPanel = item.status === 'active' && (showReviewFirst || hasReviewControls) &&
+    <Review key={item.version} item={item} disabled={disabled || confirm} onAction={review}/>;
   return <main ref={scroll} className="memory-theme-surface h-full overflow-y-auto"
     onScroll={event => setCompact(event.currentTarget.scrollTop > 96)}>
-    <div className="mx-auto max-w-[960px] space-y-6 px-5 pt-2 pb-6 sm:px-8">
+    <ExperienceReader className="space-y-5 px-5 pt-2 pb-6 sm:px-8">
       <div className="sticky top-0 z-10 -mx-2 flex flex-wrap items-center justify-between gap-2 bg-background px-2 py-2">
         <ReturnLink/>
         {compact && <span aria-hidden className="hidden min-w-0 flex-1 truncate text-center text-sm font-medium sm:block">{title}</span>}
         {item.status === 'active' ? <div className="flex items-center gap-1">
+          {!disabled && !confirm && <PhotoSettings item={item} photos={photos}/>}
           <Button size="sm" variant={organizing ? 'secondary' : 'outline'} disabled={disabled || confirm}
             aria-pressed={organizing} onClick={() => {top(); setOrganizing(value => !value);}}>
             <NotebookPen size={15}/>{t(organizing ? 'timeline.readExperience.read' : 'timeline.readExperience.organize')}
@@ -97,11 +105,16 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
           {t('timeline.curate.unhide')}
         </Button>}
       </div>
-      <ExperienceHero item={item}/>
+      <ExperienceHero item={item} photos={photos}/>
+      {showReviewFirst && reviewPanel}
       {organizing && item.status === 'active' && <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={disabled || confirm} onClick={() => editAnnotation({})}>{t('timeline.curate.edit')}</Button>
-        <CoverControls disabled={disabled || confirm} hasCover={!!cover} clear={() => annotate({clear_cover:true})}
-          upload={file => void write(() => experienceApi.upload(item, file))}/>
+        <CoverControls disabled={disabled || confirm} hasCover={!!item.user_cover_asset_ref} clear={() => annotate({clear_cover:true})}
+          upload={file => void write(async () => {
+            const next = await experienceApi.upload(item, file);
+            photos.select(item, 'cover');
+            return next;
+          })}/>
       </div>}
       {(error || conflict) && <div role="alert" className="rounded-md border p-3 text-sm">
         <p>{t(`timeline.curate.${chapterConflict ? 'chapterConflict' : conflict ? 'conflict' : error}`)}</p>
@@ -130,13 +143,11 @@ function Detail({id, hidden}: {id: string; hidden: boolean}) {
       {organizing && item.status === 'active'
         ? <Members key={item.structure_revision} item={item} apply={apply} disabled={busy || !!editing || confirm}
           chapterEdits={chapters?.rows} onEditChapters={editChapters} conflict={conflict}/>
-        : <ExperienceReading key={JSON.stringify([item.version, eventId])} item={item}/>}
+        : <ExperienceReading key={JSON.stringify([item.version, eventId])} item={item} photos={photos}/>}
       {item.status === 'active' && !completed && !organizing && !busy && !confirm &&
         <Suggestions targetExperienceId={id} calendar={calendar}/>}
-      {item.status === 'active' && (organizing || item.review_preview || item.experience_review ||
-        item.review_status === 'queued' || item.review_status === 'failed') &&
-        <Review key={item.version} item={item} disabled={disabled || confirm} onAction={review}/>}
-    </div>
+      {!showReviewFirst && reviewPanel}
+    </ExperienceReader>
   </main>;
 }
 
@@ -160,8 +171,8 @@ function Review({item, disabled, onAction}: {
   const queued = item.review_status === 'queued';
   const failed = item.review_status === 'failed' || state === 'error';
   return <section className="space-y-3 border-t pt-5">
-    <h2 className="font-semibold">{t('timeline.curate.system')}</h2>
-    {explanation && <p className="whitespace-pre-wrap text-sm leading-6 wrap-anywhere">{explanation}</p>}
+    <h2 className="text-xs text-muted-foreground">{t('timeline.curate.system')}</h2>
+    {explanation && <p className="whitespace-pre-wrap text-sm leading-7 wrap-anywhere">{explanation}</p>}
     {queued && <p role="status" className="text-sm">{t('timeline.curate.queued')}</p>}
     {failed && <p role="alert" className="text-sm">{t('timeline.curate.reviewFailed')}</p>}
     <div className="flex flex-wrap gap-2">

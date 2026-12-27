@@ -17,5 +17,24 @@
   "noneToAdd": "没有可新增的记录。换一段经历，或另选记录。",
   "discardDetails": "加入后，草稿里的标题、补充和封面将不再保留。如需保留，请选择新建经历。",
   "suggested": "暂用第一条所选原件的标题，随时可以改。",
-  "backExperience": "回到这段经历"
+  "backExperience": "回到这段经历",
+  "photos": {
+    "settings": "照片设置",
+    "description": "在这台设备上选择封面和章节配图。更改配图不会改动原始记录。",
+    "scope": "开启后，这台设备上的所有经历都可以显示该来源中已授权的照片。关闭后立即隐藏。",
+    "permission": "显示来自「{{source}}」的照片",
+    "cover": "封面",
+    "uploaded": "已上传的封面",
+    "unassigned": "正文配图",
+    "auto": "自动",
+    "hidden": "不显示",
+    "select": "选用 {{date}} 的照片 {{location}}",
+    "enlarge": "放大 {{date}} 的照片",
+    "more": "还有 {{count}} 张照片",
+    "less": "收起照片",
+    "unavailable": "部分照片暂时无法查看。请检查来源权限或原件。",
+    "saveFailed": "无法保存照片设置，请检查设备存储。",
+    "originals": "看 {{count}} 条原始记录",
+    "closeRecords": "收起原始记录"
+  }
 }

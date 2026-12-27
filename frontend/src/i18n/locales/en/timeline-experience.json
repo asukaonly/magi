@@ -17,5 +17,24 @@
   "noneToAdd": "No new records selected. Choose a different experience or select another record.",
   "discardDetails": "Adding the records will discard this draft’s title, note and cover. To keep them, choose a new experience.",
   "suggested": "Uses the first selected record as the title until you add your own.",
-  "backExperience": "Back to this experience"
+  "backExperience": "Back to this experience",
+  "photos": {
+    "settings": "Photo settings",
+    "description": "Choose a cover and chapter photos on this device. Your original records stay unchanged.",
+    "scope": "Show authorized photos from this source in all experiences on this device. Turning this off hides them immediately.",
+    "permission": "Show photos from {{source}}",
+    "cover": "Cover",
+    "uploaded": "Uploaded cover",
+    "unassigned": "Other photos",
+    "auto": "Automatic",
+    "hidden": "Hide",
+    "select": "Use photo from {{date}} {{location}}",
+    "enlarge": "Enlarge photo from {{date}}",
+    "more": "More photos ({{count}})",
+    "less": "Show fewer photos",
+    "unavailable": "Some photos are unavailable. Check source permissions or the originals.",
+    "saveFailed": "Could not save photo settings. Check device storage.",
+    "originals": "View original records ({{count}})",
+    "closeRecords": "Hide original records"
+  }
 }

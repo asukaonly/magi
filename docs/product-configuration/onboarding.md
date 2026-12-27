@@ -350,6 +350,12 @@ from the experience's own chapters. Label generated previews and keep
 missing locations unknown. The artwork and its accessible descriptions
 stay in the sample UI, outside search, inference and evidence. Viewing
 them requires no access to the device's photos or the real service.
+Sample and personal experiences share the reading layout, disclosure
+placement, photo sizing and preview shell. Desktop list covers measure up
+to 104 × 78 px. A personal detail cover fits 176 × 132 px. Chapter photos
+fit 240 × 180 px individually or 208 × 156 px each in a pair. The sample
+provides its own original-record navigation, independent of personal
+photo preferences, gateway tickets and the real timeline.
 The reader can distinguish the four citations, the selected chapters and the full day.
 The November 24 timeline links to the evening note without requiring the
 reader to scroll through the day. Its chapter records and the song's citations

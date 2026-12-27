@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, Pin, Search, Settings2, NotebookPen } from 'lucide-react';
+import { Pin, Search, Settings2, NotebookPen } from 'lucide-react';
 import { toast } from 'sonner';
 import { experienceApi, type Evidence, type DraftSummary, type Organization, type ExperienceFilter } from '@/api/modules/timelineExperiences';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
-import { ProtectedImage } from '@/components/media/ProtectedImage';
+import { ReaderPhoto } from '@/components/timeline/experiences/photos/ReaderPhoto';
+import { PhotoPermissions } from '@/components/timeline/experiences/photos/PhotoSettings';
+import { useExperiencePhotos } from '@/components/timeline/experiences/photos/useExperiencePhotos';
+import { ExperienceListItem, experienceListCoverClass } from '@/components/timeline/experiences/reading';
 import { Input } from '@/components/ui/input';
 import { HistoryReader, localDateBounds, type HistorySearch } from '@/components/timeline/HistoryReader';
 import { HistoryDateRange } from '@/components/timeline/HistoryDateRange';
@@ -22,7 +25,6 @@ import { useRequestOwner } from '@/hooks/useRequestOwner';
 import { getRuntimeConfig } from '@/runtime/config';
 import { experienceDates } from '@/components/timeline/experiences/dates';
 import { SourceIcon, observationLabel } from '@/components/timeline/immersive/SourceIcon';
-import { resolveTimelineAssetUrl } from '@/utils/timelineAssetUrl';
 import { useChatShellStore, type TimelinePanelState } from '@/stores/chat-shell';
 import { cn } from '@/lib/utils';
 
@@ -140,6 +142,7 @@ function Description({busy, find}: {busy: boolean; find: (request: HistorySearch
 }
 
 function Settings() {
+  const photos = useExperiencePhotos();
   const {t, i18n} = useTranslation('app');
   const [data, setData] = useState<Organization>();
   const readOnly = getRuntimeConfig().mode === 'remote';
@@ -160,23 +163,27 @@ function Settings() {
     const timer = window.setTimeout(() => void update(), 3000);
     return () => window.clearTimeout(timer);
   }, [data, update]);
-  return <fieldset disabled={busy || (!!data && readOnly)} className="flex flex-wrap items-center gap-4 rounded-lg border p-4 text-sm">
-    {data && <>
-      {readOnly && <p className="w-full text-muted-foreground">{t('timeline.curate.localOnly')}</p>}
-      <label className="flex items-center gap-2"><Switch checked={data.enabled} onCheckedChange={enabled => void update({enabled})}/>{t('timeline.curate.discover')}</label>
-      <label className="flex items-center gap-2"><Switch disabled={!data.enabled} checked={data.model_enabled} onCheckedChange={enabled => void update({model_enabled: enabled})}/>{t('timeline.curate.enhance')}</label>
-      <span className="text-xs text-muted-foreground">{t(`timeline.curate.status.${data.status}`)} {data.updated_at ? new Date(data.updated_at * 1000).toLocaleString(i18n.language) : ''}</span>
-    </>}
-    <Button size="sm" variant="outline" disabled={data?.status === 'running' || data?.status === 'disabled'} onClick={() => void update(data ? {refresh:true} : undefined)}>
-      {t(data ? 'timeline.curate.refresh' : 'timeline.review.retry')}
-    </Button>
-  </fieldset>;
+  return <>
+    <PhotoPermissions photos={photos}/>
+    <fieldset disabled={busy || (!!data && readOnly)} className="flex flex-wrap items-center gap-4 rounded-lg border p-4 text-sm">
+      {data && <>
+        {readOnly && <p className="w-full text-muted-foreground">{t('timeline.curate.localOnly')}</p>}
+        <label className="flex items-center gap-2"><Switch checked={data.enabled} onCheckedChange={enabled => void update({enabled})}/>{t('timeline.curate.discover')}</label>
+        <label className="flex items-center gap-2"><Switch disabled={!data.enabled} checked={data.model_enabled} onCheckedChange={enabled => void update({model_enabled: enabled})}/>{t('timeline.curate.enhance')}</label>
+        <span className="text-xs text-muted-foreground">{t(`timeline.curate.status.${data.status}`)} {data.updated_at ? new Date(data.updated_at * 1000).toLocaleString(i18n.language) : ''}</span>
+      </>}
+      <Button size="sm" variant="outline" disabled={data?.status === 'running' || data?.status === 'disabled'} onClick={() => void update(data ? {refresh:true} : undefined)}>
+        {t(data ? 'timeline.curate.refresh' : 'timeline.review.retry')}
+      </Button>
+    </fieldset>
+  </>;
 }
 
 function Experiences({filter, controls, find, resume}: {
   filter: ExperienceFilter; resume: Shelf; controls: ReactNode; find: () => void;
 }) {
   const {t} = useTranslation('app');
+  const photos = useExperiencePhotos();
   const page = usePages(filter, cursor => experienceApi.list(filter, cursor), resume?.depth);
   const list = useShelfPosition(filter, page.depth, resume);
   const empty = !page.loading && !page.failed && !page.more && !page.items.length;
@@ -186,62 +193,61 @@ function Experiences({filter, controls, find, resume}: {
     <Suggestions preview/>
   </div>;
   return <>{(filter !== 'all' || page.depth > 0 || page.failed) && controls}<div ref={list} className="divide-y border-t">
-    {page.items.map(item => <Row key={item.experience_id} to={experiencePath(item.experience_id)} hidden={filter === 'hidden'}
-      title={titleOf(item, t('timeline.curate.untitled'))} pinned={item.user_pinned} note={item.user_note}
-      cover={item.user_cover_asset_ref} start={item.time_start} end={item.time_end}
-      chapters={item.chapter_titles} latest={item.latest_evidence} titleStatus={item.title_correction_status}
-      meta={t(`timeline.curate.filters.${item.progress}`) + ' · ' + t('timeline.review.records', {count: item.source_event_count})}/>)}
+    {page.items.map(item => {
+      const {custom, inline: [photo]} = photos.selection(item, 'cover', item.cover_candidates);
+      return <Row key={item.experience_id} to={experiencePath(item.experience_id)} hidden={filter === 'hidden'}
+        title={titleOf(item, t('timeline.curate.untitled'))} pinned={item.user_pinned} note={item.user_note}
+        cover={custom ?? photo?.asset_ref} fail={photos.fail} start={item.time_start} end={item.time_end}
+        chapters={item.chapter_titles} latest={item.latest_evidence} titleStatus={item.title_correction_status}
+        meta={t(`timeline.curate.filters.${item.progress}`) + ' · ' + t('timeline.review.records', {count: item.source_event_count})}/>;
+    })}
     {empty && <p className="py-8 text-sm leading-6 text-muted-foreground">{t('timeline.readExperience.emptyFilter')}</p>}
     <PageFooter page={page}/>
   </div></>;
 }
 
 function Drafts({page, resume}: {page: ReturnType<typeof usePages<DraftSummary>>; resume: Shelf}) {
+  const photos = useExperiencePhotos();
   const list = useShelfPosition('drafts', page.depth, resume);
   const {t} = useTranslation('app');
   return <div ref={list} className="divide-y border-t">
     {page.items.map(item => <Row key={item.draft_id} to={draftPath(item.draft_id)} title={item.title || item.display_title || t('timeline.curate.untitled')}
       titleStatus={item.title_correction_status} meta={t('timeline.readExperience.toAdd', {count:item.source_event_count})}
-      cover={item.user_cover_asset_ref} start={item.time_start} end={item.time_end}/>)}
+      cover={item.user_cover_asset_ref && !photos.failed.has(item.user_cover_asset_ref) ? item.user_cover_asset_ref : null} fail={photos.fail} start={item.time_start} end={item.time_end}/>)}
     {!page.loading && !page.failed && !page.more && !page.items.length && <p className="py-8 text-sm text-muted-foreground">{t('timeline.curate.noDrafts')}</p>}
     <PageFooter page={page}/>
   </div>;
 }
 
-function Row({to, title, titleStatus, pinned, note, cover, start, end, meta, hidden, chapters, latest}: {
-  to: string; title: string; titleStatus: DraftSummary['title_correction_status']; pinned?: boolean; note?: string | null; cover?: string | null;
+function Row({fail, to, title, titleStatus, pinned, note, cover, start, end, meta, hidden, chapters, latest}: {
+  fail: (asset: string) => void; to: string; title: string; titleStatus: DraftSummary['title_correction_status']; pinned?: boolean; note?: string | null; cover?: string | null;
   start: number; end: number; meta?: string; hidden?: boolean; chapters?: string[]; latest?: Evidence;
 }) {
   const {i18n, t} = useTranslation('app');
-  const url = resolveTimelineAssetUrl(cover);
   const recent = latest && latest.content_preview !== title && latest.compact_title !== title ? latest : null;
-  return <Link to={to} state={{hidden}} className="flex items-center gap-3 rounded-md px-2 py-6 hover:bg-muted/40 focus-visible:ring-2 sm:gap-5">
-    {url && <ProtectedImage src={url} className="h-20 w-20 shrink-0 rounded-md object-cover sm:h-28 sm:w-36" alt=""/>}
-    <div className="min-w-0 flex-1">
-      <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+  return <Link to={to} state={{hidden}} className="block rounded-md px-2 py-5 hover:bg-muted/40 focus-visible:ring-2">
+    <ExperienceListItem heading
+      title={<>{pinned && <Pin className="mr-2 inline text-primary" size={15}/>}{title}</>}
+      cover={cover && <ReaderPhoto asset={cover} size={256} className={experienceListCoverClass} fail={fail}/>}
+      summary={note || chapters?.length ? <>
+        {note && <span aria-label={t('timeline.curate.note')} className="block truncate">{note}</span>}
+        {!!chapters?.length && <span className="block truncate">{chapters.join(' → ')}</span>}
+      </> : undefined}
+      meta={<>
         <time>{experienceDates(start, end, i18n.language)}</time>{meta}
         {titleStatus !== 'uncorrected' && <span>{t(`timeline.find.${titleStatus}`)}</span>}
-      </div>
-      <h2 className="mt-2 text-xl font-medium wrap-anywhere">{pinned && <Pin className="mr-2 inline text-primary" size={15}/>}{title}</h2>
-      {note && <blockquote aria-label={t('timeline.curate.note')} className="mt-2 line-clamp-2 border-l-2 border-primary/35 pl-3 text-sm leading-6 wrap-anywhere">{note}</blockquote>}
-      {chapters && chapters.length > 0 && <p className="mt-3 line-clamp-2 text-sm leading-6 text-primary wrap-anywhere">
-        {chapters.join('  →  ')}
-      </p>}
-      {recent && <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-        <span className="text-xs">{t('timeline.readExperience.latest', {
-          date: experienceDates(recent.timestamp, recent.timestamp, i18n.language),
-        })}</span>
-        <span className="inline-flex min-w-0 items-center gap-2">
-          <SourceIcon sourceType={recent.source} className="h-3.5 w-3.5 shrink-0"/>
+        {recent && <span className="inline-flex min-w-0 items-center gap-1.5">
+          <span className="shrink-0">{t('timeline.readExperience.latest', {
+            date: experienceDates(recent.timestamp, recent.timestamp, i18n.language),
+          })}</span>
+          <SourceIcon sourceType={recent.source} className="size-3.5 shrink-0"/>
           <span className="sr-only">{observationLabel(recent.source, recent.timestamp, t)}</span>
           <span className="line-clamp-1 wrap-anywhere">
             <RecordCaption title={recent.content_preview} compact={recent.compact_title}/>
           </span>
-        </span>
-        {recent.correction_status && recent.correction_status !== 'uncorrected' && recent.correction_status !== titleStatus &&
-          <span className="text-xs">{t(`timeline.find.${recent.correction_status}`)}</span>}
-      </div>}
-    </div>
-    <ChevronRight className="shrink-0 text-muted-foreground" size={16}/>
+          {recent.correction_status && recent.correction_status !== 'uncorrected' && recent.correction_status !== titleStatus &&
+            <span>{t(`timeline.find.${recent.correction_status}`)}</span>}
+        </span>}
+      </>}/>
   </Link>;
 }
