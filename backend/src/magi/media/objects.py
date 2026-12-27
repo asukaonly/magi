@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 import hashlib
 import json
 import re
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeGuard
 
 from magi_plugin_sdk.objects import ObjectData
 
 _REF = re.compile(r"source-object://([A-Za-z0-9_-]{1,128})\.([a-f0-9]{64})")
+
+
+def _valid_identity(parts: tuple[object, ...]) -> TypeGuard[tuple[str, str, str, str, str, str, str, str]]:
+    return len(parts) == 8 and all(isinstance(value, str) and value for value in parts)
 
 
 @dataclass(frozen=True)
@@ -42,7 +47,7 @@ class EventImage:
             metadata.get("source_connection_id"), metadata.get("source_id"),
             metadata.get("source_object_id"), metadata.get("source_object_version"), evidence.get("resource_id"),
         )
-        if not all(isinstance(value, str) and value for value in identity):
+        if not _valid_identity(identity):
             return None
         if (evidence.get("connection_id") != metadata["source_connection_id"]
                 or evidence.get("version") != metadata["source_object_version"]
@@ -66,5 +71,12 @@ class EventImage:
         return match[1] if match else None
 
 
+ImageTransform = Callable[[ObjectData], Awaitable[ObjectData | None]]
+
+
 class SourceImageReader(Protocol):
-    async def read(self, image: EventImage) -> ObjectData | None: ...
+    """Hold the source grant through any transformation and recheck it before return."""
+
+    async def read(
+        self, image: EventImage, *, transform: ImageTransform | None = None,
+    ) -> ObjectData | None: ...

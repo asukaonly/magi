@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import time
+from io import BytesIO
 from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
 from magi.api.routers.timeline import timeline_router
@@ -252,7 +254,9 @@ def test_public_timeline_asset_route_streams_manual_entry_asset(
     memory_db_path = tmp_path / "memory.db"
     asyncio.run(apply_memory_shared_schema(str(memory_db_path)))
     asset_store = ManualEntryAssetStore(media_root=tmp_path / "media")
-    asset_ref = asset_store.store_bytes(b"cover-route-bytes", content_type="image/png")
+    photo = BytesIO()
+    Image.new("RGBA", (400, 800), (10, 20, 30, 70)).save(photo, format="PNG")
+    asset_ref = asset_store.store_bytes(photo.getvalue(), content_type="image/png")
     entry_store = ManualEntryStore(db_path=str(memory_db_path))
     asyncio.run(
         entry_store.create(
@@ -282,8 +286,15 @@ def test_public_timeline_asset_route_streams_manual_entry_asset(
     response = client.get(f"/api/timeline/asset/{quote(asset_ref, safe='')}")
 
     assert response.status_code == 200
-    assert response.content == b"cover-route-bytes"
+    assert response.content == photo.getvalue()
     assert response.headers["content-type"] == "image/png"
+
+    preview = f"/api/timeline/asset/{quote('thumbnail://640/' + asset_ref, safe='')}"
+    small = client.get(preview)
+    assert small.status_code == 200 and small.headers["content-type"] == "image/png"
+    assert small.headers["cache-control"] == "private, no-store"
+    with Image.open(BytesIO(small.content)) as rendered:
+        assert rendered.size == (320, 640) and rendered.getpixel((0, 0))[-1] == 70
 
     assert asyncio.run(
         entry_store.request_delete(
@@ -293,6 +304,7 @@ def test_public_timeline_asset_route_streams_manual_entry_asset(
     )
     hidden = client.get(f"/api/timeline/asset/{quote(asset_ref, safe='')}")
     assert hidden.status_code == 404
+    assert client.get(preview).status_code == 404
     assert asyncio.run(
         entry_store.finalize_delete(
             "entry-route-asset",
@@ -317,6 +329,7 @@ def test_public_timeline_asset_route_streams_manual_entry_asset(
 
     forged = client.get(f"/api/timeline/asset/{quote(forged_ref, safe='')}")
     assert forged.status_code == 404
+    assert client.get(f"/api/timeline/asset/{quote('thumbnail://256/' + forged_ref, safe='')}").status_code == 404
     assert outside.read_bytes() == b"private-file"
 
 

@@ -1,6 +1,7 @@
 """Run the sibling Apple Photos package in its worker with a synthetic Photos DB."""
 
 from dataclasses import replace
+from io import BytesIO
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +12,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from magi_plugin_sdk.context import PluginContext
 from magi_plugin_sdk.runtime import PluginConnection
+from PIL import Image
 
 from _shared.memory_stores import build_memory_store
 from magi.awareness.ingestion_gateway import SourceIngestionGateway
@@ -24,6 +26,7 @@ from magi.plugins.sources import SourceRegistry
 from magi.timeline.service import TimelineService
 
 
+_DEFAULT_REPO = Path(__file__).resolve().parents[4] / "magi-plugins"
 _FAKE_PHOTOS = """
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,7 +49,7 @@ class PhotosDB:
 @pytest.mark.skipif(sys.platform != "darwin", reason="Apple Photos is macOS only")
 @pytest.mark.asyncio
 async def test_apple_photos_worker_ingestion_to_timeline_and_forgetting(tmp_path):
-    repo = Path(os.environ.get("MAGI_PLUGINS_REPO", Path(__file__).resolve().parents[4] / "magi-plugins"))
+    repo = Path(os.environ.get("MAGI_PLUGINS_REPO", _DEFAULT_REPO))
     if not (repo / "plugins/apple-photos").exists():
         pytest.skip("Sibling photo package not checked out")
     for package in ("apple-photos", "photo_library_core"):
@@ -60,7 +63,10 @@ async def test_apple_photos_worker_ingestion_to_timeline_and_forgetting(tmp_path
     library = tmp_path / "Test.photoslibrary"
     library.mkdir()
     file = library / "asset.jpg"
-    data = b"\xff\xd8\xff" + b"x" * 3200000
+    # Keep a multi-megabyte worker payload while providing a decodable original.
+    photo = BytesIO()
+    Image.new("RGB", (1200, 900)).save(photo, format="JPEG")
+    data = photo.getvalue() + b"x" * 3200000
     file.write_bytes(data)
     manifest = load_plugin_manifest(tmp_path / "apple-photos/plugin.toml", source="external")
     kind = "photo_library_apple_photos"
@@ -115,11 +121,19 @@ async def test_apple_photos_worker_ingestion_to_timeline_and_forgetting(tmp_path
         ref = view["cover"]["asset_ref"]
         assert ref.startswith("source-object://") and "PRIVATE-UUID" not in ref
         assert await service.serve_asset(asset_ref=ref) == (data, "image/jpeg")
+        thumb = f"thumbnail://640/{ref}"
+        preview = await service.serve_asset(asset_ref=thumb)
+        assert preview and preview[1] == "image/jpeg" and len(preview[0]) < len(data)
+        with Image.open(BytesIO(preview[0])) as rendered:
+            assert rendered.size == (640, 480)
         (library / "hidden").touch()
         assert await service.serve_asset(asset_ref=ref) is None
+        assert await service.serve_asset(asset_ref=thumb) is None
         (library / "hidden").unlink()
+        assert await service.serve_asset(asset_ref=thumb) == preview
         await forget_source_evidence(contrib.source_store, [event["event_id"]], set())
         assert await service.serve_asset(asset_ref=ref) is None
+        assert await service.serve_asset(asset_ref=thumb) is None
         assert file.read_bytes() == data
     finally:
         await owner.shutdown()

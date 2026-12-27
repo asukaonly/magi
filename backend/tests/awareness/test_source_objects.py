@@ -1,5 +1,6 @@
 """Real ingestion journal, L1, timeline and public asset router under revocation."""
 
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from urllib.parse import quote
@@ -9,6 +10,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from magi_plugin_sdk.runtime import SourceChange, SourceChangeBatch
 from magi_plugin_sdk.sources import SourceSpec
+from PIL import Image
 
 from magi.api.routers import timeline
 from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
@@ -16,6 +18,7 @@ from magi.awareness.source_forgetting import forget_source_evidence
 from magi.awareness.source_objects import SourceObjects
 from magi.media.objects import EventImage
 from magi.plugins.sources import SourceRegistry
+from magi.timeline import assets
 from magi.timeline.service import TimelineService
 
 from test_source_ingestion import NotesSource, owner, setup_runtime, sync
@@ -37,12 +40,16 @@ def register(registry, source):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("revoke", ["forget", "delete", "disable", "unbind", "replace", "scope", "disconnect"])
+@pytest.mark.parametrize("revoke", [
+    "forget", "delete", "disable", "unbind", "replace", "scope", "disconnect", "during_preview",
+])
 async def test_public_asset_and_revocation(tmp_path, monkeypatch, revoke):
     connection = owner()
     source = ImageSource(connection, tmp_path)
     source.batch = SourceChangeBatch(changes=[source.batch.changes[0]], next_cursor="first")
-    data = (b"\xff\xd8\xffimage", "image/jpeg")
+    photo = BytesIO()
+    Image.new("RGB", (800, 400)).save(photo, format="JPEG")
+    data = (photo.getvalue(), "image/jpeg")
     provider = SimpleNamespace(read=AsyncMock(return_value=data), release=AsyncMock(return_value="retained"))
     source.object_store = provider
     registry = SourceRegistry()
@@ -64,11 +71,13 @@ async def test_public_asset_and_revocation(tmp_path, monkeypatch, revoke):
         image = EventImage.from_event(event)
         assert image
         path = f"/api/timeline/asset/{quote(image.asset_ref, safe='')}"
+        preview = f"/api/timeline/asset/{quote('thumbnail://256/' + image.asset_ref, safe='')}"
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test", headers={"x-magi-client-id": "local-owner"},
         ) as client:
             forged = path[:-1] + ("1" if path[-1] != "1" else "2")
             assert (await client.get(forged)).status_code == 404
+            assert (await client.get(preview[:-1] + forged[-1])).status_code == 404
             provider.read.assert_not_called()
             received = await client.get(path)
             assert received.status_code == 200 and received.content == data[0]
@@ -76,9 +85,26 @@ async def test_public_asset_and_revocation(tmp_path, monkeypatch, revoke):
             assert provider.read.await_args.args[0] == {
                 "object_id": "one", "version": "v1", "evidence": source.batch.changes[0].payload,
             }
+            small = await client.get(preview)
+            assert small.status_code == 200 and small.headers["content-type"] == "image/jpeg"
+            assert small.headers["cache-control"] == "private, no-store"
+            with Image.open(BytesIO(small.content)) as rendered:
+                assert rendered.size == (256, 128)
             provider.read.reset_mock()
 
-            if revoke == "forget":
+            if revoke == "during_preview":
+                render = assets.thumbnail
+
+                async def revoke_during_preview(data, *, edge):
+                    result = await render(data, edge=edge)
+                    dispose()
+                    return result
+
+                monkeypatch.setattr(assets, "thumbnail", revoke_during_preview)
+                assert (await client.get(preview)).status_code == 404
+                provider.read.assert_awaited_once()
+                provider.read.reset_mock()
+            elif revoke == "forget":
                 await forget_source_evidence(journal, [image.event_id], set())
             elif revoke == "delete":
                 source.batch = SourceChangeBatch(changes=[SourceChange(
@@ -101,6 +127,7 @@ async def test_public_asset_and_revocation(tmp_path, monkeypatch, revoke):
                 provider.read.side_effect = replace_during_read
 
             assert (await client.get(path)).status_code == 404
+            assert (await client.get(preview)).status_code == 404
             if revoke in {"forget", "delete"}:
                 provider.release.assert_awaited_once_with({"object_id": "one", "version": "v1", "evidence": {}})
             if revoke != "replace":

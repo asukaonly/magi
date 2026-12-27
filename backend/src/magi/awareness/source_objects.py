@@ -11,7 +11,7 @@ from magi_plugin_sdk.objects import MAX_OBJECT_BYTES, ObjectData, ObjectStore, S
 from magi_plugin_sdk.runtime import PluginConnection, SourceChange
 
 from ..core.logger import get_logger
-from ..media.objects import EventImage
+from ..media.objects import EventImage, ImageTransform
 from ..plugins.connections import PluginConnectionStore
 from ..plugins.operation_execution import plugin_runtime_operation
 from ..plugins.sources import SourceRegistry
@@ -88,7 +88,9 @@ class SourceObjects:
             return None
         return binding, ref
 
-    async def read(self, image: EventImage) -> ObjectData | None:
+    async def read(
+        self, image: EventImage, *, transform: ImageTransform | None = None,
+    ) -> ObjectData | None:
         try:
             async with plugin_runtime_operation():
                 admitted = await self._admit(image)
@@ -102,10 +104,14 @@ class SourceObjects:
                 if (not isinstance(data, bytes) or not 0 < len(data) <= MAX_OBJECT_BYTES
                         or media_type not in _IMAGE_TYPES):
                     return None
+                if transform is not None:
+                    result = await transform((data, media_type))
+                    if result is None:
+                        return None
                 current = await self._admit(image)
                 if current is None or current[0].store is not binding.store or current[0].connection != binding.connection:
                     return None
-                return data, media_type
+                return result
         except (OSError, RuntimeError, KeyError, TypeError, ValueError, sqlite3.DatabaseError) as exc:
             logger.warning("Source object unavailable", error_type=type(exc).__name__)
             return None
