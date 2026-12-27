@@ -112,10 +112,16 @@ class ProjectionQueues:
     async def _wait_for_capacity(self) -> None:
         """Drain durable handoffs on notification. Never sleep under a guard."""
         wakeup = self.state.projection_wakeup
+        # Slow drains can outlive the scheduler's probe history. Bound this
+        # poll independently so repeated hints cannot prevent a claim.
+        deadline = time.monotonic() + DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS
         while self.projection_delay and (delay := self.projection_delay()) > 0:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
             # One short capacity tick bounds handoff latency and avoids spinning
             # when many arrivals notify a single constrained model.
-            await asyncio.sleep(delay)
+            await asyncio.sleep(min(delay, remaining))
             if self._worker_stopping():
                 return
             if wakeup.is_set():

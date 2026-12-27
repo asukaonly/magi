@@ -1,12 +1,35 @@
 """Verify capacity scheduling at the boundary between durable handoff and claim."""
 
 import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from magi.core.operation_barrier import AsyncOperationBarrier
 from magi.memory.l2.pipeline import L2Pipeline
+from magi.memory.l2.pipeline import queueing
+
+
+@pytest.mark.asyncio
+async def test_slow_handoffs_do_not_restart_the_preclaim_wait(monkeypatch):
+    now = 0.0
+    interval = queueing.DEFAULT_L2_FLUSH_POLL_INTERVAL_SECONDS
+    monkeypatch.setattr(queueing, "time", SimpleNamespace(monotonic=lambda: now))
+
+    async def drain():
+        nonlocal now
+        now += interval * 0.6
+        pipeline.notify_projection_work()
+        return 1
+
+    pipeline = L2Pipeline(None, projection_handoff_callback=drain, projection_delay=lambda: 0.001)
+    claim = AsyncMock(return_value=0)
+    pipeline.state.projection_consumer.claim = claim
+    await asyncio.wait_for(pipeline.queues._poll_projection_jobs(), timeout=1)
+    claim.assert_awaited_once_with(limit=pipeline.state.extract_queue.maxsize, force=False)
+    # The initial drain and two subsequent notifications span one poll interval.
+    assert now == pytest.approx(interval * 1.8)
 
 
 @pytest.mark.asyncio

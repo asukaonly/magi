@@ -11,7 +11,9 @@ still fails closed and can be retried with the same turn ID.
 The signal holds no permit or database lock. Failure before enqueue releases
 it, and retries of queued turns do not renew it. Memory still drains durable
 handoffs while a constrained shared model is busy, deferring automatic L2
-claims outside the operation guard. Only the limiter governs actual dispatch.
+claims outside the operation guard. One poll interval bounds voluntary
+deferral even if slow handoffs interrupt the capacity checks. In-flight
+handoffs finish normally. Only the limiter governs actual dispatch.
 See also [guided import](product-configuration/history-imports.md#confirmation-and-first-chat).
 
 ## Purpose
