@@ -1,4 +1,14 @@
+import { z } from 'zod';
 import type { SourceStatusItem } from '@/api/modules/sources';
+
+const bindingId = z.string().min(1).refine(value => value === value.trim());
+export const sourceMediaAccountSchema = z.object({
+  source_name: bindingId, connection_id: bindingId, plugin_id: bindingId,
+  connection_display_name: z.string(), connection_revision: z.number().int().nonnegative(),
+  display_name: z.string().optional(), display_name_translated: z.string().nullish(),
+  enabled: z.boolean(), available: z.boolean().nullish(), activation_required: z.boolean().optional(),
+  status: z.string().optional(),
+});
 
 type Account = Pick<SourceStatusItem, 'connection_id' | 'connection_display_name'>;
 type Binding = Pick<SourceStatusItem, 'source_name' | 'connection_id' | 'plugin_id' | 'connection_revision'>;

@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { canReadSourceMedia, sourceAccountLabel, sourceBindingKey } from './sourceIdentity';
+import { canReadSourceMedia, sourceAccountLabel, sourceBindingKey, sourceMediaAccountSchema } from './sourceIdentity';
 
 describe('source identities', () => {
   const account = { connection_id: 'home', connection_display_name: 'Pictures' };
   const other = { connection_id: 'work', connection_display_name: ' Pictures ' };
   const binding = { ...account, source_name: 'library', plugin_id: 'photos', connection_revision: 1 };
+
+  it('requires the host binding and its current state before media access', () => {
+    expect(sourceMediaAccountSchema.safeParse({ ...binding, enabled: true }).success).toBe(true);
+    for (const invalid of [{ plugin_id: '' }, { connection_revision: -1 }, { enabled: 'yes' }]) {
+      expect(sourceMediaAccountSchema.safeParse({ ...binding, enabled: true, ...invalid }).success).toBe(false);
+    }
+  });
 
   it('distinguishes identical names without tying identity to a display label', () => {
     expect(sourceAccountLabel(account, [account, other])).toBe('Pictures · home');
