@@ -1741,7 +1741,12 @@ parent should avoid duplicating the delegated work and review the evidence
 before integrating the result. Children receive no parent conversation by
 default. With `inherit_context=true`, the host passes a bounded, immutable
 snapshot of the caller's dialogue through its private tool context. It excludes
-runtime layers, tool exchanges and binary blocks. There is no orchestrator-wide
+runtime layers, tool exchanges and binary blocks. The launch snapshot contains
+whole user-led exchanges as JSON records with separate roles and content.
+The disclosure limits of 20 messages and 12,000 serialized characters apply
+together. A boundary cannot strip a negation from a message or leave an answer
+without its request. If even the last exchange cannot fit, no snapshot is
+attached. The assignment remains self-contained. There is no orchestrator-wide
 conversation pointer. Model arguments cannot supply the snapshot.
 
 A checkpoint binds the authenticated user, session and turn. A child cannot

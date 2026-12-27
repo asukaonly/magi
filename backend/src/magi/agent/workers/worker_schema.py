@@ -159,10 +159,8 @@ def _context_parameters() -> list[ToolParameter]:
             name="inherit_context",
             type=ParameterType.BOOLEAN,
             description=(
-                "Pass a bounded summary of the parent conversation when true, "
-                "not the full history. When false (default), the child receives "
-                "only the assignment prompt as conversation context. Include "
-                "essential details in prompt even when enabled."
+                "Include complete recent parent exchanges at launch only. Off by default. "
+                "Older and oversized exchanges may be absent. Put essential context in the assignment."
             ),
             required=False,
             default=False,
