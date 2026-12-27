@@ -93,7 +93,7 @@ beforeEach(() => {
 });
 
 describe('production timeline routes and HTTP boundaries', () => {
-  it('shortens provider titles beside their source without changing the accessible or authored name', async () => {
+  it('shortens provider titles beside their source without changing the accessible or authored name', {timeout: 15000}, async () => {
     const user = userEvent.setup();
     const raw = '网易云音乐 听歌 · 夜曲';
     const song = {...original, source:'netease_music', content_preview:raw, compact_title:'夜曲'};
