@@ -3,8 +3,11 @@ import { ChevronRight } from 'lucide-react';
 import type { DemoSource, DemoState } from '@/runtime/demo/contracts';
 import { RecordSourceIcon } from './RecordRow';
 import { sourceGroups } from './demoSources';
+import { GuideNote, type DemoGuide } from './GuideNote';
+import { ReaderLink } from './ReaderControls';
 
-export function DemoSourceList({ counts, browse }: {
+export function DemoSourceList({ counts, browse, guide }: {
+  guide?: DemoGuide;
   counts: DemoState['edition']['sources'];
   browse: (source: DemoSource) => void;
 }) {
@@ -15,6 +18,9 @@ export function DemoSourceList({ counts, browse }: {
         <h1 className="text-lg font-semibold">{t('app:memory.nav.sources')}</h1>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">{t('origin.sample')}</p>
       </header>
+      {guide && <GuideNote guide={guide} text={t('guide.privacy')}>
+        <ReaderLink label={t('guide.finish')} onClick={guide.finish} />
+      </GuideNote>}
       {sourceGroups.map(group => (
         <section key={group.title} className="rounded-xl border border-border/70 bg-[hsl(var(--memory-panel))] px-5 py-4">
           <h2 className="mb-1 text-xs font-medium text-muted-foreground">{t(`origin.${group.title}`)}</h2>

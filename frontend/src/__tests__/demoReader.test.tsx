@@ -7,6 +7,8 @@ import { demoResponses, type DemoScale } from '@/runtime/demo/contracts';
 import type { DemoClient } from '@/runtime/demo/client';
 import { DemoTimeline } from '@/components/demo/DemoTimeline';
 import { DemoChat } from '@/components/demo/DemoChat';
+import { DemoWorkspace } from '@/components/demo/DemoWorkspace';
+import { PreAppWindowFrame } from '@/components/layout/PreAppWindowFrame';
 import { DemoSourceDetail } from '@/components/demo/DemoSourceDetail';
 import { DemoSearch } from '@/components/demo/DemoSearch';
 import { DemoExperiences } from '@/components/demo/DemoExperiences';
@@ -93,6 +95,46 @@ function CalendarView({ day, ...props }: ReaderProps & { day: string; recordId?:
 }
 
 beforeEach(async () => { await i18n.changeLanguage('zh-CN'); });
+
+it('guides a reader through existing pages without requiring a memory decision or replaying a turn', async ({ onTestFinished }) => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const { props: { client }, show } = visit();
+  const read = demoResponses.state.parse({
+    ...trainState,
+    transcript: [...trainState.transcript, { ...dialogues.find(row => row.id === 'weekend'), origin: 'scripted' }],
+    actions: { camp: [{ to: 'clarified' }, { to: 'dismissed' }] },
+  });
+  vi.mocked(client.memories).mockResolvedValue(demoResponses.memories.parse({
+    revision, origin: 'curated', items: memories, entities: [], recaps,
+  }));
+  const click = async (name: string) => fireEvent.click(await screen.findByRole('button', { name }));
+  render(show(<PreAppWindowFrame>
+    <DemoWorkspace session={{ client, state: read }} onExit={vi.fn()} restart={vi.fn()} />
+  </PreAppWindowFrame>));
+  expect(screen.queryByRole('note')).toBeNull();
+  fireEvent.keyDown(screen.getByRole('button', { name: '更多操作' }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: '打开体验提示' }));
+  expect(await screen.findByRole('note', { name: '体验提示' })).toBeVisible();
+  const toggle = screen.getByRole('button', { name: i18n.t('chat.recalledMemories.summary', { ns: 'app', count: 4 }) });
+  toggle.focus();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveFocus();
+  await click('去时间线看 11 月 24 日');
+  expect(await screen.findByRole('button', { name: '21:16 的手记' })).toBeVisible();
+  await click('25 天后，回到周五晚上');
+  await click('去经历里翻翻三张照片');
+  await click('去记忆里看看下午那杯咖啡');
+  expect(await screen.findByText(memories.find(item => item.id === 'cup')!.history![0].text)).toBeVisible();
+  await click('七号有件事想问问你');
+  await click('先不答，去看看来源');
+  await click('回到对话，自己逛逛');
+  expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
+  expect(screen.queryByRole('note', { name: '体验提示' })).toBeNull();
+  expect(client.ask).not.toHaveBeenCalled();
+  expect(client.decide).not.toHaveBeenCalled();
+  expect(client.reset).not.toHaveBeenCalled();
+});
 
 it.each([false, true])('reveals the opening only once, with reduced motion set to %s', reduced => {
   const { props, show } = visit();

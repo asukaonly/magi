@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Activity, ArrowLeft, ArrowRight, Brain, Ellipsis, LogOut, MessageCircle, RotateCcw } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, Brain, Ellipsis, LogOut, Map, MessageCircle, RotateCcw } from 'lucide-react';
 import { PreAppTitleBarContent } from '@/components/layout/PreAppWindowFrame';
 import {
   RecentSessionRow, RecentSessions, SidebarButton, SidebarColumn, SidebarHeader, SidebarIdentity, SidebarNavigation,
@@ -63,6 +63,8 @@ export function DemoTimelineNavigation({ experiences, onCalendar, onExperiences 
 }
 
 interface TitleBarProps {
+  guideVisible?: boolean;
+  onToggleGuide?: () => void;
   collapsed: boolean;
   onToggle?: () => void;
   onBack?: () => void;
@@ -73,7 +75,8 @@ interface TitleBarProps {
   children?: ReactNode;
 }
 
-export function DemoTitleBar({ collapsed, onToggle, onBack, onExit, exitLabel, onReset, onSetup, children }: TitleBarProps) {
+export function DemoTitleBar({ collapsed, onToggle, onBack, onExit, exitLabel, onReset, onSetup,
+  guideVisible, onToggleGuide, children }: TitleBarProps) {
   const { t } = useTranslation('demo');
   const [confirmReset, setConfirmReset] = useState(false);
   const menu = useRef<HTMLButtonElement>(null);
@@ -95,6 +98,9 @@ export function DemoTitleBar({ collapsed, onToggle, onBack, onExit, exitLabel, o
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {onToggleGuide && <DropdownMenuItem onSelect={onToggleGuide}>
+              <Map className="size-3.5" />{t(guideVisible ? 'guide.hide' : 'guide.show')}
+            </DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => setConfirmReset(true)} disabled={!onReset}><RotateCcw className="size-3.5" />{t('reset')}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>}

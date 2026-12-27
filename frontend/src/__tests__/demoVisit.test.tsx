@@ -122,6 +122,12 @@ it('starts once on explicit opt-in, shows checked originals and waits for releas
   fireEvent.click(screen.getByText('直接看回复'));
   await openTrainEvidence();
   expect(await screen.findByText('花の塔 · さユり')).toBeVisible();
+  const hint = screen.getByRole('note', { name: '体验提示' });
+  expect(within(hint).getByRole('button', { name: '去时间线看 11 月 24 日' })).toBeVisible();
+  fireEvent.click(within(hint).getByRole('button', { name: '关闭体验提示' }));
+  expect(hint).not.toBeInTheDocument();
+  expect(screen.getByRole('main')).toHaveFocus();
+  expect(screen.getByRole('button', { name: '去时间线看 11 月 24 日' })).toBeVisible();
   const answer = screen.getByRole('article');
   expectSpeaker(answer, chineseSeven);
   for (const time of ['09:12', '10:19', '10:35', '11:26']) {

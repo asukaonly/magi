@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { DesktopSurface, WorkspacePanel } from '@/components/layout/DesktopSurface';
@@ -55,6 +55,8 @@ function Workspace({ client, actions, onExit, restart, returnToSetup, suspended 
     (!returnToSetup || actions.generation > 0) && !state.transcript.length && !Object.keys(state.decisions).length
     && state.prompts.some(item => item.id === 'train') ? 'story' : 'ready');
   const finishIntro = useCallback((animate: boolean) => setIntro(animate ? 'type' : 'ready'), []);
+  const [showGuide, setShowGuide] = useState(() => intro === 'story');
+  const main = useRef<HTMLElement>(null);
   const [confirmExit, setConfirmExit] = useState(false);
   const [pages, setPages] = useState<Entry[]>([{ page: { view: 'chat', story: 'sky' }, position: {} }]);
   // Keep attempted openings across page changes, including an ambiguous write.
@@ -87,6 +89,18 @@ function Workspace({ client, actions, onExit, restart, returnToSetup, suspended 
   }
   const reader: ReaderProps = {
     state, client, busy, decide, position,
+    guide: showGuide ? {
+      hide: () => {
+        main.current?.focus({ preventScroll: true });
+        setShowGuide(false);
+      },
+      showPreference: () => openMemory('portrait', 'cup'),
+      showSources: () => openMemory('sources'),
+      finish: () => {
+        setShowGuide(false);
+        resume({ view: 'chat', story: 'sky' });
+      },
+    } : undefined,
     ask: id => {
       setIntro('ready');
       setAskedManually(true);
@@ -184,6 +198,8 @@ function Workspace({ client, actions, onExit, restart, returnToSetup, suspended 
   return <div className="absolute inset-0 flex flex-col overflow-hidden bg-[hsl(var(--app-chrome-surface))] text-foreground">
     <DemoTitleBar
       collapsed={collapsed || unavailable}
+      guideVisible={showGuide}
+      onToggleGuide={() => setShowGuide(value => !value)}
       onToggle={unavailable ? undefined : () => setCollapsed(value => !value)}
       onBack={pages.length > 1 && !unavailable ? () => {
         dismissEffect();
@@ -209,7 +225,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup, suspended 
         story={page.view === 'chat' ? page.story : undefined} stories={state.stories} pending={pendingCount}
         onStory={story => resume({ view: 'chat', story })} onSelect={selectSection} />}
       <WorkspacePanel sidebarCollapsed={collapsed || unavailable}>
-        <main className={cn('flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
+        <main ref={main} tabIndex={-1} className={cn('flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden outline-hidden',
           section === 'timeline' && 'timeline-reading-surface')}>
           {problem && <div role="alert" className="flex items-center justify-between gap-2 px-6 py-3 text-sm">
             {t(`change.${problem}`)}

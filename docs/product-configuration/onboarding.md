@@ -363,6 +363,17 @@ Asking about later plays adds a turn to the conversation.
 Keep navigation actions separate from replies. Start with citations collapsed.
 Their expanded view offers the day, a filtered song search and a source explanation.
 
+Use optional in-page hints on a new visit from Welcome. Start beside the
+actual citation control. Follow the November 24 records and evening note
+to Friday's conversation, the three bookshop photographs, the change in
+afternoon drinks and the pending camping question. Readers can correct
+Seven and ask again, leave the question unanswered, or go elsewhere.
+Show the app access boundary in Sources and offer a return to the open
+train chat with its citations intact. Hints run no commands of their own.
+The reader can hide them at any point and restore them from More.
+Keep this preference in the current visit only. Do not cover the page
+with a tour or require completion before setup or free exploration.
+
 The song is first located using four ordinary traces (a route lookup,
 station photos on either side of the track update, and the update itself).
 The source sheet explains these records, distinguishes photo metadata from

@@ -3,8 +3,10 @@ import type { DemoClient } from '@/runtime/demo/client';
 import type { DemoState } from '@/runtime/demo/contracts';
 
 import type { ReadingPosition } from './useReadingPosition';
+import type { DemoGuide } from './GuideNote';
 
 export interface ReaderProps {
+  guide?: DemoGuide;
   position?: ReadingPosition;
   client: DemoClient;
   state: DemoState;

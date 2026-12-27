@@ -12,6 +12,7 @@ import { originalIds } from './readerQueries';
 import { Originals, ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK, useDemoExperiences } from './ReaderControls';
 import { periodLabel, ReaderDate, type ReadingPeriod } from './ReaderDate';
 import { useReadingPosition } from './useReadingPosition';
+import { GuideNote } from './GuideNote';
 import type { ReaderProps } from './visit';
 
 interface TimelineProps extends ReaderProps {
@@ -201,6 +202,10 @@ export function DemoTimeline(visit: TimelineProps) {
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col px-4 sm:px-7">
       <ReaderDate day={day} scale={scale} edition={state.edition} onChange={changePeriod} />
+      {visit.guide && !train && scale === 'day' && <GuideNote guide={visit.guide}
+        text={t('demo:guide.calendar')} className="mt-2">
+        <ReaderLink label={t('demo:guide.chair')} onClick={() => visit.goExperience('seat')} />
+      </GuideNote>}
       <div ref={body} className={cn('-mx-2 min-h-0 overflow-y-auto overscroll-contain px-2',
         guided ? 'pt-2' : 'flex-1 pb-10 pt-4')}>
         {train && !guided && (
@@ -215,11 +220,14 @@ export function DemoTimeline(visit: TimelineProps) {
             : <Review data={query.data} visit={visit} onChange={changePeriod} />}
       </div>
       {train && query.data && (
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 py-3">
-          {note && noteTitle && <ReaderLink label={noteTitle} onClick={() => visit.openEvidence([note.id], noteTitle)} />}
-          <Button size="sm" variant="secondary" onClick={visit.goFriday}>
-            {t('fridayLater')} <ChevronRight className="h-4 w-4" aria-hidden />
-          </Button>
+        <footer className="shrink-0 border-t border-border/60 py-3">
+          {visit.guide && note && <GuideNote guide={visit.guide} className="mb-1" text={t('demo:guide.day')} />}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {note && noteTitle && <ReaderLink label={noteTitle} onClick={() => visit.openEvidence([note.id], noteTitle)} />}
+            <Button size="sm" variant="secondary" onClick={visit.goFriday}>
+              {t('fridayLater')} <ChevronRight className="h-4 w-4" aria-hidden />
+            </Button>
+          </div>
         </footer>
       )}
     </div>

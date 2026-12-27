@@ -4,8 +4,10 @@ import type { MemorySection } from './memoryNavigation';
 import { ReaderLink } from './ReaderControls';
 import { RecordSourceIcon } from './RecordRow';
 import { demoSources } from './demoSources';
+import { GuideNote, type DemoGuide } from './GuideNote';
 
-export function DemoOverview({ state, items, recaps, review, onSectionChange }: {
+export function DemoOverview({ state, items, recaps, review, onSectionChange, guide }: {
+  guide?: DemoGuide;
   state: DemoState;
   items: DemoMemory[];
   recaps: DemoRecap[];
@@ -22,6 +24,7 @@ export function DemoOverview({ state, items, recaps, review, onSectionChange }: 
         <h1 className="text-lg font-semibold">{t('memory.days', { count: state.days.length })}</h1>
         {review && <ReaderLink label={t('memory.review')} onClick={review} />}
       </header>
+      {guide && <GuideNote guide={guide} text={t('guide.overview')} />}
       <div className="grid gap-4 md:grid-cols-2">
         {taste && (
           <section className={card}>

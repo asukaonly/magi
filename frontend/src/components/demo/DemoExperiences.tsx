@@ -15,6 +15,7 @@ import { ChapterPhotos, ExperienceCover, useReadingCover } from './DemoPhoto';
 import { evidenceKey, originalIds } from './readerQueries';
 import { Originals, ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK, useDemoExperiences } from './ReaderControls';
 import { useReadingPosition } from './useReadingPosition';
+import { GuideNote } from './GuideNote';
 import type { ReaderProps } from './visit';
 
 interface ExperiencesProps extends ReaderProps {
@@ -72,6 +73,7 @@ function Shelf({ collection, visit }: { collection: Collection; visit: ReaderPro
   return (
     <>
       <h1 className="font-editorial text-2xl font-semibold">{t('shelf')}</h1>
+      {visit.guide && <GuideNote guide={visit.guide} text={t('demo:guide.album')} className="mt-3" />}
       <ul className="mt-4 divide-y divide-border/60">
         {collection.saved.map(item => (
           <li key={item.id}>
@@ -136,6 +138,9 @@ function Experience({ item, offer, visit }: { item: DemoExperience; offer?: Demo
         ))}
       </div>
       {offer && <Suggestion visit={visit} offer={offer} />}
+      {visit.guide && item.id === 'seat' && <GuideNote guide={visit.guide} className="mt-4" text={t('demo:guide.album')}>
+        <ReaderLink label={t('demo:guide.tea')} onClick={visit.guide.showPreference} />
+      </GuideNote>}
       <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-border/60 pt-5">
         {item.id === 'journey' && <ReaderLink label={t('train')} onClick={() => goDay(TRAIN_DAY, TRAIN_TRACK)} />}
         {stories.map(story => <ReaderLink key={story.id} label={story.title} onClick={() => goStory(story.id)} />)}

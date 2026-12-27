@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { composerFrameClass } from '@/components/chat/chat-styles';
 import type { DemoPrompt, DemoSource, DemoStory, DemoTurn } from '@/runtime/demo/contracts';
 import { CampingReview } from './CampingReview';
+import { GuideNote } from './GuideNote';
 import { ReaderLink } from './ReaderControls';
 import { originalIds } from './readerQueries';
 import type { ReaderProps } from './visit';
@@ -38,7 +39,8 @@ function StoryLinks({ visit, turns }: { visit: ChatProps; turns: DemoTurn[] }) {
       <ReaderLink label={t('chat.updated')} onClick={() => visit.goExperience('atlas')} />}
     {seen.has('cup') && <ReaderLink label={t('chat.history')} onClick={() => visit.goMemory('cup')} />}
     {seen.has('gear') && <CampingReview visit={visit} inChat />}
-    {seen.has('weekend') && <ReaderLink label={t('chat.bookshop')} onClick={() => visit.goStory('seat')} />}
+    {seen.has('weekend') && (!visit.guide || turns.at(-1)?.id !== 'weekend') &&
+      <ReaderLink label={t('chat.bookshop')} onClick={() => visit.goStory('seat')} />}
   </div>;
 }
 
@@ -80,30 +82,40 @@ export function StoryChoices({ visit, story, turns, firstChoice, send, revisitin
   if (!turns.length && !prompts.length) return null;
   const limit = quiet ? 0 : turns.length ? 2 : 1;
   const visible = expanded ? prompts : prompts.slice(0, limit);
-  return <div className={composerFrameClass}>
-    <div className="space-y-1.5 px-4 py-3">
-      {prompts.length > 0 && <div className="flex items-center justify-between text-xs text-muted-foreground">
-        {visible.length > 0 && <span>{t('chat.choose')}</span>}
-        {prompts.length > limit && <Button variant="ghost" size="xs" className="-mr-2"
-          aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {t(expanded ? 'chat.less' : quiet ? 'chat.revisit' : 'chat.more')}
-          <ChevronDown className={expanded ? 'size-3.5 rotate-180' : 'size-3.5'} />
-        </Button>}
-      </div>}
-      {visible.length > 0 && <div className="flex flex-wrap gap-2">
-        {visible.map((prompt, index) =>
-          <Button ref={index === 0 ? firstChoice : undefined} variant="outline" size="sm"
-            className="h-auto max-w-full whitespace-normal rounded-lg py-2 text-left text-[13px] font-normal leading-5"
-            key={prompt.id} disabled={visit.busy} onClick={() => send(prompt)}>
-            {prompt.user}<CornerDownLeft className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          </Button>)}
-      </div>}
-      {(!quiet || expanded) && <StoryLinks visit={visit} turns={turns} />}
-      {!prompts.length && !waiting && <div className="flex flex-wrap items-center gap-x-5">
-        <span className="text-xs text-muted-foreground">{t('chat.other')}</span>
-        {visit.state.stories.filter(item => story.related.includes(item.id)).map(item =>
-          <ReaderLink key={item.id} label={item.short} onClick={() => visit.goStory(item.id)} />)}
-      </div>}
+  const last = turns.at(-1)?.id;
+  return <>
+    {visit.guide && last === 'weekend' && <GuideNote guide={visit.guide} text={t('guide.weekend')} className="mb-3">
+      <ReaderLink label={t('guide.chair')} onClick={() => visit.goExperience('seat')} />
+    </GuideNote>}
+    {visit.guide && (last === 'camp-again' || last === 'reject') && <GuideNote guide={visit.guide}
+      text={t('guide.corrected')} className="mb-3">
+      <ReaderLink label={t('guide.sources')} onClick={visit.guide.showSources} />
+    </GuideNote>}
+    <div className={composerFrameClass}>
+      <div className="space-y-1.5 px-4 py-3">
+        {prompts.length > 0 && <div className="flex items-center justify-between text-xs text-muted-foreground">
+          {visible.length > 0 && <span>{t('chat.choose')}</span>}
+          {prompts.length > limit && <Button variant="ghost" size="xs" className="-mr-2"
+            aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {t(expanded ? 'chat.less' : quiet ? 'chat.revisit' : 'chat.more')}
+            <ChevronDown className={expanded ? 'size-3.5 rotate-180' : 'size-3.5'} />
+          </Button>}
+        </div>}
+        {visible.length > 0 && <div className="flex flex-wrap gap-2">
+          {visible.map((prompt, index) =>
+            <Button ref={index === 0 ? firstChoice : undefined} variant="outline" size="sm"
+              className="h-auto max-w-full whitespace-normal rounded-lg py-2 text-left text-[13px] font-normal leading-5"
+              key={prompt.id} disabled={visit.busy} onClick={() => send(prompt)}>
+              {prompt.user}<CornerDownLeft className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            </Button>)}
+        </div>}
+        {(!quiet || expanded) && <StoryLinks visit={visit} turns={turns} />}
+        {!prompts.length && !waiting && <div className="flex flex-wrap items-center gap-x-5">
+          <span className="text-xs text-muted-foreground">{t('chat.other')}</span>
+          {visit.state.stories.filter(item => story.related.includes(item.id)).map(item =>
+            <ReaderLink key={item.id} label={item.short} onClick={() => visit.goStory(item.id)} />)}
+        </div>}
+      </div>
     </div>
-  </div>;
+  </>;
 }

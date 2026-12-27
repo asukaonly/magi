@@ -6,6 +6,7 @@ import { CampingReview } from './CampingReview';
 import { DemoDisclosure } from './DemoDisclosure';
 import { memoryAnchor } from './memoryNavigation';
 import { ReaderLink } from './ReaderControls';
+import { GuideNote } from './GuideNote';
 import type { ReaderProps } from './visit';
 
 // These are editorial groupings of the bundled edition, not inferred profile categories.
@@ -66,6 +67,9 @@ export function DemoPending({ items, visit }: { items: DemoMemory[]; visit: Read
           {items.map(item => <Fact key={item.id} memory={item} visit={visit} />)}
         </ul>
       ) : !visit.state.decisions.camp && <p className="text-sm text-muted-foreground">{t('memory.empty')}</p>}
+      {visit.guide && !visit.state.decisions.camp && <GuideNote guide={visit.guide} text={t('guide.pending')}>
+        <ReaderLink label={t('guide.skipReview')} onClick={visit.guide.showSources} />
+      </GuideNote>}
     </div>
   );
 }
@@ -92,8 +96,12 @@ export function DemoPortrait({ items, visit, review }: {
     <div className="space-y-8 px-1 pb-10 pt-3">
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
         <PortraitHeading name={t('cast.user')} meta={t('memory.meta', { count: visit.state.days.length })} />
-        {review && <ReaderLink label={t('memory.review')} onClick={review} />}
+        {!visit.guide && review && <ReaderLink label={t('memory.review')} onClick={review} />}
       </div>
+      {visit.guide && <GuideNote guide={visit.guide} text={t('guide.portrait')}>
+        {review ? <ReaderLink label={t('memory.review')} onClick={review} />
+          : <ReaderLink label={t('guide.sources')} onClick={visit.guide.showSources} />}
+      </GuideNote>}
       {visit.state.decisions.camp && <CampingReview visit={visit} />}
       <PortraitSection totalCount={known.length} empty={!known.length}>
         {cards.map(group => group.facts.length > 0 && (

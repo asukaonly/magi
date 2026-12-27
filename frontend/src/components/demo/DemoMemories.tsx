@@ -68,7 +68,7 @@ export function DemoMemories({ section, onSectionChange, browse, ...visit }: Rea
   });
   const viewport = useReadingPosition(visit.position, section === 'sources' || !!result.data);
   function content() {
-    if (section === 'sources') return <DemoSourceList counts={state.edition.sources} browse={browse} />;
+    if (section === 'sources') return <DemoSourceList counts={state.edition.sources} browse={browse} guide={visit.guide} />;
     if (!result.data) return <ReaderStatus query={result} />;
     const { items, recaps } = result.data;
     const pending = items.filter(item => item.state === 'pending' && state.actions[item.id]?.length);
@@ -77,7 +77,7 @@ export function DemoMemories({ section, onSectionChange, browse, ...visit }: Rea
       case 'pending': return <DemoPending items={pending} visit={visit} />;
       case 'portrait': return <DemoPortrait items={items.filter(item => !pending.includes(item))} visit={visit} review={review} />;
       case 'stories': return <DemoStories recaps={recaps} openEvidence={visit.openEvidence} />;
-      case 'overview': return <DemoOverview state={state} items={items} recaps={recaps}
+      case 'overview': return <DemoOverview state={state} items={items} recaps={recaps} guide={visit.guide}
         review={review} onSectionChange={onSectionChange} />;
     }
   }

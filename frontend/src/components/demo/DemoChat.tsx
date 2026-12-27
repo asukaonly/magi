@@ -2,6 +2,7 @@ import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { demoAvatar } from '@/runtime/demo/companion';
+import { cn } from '@/lib/utils';
 import { MemoryDisclosure } from '@/components/chat/MemoryDisclosure';
 import { assistantBodyClass, assistantNameClass, assistantTextClass, userBubbleClass, userTextClass } from '@/components/chat/chat-styles';
 import type { DemoOriginal, DemoTurn } from '@/runtime/demo/contracts';
@@ -15,6 +16,7 @@ import { ReaderLink, ReaderStatus, TRAIN_DAY, TRAIN_TRACK } from './ReaderContro
 import type { ReaderProps } from './visit';
 import { StoryChoices, type ChatProps } from './StoryChoices';
 import { FirstQuestion, Today } from './intro/Today';
+import { GuideNote } from './GuideNote';
 
 function InlineRecords({ visit, ids, children }: {
   visit: ReaderProps; ids: string[]; children?: (records: DemoOriginal[]) => ReactNode;
@@ -51,15 +53,27 @@ function TurnEvidence({ visit, turn }: { visit: ChatProps; turn: DemoTurn }) {
     setExpanded(!expanded);
   }
 
+  const guide = turn.id === 'train' && !visit.state.transcript.some(item => item.id === 'count')
+    ? visit.guide : undefined;
+  const disclosure = <MemoryDisclosure count={ids.length} detailId={detailId} expanded={expanded} onToggle={toggleRecords} />;
+  const dayLink = <ReaderLink anchor="train-day" label={t('chat.trainDay')} onClick={() => visit.goDay(TRAIN_DAY, TRAIN_TRACK)} />;
   return <div className="mt-2 flex flex-col text-xs">
-    <MemoryDisclosure count={ids.length} detailId={detailId} expanded={expanded} onToggle={toggleRecords} />
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <div className={cn(guide && !expanded && 'ml-1.5 rounded-md bg-accent pl-1.5 text-accent-foreground [&>button]:text-inherit')}>
+        {disclosure}
+      </div>
+      {guide && !expanded && <GuideNote guide={guide} text={t('guide.song')} className="bg-transparent p-0 text-xs" />}
+    </div>
     {expanded && <div id={detailId} className="mt-1">
       <InlineRecords visit={visit} ids={ids}>
-        {records => turn.id === 'train' && <div className="flex flex-wrap items-baseline gap-x-4 pl-2">
-          <ReaderLink anchor="train-day" label={t('chat.trainDay')} onClick={() => visit.goDay(TRAIN_DAY, TRAIN_TRACK)} />
-          <ReaderLink anchor="train-search" label={t('chat.song')} onClick={() => visit.find('花の塔', 'music')} />
-          <SongSources records={records} counts={visit.state.edition.sources} />
-        </div>}
+        {records => turn.id === 'train' && <>
+          <div className="flex flex-wrap items-baseline gap-x-4 pl-2">
+            {!guide && dayLink}
+            <ReaderLink anchor="train-search" label={t('chat.song')} onClick={() => visit.find('花の塔', 'music')} />
+            <SongSources records={records} counts={visit.state.edition.sources} />
+          </div>
+          {guide && <GuideNote guide={guide} text={t('guide.toDay')} className="mt-2">{dayLink}</GuideNote>}
+        </>}
       </InlineRecords>
     </div>}
   </div>;
