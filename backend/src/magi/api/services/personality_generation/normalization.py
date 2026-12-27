@@ -97,6 +97,9 @@ def normalize_generated_personality_payload(
     for field in ("name", "avatar", "description", "appearance_prompt"):
         value = payload.get(field)
         if value is None:
+            if field == "avatar":
+                # A model may explicitly leave the optional avatar unset.
+                payload.pop(field, None)
             continue
         if not isinstance(value, str):
             payload[field] = str(value)

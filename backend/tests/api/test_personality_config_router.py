@@ -735,6 +735,24 @@ def test_generation_defaults_cannot_hide_missing_minimum_fields(path: str) -> No
         _build_personality_generation_result(payload, [], target_language="English")
 
 
+@pytest.mark.parametrize("avatar", [None, "", "/avatars/custom.webp"])
+def test_generated_avatar_accepts_null_without_loosening_config_validation(avatar: str | None) -> None:
+    from pydantic import ValidationError
+
+    from magi.api.routers.personality_config_schemas import PersonalityConfigModel
+    from magi.api.services.personality_generation.pipeline import _build_personality_generation_result
+
+    payload = json.loads(_FakeLLMAdapter()._content())
+    payload["avatar"] = avatar
+    result = _build_personality_generation_result(payload, [], target_language="Chinese")
+
+    assert result.config.avatar == (avatar or "")
+    assert result.config.name == payload["name"]
+    if avatar is None:
+        with pytest.raises(ValidationError, match="avatar"):
+            PersonalityConfigModel.model_validate({"avatar": None})
+
+
 def test_normalize_generated_personality_payload_completes_sparse_payload() -> None:
     from magi.api.routers.personality_config import normalize_generated_personality_payload
 
