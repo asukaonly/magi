@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import en from '@/i18n/locales/en/app.json';
 import controls from '@/i18n/locales/en/controls.json';
 import zh from '@/i18n/locales/zh-CN/app.json';
@@ -70,6 +70,12 @@ async function open(path:string, state:unknown = null) {
   return {i18n};
 }
 
+// Transform both lazy pages before timing navigation. The router itself must still
+// be created after each test installs its history entry.
+beforeAll(async () => {
+  await Promise.all([import('@/pages/timeline/ExperiencesPage'), import('@/pages/timeline/ExperienceDetailPage')]);
+});
+
 beforeEach(() => {
   vi.resetAllMocks();
   transport.get.mockImplementation(async (path:string) => {
@@ -93,7 +99,7 @@ beforeEach(() => {
 });
 
 describe('production timeline routes and HTTP boundaries', () => {
-  it('shortens provider titles beside their source without changing the accessible or authored name', {timeout: 15000}, async () => {
+  it('shortens provider titles beside their source without changing the accessible or authored name', async () => {
     const user = userEvent.setup();
     const raw = '网易云音乐 听歌 · 夜曲';
     const song = {...original, source:'netease_music', content_preview:raw, compact_title:'夜曲'};
