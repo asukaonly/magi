@@ -31,6 +31,7 @@ dependencies = [
     # Pinned explicitly because fastapi declares no upper bound and pip
     # does not eagerly upgrade transitives; PYSEC-2026-161 is fixed in 1.0.1.
     "starlette>=1.0.1",
+    "anyio>=4.0.0,<5",
     "uvicorn[standard]>=0.27.0",
     "pydantic>=2.13.0,<2.14.0",
     "pydantic-settings>=2.1.0",

@@ -16,7 +16,7 @@ from typing import Any, Dict
 import aiosqlite
 
 from ....core.logger import get_logger
-from ....core.sqlite import sqlite_connection_async
+from ....core.sqlite import sqlite_connection_async, sqlite_transaction_async
 from .claiming import ProjectionQueueClaimingMixin
 from ..batch_models import (
     L2ProjectionLease,
@@ -29,7 +29,7 @@ from .diagnostics import (
     projection_retry_allowed,
 )
 from .failure_management import ProjectionFailureManagementMixin
-from .fencing import assert_bound_projection_attempt
+from .fencing import assert_bound_projection_attempt, assert_current_projection_attempt
 from .governance import active_projection_event_predicate
 from .chat_schedule import FOLLOWUP_WINDOW_SECONDS, MAX_WAIT_SECONDS
 
@@ -579,6 +579,12 @@ class ProjectionJobQueue(ProjectionQueueClaimingMixin, ProjectionFailureManageme
             completed=True,
             completion_callback=completion_callback,
         )
+
+    async def check_running_attempt(self, leases: Iterable[L2ProjectionLease]) -> None:
+        """Read membership, tombstones and the descriptor in one snapshot."""
+        async with sqlite_transaction_async(self.db_path, profile="readonly") as db:
+            await db.execute("BEGIN")
+            await assert_current_projection_attempt(db, leases)
 
     async def touch_running(self, leases: Iterable[L2ProjectionLease]) -> int:
         """Refresh a complete running lease set, or fence the whole batch out."""

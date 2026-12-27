@@ -27,10 +27,27 @@ It releases the operation guard and retries on the next polling interval;
 durable pending jobs and stale-lease recovery remain the source of truth.
 Other database errors still propagate so broken schemas are not hidden.
 
-Extractors release the correction/write guard during model calls. They reacquire
-it and verify both the durable batch lease and the correction/withdrawal revision
-before consuming a response. This permits overlapping model requests while a
-source withdrawal or identity correction can fence an outstanding result.
+Extractors release both the shared memory-operation guard and the correction
+guard during pure model stages, including the wait for provider capacity.
+At dispatch, after admission, they briefly reacquire the guards in that order.
+If acquisition takes longer than 100 ms, the worker releases provider capacity
+and waits for the guards before resubmitting the same unsent request. This
+does not spend a retry or repeat a completed model stage.
+They check the correction/withdrawal revision and verify the complete running
+lease set, descriptor and source blocks in a read transaction. The recipient
+must still match the prepared adapter, endpoint, authorization snapshot and
+privacy rules. Each application-level transport or JSON repair retry repeats
+the check. A rejected dispatch sends no request and emits no provider usage
+or prompt preview. Changed inputs return an eligible job to pending without
+spending an attempt. A replaced lease can never transition its successor.
+
+Before consuming a result or recovering from a provider error, the worker
+reenters both guards and rechecks the revision and lease. A withdrawal cannot
+recall an already transmitted request, but it still fences that result.
+Exclusive maintenance or clear can cancel workers without waiting for model
+capacity or a response. After joining workers and their heartbeats, the
+exclusive owner returns interrupted attempts to pending for maintenance
+recovery. A destructive clear then removes those rows with the other data.
 
 Graph grounding reuses an index of unambiguous Unicode-folded catalog IDs,
 names and aliases. Each lookup checks the SQLite revision. A name, alias or

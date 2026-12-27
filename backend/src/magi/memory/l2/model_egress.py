@@ -5,20 +5,52 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
+from ...config import get_config
 from ...llm import LLMProviderBridge
 from ..model_egress import MemoryModelEgress
 from ..privacy_filter import parse_event_metadata
 from .models import L2BatchEvent, L2EventWindow, L2HistoryContext
+from .projection.errors import ProjectionInputsChangedError
+
+
+@dataclass(frozen=True, slots=True)
+class RecipientSnapshot:
+    """Bind preparation to the original endpoint and a copy of the privacy rules."""
+
+    endpoint: str = field(repr=False)
+    policy: MemoryModelEgress
+    _agent: object = field(repr=False)
+
+    @classmethod
+    def capture(cls, adapter: object | None) -> RecipientSnapshot:
+        agent = get_config().agent if adapter is not None else None
+        policy = MemoryModelEgress.for_adapter(adapter)
+        return cls(
+            str(getattr(adapter, "base_url", "")),
+            replace(policy, settings=policy.settings.model_copy(deep=True)),
+            agent,
+        )
+
+    def check(self, expected: object, current: object | None) -> None:
+        if current is not expected or str(getattr(current, "base_url", "")) != self.endpoint:
+            raise ProjectionInputsChangedError("The prepared projection recipient changed")
+        # A revoke/regrant reload invalidates work even when the final settings match.
+        if get_config().agent is not self._agent or MemoryModelEgress.for_adapter(current) != self.policy:
+            raise ProjectionInputsChangedError("The projection privacy policy changed")
 
 
 @dataclass(frozen=True, slots=True)
 class L2ModelRecipient:
     service: object
     target: tuple[Any, LLMProviderBridge] | None
-    policy: MemoryModelEgress
+    snapshot: RecipientSnapshot
+
+    @property
+    def policy(self) -> MemoryModelEgress:
+        return self.snapshot.policy
 
 
 _bound_recipient: ContextVar[L2ModelRecipient | None] = ContextVar("l2_model_recipient", default=None)
@@ -38,10 +70,10 @@ def bind_recipient(service: object) -> Iterator[MemoryModelEgress]:
         yield current.policy
         return
     target = service._get_llm_target() if isinstance(service, L2LLMJsonClientMixin) else None
-    policy = MemoryModelEgress.for_adapter(target[0] if target else None)
-    token = _bound_recipient.set(L2ModelRecipient(service, target, policy))
+    snapshot = RecipientSnapshot.capture(target[0] if target else None)
+    token = _bound_recipient.set(L2ModelRecipient(service, target, snapshot))
     try:
-        yield policy
+        yield snapshot.policy
     finally:
         _bound_recipient.reset(token)
 
