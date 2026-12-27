@@ -28,7 +28,7 @@ export function readReferenceDossier(raw: unknown): PersonaBaseline['referenceDo
 
 /** Mirror the registry's two self-name slots, never replace arbitrary mentions. */
 export function bindDisplayName(config: PersonalityConfig, old: string, name: string, builtin: boolean) {
-  if (!old || old === name) return;
+  if (!old || old === name || config.identity_core.prompt_mode === 'freeform') return;
   const core = config.identity_core;
   let paired = false;
   const text = config.bootstrap?.opening_line ?? '';

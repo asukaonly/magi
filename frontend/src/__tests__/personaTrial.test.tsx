@@ -4,6 +4,7 @@ import { DEFAULT_PERSONALITY_CONFIG, personasApi } from '@/api/modules/personas'
 import { APP_EVENTS } from '@/constants/events';
 import * as preview from '@/api/modules/chatPreview';
 import PersonalityModern from '@/components/personality/PersonalityModern';
+import { createFreeformPersona } from '@/components/personality/authoring/freeform';
 import { appendRound, trialHistory, type TrialRound } from '@/components/personality/trial/trialModel';
 
 vi.mock('react-i18next', async original => ({
@@ -57,6 +58,20 @@ async function open() {
   render(<PersonalityModern embedded authoringLocale="zh" />);
   await screen.findByRole('heading', { name: 'Aster' });
 }
+
+it('trials the unmodified text with no structured tuning action', async () => {
+  const raw = createFreeformPersona('Aster', '  # Aster\n\nKeep it short.  ');
+  vi.mocked(personasApi.get).mockResolvedValue({ success: true, message: 'ok', data: { ...record, config: raw } });
+  const call = vi.spyOn(preview, 'previewDraft').mockResolvedValueOnce(answer('ok'));
+  await open();
+  click('try');
+  send('hello');
+  await screen.findByText('ok');
+  expect(call.mock.calls[0][0].persona_override).toEqual(raw);
+  expect(screen.queryByRole('button', { name: 'personality.tuning.title' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'personality.trial.resample' })).toBeEnabled();
+  expect(personasApi.update).not.toHaveBeenCalled();
+});
 
 it('compares the same prefix, restores a selected version and sends only its reply', async () => {
   const call = vi.spyOn(preview, 'previewDraft')

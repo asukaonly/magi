@@ -4,6 +4,7 @@ import type { TrialCategory, TrialMode, TrialSource } from '@/api/modules/chatPr
 import type { LanguageCode } from '@/api/modules/config';
 import { getRuntimeGeneration, subscribeRuntimeReset } from '@/runtime/config';
 import { APP_EVENTS } from '@/constants/events';
+import { isFreeform } from '../authoring/freeform';
 import type { SettingsPersonaDraft } from '../authoring/settingsPersonaDraft';
 import type { DraftCheckpoint } from '../authoring/useDraftUndo';
 import type { PersonaBaseline } from '../authoring/personaPresentation';
@@ -36,6 +37,7 @@ export function usePersonaTrial({ draft, baseline, restoreDraft, blocked, locale
   const last = rounds[rounds.length - 1];
   const active = last && currentReply(last);
   const edited = Boolean(active && !matches(active.draft.config, draft.config));
+  const canTune = !edited && !isFreeform(draft.config);
   const canCompareSaved = Boolean(last && baseline && !edited &&
     !last.versions.some(v => matches(v.draft.config, baseline.config)));
 
@@ -127,7 +129,7 @@ export function usePersonaTrial({ draft, baseline, restoreDraft, blocked, locale
     const repeat = intent !== 'send';
     const question = repeat ? last?.question : input.trim();
     if (!question || blocked || request.current || (repeat && !active)) return;
-    if (intent === 'adjust' && (edited || !adjustment)) return;
+    if (intent === 'adjust' && (!canTune || !adjustment)) return;
     const prefix = repeat ? rounds.slice(0, -1) : rounds;
     const history = trialHistory(prefix);
     let source: TrialSource;
@@ -203,7 +205,8 @@ export function usePersonaTrial({ draft, baseline, restoreDraft, blocked, locale
   return {
     input, setInput, rounds, last, active, pending, notice, mode, category, edited,
     canCompareSaved, choose, run, reset, tuning, proposal, finishTuning,
-    startTuning: () => { setNotice(undefined); setTuning(true); },
+    canTune,
+    startTuning: () => { if (canTune) { setNotice(undefined); setTuning(true); } },
     changeMode: (value: TrialMode) => { reset(); setMode(value); },
     changeCategory: (value: TrialCategory) => { reset(); setCategory(value); },
   };

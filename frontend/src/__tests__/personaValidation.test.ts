@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PERSONALITY_CONFIG, type PersonalityConfig } from '@/api/modules/personas';
-import { validatePersonalityConfig } from '@/utils/personaValidation';
+import { isReadyPersonaConfig, validatePersonalityConfig } from '@/utils/personaValidation';
+import { createFreeformPersona, FREEFORM_LIMIT } from '@/components/personality/authoring/freeform';
+import { bindDisplayName, editImpact } from '@/components/personality/authoring/personaPresentation';
 
 const completeConfig = (): PersonalityConfig => ({
   ...structuredClone(DEFAULT_PERSONALITY_CONFIG),
@@ -41,6 +43,39 @@ const completeConfig = (): PersonalityConfig => ({
 });
 
 describe('validatePersonalityConfig', () => {
+  it('uses a name and unmodified free text without retaining old behavior', () => {
+    const original = { ...completeConfig(), avatar: 'avatar.svg', description: 'Card', appearance_prompt: 'Grey' };
+    const text = 'Astra\n\n  # Notes\n  Two spaces  ';
+    const next = createFreeformPersona('Astra', text, original);
+    expect(isReadyPersonaConfig(next)).toBe(true);
+    expect(next).toMatchObject({ avatar: 'avatar.svg', description: 'Card', appearance_prompt: 'Grey' });
+    expect(next.bootstrap).toBeNull();
+    expect(next.registers.chat.behavior).toBe('');
+    expect(next.identity_core.values_loved).toEqual([]);
+    expect(original.identity_core.prompt_mode).toBeUndefined();
+    bindDisplayName(next, 'Astra', 'Rose', true);
+    expect(next.identity_core.identity_statement).toBe(text);
+    const baseline = {
+      id: 'a', revision: 1, config: next,
+      presentation: { is_builtin: false, has_translations: false, default_name: 'Astra', locale: 'en' as const },
+    };
+    expect(editImpact(baseline, { ...next, name: 'Rose' })).toBe('presentation');
+    expect(editImpact(baseline, createFreeformPersona('Astra', text + '!', original))).toBe('core');
+    expect(isReadyPersonaConfig({ ...next, registers: original.registers })).toBe(false);
+    expect(isReadyPersonaConfig({ ...next, idiolect: original.idiolect })).toBe(false);
+  });
+
+  it('requires explicit freeform mode and counts Unicode characters without truncating', () => {
+    const text = '🙂'.repeat(FREEFORM_LIMIT);
+    const raw = createFreeformPersona('R', text);
+    expect(isReadyPersonaConfig(raw)).toBe(true);
+    expect(isReadyPersonaConfig(createFreeformPersona('R', text + 'a'))).toBe(false);
+    expect(isReadyPersonaConfig(createFreeformPersona('R', ' \n\t'))).toBe(false);
+    expect(isReadyPersonaConfig(createFreeformPersona(' ', 'I like music'))).toBe(false);
+    delete raw.identity_core.prompt_mode;
+    expect(isReadyPersonaConfig(raw)).toBe(false);
+  });
+
   it('reports missing minimum and expert fields for a blank config', () => {
     const report = validatePersonalityConfig(structuredClone(DEFAULT_PERSONALITY_CONFIG));
 

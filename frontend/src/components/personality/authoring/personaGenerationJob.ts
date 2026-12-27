@@ -1,4 +1,4 @@
-import { isReadyPersonaConfig } from "@/utils/personaValidation";
+import { isFreeform, isReadyPersonaConfig } from "@/utils/personaValidation";
 import type { LLMConfig } from "@/api/modules/config";
 import {
   personasApi,
@@ -98,6 +98,9 @@ export async function runPersonaGenerationJob({
   setStages([]);
 
   try {
+    if (workingDraft.generationInput && isFreeform(workingDraft.generationInput)) {
+      throw Object.assign(new Error(messages.incomplete), { terminal: true, code: "PERSONA_INCOMPLETE_DRAFT" });
+    }
     const response = await personasApi.generateWithProgress(
       {
         description,
@@ -126,7 +129,7 @@ export async function runPersonaGenerationJob({
     );
     if (!isActive()) return;
     const config = response.data;
-    if (!response.success || !isReadyPersonaConfig(config)) {
+    if (!response.success || !isReadyPersonaConfig(config) || isFreeform(config)) {
       throw Object.assign(new Error(messages.incomplete), { terminal: true, code: "PERSONA_INCOMPLETE_DRAFT" });
     }
     const generatedDraft: GeneratedPersonaDraft = {

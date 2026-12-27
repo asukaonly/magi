@@ -151,7 +151,7 @@ export function PersonaWorkbench({ children, canUndo, undo, busy, missingFields,
         <span className="text-muted-foreground">{t('personality.trial.used', {
           register: t('personality.registers.' + (active.answer.receipt.active_register === 'casual' ? 'chat' : active.answer.receipt.active_register)),
         })}</span>
-        {!edited && <button type="button" className="py-1 text-primary hover:underline disabled:opacity-40"
+        {trial.canTune && <button type="button" className="py-1 text-primary hover:underline disabled:opacity-40"
           disabled={disabled} onClick={trial.startTuning}>{t('personality.tuning.title')}</button>}
         <button type="button" className="py-1 text-primary hover:underline disabled:opacity-40" disabled={disabled}
           onClick={asEventHandler(() => trial.run(edited ? 'compare' : 'resample'))}>

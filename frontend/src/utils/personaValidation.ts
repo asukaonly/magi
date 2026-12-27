@@ -16,6 +16,8 @@ export interface PersonaValidationReport {
 }
 
 export const REQUIRED_PERSONA_REGISTERS = ['chat', 'analysis', 'task', 'emotional', 'crisis'] as const;
+export const FREEFORM_LIMIT = 12_000;
+export const isFreeform = (config: PersonalityConfig) => config.identity_core.prompt_mode === 'freeform';
 
 const hasText = (value: unknown): boolean => typeof value === 'string' && value.trim().length > 0;
 
@@ -39,6 +41,16 @@ export const validatePersonalityConfig = (config: PersonalityConfig): PersonaVal
   const expertIssues: PersonaValidationIssue[] = [];
 
   if (!hasText(config.name)) minimumIssues.push(issue('name', 'personality.fields.name', 'minimum'));
+  if (isFreeform(config)) {
+    const text = config.identity_core.identity_statement;
+    if (!hasText(text)) {
+      minimumIssues.push(issue('identity_statement', 'personality.fields.freeformPrompt', 'minimum'));
+    } else if (Array.from(text).length > FREEFORM_LIMIT) {
+      minimumIssues.push(issue('freeform_length', 'personality.validationIssues.freeformLength', 'minimum'));
+    }
+    const ready = minimumIssues.length === 0;
+    return { minimumIssues, expertIssues, isMinimumReady: ready, isExpertReady: ready };
+  }
   if (!hasText(config.identity_core.identity_statement)) {
     minimumIssues.push(issue('identity_statement', 'personality.fields.identityStatement', 'minimum'));
   }
