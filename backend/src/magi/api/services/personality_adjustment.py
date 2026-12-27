@@ -136,6 +136,8 @@ async def adjust_personality_config(
     adapter_factory: Callable[..., Any] = create_llm_adapter,
 ) -> PersonalityConfigModel:
     """Apply one user-requested adjustment while preserving unrelated fields."""
+    if current_config.identity_core.prompt_mode == "freeform":
+        raise InvalidPersonaAdjustment("Freeform personas must be edited directly")
     fields = _reply_adjustment_fields(current_config, scope, target) if target else None
     instruction_prompt = PERSONA_ADJUSTMENT_SYSTEM_PROMPT
     if is_person_reference(intent) or public_reference is not None:
@@ -196,6 +198,8 @@ Return only the smallest valid JSON patch that applies the adjustment."""
         require_persona_minimum(updated.model_dump())
     except (ValidationError, IncompletePersonaError) as exc:
         raise InvalidPersonaAdjustment("The adjustment contains invalid fields") from exc
+    if updated.identity_core.prompt_mode != current_config.identity_core.prompt_mode:
+        raise InvalidPersonaAdjustment("An adjustment cannot change the authoring mode")
     if updated == current_config:
         raise InvalidPersonaAdjustment("No applicable changes were returned")
     ensure_reference_boundaries(updated.model_dump(), intent)

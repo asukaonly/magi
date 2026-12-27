@@ -4,9 +4,11 @@ from __future__ import annotations
 from typing import Annotated, Any, Dict, List, Literal, Optional
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from ...config.models import LLMSettings
+from ...personality.authoring import require_persona_minimum
 from ...personality.reference_research import (
     PersonaExpressionLevel,
     PersonaFidelityLevel,
@@ -21,6 +23,16 @@ class IdentityCoreModel(BaseModel):
     values_loved: List[str] = Field(default_factory=list)
     values_rejected: List[str] = Field(default_factory=list)
     attention_biases: List[str] = Field(default_factory=list)
+    prompt_mode: Literal["freeform"] | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None, exclude_if=lambda value: value is None,
+    )
+
+    @field_validator("prompt_mode")
+    @classmethod
+    def validate_prompt_mode(cls, value: Literal["freeform"] | None) -> Literal["freeform"]:
+        if value is None:
+            raise ValueError("Omit prompt_mode for a structured persona")
+        return value
 
 
 class IdiolectModel(BaseModel):
@@ -68,6 +80,21 @@ class PersonalityConfigModel(BaseModel):
     closeness_growth: ClosenessGrowthModel = Field(default_factory=ClosenessGrowthModel)
     interim_lines: Dict[str, List[str]] = Field(default_factory=dict)
     bootstrap: Optional[BootstrapConfigModel] = Field(default=None)
+
+    @model_validator(mode="after")
+    def validate_freeform(self) -> "PersonalityConfigModel":
+        if self.identity_core.prompt_mode == "freeform":
+            require_persona_minimum(self.model_dump(exclude_unset=True))
+        return self
+
+
+def _require_structured_draft(value: PersonalityConfigModel) -> PersonalityConfigModel:
+    if value.identity_core.prompt_mode == "freeform":
+        raise ValueError("Freeform personas must be edited directly")
+    return value
+
+
+_StructuredDraft = Annotated[PersonalityConfigModel, AfterValidator(_require_structured_draft)]
 
 
 PersonaReferenceKind = Literal[
@@ -260,7 +287,7 @@ class PersonaIdentityVerifyResponse(BaseModel):
 class AIGenerateRequest(BaseModel):
     description: str = Field(..., description="One-sentence description of AI personality")
     target_language: str = Field(default="English", description="Concrete target language, such as Chinese, English, or Japanese")
-    current_config: Optional[PersonalityConfigModel] = Field(None, description="Current configuration (optional)")
+    current_config: Optional[_StructuredDraft] = Field(None, description="Current configuration (optional)")
     llm_override: Optional[LLMSettings] = Field(None, description="Optional unsaved LLM configuration override")
     draft_id: Optional[str] = Field(default=None, description="Stable client draft identifier")
     request_id: Optional[str] = Field(default=None, description="Idempotency key for starting a generation job")
@@ -292,7 +319,7 @@ class AdjustmentTarget(BaseModel):
 
 
 class PersonaAdjustmentRequest(BaseModel):
-    current_config: PersonalityConfigModel
+    current_config: _StructuredDraft
     instruction: str = Field(min_length=1, max_length=2000, pattern=r"\S")
     target: AdjustmentTarget | None = None
     scope: Literal["auto", "voice", "expression", "behavior"] = "auto"

@@ -10227,7 +10227,7 @@ return errors === 0;
 }
 validate133.evaluated = {"props":{"close":true,"familiar":true,"turning_point":true},"dynamicProps":false,"dynamicItems":false};
 
-const schema62 = {"properties":{"attention_biases":{"items":{"type":"string"},"title":"Attention Biases","type":"array"},"identity_statement":{"default":"","title":"Identity Statement","type":"string"},"values_loved":{"items":{"type":"string"},"title":"Values Loved","type":"array"},"values_rejected":{"items":{"type":"string"},"title":"Values Rejected","type":"array"}},"required":["identity_statement","values_loved","values_rejected","attention_biases"],"title":"IdentityCoreModel","type":"object"};
+const schema62 = {"properties":{"attention_biases":{"items":{"type":"string"},"title":"Attention Biases","type":"array"},"identity_statement":{"default":"","title":"Identity Statement","type":"string"},"prompt_mode":{"const":"freeform","title":"Prompt Mode","type":"string"},"values_loved":{"items":{"type":"string"},"title":"Values Loved","type":"array"},"values_rejected":{"items":{"type":"string"},"title":"Values Rejected","type":"array"}},"required":["identity_statement","values_loved","values_rejected","attention_biases"],"title":"IdentityCoreModel","type":"object"};
 
 function validate135(data, {instancePath="", parentData, parentDataProperty, rootData=data, dynamicAnchors={}}={}){
 let vErrors = null;
@@ -10289,20 +10289,37 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.values_loved !== undefined){
-let data3 = data.values_loved;
+if(data.prompt_mode !== undefined){
+let data3 = data.prompt_mode;
 const _errs7 = errors;
-if(errors === _errs7){
-if(Array.isArray(data3)){
-var valid2 = true;
-const len1 = data3.length;
-for(let i1=0; i1<len1; i1++){
+if(typeof data3 !== "string"){
+validate135.errors = [{instancePath:instancePath+"/prompt_mode",schemaPath:"#/properties/prompt_mode/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if("freeform" !== data3){
+validate135.errors = [{instancePath:instancePath+"/prompt_mode",schemaPath:"#/properties/prompt_mode/const",keyword:"const",params:{allowedValue: "freeform"},message:"must be equal to constant"}];
+return false;
+}
+var valid0 = _errs7 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.values_loved !== undefined){
+let data4 = data.values_loved;
 const _errs9 = errors;
-if(typeof data3[i1] !== "string"){
+if(errors === _errs9){
+if(Array.isArray(data4)){
+var valid2 = true;
+const len1 = data4.length;
+for(let i1=0; i1<len1; i1++){
+const _errs11 = errors;
+if(typeof data4[i1] !== "string"){
 validate135.errors = [{instancePath:instancePath+"/values_loved/" + i1,schemaPath:"#/properties/values_loved/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-var valid2 = _errs9 === errors;
+var valid2 = _errs11 === errors;
 if(!valid2){
 break;
 }
@@ -10313,26 +10330,26 @@ validate135.errors = [{instancePath:instancePath+"/values_loved",schemaPath:"#/p
 return false;
 }
 }
-var valid0 = _errs7 === errors;
+var valid0 = _errs9 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.values_rejected !== undefined){
-let data5 = data.values_rejected;
-const _errs11 = errors;
-if(errors === _errs11){
-if(Array.isArray(data5)){
-var valid3 = true;
-const len2 = data5.length;
-for(let i2=0; i2<len2; i2++){
+let data6 = data.values_rejected;
 const _errs13 = errors;
-if(typeof data5[i2] !== "string"){
+if(errors === _errs13){
+if(Array.isArray(data6)){
+var valid3 = true;
+const len2 = data6.length;
+for(let i2=0; i2<len2; i2++){
+const _errs15 = errors;
+if(typeof data6[i2] !== "string"){
 validate135.errors = [{instancePath:instancePath+"/values_rejected/" + i2,schemaPath:"#/properties/values_rejected/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-var valid3 = _errs13 === errors;
+var valid3 = _errs15 === errors;
 if(!valid3){
 break;
 }
@@ -10343,10 +10360,11 @@ validate135.errors = [{instancePath:instancePath+"/values_rejected",schemaPath:"
 return false;
 }
 }
-var valid0 = _errs11 === errors;
+var valid0 = _errs13 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -10361,7 +10379,7 @@ return false;
 validate135.errors = vErrors;
 return errors === 0;
 }
-validate135.evaluated = {"props":{"attention_biases":true,"identity_statement":true,"values_loved":true,"values_rejected":true},"dynamicProps":false,"dynamicItems":false};
+validate135.evaluated = {"props":{"attention_biases":true,"identity_statement":true,"prompt_mode":true,"values_loved":true,"values_rejected":true},"dynamicProps":false,"dynamicItems":false};
 
 const schema63 = {"properties":{"chattiness":{"default":0.5,"maximum":1,"minimum":0,"title":"Chattiness","type":"number"},"sentence_style":{"default":"","title":"Sentence Style","type":"string"},"structural_quirks":{"items":{"type":"string"},"title":"Structural Quirks","type":"array"},"vocab_available":{"items":{"type":"string"},"title":"Vocab Available","type":"array"},"vocab_avoided":{"items":{"type":"string"},"title":"Vocab Avoided","type":"array"}},"required":["sentence_style","vocab_available","vocab_avoided","structural_quirks","chattiness"],"title":"IdiolectModel","type":"object"};
 

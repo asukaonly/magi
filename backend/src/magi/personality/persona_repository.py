@@ -19,6 +19,7 @@ from typing import Optional
 from ..core.logger import get_logger
 from ..core.sqlite import sqlite_connection_async
 from ..utils.runtime import get_runtime_paths
+from .authoring import validate_prompt_mode
 from .loader import PersonalityConfig
 from .presentation import PresentationOverrides, resolve_edit, with_name
 from .reference_research.models import ReferenceDossier
@@ -198,6 +199,7 @@ class PersonaRepository:
     ) -> str:
         """Insert a new persona and return its persona_id."""
         data = json.loads(config_json)
+        validate_prompt_mode(data)
         display_name = data.get("name", "") or "Unnamed"
         avatar = data.get("avatar", "")
         description = data.get("description", "")

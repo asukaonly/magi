@@ -552,6 +552,21 @@ async def test_new_sichen_preserves_same_name_but_distinct_active_identity(repo)
 
 
 @pytest.mark.asyncio
+async def test_switching_to_freeform_preserves_a_literal_leading_name(repo):
+    statement = "Kai likes to be called Kai."
+    structured = {"name": "Kai", "identity_core": {"identity_statement": statement}}
+    pid, _ = await repo.upsert_builtin(json.dumps(structured), locale="en", seed_slug="test")
+    original = await repo.get(pid)
+    draft = {"name": "Lin", "identity_core": {"prompt_mode": "freeform", "identity_statement": statement}}
+    edited, _ = await repo.update(pid, config_json=json.dumps(draft), expected_updated_at=original.updated_at)
+    assert edited.identity_revision > original.identity_revision
+    assert edited.name == "Lin" and edited.config.identity_core.identity_statement == statement
+    renamed, _ = await repo.update(pid, name="Taylor", expected_updated_at=edited.updated_at)
+    assert renamed.identity_revision == edited.identity_revision
+    assert renamed.name == "Taylor" and renamed.config.identity_core.identity_statement == statement
+
+
+@pytest.mark.asyncio
 async def test_custom_copy_gets_new_identity_and_rebinds_only_paired_names(repo):
     config = persona_seed.load_preset("qihao", "en").to_dict()
     config["identity_core"]["identity_statement"] = "Seven likes Seven Mile Beach."

@@ -52,6 +52,34 @@ def test_trial_compares_effective_inputs_not_raw_fields(trial):
     assert post().status_code == 409 and len(calls) == 2
 
 
+@pytest.mark.parametrize("editor", [True, False])
+def test_freeform_preview_preserves_the_draft_and_rejects_mixed_behavior(trial, monkeypatch, editor):
+    from unittest.mock import AsyncMock
+    from magi.api.routers import chat_preview_routes
+
+    post, calls, body = trial
+    if not editor:
+        del body["trial"]
+    statement = "  Kai 说  ‘ 好 ’\r\n\n🍃  "
+    body["persona_override"] = {
+        "name": "Kai", "identity_core": {"prompt_mode": "freeform", "identity_statement": statement},
+    }
+    build = AsyncMock(wraps=chat_preview_routes.build_preview_prompt_package)
+    monkeypatch.setattr(chat_preview_routes, "build_preview_prompt_package", build)
+    response = post()
+    assert response.status_code == 200
+    config = build.await_args.kwargs["persona_config"]
+    assert config.identity_core.identity_statement == statement
+    assert config.identity_core.prompt_mode == "freeform"
+    assert config.registers == {} and config.bootstrap is None
+    body["persona_override"]["idiolect"] = {"sentence_style": "Hidden"}
+    assert post().status_code == 422
+    del body["persona_override"]["idiolect"]
+    body["persona_override"]["identity_core"]["identity_statement"] = " \t\n"
+    assert post().status_code == 422
+    assert len(calls) == build.await_count == 1
+
+
 @pytest.mark.parametrize("stage", ["familiar", "close"])
 def test_trial_simulates_only_guidance_and_can_resample(trial, stage):
     post, calls, body = trial

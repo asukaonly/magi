@@ -470,6 +470,69 @@ def test_incomplete_persona_cannot_be_created_or_replace_a_saved_draft(tmp_path,
     assert client.get(url).json()["data"] == original
 
 
+def test_freeform_registry_activates_renames_edits_and_copies_exact_text(tmp_path, monkeypatch):
+    repo = PersonaRepository(str(tmp_path / "personas.db"))
+    client = _build_client(repo, monkeypatch)
+    live = []
+    monkeypatch.setattr("magi.core.runtime_bindings.get_optional_agent_runtime", lambda: None)
+    monkeypatch.setattr("magi.personality.active_persona.set_current_personality", lambda slug, config: live.append(config))
+    text = "Kai 喜欢风。  \r\n  * 去 海 边\n\n"
+    draft = {"name": "Kai", "identity_core": {"prompt_mode": "freeform", "identity_statement": text}}
+    payload = {"persona_id": str(uuid.uuid4()), "config_json": json.dumps(draft)}
+    original = client.post("/api/personas/", json=payload)
+    assert original.status_code == 201
+    saved = original.json()["data"]
+    assert client.post("/api/personas/", json=payload).json()["data"] == saved
+    assert saved["config"]["identity_core"]["identity_statement"] == text
+    assert saved["config"]["registers"] == {} and saved["config"]["bootstrap"] is None
+    pid = saved["persona_id"]
+    url = f"/api/personas/{pid}"
+    revision = asyncio.run(repo.get(pid)).identity_revision
+    assert client.put("/api/personas/active", json={"persona_id": pid}).status_code == 200
+    assert live[-1].to_dict() == saved["config"]
+    rename = client.put(url, json={"name": "Lin", "expected_updated_at": saved["updated_at"]})
+    renamed = rename.json()["data"]
+    assert renamed["config"] == {**saved["config"], "name": "Lin"}
+    assert asyncio.run(repo.get(pid)).identity_revision == revision
+
+    changed = renamed["config"]
+    changed["identity_core"]["identity_statement"] = text + " "
+    edit = {"expected_updated_at": renamed["updated_at"], "config_json": json.dumps(changed)}
+    edited = client.put(url, json=edit).json()["data"]
+    assert edited["persona_id"] == pid and edited["config"] == changed == live[-1].to_dict()
+    assert asyncio.run(repo.get(pid)).identity_revision > revision
+    assert client.put(url, json=edit).status_code == 409
+    copied = client.post("/api/personas/", json={"config_json": json.dumps(changed)}).json()["data"]
+    assert copied["persona_id"] != pid and copied["config"] == changed
+    assert client.get("/api/personas/active").json()["persona_id"] == pid
+    assert client.get(url).json()["data"] == edited
+
+
+def test_freeform_registry_rejects_missing_blank_oversized_or_mixed_drafts(tmp_path, monkeypatch):
+    repo = PersonaRepository(str(tmp_path / "personas.db"))
+    client = _build_client(repo, monkeypatch)
+    identity = {"identity_statement": "Text", "prompt_mode": "freeform"}
+    base = {"name": "Kai", "identity_core": identity}
+    original = client.post("/api/personas/", json={"config_json": json.dumps(base)}).json()["data"]
+    url = f"/api/personas/{original['persona_id']}"
+    for config in (
+        {"identity_core": identity},
+        {**base, "name": "  "},
+        {**base, "identity_core": {"prompt_mode": "freeform"}},
+        {**base, "identity_core": {**identity, "identity_statement": "\t\u3000\n"}},
+        {**base, "identity_core": {**identity, "identity_statement": "🍃" * 12_001}},
+        {**base, "identity_core": {**identity, "prompt_mode": "other"}},
+        {**base, "identity_core": {**identity, "prompt_mode": None}},
+        {**base, "identity_core": {"identity_statement": "Text"}},
+        {**base, "registers": {"chat": {"behavior": "Hidden instruction"}}},
+    ):
+        invalid = {"config_json": json.dumps(config)}
+        assert client.post("/api/personas/", json=invalid).status_code == 422
+        assert client.put(url, json={**invalid, "expected_updated_at": original["updated_at"]}).status_code == 422
+    assert client.get(url).json()["data"] == original
+    assert asyncio.run(repo.count()) == 1
+
+
 @pytest.mark.parametrize(
     "meta", [None, [], {"group": None}, {"order": "invalid"}, {"order": True}, {"order": 2**63}],
 )
@@ -969,16 +1032,20 @@ def test_public_reference_checked_after_manual_overlays_and_retained_on_edit(tmp
         },
     }
     copied = json.dumps({**json.loads(_SAMPLE_CONFIG), "description": "My name is Alex Example."})
+    freeform = json.dumps({
+        "name": "Independent", "identity_core": {"prompt_mode": "freeform", "identity_statement": "I am A. Example."},
+    })
     with TestClient(app) as client:
-        bad = client.post("/", json={"config_json": copied, "reference_dossier": dossier})
-        assert bad.status_code == 422
-        assert bad.json()["detail"]["error_code"] == "PERSONA_REFERENCE_CHECK_FAILED"
+        for config in (copied, freeform):
+            bad = client.post("/", json={"config_json": config, "reference_dossier": dossier})
+            assert bad.status_code == 422
+            assert bad.json()["detail"]["error_code"] == "PERSONA_REFERENCE_CHECK_FAILED"
         original = client.post("/", json={"config_json": _SAMPLE_CONFIG, "reference_dossier": dossier})
         assert original.status_code == 201, original.text
         initial = original.json()["data"]
         url = "/" + initial["persona_id"]
         version = {"expected_updated_at": initial["updated_at"]}
-        for edit in ({"name": "A. Example"}, {"config_json": copied}):
+        for edit in ({"name": "A. Example"}, {"config_json": copied}, {"config_json": freeform}):
             bad = client.put(url, json={**version, **edit})
             assert bad.status_code == 422, bad.text
             assert bad.json()["detail"]["error_code"] == "PERSONA_REFERENCE_CHECK_FAILED"

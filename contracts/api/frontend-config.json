@@ -705,6 +705,11 @@
             "title": "Identity Statement",
             "type": "string"
           },
+          "prompt_mode": {
+            "const": "freeform",
+            "title": "Prompt Mode",
+            "type": "string"
+          },
           "values_loved": {
             "items": {
               "type": "string"

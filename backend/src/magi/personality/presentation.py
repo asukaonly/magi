@@ -19,7 +19,7 @@ def with_name(config: PersonalityConfig, name: str, *, builtin: bool) -> Persona
     core = config.identity_core
     statement = core.identity_statement
     bootstrap = config.bootstrap
-    if old and old != name:
+    if old and old != name and core.prompt_mode != "freeform":
         paired = False
         if bootstrap:
             text = bootstrap.opening_line
@@ -78,7 +78,8 @@ def resolve_edit(before: PersonalityConfig, draft: PersonalityConfig, *, builtin
     expected.description = draft.description
     expected.avatar = draft.avatar
     updated = replace(draft)
-    if draft.identity_core.identity_statement == before.identity_core.identity_statement:
+    if (draft.identity_core.prompt_mode != "freeform"
+            and draft.identity_core.identity_statement == before.identity_core.identity_statement):
         updated.identity_core = replace(draft.identity_core, identity_statement=expected.identity_core.identity_statement)
     if (draft.bootstrap and before.bootstrap and expected.bootstrap
             and draft.bootstrap.opening_line == before.bootstrap.opening_line):

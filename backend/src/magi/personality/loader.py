@@ -7,7 +7,9 @@ import logging
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from magi_plugin_sdk.runtime_paths import get_magi_home
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
+
+from .authoring import validate_prompt_mode
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +17,14 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Schema dataclasses
 # ---------------------------------------------------------------------------
+
+
+def _public_fields(fields: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Keep structured snapshots stable and omit the registry's alternate views."""
+    return {
+        key: value for key, value in fields
+        if key != "translations" and not (key == "prompt_mode" and value is None)
+    }
 
 
 @dataclass
@@ -32,6 +42,12 @@ class IdentityCore:
 
     attention_biases: List[str] = field(default_factory=list)
     """What they notice first in a conversation (max ~5)."""
+
+    prompt_mode: Literal["freeform"] | None = None
+    """A freeform statement is the entire authored instruction, preserved verbatim."""
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self, dict_factory=_public_fields)
 
 
 @dataclass
@@ -156,6 +172,7 @@ class PersonalityConfig:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "PersonalityConfig":
+        validate_prompt_mode(data)
         ic_raw = data.get("identity_core") or {}
         il_raw = data.get("idiolect") or {}
 
@@ -174,14 +191,13 @@ class PersonalityConfig:
         )
 
     def to_dict(self) -> Dict[str, Any]:
-        payload = asdict(self)
-        del payload["translations"]
-        return payload
+        return asdict(self, dict_factory=_public_fields)
 
 
 def _parse_identity_core(raw: Dict[str, Any]) -> IdentityCore:
     return IdentityCore(
         identity_statement=str(raw.get("identity_statement", "")),
+        prompt_mode=raw.get("prompt_mode"),
         values_loved=[str(v) for v in raw.get("values_loved", [])],
         values_rejected=[str(v) for v in raw.get("values_rejected", [])],
         attention_biases=[str(v) for v in raw.get("attention_biases", [])],

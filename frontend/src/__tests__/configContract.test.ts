@@ -32,6 +32,18 @@ describe('production configuration contracts', () => {
     expect(parseOnboardingTemplateResponse(examples.onboardingTemplate).data?.config).toEqual(response.data);
   });
 
+  it('preserves the optional freeform marker and rejects unknown prompt modes', () => {
+    const fixture = structuredClone(examples.config);
+    const core = fixture.data.personality.identity_core;
+    expect(parseConfigResponse(fixture).data?.personality.identity_core).not.toHaveProperty('prompt_mode');
+    Object.assign(core, { prompt_mode: 'freeform', identity_statement: '  Kai\n\n🍃  ' });
+    expect(parseConfigResponse(fixture).data?.personality.identity_core).toEqual(core);
+    for (const prompt_mode of ['unknown', null]) {
+      Object.assign(core, { prompt_mode });
+      expect(() => parseConfigResponse(fixture)).toThrow(ApiContractError);
+    }
+  });
+
   it.each([
     ['missing envelope', examples.config.data],
     ['missing success data', { ...examples.config, data: null }],

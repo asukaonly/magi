@@ -24,6 +24,27 @@ def authoring_app() -> FastAPI:
 
 
 @pytest.mark.asyncio
+async def test_freeform_text_cannot_enter_generation_or_adjustment(
+    authoring_app: FastAPI, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from magi.api.routers.personality_config_schemas import PersonalityConfigModel
+    from magi.api.services import personality_adjustment
+
+    call = AsyncMock()
+    monkeypatch.setattr(personality_config, "ai_generate_personality_result", call)
+    monkeypatch.setattr(personality_config, "ai_start_personality_generation_job", call)
+    monkeypatch.setattr(personality_adjustment, "_run_generation_stage", call)
+    config = {"name": "Kai", "identity_core": {"prompt_mode": "freeform", "identity_statement": "Private text"}}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=authoring_app), base_url="http://test") as client:
+        for path, field in (("/generate", "description"), ("/generation-jobs", "description"), ("/adjust", "instruction")):
+            result = await client.post(path, json={field: "Change voice", "current_config": config})
+            assert result.status_code == 422
+    with pytest.raises(personality_adjustment.InvalidPersonaAdjustment):
+        await personality_adjustment.adjust_personality_config(PersonalityConfigModel.model_validate(config), "Edit")
+    call.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("confirmation", [{}, {"user_confirmed": False}, {"user_confirmed": "true"}])
 async def test_confirmation_is_explicit_before_lookup_or_generation(
     authoring_app: FastAPI, monkeypatch: pytest.MonkeyPatch, confirmation: dict[str, object],

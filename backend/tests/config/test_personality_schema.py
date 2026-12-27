@@ -3,8 +3,10 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from magi.api.routers.personality_config import PersonalityConfigModel, _build_diffs
-from magi.personality.loader import PersonalityLoader
+from magi.personality.loader import PersonalityConfig, PersonalityLoader
 
 
 def test_json_loader_reads_personality_file(tmp_path):
@@ -47,6 +49,52 @@ def test_json_loader_reads_personality_file(tmp_path):
     assert config.to_dict() == validated.model_dump()
 
 
+def test_freeform_config_round_trips_unicode_and_editor_scaffolding(tmp_path):
+    statement = "  我 叫 Kai。\r\n\n\t  * 🍃  \n"
+    statement += "🍃" * (12_000 - len(statement))
+    config = {
+        "name": "Kai", "avatar": "kai.png", "description": "Profile", "appearance_prompt": "Portrait",
+        "identity_core": {"prompt_mode": "freeform", "identity_statement": statement},
+        "registers": {name: {} for name in ("chat", "analysis", "task", "emotional", "crisis")},
+    }
+    model = PersonalityConfigModel.model_validate(config)
+    (tmp_path / "kai.json").write_text(model.model_dump_json(), encoding="utf-8")
+    loaded = PersonalityLoader(str(tmp_path)).load("kai")
+    assert loaded.identity_core.identity_statement == statement
+    assert loaded.identity_core.prompt_mode == "freeform"
+    assert loaded.identity_core.to_dict() == model.identity_core.model_dump()
+    assert loaded.to_dict() == model.model_dump()
+    assert loaded.registers.keys() == config["registers"].keys()
+    assert loaded.bootstrap is None
+
+
+@pytest.mark.parametrize("extra", [
+    {"identity_core": {"values_loved": ["hidden"]}},
+    {"identity_core": {"values_rejected": ["hidden"]}},
+    {"identity_core": {"attention_biases": ["hidden"]}},
+    {"idiolect": {"sentence_style": "hidden"}},
+    {"idiolect": {"chattiness": 0.6}},
+    {"registers": {"chat": {"examples": ["hidden"]}}},
+    {"registers": {"task": {"behavior": "hidden"}}},
+    {"registers": {"unknown": {}}},
+    {"closeness_growth": {"turning_point": "hidden"}},
+    {"situational_shifts": [{"serious_clamp": True}]},
+    {"interim_lines": {"thinking": ["hidden"]}},
+    {"bootstrap": {}},
+])
+def test_freeform_config_rejects_hidden_structured_fields(extra):
+    payload = {
+        "name": "Kai", **extra,
+        "identity_core": {
+            "prompt_mode": "freeform", "identity_statement": "Text", **extra.get("identity_core", {}),
+        },
+    }
+    with pytest.raises(ValueError):
+        PersonalityConfigModel.model_validate(payload)
+    with pytest.raises(ValueError):
+        PersonalityConfig.from_dict(payload)
+
+
 def test_personality_diffs_preserve_changed_values_and_exclude_unchanged_fields():
     left = PersonalityConfigModel(
         identity_core={"identity_statement": "Original identity", "values_loved": ["clarity"]}
@@ -86,6 +134,8 @@ def test_builtin_personalities_load_validate_and_render_required_registers():
         validated = PersonalityConfigModel.model_validate(payload)
         config = PersonalityLoader(str(path.parent)).load(path.stem)
         assert config.name == validated.name, path.name
+        assert "prompt_mode" not in validated.model_dump()["identity_core"]
+        assert config.identity_core.to_dict() == config.to_dict()["identity_core"] == payload["identity_core"]
         for register, message, scenario in scenarios:
             definition = validated.registers[register]
             assert definition.description and definition.behavior, (path.name, register)

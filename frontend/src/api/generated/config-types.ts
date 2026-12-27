@@ -356,6 +356,11 @@ export interface components {
              * @default
              */
             identity_statement: string;
+            /**
+             * Prompt Mode
+             * @constant
+             */
+            prompt_mode?: "freeform";
             /** Values Loved */
             values_loved: string[];
             /** Values Rejected */
