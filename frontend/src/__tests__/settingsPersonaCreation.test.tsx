@@ -315,7 +315,7 @@ describe('reference identity, research consent and recovery', () => {
       success: true, message: 'ok',
       data: {
         status: 'ambiguous', canonical_identity: first, alternatives: [second], confidence: 0.5,
-        requires_confirmation: true, sources: [], reference_fingerprint: 'old-identity',
+        requires_confirmation: true, sources: [], reference_fingerprint: 'old-identity', discovery_status: 'partial',
       },
     });
     expect(verify).not.toHaveBeenCalled();
@@ -328,7 +328,9 @@ describe('reference identity, research consent and recovery', () => {
     const alternate = screen.getByTestId('persona-reference-candidate-verified-candidate-2');
     expect(alternate).toHaveTextContent(second.context);
     expect(submit).toBeDisabled();
+    expect(screen.getByText('personaPreview.reference.discovery.partial')).toBeInTheDocument();
     fireEvent.click(alternate);
+    expect(screen.queryByText('personaPreview.reference.discovery.partial')).not.toBeInTheDocument();
     fireEvent.click(submit);
     await waitFor(() => expect(generate).toHaveBeenCalledOnce());
     expect(verify).toHaveBeenCalledOnce();
@@ -441,7 +443,7 @@ describe('reference identity, research consent and recovery', () => {
       summary: 'Told one joke', retrieved_at: '2026', warnings: [], user_provided: false,
     };
     const review = personaReferenceDossierSchema.parse({
-      ...dossier, canonical_identity: first, identity_status: 'verified', grounding_status: 'insufficient',
+      ...dossier, canonical_identity: first, identity_status: 'verified', grounding_status: 'insufficient', discovery_status: 'partial',
       sources: [
         { ...page, source_id: 'a', url: 'https://example.org/', final_url: 'https://news.example.org/archive',
           fetch_status: 'fetched', truncated: true },
@@ -461,6 +463,7 @@ describe('reference identity, research consent and recovery', () => {
     generate.mockResolvedValue({ success: true, message: 'ok', data: config, reference_dossier: review });
     fireEvent.click(submit);
     const summary = await screen.findByTestId('persona-reference-sources');
+    expect(summary).toHaveTextContent('personaPreview.reference.discovery.partial');
     fireEvent.click(screen.getByText('personaPreview.reference.sourcesInsufficient'));
     for (const text of ['personaPreview.reference.failedCount', 'Link requires a login',
       'personaPreview.reference.support.event', 'Told one joke', 'Dates disagree', 'Everyday behavior',
@@ -474,6 +477,7 @@ describe('reference identity, research consent and recovery', () => {
     expect(create.mock.calls[0][0].reference_dossier).toEqual(review);
     await waitFor(() => expect(screen.queryByTestId('persona-reference-refresh')).not.toBeInTheDocument());
     expect(screen.getByTestId('persona-reference-sources')).toHaveTextContent('Quiet greeting');
+    expect(screen.getByTestId('persona-reference-sources')).toHaveTextContent('personaPreview.reference.discovery.partial');
   });
 
   it('opens the saved record read-only and isolates an invalid external URL from the editor', async () => {
@@ -518,6 +522,31 @@ describe('reference identity, research consent and recovery', () => {
     expect(result.current.error).toBe('personaPreview.reference.saveBlocked');
     expect(savePoint).not.toHaveBeenCalled();
     expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('separates a failed search from a successful supplied page without guessing that the person is unknown', async () => {
+    const { generate, submit, verify } = await openReference();
+    verify.mockResolvedValue({
+      success: true, message: 'ok', data: {
+        status: 'unverified', canonical_identity: first, alternatives: [], confidence: 0, discovery_status: 'unavailable',
+        requires_confirmation: false, warning: 'Public sources could not be fetched. Identity remains unverified.',
+        sources: [{
+          source_id: 'a', url: 'https://example.org/about', title: 'Interviews', domain: 'example.org',
+          user_provided: true, fetch_status: 'fetched', authority: 0.5, directness: 0.5,
+          source_type: 'user_provided', summary: '', retrieved_at: '', warnings: [],
+        }],
+      },
+    });
+    fireEvent.click(submit);
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('personaPreview.reference.discovery.unavailable');
+    expect(notice).toHaveTextContent('personaPreview.reference.discovery.paused');
+    expect(screen.queryByText('personaPreview.reference.verificationUnavailable')).not.toBeInTheDocument();
+    expect(screen.queryByText('personaPreview.reference.notice.unavailable')).not.toBeInTheDocument();
+    expect(screen.getByTestId('persona-reference-verification-sources')).toHaveTextContent('personaPreview.reference.read.fetched');
+    expect(generate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('persona-reference-use-description'));
+    expect(screen.queryByText('personaPreview.reference.discovery.unavailable')).not.toBeInTheDocument();
   });
 
   it('drops stale precheck after a terminal identity error and uses a fresh request', async () => {

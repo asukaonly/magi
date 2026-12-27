@@ -22,9 +22,21 @@ const notices = new Map([
   ['Fetch failed.', 'unavailable'],
 ]);
 
-export function ReferenceNotice({ text }: { text: string }) {
+type Discovery = PersonaReferenceDossier['discovery_status'];
+
+export function DiscoveryNotice({ status, paused = false }: { status: Discovery; paused?: boolean }) {
+  const { t } = useTranslation('onboarding');
+  if (!status || status === 'completed') return null;
+  return <span role={paused ? 'alert' : 'status'} className="mt-1 block text-xs leading-5 text-amber-700 dark:text-amber-400">
+    {paused && <span>{t('personaPreview.reference.discovery.paused')} · </span>}
+    {t(`personaPreview.reference.discovery.${status}`)}
+  </span>;
+}
+
+export function ReferenceNotice({ text, discovery }: { text: string; discovery?: Discovery }) {
   const { t } = useTranslation('onboarding');
   const key = notices.get(text) ?? (text.startsWith('Fetch failed (') ? 'unavailable' : undefined);
+  if (discovery && discovery !== 'completed' && (key === 'unavailable' || key === 'unknownIdentity')) return null;
   return <p className="break-words text-xs leading-5 text-muted-foreground">{key ? t(`personaPreview.reference.notice.${key}`) : text}</p>;
 }
 
@@ -97,9 +109,10 @@ export function PersonaReferenceSources({ dossier, descriptionOnly, onRefresh }:
     .flatMap(item => item.citations.map(citation => citation.index)));
   const failed = sources.filter(source => source.fetch_status === 'failed').length;
   const status = dossier?.grounding_status;
+  const discovery = dossier?.discovery_status;
   const summary = descriptionOnly ? 'sourcesDescription'
     : status === 'disabled' ? 'sourcesDisabled'
-    : status === 'unavailable' ? 'sourcesUnavailable'
+    : status === 'unavailable' && (!discovery || discovery === 'completed') ? 'sourcesUnavailable'
     : status === 'verified' && dossier?.sufficient && verifiedPages.size > 0
       ? dossier.research_level === 'identity' ? 'sourcesIdentity' : 'sourcesVerified'
     : status === 'insufficient' || status === 'verified' || dossier?.identity_mismatch ? 'sourcesInsufficient'
@@ -111,12 +124,13 @@ export function PersonaReferenceSources({ dossier, descriptionOnly, onRefresh }:
         {failed > 0 && <span className="ml-2 text-amber-700 dark:text-amber-400">
           {t('personaPreview.reference.failedCount', { count: failed })}
         </span>}
+        <DiscoveryNotice status={discovery} />
       </summary>
       <div className="mt-2 max-h-[38vh] space-y-3 overflow-y-auto break-words border-t border-border/40 py-3 pr-1 leading-5">
         {identity && !dossier?.identity_mismatch && (
           <p className="font-semibold">{[identity.name, identity.work_title, identity.version, identity.context].filter(Boolean).join(' · ')}</p>
         )}
-        {dossier?.warning && <ReferenceNotice text={dossier.warning} />}
+        {dossier?.warning && <ReferenceNotice text={dossier.warning} discovery={discovery} />}
         <ReferenceList title={t('personaPreview.reference.contradictions')} values={dossier?.contradictions} />
         {evidence.length > 0 && (
           <section>

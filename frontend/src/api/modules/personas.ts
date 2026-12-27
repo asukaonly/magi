@@ -113,6 +113,7 @@ export const researchPreferenceSchema = z.enum(['auto', 'disabled', 'required'])
 export const personaExpressionSchema = z.enum(['low', 'balanced', 'high_contextual']);
 export const referenceAliasesSchema = z.array(z.string().trim().min(1).max(160)).max(4);
 export const referenceWorkAliasesSchema = z.array(z.string().trim().min(1).max(240)).max(4);
+export const discoveryStatusSchema = z.enum(['completed', 'partial', 'unavailable']).nullish();
 const referenceIdentityStatus = z.enum(['verified', 'ambiguous', 'unverified']);
 const referenceGroundingStatus = z.enum(['disabled', 'model_prior', 'verified', 'unavailable', 'insufficient']);
 const confidence = z.number().min(0).max(1);
@@ -173,6 +174,7 @@ export const personaReferenceDossierSchema = z.object({
   grounding_status: referenceGroundingStatus,
   research_level: z.enum(['none', 'identity', 'representative', 'full']),
   canonical_identity: referenceIdentity.nullish(),
+  discovery_status: discoveryStatusSchema,
   identity_mismatch: z.boolean().optional(),
   model_inferences: z.array(z.string().max(500)).max(8).optional(),
   adaptations: z.array(z.string().max(500)).max(8).optional(),
@@ -199,6 +201,7 @@ export const personaReferenceDossierSchema = z.object({
 export const personaIdentityVerificationSchema = z.object({
   status: referenceIdentityStatus,
   canonical_identity: referenceIdentity.nullish(),
+  discovery_status: discoveryStatusSchema,
   alternatives: z.array(referenceIdentity),
   confidence,
   requires_confirmation: z.boolean(),

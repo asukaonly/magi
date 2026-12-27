@@ -148,6 +148,7 @@ export function usePersonaCreationDraftEditor({
         verificationFingerprint: undefined,
         verificationSources: [],
         verificationWarning: undefined,
+        discoveryStatus: undefined,
         fidelityLevel:
           reference.sourceKind === current.reference.sourceKind
             ? current.fidelityLevel
@@ -212,6 +213,7 @@ export function usePersonaCreationDraftEditor({
         verificationFingerprint: undefined,
         verificationSources: [],
         verificationWarning: undefined,
+        discoveryStatus: undefined,
       });
     },
     [creationDraftRef, updateDraft],
@@ -229,6 +231,7 @@ export function usePersonaCreationDraftEditor({
         verificationFingerprint: undefined,
         verificationSources: [],
         verificationWarning: undefined,
+        discoveryStatus: undefined,
       });
     },
     [creationDraftRef, updateDraft],

@@ -1,6 +1,7 @@
 import type { CommunicationLanguage, LanguageCode } from "@/api/modules/config";
 import { z } from "zod";
 import {
+  discoveryStatusSchema,
   personaExpressionSchema,
   personaFidelitySchema,
   referenceAliasesSchema,
@@ -80,6 +81,7 @@ export const creationDraftSchema = z.object({
   verificationFingerprint: z.string().optional(),
   verificationSources: z.array(personaReferenceSourceSchema),
   verificationWarning: z.string().optional(),
+  discoveryStatus: discoveryStatusSchema,
   forceResearchRefresh: z.boolean(),
   constraintsText: z.string(),
   generationInput: personalityConfigSchema.nullable().optional(),
@@ -328,6 +330,7 @@ export function applyIntentResolution(
     verificationFingerprint: undefined,
     verificationSources: [],
     verificationWarning: undefined,
+    discoveryStatus: undefined,
     forceResearchRefresh: false,
     constraintsText: resolution.explicit_constraints.join("\n"),
   };
@@ -419,6 +422,7 @@ export function createReferenceEditDraft(
     verificationSources: forceResearchRefresh
       ? []
       : customDraft.referenceDossier?.sources || [],
+    discoveryStatus: forceResearchRefresh ? undefined : customDraft.referenceDossier?.discovery_status,
     verificationWarning: forceResearchRefresh
       ? undefined
       : customDraft.referenceDossier?.warning || undefined,
@@ -443,6 +447,7 @@ export function updateCreationDescription(
     verificationSources: [],
     verificationFingerprint: undefined,
     verificationWarning: undefined,
+    discoveryStatus: undefined,
     forceResearchRefresh: false,
     resolution: undefined,
     referenceConfirmed: false,

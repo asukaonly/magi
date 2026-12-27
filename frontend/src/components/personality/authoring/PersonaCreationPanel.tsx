@@ -1,6 +1,6 @@
 import { Textarea } from '@/components/ui/textarea';
 import { AnimatePresence, motion } from "framer-motion";
-import { ReferenceNotice, ReferencePages } from "./PersonaReferenceSources";
+import { DiscoveryNotice, ReferenceNotice, ReferencePages } from "./PersonaReferenceSources";
 import { PencilLine } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
@@ -212,8 +212,9 @@ export function PersonaCreationPanel({
                 onResearchPreferenceChange={updateResearchPreference}
                 onReferenceUrlsTextChange={updateReferenceUrlsText}
               />
+              <DiscoveryNotice status={creationDraft.discoveryStatus} paused={!creationDraft.identityVerified} />
               {creationDraft.verificationWarning && (
-                <ReferenceNotice text={creationDraft.verificationWarning} />
+                <ReferenceNotice text={creationDraft.verificationWarning} discovery={creationDraft.discoveryStatus} />
               )}
               {creationDraft.verificationSources.length > 0 ? (
                 <details

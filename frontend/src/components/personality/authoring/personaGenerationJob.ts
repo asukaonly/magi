@@ -164,7 +164,7 @@ export async function runPersonaGenerationJob({
       publishDraft({
         ...failedDraft, generationInput: undefined, generationRequestId: undefined, generationJobId: undefined,
         identityVerified: false, verificationChoice: undefined, verificationFingerprint: undefined,
-        verificationSources: [], verificationWarning: undefined,
+        verificationSources: [], verificationWarning: undefined, discoveryStatus: undefined,
       });
       return;
     }

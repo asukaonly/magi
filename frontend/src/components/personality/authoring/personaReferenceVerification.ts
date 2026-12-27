@@ -57,6 +57,7 @@ export async function verifyPersonaReference({
     phase: "verifying",
     verificationSources: [],
     verificationWarning: undefined,
+    discoveryStatus: undefined,
     verificationFingerprint: undefined,
   };
   publishDraft(verifyingDraft);
@@ -91,6 +92,14 @@ export async function verifyPersonaReference({
     if (!verification) {
       throw new Error("Reference verification returned no result");
     }
+    const inspected = {
+      ...verifyingDraft,
+      phase: "reviewing" as const,
+      verificationSources: verification.sources,
+      verificationWarning: verification.warning || undefined,
+      discoveryStatus: verification.discovery_status,
+    };
+    const discoveryFailed = inspected.discoveryStatus === "partial" || inspected.discoveryStatus === "unavailable";
     const canonical = verification.canonical_identity;
     const reference: EditablePersonaReference = canonical
       ? {
@@ -114,7 +123,11 @@ export async function verifyPersonaReference({
         ...(canonical ? [canonical] : []),
         ...verification.alternatives,
       ];
-      if (!identities.length) return pause(messages.needsReview);
+      if (!identities.length) {
+        publishDraft({ ...inspected, generationRequestId: undefined });
+        setError(discoveryFailed ? null : messages.needsReview);
+        return null;
+      }
       const candidates = identities.map((identity, index) => ({
         candidate_id: `verified-candidate-${index + 1}`,
         source_kind: identity.source_kind,
@@ -127,8 +140,7 @@ export async function verifyPersonaReference({
         confidence: verification.confidence,
       }));
       publishDraft({
-        ...verifyingDraft,
-        phase: "reviewing",
+        ...inspected,
         generationRequestId: undefined,
         verificationChoice: "offered",
         referenceConfirmed: false,
@@ -143,28 +155,20 @@ export async function verifyPersonaReference({
           ),
         },
         identityVerified: false,
-        verificationSources: verification.sources,
-        verificationWarning: verification.warning || undefined,
       });
       setError(messages.needsReview);
       return null;
     }
     if (verification.status === "unverified") {
-      publishDraft({
-        ...verifyingDraft, phase: "reviewing", generationRequestId: undefined,
-        verificationSources: verification.sources, verificationWarning: verification.warning || undefined,
-      });
-      setError(sourceDraft.fidelityLevel === "faithful" ? messages.faithfulRequired : messages.unavailable);
+      publishDraft({ ...inspected, generationRequestId: undefined });
+      setError(discoveryFailed ? null : sourceDraft.fidelityLevel === "faithful" ? messages.faithfulRequired : messages.unavailable);
       return null;
     }
     const verifiedDraft: PersonaCreationDraft = {
-      ...sourceDraft,
-      phase: "reviewing",
-      identityVerified: verification.status === "verified",
+      ...inspected,
+      identityVerified: true,
       verificationFingerprint:
         verification.reference_fingerprint || undefined,
-      verificationSources: verification.sources,
-      verificationWarning: verification.warning || undefined,
     };
     publishDraft(verifiedDraft);
     return verifiedDraft;
@@ -172,7 +176,7 @@ export async function verifyPersonaReference({
     if (!isActive()) return null;
     if (errorCode(error) === FAKE_IP_COMPATIBILITY_REQUIRED) {
       const failedDraft: PersonaCreationDraft = {
-        ...sourceDraft,
+        ...verifyingDraft,
         phase: "failed",
         generationRequestId: undefined,
         generationJobId: undefined,

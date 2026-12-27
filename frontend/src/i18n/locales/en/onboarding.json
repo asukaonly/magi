@@ -470,7 +470,12 @@
       "inferences": "Model inferences (unverified)",
       "adaptations": "Creative choices (excerpts from the generated draft)",
       "pages": "Page retrieval record",
-      "saveBlocked": "Not saved. Check the name, identity and opening line for claims of being the real person or unsupported experiences. Your draft is still here."
+      "saveBlocked": "Not saved. Check the name, identity and opening line for claims of being the real person or unsupported experiences. Your draft is still here.",
+      "discovery": {
+        "unavailable": "Automatic search is unavailable. Switch search providers or add public links during creation. Your links are read separately.",
+        "partial": "Some searches failed. Switch search providers or add public links during creation. Your links are read separately.",
+        "paused": "Identity verification paused"
+      }
     },
     "adjustment": {
       "title": "Adjust persona",
