@@ -37,7 +37,7 @@ maintenance cannot use this fallback.
 Offline mode can save plain text drafts for existing saved conversations. Drafts
 also persist in the live composer, scoped to the center/content epoch/session,
 for up to 30 days, 50 conversations and 100 KiB. They do not include attachments,
-question answers or recall feedback. Reconnecting never submits a draft; the
+question answers, recall corrections or reply feedback. Reconnecting never submits a draft; the
 user reviews and sends it. Failed persistence must show an unsaved notice,
 even if the current process retains the text. The offline editor limits text to
 20,000 characters to fit the bounded draft store.
@@ -80,6 +80,28 @@ sets the default duration in whole seconds (minimum 1, default 1,800). A task or
 schedule may set its own positive `timeout_seconds`. Omit it to use the runtime
 default. Time waiting for a free slot is excluded. Execution and user input
 waits count toward the same limit.
+
+### Feedback on one reply
+
+Open the menu on a completed assistant bubble and choose **This reply missed
+the mark**. The composer shows the selected excerpt and holds the ordinary
+draft aside. Type up to 1,600 characters in the temporary feedback draft.
+Cancelling returns to the original draft. Feedback stays in the current chat,
+without attachments, skill invocations or additional delivery targets.
+
+Each new feedback draft starts at **Just this time**. The exchange remains
+in chat history, without authorizing a lasting preference. For a clear ongoing
+request select **With this persona** for a relationship convention or **All
+personas** for a general communication preference. Scope limits what may be
+learned. The existing evidence checks and memory settings still apply.
+Feedback never edits a persona's definition. Use the persona editor to
+change its character and use the citation controls to correct recall.
+
+The server checks the selected message and its author. If the target is no
+longer available or another persona is active, the draft is not sent as an
+ordinary message. An uncertain send can be retried with the same identity,
+target and scope. Changing or cancelling that draft allows a confirmation
+check, without resubmitting the previous feedback.
 
 ### Looking up a saved record
 

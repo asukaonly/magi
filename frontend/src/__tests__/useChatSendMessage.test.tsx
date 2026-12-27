@@ -173,7 +173,7 @@ const renderSendHook = ({
     replyTarget: null,
     allowInterjection: true,
     pendingAsk,
-    recallFeedbackDraft: null,
+    feedbackDraft: null,
     appendPendingTurn,
     removePendingMessage,
     setCurrentSessionId: vi.fn(),

@@ -1303,6 +1303,24 @@
         "procedure": "程序经验"
       }
     },
+    "replyFeedback": {
+      "action": "这句没接对",
+      "cancel": "取消反馈，返回原草稿",
+      "send": "发送反馈",
+      "scope": "反馈适用范围",
+      "scopes": {
+        "turn": "仅这次",
+        "relationship": "和这个人格的约定",
+        "user": "我的通用偏好"
+      },
+      "notes": {
+        "turn": "保留聊天记录，不据此学习长期偏好。",
+        "relationship": "写清以后希望对方怎么回应。只适用于这个人格，按记忆设置处理。",
+        "user": "写清你希望所有人格遵循的沟通偏好，按记忆设置处理。"
+      },
+      "inputPlaceholder": "哪里没接对，你希望怎么回？",
+      "tooLong": "请把反馈控制在 {{limit}} 字以内。"
+    },
     "recallFeedback": {
       "answerAction": "结论和引用对不上",
       "itemAction": "这次不相关",

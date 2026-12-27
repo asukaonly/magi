@@ -3,11 +3,13 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdow
 import { PointMenu } from '@/components/ui/point-menu';
 import { buildReplyPreviewFromMessage } from '@/domain/chat/presentation';
 import type { ChatTimelineMessage, ChatTimelineReplyPreview } from '@/domain/chat/state';
+import { replyFeedbackTarget } from '@/domain/chat/reply-feedback';
 import type { MessageContextMenuState } from '@/hooks/useChatMessageOverlays';
 
 type ChatMessageContextMenuOverlayProps = {
   messageContextMenu: MessageContextMenuState | null;
   onSetReplyTarget: (reply: ChatTimelineReplyPreview | null) => void;
+  onStartReplyFeedback?: (target: ChatTimelineReplyPreview) => void;
   onCloseMessageContextMenu: () => void;
   onCopyMessage: (message: ChatTimelineMessage, mode: 'markdown' | 'plain') => void;
   onDeleteMessage: (message: ChatTimelineMessage) => void;
@@ -16,6 +18,7 @@ type ChatMessageContextMenuOverlayProps = {
 export const ChatMessageContextMenuOverlay = ({
   messageContextMenu,
   onSetReplyTarget,
+  onStartReplyFeedback,
   onCloseMessageContextMenu,
   onCopyMessage,
   onDeleteMessage,
@@ -23,6 +26,7 @@ export const ChatMessageContextMenuOverlay = ({
   const { t } = useTranslation();
   if (!messageContextMenu) return null;
   const { message, anchor } = messageContextMenu;
+  const target = replyFeedbackTarget(message);
 
   return (
     <PointMenu
@@ -36,6 +40,11 @@ export const ChatMessageContextMenuOverlay = ({
         const replyPreview = buildReplyPreviewFromMessage(message);
         if (replyPreview) onSetReplyTarget(replyPreview);
       }}>{t('chat.context.reply')}</DropdownMenuItem>
+      {target && onStartReplyFeedback ? (
+        <DropdownMenuItem onSelect={() => onStartReplyFeedback(target)}>
+          {t('chat.replyFeedback.action')}
+        </DropdownMenuItem>
+      ) : null}
       <DropdownMenuItem onSelect={() => onCopyMessage(message, 'markdown')}>
         {t('chat.context.copyMarkdown')}
       </DropdownMenuItem>

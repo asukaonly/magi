@@ -33,7 +33,7 @@ type CommandOptions =
   Pick<ReturnType<typeof useConversationStore.getState>, 'clearSessionHistory' | 'setCurrentSessionId'> &
   Pick<ReturnType<typeof useChatSessionLifecycle>, 'clearSessionLifecycleState' | 'allowInterjection'> &
   Pick<ReturnType<typeof useChatComposerController>, 'clearPendingResponseTurn' | 'clearHistoryBoundDraftState' |
-    'clearRetryableSendsForSession' | 'recallFeedbackDraft' | 'setInputValue'> &
+    'clearRetryableSendsForSession' | 'feedbackDraft' | 'setInputValue'> &
   Pick<ReturnType<typeof useChatExecutionControls>, 'requestRunCancel'> &
   Pick<ReturnType<typeof useChatInlineSkillSend>, 'runSkillExpansion'> & {
     currentSessionId: string | null;
@@ -54,7 +54,7 @@ export function useChatPageCommands({
   currentSessionId, clearHistoryBoundDraftState, resetTraceDrawer, setCurrentSessionId,
   allowInterjection, activeCancelableTurnId, requestRunCancel, runSkillExpansion,
   currentWorkspacePath, setInputValue, composerTextareaRef, activePendingAsk, activeFirstContextQuestion,
-  recallFeedbackDraft, mentions,
+  feedbackDraft, mentions,
 }: CommandOptions) {
   const { t } = useTranslation('app');
   const [toolDialogDescriptor, setToolDialogDescriptor] = useState<CommandDescriptor | null>(null);
@@ -283,7 +283,7 @@ export function useChatPageCommands({
     setInputValue,
     textareaRef: composerTextareaRef,
     allowInlineSkills: !activePendingAsk && !activeFirstContextQuestion,
-    allowMessageModifiers: !activePendingAsk && !recallFeedbackDraft,
+    allowMessageModifiers: !activePendingAsk && !feedbackDraft,
     allowCancelAction: allowInterjection && Boolean(activeCancelableTurnId),
     onPickInternal: handleInternalCommand,
     onPickTool: handleToolPicked,
@@ -293,13 +293,13 @@ export function useChatPageCommands({
   const handleInputChangeWithMentions = React.useCallback(
     (next: string) => {
       setInputValue(next);
-      if (recallFeedbackDraft) {
+      if (feedbackDraft) {
         return;
       }
       mentions.onValueChange(next);
       commands.onValueChange(next);
     },
-    [commands, mentions, recallFeedbackDraft, setInputValue],
+    [commands, mentions, feedbackDraft, setInputValue],
   );
   return {
     handleInputChangeWithMentions, commands, toolDialogDescriptor, setToolDialogDescriptor,

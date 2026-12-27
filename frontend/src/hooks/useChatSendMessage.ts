@@ -11,14 +11,12 @@ import {
 } from '@/domain/chat/state';
 import type { FirstContextQuestionContext } from '@/domain/chat/first-context';
 import { parseReasoningMessage } from '@/domain/chat/reasoning';
-import {
-  toRecallFeedbackReplyPreview,
-  toRecallFeedbackRequest,
-  type RecallFeedbackDraft,
-} from '@/domain/chat/recall-feedback';
+import { REPLY_FEEDBACK_LIMIT, type ChatFeedbackDraft } from '@/domain/chat/reply-feedback';
+import { buildFeedbackOperation } from './chatFeedbackSend';
 import { useConversationStore } from '@/stores';
 import {
   isChatTurnConfirmedTerminal,
+  confirmChangedReplyFeedback,
   sendChatMessageReliably,
 } from './chatSendReliability';
 import type {
@@ -69,7 +67,7 @@ export type UseChatSendMessageOptions = {
   allowInterjection: boolean;
   pendingAsk: PendingAskSendContext | null;
   firstContextQuestion?: FirstContextQuestionContext | null;
-  recallFeedbackDraft: RecallFeedbackDraft | null;
+  feedbackDraft: ChatFeedbackDraft | null;
   appendPendingTurn: (payload: PendingTurnPayload) => void;
   removePendingMessage: (sessionId: string, messageId: string) => void;
   setCurrentSessionId: (sessionId: string | null) => void;
@@ -126,7 +124,7 @@ export function useChatSendMessage({
   allowInterjection,
   pendingAsk,
   firstContextQuestion = null,
-  recallFeedbackDraft,
+  feedbackDraft,
   appendPendingTurn,
   removePendingMessage,
   setCurrentSessionId,
@@ -437,12 +435,14 @@ export function useChatSendMessage({
     );
     let outcome;
     try {
-      outcome = await sendChatMessageReliably({
-        request: operation.request,
-        confirmation: operation.confirmation,
-        fallbackMessage: translate('chat.sendFailed'),
-        preflight: true,
-      });
+      outcome = operation.draftKind === 'reply_feedback'
+        ? await confirmChangedReplyFeedback(operation.confirmation)
+        : await sendChatMessageReliably({
+          request: operation.request,
+          confirmation: operation.confirmation,
+          fallbackMessage: translate('chat.sendFailed'),
+          preflight: true,
+        });
     } catch {
       if (!areChatRetryGuardsCurrent(operationGuard)) {
         return false;
@@ -669,17 +669,21 @@ export function useChatSendMessage({
         setSessionSending(originSessionId, false);
       }
     }
-    if (recallFeedbackDraft && !trimmedMessage) {
+    if (feedbackDraft?.kind === 'reply_feedback' && Array.from(trimmedMessage).length > REPLY_FEEDBACK_LIMIT) {
+      toast.warning(translate('chat.replyFeedback.tooLong', { limit: REPLY_FEEDBACK_LIMIT }));
+      return;
+    }
+    if (feedbackDraft && !trimmedMessage) {
       toast.warning(translate('chat.emptyInput'));
       return;
     }
-    if (!recallFeedbackDraft && !pendingAsk && !trimmedTurnMessage && draftAttachments.length === 0) {
+    if (!feedbackDraft && !pendingAsk && !trimmedTurnMessage && draftAttachments.length === 0) {
       toast.warning(translate('chat.emptyInput'));
       return;
     }
 
     if (pendingAsk) {
-      if (recallFeedbackDraft) {
+      if (feedbackDraft) {
         toast.warning(translate('chat.recallFeedback.pendingAskBlocked'));
         return;
       }
@@ -730,43 +734,14 @@ export function useChatSendMessage({
       return;
     }
 
-    if (recallFeedbackDraft) {
+    if (feedbackDraft) {
       setSessionSending(originSessionId, true);
       try {
-        const turnId = createClientTurnId();
-        const feedbackRequest = toRecallFeedbackRequest(recallFeedbackDraft);
-        const feedbackReply = toRecallFeedbackReplyPreview(recallFeedbackDraft);
-        await submitOperation({
-          sessionId: originSessionId,
-          turnId,
-          createdAtMs: Date.now(),
-          draftIdentity: composerDraftIdentity,
-          draftSignature: composerDraftSignature,
-          draftKind: 'recall_feedback',
-          request: {
-            user_id: USER_ID,
-            session_id: originSessionId,
-            message: trimmedMessage,
-            reply_to_message_id: recallFeedbackDraft.targetMessageId,
-            workspace_path: currentWorkspacePath ?? null,
-            client_turn_id: turnId,
-            recall_feedback: feedbackRequest,
-          },
-          confirmation: {
-            kind: 'turn',
-            sessionId: originSessionId,
-            turnId,
-          },
-          pendingTurn: {
-            sessionId: originSessionId,
-            input: trimmedMessage,
-            turnId,
-            timestamp: Date.now(),
-            pendingLabel: translate('chat.trace.pending'),
-            replyTo: feedbackReply,
-            payload: { recall_feedback: feedbackRequest },
-          },
-        }, false, sessionStartGuard);
+        await submitOperation(buildFeedbackOperation({
+          draft: feedbackDraft, sessionId: originSessionId, message: trimmedMessage,
+          workspace: currentWorkspacePath, pendingLabel: translate('chat.trace.pending'),
+          draftIdentity: composerDraftIdentity, draftSignature: composerDraftSignature,
+        }), false, sessionStartGuard);
       } finally {
         setSessionSending(originSessionId, false);
       }
@@ -883,7 +858,7 @@ export function useChatSendMessage({
     pendingAsk,
     onPendingResponseFailure,
     onPendingResponseTurn,
-    recallFeedbackDraft,
+    feedbackDraft,
     reconcileChangedDraftOperation,
     reconcileExternalTurnBeforeSend,
     removePendingMessage,
@@ -903,8 +878,8 @@ export function useChatSendMessage({
     const admissionGuard = captureChatRetryGuard(sessionId);
     const submissionKind = pendingAsk
       ? 'ask_response'
-      : recallFeedbackDraft
-        ? 'recall_feedback'
+      : feedbackDraft
+        ? feedbackDraft.kind === 'reply_feedback' ? 'reply_feedback' : 'recall_feedback'
         : 'message';
     const admission = await runWithTurnAdmission(
       sessionId,
@@ -924,7 +899,7 @@ export function useChatSendMessage({
     currentSessionId,
     executeSendMessage,
     pendingAsk,
-    recallFeedbackDraft,
+    feedbackDraft,
     runWithTurnAdmission,
     translate,
   ]);

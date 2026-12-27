@@ -7,6 +7,7 @@ import { parseChatSession, parseConversationHistory, parseSessionList } from '..
  */
 import { api, unwrapGatewayPayload } from '../client';
 import { DEFAULT_USER_ID } from '@/constants';
+import type { ReplyFeedbackScope } from '@/domain/chat/reply-feedback';
 import type { RecallFeedbackRequest } from '@/domain/chat/recall-feedback';
 import { captureClientEnvironment, type ClientEnvironment } from '../client-environment';
 import type { EndpointRef } from './channelEndpoints';
@@ -36,6 +37,7 @@ export interface UserMessageRequest {
   workspace_path?: string | null;
   client_turn_id?: string;
   recall_feedback?: RecallFeedbackRequest;
+  reply_feedback_scope?: ReplyFeedbackScope;
   interaction_kind?: 'first_context_story';
   first_context?: {
     question_id: string;

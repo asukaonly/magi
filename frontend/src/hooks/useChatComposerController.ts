@@ -5,6 +5,9 @@ import {
   buildRecallFeedbackDraftText,
   type RecallFeedbackDraft,
 } from '@/domain/chat/recall-feedback';
+import {
+  type ChatFeedbackDraft, type ReplyFeedbackScope, replyFeedbackSignature,
+} from '@/domain/chat/reply-feedback';
 import { shouldSubmitOnEnter } from '@/utils/keyboard';
 import type { ChatTimelineReplyPreview } from '@/domain/chat/state';
 import type { FirstContextQuestionContext } from '@/domain/chat/first-context';
@@ -69,7 +72,9 @@ export function useChatComposerController({
   const normalDraft = useChatTextDraft(currentSessionId);
   const { text: normalInputValue, setText: setNormalInputValue, clear: clearNormalDraft } = normalDraft;
   const [pendingAskDraft, setPendingAskDraft] = useState<PendingAskDraft | null>(null);
-  const [recallFeedbackDraft, setRecallFeedbackDraft] = useState<RecallFeedbackDraft | null>(null);
+  const [stagedFeedback, setStagedFeedback] = useState<ChatFeedbackDraft | null>(null);
+  const feedbackDraft = stagedFeedback?.kind === 'reply_feedback' && (pendingAsk || firstContextQuestion)
+    ? null : stagedFeedback;
   const [replyTarget, setReplyTarget] = useState<ChatTimelineReplyPreview | null>(null);
   const [deliveryTargets, setDeliveryTargets] = useState<EndpointRef[] | null>(null);
   const [pendingResponseTurnsBySession, setPendingResponseTurnsBySession] = useState<Record<string, string>>({});
@@ -92,7 +97,7 @@ export function useChatComposerController({
   const clearSessionTransientState = useCallback(() => {
     setReplyTarget(null);
     setDeliveryTargets(null);
-    setRecallFeedbackDraft(null);
+    setStagedFeedback(null);
   }, []);
 
   const {
@@ -119,78 +124,51 @@ export function useChatComposerController({
   )
     ? pendingAskDraft
     : null;
-  const inputValue = recallFeedbackDraft
-    ? buildRecallFeedbackDraftText(recallFeedbackDraft, translate)
+  const inputValue = feedbackDraft
+    ? feedbackDraft.kind === 'reply_feedback'
+      ? feedbackDraft.customText
+      : buildRecallFeedbackDraftText(feedbackDraft, translate)
     : pendingAsk
       ? activePendingAskDraft?.value ?? ''
       : normalInputValue;
   const reasoningPreference = parseReasoningMessage(inputValue).preference;
-  const composerDraftSignature = JSON.stringify(
-    recallFeedbackDraft
-      ? [
-        'recall_feedback',
+  const feedbackSignature = feedbackDraft?.kind === 'reply_feedback'
+    ? replyFeedbackSignature(inputValue, feedbackDraft.targetMessageId, feedbackDraft.scope, currentWorkspacePath)
+    : feedbackDraft && JSON.stringify([
+      'recall_feedback', inputValue, feedbackDraft.kind, feedbackDraft.targetMessageId,
+      feedbackDraft.findingRef || null, currentWorkspacePath || null,
+    ]);
+  const composerDraftSignature = feedbackSignature ?? JSON.stringify(
+    pendingAsk
+      ? ['pending_ask', inputValue, pendingAsk.requestId, currentWorkspacePath || null]
+      : [
+        firstContextQuestion ? 'first_context' : 'normal',
         inputValue,
-        recallFeedbackDraft.kind,
-        recallFeedbackDraft.targetMessageId,
-        recallFeedbackDraft.findingRef || null,
+        draftAttachments.map((attachment) => [attachment.kind, attachment.id]),
+        replyTarget?.messageId || null,
+        firstContextQuestion?.questionId || null,
+        deliveryTargets,
         currentWorkspacePath || null,
-      ]
-      : pendingAsk
-        ? [
-          'pending_ask',
-          inputValue,
-          pendingAsk.requestId,
-          currentWorkspacePath || null,
-        ]
-        : [
-          firstContextQuestion ? 'first_context' : 'normal',
-          inputValue,
-          draftAttachments.map((attachment) => [attachment.kind, attachment.id]),
-          replyTarget?.messageId || null,
-          firstContextQuestion?.questionId || null,
-          deliveryTargets,
-          currentWorkspacePath || null,
-        ],
+      ],
   );
-  const composerClearSignature = JSON.stringify(
-    recallFeedbackDraft
-      ? [
-        'recall_feedback',
-        inputValue,
-        recallFeedbackDraft.kind,
-        recallFeedbackDraft.targetMessageId,
-        recallFeedbackDraft.findingRef || null,
-        currentWorkspacePath || null,
-      ]
-      : pendingAsk
-        ? [
-          'pending_ask',
-          inputValue,
-          pendingAsk.requestId,
-          currentWorkspacePath || null,
-        ]
-        : [
-          'message',
-          inputValue,
-          deliveryTargets,
-          draftAttachments.map((attachment) => [attachment.kind, attachment.id]),
-          replyTarget?.messageId || null,
-          currentWorkspacePath || null,
-        ],
-  );
+  const composerClearSignature = pendingAsk || feedbackDraft ? composerDraftSignature : JSON.stringify([
+    'message', inputValue, deliveryTargets,
+    draftAttachments.map((attachment) => [attachment.kind, attachment.id]),
+    replyTarget?.messageId || null, currentWorkspacePath || null,
+  ]);
   const composerDraftIdentity = JSON.stringify([
     composerSessionRevisionRef.current,
     composerClearSignature,
-    !pendingAsk && !recallFeedbackDraft ? normalDraft.revision : null,
+    !pendingAsk && !feedbackDraft ? normalDraft.revision : null,
     // Failed persistence must still distinguish later edits from a submitted draft.
-    !pendingAsk && !recallFeedbackDraft ? normalDraft.editRevision : null,
+    !pendingAsk && !feedbackDraft ? normalDraft.editRevision : null,
   ]);
   const composerDraftIdentityRef = useRef(composerDraftIdentity);
   composerDraftIdentityRef.current = composerDraftIdentity;
 
   const setInputValue = useCallback((value: string) => {
-    if (recallFeedbackDraft) {
-      setRecallFeedbackDraft((current) => (
+    if (feedbackDraft) {
+      setStagedFeedback((current) => (
         current ? { ...current, customText: value } : current
       ));
       return;
@@ -204,7 +182,7 @@ export function useChatComposerController({
       return;
     }
     setNormalInputValue(value);
-  }, [pendingAsk, recallFeedbackDraft, setNormalInputValue]);
+  }, [pendingAsk, feedbackDraft, setNormalInputValue]);
 
   const pendingAskRequestId = pendingAsk?.requestId;
   const pendingAskSessionId = pendingAsk?.sessionId;
@@ -224,8 +202,8 @@ export function useChatComposerController({
     });
   }, [pendingAskRequestId, pendingAskSessionId]);
 
-  const clearRecallFeedback = useCallback(() => {
-    setRecallFeedbackDraft(null);
+  const cancelFeedback = useCallback(() => {
+    setStagedFeedback(null);
   }, []);
 
   const clearComposerReferenceToMessage = useCallback((messageId: string) => {
@@ -236,7 +214,7 @@ export function useChatComposerController({
     setReplyTarget((current) => (
       current?.messageId === normalizedMessageId ? null : current
     ));
-    setRecallFeedbackDraft((current) => (
+    setStagedFeedback((current) => (
       current?.targetMessageId === normalizedMessageId ? null : current
     ));
   }, []);
@@ -271,8 +249,8 @@ export function useChatComposerController({
     ) {
       return;
     }
-    if (kind === 'recall_feedback') {
-      setRecallFeedbackDraft(null);
+    if (kind === 'recall_feedback' || kind === 'reply_feedback') {
+      setStagedFeedback(null);
       return;
     }
     if (kind === 'pending_ask') {
@@ -285,25 +263,37 @@ export function useChatComposerController({
     setDeliveryTargets(null);
   }, [clearDraftAttachments, clearNormalDraft]);
 
-  const startRecallFeedback = useCallback((draft: Omit<RecallFeedbackDraft, 'customText'>) => {
-    if (pendingAsk) {
-      return false;
-    }
+  const startFeedback = useCallback((draft: ChatFeedbackDraft) => {
+    if (pendingAsk || stagedFeedback?.kind === 'reply_feedback'
+      || (draft.kind === 'reply_feedback' && (firstContextQuestion || stagedFeedback))) return false;
     setAttachmentMenuOpen(false);
-    setRecallFeedbackDraft({ ...draft, customText: null });
+    setStagedFeedback(draft);
     window.requestAnimationFrame(() => {
       composerRef.current?.querySelector('textarea')?.focus();
     });
     return true;
-  }, [composerRef, pendingAsk, setAttachmentMenuOpen]);
+  }, [firstContextQuestion, pendingAsk, setAttachmentMenuOpen, stagedFeedback]);
+
+  const startRecallFeedback = useCallback((draft: Omit<RecallFeedbackDraft, 'customText'>) => (
+    startFeedback({ ...draft, customText: null })
+  ), [startFeedback]);
+
+  const startReplyFeedback = useCallback((target: ChatTimelineReplyPreview) => (
+    startFeedback({
+      kind: 'reply_feedback', targetMessageId: target.messageId,
+      targetMessageExcerpt: target.contentExcerpt, scope: 'turn', customText: '',
+    })
+  ), [startFeedback]);
+
+  const setReplyFeedbackScope = useCallback((scope: ReplyFeedbackScope) => {
+    setStagedFeedback(current => current?.kind === 'reply_feedback' ? { ...current, scope } : current);
+  }, []);
 
   const convertRecallFeedbackToNormal = useCallback(() => {
-    if (!recallFeedbackDraft) {
-      return;
-    }
-    setNormalInputValue(buildRecallFeedbackDraftText(recallFeedbackDraft, translate));
-    setRecallFeedbackDraft(null);
-  }, [recallFeedbackDraft, setNormalInputValue, translate]);
+    if (!feedbackDraft || feedbackDraft.kind === 'reply_feedback') return;
+    setNormalInputValue(buildRecallFeedbackDraftText(feedbackDraft, translate));
+    setStagedFeedback(null);
+  }, [feedbackDraft, setNormalInputValue, translate]);
 
   const handlePendingResponseTurn = useCallback((sessionId: string, turnId: string) => {
     const normalizedSessionId = String(sessionId || '').trim();
@@ -432,7 +422,7 @@ export function useChatComposerController({
     allowInterjection,
     pendingAsk,
     firstContextQuestion,
-    recallFeedbackDraft,
+    feedbackDraft,
     appendPendingTurn,
     removePendingMessage,
     setCurrentSessionId,
@@ -459,7 +449,7 @@ export function useChatComposerController({
   }, [handleSendMessage]);
 
   const handleComposerPrimaryAction = useCallback(async () => {
-    if (!recallFeedbackDraft && !pendingAsk && !allowInterjection && pendingResponseTurnId) {
+    if (!feedbackDraft && !pendingAsk && !allowInterjection && pendingResponseTurnId) {
       const outcome = await requestRunCancel(pendingResponseTurnId);
       if (outcome === 'settled') {
         clearPendingResponseTurn({
@@ -477,7 +467,7 @@ export function useChatComposerController({
     normalizedCurrentSessionId,
     pendingAsk,
     pendingResponseTurnId,
-    recallFeedbackDraft,
+    feedbackDraft,
     requestRunCancel,
   ]);
 
@@ -502,7 +492,7 @@ export function useChatComposerController({
     clearPendingResponseTurn,
     composerRef,
     draftAttachments,
-    draftSaveWarning: !pendingAsk && !recallFeedbackDraft && normalDraft.saveState !== 'saved'
+    draftSaveWarning: !pendingAsk && !feedbackDraft && normalDraft.saveState !== 'saved'
       ? normalInputValue ? 'unsaved' as const
         : normalDraft.clearFailed ? 'clear_failed' as const
           : currentSessionId && normalDraft.saveState === 'unavailable' ? 'unavailable' as const : null
@@ -523,7 +513,7 @@ export function useChatComposerController({
     reconcilePendingSendBeforeExternalTurn,
     trackPendingResponseTurn: handlePendingResponseTurn,
     trackSubmittedResponseTurn: handleSubmittedResponseTurn,
-    recallFeedbackDraft,
+    feedbackDraft,
     removeDraftAttachment,
     replyTarget,
     reasoningPreference,
@@ -534,7 +524,9 @@ export function useChatComposerController({
     setInputValue,
     setReplyTarget,
     startRecallFeedback,
-    cancelRecallFeedback: clearRecallFeedback,
+    startReplyFeedback,
+    setReplyFeedbackScope,
+    cancelFeedback,
     convertRecallFeedbackToNormal,
     waitingForReply: (
       !pendingAsk

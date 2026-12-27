@@ -145,6 +145,17 @@ export const confirmChatSend = async (
     : { status: 'unavailable', safeToRetry: false };
 };
 
+// Reconciliation may check an old feedback request but only the same visible
+// draft can retry it. In particular, changing the scope must not resend it.
+export async function confirmChangedReplyFeedback(
+  confirmation: ChatSendConfirmation,
+): Promise<ReliableChatSendOutcome> {
+  const check = await confirmChatSend(confirmation);
+  if (check.status === 'confirmed') return { kind: 'accepted', responseSessionId: confirmation.sessionId };
+  if (check.status === 'concluded' || (check.status === 'absent' && check.safeToRetry)) return { kind: 'concluded' };
+  return { kind: 'unconfirmed' };
+}
+
 export const isChatTurnConfirmedTerminal = async (
   sessionId: string,
   turnId: string,
