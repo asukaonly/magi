@@ -239,6 +239,7 @@ function MemorySourcesError() {
 
 function SourceDetailHeader({
   row,
+  todayCount,
   syncing,
   backfilling,
   togglingEnabled,
@@ -252,6 +253,7 @@ function SourceDetailHeader({
   onRequestClearRecords,
 }: {
   row: SourceLedgerRow;
+  todayCount: number;
   syncing: boolean;
   backfilling: boolean;
   togglingEnabled: boolean;
@@ -285,29 +287,29 @@ function SourceDetailHeader({
     && row.enabled !== false
   );
   return (
-    <section className="rounded-2xl bg-[hsl(var(--memory-panel-elevated)/0.64)] px-5 py-5 shadow-[0_16px_42px_hsl(var(--memory-shadow)/0.035)] sm:px-6">
+    <section className="rounded-2xl bg-[hsl(var(--memory-panel-elevated)/0.64)] px-4 py-3 shadow-[0_16px_42px_hsl(var(--memory-shadow)/0.035)] sm:px-6">
       <Link
         to="/memory/sources"
-        className="mb-5 inline-flex items-center gap-1.5 text-xs font-medium text-[hsl(var(--memory-muted))] transition-colors duration-200 hover:text-[hsl(var(--memory-title))]"
+        className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-[hsl(var(--memory-muted))] transition-colors duration-200 hover:text-[hsl(var(--memory-title))]"
       >
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
         {t('memory.sourcesPage.actions.back')}
       </Link>
-      <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex min-w-0 items-start gap-4">
-          <SourceIcon row={row} className="h-14 w-14 rounded-lg" iconClassName="h-7 w-7" />
-          <div className="min-w-0 space-y-1.5">
+      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+        <div className="flex min-w-0 items-start gap-3">
+          <SourceIcon row={row} className="size-10 shrink-0 rounded-lg" iconClassName="size-5" />
+          <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-[1.8rem] font-semibold tracking-tight text-[hsl(var(--memory-title))]">{row.label}</h1>
+              <h1 className="wrap-anywhere text-xl font-semibold tracking-tight text-[hsl(var(--memory-title))]">{row.label}</h1>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[hsl(var(--memory-panel-subtle)/0.68)] px-2.5 py-1 text-xs text-[hsl(var(--memory-body))]">
                 <span className={`h-1.5 w-1.5 rounded-full ${sourceStatusDotClassName(status.dotStatus)}`} aria-hidden="true" />
                 {status.label}
               </span>
             </div>
-            <p className="max-w-3xl text-sm leading-6 text-[hsl(var(--memory-body))]">
+            <p className="max-w-3xl wrap-anywhere text-sm leading-5 text-[hsl(var(--memory-body))]">
               {row.description || t('memory.sourcesPage.descriptionFallback')}
             </p>
-            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs text-[hsl(var(--memory-muted))]">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[hsl(var(--memory-muted))]">
               <span>{t('memory.sourcesPage.localOnly')}</span>
               {actionsAvailable ? <>
                 <span className="h-1 w-1 rounded-full bg-[hsl(var(--memory-divider))]" aria-hidden="true" />
@@ -409,6 +411,7 @@ function SourceDetailHeader({
           </DropdownMenu>
         </div>
       </div>
+      <SourceDetailStats row={row} todayCount={todayCount} includeRuntime={actionsAvailable} />
     </section>
   );
 }
@@ -427,14 +430,14 @@ function SourceDetailStats({ row, todayCount, includeRuntime = true }: { row: So
   return (
     <dl
       data-testid="source-detail-facts"
-      className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-[hsl(var(--memory-panel-subtle)/0.42)] px-5 py-3.5"
+      className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-[hsl(var(--memory-divider)/0.6)] pt-2"
     >
       {stats.map((stat) => (
         <div
           key={stat.label}
-          className="flex min-w-0 items-baseline gap-2 after:ml-3 after:h-1 after:w-1 after:shrink-0 after:rounded-full after:bg-[hsl(var(--memory-divider))] after:content-[''] last:after:hidden"
+          className="flex min-w-0 items-baseline gap-2"
         >
-          <dt className="text-xs text-[hsl(var(--memory-muted))]">{stat.label}</dt>
+          <dt className="shrink-0 text-xs text-[hsl(var(--memory-muted))]">{stat.label}</dt>
           <dd className="break-words text-sm font-semibold text-[hsl(var(--memory-title))]">{stat.value}</dd>
         </div>
       ))}
@@ -681,34 +684,11 @@ export const MemorySourceDetailPage = () => {
       {!metadata.ready ? (
         metadata.failed ? <MemorySourcesError /> : <MemorySourcesLoading />
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {metadata.failed && <InlineLoadError message={t('memory.overview.partialError')} onRetry={() => { void refresh(); }} />}
-          {accounts.options.length > 1 || selectedConnectionId ? (
-            <div className="space-y-2 rounded-xl bg-[hsl(var(--memory-panel-subtle)/0.42)] px-5 py-4">
-              <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-3">
-                <span className="shrink-0">{t('plugins.connections.title')}</span>
-                <ChoiceField
-                  ariaLabel={t('plugins.connections.title')}
-                  className="sm:max-w-sm"
-                  value={selectedConnectionId ?? ''}
-                  options={[
-                    { value: '', label: t('plugins.connections.choose') },
-                    ...accounts.options,
-                  ]}
-                  onChange={id => {
-                    const next = new URLSearchParams(searchParams);
-                    if (id) next.set('connection', id);
-                    else next.delete('connection');
-                    setSearchParams(next);
-                  }}
-                />
-              </div>
-              {!selectedSource && !selectedConnectionId ? <p className="text-sm text-[hsl(var(--memory-muted))]">{t('memory.sourcesPage.chooseConnection')}</p> : null}
-              <p className="text-xs leading-5 text-[hsl(var(--memory-muted))]">{t('memory.sourcesPage.connectionScope')}</p>
-            </div>
-          ) : null}
           <SourceDetailHeader
             row={runtimeRow}
+            todayCount={todayCount}
             actionsAvailable={metadata.verified && Boolean(selectedSource)}
             syncing={syncing}
             backfilling={backfilling || activeBackfill}
@@ -721,7 +701,29 @@ export const MemorySourceDetailPage = () => {
             onToggleEnabled={asEventHandler(handleToggleEnabled)}
             onRequestClearRecords={() => setClearDialogScope(clearScope)}
           />
-          <SourceDetailStats row={runtimeRow} todayCount={todayCount} includeRuntime={Boolean(selectedSource)} />
+          {accounts.options.length > 1 || selectedConnectionId ? (
+            <div className="flex flex-col gap-2 px-4 text-sm sm:flex-row sm:items-center sm:gap-3 sm:px-6">
+              <span className="shrink-0">{t('plugins.connections.title')}</span>
+              <ChoiceField
+                ariaLabel={t('plugins.connections.title')}
+                className="sm:max-w-64"
+                value={selectedConnectionId ?? ''}
+                options={[
+                  { value: '', label: t('plugins.connections.choose') },
+                  ...accounts.options,
+                ]}
+                onChange={id => {
+                  const next = new URLSearchParams(searchParams);
+                  if (id) next.set('connection', id);
+                  else next.delete('connection');
+                  setSearchParams(next);
+                }}
+              />
+              <p className="text-xs leading-5 text-[hsl(var(--memory-muted))]">
+                {t(!selectedSource && !selectedConnectionId ? 'memory.sourcesPage.chooseConnection' : 'memory.sourcesPage.connectionScope')}
+              </p>
+            </div>
+          ) : null}
           {selectedSource?.last_error ? <SourceSyncIssue
             key={`${selectedSource.connection_id}:${selectedSource.last_error}`}
             message={selectedSource.sync_activity?.error || selectedSource.last_error}

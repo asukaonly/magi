@@ -108,19 +108,21 @@ export function SourceRecentEvents({
   return <TimelineMediaSuspended.Provider value={!verified}>
     <SourceRecords {...{ rows, loading, loadingMore, hasMore, onLoadMore, status }} filters={{ ...filters, queryLimit: 256 }}>
       {!!previews.controls.length && <div className="mt-4 space-y-2 border-t border-border/60 pt-3">
-        {previews.controls.map(({ id, enabled, saved, unavailable, toggle }) => {
-          const label = t('memory.sourcesPage.detail.preview', { name: accounts.name(id) });
-          return <div key={id} className="flex flex-wrap items-center gap-2 text-sm">
-            <Switch aria-label={label} checked={enabled} disabled={!enabled && (unavailable || !verified)} onCheckedChange={toggle} />
-            <span className="min-w-0 wrap-anywhere">{label}</span>
-            {(unavailable || !verified) && <span className="text-xs text-muted-foreground">
-              {t(checking ? 'memory.sourcesPage.detail.previewChecking' : 'memory.sourcesPage.detail.previewPaused')}
-            </span>}
-            {saved && !enabled && <Button size="sm" variant="ghost" onClick={() => toggle(false)}>
-              {t('memory.sourcesPage.detail.revoke')}
-            </Button>}
-          </div>;
-        })}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          {previews.controls.map(({ id, enabled, saved, unavailable, toggle }) => {
+            const label = t('memory.sourcesPage.detail.preview', { name: accounts.name(id) });
+            return <div key={id} className="flex flex-wrap items-center gap-2 text-sm">
+              <Switch aria-label={label} checked={enabled} disabled={!enabled && (unavailable || !verified)} onCheckedChange={toggle} />
+              <span className="min-w-0 wrap-anywhere">{label}</span>
+              {(unavailable || !verified) && <span className="text-xs text-muted-foreground">
+                {t(checking ? 'memory.sourcesPage.detail.previewChecking' : 'memory.sourcesPage.detail.previewPaused')}
+              </span>}
+              {saved && !enabled && <Button size="sm" variant="ghost" onClick={() => toggle(false)}>
+                {t('memory.sourcesPage.detail.revoke')}
+              </Button>}
+            </div>;
+          })}
+        </div>
         <p className="text-xs leading-5 text-muted-foreground">{t('memory.sourcesPage.detail.previewHint')}</p>
         {events.some(row => row.presentation?.image && previews.allowed.has(row.presentation.image.connection_id)
           && previews.failures.has(row.presentation.image.asset_ref)) &&
