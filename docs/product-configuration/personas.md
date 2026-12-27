@@ -112,9 +112,8 @@ Design expectations:
 - persona behavior is planned per turn by the Personality Layer before prompt rendering; final response prompts receive a byte-stable cached persona head (above `SYSTEM_PROMPT_CACHE_BOUNDARY`) plus the per-turn register, matched conditions and their guidance, serious clamps, relevant examples, closeness guidance, learned shared norms, and eligible session tone carryover in `working_context`
 - onboarding persona preview reuses normal first-turn persona prompt assembly and reply rhythm for both presets and unsaved generated personas; it omits tools and durable writes, while unavailable history, memory, relationship, and carryover inputs remain naturally empty
 - ordinary low-performance persona expression should be valid most of the time; personality should usually appear through attention bias, judgment, and conversational stance rather than constant catchphrases
-- after the user confirms a fictional or public reference, generation first prepares a structured, explicitly unverified profile from model knowledge, then applies the shared research policy. Natural presence must attempt representative behavioral research rather than treating a complete-looking model prior as verified. When research is needed, discovery and page fetching run through the normal governed web-tool path, web content is treated as untrusted evidence, and only distilled claims with valid source IDs enter generation prompts.
-- referenced generation passes only the relevant profile slice into each generation stage, gives verified source-backed claims precedence over model prior knowledge, keeps user-confirmed constraints authoritative, and leaves uncertain biography, relationships, expertise, and private details unknown. Natural and traits modes may continue with an honest unverified or degraded status when research is unavailable; faithful mode must fail clearly rather than silently downgrade when identity or evidence coverage is insufficient.
-- the generated reference dossier, source metadata, identity status, evidence coverage, contradictions, and unknowns are stored with the stable persona registry ID. Onboarding persistence is versioned so drafts serialized under an older generation contract are discarded rather than guessed into the new schema.
+- a confirmed reference guides authoring only. The generated persona has its own stable registry ID, trial state and relationship history.
+- public material is untrusted. Use the governed search and page-reading tools and show which claims came from those pages. Keep inferred traits and creative choices separate.
 - final generation quality checks must run again after integration; known assistant-role framing or configuration-language leakage should receive one focused repair and must not be returned as a successful result if it remains
 - analysis, worker, and tool-result rendering use task or analysis registers instead of inheriting casual-chat performance
 - first-run persona setup should stay simpler than the full editor
@@ -126,15 +125,46 @@ For registry writes, the optional `meta` object must use a text group and a sign
 persona list. The desktop client only sends sort positions it can represent
 exactly.
 
-An inconsistent intent result pauses for manual review. A malformed verification
-result keeps the selected reference for retry. A change of name, work, period or
-reference kind requires confirmation even if the server marked it verified.
-
 A blank creation form has no placeholder name and sends no existing configuration.
 A new draft tracks fields edited by the user, treating each list as one field.
 Only these choices inform subsequent generation, and they take priority over
 the returned values. The other fields remain open to regeneration. Clearing a
 pending description preserves the last accepted config and its reference dossier.
+
+### Creating from a reference
+
+Start from a description or choose the reference manually in onboarding or
+settings. The configured model receives the description. Web research is a
+separate choice. Review the suggested person, character or account, including
+the work, version, alternate spellings and public clues. Short handles can
+describe several people or even a mood. Ambiguous matches require a choice.
+Changing the subject clears the previous links and verification. If a match
+changes during lookup, select a candidate or edit the clues before proceeding.
+
+Public figures start with a new fictional identity inspired by selected traits.
+Fictional references default to natural expression. Set what to borrow and how
+strongly to show it independently. Private acquaintances always use traits
+and the supplied description only, without public research. Avoid entering
+private information in public lookup fields.
+
+With lookup enabled, supply up to four public page URLs. The review separates
+search availability from each link's read status. A blocked discovery service
+can still leave useful supplied pages. When verification cannot establish a
+match, add a better link, edit the selection, use only the description or
+switch to an original creation. Choosing only the description skips both
+web research and preparation of a profile from model knowledge. Faithful
+generation requires enough verified behavioral evidence and cannot use this
+shortcut.
+
+The reference panel on a draft and on a saved persona shows the initial
+generation evidence, brief excerpts, limited or event-specific claims, unknowns,
+conflicts, model suggestions and examples of the resulting adaptation. A
+successful identity check alone says nothing about long-term behavior.
+Changes made afterwards do not rewrite the initial evidence. Refresh requires
+lookup permission. See [the runtime contract](../persona-runtime-architecture.md)
+for research gates and persistence.
+
+### Editing a custom personality
 
 The custom personality editor exposes a streamlined, plain-language form:
 

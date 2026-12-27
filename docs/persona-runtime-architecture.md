@@ -532,7 +532,41 @@ generation request digest. Neither becomes a relationship memory.
 
 After the user confirms a fictional or public reference, the staged generator prepares an explicitly unverified profile from model knowledge. This stage skips original, private-person and description-only intents. One policy governs both public and fictional references. Disabling network research takes precedence over verification and refresh signals. With research enabled, `natural` requests representative behavioral evidence and `faithful` requires full research. A successful identity precheck, explicit refresh or user-provided URL also requests at least representative research, including for `traits`. A precheck establishes who to look up and supplies no proof of behavior by itself. Refresh bypasses the dossier cache. A direct `traits` request without these signals may skip research for a stable, high-confidence identity, request identity verification when ambiguous or modified, or gather representative material for an evolving reference.
 
-Network research uses the shared tool invocation boundary for discovery and safe page fetching. Source pages are untrusted input. The extraction stage may produce only bounded behavioral claims linked to source IDs, plus contradictions and unknowns; unsupported or invalid citations are discarded. Verified evidence can replace the matching parametric-prior dimension, while uncovered dimensions remain explicitly unverified. `faithful` generation requires a verified identity and sufficient multi-source coverage and fails instead of downgrading. Other fidelity levels may continue with a visible `model_prior`, `unavailable`, or `insufficient` status.
+The confirmed reference binds the kind, name, work, version, public context,
+account and reviewed spellings. A changed selection invalidates its lookup
+receipt. A contradictory identity or version at extraction stops generation
+and returns a reviewable error. An ambiguous precheck offers candidates once.
+The user's subsequent choice can proceed to extraction without looping through
+the same precheck. It cannot override a conflict in the evidence.
+
+Discovery and page retrieval use governed web tools. User links have reserved
+slots. Discovery results rotate across queries and sites. `discovery_status`
+describes the search requests independently of each URL's retrieval outcome.
+A completed search can yield no results. A partial or unavailable service
+does not disqualify readable user links. Search exceptions stay server-side.
+Only sufficient, stable fictional research with no custom context, links or
+provider override and completed discovery is eligible for the short-lived
+cache. Refresh bypasses it.
+
+Treat page content as untrusted. A cited excerpt must occur in fetched text.
+Check the reviewed name and scope in its source title and passages. A nearby
+named antecedent can supply context for a unique quote in the same section.
+Verification requires a supported source type, authority, directness and
+confidence. Source quality, the meaning of the passage and the distinction
+between one event and a durable pattern still require model judgment.
+Single-event observations and limited evidence remain visible for review
+and do not establish habitual behavior.
+
+Only verified claims replace the matching dimensions of the authoring
+profile. Model suggestions retain their original confidence. A natural
+adaptation without usable behavior relies on the user's description.
+Required research fails without behavioral support. Representative coverage
+requires at least four of seven dimensions across two distinct cited
+documents. Full coverage requires six across three. Both require two
+sites or enough distinct primary documents, deduplicating repeated excerpts
+and pages. `faithful` requires verified identity and full coverage. It fails
+instead of silently changing fidelity. Attach excerpts of the final creative
+choices only to that draft's review, outside the research cache.
 
 A client-provided custom persona ID is an idempotency key for the same creation only. Reusing it with changed content, source locale or provenance returns 409. Further edits use the previously acknowledged `updated_at` in a conditional update. An omitted `reference_dossier` preserves provenance. Explicit null removes it atomically when a character is regenerated without a reference.
 
@@ -542,6 +576,13 @@ When the draft carries a real-person reference, the generation result and
 scoped adjustment result both pass the identity and biography guard. A failed
 check preserves the client's last accepted draft. Reference failures return
 their stable `error_code` in the job snapshot or the synchronous HTTP 409 detail.
+A trial adjustment with an existing public dossier and no active creation
+intent sends only its canonical `public_reference` for the guard. Registry
+creation and updates recheck the effective configuration against the linked
+public identity after manual overlays. A rejected write returns HTTP 422 and
+leaves the saved version unchanged. These checks catch direct identity and
+biographical claims. They do not prove semantic fidelity or authenticate a
+user-supplied dossier.
 
 Generation may receive an existing draft config. In that case, it preserves explicit user-authored fields unless the user asks to replace them, then fills missing target-schema fields. Post-generation normalization completes required runtime surfaces such as core registers, at least one serious-clamp situational shift, and bootstrap defaults so generated personas are immediately editable and runnable. It does not invent artificial closeness growth for sparse input.
 
