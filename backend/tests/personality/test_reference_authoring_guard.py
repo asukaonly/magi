@@ -45,8 +45,25 @@ def test_person_reference_claims_must_be_corrected(payload: dict[str, Any]) -> N
         with pytest.raises(ReferenceGenerationError) as failure:
             ensure_reference_boundaries(payload, intent)
         assert failure.value.code == "PERSONA_REFERENCE_CHECK_FAILED"
-    ensure_reference_boundaries(payload, _intent("fictional_reference"))
+    fictional = _intent("fictional_reference")
+    fictional.fidelity_level = "natural"
+    ensure_reference_boundaries(payload, fictional)
     ensure_reference_boundaries(payload, None)
+
+
+@pytest.mark.parametrize("name", ["青禾", "ＱＩＮＧ Ｈｅ", "@QingHe"])
+def test_fictional_inspiration_requires_a_separate_name_but_adaptations_can_keep_it(name: str) -> None:
+    intent = _intent("fictional_reference", "青禾")
+    assert intent.reference is not None
+    intent.reference.aliases = ["Qing He"]
+    payload = {"name": name}
+    assert _generation_quality_findings(payload, "Test", intent)
+    with pytest.raises(ReferenceGenerationError):
+        ensure_reference_boundaries(payload, intent)
+    ensure_reference_boundaries({"name": "小青禾", "description": "喜欢青禾。"}, intent)
+    for fidelity in ("natural", "faithful"):
+        adapted = intent.model_copy(update={"fidelity_level": fidelity})
+        ensure_reference_boundaries(payload, adapted)
 
 
 @pytest.mark.parametrize("text", [

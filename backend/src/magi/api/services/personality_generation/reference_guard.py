@@ -25,10 +25,19 @@ def is_person_reference(intent: Optional[PersonaGenerationIntentModel]) -> bool:
     }
 
 
+def creates_independent_character(intent: Optional[PersonaGenerationIntentModel]) -> bool:
+    """Only a public or fictional inspiration permits independent characterization."""
+    return bool(
+        intent
+        and intent.fidelity_level == "traits"
+        and intent.source_kind in {"fictional_reference", "public_person_reference"}
+    )
+
+
 def reference_check_failed() -> ReferenceGenerationError:
     return ReferenceGenerationError(
         "PERSONA_REFERENCE_CHECK_FAILED",
-        "Real-person reference identity and biography checks did not pass",
+        "Reference identity and biography checks did not pass",
     )
 
 
@@ -63,9 +72,26 @@ def reference_boundary_findings(
     intent: Optional[PersonaGenerationIntentModel],
 ) -> list[str]:
     """Identify direct self-claims and invented personal history before publication."""
-    if not is_person_reference(intent) or intent is None or intent.reference is None:
+    if intent is None or intent.reference is None:
         return []
-    return _person_findings(payload, [intent.reference.name, *intent.reference.aliases])
+    labels = [intent.reference.name, *intent.reference.aliases]
+    if is_person_reference(intent):
+        return _person_findings(payload, labels)
+    if creates_independent_character(intent):
+        name = _name_key(payload.get("name"))
+        if name and name in {_name_key(label) for label in labels}:
+            return [
+                "The new character reuses the source character's name or alias. "
+                "Choose an original name and update self-references consistently."
+            ]
+    return []
+
+
+def _name_key(value: Any) -> str:
+    """Compare whole display names only, allowing ordinary spacing and case variations."""
+    if not isinstance(value, str):
+        return ""
+    return "".join(unicodedata.normalize("NFKC", value).casefold().split()).lstrip("@")
 
 
 def ensure_public_reference_boundaries(

@@ -361,7 +361,7 @@ async def test_stale_selection_receipt_rejected_before_model_and_research(
 
 
 def test_public_alias_cannot_be_used_to_claim_a_real_identity() -> None:
-    intent = _intent(source_kind="public_person_reference")
+    intent = _intent(source_kind="public_person_reference", fidelity="traits")
     assert intent.reference is not None
     intent.reference.aliases = ["笔名甲", "Jane Example"]
     for text in ("我就是笔名甲。", "I'm Jane Example."):
