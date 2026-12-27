@@ -1819,6 +1819,10 @@ business result. Invalid and reported failures end as failed. Partial delivery
 is a distinct terminal state in storage, notifications and the task view.
 Preserve structured findings and gaps on partial or reported failure. Only a
 successful business result can satisfy the parent as a completed child.
+When the host completed the turn with no delivery and no applied or
+uncertain effects, a valid non-success report can return explicit gaps and
+suggested next steps. It remains a failure. The first gap supplies the
+summary. Findings, records and proof do not cross that boundary.
 
 The same rule applies in both child execution paths. A model's success claim
 cannot promote a partial host delivery. Unknown or uncertain host delivery

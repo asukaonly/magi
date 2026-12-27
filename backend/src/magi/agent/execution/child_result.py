@@ -195,11 +195,22 @@ __all__ = [
 ]
 
 
-def child_delivery(preset: ChildRunPreset, outcome: ExecutionOutcome) -> ChildRunResult:
-    """A child's claims may narrow but never promote the host's delivery receipt."""
-    if not (outcome.succeeded or outcome.partially_delivered):
-        raise ValueError("This run has no deliverable child result")
+def child_delivery(preset: ChildRunPreset, outcome: ExecutionOutcome) -> ChildRunResult | None:
+    """Bound child reports by the host receipt before either coordinator publishes them."""
+    no_delivery = (
+        outcome.status == "completed" and outcome.delivery_status == "none"
+        and not outcome.effects.applied and not outcome.effects.uncertain
+    )
+    if not (outcome.succeeded or outcome.partially_delivered or no_delivery):
+        return None
     child = validate_child_result(preset, outcome.content)
+    if no_delivery:
+        if child.result_status == "success" or not child.gaps:
+            return None
+        return ChildRunResult(
+            result_status="failed", summary=child.gaps[0], gaps=child.gaps,
+            next_steps=child.next_steps, failure_reason=outcome.rejection_reason,
+        )
     if outcome.partially_delivered and child.result_status == "success":
         return replace(child, result_status="partial")
     return child
