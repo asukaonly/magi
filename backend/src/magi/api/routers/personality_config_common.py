@@ -256,7 +256,9 @@ async def ai_verify_persona_reference_identity(
     identity = legacy.ReferenceIdentity(
         source_kind=reference.source_kind,
         name=reference.name,
+        aliases=reference.aliases,
         work_title=reference.work_title,
+        work_aliases=reference.work_aliases,
         version=reference.version,
         context=reference.context,
     )

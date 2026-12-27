@@ -1,7 +1,7 @@
 """Pydantic schemas for the personality configuration API."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -77,7 +77,15 @@ PersonaReferenceKind = Literal[
 PersonaResolutionStatus = Literal["original", "resolved", "ambiguous", "unknown"]
 
 
-class PersonaReferenceCandidateModel(BaseModel):
+class PersonaReferenceSpellings(BaseModel):
+    """Public search spellings that the user can review before lookup."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+    aliases: list[Annotated[str, Field(min_length=1, max_length=160)]] = Field(default_factory=list, max_length=4)
+    work_aliases: list[Annotated[str, Field(min_length=1, max_length=240)]] = Field(default_factory=list, max_length=4)
+
+
+class PersonaReferenceCandidateModel(PersonaReferenceSpellings):
     candidate_id: str = Field(default="")
     source_kind: PersonaReferenceKind
     name: str = Field(min_length=1, max_length=160)
@@ -96,15 +104,21 @@ class PersonaIntentResolutionModel(BaseModel):
     explicit_constraints: List[str] = Field(default_factory=list)
 
 
-class PersonaReferenceModel(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
-
+class PersonaReferenceModel(PersonaReferenceSpellings):
     source_kind: PersonaReferenceKind
     name: str = Field(min_length=1, max_length=160)
     work_title: Optional[str] = Field(default=None, max_length=240)
     version: Optional[str] = Field(default=None, max_length=240)
     context: Optional[str] = Field(default=None, max_length=1000)
     user_confirmed: bool = Field(strict=True)
+
+    @model_validator(mode="after")
+    def _validate_spellings(self) -> "PersonaReferenceModel":
+        if self.work_aliases and not self.work_title:
+            raise ValueError("Work aliases require a selected work")
+        if self.source_kind == "private_person_reference" and (self.aliases or self.work_aliases):
+            raise ValueError("Private references cannot include public search spellings")
+        return self
 
 
 class PersonaResearchOptionsModel(BaseModel):

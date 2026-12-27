@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from magi.api.routers import personality_config  # noqa: F401
+from magi.api.routers import personality_config
 from magi.api.services.personality_generation_intent import normalize_persona_intent_resolution
 
 
@@ -65,3 +65,45 @@ def test_confident_traits_only_description_remains_original() -> None:
     result = normalize_persona_intent_resolution({"status": "original", "candidates": [], "confidence": 0.99})
     assert result.status == "original"
     assert not result.requires_confirmation
+
+
+def test_native_spellings_require_public_confirmation_and_are_distinct_from_primary() -> None:
+    candidate = {
+        **_candidate(), "aliases": ["Sunny", "S", "s", " ", 42, "晴"],
+        "work_title": "Full Sun", "work_aliases": ["Full Sun", "日光"],
+    }
+    result = normalize_persona_intent_resolution({
+        "status": "resolved", "confidence": 0.91, "candidates": [candidate],
+    })
+    assert result.requires_confirmation
+    assert result.candidates[0].aliases == ["S", "晴"]
+    assert result.candidates[0].work_aliases == ["日光"]
+    private = normalize_persona_intent_resolution({
+        "status": "resolved", "confidence": 0.91,
+        "candidates": [{**candidate, "source_kind": "private_person_reference"}],
+    })
+    assert private.candidates[0].aliases == private.candidates[0].work_aliases == []
+
+
+@pytest.mark.asyncio
+async def test_identity_check_receives_only_confirmed_spellings(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import AsyncMock
+
+    from magi.personality.reference_research import ReferenceIdentityVerification
+
+    verify = AsyncMock(return_value=ReferenceIdentityVerification(status="unverified"))
+    monkeypatch.setattr(personality_config, "verify_reference_identity", verify)
+    request = personality_config.PersonaIdentityVerifyRequest(
+        description="Private creative focus must stay out of the search",
+        reference={
+            "source_kind": "fictional_reference", "name": "Sunny",
+            "work_title": "Full Sun", "work_aliases": ["日光"], "aliases": ["晴"],
+            "context": "x" * 501, "user_confirmed": True,
+        },
+    )
+    await personality_config.verify_personality_reference_identity(request)
+    submitted = verify.await_args.args[0]
+    assert submitted.aliases == ["晴"]
+    assert submitted.work_aliases == ["日光"]
+    assert submitted.context == "x" * 501
+    assert request.description not in str(verify.await_args)

@@ -25,7 +25,9 @@ Return ONLY one valid JSON object with this shape:
     {
       "source_kind": "fictional_reference" | "public_person_reference" | "private_person_reference",
       "name": "",
+      "aliases": [],
       "work_title": null,
+      "work_aliases": [],
       "version": null,
       "context": null,
       "confidence": 0.0
@@ -44,8 +46,9 @@ Rules:
 7. Do not fabricate a work title, version, occupation, relationship, or private detail. Null is valid.
 8. Confidence describes identification, not the presence of a name in the input. Merely being called a viral creator is not evidence of an identifiable account. With only an unfamiliar handle, keep the literal handle as a tentative candidate, use unknown and low confidence.
 9. This step does not verify canon or public facts and must not claim that it did.
-10. Put only the canonical name in name, and one title in work_title. Keep nicknames, platform, public account handle, dates, event clues and alternative spellings in context when useful to disambiguate. Do not append aliases in parentheses to names. Preserve public identifying details in the user's wording, including recent events, rather than replacing them with a more famous namesake.
+10. Put only the canonical name in name, and one title in work_title. Do not append aliases in parentheses. For a public or fictional reference include up to four high-confidence alternative spellings of the SAME subject in aliases. Include the user's nickname and the original-language spelling when known. In work_aliases give the original-language title and translations of the SAME work. Use empty arrays when uncertain and for private acquaintances. Do not invent handles, conflate adaptations, or place descriptions in aliases.
 11. Context for a public lookup is limited to public identity clues. Never place private user information, desired traits, conversations, instructions or user preferences there. Put creative instructions only in explicit_constraints. Write context and constraints in the requested target language.
+12. Preserve user-provided public platform, account handle, dates or event clues in context. Do not replace an unfamiliar or recent account with a more famous namesake.
 """
 
 
@@ -77,6 +80,21 @@ def _confidence(value: Any) -> float:
         return max(0.0, min(1.0, confidence)) if math.isfinite(confidence) else 0.0
     except (TypeError, ValueError):
         return 0.0
+
+
+def _spellings(values: Any, primary: str | None, limit: int) -> list[str]:
+    if not primary or not isinstance(values, list):
+        return []
+    seen = {primary.casefold()}
+    result: list[str] = []
+    for value in values:
+        text = _optional_text(value, max_length=limit)
+        if text and text.casefold() not in seen and any(char.isalnum() for char in text):
+            result.append(text)
+            seen.add(text.casefold())
+        if len(result) == 4:
+            break
+    return result
 
 
 def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaIntentResolutionModel:
@@ -119,12 +137,15 @@ def normalize_persona_intent_resolution(payload: dict[str, Any]) -> PersonaInten
             if key in seen:
                 continue
             seen.add(key)
+            public = source_kind != "private_person_reference"
             candidates.append(
                 PersonaReferenceCandidateModel(
                     candidate_id=f"candidate-{len(candidates) + 1}",
                     source_kind=source_kind,
                     name=name,
+                    aliases=_spellings(raw.get("aliases"), name, 160) if public else [],
                     work_title=work_title,
+                    work_aliases=_spellings(raw.get("work_aliases"), work_title, 240) if public else [],
                     version=version,
                     context=context,
                     confidence=_confidence(raw.get("confidence")),

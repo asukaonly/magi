@@ -511,7 +511,10 @@ Generation prompts explicitly state that ordinary, low-performance replies are v
 
 Onboarding and the settings editor use the same short structured LLM call to resolve intent before starting the full staged pipeline. This resolver classifies the input as original, one resolved reference, multiple ambiguous reference candidates, or unknown. It does not generate persona content or verify canon. Any detected fictional, public-person, or private-person reference is editable. Both the identity verification and referenced generation requests require an explicit boolean `user_confirmed: true`. Missing confirmation cannot authorize a lookup. Ambiguous references must be confirmed by the user, and the confirmed name, work, version, fidelity level, expression level, research preference, supplied reference URLs, and explicit constraints become authoritative input to every generation stage. The resolver interprets the description. The client validates the response and asks for confirmation if verification changes the selected identity. The server rejects conflicting permissions before calling a model or web tool.
 
-The resolver keeps names separate from aliases, account and event clues. Candidate
+The resolver keeps names separate from aliases, account and event clues. Up to
+four alternate names and four alternate work titles can be reviewed before
+lookup. Only confirmed spellings are eligible to match original-language sources.
+An alias cannot replace the selected identity, version or account. Candidate
 deduplication includes these clues so two accounts can share a display name.
 Uncertain, malformed or inconsistent results require review, including a single
 tentative candidate. A resolution score describes the match to the input. It
