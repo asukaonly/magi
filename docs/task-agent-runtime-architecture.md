@@ -2146,8 +2146,11 @@ extension prevents this retry. The warning reason is `blank_chat_retry`.
 Another blank response remains a generation failure.
 
 On an answer-only request the provider bridge rejects an unexpected native
-call, even if accompanied by plausible completion text. A stream resets any
-provisional text. Known usage still belongs to the failed attempt. There is
+call, even if accompanied by plausible completion text. Across both answer and
+tool requests, an action stop without a structured call or a legacy function
+field cannot become a text answer. Provider refusals and output limits keep
+their own terminal semantics. A stream resets provisional text on an unexpected
+call. Known usage still belongs to the failed attempt. There is
 no second decision to request prose or override the caller's output format.
 Transport recovery stays within the same decision and shared budget.
 

@@ -330,3 +330,83 @@ async def test_cache_tokens_are_not_lost_between_message_start_and_stop(tools):
     assert usage["cache_read_tokens"] == 6 and usage["cache_write_tokens"] == 4
     if tools:
         assert result.usage.stream_counts() == usage
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tools", [False, True])
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("signal", ["tool_use", "tool_calls", "function_call", "legacy_field", "plugin"])
+async def test_unresolved_action_signal_never_completes_text(signal, streaming, tools):
+    text = "The change was applied."
+    if signal == "plugin":
+        from magi_plugin_sdk.providers import ModelEvent, ModelResult
+        from magi_plugin_sdk.runtime import PluginConnection
+        from magi.llm.plugin_adapter import PluginModelAdapter
+
+        result = ModelResult(content=text, finish_reason="tool_calls", usage={"output_tokens": 7})
+
+        class Provider:
+            async def invoke(self, request):
+                return result
+
+            async def stream(self, request):
+                yield ModelEvent(kind="text", delta=text)
+                yield ModelEvent(kind="completed", result=result)
+
+        adapter = PluginModelAdapter(
+            Provider(), model="demo", valid=lambda: True,
+            connection=PluginConnection(connection_id="local", plugin_id="demo", display_name="Demo"),
+        )
+        bridge = LLMProviderBridge(adapter)
+        bridge._operations._emit_usage_event = AsyncMock()
+        await _assert_unresolved_action(bridge, streaming, tools)
+        return
+
+    if signal == "tool_use":
+        provider = "anthropic"
+        message = {"id": "msg", "model": "test", "role": "assistant", "type": "message",
+                   "content": [], "stop_reason": None, "usage": {"input_tokens": 3, "output_tokens": 1}}
+        block = {"type": "text", "text": text}
+        payload = ([
+            {"type": "message_start", "message": message},
+            {"type": "content_block_start", "index": 0, "content_block": block},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": signal}, "usage": {"output_tokens": 7}},
+            {"type": "message_stop"},
+        ] if streaming else {**message, "content": [block], "stop_reason": signal,
+                             "usage": {"input_tokens": 3, "output_tokens": 7}})
+    else:
+        provider = "openai"
+        usage = {"prompt_tokens": 3, "completion_tokens": 7, "total_tokens": 10}
+        delta = {"content": text}
+        if signal == "legacy_field":
+            delta["function_call"] = {"name": "save", "arguments": '{"note":"private"}'}
+            signal = "stop"
+        payload = ([
+            _openai_chunk(delta),
+            _openai_chunk({}, signal),
+            {**_openai_chunk({}), "choices": [], "usage": usage},
+        ] if streaming else {
+            "id": "cmpl", "object": "chat.completion", "created": 1, "model": "test", "usage": usage,
+            "choices": [{"index": 0, "finish_reason": signal, "message": {"role": "assistant", **delta}}],
+        })
+    async with _client(provider, payload) as client:
+        await _assert_unresolved_action(_bridge(client, provider), streaming, tools)
+
+
+async def _assert_unresolved_action(bridge, streaming, tools):
+    emitted = []
+
+    async def record(event):
+        emitted.append(event)
+
+    async with stream_scope(record):
+        with pytest.raises(UnexpectedToolCallError) as caught:
+            await _invoke(bridge, streaming=streaming, tools=tools)
+    assert "private" not in str(caught.value)
+    assert caught.value.usage.completion_tokens == 7
+    assert not any(event.kind in {"done", "tool_call_start", "tool_call_end"} for event in emitted)
+    if streaming:
+        assert emitted[-1].kind == "text_reset"
+    usage = bridge._operations._emit_usage_event.await_args.kwargs
+    assert not usage["success"]
+    assert usage["usage"].completion_tokens == 7

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Protocol, cast
 
 from ..streaming_events import LLMStreamEvent, emit_stream_event
-from .tool_protocol import anthropic_tool_options, tool_arguments
+from .tool_protocol import anthropic_tool_options, require_tool_channel, tool_arguments
 from .models import ProviderResponse, ProviderToolCall, ToolStreamResult
 from .billing import capture_billing_context
 from .logging import RawProviderResponseLogger
@@ -59,7 +59,8 @@ class _AnthropicToolStreamState:
 @dataclass
 class _OpenAIToolStreamState:
     blank_so_far: bool = True
-    stopped: bool = False
+    finish_reason: str | None = None
+    legacy_call: bool = False
     tool_calls_by_index: Dict[int, Dict[str, Any]] = field(default_factory=dict)
     content_parts: List[str] = field(default_factory=list)
     reasoning_parts: List[str] = field(default_factory=list)
@@ -394,6 +395,10 @@ class ProviderBridgeToolStreamingMixin:
             )
         if state.current_tool_id is not None:
             raise IncompleteStreamError("Anthropic tool block did not finish")
+        require_tool_channel(
+            state.stop_reason, usage, allow_calls=True,
+            has_calls=any(block["type"] == "tool_use" for block in state.assistant_blocks),
+        )
         tool_calls = []
         for block in state.assistant_blocks:
             if block["type"] == "tool_use":
@@ -501,14 +506,16 @@ class ProviderBridgeToolStreamingMixin:
         state: _OpenAIToolStreamState,
     ) -> None:
         if state.blank_so_far:
-            state.blank_so_far = is_blank_chat_part(chunk) and not (state.stopped and chunk.choices)
-            if state.blank_so_far and chunk.choices:
-                state.stopped = chunk.choices[0].finish_reason == "stop"
+            state.blank_so_far = is_blank_chat_part(chunk) and not (state.finish_reason and chunk.choices)
+        if getattr(chunk, "usage", None) is not None:
+            state.usage_data = chunk.usage
         if not chunk.choices:
-            if hasattr(chunk, "usage") and chunk.usage is not None:
-                state.usage_data = chunk.usage
             return
-        delta = chunk.choices[0].delta
+        choice = chunk.choices[0]
+        state.finish_reason = getattr(choice, "finish_reason", None) or state.finish_reason
+        delta = choice.delta
+        if getattr(delta, "function_call", None) is not None:
+            state.legacy_call = True
         if getattr(delta, "refusal", None) or getattr(chunk.choices[0], "finish_reason", None) == "content_filter":
             state.refused = True
         if getattr(delta, "encrypted_content", None):
@@ -520,8 +527,6 @@ class ProviderBridgeToolStreamingMixin:
             await self._handle_openai_tool_call_deltas(delta.tool_calls, state)
         await self._emit_openai_reasoning_delta(delta, state)
         await self._handle_openai_content_delta(delta, state)
-        if hasattr(chunk, "usage") and chunk.usage is not None:
-            state.usage_data = chunk.usage
 
     async def _handle_openai_tool_call_deltas(
         self,
@@ -664,6 +669,11 @@ class ProviderBridgeToolStreamingMixin:
 
         tool_calls: List[ProviderToolCall] = []
         raw_tool_calls: List[Dict[str, Any]] = []
+        usage = host._extract_openai_stream_usage(state.usage_data)
+        require_tool_channel(
+            state.finish_reason, usage, allow_calls=True,
+            has_calls=bool(state.tool_calls_by_index), legacy_call=state.legacy_call,
+        )
         if state.refused and state.tool_calls_by_index:
             raise ValueError("Refused response contains tool calls")
         for idx in sorted(state.tool_calls_by_index.keys()):
@@ -689,7 +699,6 @@ class ProviderBridgeToolStreamingMixin:
                 }
             )
 
-        usage = host._extract_openai_stream_usage(state.usage_data)
         if usage is not None:
             await emit_stream_event(LLMStreamEvent(kind="usage", usage=usage.stream_counts()))
 
@@ -710,9 +719,9 @@ class ProviderBridgeToolStreamingMixin:
                 usage=usage,
             )
         else:
-            metadata = {"blank_chat_stop": True, "finish_reason": "stop"} if state.blank_so_far and state.stopped else {}
             provider_response = host._build_content_response(content_text)
-            provider_response.metadata.update(metadata)
+            if state.blank_so_far and state.finish_reason == "stop":
+                provider_response.metadata.update(blank_chat_stop=True, finish_reason="stop")
             provider_response.usage = usage
 
         await _emit_validated_calls(tool_calls)

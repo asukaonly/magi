@@ -20,6 +20,7 @@ from magi.llm.factory import create_llm_adapter, create_scenario_llm_pool
 from magi.config import AppConfig
 from magi.config.models import LLMSelectionSettings, LLMScenario
 from magi.llm.provider_bridge import LLMProviderBridge
+from magi.llm.provider_bridge.tool_protocol import UnexpectedToolCallError
 from magi.plugins.providers import PluginProviderRegistry
 from magi.tools.code_agent.adapters.base import CancelToken
 from magi.tools.code_agent.contracts import DelegateConstraints, DelegateRequest
@@ -58,7 +59,8 @@ class ModelProvider:
         self.requests.append(request)
         try:
             yield ModelEvent(kind="text", delta="Hello")
-            yield ModelEvent(kind="tool_call", tool_call=self.result.tool_calls[0])
+            for call in self.result.tool_calls:
+                yield ModelEvent(kind="tool_call", tool_call=call)
             yield ModelEvent(kind="completed", result=self.result)
         finally:
             self.closed += 1
@@ -99,6 +101,11 @@ async def test_factory_and_actual_bridge_preserve_sdk_tool_calls_and_streams(pro
         streamed.has_tool_calls
         and streamed.provider_response.tool_calls[0].name == "lookup"
     )
+    with pytest.raises(UnexpectedToolCallError) as caught:
+        async for _ in bridge.chat_response_stream("", [{"role": "user", "content": "Question"}]):
+            pass
+    assert caught.value.usage.total_tokens == 12
+    provider.result = provider.result.model_copy(update={"tool_calls": []})
     events = [
         event
         async for event in bridge.chat_response_stream(
@@ -107,7 +114,7 @@ async def test_factory_and_actual_bridge_preserve_sdk_tool_calls_and_streams(pro
     ]
     assert [event.text for event in events if event.kind == "text_delta"] == ["Hello"]
     assert [event.kind for event in events].count("done") == 1
-    assert provider.closed == 2
+    assert provider.closed == 3
     dispose()
     with pytest.raises(RuntimeError, match="revoked"):
         await adapter.chat([{"role": "user", "content": "Again"}])

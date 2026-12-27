@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from contextlib import aclosing
 from typing import Any
 
 from magi_plugin_sdk.providers import ModelEvent, ModelRequest, ModelResult
@@ -18,6 +19,7 @@ from .provider_bridge.models import (
     ProviderUsage,
     ToolStreamResult,
 )
+from .provider_bridge.tool_protocol import require_tool_channel
 from .streaming_events import LLMStreamEvent, emit_stream_event
 
 
@@ -128,7 +130,7 @@ class PluginModelAdapter(LLMAdapter):
 
     async def _events(
         self, request: ModelRequest, timeout: float
-    ) -> AsyncIterator[ModelEvent]:
+    ) -> AsyncGenerator[ModelEvent, None]:
         stream = self._provider.stream(request)
         completed = False
         count = 0
@@ -162,30 +164,23 @@ class PluginModelAdapter(LLMAdapter):
 
     async def stream_response(self, **kwargs: Any) -> AsyncIterator[LLMStreamEvent]:
         request = self._request(**kwargs)
-        async for event in self._events(
-            request, kwargs.get("timeout_seconds") or self._timeout
-        ):
-            if event.kind in {"text", "reasoning"}:
-                yield LLMStreamEvent(
-                    kind="text_delta" if event.kind == "text" else "reasoning_delta",
-                    text=event.delta,
-                )
-            elif event.kind == "completed":
-                result = event.result
-                for call in result.tool_calls:
+        stream = self._events(request, kwargs.get("timeout_seconds") or self._timeout)
+        async with aclosing(stream):
+            async for event in stream:
+                if event.kind in {"text", "reasoning"}:
                     yield LLMStreamEvent(
-                        kind="tool_call_end", tool_call_id=call.id,
-                        tool_name=call.name, tool_arguments=dict(call.arguments),
+                        kind="text_delta" if event.kind == "text" else "reasoning_delta",
+                        text=event.delta,
                     )
-                yield LLMStreamEvent(
-                    kind="usage",
-                    usage={
-                        "prompt_tokens": result.usage.input_tokens,
-                        "completion_tokens": result.usage.output_tokens,
-                        "total_tokens": result.usage.total_tokens,
-                    },
-                )
-                yield LLMStreamEvent(kind="done")
+                elif event.kind == "completed":
+                    response = self.to_response(event.result)
+                    require_tool_channel(
+                        event.result.finish_reason, response.usage,
+                        has_calls=bool(response.tool_calls), allow_calls=False,
+                    )
+                    if response.usage is not None:
+                        yield LLMStreamEvent(kind="usage", usage=response.usage.stream_counts())
+                    yield LLMStreamEvent(kind="done")
 
     async def stream_tool_response(self, **kwargs: Any) -> ToolStreamResult:
         request = self._request(**kwargs)

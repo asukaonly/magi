@@ -1011,7 +1011,7 @@ async def test_tool_signature_survives_followup_request(stream):
         calls[1].extra_content = extra
         result = ops._parse_openai_response(SimpleNamespace(choices=[SimpleNamespace(
             finish_reason="tool_calls", message=SimpleNamespace(content=None, tool_calls=calls)
-        )]))
+        )]), allow_calls=True)
     outbound = ops._convert_messages_to_openai([result.assistant_message])[0]["tool_calls"]
     assert "extra_content" not in outbound[0]
     assert outbound[1]["extra_content"] == extra
@@ -1043,7 +1043,7 @@ async def test_malformed_tool_batch_does_not_publish_any_completed_call(monkeypa
         SimpleNamespace(message=SimpleNamespace(content="", tool_calls=calls), finish_reason="tool_calls"),
     ])
     with pytest.raises(ValueError):
-        bridge._operations._parse_openai_response(response)
+        bridge._operations._parse_openai_response(response, allow_calls=True)
     with pytest.raises(ValueError):
         await bridge._operations._build_openai_tool_stream_result(bridge._operations, state)
     assert not any(event.kind == "tool_call_end" for event in emitted)

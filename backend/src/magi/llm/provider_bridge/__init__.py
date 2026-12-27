@@ -31,7 +31,7 @@ from .logging import log_provider_call_failure
 from .options import ProviderBridgeOptionsMixin
 from .requests import ProviderBridgeRequestMixin
 from .responses import ProviderBridgeResponseMixin
-from .tool_protocol import UnexpectedToolCallError
+from .tool_protocol import UnexpectedToolCallError, require_tool_channel
 from .streaming import (
     ProviderBridgeChatStreamingMixin,
     ProviderBridgeToolStreamingMixin,
@@ -182,10 +182,8 @@ class LLMProviderBridge:
             async for event in stream:
                 yield event
         except Exception as exc:
-            if isinstance(exc, UnexpectedToolCallError):
-                await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label="unexpected_tool_call"))
             await self._record_chat_failure(
-                exc, started_at, event_context, messages, operation="chat_stream"
+                exc, started_at, event_context, messages, operation="chat_stream", streaming=True
             )
             raise
         finally:
@@ -271,12 +269,8 @@ class LLMProviderBridge:
                 priority=priority,
                 before_dispatch=before_dispatch,
             )
-            if provider_response.tool_calls or provider_response.metadata.get("finish_reason") in {
-                "tool_calls", "function_call", "tool_use",
-            }:
-                raise UnexpectedToolCallError(provider_response.usage)
             await self._record_chat_success(
-                provider_response, started_at, depth, event_context, messages
+                provider_response, started_at, depth, event_context, messages, allow_calls=False
             )
             return provider_response
         except ModelWaitExpired:
@@ -334,7 +328,7 @@ class LLMProviderBridge:
                 priority=priority,
             )
             await self._record_chat_success(
-                provider_response, started_at, depth, event_context, messages
+                provider_response, started_at, depth, event_context, messages, allow_calls=True
             )
             return provider_response
         except Exception as exc:
@@ -430,10 +424,16 @@ class LLMProviderBridge:
         thinking_depth: ThinkingDepth,
         event_context: Optional[Dict[str, Any]],
         messages: List[Dict[str, Any]],
+        *,
+        allow_calls: bool,
     ) -> None:
         metadata = provider_response.metadata or {}
         if metadata.get("finish_reason") in {"length", "max_tokens"}:
             raise OutputLimitReached(provider_response.usage)
+        require_tool_channel(
+            metadata.get("finish_reason"), provider_response.usage,
+            has_calls=bool(provider_response.tool_calls), allow_calls=allow_calls,
+        )
         latency_ms = int((time.time() - started_at) * 1000)
         self._operations._attach_trace_metrics(
             provider_response=provider_response,
@@ -461,7 +461,10 @@ class LLMProviderBridge:
         messages: List[Dict[str, Any]],
         *,
         operation: str,
+        streaming: bool = False,
     ) -> None:
+        if streaming and isinstance(exc, UnexpectedToolCallError):
+            await emit_stream_event(LLMStreamEvent(kind="text_reset", step_label="unexpected_tool_call"))
         if isinstance(exc, (ModelDispatchRejected, BackgroundBudgetExceededError)):
             # A rejected payload must not enter provider diagnostics or usage previews.
             return
@@ -580,12 +583,12 @@ class LLMProviderBridge:
                 priority=priority,
             )
             await self._record_chat_success(
-                result.provider_response, started_at, depth, event_context, messages
+                result.provider_response, started_at, depth, event_context, messages, allow_calls=True
             )
             return result
         except Exception as exc:
             await self._record_chat_failure(
-                exc, started_at, event_context, messages, operation="chat_with_tools_stream"
+                exc, started_at, event_context, messages, operation="chat_with_tools_stream", streaming=True
             )
             raise
 
