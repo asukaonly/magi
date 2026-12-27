@@ -170,3 +170,10 @@ def test_published_alias_still_requires_the_requested_reading(reading, valid):
         {"named_fact_subject_event_ids": ["a"]}, [answer], events=[],
     )
     assert (reason is None) is valid
+
+
+def test_a_place_cannot_supply_a_price_without_a_verifier():
+    question = "我那次宠物美容预约花了多少钱？"
+    event = original("日程里有一项宠物美容预约，地点为云杉小屋。")
+    finding = {"kind": "event", "memory_ref": "id", "statement": event["content"]}
+    assert fact_limit(question, {}, [finding], events=[event]) == "unconfirmed_fact_attribute"

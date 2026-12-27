@@ -810,8 +810,12 @@ the listwise relevance filter. A relevance verdict alone cannot prove a fact.
 
 The verifier selects a literal value and a relation for each requested
 detail, in order, and reports whether the question is completely covered.
-The host binds each value to a unique sentence in the selected original,
-including any negation. It keeps only references, offsets, classifications
+The host binds each value to one occurrence in a unique sentence in the
+selected original, including any negation. A selected currency amount must
+carry the original unit, an identifier and email address must match in full,
+and a date or time must be present in the selected value itself. A valid
+literal does not prove whose property it is or authorize using an address.
+It keeps only references, offsets, classifications
 and counts in the verification trace. No generated answer enters storage.
 A missing, invented, ambiguously located or clipped quotation cannot support
 an answer. An unavailable verifier leaves ordinary local evidence checks in

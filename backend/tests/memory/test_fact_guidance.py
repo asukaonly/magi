@@ -149,3 +149,42 @@ def test_multiple_literals_in_one_sentence_do_not_privilege_one_value():
     trace = _review(events, _claim("green"), _claim("gold"))
     guidance = page_guidance("What colors were the swatches?", trace, _page(events), events=events)
     assert len(guidance["facts"]) == 1 and "value" not in guidance["facts"][0]
+
+
+@pytest.mark.parametrize(("question", "text", "selected"), [
+    ("我那次宠物美容预约花了多少钱？", "日程里有一项宠物美容预约，地点为云杉小屋。", "云杉小屋"),
+    ("How much did I pay?", "I was assigned seat 53.", "53"),
+    ("What was the invoice amount?", "Invoice 48 was for $95.", "48"),
+    ("维修单价是多少？", "维修单价是98元，工单号是8612。", "8612"),
+    ("What date was confirmed?", "The confirmation for May 2 named Hill Lane.", "Hill Lane"),
+    ("我的订单编号是什么？", "我的订单编号是A42，B81已失效。", "B81"),
+    ("What was the parcel code?", "The parcel code is AA-1234.", "1234"),
+    ("What was the contact email address?", "The contact is Elin at the office.", "Elin"),
+    ("小周的邮箱地址是什么？", "小周的邮箱地址是 north@example.test。", "example.test"),
+])
+def test_a_literal_with_the_wrong_type_is_never_direct(question, text, selected):
+    events = _events(text)
+    guidance = page_guidance(question, _review(events, _claim(selected)), _page(events), events=events)
+    assert guidance["strategy"] in {"qualify", "abstain"}
+    assert all(fact["support"] != "direct" and "value" not in fact for fact in guidance["facts"])
+
+
+@pytest.mark.parametrize(("question", "text", "selected"), [
+    ("我那次宠物美容预约花了多少钱？", "宠物美容预约花了168元。", "168元"),
+    ("How much did I pay?", "I paid $85.50.", "$85.50"),
+    ("What was the invoice amount?", "The invoice amount was USD 1,250.", "USD 1,250"),
+    ("What was the contact email address?", "Contact email address: north-2@example.test.", "north-2@example.test"),
+    ("What date was confirmed?", "It was confirmed on May 2.", "May 2"),
+    ("我的订单编号是什么？", "我的订单编号是A42。", "A42"),
+    ("What was the parcel code?", "The parcel code is AA-1234.", "AA-1234"),
+])
+def test_a_checked_value_keeps_its_units_and_identifier(question, text, selected):
+    events = _events(text)
+    guidance = page_guidance(question, _review(events, _claim(selected)), _page(events), events=events)
+    assert guidance["strategy"] == "answer"
+    assert guidance["facts"][0]["value"] == selected
+
+
+def test_a_literal_must_identify_one_occurrence_inside_the_selected_sentence():
+    events = _events("Lane 30 was closed for 30 minutes.")
+    assert _review(events, _claim("30"))["fact_verification"] == {"details": [], "complete": False}

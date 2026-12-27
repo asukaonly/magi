@@ -218,12 +218,11 @@ class FactSupport:
             return "context"
         if self.event and not self.event.search(text):
             return "context"
-        if self.field and self.field.name in {"above", "below", "origin", "color", "identifier", "temperature"}:
-            if (self.field.name in {"color", "identifier"} and self.subject and self.named_ids is None
-                    and not _terms(text).intersection(self.subject)):
+        if self.field:
+            if (self.field.name in {"color", "identifier"} and self.subject and not self.exact
+                    and self.named_ids is None and not _terms(text).intersection(self.subject)):
                 return "possible"
-            match = self.field.value.search(text)
-            if not match or (value.casefold() not in match[0] and match[0] not in value.casefold()):
+            if not self.field.accepts_literal(text, value.casefold()):
                 return "context"
         return None
 
