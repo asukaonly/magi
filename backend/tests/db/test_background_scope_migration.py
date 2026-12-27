@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock
 from alembic import command
 import pytest
 
+from magi.agent.budget_root import TaskBudgetRoot
+
 from magi.agent.background import (
     BackgroundTaskManager, BackgroundTaskSpec, BackgroundTaskStatus, BackgroundTaskStore,
 )
@@ -65,7 +67,8 @@ async def test_restart_fences_v5_scope_and_preserves_history_and_budgets(tmp_pat
             assert (await store.get_task("running")).error == "backend_restart"
             original = await store.get_task("succeeded")
             assert original.summary == "original answer"
-            assert original.spec.agent_run_checkpoint == spec["agent_run_checkpoint"]
+            assert original.spec.agent_run_checkpoint is None
+            assert original.spec.budget_root is None
             assert len(await store.list_events("pending")) == 1
             assert {c.task.task_id for c in await store.list_pending_completions()} == {
                 "pending", "running", "cancelling",
@@ -90,8 +93,64 @@ async def test_restart_fences_v5_scope_and_preserves_history_and_budgets(tmp_pat
         command.downgrade(config, "v5")
 
 
-@pytest.mark.parametrize("value", [0, -1, True, "4", None])
+@pytest.mark.parametrize("value", [0, -1, True, "4", 1.5])
 def test_iteration_limit_never_silently_changes_on_restore(value):
     spec = BackgroundTaskSpec(user_id="u", session_id="s", origin_turn_id="t", title="t", goal="g")
     with pytest.raises(ValueError, match="iteration"):
         BackgroundTaskSpec.from_dict({**spec.to_dict(), "max_iterations": value})
+
+def test_unset_iteration_limit_round_trips_without_adding_a_step_cap():
+    spec = BackgroundTaskSpec(user_id="u", session_id="s", origin_turn_id="t", title="t", goal="g")
+    assert spec.max_iterations is None
+    assert BackgroundTaskSpec.from_dict(spec.to_dict()).max_iterations is None
+
+
+@pytest.mark.asyncio
+async def test_fence_only_unbound_handoffs_and_their_frozen_replies(tmp_path):
+    path = tmp_path / "background_tasks.db"
+    target = next(t for t in MIGRATION_TARGETS if t.name == "background_tasks")
+    config = _build_config(target, path)
+    command.upgrade(config, "v6")
+    checkpoint = {"run_id": "r", "messages": ["private"]}
+    spec = BackgroundTaskSpec(
+        user_id="u", session_id="s", origin_turn_id="t", title="t", goal="g", run_id="r",
+        budget_root=TaskBudgetRoot("chat", "t"), agent_run_checkpoint=checkpoint, max_iterations=27,
+    ).to_dict()
+    with sqlite3.connect(path) as db:
+        for key, root in (("missing", None), ("other", "other"), ("bound", "t")):
+            stored = {**spec, "task_budget_root_turn_id": root}
+            db.execute("""
+                INSERT INTO background_tasks(
+                    task_id,user_id,session_id,origin_turn_id,title,goal,status,spec_json,
+                    created_at,updated_at,summary,task_max_llm_calls,task_llm_calls_used
+                ) VALUES (?, 'u','s','t','t','g','succeeded',?,1,2,'result',41,11)
+            """, (key, json.dumps(stored)))
+            db.execute("""
+                INSERT INTO background_task_completion_intents(
+                    task_id, attempt_index, task_json, state, created_at, composed_body
+                ) VALUES (?,0,?, 'processing',1,'reply')
+            """, (key, json.dumps({"spec": stored})))
+
+    command.upgrade(config, "head")
+    store = BackgroundTaskStore(db_path=str(path))
+    bound = await store.get_task("bound")
+    assert bound.spec.agent_run_checkpoint == checkpoint
+    assert bound.spec.budget_root == TaskBudgetRoot("chat", "t")
+    for key in ("missing", "other"):
+        row = await store.get_task(key)
+        assert row.summary == "result" and row.spec.max_iterations == 27
+        assert row.spec.agent_run_checkpoint is None and row.spec.budget_root is None
+        assert row.spec.requires_authorization and not row.spec.allow_memory_lookup
+        with pytest.raises(PermissionError):
+            await row.spec.verify_access()
+    with sqlite3.connect(path) as db:
+        assert db.execute("""
+            SELECT DISTINCT task_max_llm_calls, task_llm_calls_used FROM background_tasks
+        """).fetchall() == [(41, 11)]
+        assert db.execute("""
+            SELECT state, composed_body FROM background_task_completion_intents WHERE task_id='bound'
+        """).fetchone() == ("processing", "reply")
+        assert db.execute("""
+            SELECT DISTINCT state, task_json, composed_body
+            FROM background_task_completion_intents WHERE task_id!='bound'
+        """).fetchall() == [("discarded", "{}", None)]
