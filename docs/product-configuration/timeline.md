@@ -249,8 +249,15 @@ experiences and drafts open at `/timeline/experiences/:id` and
 - Choose a cover from member photos, let Magi choose automatically, or hide
   it. An uploaded cover takes priority by default. Use Organize to upload or
   remove one. Choose chapter photos independently from that chapter's originals.
-  An automatic cover already visible at the start of the first chapter appears
-  only once in the reader. A chapter shows up to two photos before expansion.
+  The reader opens with a short landscape photo above the title and dates.
+  The photo comes from the selected upload or an accessible member. In automatic
+  mode it skips photos already visible in the first chapter. Without a distinct
+  photo, the reader starts with the title. Portraits, very wide photos and
+  small images appear uncropped alongside the title. For landscape photos,
+  use Photo settings to choose the top, center, bottom or side view. This is
+  a device-local choice for that experience and image. It never grants access,
+  edits a record or adds evidence. The list keeps a small thumbnail.
+  Three or more sections have a linked contents row. A chapter shows up to two photos before expansion.
   Open a photo for the original record and a link to its day. Missing or
   inaccessible photos leave the text available. No stock images are used.
 - Organization settings control automatic discovery and model assistance

@@ -4,18 +4,21 @@ import { titleOf } from './Common';
 import { experienceDates } from './dates';
 import { ExperienceHeader, experienceHeaderCoverClass } from './reading';
 import { PhotoButton, ReaderPhoto } from './photos/ReaderPhoto';
-import { photoKey, slotFor, type ExperiencePhotos } from './photos/useExperiencePhotos';
+import { photoKey, type ExperiencePhotos } from './photos/useExperiencePhotos';
 
 export function ExperienceHero({item, photos}: {item: ExperienceDetail; photos: ExperiencePhotos}) {
   const {t, i18n} = useTranslation('app');
-  const {custom, choice, inline: [photo]} = photos.selection(item, 'cover', item.cover_candidates);
-  const first = item.reading_sections[0];
-  const repeated = photo && (!choice || choice === 'auto') && first &&
-    photos.selection(item, slotFor(first.chapter_id), first.images).inline.some(image => image.asset_ref === photo.asset_ref);
+  const image = photos.cover(item);
   const progress = item.status === 'hidden' ? 'hidden' : item.progress;
-  const cover = custom ? <ReaderPhoto asset={custom} size={640} className={experienceHeaderCoverClass} fail={photos.fail}/>
-    : photo && !repeated && <PhotoButton key={photoKey(photo)} item={item} photo={photo} fail={photos.fail} coverClass={experienceHeaderCoverClass}/>;
-  return <ExperienceHeader title={titleOf(item, t('timeline.curate.untitled'))} cover={cover} meta={<>
+  const presentation = {
+    className: experienceHeaderCoverClass,
+    style: image?.side ? { objectFit: 'contain' as const } : { objectPosition: image?.position },
+    onLoad: (event: React.SyntheticEvent<HTMLImageElement>) => image?.measure(event.currentTarget),
+  };
+  const cover = image && (image.photo
+    ? <PhotoButton key={photoKey(image.photo)} item={item} photo={image.photo} fail={photos.fail} cover={presentation}/>
+    : <ReaderPhoto asset={image.asset} size={1280} fail={photos.fail} {...presentation}/>);
+  return <ExperienceHeader title={titleOf(item, t('timeline.curate.untitled'))} cover={cover} side={image?.side} meta={<>
     <time>{experienceDates(item.time_start, item.time_end, i18n.language)}</time>
     <span className="text-primary">{t(`timeline.curate.filters.${progress}`)}</span>
     {item.title_correction_status !== 'uncorrected' && <span>{t(`timeline.find.${item.title_correction_status}`)}</span>}

@@ -13,7 +13,7 @@ import { NearbyMoments } from '@/components/timeline/immersive/NearbyMoments';
 import { HistoryReader } from '@/components/timeline/HistoryReader';
 import { RecordCaption } from '@/components/timeline/RecordCaption';
 import { MemoryEvidenceButton } from '@/components/memory/evidence/MemoryEvidenceButton';
-import { ExperienceChapter } from '@/components/timeline/experiences/reading';
+import { ExperienceChapter, ExperienceContents } from '@/components/timeline/experiences/reading';
 import { ChapterPhotos } from '@/components/timeline/experiences/photos/ReaderPhoto';
 import { slotFor, type ExperiencePhotos } from '@/components/timeline/experiences/photos/useExperiencePhotos';
 import { cn } from '@/lib/utils';
@@ -53,19 +53,16 @@ export function ExperienceReading({item, photos}: {item: ExperienceDetail; photo
   const sections = item.reading_sections.map(group => {
     const chapter = group.chapter_id ? chapters.get(group.chapter_id) : undefined;
     const title = chapter?.title ?? (chapters.size ? t('timeline.readExperience.other') : t('timeline.curate.records', {count:group.count}));
-    return {group, chapter, title};
+    return {group, chapter, title, count: group.count};
   });
   return <div className="divide-y divide-border/60 border-t border-border/60">
     {missing && <p role="status" className="py-3 text-sm text-muted-foreground">{t('timeline.readExperience.missing')}</p>}
-    {sections.length >= 3 && <nav aria-label={t('timeline.readExperience.contents')} className="flex flex-wrap gap-x-5 gap-y-1 py-3">
-      {sections.map(({group, title}, index) => <button key={JSON.stringify(group.chapter_id)} className="py-1 text-sm text-primary hover:underline wrap-anywhere"
-        onClick={() => {
-          const section = positions.current[index];
-          if (!section) return;
-          section.focus({preventScroll:true});
-          positionInReader(section, 'chapter');
-        }}>{title}<span className="ml-1.5 text-xs tabular-nums text-muted-foreground">{group.count}</span></button>)}
-    </nav>}
+    <ExperienceContents sections={sections} onJump={index => {
+      const section = positions.current[index];
+      if (!section) return;
+      section.focus({preventScroll:true});
+      positionInReader(section, 'chapter');
+    }}/>
     {sections.map(({group, chapter, title}, index) =>
       <ChapterSection key={JSON.stringify(group.chapter_id)} anchor={element => {positions.current[index] = element;}}
         group={group} title={title} index={chapter ? index + 1 : undefined} summary={chapter?.summary} reader={reader}/>)}

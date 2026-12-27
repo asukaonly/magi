@@ -3,11 +3,12 @@ import { Check, Images } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { ExperienceDetail, ExperienceImage } from '@/api/modules/timelineExperiences';
 import { Button } from '@/components/ui/button';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import { labelForSource } from '../../immersive/SourceIcon';
 import { photoDate, ReaderPhoto } from './ReaderPhoto';
-import { photoKey, slotFor, sourceKey, type ExperiencePhotos, type PhotoSlot } from './useExperiencePhotos';
+import { coverPositions, photoKey, slotFor, sourceKey, type ExperiencePhotos, type PhotoSlot } from './useExperiencePhotos';
 
 const prefix = 'timeline.readExperience.photos';
 
@@ -41,6 +42,22 @@ export function PhotoPermissions({ photos, candidates }: {
 
 type SettingsProps = { item: ExperienceDetail; photos: ExperiencePhotos };
 
+function CoverFraming({ item, photos }: SettingsProps) {
+  const { t } = useTranslation('app');
+  const cover = photos.cover(item);
+  if (!cover || cover.wide === false) return null;
+  return <div className="space-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="text-xs text-muted-foreground">{t(`${prefix}.framing`)}</span>
+      <SegmentedControl size="sm" label={t(`${prefix}.framing`)} value={cover.position} onChange={cover.frame}
+        options={coverPositions.map(value => ({ value, label: t(`${prefix}.position.${value}`) }))}/>
+    </div>
+    <ReaderPhoto asset={cover.asset} size={1280} fail={photos.fail} onLoad={event => cover.measure(event.currentTarget)}
+      className={cover.side ? 'ml-auto aspect-4/3 w-[34%] rounded-lg object-contain' : 'aspect-[3.75] w-full rounded-lg object-cover'}
+      style={{ objectPosition: cover.side ? 'center' : cover.position }}/>
+  </div>;
+}
+
 export function PhotoSettings({item, photos}: SettingsProps) {
   const { t } = useTranslation('app');
   const titles = new Map(item.chapters.map(c => [c.chapter_id, c.title]));
@@ -61,6 +78,7 @@ export function PhotoSettings({item, photos}: SettingsProps) {
           <Button variant="ghost" size="sm" onClick={photos.retry}>{t('timeline.review.retry')}</Button>
         </div>}
         <Picker item={item} photos={photos} slot="cover" title={t(`${prefix}.cover`)} images={item.cover_candidates}/>
+        <CoverFraming item={item} photos={photos}/>
         {item.reading_sections.map(group => group.images?.length ?
           <Picker key={slotFor(group.chapter_id)} item={item} photos={photos}
             slot={slotFor(group.chapter_id)} images={group.images}

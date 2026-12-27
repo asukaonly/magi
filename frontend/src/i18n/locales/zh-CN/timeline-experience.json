@@ -24,6 +24,13 @@
     "scope": "开启后，这台设备上的所有经历都可以显示该来源中已授权的照片。关闭后立即隐藏。",
     "permission": "显示来自「{{source}}」的照片",
     "cover": "封面",
+    "framing": "封面构图",
+    "position": {
+      "top": "靠上",
+      "center": "居中",
+      "bottom": "靠下",
+      "side": "侧图"
+    },
     "uploaded": "已上传的封面",
     "unassigned": "正文配图",
     "auto": "自动",

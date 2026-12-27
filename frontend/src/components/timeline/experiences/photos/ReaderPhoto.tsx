@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { type ImgHTMLAttributes, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Experience, ExperienceImage } from '@/api/modules/timelineExperiences';
 import { invalidatePrivateResourceUrl } from '@/api/modules/privateResources';
@@ -34,8 +34,9 @@ function subscribeSources(notify: () => void) {
   };
 }
 
-export function ReaderPhoto({ asset, size, className, alt = '', fail }: {
-  asset: string; size?: 256 | 640; className: string; alt?: string; fail: ExperiencePhotos['fail'];
+type ImagePresentation = Pick<ImgHTMLAttributes<HTMLImageElement>, 'onLoad' | 'style'> & { className: string };
+export function ReaderPhoto({ asset, size, alt = '', fail, ...presentation }: ImagePresentation & {
+  asset: string; size?: 256 | 640 | 1280; alt?: string; fail: ExperiencePhotos['fail'];
 }) {
   const ref = size ? `thumbnail://${size}/${asset}` : asset;
   const url = resolveTimelineAssetUrl(ref);
@@ -53,7 +54,7 @@ export function ReaderPhoto({ asset, size, className, alt = '', fail }: {
       }
     };
   }, [ref]);
-  return url ? <ProtectedImage key={revision + ref} src={url} alt={alt} className={className} eager={!size}
+  return url ? <ProtectedImage key={revision + ref} src={url} alt={alt} {...presentation} eager={!size}
     onError={unavailable} onProtectedAccessError={unavailable}/> : null;
 }
 
@@ -61,8 +62,8 @@ export function photoDate(photo: ExperienceImage, language: string) {
   return new Date(photo.timestamp * 1000).toLocaleString(language, {dateStyle: 'medium', timeStyle: 'short'});
 }
 
-export function PhotoButton({ item, photo, fail, coverClass }: {
-  item: Experience; photo: ExperienceImage; fail: ExperiencePhotos['fail']; coverClass?: string;
+export function PhotoButton({ item, photo, fail, cover }: {
+  item: Experience; photo: ExperienceImage; fail: ExperiencePhotos['fail']; cover?: ImagePresentation;
 }) {
   const { t, i18n } = useTranslation('app');
   const date = photoDate(photo, i18n.language);
@@ -74,9 +75,9 @@ export function PhotoButton({ item, photo, fail, coverClass }: {
     </div>
   } trigger={
     <Button variant="ghost" aria-label={label}
-      className={cn('h-auto cursor-zoom-in rounded-lg p-0', coverClass)}>
-      <ReaderPhoto asset={photo.asset_ref} size={640} fail={fail}
-        className={coverClass ? 'size-full rounded-[inherit] object-cover' : experiencePhotoClass}/>
+      className={cn('h-auto cursor-zoom-in rounded-lg p-0', cover && 'size-full rounded-[inherit]')}>
+      <ReaderPhoto asset={photo.asset_ref} size={cover ? 1280 : 640} fail={fail}
+        className={experiencePhotoClass} {...cover}/>
     </Button>
   }>
     <ReaderPhoto asset={photo.asset_ref} className={experiencePreviewClass} alt={label} fail={fail}/>

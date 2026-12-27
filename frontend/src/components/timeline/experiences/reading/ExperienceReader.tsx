@@ -1,5 +1,6 @@
 import { forwardRef, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 
 interface HeadingProps {
@@ -32,16 +33,41 @@ export function ExperienceReader({ children, className }: { children: ReactNode;
   return <div className={cn('mx-auto w-full max-w-[800px]', className)}>{children}</div>;
 }
 
-export function ExperienceHeader({ title, cover, meta, children }: HeadingProps & { children?: ReactNode }) {
+export function ExperienceHeader({ title, cover, meta, children, side }: HeadingProps & {
+  children?: ReactNode;
+  side?: boolean;
+}) {
   return (
-    <header className="flex items-start gap-4 sm:items-center sm:gap-6" data-testid="experience-cover-hero">
+    <header className={cn('@container flex gap-4 sm:gap-5', side ? 'items-start sm:items-center' : 'flex-col')}
+      data-testid="experience-cover-hero">
+      {cover && <div data-cover-layout={side ? 'side' : 'banner'} className={cn('shrink-0 rounded-[10px]',
+        side ? 'order-last aspect-4/3 w-[176px] max-w-[34%]' : 'h-[clamp(132px,29cqw,196px)] w-full')}>
+        {cover}
+      </div>}
       <div className="min-w-0 flex-1">
         <h1 className="font-editorial text-2xl leading-tight font-semibold wrap-anywhere sm:text-3xl">{title}</h1>
         {meta && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">{meta}</div>}
         {children}
       </div>
-      {cover}
     </header>
+  );
+}
+
+export function ExperienceContents({ sections, onJump }: {
+  sections: { title: string; count: number }[];
+  onJump: (index: number) => void;
+}) {
+  const { t } = useTranslation('app');
+  if (sections.length < 3) return null;
+  return (
+    <nav aria-label={t('timeline.readExperience.contents')} className="flex flex-wrap gap-x-5 gap-y-1 py-3">
+      {sections.map(({ title, count }, index) => (
+        <button key={index} type="button" className="py-1 text-sm text-primary hover:underline wrap-anywhere"
+          onClick={() => onJump(index)}>
+          {title}<span className="ml-1.5 text-xs tabular-nums text-muted-foreground">{count}</span>
+        </button>
+      ))}
+    </nav>
   );
 }
 

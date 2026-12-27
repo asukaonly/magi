@@ -24,6 +24,13 @@
     "scope": "Show authorized photos from this source in all experiences on this device. Turning this off hides them immediately.",
     "permission": "Show photos from {{source}}",
     "cover": "Cover",
+    "framing": "Cover framing",
+    "position": {
+      "top": "Top",
+      "center": "Center",
+      "bottom": "Bottom",
+      "side": "Side"
+    },
     "uploaded": "Uploaded cover",
     "unassigned": "Other photos",
     "auto": "Automatic",

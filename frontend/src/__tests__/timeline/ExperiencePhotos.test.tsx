@@ -111,7 +111,7 @@ it('uses an uploaded cover independently, shows a manual attachment, and preserv
   transport.get.mockResolvedValue(response({...demo,user_cover_asset_ref:upload,cover_candidates:[attachment],
     reading_sections:[{...demo.reading_sections[1],images:[attachment]}]}));
   const header = await show();
-  await waitFor(() => expect(issued()).toContain('thumbnail://640/'+upload));
+  await waitFor(() => expect(issued()).toContain('thumbnail://1280/'+upload));
   expect(within(header).queryByRole('button')).toBeNull();
   const thumb = screen.getByRole('button',{name:/Enlarge photo/}).querySelector('img')!;
   await waitFor(() => expect(thumb).toHaveAttribute('src'));
@@ -122,6 +122,45 @@ it('uses an uploaded cover independently, shows a manual attachment, and preserv
   expect(await screen.findByText(other.content_preview)).toBeVisible();
   expect(header.querySelector('img')).toBeInTheDocument();
 });
+
+it('frames a distinct member above the title and clears the entire header image on revocation', async () => {
+  const second = {...photo, event_id:'photo2', asset_ref:'source-object://photo2.'+'f'.repeat(64)};
+  transport.get.mockResolvedValue(response({...demo, source_event_ids:['photo1','photo2'], cover_candidates:[photo,second],
+    reading_sections:[demo.reading_sections[0],{chapter_id:null,count:1,records:[second],images:[second]}]}));
+  const header = await show();
+  expect(header.querySelector('[data-cover-layout]')).toBeNull();
+  await toggle();
+  const image = header.querySelector('img')!;
+  await waitFor(() => expect(issued()).toContain('thumbnail://1280/'+second.asset_ref));
+  expect(issued()).not.toContain('thumbnail://1280/'+photo.asset_ref);
+  expect(issued()).not.toContain(second.asset_ref);
+  expect(header.firstElementChild).toHaveAttribute('data-cover-layout','banner');
+  await userEvent.click(screen.getByRole('button',{name:'Photo settings'}));
+  const controls = within(await screen.findByRole('radiogroup',{name:'Cover framing'}));
+  await userEvent.click(controls.getByRole('radio',{name:'Side'}));
+  expect(header.firstElementChild).toHaveAttribute('data-cover-layout','side');
+  await userEvent.click(controls.getByRole('radio',{name:'Bottom'}));
+  await userEvent.keyboard('{Escape}');
+  expect(image).toHaveStyle({objectPosition:'bottom'});
+  await toggle();
+  expect(header.querySelector('[data-cover-layout]')).toBeNull();
+  await toggle();
+  expect(header.querySelector('img')).toHaveStyle({objectPosition:'bottom'});
+});
+
+it.each([[720,1280],[1280,1280],[420,250],[1280,200]])(
+  'uses a compact uncropped side image for a %ix%i cover', async (width,height) => {
+    transport.get.mockResolvedValue(response({...demo,user_cover_asset_ref:attachment.asset_ref}));
+    const header = await show();
+    const image = header.querySelector('img')!;
+    Object.defineProperties(image,{naturalWidth:{value:width},naturalHeight:{value:height}});
+    fireEvent.load(image);
+    expect(header.firstElementChild).toHaveAttribute('data-cover-layout','side');
+    expect(image).toHaveStyle({objectFit:'contain'});
+    await userEvent.click(screen.getByRole('button',{name:'Photo settings'}));
+    expect(screen.queryByRole('radiogroup',{name:'Cover framing'})).toBeNull();
+  },
+);
 
 it('rejects stale, mismatched and unscoped locators at the API boundary',async () => {
   for (const candidate of [

@@ -2,10 +2,13 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import type { Experience, ExperienceImage } from '@/api/modules/timelineExperiences';
+import type { Experience, ExperienceDetail, ExperienceImage } from '@/api/modules/timelineExperiences';
 import { useTimelineInvalidation } from '@/hooks/useTimelineInvalidation';
 import { centerLocalStorage, centerStorageKey } from '@/runtime/center-storage';
 import { getRuntimeConfig } from '@/runtime/config';
+
+export const coverPositions = ['top', 'center', 'bottom', 'side'] as const;
+type CoverPosition = typeof coverPositions[number];
 
 // These are presentation choices for this device. A saved key is never used as an image URL.
 const settings = z.object({
@@ -14,6 +17,9 @@ const settings = z.object({
     experience: z.string(), slot: z.string(), key: z.string(),
     upload: z.string().nullable(),
   })),
+  frames: z.array(z.object({
+    experience: z.string(), asset: z.string(), position: z.enum(coverPositions),
+  })).optional(),
 });
 type Preferences = z.infer<typeof settings>;
 type PhotoSource = Preferences['sources'][number];
@@ -53,7 +59,8 @@ export function useExperiencePhotos() {
   useTimelineInvalidation(retry);
   const fail = useCallback((ref: string) =>
     setFailed(previous => previous.has(ref) ? previous : new Set(previous).add(ref)), []);
-  const { sources, picks } = useMemo(() => decode(snapshot), [snapshot]);
+  const { sources, picks, frames } = useMemo(() => decode(snapshot), [snapshot]);
+  const [measurement, setMeasurement] = useState<{ asset: string; wide: boolean }>();
   const permissions = new Map(sources.map(s => [sourceKey(s.source, s.connection), s.allowed]));
   const save = (update: (current: Preferences) => Preferences) => {
     if (scope !== centerStorageKey(key)) return;
@@ -86,6 +93,7 @@ export function useExperiencePhotos() {
   };
   const forget = (experience: string) => save(current => ({
     ...current, picks: current.picks.filter(p => p.experience !== experience),
+    frames: current.frames?.filter(frame => frame.experience !== experience),
   }));
   const selection = (item: Experience, slot: PhotoSlot, images?: ExperienceImage[]) => {
     const pool = available(images);
@@ -102,7 +110,34 @@ export function useExperiencePhotos() {
       gallery: chosen.filter(visible), options: pool.filter(visible),
     };
   };
-  return { sources, permissions, permit, selection, select, forget, failed, fail, retry };
+  const cover = (item: ExperienceDetail) => {
+    const { custom, choice, inline } = selection(item, 'cover', item.cover_candidates);
+    let photo = inline.at(0);
+    const first = item.reading_sections[0];
+    if (photo && (!choice || choice === 'auto') && first) {
+      // Prefer a distinct member over repeating the photos immediately below the heading.
+      const opening = selection(item, slotFor(first.chapter_id), first.images).inline;
+      const distinct = item.cover_candidates?.filter(candidate =>
+        !opening.some(image => image.asset_ref === candidate.asset_ref));
+      photo = selection(item, 'cover', distinct).inline.at(0);
+    }
+    const asset = custom ?? photo?.asset_ref;
+    if (!asset) return undefined;
+    const experience = item.experience_id;
+    const position = frames?.find(f => f.experience === experience && f.asset === asset)?.position ?? 'center';
+    const wide = measurement?.asset === asset ? measurement.wide : undefined;
+    const side = wide === false || position === 'side';
+    const measure = ({ naturalWidth: width, naturalHeight: height }: HTMLImageElement) => {
+      const ratio = width / height;
+      setMeasurement({ asset, wide: width >= 640 && ratio >= 1.25 && ratio <= 3.8 });
+    };
+    const frame = (next: CoverPosition) => save(current => ({
+      ...current, frames: [...(current.frames ?? []).filter(f => f.experience !== experience),
+        { experience, asset, position: next }],
+    }));
+    return { asset, photo, side, wide, position, measure, frame };
+  };
+  return { sources, permissions, permit, selection, select, cover, forget, failed, fail, retry };
 }
 
 export type ExperiencePhotos = ReturnType<typeof useExperiencePhotos>;
