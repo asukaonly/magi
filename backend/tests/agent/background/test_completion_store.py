@@ -212,3 +212,34 @@ async def test_cancellation_preserves_effect_receipts_but_never_late_content(run
     assert current.needs_reconciliation
     assert current.result_payload == {"effects": {"applied": 1, "failed_no_effect": 0, "uncertain": 2}}
     assert current.summary is None
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("source", "expected"), [
+    ("user", "medium"), ("manual", "medium"), ("schedule", "low"), ("rule", "low"),
+])
+async def test_attempt_scopes_model_priority_and_deadline(runtime_paths_with_schema, source, expected):
+    from dataclasses import replace
+
+    from magi.agent.background.contracts import BackgroundTaskTriggerSource
+    from magi.agent.execution.task_budget import task_budget_snapshot, task_execution_budget_scope
+    from magi.core.deadline import current_deadline
+    from magi.llm.concurrency_limiter import effective_model_priority
+
+    store = BackgroundTaskStore(db_path=str(runtime_paths_with_schema.background_tasks_db_path))
+    spec = replace(_spec(), trigger_source=BackgroundTaskTriggerSource(source))
+    task = BackgroundTask.new(spec)
+    await store.create_task(task)
+    seen = {}
+
+    async def run_fn(running, _token):
+        async with task_execution_budget_scope():
+            seen.update(task_budget_snapshot())
+        return BackgroundTaskRunResult()
+
+    executor = BackgroundTaskExecutor(default_timeout_seconds=45, store=store, run_fn=run_fn)
+    result = await executor.execute(task, EventCancelToken())
+    assert result.status is BackgroundTaskStatus.SUCCEEDED
+    assert seen["model_priority"] == expected
+    assert seen["deadline_source"] == "background_attempt"
+    assert 0 < seen["remaining_ms"] <= 45_000
+    assert current_deadline() is None and effective_model_priority().name == "HIGH"

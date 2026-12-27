@@ -9,6 +9,10 @@ from dataclasses import dataclass, field
 from typing import AsyncIterator, Callable, Iterator, Protocol
 from uuid import uuid4
 
+from magi.core.deadline import current_deadline
+from magi.llm.concurrency_limiter import effective_model_priority
+
+
 DEFAULT_TASK_MAX_LLM_CALLS = 60
 UNATTENDED_TASK_MAX_LLM_CALLS = 30
 DEFAULT_TASK_MAX_WORKER_LAUNCHES = 8
@@ -355,7 +359,10 @@ def task_budget_snapshot() -> dict[str, int | str]:
         return {}
     frames = _TASK_LLM_RESERVATION_FRAMES.get()
     index = _find_owned_frame(frames, asyncio.current_task())
+    deadline = current_deadline()
     return {
+        "model_priority": effective_model_priority().name.lower(),
+        **({"deadline_source": deadline.source, "remaining_ms": deadline.remaining_ms()} if deadline else {}),
         "root_id": budget.root_turn_id or budget.trace_id,
         "root_call_limit": budget.max_llm_calls,
         "root_charged": budget.llm_calls,

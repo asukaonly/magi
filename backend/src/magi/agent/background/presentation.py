@@ -103,7 +103,7 @@ class BackgroundTaskView(BaseModel):
             spec=BackgroundTaskDetails(
                 user_id=spec.user_id, session_id=spec.session_id, origin_turn_id=spec.origin_turn_id,
                 title=spec.title, goal=display_goal(task), selected_tools=spec.selected_tools,
-                trigger_source=spec.trigger_source, priority=spec.priority, max_iterations=spec.max_iterations,
+                trigger_source=spec.trigger_source, priority=int(spec.model_priority), max_iterations=spec.max_iterations,
                 timeout_seconds=spec.timeout_seconds,
             ),
             status=task.status, attempt_index=task.attempt_index, can_retry=can_retry,

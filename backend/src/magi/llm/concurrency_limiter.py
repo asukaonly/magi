@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import AsyncIterator, Awaitable, Callable, TypeVar
+from typing import AsyncIterator, Awaitable, Callable, Iterator, TypeVar
 from urllib.parse import urlparse
 
 T = TypeVar("T")
@@ -38,6 +39,26 @@ class LLMRequestPriority(IntEnum):
             if normalized in {"low", "background", "maintenance"}:
                 return cls.LOW
         return cls(int(value))
+
+
+_MODEL_PRIORITY: ContextVar[LLMRequestPriority] = ContextVar(
+    "model_priority", default=LLMRequestPriority.HIGH,
+)
+
+
+def effective_model_priority(priority: LLMRequestPriority | str | int | None = None) -> LLMRequestPriority:
+    """Explicit provider options may further defer work but cannot raise its priority."""
+    return max(_MODEL_PRIORITY.get(), LLMRequestPriority.coerce(priority))
+
+
+@contextmanager
+def model_priority_scope(priority: LLMRequestPriority) -> Iterator[None]:
+    """Bind the capacity class for all nested calls in this task, including streams."""
+    token = _MODEL_PRIORITY.set(effective_model_priority(priority))
+    try:
+        yield
+    finally:
+        _MODEL_PRIORITY.reset(token)
 
 
 @dataclass(slots=True)

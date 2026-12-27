@@ -16,6 +16,7 @@ from ..request_budget import ModelWaitExpired, current_model_budget
 from ..concurrency_limiter import (
     LLMConcurrencyLimiter,
     LLMRequestPriority,
+    effective_model_priority,
     get_llm_concurrency_limiter,
 )
 from ..streaming_events import LLMStreamEvent
@@ -368,7 +369,7 @@ class LLMProviderBridge:
         priority: LLMRequestPriority | str | int | None,
         before_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> ProviderResponse:
-        budget = current_model_budget() if LLMRequestPriority.coerce(priority) == LLMRequestPriority.HIGH else None
+        budget = current_model_budget() if effective_model_priority(priority) == LLMRequestPriority.HIGH else None
 
         async def schedule(operation: Callable[[], Awaitable[ProviderResponse]]) -> ProviderResponse:
             return await self._operations._run_with_concurrency_limit(

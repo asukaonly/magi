@@ -2118,6 +2118,12 @@ lineage is reserved for work launched by a parent through the `agent` tool.
 Child environment prompts follow the same clock rule: they carry local date and
 timezone, while exact wall-clock time comes from the resident `current_time`
 tool.
+The executor derives model priority on admission from the persisted source,
+preset and trigger. User-initiated background work runs at medium priority.
+Scheduled, batch and non-interactive origins run at low priority. The provider
+bridge honors this ceiling across nested and streaming calls. Budget snapshots
+include the effective priority and, for a timed attempt, the source and
+remaining milliseconds of the current monotonic deadline.
 Each attempt takes an explicit positive `timeout_seconds` from its target, or
 inherits `agent.background_tasks.default_task_timeout_seconds` (1,800 seconds
 by default). The executor starts one monotonic deadline at the durable running

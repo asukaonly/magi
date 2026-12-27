@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from magi.core.deadline import remaining_seconds
 from magi.core.tool_scope import scoped_tools
+from magi.llm.concurrency_limiter import LLMRequestPriority
 
 from collections.abc import Awaitable, Callable
 from copy import deepcopy
@@ -134,7 +135,6 @@ class BackgroundTaskSpec:
     # trigger_source enum (additive). PR-3 will fold trigger_source into this so
     # chat / scheduler / batch all describe their run the same way.
     trigger: RunTrigger | None = None
-    priority: int = 0
     max_iterations: int = 50
     timeout_seconds: int | None = None
     task_budget_root_turn_id: str | None = None
@@ -176,6 +176,20 @@ class BackgroundTaskSpec:
         if not checkpoint_run_id or checkpoint_run_id != self.run_id:
             raise ValueError("Background checkpoint must match the spec run_id")
 
+    @property
+    def model_priority(self) -> LLMRequestPriority:
+        """Classify live work from its origin without persisting a second priority."""
+        if self.execution_preset in {"batch", "scheduled"} or self.trigger_source is BackgroundTaskTriggerSource.SCHEDULE:
+            return LLMRequestPriority.LOW
+        if self.trigger is not None and self.trigger.priority != "foreground":
+            return LLMRequestPriority.LOW
+        if (
+            self.task_budget_root_turn_id
+            or self.trigger_source in {BackgroundTaskTriggerSource.USER, BackgroundTaskTriggerSource.MANUAL}
+        ):
+            return LLMRequestPriority.MEDIUM
+        return LLMRequestPriority.LOW
+
     async def verify_access(self) -> None:
         """Never resume protected model input using a serialized grant."""
         remaining_seconds()
@@ -209,7 +223,6 @@ class BackgroundTaskSpec:
             "workspace_path": self.workspace_path,
             "trigger_source": self.trigger_source.value,
             "trigger": self.trigger.to_dict() if self.trigger else None,
-            "priority": int(self.priority),
             "max_iterations": int(self.max_iterations),
             "timeout_seconds": (
                 int(self.timeout_seconds) if self.timeout_seconds is not None else None
@@ -262,7 +275,6 @@ class BackgroundTaskSpec:
             trigger=(
                 RunTrigger.from_dict(data["trigger"]) if data.get("trigger") is not None else None
             ),
-            priority=int(data.get("priority") or 0),
             serial_task_ids=tuple(data["serial_task_ids"]),
             max_iterations=data["max_iterations"],
             timeout_seconds=data.get("timeout_seconds"),
