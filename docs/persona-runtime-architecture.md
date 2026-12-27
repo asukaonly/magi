@@ -162,6 +162,33 @@ Long-term relationship depth uses two complementary layers controlled by `state_
    - A user and persona retain all boundaries plus up to five `style` or `shared_moment` items. The prompt can display five, selected from currently governed candidates. A compact protective clause may cross personas for the same user. Invitations, anecdotes and quotes remain private to the pair. See [scope, expiry and editing](./product-configuration/personas.md#scope-and-changes-to-relationship-boundaries).
    - Acceptance time orders scoped replacements. Independent confirmations retain their source identities and wording. Source withdrawal reprojects surviving confirmations. Removing a rule leaves replay barriers without its text. Users can inspect or delete rules on the originating Persona page via `GET /api/personas/{persona_id}/relationship` and `DELETE /api/personas/{persona_id}/relationship/norms/{norm_id}`.
 
+### Reply feedback and learning scope
+
+The [reply feedback contract](./client-server-contract.md#feedback-on-a-chat-reply)
+binds a user's own words to a single assistant bubble. Each post-turn claim
+reads the accepted scope from chat storage before analyzing new or frozen
+batches. A retry never derives authority from a model response.
+
+- `turn` affects the current exchange. The transcript remains visible. Neither
+  the feedback nor its acknowledgement can train the observer or journal.
+  A narrow check also excludes unmistakably local evaluations in ordinary
+  speech, leaving unrelated statements about recent events eligible.
+- `relationship` permits only an explicit, self-contained shared norm from the
+  complete user message. Ambiguous references cannot borrow a meaning from the
+  assistant. Session and date qualifiers still apply. The observer cannot project
+  the feedback into L0 constraints, trust, milestones, user profiles or task
+  preferences. Even protective clauses stay with the selected persona. Other
+  personas can use only independently shareable confirmations.
+- `user` goes through [reviewed L2 communication choices](./memory-system/grounded-claims.md).
+  The post-turn observer cannot write a second copy. Neither durable scope
+  changes the persona definition, enrolls the user in background reflection or
+  turns a single rating into a general character trait.
+
+An agreement rests on its explicit user statement. It is rechecked against
+live source evidence and withdrawn through the existing relationship store.
+A self-review that depends on the response also requires the exact original
+bubble. Its separate validity requirements are described below.
+
 ### Modulator B: Session Micro-State Carryover
 
 Instead of persistent numeric mood/energy/stress dashboards (`EmotionalStateEngine`, now retired), Magi uses lightweight **session micro-state carryover** controlled independently by `state_transition_enabled`:

@@ -293,6 +293,7 @@ class SelfMemory:
         outcome_id: str,
         effect_id: str,
         accepted_at: float | None = None,
+        private_only: bool = False,
     ) -> bool:
         """Apply a validated persona-scoped relationship signal."""
         if not self.enable_evolution or self._growth_engine is None:
@@ -329,7 +330,7 @@ class SelfMemory:
                 effect_kind=f"observer:{effect_id}",
                 source_turn_id=turn_id,
                 source_session_id=session_id,
-                source_event_ids=source_event_ids, now=accepted_at,
+                source_event_ids=source_event_ids, now=accepted_at, private_only=private_only,
             )
             applied = saved is not None
         elif signal == "turning_point":

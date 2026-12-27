@@ -9,6 +9,7 @@ from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from typing import Any
 
+from magi.events.reply_feedback import is_local_reply_critique
 from magi.core.logger import get_logger
 from magi.core.sqlite import sqlite_connection_async
 from magi.llm.background_budget import BackgroundBudgetExceededError
@@ -51,6 +52,33 @@ from .post_turn_outcomes import (
 
 logger = get_logger(__name__)
 _MAX_CONCURRENT_ANALYSES = 2
+
+
+def _eligible_learning_pairs(
+    batch: AttentionBatch, outcomes: tuple[AcceptedConversationOutcome, ...], lease: PostTurnBatchLease,
+) -> tuple[tuple[AcceptedL0AttentionTurn, AcceptedConversationOutcome], ...]:
+    """Apply the accepted learning ceiling before model input and frozen-analysis replay."""
+    receipts = {item.outcome_id: item for item in lease.reply_feedback}
+    pairs = []
+    for turn, outcome in zip(batch, outcomes, strict=True):
+        receipt = receipts.get(outcome.outcome_id)
+        if receipt is not None:
+            # User-wide communication instructions have one owner: governed L2.
+            # A local critique cannot become an attention constraint or change trust.
+            if (
+                receipt.scope != "relationship" or not lease.persona_id or not receipt.message_id
+                or outcome.task_id or outcome.incoming_fact_kind != "user_message"
+            ):
+                continue
+            turn = replace(turn, relationship_feedback=True)
+            outcome = replace(
+                outcome, relationship_feedback=True,
+                source_message_ids=(*outcome.source_message_ids, receipt.message_id),
+            )
+        elif outcome.incoming_fact_kind == "user_message" and is_local_reply_critique(outcome.user_message):
+            continue
+        pairs.append((turn, outcome))
+    return tuple(pairs)
 
 
 class PostTurnBatchProcessor:
@@ -152,7 +180,9 @@ class PostTurnBatchProcessor:
         lease: PostTurnBatchLease,
     ) -> bool:
         expected_epoch: int | None = None
-        active_pairs = tuple(zip(batch, outcomes, strict=True))
+        active_pairs = _eligible_learning_pairs(batch, outcomes, lease)
+        if not active_pairs:
+            return True
         if self._unified_memory is not None:
             expected_epoch = int(self._unified_memory.memory_operation_epoch())
             active_pairs = tuple(
@@ -305,8 +335,9 @@ class PostTurnBatchProcessor:
         if l0_store is not None:
             processed = await l0_store.processed_attention_outcomes(lease.outcome_ids)
             outcome_by_id = {key: value for key, value in outcome_by_id.items() if key not in processed}
+        private = {item.outcome_id for item in outcomes if item.relationship_feedback}
         actions = self._attention.bind_actions(
-            analysis.attention_actions,
+            tuple(action for action in analysis.attention_actions if not private.intersection(action.source_turn_ids)),
             outcome_by_id=outcome_by_id,
             current_attention=current_attention,
         )
@@ -319,7 +350,7 @@ class PostTurnBatchProcessor:
                 actions=actions,
                 expected_revision=expected_revision,
                 last_processed_turn_id=last_source_turn_id,
-                source_texts=(outcome.user_message for outcome in outcomes),
+                source_texts=(outcome.user_message for outcome in outcomes if not outcome.relationship_feedback),
                 source_turn_accepted_at={
                     outcome.source_turn_id: outcome.accepted_at
                     for outcome in outcomes
@@ -346,7 +377,7 @@ class PostTurnBatchProcessor:
                 analysis.turn_analyses[item.outcome_id].session_state_shift,
                 item.source_turn_id, item.source_message_ids,
             )
-            for item in outcomes if item.apply_personality
+            for item in outcomes if item.apply_personality and not item.relationship_feedback
         )
         for outcome in outcomes:
             if (
@@ -369,11 +400,11 @@ class PostTurnBatchProcessor:
                 source_turn_id=outcome.source_turn_id,
                 persona_id=outcome.persona_id,
                 source_message_ids=outcome.source_message_ids,
-                accepted_at=outcome.accepted_at,
+                accepted_at=outcome.accepted_at, relationship_feedback=outcome.relationship_feedback,
             )
             turn_analysis = analysis.turn_analyses[outcome.outcome_id]
             personality_effect = f"personality:{outcome.outcome_id}"
-            if personality_effect not in lease.settled:
+            if not outcome.relationship_feedback and personality_effect not in lease.settled:
                 await self._outbox.ensure_post_turn_lease(lease)
                 await self._process_personality_turn_outcome(request, turn_analysis, milestone_conditions, session_batch)
                 session_batch = ()
@@ -407,8 +438,12 @@ class PostTurnBatchProcessor:
         await self._outbox.ensure_post_turn_lease(lease)
         # Resolve against the still-live accepted scope, including on replay.
         same_owner = all(self._eligible_chat(item, outcomes[0]) for item in outcomes)
-        current = {item.source_turn_id for item in outcomes}
-        links = [link for link in analysis.chat_links if link.source_turn_id in current]
+        current = {item.source_turn_id for item in outcomes if not item.relationship_feedback}
+        private = {item.source_turn_id for item in outcomes if item.relationship_feedback}
+        links = [
+            link for link in analysis.chat_links
+            if link.source_turn_id in current and link.target_turn_id not in private
+        ]
         if same_owner and links and self._unified_memory is not None:
             await self._unified_memory.store_chat_turn_links(
                 user_id=outcomes[0].user_id, session_id=outcomes[0].session_id, links=links,
@@ -534,6 +569,7 @@ class PostTurnBatchProcessor:
                 session_id=request.session_id,
                 turn_id=request.source_turn_id,
                 source_event_ids=request.source_message_ids, accepted_at=request.accepted_at,
+                relationship_feedback=request.relationship_feedback,
                 before_effect=lambda: self._outbox.ensure_post_turn_lease(lease),
             )
         )

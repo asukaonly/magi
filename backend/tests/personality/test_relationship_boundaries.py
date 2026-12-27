@@ -216,3 +216,28 @@ async def test_upgrade_keeps_existing_norm_private_and_editable(tmp_path):
     assert not await effective_relationship_norms(path, user_id="u", persona_id="q")
     await growth.upsert_norm(user_id="u", category="boundary", content="现在可以学我口音了。", now=100)
     assert [n.content for n in await growth.list_norms("u")] == ["现在可以学我口音了。"]
+
+
+@pytest.mark.asyncio
+async def test_private_feedback_cannot_back_an_independent_portable_confirmation(memory):
+    engine = memory._growth_engine
+    text = "以后别拿我的口音开玩笑。"
+    at = datetime.now().timestamp() - 20
+    await engine.upsert_norm(
+        user_id="u", category="boundary", content=text, evidence_text=text,
+        source_session_id="s", source_turn_id="turn-private", source_event_ids=["private-user"],
+        now=at, private_only=True,
+    )
+    assert not await read(memory, at + 1, persona="q")
+    assert await say(memory, text, at + 2, source="public")
+    own = await effective_relationship_norms(
+        engine.db_path, user_id="u", persona_id="p", session_id="s",
+    )
+    other = await effective_relationship_norms(
+        engine.db_path, user_id="u", persona_id="q", session_id="s",
+    )
+    assert len(own[0].source_groups) == 2
+    assert [group[0] for group in other[0].source_groups] == ["turn-public"]
+    assert await engine.forget_norm_sources(["event-public"]) == 1
+    assert not await read(memory, at + 3, persona="q")
+    assert await read(memory, at + 3) == [text]

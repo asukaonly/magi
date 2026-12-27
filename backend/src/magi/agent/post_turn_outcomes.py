@@ -30,6 +30,7 @@ class AcceptedConversationOutcome:
     apply_personality: bool = True
     immediate: bool = False
     batch_id: str | None = None
+    relationship_feedback: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,7 @@ class InteractionRequest:
     persona_id: str | None
     source_message_ids: tuple[str, ...] = ()
     accepted_at: float | None = None
+    relationship_feedback: bool = False
 
 
 def normalize_outcome(
