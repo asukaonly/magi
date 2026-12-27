@@ -139,7 +139,7 @@ def test_child_reasoning_is_bounded_by_parent_and_remaining_escalations() -> Non
 
     parent = ReasoningPolicy.from_preference(ReasoningPreference.AUTO)
     state = ReasoningState.start(parent)
-    assert state.escalate(parent, reason="validation_failed")
+    assert state.escalate(parent, reason="validation_failed", resolve=lambda depth: depth)
     child = resolve_child_reasoning_policy(
         preset=ChildRunPreset.REVIEW,
         parent_policy=parent,
@@ -148,6 +148,11 @@ def test_child_reasoning_is_bounded_by_parent_and_remaining_escalations() -> Non
     assert child.initial_depth is ThinkingDepth.MEDIUM
     assert child.maximum_depth is ThinkingDepth.HIGH
     assert child.max_escalations == 1
+    review = ReasoningState.start(child)
+    assert not review.escalate(child, reason="validation_failed", resolve=lambda _: ThinkingDepth.NONE)
+    assert review.escalation_count == 0
+    assert review.escalate(child, reason="validation_failed", resolve=lambda depth: depth)
+    assert review.effective_depth is ThinkingDepth.HIGH and review.escalation_count == 1
 
 
 def test_child_prompt_separates_stable_rules_from_dynamic_assignment() -> None:
