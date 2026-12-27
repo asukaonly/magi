@@ -35,7 +35,7 @@ from ..model_context_port import ModelContextRunClosedError
 from ..task_budget import TaskBudgetExceeded, prepay_task_llm_calls, release_prepaid_task_llm_calls, task_step_limit
 from .model_capability_flow import FunctionCallingModelCapabilityFlow
 from .required_recall import execute_required_recall, failed_lookup_step
-from .responses import blocked_outcome_message, exhausted_task_outcome
+from .responses import blocked_outcome_message, exhausted_task_outcome, terminal_step_outcome
 from .run_input import AgentRunRequest
 from .run_journal import FunctionCallingRunJournal
 from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
@@ -474,15 +474,7 @@ class FunctionCallingLoopRunner:
                 step_outcome=step_outcome,
                 run_input=run_input,
             )
-        if step_outcome.status == "cancelled":
-            return _build_cancelled_outcome(state, step_outcome)
-        if step_outcome.status == "blocked":
-            return ExecutionOutcome(
-                status="blocked", delivery_status="none", content=step_outcome.content,
-                failure_reason=step_outcome.failure_reason, iterations=step_outcome.iteration,
-                tool_failures=list(state.tool_failures),
-            )
-        return _build_failed_outcome(state, step_outcome)
+        return terminal_step_outcome(state, step_outcome)
 
     async def _evaluate_proposed_final(
         self,
@@ -541,7 +533,7 @@ class FunctionCallingLoopRunner:
         if decision.outcome is CompletionOutcome.COMPLETE:
             if state.review_feedback:
                 step_outcome.content = without_feedback_promises(step_outcome.content)
-            return _build_completed_outcome(state, step_outcome)
+            return terminal_step_outcome(state, step_outcome)
         await emit_stream_event(
             LLMStreamEvent(
                 kind="text_reset",
@@ -769,51 +761,6 @@ class FunctionCallingLoopRunner:
                     control=control,
                 ),
             )
-
-
-def _build_completed_outcome(
-    state: FunctionCallingStepState,
-    step_outcome: FunctionCallingStepOutcome,
-) -> ExecutionOutcome:
-    return ExecutionOutcome(
-        status="completed",
-        content=step_outcome.content,
-        tool_failures=list(state.tool_failures),
-        attachments=list(state.chat_attachments),
-        message_payload=dict(state.message_payload or {}),
-        context_usage=(
-            dict(state.latest_context_usage)
-            if isinstance(state.latest_context_usage, dict)
-            else None
-        ),
-        iterations=step_outcome.iteration,
-    )
-
-
-def _build_cancelled_outcome(
-    state: FunctionCallingStepState,
-    step_outcome: FunctionCallingStepOutcome,
-) -> ExecutionOutcome:
-    return ExecutionOutcome(
-        status="cancelled",
-        content="",
-        tool_failures=list(state.tool_failures),
-        iterations=step_outcome.iteration,
-    )
-
-
-def _build_failed_outcome(
-    state: FunctionCallingStepState,
-    step_outcome: FunctionCallingStepOutcome,
-) -> ExecutionOutcome:
-    return ExecutionOutcome(
-        status="failed",
-        content="",
-        failure_reason=step_outcome.failure_reason,
-        error_text=step_outcome.error_text,
-        tool_failures=list(state.tool_failures),
-        iterations=step_outcome.iteration,
-    )
 
 
 __all__ = ["FunctionCallingLoopRunner"]

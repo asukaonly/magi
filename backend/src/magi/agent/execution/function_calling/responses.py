@@ -13,7 +13,36 @@ from ..action_receipts import action_coverage, receipt_gap
 from ..contracts import CompletionDecision
 from ..evidence import EffectCounts, ToolExecutionEvidence
 from .postprocessor import FunctionCallingPostprocessor, has_reviewed_recall
+from .step_models import FunctionCallingStepOutcome, FunctionCallingStepState
 from .types import ExecutionOutcome, ToolCallResult
+
+
+def terminal_step_outcome(
+    state: FunctionCallingStepState, step: FunctionCallingStepOutcome,
+) -> ExecutionOutcome:
+    """Expose response payloads only for an accepted final answer."""
+    failures = list(state.tool_failures)
+    if step.status == "completed":
+        usage = state.latest_context_usage
+        return ExecutionOutcome(
+            status="completed", content=step.content, iterations=step.iteration,
+            tool_failures=failures, attachments=list(state.chat_attachments),
+            message_payload=dict(state.message_payload or {}),
+            context_usage=dict(usage) if isinstance(usage, dict) else None,
+        )
+    if step.status == "blocked":
+        return ExecutionOutcome(
+            status="blocked", delivery_status="none", content=step.content,
+            failure_reason=step.failure_reason, iterations=step.iteration, tool_failures=failures,
+        )
+    if step.status == "cancelled":
+        return ExecutionOutcome(
+            status="cancelled", content="", iterations=step.iteration, tool_failures=failures,
+        )
+    return ExecutionOutcome(
+        status="failed", content="", failure_reason=step.failure_reason, error_text=step.error_text,
+        iterations=step.iteration, tool_failures=failures,
+    )
 
 
 def exhausted_task_outcome(

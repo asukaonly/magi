@@ -2432,6 +2432,7 @@ metrics.
 - `backend/src/magi/chat/task_agent/persona_boundary.py`
 - `backend/src/magi/agent/execution/function_calling/run_input.py`
 - `backend/src/magi/agent/execution/function_calling/loop_runner.py`
+- `backend/src/magi/agent/execution/function_calling/responses.py` (terminal step projection and local exhaustion receipts)
 - `backend/src/magi/agent/execution/function_calling/model_capability_flow.py`
 - `backend/src/magi/agent/execution/function_calling/run_journal.py`
 - `backend/src/magi/agent/execution/function_calling/step_tool_batch.py`
