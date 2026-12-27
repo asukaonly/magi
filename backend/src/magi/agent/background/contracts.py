@@ -12,7 +12,7 @@ from magi.core.tool_scope import scoped_tools
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.execution.evidence import EffectCounts
 from magi.agent.execution.task_budget import TaskCallUsage
-from magi.llm.concurrency_limiter import LLMRequestPriority
+from magi.core.model_priority import LLMRequestPriority
 
 from collections.abc import Awaitable, Callable
 from copy import deepcopy

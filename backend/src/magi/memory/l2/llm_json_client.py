@@ -11,9 +11,9 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Optional, Protocol, cast
 
 from ...core.logger import get_logger
+from ...core.model_priority import LLMRequestPriority
 from ...llm import (
     LLMProviderBridge,
-    LLMRequestPriority,
     LLMScenario,
     ProviderResponse,
     ScenarioLLMPool,

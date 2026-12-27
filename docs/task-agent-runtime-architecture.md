@@ -2179,7 +2179,9 @@ share their parent's counters without consuming this handoff claim.
 The executor derives model priority on admission from the persisted source,
 preset and trigger. User-initiated background work runs at medium priority.
 Scheduled, batch and non-interactive origins run at low priority. The provider
-bridge honors this ceiling across nested and streaming calls. Budget snapshots
+bridge honors this ceiling across nested and streaming calls. The scheduler
+and executor bind the shared priority context in `core/model_priority.py`.
+Only the provider layer acquires model capacity. Budget snapshots
 include the effective priority and, for a timed attempt, the source and
 remaining milliseconds of the current monotonic deadline.
 Each attempt takes an explicit positive `timeout_seconds` from its target, or

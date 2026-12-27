@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, model_validator
 from enum import Enum
 from urllib.parse import quote
 
+from ..core.deadline import DEFAULT_BACKGROUND_TASK_TIMEOUT_SECONDS
 from .storage_models import StructuredStorageSettings
 from .speech import SpeechSettings
 from .pricing_models import LLMModelCostModel as LLMModelCostModel
@@ -412,7 +413,7 @@ class BackgroundTasksSettings(BaseModel):
         default=2, ge=1, description="Hard cap on simultaneously running tasks."
     )
     default_task_timeout_seconds: int = Field(
-        default=1800,
+        default=DEFAULT_BACKGROUND_TASK_TIMEOUT_SECONDS,
         ge=1,
         description="Wall-clock timeout applied to each attempt.",
     )

@@ -18,11 +18,11 @@ from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import create_engine, event
 
-from ..config.models import BackgroundTasksSettings
 from ..core.async_cleanup import finish_cleanup
 from ..core.container import get_container
+from ..core.deadline import DEFAULT_BACKGROUND_TASK_TIMEOUT_SECONDS
 from ..core.logger import get_logger
-from ..llm.concurrency_limiter import LLMRequestPriority, model_priority_scope
+from ..core.model_priority import LLMRequestPriority, model_priority_scope
 from .contracts import (
     ScheduleDefinition,
     ScheduleConflictError,
@@ -97,9 +97,11 @@ class SchedulerService:
         runtime_dir: str | Path,
         repository: ScheduleRepository | None = None,
         target_ready: Callable[[ScheduledTargetType], bool] | None = None,
-        agent_timeout_seconds: int | None = None,
+        agent_timeout_seconds: int = DEFAULT_BACKGROUND_TASK_TIMEOUT_SECONDS,
     ) -> None:
-        self._agent_timeout = agent_timeout_seconds or BackgroundTasksSettings().default_task_timeout_seconds
+        if agent_timeout_seconds <= 0:
+            raise ValueError("Scheduled task timeout must be positive")
+        self._agent_timeout = agent_timeout_seconds
         self._target_ready = target_ready or (lambda _target: True)
         self._db_path = Path(db_path).expanduser()
         self._runtime_dir = Path(runtime_dir).expanduser()

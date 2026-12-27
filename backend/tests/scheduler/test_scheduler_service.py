@@ -1083,9 +1083,15 @@ async def test_capability_lost_between_handler_and_dispatch_rearms_only_when_rea
     finally:
         await service.stop()
 
+
+def test_scheduler_rejects_nonpositive_attempt_timeout(tmp_path):
+    with pytest.raises(ValueError, match="timeout must be positive"):
+        SchedulerService(db_path=tmp_path / "scheduler.db", runtime_dir=tmp_path, agent_timeout_seconds=0)
+
+
 @pytest.mark.asyncio
 async def test_scheduler_model_capacity_tracks_manual_and_automatic_work(tmp_path):
-    from magi.llm.concurrency_limiter import LLMRequestPriority, effective_model_priority
+    from magi.core.model_priority import LLMRequestPriority, effective_model_priority
 
     observed = []
 

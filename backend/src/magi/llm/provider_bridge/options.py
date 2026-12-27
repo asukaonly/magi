@@ -26,7 +26,8 @@ from .cache_policy import (
     vendor_supports_cache_marker,
 )
 from ...utils.model_context_messages import dynamic_context_start_index
-from ..concurrency_limiter import LLMConcurrencyLimiter, LLMRequestPriority, effective_model_priority
+from ...core.model_priority import LLMRequestPriority, effective_model_priority
+from ..concurrency_limiter import LLMConcurrencyLimiter
 from ..reasoning_dialect import (
     ANTHROPIC_THINKING_BUDGETS,
     ReasoningDialect,

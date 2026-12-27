@@ -28,7 +28,7 @@ import structlog
 from magi.control.cancel import CancelToken, EventCancelToken
 from magi.core.deadline import Deadline
 from magi.llm.background_budget import unattended_model_scope
-from magi.llm.concurrency_limiter import model_priority_scope
+from magi.core.model_priority import model_priority_scope
 from ..execution.failures import execution_failure_code
 from .contracts import (
     BackgroundTask,

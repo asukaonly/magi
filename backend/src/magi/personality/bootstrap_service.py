@@ -20,7 +20,8 @@ from ..config.models import LLMScenario
 from ..core.logger import get_logger
 from ..i18n import llm_language_label, t
 from .communication import ConversationLanguage
-from ..llm import LLMProviderBridge, LLMRequestPriority
+from ..core.model_priority import LLMRequestPriority
+from ..llm import LLMProviderBridge
 from ..llm.provider import get_scenario_llm_pool
 from ..memory.history_imports.import_contracts import HISTORY_IMPORT_SOURCE
 from ..memory.privacy_filter import (

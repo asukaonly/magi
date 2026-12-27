@@ -9,7 +9,8 @@ from typing import Any
 from uuid import uuid4
 
 from ...core.sqlite import sqlite_connection_async
-from ...llm import LLMProviderBridge, LLMRequestPriority, LLMScenario
+from ...core.model_priority import LLMRequestPriority
+from ...llm import LLMProviderBridge, LLMScenario
 from ...llm.background_budget import get_background_llm_budget_guard
 from ..application_errors import MemoryApplicationError
 from ..evidence import USER_VISIBLE_L1_RETRIEVAL_SCOPES

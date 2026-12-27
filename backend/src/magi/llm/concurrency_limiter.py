@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, contextmanager
-from contextvars import Context, ContextVar
+from contextlib import asynccontextmanager
+from contextvars import Context
 from dataclasses import dataclass, field
-from enum import IntEnum
-from typing import AsyncIterator, Awaitable, Callable, Iterator, TypeVar
+from typing import AsyncIterator, Awaitable, Callable, TypeVar
 from urllib.parse import urlparse
 
 from ..core.logger import get_logger
+from ..core.model_priority import LLMRequestPriority
 
 T = TypeVar("T")
 logger = get_logger(__name__)
@@ -22,50 +22,6 @@ _MAX_RESERVATION_SECONDS = 5.0
 _MAX_ANTICIPATION_SECONDS = 10.0
 _BACKGROUND_RECHECK_SECONDS = 0.2
 _BACKGROUND_PROBE_IDLE_SECONDS = 5 * _BACKGROUND_RECHECK_SECONDS
-
-
-class LLMRequestPriority(IntEnum):
-    """Priority class for model-capacity scheduling."""
-
-    HIGH = 0
-    MEDIUM = 1
-    LOW = 2
-
-    @classmethod
-    def coerce(cls, value: "LLMRequestPriority | str | int | None") -> "LLMRequestPriority":
-        if value is None:
-            return cls.HIGH
-        if isinstance(value, cls):
-            return value
-        if isinstance(value, str):
-            normalized = value.strip().lower()
-            if normalized in {"high", "foreground", "interactive"}:
-                return cls.HIGH
-            if normalized in {"medium", "normal", "manual"}:
-                return cls.MEDIUM
-            if normalized in {"low", "background", "maintenance"}:
-                return cls.LOW
-        return cls(int(value))
-
-
-_MODEL_PRIORITY: ContextVar[LLMRequestPriority] = ContextVar(
-    "model_priority", default=LLMRequestPriority.HIGH,
-)
-
-
-def effective_model_priority(priority: LLMRequestPriority | str | int | None = None) -> LLMRequestPriority:
-    """Explicit provider options may further defer work but cannot raise its priority."""
-    return max(_MODEL_PRIORITY.get(), LLMRequestPriority.coerce(priority))
-
-
-@contextmanager
-def model_priority_scope(priority: LLMRequestPriority) -> Iterator[None]:
-    """Bind the capacity class for all nested calls in this task, including streams."""
-    token = _MODEL_PRIORITY.set(effective_model_priority(priority))
-    try:
-        yield
-    finally:
-        _MODEL_PRIORITY.reset(token)
 
 
 @dataclass(slots=True)

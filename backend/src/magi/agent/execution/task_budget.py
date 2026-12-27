@@ -10,7 +10,7 @@ from typing import AsyncIterator, Callable, Iterator, Protocol
 from uuid import uuid4
 
 from magi.core.deadline import current_deadline
-from magi.llm.concurrency_limiter import effective_model_priority
+from magi.core.model_priority import effective_model_priority
 
 from ..budget_root import TaskBudgetRoot
 

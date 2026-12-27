@@ -8,7 +8,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from ...llm import LLMProviderBridge, LLMRequestPriority
+from ...core.model_priority import LLMRequestPriority
+from ...llm import LLMProviderBridge
 from ..model_egress import MemoryModelEgress
 from .models import TemporalEvidencePack
 from .temporal_language import render_temporal_summary_system_prompt

@@ -11,7 +11,7 @@ from typing import Any
 
 from magi.core.logger import get_logger
 from magi.llm.background_budget import BackgroundBudgetExceededError
-from magi.llm.concurrency_limiter import LLMRequestPriority
+from magi.core.model_priority import LLMRequestPriority
 from magi.memory.chat_turn_links import ChatTurnLink
 from magi.memory.post_turn_history import PostTurnHistory
 from magi.memory.privacy_filter import is_local_llm_endpoint

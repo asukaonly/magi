@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 from magi.core.deadline import current_deadline
+from magi.core.model_priority import LLMRequestPriority, effective_model_priority
 from ..background_budget import BackgroundBudgetExceededError, attribute_model_work
 from ..base import LLMAdapter
 from ..output_limit import OutputLimitReached
@@ -17,8 +18,6 @@ from ..request_budget import ModelWaitExpired, current_model_budget
 from ..concurrency_limiter import (
     ForegroundReservation,
     LLMConcurrencyLimiter,
-    LLMRequestPriority,
-    effective_model_priority,
     get_llm_concurrency_limiter,
 )
 from ..streaming_events import LLMStreamEvent

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...llm import LLMRequestPriority
+from ...core.model_priority import LLMRequestPriority
 
 _CHAT_SOURCE = "chat"
 

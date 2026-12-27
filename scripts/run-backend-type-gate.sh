@@ -93,6 +93,7 @@ TYPE_GATE_FILES=(
   magi/i18n/__init__.py
   magi/context/summary_generation.py
   magi/core/deadline.py
+  magi/core/model_priority.py
   magi/llm/window_budget.py
   magi/chat/cleanup_plan.py
   magi/chat/service.py

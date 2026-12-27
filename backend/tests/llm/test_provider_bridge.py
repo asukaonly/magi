@@ -17,7 +17,7 @@ from magi.config.models import (
 )
 from magi.llm.base import LLMAdapter
 from magi.llm.anthropic import AnthropicAdapter
-from magi.llm.concurrency_limiter import LLMRequestPriority, effective_model_priority, model_priority_scope
+from magi.core.model_priority import LLMRequestPriority, effective_model_priority, model_priority_scope
 from magi.llm.openai import OpenAIAdapter
 from magi.llm.provider_bridge import LLMProviderBridge, ProviderToolCall
 from magi.llm.provider_bridge import _with_trace_previews

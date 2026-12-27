@@ -9,7 +9,8 @@ import time
 from typing import Any
 
 from ...i18n import llm_language_label
-from ...llm import LLMProviderBridge, LLMRequestPriority, LLMScenario, ScenarioLLMPool
+from ...core.model_priority import LLMRequestPriority
+from ...llm import LLMProviderBridge, LLMScenario, ScenarioLLMPool
 from .episodic_evidence import EpisodicEvidencePackMixin
 from .episodic_prompts import EPISODIC_SUMMARY_OUTPUT_SCHEMA, EPISODIC_SUMMARY_SYSTEM_PROMPT
 from .model_recipient import SummaryModelRecipient

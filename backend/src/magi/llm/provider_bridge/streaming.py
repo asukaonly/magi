@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Dict, List, Optional, cast
 
 from ..streaming_events import LLMStreamEvent, emit_stream_event
-from ..concurrency_limiter import LLMRequestPriority
+from ...core.model_priority import LLMRequestPriority
 from .streaming_core import ProviderBridgeStreamingHostProtocol, ThinkTagScrubber
 from .tool_streaming import ProviderBridgeToolStreamingMixin
 from .billing import capture_billing_context

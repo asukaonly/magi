@@ -7,7 +7,7 @@ from magi_plugin_sdk.run_trigger import RunTrigger
 
 from magi.agent.budget_root import TaskBudgetRoot
 from magi.agent.background.contracts import BackgroundTaskSpec, BackgroundTaskTriggerSource
-from magi.llm.concurrency_limiter import LLMRequestPriority
+from magi.core.model_priority import LLMRequestPriority
 
 
 @pytest.mark.parametrize("with_trigger", [False, True])

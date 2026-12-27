@@ -12,6 +12,8 @@ from typing import TypeVar
 
 _T = TypeVar("_T")
 
+DEFAULT_BACKGROUND_TASK_TIMEOUT_SECONDS = 1800
+
 
 @dataclass(frozen=True, slots=True)
 class Deadline:
