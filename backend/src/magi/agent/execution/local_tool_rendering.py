@@ -79,8 +79,8 @@ def render_file_page(data: dict[str, Any], *, max_chars: int) -> ObservedPage:
     visible = text[:max(0, max_chars - len(header) - 180)]
     end = start + len(visible.encode(data.get("encoding") or "utf-8"))
     shortened = len(visible) < len(text)
-    complete = not shortened and data.get("is_complete") is True
-    note = f"Bytes {offset}..{end} (end exclusive)."
+    complete = not shortened and data.get("is_complete") is True and end == data.get("total_size")
+    note = f"Complete file ({end} bytes)." if complete and offset == 0 else f"Bytes {offset}..{end} (end exclusive)."
     if not complete:
         note += f" Read a partial file. Continue with offset={end}."
     if shortened:
