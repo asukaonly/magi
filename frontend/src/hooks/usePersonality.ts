@@ -26,7 +26,8 @@ import type { LanguageCode } from '@/api/modules/config';
 import { isPersonaConflict, persistCustomPersona, persistPersonaEdit, requirePersonaSnapshot } from '@/components/personality/authoring/persistCustomPersona';
 import { useSettingsPersonaDraft, type SettingsPersonaCreation } from '@/components/personality/authoring/useSettingsPersonaDraft';
 import { useDraftUndo, type DraftCheckpoint } from '@/components/personality/authoring/useDraftUndo';
-import { copyPersonaDraft } from '@/components/personality/authoring/settingsPersonaDraft';
+import { copyPersonaDraft, otherAuthoringMode } from '@/components/personality/authoring/settingsPersonaDraft';
+import { isFreeform } from '@/components/personality/authoring/freeform';
 import { handleError } from '@/utils/error-handler';
 import { formatPersonaValidationIssues, validatePersonalityConfig } from '@/utils/personaValidation';
 
@@ -75,9 +76,11 @@ export interface UsePersonalityReturn {
 
   creation: SettingsPersonaCreation | null;
   hasNewDraft: boolean;
+  hasAlternate: boolean;
 
   // Actions
   patch: (fn: (draft: PersonalityConfig) => void) => void;
+  switchAuthoringMode: () => void;
   restoreDraft: (checkpoint: DraftCheckpoint) => void;
   canUndo: boolean;
   undo: () => void;
@@ -191,12 +194,15 @@ export function usePersonality(
   ]));
   const authoredFields = creation?.draft.authoredFields;
   const copy = creation?.draft.copy;
+  const alternate = creation ? creation.draft.alternate?.config : baseline.current && edits.read(selectedId)?.alternate;
 
   const retainEdit = useCallback((next: PersonalityConfig) => {
     const saved = baseline.current;
     if (!saved || saved.id !== view.current.id) return;
-    edits.write(saved.id, personaChanged(next, saved.config)
-      ? { revision: saved.revision, presentation: saved.presentation, original: saved.config, config: next }
+    const previous = configRef.current;
+    const other = isFreeform(previous) !== isFreeform(next) ? previous : edits.read(saved.id)?.alternate;
+    edits.write(saved.id, other || personaChanged(next, saved.config)
+      ? { revision: saved.revision, presentation: saved.presentation, original: saved.config, config: next, alternate: other }
       : null);
   }, [edits]);
 
@@ -213,6 +219,13 @@ export function usePersonality(
     remember({ config: configRef.current, authoredFields });
     applyDraft(checkpoint);
   }, [applyDraft, authoredFields, remember]);
+
+  const switchAuthoringMode = () => {
+    if (generating || loading || savePending.current || (!creation && !baseline.current)) return;
+    const next = otherAuthoringMode(config, alternate ?? undefined,
+      baseline.current?.presentation.is_builtin ?? Boolean(copy?.bindSubject));
+    if (next) restoreDraft({ config: next });
+  };
 
   const undo = useCallback(() => {
     const prior = pop();
@@ -402,7 +415,7 @@ export function usePersonality(
         const detail = await persistCustomPersona({
           personaId: source.personaId,
           config: submitted,
-          referenceDossier: origin?.referenceDossier,
+          referenceDossier: isFreeform(submitted) ? undefined : origin?.referenceDossier,
           locale,
           revision: source.revision,
         });
@@ -427,8 +440,9 @@ export function usePersonality(
         const { updated_at: revision, config: next } = detail;
         baseline.current = { id: selected.id, revision, config: next,
           presentation: presentationSchema.parse(detail), referenceDossier: readReferenceDossier(detail.reference_dossier) };
+        edits.write(selected.id, null);
         if (configRef.current === submitted) setConfig(next);
-        retainEdit(configRef.current);
+        else retainEdit(configRef.current);
         setConflict(false);
         setDetailError(false);
         toast.success(t('personality.saveSuccess'));
@@ -446,7 +460,7 @@ export function usePersonality(
       savePending.current = false;
       if (isCurrent()) setSaving(false);
     }
-  }, [authoringLocale, beginRequest, conflict, creation, discardDraft, generating, isNewMode,
+  }, [authoringLocale, beginRequest, conflict, creation, discardDraft, edits, generating, isNewMode,
     loadList, loading, pendingDescription, retainEdit, setConfig, setSelectedId, t]);
 
   const switchPersonality = useCallback(async () => {
@@ -562,12 +576,14 @@ export function usePersonality(
     generating,
     creation,
     hasNewDraft,
+    hasAlternate: Boolean(alternate),
     switching,
     selectedInfo,
     switchPrompt,
 
     // Actions
     patch,
+    switchAuthoringMode,
     restoreDraft,
     canUndo,
     undo,

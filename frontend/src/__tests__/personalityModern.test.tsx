@@ -99,6 +99,8 @@ const buildHookState = (overrides: Partial<Record<string, unknown>> = {}) => ({
   generating: false,
   creation: null,
   hasNewDraft: false,
+  hasAlternate: false,
+  switchAuthoringMode: vi.fn(),
   switching: false,
   selectedInfo: { id: 'uuid-seven', name: '七号', displayName: '七号', subtitle: '嘴硬有梗，熟悉后会开始护短' },
   switchPrompt: null,
@@ -192,6 +194,7 @@ describe('PersonalityModern', () => {
 
     expect(createCard).toBeInTheDocument();
     expect(createCard).toHaveClass('bg-primary/10');
+    expect(screen.getByRole('radio', { name: 'personality.freeform.write' })).toBeEnabled();
     expect(screen.getByTestId('persona-custom-generate')).toBeDisabled();
     expect(within(createCard).queryByText('personality.current')).not.toBeInTheDocument();
     expect(createCard.querySelectorAll('.lucide-check')).toHaveLength(0);

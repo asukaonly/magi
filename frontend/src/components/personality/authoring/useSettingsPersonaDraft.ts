@@ -3,6 +3,7 @@ import type { LanguageCode } from '@/api/modules/config';
 import type { PersonalityConfig } from '@/api/modules/personas';
 import type { GeneratedPersonaDraft, PersonaCreationDraft } from './personaCreationModel';
 import { createPersonaDraftStore } from './personaDraftStore';
+import { isFreeform } from './freeform';
 import {
   applySettingsGeneration, editSettingsPersona, newSettingsPersonaDraft, resetSettingsDescription,
   settingsPersonaDraftSchema, type SettingsPersonaDraft,
@@ -51,14 +52,14 @@ export function useSettingsPersonaDraft(applyForm: (config: PersonalityConfig) =
   const edit = useCallback((config: PersonalityConfig, locale: LanguageCode, restoredFields?: string[]) => {
     const current = active.current;
     if (!current) return;
-    publish(restoredFields ? { ...current, config, authoredFields: restoredFields }
-      : editSettingsPersona(current, config, locale));
+    publish(editSettingsPersona(current, config, locale, restoredFields));
   }, [publish]);
 
   const id = draft?.creation.draftId;
   const onCreationDraftChange = useCallback((next: PersonaCreationDraft | null) => {
     const current = active.current;
-    if (!current || id !== current.creation.draftId || !next || next.personaId !== current.creation.personaId) return;
+    if (!current || isFreeform(current.config) || id !== current.creation.draftId ||
+        !next || next.personaId !== current.creation.personaId) return;
     publish({
       ...current,
       creation: { ...next, authoringLocale: current.creation.authoringLocale ?? next.authoringLocale },
@@ -67,7 +68,7 @@ export function useSettingsPersonaDraft(applyForm: (config: PersonalityConfig) =
 
   const onGenerated = useCallback((result: GeneratedPersonaDraft) => {
     const current = active.current;
-    if (!current || id !== current.creation.draftId) return;
+    if (!current || isFreeform(current.config) || id !== current.creation.draftId) return;
     const next = applySettingsGeneration(current, result);
     publish(next);
     applyForm(next.config);

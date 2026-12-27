@@ -15,6 +15,9 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { FieldRow } from '@/components/ui/field-row';
+import { Textarea } from '@/components/ui/textarea';
+import { FREEFORM_LIMIT, isFreeform } from './personality/authoring/freeform';
 import type {
   ClosenessGrowth,
   PersonaRegister,
@@ -220,6 +223,7 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
 
   const situationalShifts = config.situational_shifts || [];
   const closenessGrowth = normalizeClosenessGrowth(config.closeness_growth);
+  const freeform = isFreeform(config);
 
   const updateRegister = (key: (typeof REGISTER_KEYS)[number], next: PersonaRegister) => {
     patch((draft) => {
@@ -230,7 +234,7 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
   const renderBasicProfile = (defaultOpen = true) => (
     <Section
       title={t('personality.sections.basicProfile')}
-      description={t('personality.sectionDescriptions.basicProfile')}
+      description={freeform ? undefined : t('personality.sectionDescriptions.basicProfile')}
       defaultOpen={defaultOpen}
     >
       <div className="grid gap-3 md:grid-cols-2">
@@ -240,7 +244,8 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
           {nameActions}
         </div>
         <div className="flex flex-col gap-1.5">
-          <FieldLabel htmlFor={fieldId + '-description'} label={t('personality.fields.description')} help={t('personality.fieldHelp.description')} />
+          <FieldLabel htmlFor={fieldId + '-description'} label={t('personality.fields.description')}
+            help={freeform ? undefined : t('personality.fieldHelp.description')} />
           <Input id={fieldId + '-description'} value={config.description} onChange={(event) => patch((draft) => { draft.description = event.target.value; })} />
         </div>
         {onAvatarUpload && (
@@ -578,6 +583,31 @@ const PersonalityDetailEditor: React.FC<PersonalityDetailEditorProps> = ({
       </div>
     </Section>
   );
+
+  if (freeform) {
+    const text = config.identity_core.identity_statement;
+    const length = Array.from(text).length;
+    return (
+      <div className="space-y-3 pr-1">
+        {renderBasicProfile()}
+        <FieldRow
+          className="rounded-md bg-background/60 px-3 py-3"
+          label={<span className="flex items-center justify-between gap-3">
+            {t('personality.fields.freeformPrompt')}
+            <span aria-hidden className="text-xs font-normal tabular-nums text-muted-foreground">{length} / {FREEFORM_LIMIT}</span>
+          </span>}
+          hint={t('personality.freeform.hint')}
+          error={length > FREEFORM_LIMIT ? t('personality.validationIssues.freeformLength') : undefined}
+        >
+          {attrs => <Textarea {...attrs} rows={10} density="comfortable" className="min-h-48 resize-y"
+            value={text} placeholder={t('personality.freeform.placeholder')}
+            onChange={event => patch(draft => { draft.identity_core.identity_statement = event.target.value; })}
+          />}
+        </FieldRow>
+        {renderAppearance()}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-3 pr-1">

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { DEFAULT_PERSONALITY_CONFIG, personalityConfigSchema, type PersonalityConfig } from '@/api/modules/personas';
 import type { LanguageCode } from '@/api/modules/config';
 import { isRecord } from '@/utils/value-guards';
+import { createFreeformPersona, isFreeform } from './freeform';
 import { bindDisplayName, type PersonaBaseline } from './personaPresentation';
 import {
   createEmptyCreationDraft, creationDraftSchema, customPersonaDraftSchema,
@@ -10,15 +11,20 @@ import {
 
 const blank = { ...DEFAULT_PERSONALITY_CONFIG, name: '' };
 
-export const settingsPersonaDraftSchema = z.object({
+const authoringFormSchema = z.object({
   creation: creationDraftSchema,
   config: personalityConfigSchema,
   authoredFields: z.array(z.string()),
-  copy: z.object({ originalName: z.string(), initialName: z.string(), bindSubject: z.boolean() }).optional(),
   origin: customPersonaDraftSchema.pick({
     originalDescription: true, intent: true, referenceDossier: true,
   }).optional(),
 });
+
+export const settingsPersonaDraftSchema = authoringFormSchema.extend({
+  alternate: authoringFormSchema.optional(),
+  copy: z.object({ originalName: z.string(), initialName: z.string(), bindSubject: z.boolean() }).optional(),
+}).refine(({ alternate, config, creation }) => !alternate ||
+  (creation.personaId === alternate.creation.personaId && isFreeform(config) !== isFreeform(alternate.config)));
 
 export type SettingsPersonaDraft = z.infer<typeof settingsPersonaDraftSchema>;
 
@@ -36,6 +42,21 @@ export function copyPersonaDraft(baseline: PersonaBaseline, source: PersonalityC
     creation: { ...createEmptyCreationDraft(), authoringLocale: baseline.presentation.locale },
     config, authoredFields: [], copy: { originalName: source.name, initialName: name, bindSubject },
   };
+}
+
+/** Share the visible profile, never infer structured behavior from a prompt. */
+export function otherAuthoringMode(
+  current: PersonalityConfig, alternate: PersonalityConfig | undefined, bindSubject: boolean,
+): PersonalityConfig | undefined {
+  if (!isFreeform(current)) {
+    const text = alternate && isFreeform(alternate) ? alternate.identity_core.identity_statement : '';
+    return createFreeformPersona(current.name, text, current);
+  }
+  if (!alternate || isFreeform(alternate)) return undefined;
+  const restored = structuredClone(alternate);
+  if (current.name) bindDisplayName(restored, restored.name, current.name, bindSubject);
+  return { ...restored, name: current.name, description: current.description, avatar: current.avatar,
+    appearance_prompt: current.appearance_prompt };
 }
 
 // Lists are edited as one field. Editing one register must leave its siblings generatable.
@@ -64,20 +85,29 @@ function overlay(
 }
 
 export function editSettingsPersona(
-  draft: SettingsPersonaDraft, config: PersonalityConfig, locale: LanguageCode,
+  draft: SettingsPersonaDraft, config: PersonalityConfig, locale: LanguageCode, restoredFields?: string[],
 ): SettingsPersonaDraft {
-  const fields = new Set(draft.authoredFields);
-  markChanges(draft.config, config, draft.origin ? undefined : blank, fields);
+  let form = draft;
+  if (isFreeform(config) !== isFreeform(draft.config)) {
+    // A pending description, research choices and accepted sources belong to the structured draft.
+    const { alternate, copy, ...previous } = draft;
+    const restored = alternate ?? {
+      config, authoredFields: [], creation: resetSettingsDescription(draft).creation,
+    };
+    form = { ...restored, alternate: previous, copy };
+  }
+  const fields = new Set(form.authoredFields);
+  if (!restoredFields) markChanges(form.config, config, form.origin ? undefined : blank, fields);
   return {
-    ...draft,
-    creation: { ...draft.creation, authoringLocale: draft.creation.authoringLocale ?? locale },
+    ...form,
+    creation: { ...form.creation, authoringLocale: form.creation.authoringLocale ?? draft.creation.authoringLocale ?? locale },
     config,
-    authoredFields: [...fields],
+    authoredFields: restoredFields ?? [...fields],
   };
 }
 
 export function authoredGenerationInput(draft: SettingsPersonaDraft): PersonalityConfig | undefined {
-  if (!draft.authoredFields.length) return undefined;
+  if (isFreeform(draft.config) || !draft.authoredFields.length) return undefined;
   return personalityConfigSchema.parse(overlay(blank, draft.config, new Set(draft.authoredFields)));
 }
 

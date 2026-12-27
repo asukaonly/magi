@@ -6469,7 +6469,17 @@
     "current": "Current",
     "creating": "Creating",
     "newPersonality": "New Personality",
-    "newPersonalityDesc": "Fill in the profile by hand or generate a draft to edit.",
+    "newPersonalityDesc": "Generate a draft, fill in the fields, or paste a complete persona prompt.",
+    "freeform": {
+      "mode": "Authoring method",
+      "assisted": "Generate or fill in fields",
+      "structured": "Edit fields",
+      "write": "Write or paste",
+      "required": "Enter a name and a persona prompt to try chatting or save.",
+      "placeholder": "Write or paste the full persona prompt here in any format.",
+      "hint": "Magi uses your text directly without generating a draft. General rules and permissions for tools and memory stay in effect.",
+      "switchHint": "Switch freely before saving. Saving keeps only the current draft."
+    },
     "pendingDescription": "Generate a draft or clear the description. Your manual edits will stay.",
     "draftReady": "Save this persona to make it available in the list.",
     "switching": "Switching...",
@@ -6515,6 +6525,7 @@
       "description": "Description (card summary)",
       "avatar": "Avatar",
       "identityStatement": "Identity Statement",
+      "freeformPrompt": "Persona prompt",
       "valuesLoved": "Likes",
       "valuesRejected": "Dislikes",
       "attentionBiases": "Attention Biases",
@@ -6618,6 +6629,7 @@
       "expertMissing": "Optional refinements: {{fields}}"
     },
     "validationIssues": {
+      "freeformLength": "The persona prompt cannot exceed 12,000 characters",
       "situationalShiftCount": "at least one situational shift",
       "situationalShiftShape": "complete situational shifts",
       "seriousClampRequired": "at least one serious-moment style clamp",

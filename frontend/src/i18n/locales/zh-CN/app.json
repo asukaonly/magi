@@ -6467,7 +6467,17 @@
     "current": "当前生效",
     "creating": "新建中",
     "newPersonality": "新人格",
-    "newPersonalityDesc": "可以直接填写档案，也可以先生成再调整。",
+    "newPersonalityDesc": "可以先生成草稿、分项填写，或直接粘贴整份人格设定。",
+    "freeform": {
+      "mode": "编写方式",
+      "assisted": "生成或分项填写",
+      "structured": "分项填写",
+      "write": "自己写或粘贴",
+      "required": "填写名称和人格原文后即可试聊或保存。",
+      "placeholder": "在这里写下或粘贴完整的人格设定，格式不限。",
+      "hint": "原文直接用作人格设定，无需生成。通用规则、工具和记忆权限保持不变。",
+      "switchHint": "保存前可来回切换。保存后只保留当前稿。"
+    },
     "pendingDescription": "请先生成草稿或清除描述。手填内容会保留。",
     "draftReady": "保存后可在列表中切换到这个人格。",
     "switching": "切换中...",
@@ -6513,6 +6523,7 @@
       "description": "描述（卡片摘要）",
       "avatar": "头像",
       "identityStatement": "身份陈述",
+      "freeformPrompt": "人格原文",
       "valuesLoved": "喜欢什么",
       "valuesRejected": "讨厌什么",
       "attentionBiases": "注意力偏好",
@@ -6616,6 +6627,7 @@
       "expertMissing": "可继续完善：{{fields}}"
     },
     "validationIssues": {
+      "freeformLength": "人格原文不能超过 12,000 个字符",
       "situationalShiftCount": "至少一条情境变化",
       "situationalShiftShape": "完整的情境变化",
       "seriousClampRequired": "至少一条严肃场景收敛规则",

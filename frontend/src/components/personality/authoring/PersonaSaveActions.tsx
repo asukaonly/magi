@@ -10,6 +10,7 @@ import type { PersonaBaseline, PersonaEditImpact } from './personaPresentation';
 interface SaveActions {
   baseline: PersonaBaseline | null;
   impact?: PersonaEditImpact;
+  hasAlternate: boolean;
   disabled: boolean;
   busy: boolean;
   saving: boolean;
@@ -32,7 +33,7 @@ export function IdentityImpact({ baseline, impact }: Pick<SaveActions, 'baseline
 
 /** Keep the same identity by default. A copy always starts a new unsaved form. */
 export function PersonaSaveActions({
-  baseline, impact, disabled, busy, saving, canCopy, occupied, onCopy, save, reload,
+  baseline, impact, hasAlternate, disabled, busy, saving, canCopy, occupied, onCopy, save, reload,
 }: SaveActions) {
   const { t } = useTranslation('app');
   const [action, setAction] = useState<'save' | 'copy' | 'discard'>();
@@ -55,7 +56,7 @@ export function PersonaSaveActions({
 
   return <>
     {copyButton}
-    {baseline && (impact ? (
+    {baseline && (impact || hasAlternate ? (
       <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setAction('discard')}>
         {t('personality.identity.discard')}
       </Button>

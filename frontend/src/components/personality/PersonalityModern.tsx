@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { InlineLoadError } from '@/components/ui/inline-load-error';
 import { ProtectedImage } from '@/components/media/ProtectedImage';
 import type { LanguageCode } from '@/api/modules/config';
@@ -18,6 +19,7 @@ import { editImpact, mentionsPreviousName } from './authoring/personaPresentatio
 import { PersonaReferenceSources } from './authoring/PersonaReferenceSources';
 import { PersonaWorkbench } from './trial/PersonaWorkbench';
 import { SettingsPersonaCreator } from './authoring/SettingsPersonaCreator';
+import { isFreeform } from './authoring/freeform';
 import {
   Dialog,
   DialogContent,
@@ -68,6 +70,8 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
     generating,
     creation,
     hasNewDraft,
+    hasAlternate,
+    switchAuthoringMode,
     switching,
     selectedInfo,
     switchPrompt,
@@ -99,6 +103,8 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
   }, [selectedId, avatarValue]);
 
   const busy = generating || uploadingAvatar || saving || loading;
+  const freeform = isFreeform(config);
+  const allowGeneration = creation && !creation.draft.copy;
   const impact = baseline && canSavePersona ? editImpact(baseline, config) : undefined;
   const detailHeader = React.useRef<HTMLDivElement>(null);
   const acceptedRevision = creation?.draft.origin ? creation.draft.creation.revision : null;
@@ -111,7 +117,10 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
     ? (config.name || t('personality.newPersonality'))
     : (config.name || selectedInfo?.displayName || t('personality.title'));
   let detailDescription = config.description || selectedInfo?.subtitle || t('settings.personalityDesc');
-  if (creation) {
+  if (freeform && missingFields.length) {
+    detailDescription = config.name.trim() && config.identity_core.identity_statement.trim()
+      ? missingFields[0] : t('personality.freeform.required');
+  } else if (creation) {
     if (creation.draft.creation.description.trim()) detailDescription = t('personality.pendingDescription');
     else if (missingFields.length && creation.draft.authoredFields.length) {
       detailDescription = t('personality.validation.missing', { fields: missingFields.join(', ') });
@@ -346,7 +355,8 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
                 ) : null}
                 <PersonaSaveActions key={selectedId + '/' + baseline?.revision}
                   baseline={baseline} busy={busy} saving={saving} impact={impact}
-                  disabled={!canSavePersona || busy || conflict} save={save} reload={reload}
+                  hasAlternate={hasAlternate} disabled={!canSavePersona || busy || conflict || Boolean(missingFields.length)}
+                  save={save} reload={reload}
                   canCopy={!missingFields.length} occupied={hasNewDraft} onCopy={copyPersonality}
                 />
                 {!isNewMode && (
@@ -374,6 +384,7 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
               )}
             </p>}
             {baseline && hasNewDraft && <p className="text-xs text-muted-foreground">{t('personality.identity.occupied')}</p>}
+            {hasAlternate && <p className="text-xs text-muted-foreground">{t('personality.freeform.switchHint')}</p>}
           </section>
           {loading ? (
             <div className="flex min-h-[360px] items-center justify-center rounded-lg bg-[hsl(var(--settings-shell-elevated)/0.42)]">
@@ -386,7 +397,20 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
               draft={{ config, authoredFields: creation?.draft.authoredFields }} baseline={baseline}
               blocked={busy || conflict || Boolean(missingFields.length || creation?.draft.creation.description.trim())}
               missingFields={missingFields} busy={busy} undo={undo} canUndo={canUndo} restoreDraft={restoreDraft}>
-              {creation && !creation.draft.copy && (
+              {(!freeform || hasAlternate) && (
+                <SegmentedControl
+                  label={t('personality.freeform.mode')}
+                  value={freeform ? 'freeform' : 'structured'}
+                  options={[
+                    { value: 'structured', label: t(allowGeneration ? 'personality.freeform.assisted' : 'personality.freeform.structured') },
+                    { value: 'freeform', label: t('personality.freeform.write') },
+                  ]}
+                  onChange={switchAuthoringMode}
+                  disabled={busy}
+                  size="sm"
+                />
+              )}
+              {allowGeneration && !freeform && (
                 <SettingsPersonaCreator
                   key={creation.draft.creation.draftId}
                   session={creation}
@@ -402,9 +426,9 @@ const PersonalityModern: React.FC<PersonalityModernProps> = ({ embedded = false,
                   <PersonaThoughts key={selectedId} personaId={selectedId} canDiscuss={selectedId === currentId} />
                 </>
               ) : null}
-              <fieldset disabled={isNewMode && (generating || saving)} className="min-w-0 pt-1">
+              <fieldset disabled={generating || saving} className="min-w-0 pt-1">
                 <PersonalityDetailEditor
-                  key={creation?.draft.creation.revision ?? selectedId}
+                  key={(creation?.draft.creation.revision ?? selectedId) + '/' + freeform}
                   config={config}
                   nameActions={baseline && (
                     <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">

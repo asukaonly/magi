@@ -2,13 +2,15 @@ import { z } from 'zod';
 import { presentationSchema } from './personaPresentation';
 import { personalityConfigSchema } from '@/api/modules/personas';
 import { centerSessionStorage, centerStorageKey } from '@/runtime/center-storage';
+import { isFreeform } from './freeform';
 
 export const editDraftSchema = z.object({
   revision: z.number().nonnegative(),
   original: personalityConfigSchema,
   presentation: presentationSchema,
   config: personalityConfigSchema,
-});
+  alternate: personalityConfigSchema.optional(),
+}).refine(({ alternate, config }) => !alternate || isFreeform(config) !== isFreeform(alternate));
 
 /** Cache only typed drafts for this center and content epoch, never provider settings. */
 export function createPersonaDraftStore<T>(schema: z.ZodType<T>, area: string) {

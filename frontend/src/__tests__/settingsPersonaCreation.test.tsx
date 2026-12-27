@@ -6,6 +6,7 @@ import {
 } from '@/api/modules/personas';
 import { usePersonaConfirmation } from '@/components/onboarding/usePersonaConfirmation';
 import PersonalityModern from '@/components/personality/PersonalityModern';
+import { createFreeformPersona, FREEFORM_LIMIT } from '@/components/personality/authoring/freeform';
 
 vi.mock('react-i18next', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-i18next')>(),
@@ -64,6 +65,148 @@ function describeDraft(text: string) {
 }
 const nameField = () => screen.getByRole('textbox', { name: 'personality.fields.name' });
 const save = () => screen.getByTestId('personality-save');
+const promptField = () => screen.getByRole('textbox', { name: 'personality.fields.freeformPrompt' });
+const chooseMethod = (key: string) => fireEvent.click(screen.getByRole('radio', { name: 'personality.freeform.' + key }));
+
+describe('settings persona prompt editing', () => {
+  beforeEach(() => sessionStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('creates directly from multiline text, counts code points and never truncates an oversized paste', async () => {
+    const { create, generate, resolve, verify } = setupApis();
+    const first = render(<PersonalityModern embedded authoringLocale="en" />);
+    await openCreation();
+    chooseMethod('write');
+    expect(screen.queryByTestId('persona-custom-generate')).toBeNull();
+    expect(screen.queryByText('personality.sections.identityCore')).toBeNull();
+    expect(screen.queryByText('personality.sections.registers')).toBeNull();
+    fireEvent.change(nameField(), { target: { value: 'Aster' } });
+    fireEvent.change(promptField(), { target: { value: '  \n ' } });
+    expect(save()).toBeDisabled();
+    const full = '🌻'.repeat(FREEFORM_LIMIT);
+    fireEvent.change(promptField(), { target: { value: full + 'x' } });
+    expect(promptField()).toHaveValue(full + 'x');
+    expect(screen.getByRole('alert')).toHaveTextContent('personality.validationIssues.freeformLength');
+    expect(save()).toBeDisabled();
+    fireEvent.change(promptField(), { target: { value: full } });
+    expect(screen.getByText('12000 / 12000')).toBeInTheDocument();
+    expect(save()).toBeEnabled();
+    const text = '  # Aster\n\n- 嗨！🌻\n    Indented.   \n';
+    fireEvent.change(promptField(), { target: { value: text } });
+    first.unmount();
+    render(<PersonalityModern embedded authoringLocale="zh" />);
+    await openCreation();
+    expect(promptField()).toHaveValue(text);
+    fireEvent.click(save());
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    const request = create.mock.calls[0][0];
+    expect(request.locale).toBe('en');
+    expect(JSON.parse(request.config_json)).toEqual(createFreeformPersona('Aster', text));
+    expect(request.reference_dossier).toBeUndefined();
+    await waitFor(() => expect(screen.queryByText('personality.discardDraft')).toBeNull());
+    expect(promptField()).toHaveValue(text);
+    expect(screen.queryByRole('radiogroup', { name: 'personality.freeform.mode' })).toBeNull();
+    for (const call of [generate, resolve, verify]) expect(call).not.toHaveBeenCalled();
+  });
+
+  it('keeps generated fields and pending instructions separate from a handwritten replacement', async () => {
+    const { create, generate } = setupApis();
+    const generated = { ...config, description: 'Rail enthusiast', appearance_prompt: 'Blue cap' };
+    generate.mockResolvedValue({ success: true, message: 'ok', data: generated, reference_dossier: dossier });
+    const first = render(<PersonalityModern embedded authoringLocale="en" />);
+    await openCreation();
+    describeDraft('Likes trains');
+    await screen.findByRole('heading', { name: 'Aster' });
+    fireEvent.click(screen.getByText('Likes trains'));
+    fireEvent.change(screen.getByTestId('persona-custom-description'), { target: { value: 'Pending idea' } });
+    expect(save()).toBeDisabled();
+    chooseMethod('write');
+    expect(promptField()).toHaveValue('');
+    expect(screen.queryByTestId('persona-custom-description')).toBeNull();
+    fireEvent.change(promptField(), { target: { value: 'An entirely different persona.' } });
+    fireEvent.change(nameField(), { target: { value: 'New name' } });
+    expect(save()).toBeEnabled();
+    first.unmount();
+    render(<PersonalityModern embedded authoringLocale="zh" />);
+    await openCreation();
+    chooseMethod('assisted');
+    expect(nameField()).toHaveValue('New name');
+    expect(screen.getByTestId('persona-custom-description')).toHaveValue('Pending idea');
+    fireEvent.click(screen.getByText('personality.sections.identityCore'));
+    expect(screen.getByRole('textbox', { name: 'personality.fields.identityStatement' })).toHaveValue('An observer');
+    chooseMethod('write');
+    expect(promptField()).toHaveValue('An entirely different persona.');
+    fireEvent.click(save());
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(JSON.parse(create.mock.calls[0][0].config_json)).toEqual(
+      createFreeformPersona('New name', 'An entirely different persona.', generated));
+    expect(create.mock.calls[0][0].reference_dossier).toBeUndefined();
+    expect(generate).toHaveBeenCalledOnce();
+  });
+
+  it('never sends an inactive prompt to the generation workflow or overwrites it on acceptance', async () => {
+    const { resolve, generate } = setupApis();
+    render(<PersonalityModern embedded authoringLocale="en" />);
+    await openCreation();
+    chooseMethod('write');
+    fireEvent.change(nameField(), { target: { value: 'Jules' } });
+    const text = 'An unpublished prompt';
+    fireEvent.change(promptField(), { target: { value: text } });
+    chooseMethod('assisted');
+    describeDraft('Enjoys radios');
+    await waitFor(() => expect(generate).toHaveBeenCalledOnce());
+    expect(generate.mock.calls[0][0].current_config?.name).toBe('Jules');
+    expect(JSON.stringify(resolve.mock.calls)).not.toContain(text);
+    expect(JSON.stringify(generate.mock.calls)).not.toContain(text);
+    chooseMethod('write');
+    expect(promptField()).toHaveValue(text);
+  });
+
+  it('resumes both unsaved variants and edits or copies the saved prompt without changing its text on rename', async () => {
+    const { create } = setupApis();
+    const update = vi.spyOn(personasApi, 'update').mockImplementation(async (id, request) => ({
+      success: true, message: 'ok', data: {
+        ...record, persona_id: id, updated_at: 3, config: JSON.parse(request.config_json!),
+      },
+    }));
+    const first = render(<PersonalityModern embedded authoringLocale="zh" />);
+    await screen.findByRole('heading', { name: 'Current' });
+    fireEvent.click(screen.getByText('personality.sections.identityCore'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'personality.fields.identityStatement' }),
+      { target: { value: 'Pending edit' } });
+    chooseMethod('write');
+    expect(save()).toBeDisabled();
+    const text = 'Current listens.\n\n  Quietly. ';
+    fireEvent.change(promptField(), { target: { value: text } });
+    first.unmount();
+    render(<PersonalityModern embedded authoringLocale="en" />);
+    await screen.findByRole('heading', { name: 'Current' });
+    expect(promptField()).toHaveValue(text);
+    chooseMethod('structured');
+    fireEvent.click(screen.getByText('personality.sections.identityCore'));
+    expect(screen.getByRole('textbox', { name: 'personality.fields.identityStatement' })).toHaveValue('Pending edit');
+    chooseMethod('write');
+    expect(promptField()).toHaveValue(text);
+    fireEvent.click(save());
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('personality.identity.saveConfirm'));
+    await waitFor(() => expect(screen.queryByText('personality.freeform.switchHint')).toBeNull());
+    expect(update).toHaveBeenCalledWith('active', expect.objectContaining({
+      presentation_locale: 'zh', expected_updated_at: 2,
+    }));
+    expect(JSON.parse(update.mock.calls[0][1].config_json!)).toEqual(createFreeformPersona('Current', text));
+    fireEvent.change(promptField(), { target: { value: text + 'A new line.' } });
+    fireEvent.click(screen.getByText('personality.identity.copy'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'personality.identity.newName' }), { target: { value: 'Copy' } });
+    fireEvent.click(screen.getByText('personality.identity.copyConfirm'));
+    expect(promptField()).toHaveValue(text + 'A new line.');
+    expect(screen.queryByTestId('persona-custom-generate')).toBeNull();
+    fireEvent.click(save());
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    expect(create.mock.calls[0][0].persona_id).not.toBe('active');
+    expect(JSON.parse(create.mock.calls[0][0].config_json)).toEqual(createFreeformPersona('Copy', text + 'A new line.'));
+  });
+});
 
 describe('settings persona creation', () => {
   beforeEach(() => sessionStorage.clear());
@@ -255,6 +398,7 @@ describe('settings persona creation', () => {
     describeDraft('A patient observer');
     await screen.findByText('personaPreview.generationStages.dynamics');
     expect(screen.getByTestId('persona-custom-generate')).toBeDisabled();
+    expect(screen.getByRole('radio', { name: 'personality.freeform.write' })).toBeDisabled();
     expect(nameField()).toBeDisabled();
     fireEvent.click(screen.getByText('Current', { selector: 'span' }));
     await openCreation();
