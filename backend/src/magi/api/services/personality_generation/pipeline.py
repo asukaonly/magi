@@ -31,8 +31,10 @@ from .reference import (
     _merge_reference_profile_with_dossier,
     _run_reference_profile_stage,
     _run_reference_research_stage,
+    _validate_reference_selection,
 )
 from .reference_guard import ensure_reference_boundaries
+from .reference_review import build_reference_review
 from .runtime import logger
 from .stage_pipeline import (
     _record_completed_generation_stage,
@@ -101,6 +103,7 @@ async def generate_personality_config_result(
     fetch_port: Optional[ReferenceFetchPort] = None,
 ) -> PersonalityGenerationResult:
     """Generate personality configuration through staged LLM calls."""
+    _validate_reference_selection(intent)
     stage_status: list[dict[str, str]] = []
     resolved_target_language = _resolve_generation_target_language(
         description,
@@ -133,6 +136,7 @@ async def generate_personality_config_result(
         grounded_profile = _merge_reference_profile_with_dossier(
             reference_profile,
             reference_dossier,
+            intent,
         )
         _record_completed_generation_stage(
             stage_status,
@@ -162,6 +166,7 @@ async def generate_personality_config_result(
             target_language=context.target_language,
             intent=context.intent,
             reference_dossier=reference_dossier,
+            reference_profile=grounded_profile,
         )
     except json.JSONDecodeError as exc:
         logger.error(
@@ -181,6 +186,7 @@ def _build_personality_generation_result(
     target_language: str,
     intent: Optional[PersonaGenerationIntentModel] = None,
     reference_dossier: Optional[ReferenceDossier] = None,
+    reference_profile: Optional[dict[str, Any]] = None,
 ) -> PersonalityGenerationResult:
     data = normalize_generated_personality_payload(
         _runtime_payload_from_combined(combined),
@@ -193,7 +199,7 @@ def _build_personality_generation_result(
     return PersonalityGenerationResult(
         config=config,
         stages=_stage_reports(status_by_id),
-        reference_dossier=reference_dossier,
+        reference_dossier=build_reference_review(reference_dossier, reference_profile, config, target_language),
     )
 
 

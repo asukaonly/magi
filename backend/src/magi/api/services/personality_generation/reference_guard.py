@@ -64,26 +64,32 @@ def reference_boundary_findings(
     """Identify direct self-claims and invented personal history before publication."""
     if not is_person_reference(intent) or intent is None or intent.reference is None:
         return []
-    name = unicodedata.normalize("NFKC", intent.reference.name).casefold()
-    english_name = r"\s*".join(re.escape(part) for part in name.split())
-    name = re.sub(r"\s+", "", name)
-    if not name:
+    names = [
+        unicodedata.normalize("NFKC", name).casefold().strip().lstrip("@")
+        for name in [intent.reference.name, *intent.reference.aliases]
+        if name.strip().lstrip("@")
+    ]
+    if not names:
         return ["The real-person reference must have an identifiable name."]
-    escaped = re.escape(name)
+    compact_names = {re.sub(r"\s+", "", name) for name in names}
+    escaped = "@?(?:" + "|".join(re.escape(name) for name in compact_names) + ")"
+    english_name = "@?(?:" + "|".join(
+        r"\s*".join(re.escape(part) for part in name.split()) for name in names
+    ) + ")"
     identity = re.compile(
         rf"(?:我(?:就|正|便)?是|我叫|我乃|这里是|本人是|自称(?:为)?|扮演|冒充){escaped}"
         rf"|以{escaped}的?身份"
         rf"|(?<!不是)(?<!并非){escaped}(?:本人|本尊|亲自|官方账号)"
     )
     english_identity = re.compile(
-        rf"\b(?:i am|i['’]m|my name is|this is|pretend to be|impersonate)\s+"
+        rf"\b(?:i am|i['’]m|my name is|this is|i personally know|pretend to be|impersonate)\s+"
         rf"(?:the real\s+)?[\"“]?{english_name}(?![a-z0-9_])"
     )
     findings: list[str] = []
     for field, text in _draft_texts(payload):
         compact = re.sub(r"""[\s"'“”‘’「」《》]+""", "", text)
         if (
-            (field == "name" and compact.strip("@") == name.strip("@"))
+            (field == "name" and compact.strip("@") in compact_names)
             or identity.search(compact)
             or english_identity.search(text)
             or _PERSONAL_CLAIM.search(text)
