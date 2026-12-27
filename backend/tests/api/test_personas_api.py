@@ -952,3 +952,46 @@ async def test_relationship_turning_points_follow_the_user_and_surviving_evidenc
         await forget_persona_growth_sources(paths.growth_db_path, ("a2",))
         assert not await reached("alice") and await reached("bob")
         assert (await growth._get_all_stats())["total_milestones"] == 1
+
+
+def test_public_reference_checked_after_manual_overlays_and_retained_on_edit(tmp_path, monkeypatch) -> None:
+    from magi.api.routes import _PUBLIC_ROUTE_METHODS, _build_public_router
+
+    repo = PersonaRepository(str(tmp_path / "persona_registry.db"))
+    monkeypatch.setattr(personas_module, "_get_repo", lambda: repo)
+    app = FastAPI()
+    app.include_router(_build_public_router(personas_router, _PUBLIC_ROUTE_METHODS["personas"]))
+    dossier = {
+        "reference_fingerprint": "reviewed-identity",
+        "research_level": "none", "grounding_status": "disabled", "identity_status": "unverified",
+        "canonical_identity": {
+            "name": "Alex Example", "aliases": ["A. Example"], "source_kind": "public_person_reference",
+        },
+    }
+    copied = json.dumps({**json.loads(_SAMPLE_CONFIG), "description": "My name is Alex Example."})
+    with TestClient(app) as client:
+        bad = client.post("/", json={"config_json": copied, "reference_dossier": dossier})
+        assert bad.status_code == 422
+        assert bad.json()["detail"]["error_code"] == "PERSONA_REFERENCE_CHECK_FAILED"
+        original = client.post("/", json={"config_json": _SAMPLE_CONFIG, "reference_dossier": dossier})
+        assert original.status_code == 201, original.text
+        initial = original.json()["data"]
+        url = "/" + initial["persona_id"]
+        version = {"expected_updated_at": initial["updated_at"]}
+        for edit in ({"name": "A. Example"}, {"config_json": copied}):
+            bad = client.put(url, json={**version, **edit})
+            assert bad.status_code == 422, bad.text
+            assert bad.json()["detail"]["error_code"] == "PERSONA_REFERENCE_CHECK_FAILED"
+            assert client.get(url).json()["data"] == initial
+        saved = client.put(url, json={**version, "name": "New Name"})
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["data"]["reference_dossier"]["canonical_identity"]["name"] == "Alex Example"
+        assert saved.json()["data"]["persona_id"] == initial["persona_id"]
+        # Independent originals do not inherit reference restrictions.
+        detached = client.post("/", json={"config_json": copied, "slug": "original"})
+        assert detached.status_code == 201
+        other = detached.json()["data"]
+        retroactive = client.put("/" + other["persona_id"], json={
+            "expected_updated_at": other["updated_at"], "reference_dossier": dossier,
+        })
+        assert retroactive.status_code == 422

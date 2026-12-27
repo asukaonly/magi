@@ -26,6 +26,10 @@ from ... import i18n as core_i18n
 from ...personality.persona_seed import list_seed_previews, seed_builtin_personas
 from ...personality.turn_planner import resolve_closeness_stage
 from ...utils.runtime import get_runtime_paths
+from ..services.personality_generation.reference_guard import (
+    ReferenceGenerationError,
+    ensure_public_reference_boundaries,
+)
 from .personality_config_schemas import PersonalityConfigModel
 
 logger = get_logger(__name__)
@@ -262,10 +266,12 @@ async def _restore_previous_persona_safely(
 
 # ---- endpoints ----
 
-def _validate_authoring_payload(request: Request, data: object) -> None:
+def _validate_authoring_payload(request: Request, data: object) -> dict[str, Any]:
     try:
         config = _AuthoredPersonaConfig.model_validate(data, strict=True)
-        require_persona_minimum(config.model_dump(exclude_unset=True))
+        validated = config.model_dump(exclude_unset=True)
+        require_persona_minimum(validated)
+        return validated
     except (ValidationError, IncompletePersonaError) as exc:
         raise HTTPException(
             status_code=422,
@@ -277,7 +283,7 @@ def _validate_authoring_payload(request: Request, data: object) -> None:
         ) from exc
 
 
-def _validate_authored_config(request: Request, config_json: str, name: str | None = None) -> None:
+def _validate_authored_config(request: Request, config_json: str, name: str | None = None) -> dict[str, Any]:
     try:
         data = json.loads(config_json)
     except json.JSONDecodeError:
@@ -291,7 +297,14 @@ def _validate_authored_config(request: Request, config_json: str, name: str | No
         ) from None
     if name is not None and isinstance(data, dict):
         data["name"] = name
-    _validate_authoring_payload(request, data)
+    return _validate_authoring_payload(request, data)
+
+
+def _validate_linked_identity(data: dict[str, Any], dossier: ReferenceDossier | None) -> None:
+    try:
+        ensure_public_reference_boundaries(data, dossier.canonical_identity if dossier else None)
+    except ReferenceGenerationError as exc:
+        raise HTTPException(status_code=422, detail={"message": str(exc), "error_code": exc.code}) from exc
 
 
 @personas_router.get("/", response_model=PersonaListResponse)
@@ -395,7 +408,8 @@ async def create_persona(request: Request, payload: PersonaCreateRequest):
     """Create a new custom persona."""
     repo = _get_repo()
     await repo.init()
-    _validate_authored_config(request, payload.config_json)
+    data = _validate_authored_config(request, payload.config_json)
+    _validate_linked_identity(data, payload.reference_dossier)
     try:
         persona_id = await repo.create(
             config_json=payload.config_json,
@@ -435,7 +449,7 @@ async def get_persona(request: Request, persona_id: str, include_deleted: bool =
 
 
 async def _update_persona_snapshot(
-    repo: PersonaRepository, persona_id: str, payload: PersonaUpdateRequest,
+    repo: PersonaRepository, persona_id: str, payload: PersonaUpdateRequest, data: dict[str, Any] | None,
 ) -> tuple[PersonaRecord, ReferenceDossier | None]:
     from ...agent.runtime import TaskAgentType
     from ...core.runtime_bindings import get_optional_agent_runtime
@@ -461,9 +475,19 @@ async def _update_persona_snapshot(
             await refresh(committed)
 
         try:
-            if active:
-                if (await repo.get(persona_id)).updated_at != payload.expected_updated_at:
+            needs_review = data is not None or payload.name is not None or payload.reference_dossier is not None
+            if active or needs_review:
+                current, linked = await repo.get_snapshot(persona_id)
+                if current.updated_at != payload.expected_updated_at:
                     raise PersonaConflictError("Persona changed; reload its current snapshot")
+                if "reference_dossier" in payload.model_fields_set:
+                    linked = payload.reference_dossier
+                if linked is not None and needs_review:
+                    proposed = data if data is not None else current.config.to_dict()
+                    if payload.name is not None:
+                        proposed["name"] = payload.name
+                    _validate_linked_identity(proposed, linked)
+            if active:
                 runtime = get_optional_agent_runtime()
                 if runtime is not None:
                     manager = runtime.get_task_agent_manager()
@@ -496,8 +520,9 @@ async def update_persona(request: Request, persona_id: str, payload: PersonaUpda
     """Update mutable fields of an existing persona."""
     if payload.expected_updated_at is None:
         raise HTTPException(status_code=428, detail="Persona snapshot version is required")
+    data = None
     if payload.config_json is not None:
-        _validate_authored_config(request, payload.config_json, payload.name)
+        data = _validate_authored_config(request, payload.config_json, payload.name)
     elif payload.name is not None and not payload.name.strip():
         raise HTTPException(
             status_code=422,
@@ -510,7 +535,9 @@ async def update_persona(request: Request, persona_id: str, payload: PersonaUpda
     repo = _get_repo()
     await repo.init()
     try:
-        record, reference_dossier = await _update_persona_snapshot(repo, persona_id, payload)
+        record, reference_dossier = await _update_persona_snapshot(repo, persona_id, payload, data)
+    except HTTPException:
+        raise
     except PersonaConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except KeyError:
