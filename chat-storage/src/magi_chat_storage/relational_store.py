@@ -332,6 +332,13 @@ class RelationalChatRepository:
     async def reset_model_context(self, *, session_id: str) -> None:
         return await self._model_context.reset_model_context(session_id=session_id)
 
+    async def claim_task_continuation(
+        self, *, root_turn_id: str, user_id: str, session_id: str, run_id: str,
+    ) -> bool:
+        return await self._execution_budgets.claim_task_continuation(
+            root_turn_id=root_turn_id, user_id=user_id, session_id=session_id, run_id=run_id,
+        )
+
     async def ensure_task_execution_budget(
         self, *, root_turn_id: str, max_llm_calls: int, max_worker_launches: int,
     ) -> tuple[int, int, int, int]:

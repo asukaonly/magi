@@ -2132,6 +2132,15 @@ lineage is reserved for work launched by a parent through the `agent` tool.
 Child environment prompts follow the same clock rule: they carry local date and
 timezone, while exact wall-clock time comes from the resident `current_time`
 tool.
+A detached chat has a deterministic local task identity per root. At the
+start of execution the host checks current authorization and the snapshot
+origin, then consumes a single-use claim in the chat budget transaction.
+Only one device can run that checkpoint. Waiting for an answer retains this
+attempt. A cancelled or failed checkpoint cannot be retried from the task
+list, including when a commit or dispatch acknowledgement was lost. The
+terminal receipt remains available for human review. Ordinary child branches
+share their parent's counters without consuming this handoff claim.
+
 The executor derives model priority on admission from the persisted source,
 preset and trigger. User-initiated background work runs at medium priority.
 Scheduled, batch and non-interactive origins run at low priority. The provider

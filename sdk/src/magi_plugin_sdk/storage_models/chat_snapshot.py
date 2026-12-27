@@ -306,6 +306,7 @@ class RunConsumedEventsSnapshot(ChatSnapshotRecord):
 
 class TaskExecutionBudgetsSnapshot(ChatSnapshotRecord):
     root_turn_id: str
+    continuation_claimed: int
     max_llm_calls: int
     llm_calls_used: int
     max_worker_launches: int

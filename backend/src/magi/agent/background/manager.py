@@ -275,6 +275,8 @@ class BackgroundTaskManager:
             grants: dict[str, LiveGrant] = {}
             for task in tasks:
                 self._assert_admitted(task_id=task.task_id, spec=task.spec)
+                if task.spec.agent_run_checkpoint is not None and await self._store.get_task(task.task_id) is not None:
+                    raise ValueError("Chat continuation already admitted")
                 grant = await self._authority.admit(task)
                 if grant is not None:
                     grants[task.task_id] = grant
@@ -641,6 +643,7 @@ class BackgroundTaskManager:
         return (
             self.accepting_work
             and task.status in {BackgroundTaskStatus.FAILED, BackgroundTaskStatus.CANCELLED}
+            and task.spec.agent_run_checkpoint is None
             and not task.spec.requires_authorization
             and not self._authority.is_managed(task.spec)
             and not task.needs_reconciliation

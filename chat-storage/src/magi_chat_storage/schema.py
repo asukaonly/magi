@@ -67,6 +67,7 @@ CREATE INDEX IF NOT EXISTS idx_chat_turns_user_updated
 
 CREATE TABLE IF NOT EXISTS chat_task_execution_budgets (
     root_turn_id TEXT NOT NULL PRIMARY KEY,
+    continuation_claimed INTEGER NOT NULL DEFAULT 0 CHECK (continuation_claimed IN (0, 1)),
     max_llm_calls INTEGER NOT NULL CHECK (max_llm_calls > 0),
     llm_calls_used INTEGER NOT NULL DEFAULT 0
         CHECK (llm_calls_used >= 0 AND llm_calls_used <= max_llm_calls),

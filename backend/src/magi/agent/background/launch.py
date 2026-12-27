@@ -10,6 +10,8 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, AsyncIterator
 
+from magi_plugin_sdk.storage_ports.chat import ChatBudgetRepository
+
 from magi.control.cancel import CancelToken
 from ...control.run_control import null_run_control
 from ...context.runtime_world_state import build_runtime_world_state
@@ -151,7 +153,7 @@ class BackgroundLaunchService:
 def build_background_run_fn(
     *,
     function_calling_orchestrator: Any,
-    chat_task_budget_store: TaskExecutionBudgetStore | None = None,
+    chat_task_budget_store: ChatBudgetRepository | None = None,
     background_task_budget_store: TaskExecutionBudgetStore | None = None,
     run_plan_store: Any,
     execution_agent_id_prefix: str = "background",
@@ -181,6 +183,11 @@ def build_background_run_fn(
             if spec.agent_run_checkpoint is not None
             else None
         )
+        if checkpoint is not None:
+            checkpoint.verify_origin(
+                spec.user_id, spec.session_id, spec.task_budget_root_turn_id,
+                authorized=spec.before_dispatch is not None,
+            )
         async with _background_task_budget_scope(
             task=task,
             chat_store=chat_task_budget_store,
@@ -283,13 +290,18 @@ def _background_run_control(cancel_token: CancelToken):
 async def _background_task_budget_scope(
     *,
     task: BackgroundTask,
-    chat_store: TaskExecutionBudgetStore | None,
+    chat_store: ChatBudgetRepository | None,
     background_store: TaskExecutionBudgetStore | None,
 ) -> AsyncIterator[None]:
     root_turn_id = str(task.spec.task_budget_root_turn_id or "").strip()
     if root_turn_id:
         if chat_store is None:
             raise RuntimeError("Chat task budget store is unavailable for background continuation")
+        if task.spec.agent_run_checkpoint is not None and not await chat_store.claim_task_continuation(
+            root_turn_id=root_turn_id, session_id=task.spec.session_id,
+            user_id=task.spec.user_id, run_id=task.spec.run_id,
+        ):
+            raise PermissionError("Chat continuation is unavailable or already consumed")
         async with task_execution_budget_scope(
             root_turn_id=root_turn_id, store=chat_store, max_llm_calls=UNATTENDED_TASK_MAX_LLM_CALLS,
         ):

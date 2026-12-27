@@ -383,6 +383,10 @@ class ChatMemoryHandoffRepository(Protocol):
 
 
 class ChatBudgetRepository(Protocol):
+    async def claim_task_continuation(
+        self, *, root_turn_id: str, user_id: str, session_id: str, run_id: str,
+    ) -> bool: ...
+
     async def ensure_task_execution_budget(
         self, *, root_turn_id: str, max_llm_calls: int, max_worker_launches: int
     ) -> tuple[int, int, int, int]: ...

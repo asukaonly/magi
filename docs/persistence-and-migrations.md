@@ -997,6 +997,15 @@ background tasks store the equivalent counters on their `background_tasks` row,
 keyed by the stable task id, so another attempt or process restart rehydrates the
 same allowance.
 
+SQLite chat revision `v24_task_continuation` and MySQL chat revision
+`mysql_chat_v3` (storage-mysql 1.4.0) add a single-use continuation claim to
+that budget. Repository transfers include it. A checkpoint can claim only
+its accepted user, session and root. A known replacement run or closed scope
+rejects the claim. An absent budget cannot be created by a checkpoint.
+The claim is independent of money and call counts. It survives restarts,
+a lost acknowledgement, task deletion and concurrent admissions on another
+device. Deleting the chat root deletes the budget and prevents resumption.
+
 A child group reserves its launch count before queue admission. An admission
 failure can return that capacity only before the queue starts its durable
 commit. A missing commit acknowledgement or failed notification leaves the

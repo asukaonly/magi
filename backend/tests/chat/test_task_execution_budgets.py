@@ -328,3 +328,40 @@ async def test_chat_cannot_upgrade_an_admitted_budget_after_restart(chat_db_path
         await consume_task_llm_calls(30)
         with pytest.raises(TaskBudgetExceeded):
             await consume_task_llm_calls()
+
+@pytest.mark.asyncio
+async def test_single_resume_claim_needs_an_existing_root_and_survives_reopen(chat_db_path: Path) -> None:
+    async def claim(**override: str) -> bool:
+        origin = dict(root_turn_id="turn-root", user_id="user-budget", session_id="session-budget", run_id="run-1")
+        return await ChatStore(db_path=str(chat_db_path)).claim_task_continuation(**(origin | override))
+
+    store = ChatStore(db_path=str(chat_db_path))
+    await _create_root_turn(store)
+    assert not await claim()
+    async with task_execution_budget_scope(root_turn_id="turn-root", store=store, max_llm_calls=4) as root:
+        await root.reserve_llm_calls(3)
+        await root.reserve_worker_launches()
+    assert not await claim(user_id="other")
+    assert not await claim(session_id="other")
+    assert sum(await asyncio.gather(*(claim() for _ in range(6)))) == 1
+    assert not await claim(run_id="run-renamed")
+    assert await store.ensure_task_execution_budget(
+        root_turn_id="turn-root", max_llm_calls=60, max_worker_launches=8,
+    ) == (4, 3, 8, 1)
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change", ["run_id = 'other'", "status = 'cancelled'", "superseded_by_turn_id = 'new'"],
+)
+async def test_no_continuation_after_replacement_or_cancellation(chat_db_path: Path, change: str) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    store = ChatStore(db_path=str(chat_db_path))
+    await _create_root_turn(store)
+    await store.ensure_task_execution_budget(root_turn_id="turn-root", max_llm_calls=5, max_worker_launches=2)
+    with closing(sqlite3.connect(chat_db_path)) as db, db:
+        db.execute(f"UPDATE chat_turns SET {change} WHERE turn_id='turn-root'")
+    assert not await store.claim_task_continuation(
+        root_turn_id="turn-root", user_id="user-budget", session_id="session-budget", run_id="run-1",
+    )

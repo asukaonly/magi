@@ -527,7 +527,12 @@ async def test_chat_background_run_continues_root_turn_budget(
 
 
 @pytest.mark.asyncio
-async def test_run_fn_resumes_from_agent_checkpoint() -> None:
+async def test_run_fn_resumes_from_agent_checkpoint(runtime_paths_with_schema) -> None:
+    chat_store = ChatStore(db_path=str(runtime_paths_with_schema.chat_db_path))
+    await chat_store.create_user_turn(
+        session_id="s1", user_id="u1", turn_id="turn-1", message_text="detach", created_at_ms=100,
+    )
+    await chat_store.ensure_task_execution_budget(root_turn_id="turn-1", max_llm_calls=42, max_worker_launches=2)
     outcome = ExecutionOutcome(
         status="completed", delivery_status="completed", content="resumed answer", tool_failures=[], iterations=2
     )
@@ -535,6 +540,7 @@ async def test_run_fn_resumes_from_agent_checkpoint() -> None:
     run_fn = build_background_run_fn(
         function_calling_orchestrator=orchestrator,
         run_plan_store=ControlSessionStore(),
+        chat_task_budget_store=chat_store,
     )
 
     snapshot_messages = [
@@ -563,6 +569,7 @@ async def test_run_fn_resumes_from_agent_checkpoint() -> None:
         run_id="run-1",
         selected_tools=["web-search"],
         trigger_source=BackgroundTaskTriggerSource.MANUAL,
+        task_budget_root_turn_id="turn-1",
         agent_run_checkpoint=checkpoint.to_dict(),
     )
     from magi.agent.background.contracts import BackgroundTask
@@ -575,6 +582,12 @@ async def test_run_fn_resumes_from_agent_checkpoint() -> None:
     assert call.checkpoint is not None
     assert call.checkpoint.messages == snapshot_messages
     assert call.run_id == "run-1"
+    with pytest.raises(PermissionError, match="already consumed"):
+        await run_fn(BackgroundTask.new(spec), null_cancel_token())
+    assert len(orchestrator.calls) == 1
+    assert await chat_store.ensure_task_execution_budget(
+        root_turn_id="turn-1", max_llm_calls=30, max_worker_launches=8,
+    ) == (42, 0, 2, 0)
 
 
 @pytest.mark.parametrize("has_checkpoint", [False, True])
@@ -588,6 +601,7 @@ def test_spec_serialization_isolates_checkpoint_in_both_directions(has_checkpoin
         goal="g",
         run_id="run-detached",
         trigger_source=BackgroundTaskTriggerSource.MANUAL,
+        task_budget_root_turn_id="t" if has_checkpoint else None,
         agent_run_checkpoint=checkpoint,
     )
     payload = spec.to_dict()
@@ -690,3 +704,35 @@ async def test_loop_termination_does_not_imply_business_success(delivery, status
     assert result.result_payload["stop_reason"] == outcome.stop_reason
     assert result.result_payload["iterations"] == 29
     assert outcome.succeeded == (delivery == "completed")
+
+@pytest.mark.asyncio
+async def test_duplicate_handoff_cannot_enqueue_two_attempts_or_retry_the_snapshot(manager):
+    service = BackgroundLaunchService(manager)
+    request = _make_request()
+    checkpoint = _make_checkpoint()
+    trigger = request.context.active_run.trigger
+
+    async def admit():
+        return await service.enqueue_from_request(
+            request, trigger=trigger, checkpoint=checkpoint, cancel_token=null_cancel_token(),
+        )
+
+    results = await asyncio.gather(admit(), admit(), return_exceptions=True)
+    (denied,) = [item for item in results if isinstance(item, Exception)]
+    assert isinstance(denied, ValueError) and "already admitted" in str(denied)
+    (task,) = [item for item in results if not isinstance(item, Exception)]
+    assert (await manager.get_task(task.task_id)).spec.run_id == checkpoint.run_id
+    task.status = BackgroundTaskStatus.FAILED
+    assert not manager.can_retry(task)
+    task.status = BackgroundTaskStatus.CANCELLED
+    assert not manager.can_retry(task)
+
+
+def test_checkpoint_cannot_detach_under_a_new_budget():
+    request = _make_request()
+    spec = build_spec_from_request(
+        request, trigger=request.context.active_run.trigger, checkpoint=_make_checkpoint(),
+    )
+    for root in (None, "", "other-turn"):
+        with pytest.raises(ValueError, match="original turn"):
+            BackgroundTaskSpec.from_dict({**spec.to_dict(), "task_budget_root_turn_id": root})

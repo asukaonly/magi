@@ -78,6 +78,10 @@ async def test_native_model_context_cas_and_budget(mysql_chat):
     await store.ensure_task_execution_budget(root_turn_id="t1", max_llm_calls=3, max_worker_launches=2)
     claims = await asyncio.gather(*(store.reserve_task_execution_budget(root_turn_id="t1", resource="llm_calls", count=1, max_llm_calls=3, max_worker_launches=2) for _ in range(8)))
     assert sum(item[0] for item in claims) == 3
+    origin = dict(root_turn_id="t1", user_id="u1", session_id="s1", run_id="run-1")
+    claims = await asyncio.gather(*(repo.claim_task_continuation(**origin) for repo in (store, reopened)))
+    assert sum(claims) == 1
+    assert not await reopened.claim_task_continuation(**origin)
 
 
 @pytest.mark.parametrize("wrong_owner", [False, True])
