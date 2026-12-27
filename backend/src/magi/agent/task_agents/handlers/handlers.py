@@ -282,7 +282,7 @@ class AgentRunHandler:
                 "first_context": getattr(latest_payload, "first_context", None),
             }
         )
-        require_text_reply = bool(first_context_guidance)
+        require_text_reply = bool(first_context_guidance) or request.admission.requires_memory_evidence
         prompt_package = await self._build_prompt_package(
             request, selected_tools, require_text_reply=require_text_reply
         )
@@ -374,9 +374,8 @@ class AgentRunHandler:
     ) -> PromptPackage:
         allow_implicit = (
             _allows_memory_lookup(request)
-            and getattr(request.admission, "required_memory_query", None) is None
-            and not getattr(request.admission, "verify_personal_fact", False)
-            and not getattr(request.admission, "reported_incident", False)
+            and not request.admission.requires_memory_evidence
+            and not request.admission.reported_incident
         )
         context = request.context
         payload = context.latest_payload
@@ -581,8 +580,8 @@ class AgentRunHandler:
             runtime_world_state=request.runtime_world_state,
             working_context=request.working_context,
             selected_tools=request.selected_tools,
-            required_memory_query=getattr(request.admission, "required_memory_query", None),
-            verify_personal_fact=getattr(request.admission, "verify_personal_fact", False),
+            required_memory_query=request.admission.required_memory_query,
+            verify_personal_fact=request.admission.verify_personal_fact,
             allow_memory_lookup=_allows_memory_lookup(request),
             user_id=request.context.user_id,
             run_id=run_id,
