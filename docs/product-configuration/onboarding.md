@@ -314,12 +314,28 @@ and that the visit will be discarded. The sample
 uses the device language for controls and identifies the fictional story as
 Chinese. It has no model, permission request, free-form chat or media playback.
 
-The story opens on Cheng's 90th day with Seven. The edition manifest owns
+Open in a first-person conversation on Cheng's 90th day with Seven. Use
+the regular sidebar, title bar, message styling and citation disclosure.
+The six recent chats select sample stories within a visit. They do not
+create product sessions. Place Experiences under Timeline and record search
+under Memory. Keep a sample marker visible even with the sidebar collapsed.
+Label the reader's earlier messages as “You” while preserving the original
+names and wording in the records. The edition manifest owns
 both localized names and one shared builtin companion key. The client
 bundles Seven's avatar for offline use. Changing the interface language
 updates labels and keeps the same artwork. Keep the original
 messages and the story in Chinese. Sample visits never read or activate
 an installed persona, and the assistant's earlier replies are context only.
+
+Only the first train question runs automatically, once per visit or reset.
+Start the authorized sample command immediately. Animate the preset question
+and reveal the answer in two steps without blocking navigation. Skipping,
+switching chats or reducing motion bypasses playback without replaying the
+command. Only display returned answers. Offer later prompts in a choice area
+in place of the live composer. Do not present free text, voice or attachments.
+Asking about later plays adds a turn to the conversation.
+Keep navigation actions separate from replies. Start with citations collapsed.
+Their expanded view offers the day, a filtered song search and a source explanation.
 
 The song is first located using four ordinary traces (a route lookup,
 station photos on either side of the track update, and the update itself).
@@ -330,7 +346,7 @@ The November 24 timeline links to the evening note without requiring the
 reader to scroll through the day. Its chapter records and the song's citations
 have distinct headings. The timeline reveals the contemporary exchange before the visit
 moves to a Friday evening 25 days later. Choosing quiet ends suggestions
-until the reader explicitly revisits Friday and asks to continue. Six topics
+until the reader explicitly revisits Friday and asks to continue. All six conversations
 are accessible independently. The bookshop thread can be opened at Seven's
 first use of the nickname. Only Cheng's original messages support the answer.
 Dismissing a suggested music experience leaves its three track records
@@ -354,8 +370,9 @@ Both take only a per-visit UUID from the main window. The React subtree owns
 its own transport, query cache and navigation in memory. Only immutable
 originals and old conversations can be reused across revision changes.
 Mutable views are keyed by revision. Back navigation preserves the memory
-tab, reading position and the selected item where available. Leaving a visit
-for the welcome screen asks for confirmation once it has answers or choices.
+tab, reading position and the selected item where available. After a manual
+question or decision, ask for confirmation before returning to the welcome
+screen or unfinished setup. The automatic opening alone requires no confirmation.
 A confirmed reset replaces the workspace and discards its history and cached results. Returning
 to welcome or starting setup waits for shutdown, including during startup.
 Reload and app exit also release the native owner. Sample data, credentials

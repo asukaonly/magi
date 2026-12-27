@@ -2,7 +2,7 @@ import { useReadingPosition } from './useReadingPosition';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { CampingReview } from './CampingReview';
-import { SegmentedControl } from '@/components/ui/segmented-control';
+import { ModuleTabs, moduleLinkClass } from '@/components/layout/TitleBarElements';
 import type { DemoMemory } from '@/runtime/demo/contracts';
 import { Originals, ReaderLink, ReaderStatus } from './ReaderControls';
 import type { ReaderProps } from './visit';
@@ -34,6 +34,19 @@ const sections = ['about', 'pending', 'recaps', 'threads'] as const;
 
 export type MemorySection = typeof sections[number];
 
+export function DemoMemoryNavigation({ section, onSectionChange, onSearch }: {
+  section: MemorySection | 'search'; onSectionChange: (section: MemorySection) => void; onSearch: () => void;
+}) {
+  const { t } = useTranslation('demo');
+  return <ModuleTabs label={t('nav.memory')}>
+    {sections.map(id => <button key={id} type="button"
+      className={moduleLinkClass(section === id)} aria-current={section === id ? 'page' : undefined}
+      onClick={() => onSectionChange(id)}>{t(`memory.${id}`)}</button>)}
+    <button type="button" className={moduleLinkClass(section === 'search')}
+      aria-current={section === 'search' ? 'page' : undefined} onClick={onSearch}>{t('nav.search')}</button>
+  </ModuleTabs>;
+}
+
 export function DemoMemories({ memoryId, section, onSectionChange, ...visit }: ReaderProps & {
   memoryId?: string; section: MemorySection; onSectionChange: (section: MemorySection, anchor?: string) => void;
 }) {
@@ -52,10 +65,8 @@ export function DemoMemories({ memoryId, section, onSectionChange, ...visit }: R
     .sort((a, b) => Number(b.id === priority) - Number(a.id === priority));
   return <div ref={viewport} className="min-h-0 flex-1 overflow-y-auto">
     <div className="mx-auto w-full max-w-3xl space-y-4 px-6 py-6">
-      <h1 className="font-editorial text-2xl font-semibold">{t('memory.title')}</h1>
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-        <SegmentedControl label={t('memory.title')} value={section} onChange={onSectionChange}
-          options={sections.map(value => ({ value, label: t(`memory.${value}`) }))} />
+        <h1 className="font-editorial text-2xl font-semibold">{t(`memory.${section}`)}</h1>
         {section === 'about' && pending.length > 0 && (
           <ReaderLink label={t('memory.review')} onClick={() => onSectionChange('pending', memoryAnchor(pending[0].id))} />
         )}
@@ -67,7 +78,10 @@ export function DemoMemories({ memoryId, section, onSectionChange, ...visit }: R
       </ul> : section === 'recaps' ? <ul className="divide-y divide-border/60">
         {recaps.map(recap => <li key={recap.id} className="space-y-2 py-4">
           <h2 className="font-medium">{recap.title}</h2>
-          <p className="text-xs text-muted-foreground">{recap.start} – {recap.end}</p>
+          <p className="text-xs text-muted-foreground">
+            <time dateTime={recap.start}>{recap.start}</time>
+            {recap.end !== recap.start && <> – <time dateTime={recap.end}>{recap.end}</time></>}
+          </p>
           <p className="text-sm leading-6">{recap.text}</p>
           <Originals ids={recap.refs} open={openEvidence} />
         </li>)}

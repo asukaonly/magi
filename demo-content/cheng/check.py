@@ -124,6 +124,34 @@ def check_timing(data: dict, records: dict) -> None:
             require(max(before["refs"]) < min(after["refs"]), f"Overlapping history at {m['id']}")
 
 
+def check_song_evidence(questions: dict, offer: dict, records: dict) -> None:
+    """Keep the initial guess separate from later playback and the home recording."""
+    train = questions["train"]["parts"]
+    route = ["1124-0912", "1124-1019", "1124-1035", "1124-1126"]
+    require(
+        [part["kind"] for part in train] == ["likely", "fact"]
+        and all(part["refs"] == route for part in train)
+        and [records[key]["source"] for key in route] == ["browser", "photo", "music", "photo"]
+        and all(records[key].get("place") for key in (route[1], route[3])),
+        "Ground the song guess in the route, station locations and track update alone",
+    )
+    updates = [
+        key for key, row in records.items()
+        if row["source"] == "music" and row["kind"] == "latest_track_update"
+        and row["artist"] == "さユり" and row["title"] == "花の塔"
+    ]
+    follow_up = questions["count"]
+    require(
+        {key[:4] for key in updates} == {"1124", "1203", "1210"}
+        and updates[0] == route[2]
+        and offer["refs"] == updates
+        and follow_up.get("after") == "train"
+        and [part["kind"] for part in follow_up["parts"]] == ["fact", "limit"]
+        and all(part["refs"] == updates for part in follow_up["parts"]),
+        "Use the three days of original track updates, without inferring a play count",
+    )
+
+
 def check_links(data: dict, records: dict) -> None:
     stories = data["stories"]
     memories = by_id(data["memories"])
@@ -153,14 +181,7 @@ def check_links(data: dict, records: dict) -> None:
         "After a camping decision, the story must retain exactly the eight reviewed originals",
     )
     require(questions["album-after"].get("requires") == "pin.accepted", "Unapproved chapter")
-    train = questions["train"]["parts"]
-    route = sorted({key for part in train for key in part["refs"]})
-    require(
-        train[0]["kind"] == "likely"
-        and [records[key]["source"] for key in route] == ["browser", "photo", "music", "photo"]
-        and all(records[key].get("place") for key in (route[1], route[3])),
-        "Ground the song guess in the route, station locations and track update alone",
-    )
+    check_song_evidence(questions, offers["tower"], records)
     tenant = questions["tenant"]
     require(
         tenant.get("after") == "blue"
@@ -219,9 +240,6 @@ def check_links(data: dict, records: dict) -> None:
             accepted = next(a for a in branches["pin"]["actions"] if a["to"] == "accepted")
             require(accepted["refs"] == refs, "Append drift")
             require({records[k].get("repo") for k in refs} == {"photo-map"}, "Wrong repository")
-        else:
-            song = [(records[k]["artist"], records[k]["title"], records[k]["kind"]) for k in refs]
-            require(set(song) == {("さユり", "花の塔", "latest_track_update")}, "Wrong recording")
     require("place" not in records["1124-1652"], "Unlocated photo must stay unlocated")
     require(
         memories["camp"]["state"] == "pending"

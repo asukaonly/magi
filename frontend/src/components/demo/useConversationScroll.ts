@@ -5,7 +5,7 @@ export const answerAnchor = (id: string) => `reply-${id}`;
 
 /** Follow replies only while reading at the end. History entries restore their own place. */
 export function useConversationScroll(
-  latest: string | undefined, firstPrompt: RefObject<HTMLButtonElement | null>, position?: ReadingPosition,
+  latest: string | undefined, firstPrompt: RefObject<HTMLButtonElement | null>, position?: ReadingPosition, opening = false,
 ) {
   const viewport = useReadingPosition(position);
   const content = useRef<HTMLDivElement>(null);
@@ -37,14 +37,17 @@ export function useConversationScroll(
   useLayoutEffect(() => {
     const frame = viewport.current;
     if (!frame) return;
+    if (opening && (!latest || latest === 'train')) return;
     if (!latest) {
       firstPrompt.current?.focus({ preventScroll: true });
       return;
     }
     if (!following.current || latest === restoredReply.current) return;
-    reply.current?.focus({ preventScroll: true });
+    if (document.activeElement === document.body || frame.contains(document.activeElement)) {
+      reply.current?.focus({ preventScroll: true });
+    }
     frame.scrollTop = frame.scrollHeight;
-  }, [latest, firstPrompt, viewport]);
+  }, [latest, firstPrompt, viewport, opening]);
 
   return { viewport, content, reply };
 }
