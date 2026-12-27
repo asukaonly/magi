@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict
 
+from ....personality.register_examples import parse_register_example
 from .constants import REQUIRED_REGISTERS
 from .normalization_primitives import (
     _ensure_dict,
     _string_field,
-    _string_list,
 )
 
 
@@ -169,23 +170,39 @@ def _collect_register_examples(
     return collected
 
 
-def _append_register_examples(
-    registers: dict[str, Any],
-    value: Any,
-    default_register: str,
-) -> None:
-    for register, example in _collect_register_examples(
-        value,
-        default_register,
-    ):
-        item = registers.get(register)
-        if not isinstance(item, dict):
-            item = {}
-            registers[register] = item
-        examples = _string_list(item.get("examples"))
-        if example not in examples:
-            examples.append(example)
-        item["examples"] = examples
+_EXPLICIT_PAIR = re.compile(r"\[(?:User|用户)[:：]([^\]\n]+)\](?:\\n|\s+)(\S.*)", re.DOTALL)
+
+
+def _usable_example(text: str) -> str | None:
+    if parse_register_example(text) is not None:
+        return text
+    # A missing line break or localized label is recoverable. A missing cue is not.
+    match = _EXPLICIT_PAIR.fullmatch(text)
+    if not match:
+        return None
+    pair = f"[User: {match[1].strip()}]\n{match[2]}"
+    return pair if parse_register_example(pair) is not None else None
+
+
+def normalize_generated_examples(payload: dict[str, Any]) -> None:
+    """Normalize only explicit cue/reply pairs, without padding optional arrays."""
+    registers = payload.get("registers")
+    if not isinstance(registers, dict):
+        return
+    pending = _collect_register_examples(registers.pop("examples", None), "chat")
+    for name, item in registers.items():
+        if isinstance(item, dict) and "examples" in item:
+            pending.extend(_collect_register_examples(item["examples"], name))
+            item["examples"] = []
+    for name, text in pending:
+        example = _usable_example(text)
+        if example is None:
+            continue
+        item = registers.setdefault(name, {})
+        if isinstance(item, dict):
+            examples = item.setdefault("examples", [])
+            if example not in examples:
+                examples.append(example)
 
 
 def _complete_registers(
@@ -193,11 +210,7 @@ def _complete_registers(
     use_chinese: bool = False,
 ) -> None:
     registers = _ensure_dict(payload, "registers")
-    _append_register_examples(
-        registers,
-        registers.pop("examples", None),
-        "chat",
-    )
+    normalize_generated_examples(payload)
     for register, item in list(registers.items()):
         if not isinstance(item, dict):
             registers.pop(register, None)
@@ -207,7 +220,6 @@ def _complete_registers(
             item = {}
             registers[register] = item
         defaults = _default_register(register, use_chinese)
-        raw_examples = item.get("examples")
         item["description"] = _string_field(
             item.get("description"),
             defaults["description"],
@@ -216,9 +228,4 @@ def _complete_registers(
             item.get("behavior"),
             defaults["behavior"],
         )
-        item["examples"] = []
-        _append_register_examples(
-            registers,
-            raw_examples,
-            register,
-        )
+        item.setdefault("examples", [])

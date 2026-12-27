@@ -31,6 +31,7 @@ from .prompting import (
 )
 from .quality import _generation_quality_findings
 from .reference_guard import ensure_reference_boundaries, is_person_reference, reference_check_failed
+from .registers import normalize_generated_examples
 from .runtime import logger
 
 
@@ -90,8 +91,8 @@ async def _run_module_personality_stages(
             max_tokens=2000,
             temperature=0.7,
             task_prompt=(
-                "Design all required registers with good-only runtime examples "
-                "that match the spine and respect the persona's design anchors."
+                "Design the behavior and description of each required register. "
+                "Leave every examples array empty. Only the bootstrap stage writes examples."
             ),
             reference_profile=reference_profile,
         ),
@@ -127,8 +128,9 @@ async def _run_module_personality_stages(
             max_tokens=1800,
             temperature=0.72,
             task_prompt=(
-                "Write good-only register examples, bootstrap first-contact "
-                "copy that fits _meta_design, and sparse interim lines."
+                "Write first-contact copy and sparse interim lines. Optional register examples "
+                "must each be one string with a concrete [User: ...] cue, a newline, then the reply. "
+                "Omit examples that need invented prior events or shared memories."
             ),
             reference_profile=reference_profile,
         ),
@@ -189,6 +191,8 @@ async def _run_integration_personality_stage(
     combined: dict[str, Any],
     reference_profile: Optional[dict[str, Any]],
 ) -> None:
+    # Keep orphan replies out of review so the model cannot backfill their history.
+    normalize_generated_examples(combined)
     findings = _generation_quality_findings(
         combined,
         context.description,
@@ -218,6 +222,7 @@ async def _run_integration_personality_stage(
             **_generation_stage_dependencies(context),
         )
         _deep_merge_payload(combined, integrated)
+        normalize_generated_examples(combined)
         integration_completed = True
     except Exception as exc:  # noqa: BLE001 - normalization can complete the draft
         logger.warning(
@@ -276,6 +281,7 @@ async def _run_integration_personality_stage(
             retry_on_json_error=True,
         )
         _deep_merge_payload(combined, repair)
+        normalize_generated_examples(combined)
     except Exception as exc:  # noqa: BLE001 - known-bad draft cannot succeed
         if is_person_reference(context.intent):
             raise reference_check_failed() from exc
