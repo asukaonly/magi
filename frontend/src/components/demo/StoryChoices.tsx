@@ -11,6 +11,7 @@ import type { ReaderProps } from './visit';
 
 export interface ChatProps extends ReaderProps {
   opening?: boolean;
+  startOpening?: (id: string) => void;
   requestedId?: string;
   storyId: string;
   goMemory: (id: string) => void;
@@ -40,7 +41,7 @@ function StoryLinks({ visit, turns }: { visit: ChatProps; turns: DemoTurn[] }) {
   </div>;
 }
 
-function availableQuestions(visit: ChatProps, story: DemoStory, turns: DemoTurn[]) {
+export function availableQuestions(visit: ChatProps, story: DemoStory, turns: DemoTurn[]) {
   const prompts = story.dialogues.flatMap(id => {
     const prompt = visit.state.prompts.find(item => item.id === id);
     return prompt && !turns.some(turn => turn.id === id) ? [prompt] : [];

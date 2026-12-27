@@ -12,6 +12,7 @@ import memories from '../../../demo-content/cheng/memories.json';
 import stories from '../../../demo-content/cheng/stories.json';
 import dialogues from '../../../demo-content/cheng/dialogues.json';
 import september from '../../../demo-content/cheng/days/01.json';
+import middle from '../../../demo-content/cheng/days/02.json';
 import last from '../../../demo-content/cheng/days/03.json';
 
 const { invoke, activate } = vi.hoisted(() => ({ invoke: vi.fn(), activate: vi.fn() }));
@@ -47,6 +48,11 @@ function turn(id: string) {
   return { ...row, origin: 'scripted' };
 }
 const train = turn('train');
+const originals = [...september, ...middle, ...last].flatMap<{ id: string }>(day => day.records);
+function answerFor(row: ReturnType<typeof turn>, revision: string) {
+  const ids = new Set(row.parts.flatMap(part => 'refs' in part ? part.refs ?? [] : []));
+  return Response.json({ turn: row, revision, evidence: [...ids].map(id => originals.find(item => item.id === id)) });
+}
 const initial = {
   edition, days, stories, revision: first, mode: 'offline_sample', search: 'local_keyword', answers: 'scripted',
   actions: {}, decisions: {}, transcript: [], prompts: [],
@@ -139,13 +145,16 @@ it('starts once on explicit opt-in, shows checked originals and waits for releas
 it('interrupts playback on a session switch without replaying the pending opening or moving focus', async () => {
   const answer = delayed<Response>();
   const next = turn('resume');
-  const prompts = [{ id: next.id, user: next.user, after: null }];
+  const prompts = [next, turn('blue')].map(row => ({ id: row.id, user: row.user, after: null }));
   fetchSample.mockResolvedValueOnce(Response.json({ ...fresh, prompts: [...fresh.prompts, ...prompts] }))
     .mockReturnValueOnce(answer.pending)
-    .mockResolvedValueOnce(Response.json({ ...sample, prompts }));
+    .mockResolvedValueOnce(Response.json({ ...sample, prompts }))
+    .mockResolvedValueOnce(answerFor(next, 'c'.repeat(32)))
+    .mockResolvedValueOnce(Response.json({ ...sample, revision: 'c'.repeat(32), transcript: [train, next] }));
   render(<StrictMode><DemoVisit onExit={vi.fn()} /></StrictMode>);
   await screen.findByRole('button', { name: '跳过演示' });
   const rail = within(screen.getByRole('complementary'));
+  fireEvent.click(rail.getByRole('button', { name: '书店的白猫' }));
   fireEvent.click(rail.getByRole('button', { name: '摄影地图' }));
   expect(screen.queryByText('跳过演示')).toBeNull();
   const exit = screen.getByRole('button', { name: '退出示例' });
@@ -156,7 +165,44 @@ it('interrupts playback on a session switch without replaying the pending openin
   fireEvent.click(rail.getByRole('button', { name: '电车上的歌' }));
   expect(screen.queryByText('跳过演示')).toBeNull();
   expect(screen.getByText(train.parts[1].text)).toBeVisible();
-  expect(fetchSample.mock.calls.filter(([url]) => String(url).endsWith('/ask'))).toHaveLength(1);
+  fireEvent.click(rail.getByRole('button', { name: '摄影地图' }));
+  expect(screen.getByText(next.parts[0].text)).toBeVisible();
+  expect(fetchSample.mock.calls.filter(([url]) => String(url).endsWith('/ask'))
+    .map(([, req]) => JSON.parse(String(req?.body)))).toEqual([
+      { id: train.id, revision: first }, { id: next.id, revision: second },
+    ]);
+});
+
+it('opens each untouched story exactly once and allows leaving without a confirmation after browsing', async () => {
+  const rows = stories.map(story => turn(story.dialogues[0]));
+  const prompts = rows.map(({ id, user }) => ({ id, user, after: null }));
+  fetchSample.mockResolvedValueOnce(Response.json({ ...initial, prompts }));
+  rows.forEach((row, i) => {
+    const revision = String(i + 1).repeat(32);
+    fetchSample.mockResolvedValueOnce(answerFor(row, revision))
+      .mockResolvedValueOnce(Response.json({ ...initial, revision, prompts, transcript: rows.slice(0, i + 1) }));
+  });
+  const onExit = vi.fn();
+  render(<StrictMode><DemoVisit onExit={onExit} /></StrictMode>);
+  const rail = within(await screen.findByRole('complementary'));
+  for (const [index, story] of stories.entries()) {
+    if (index) fireEvent.click(rail.getByRole('button', { name: story.short }));
+    expect(screen.queryByText(story.hook)).toBeNull();
+    expect(screen.queryByText('示例对话')).toBeNull();
+    fireEvent.click(await screen.findByText('跳过演示'));
+    expect(await screen.findByText(rows[index].parts[0].text)).toBeVisible();
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+  }
+  for (const [index, story] of stories.entries()) {
+    fireEvent.click(rail.getByRole('button', { name: story.short }));
+    expect(screen.queryByText('跳过演示')).toBeNull();
+    expect(screen.getByText(rows[index].user)).toBeVisible();
+  }
+  expect(fetchSample.mock.calls.filter(([url]) => String(url).endsWith('/ask'))).toHaveLength(6);
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByText('退出示例'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await waitFor(() => expect(onExit).toHaveBeenCalledWith('welcome'));
 });
 
 it('returns to an in-memory pairing draft after an isolated visit without activating a center', async () => {
@@ -339,7 +385,6 @@ it('retains expanded originals across a follow-up but reads them afresh after re
     .mockResolvedValueOnce(Response.json({ revision: second, turn: quiet, evidence: [] }))
     .mockResolvedValueOnce(Response.json({ ...friday, revision: second, transcript: [weekend, quiet] }))
     .mockResolvedValueOnce(Response.json({ ...initial, prompts: [...initial.prompts, { ...weekend, after: null }] }))
-    .mockResolvedValueOnce(Response.json({ revision: first, records: [records[0]] }))
     .mockRejectedValueOnce(new Error('Lost answer'))
     .mockResolvedValueOnce(Response.json({ ...friday, revision: second }))
     .mockResolvedValueOnce(Response.json({ revision: second, records }));
@@ -355,20 +400,20 @@ it('retains expanded originals across a follow-up but reads them afresh after re
   await resetVisit();
   await waitFor(() => expect(original).not.toBeInTheDocument());
   fireEvent.click(within(await screen.findByRole('complementary')).getByRole('button', { name: '周五下班后' }));
-  await screen.findByText('12/19 18:38');
-  fireEvent.click(screen.getByText(weekend.user));
-  fireEvent.click(screen.getByText('直接看回复'));
+  fireEvent.click(screen.getByText('跳过演示'));
   fireEvent.click(await screen.findByText(/条记忆引用/));
   expect(await screen.findByText('11/24 21:16')).toBeVisible();
-  expect(fetchSample).toHaveBeenCalledTimes(9);
+  expect(fetchSample).toHaveBeenCalledTimes(8);
 });
 
 it('opens the latest permitted question after adding a chapter directly from Experiences', async () => {
   const prompts = [turn('resume'), turn('album-after')].map(row => ({ id: row.id, user: row.user, after: row.after ?? null }));
-  fetchSample.mockResolvedValueOnce(Response.json({ ...initial, prompts, decisions: { pin: 'accepted' } }));
+  fetchSample.mockResolvedValueOnce(Response.json({ ...initial, prompts, decisions: { pin: 'accepted' } }))
+    .mockReturnValueOnce(delayed<Response>().pending);
   render(<DemoVisit onExit={vi.fn()} />);
   fireEvent.click(within(await screen.findByRole('complementary')).getByRole('button', { name: '摄影地图' }));
-  expect(screen.getByText(turn('album-after').user)).toHaveFocus();
+  fireEvent.click(screen.getByText('跳过演示'));
+  expect(screen.getByText(turn('album-after').user)).toBeVisible();
   expect(screen.queryByText(turn('resume').user)).toBeNull();
 });
 

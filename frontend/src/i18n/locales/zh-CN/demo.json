@@ -29,7 +29,6 @@
   "byTime": "按时间",
   "you": "你",
   "chat": {
-    "example": "示例对话",
     "skip": "跳过演示",
     "showReply": "直接看回复",
     "replying": "$t(demo:cast.assistant)正在回复…",

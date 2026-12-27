@@ -58,8 +58,8 @@ export function PlaybackFooter({ text, intro, skip }: { text?: string; intro: bo
   return <div className={composerFrameClass}>
     <div className="flex min-h-24 flex-col justify-between gap-2 px-4 py-3">
       {text && <TypedQuestion text={text} />}
-      <div className="mt-auto flex items-center justify-between text-xs text-muted-foreground">
-        <span role="status">{t(text ? 'chat.example' : 'chat.replying')}</span>
+      <div className="mt-auto flex items-center justify-end text-xs text-muted-foreground">
+        {!text && <span role="status" className="mr-auto">{t('chat.replying')}</span>}
         {skip && <Button ref={button} size="xs" variant="ghost" onClick={skip}>
           {t(intro ? 'chat.skip' : 'chat.showReply')}
         </Button>}

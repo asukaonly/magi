@@ -29,7 +29,6 @@
   "byTime": "By time",
   "you": "You",
   "chat": {
-    "example": "Sample conversation",
     "skip": "Skip intro",
     "showReply": "Show full reply",
     "replying": "$t(demo:cast.assistant) is replying…",

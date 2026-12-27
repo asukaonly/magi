@@ -4,6 +4,7 @@ import { X } from 'lucide-react';
 import { DesktopSurface, WorkspacePanel } from '@/components/layout/DesktopSurface';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { PanelStatus } from '@/components/ui/panel-status';
 import { cn } from '@/lib/utils';
 import type { VisitSession } from '@/runtime/demo/visit';
 import type { DemoScale, DemoSource } from '@/runtime/demo/contracts';
@@ -49,8 +50,9 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
   const { state, busy, problem, decide, effect, dismissEffect } = actions;
   const [confirmExit, setConfirmExit] = useState(false);
   const [pages, setPages] = useState<Entry[]>([{ page: { view: 'chat', story: 'sky' }, position: {} }]);
-  const [opening, setOpening] = useState(() =>
-    state.transcript.length === 0 && state.prompts.some(prompt => prompt.id === 'train'));
+  // Keep attempted openings across page changes, including an ambiguous write.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  const [askedManually, setAskedManually] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [selection, setSelection] = useState<Selection>();
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -67,7 +69,6 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
   }
 
   function navigate(next: Page, replace = false, restore: Entry['position'] = {}) {
-    setOpening(false);
     dismissEffect();
     setSheetOpen(false);
     setPages(stack => [...(replace ? stack.slice(0, -1) : stack.slice(-24)), { page: next, position: restore }]);
@@ -77,7 +78,11 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
     setSheetOpen(true);
   }
   const reader: ReaderProps = {
-    state, client, busy, ask: actions.ask, decide, position,
+    state, client, busy, decide, position,
+    ask: id => {
+      setAskedManually(true);
+      actions.ask(id);
+    },
     continueFriday: state.transcript.some(turn => turn.id === 'train')
       && !state.transcript.some(turn => turn.id === 'weekend'),
     openEvidence: (ids, title) => open({ type: 'evidence', ids, title }),
@@ -115,10 +120,24 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
 
   function content() {
     switch (page.view) {
-      case 'chat': return <DemoChat {...reader} storyId={page.story} opening={opening}
-        requestedId={actions.pendingPromptId}
-        goMemory={id => openMemory('portrait', id)}
-        find={(query, source) => navigate({ view: 'search', query, source })} />;
+      case 'chat': {
+        const story = state.stories.find(item => item.id === page.story);
+        const opening = !!story && !opened.has(story.id)
+          && !state.transcript.some(turn => story.dialogues.includes(turn.id));
+        // Commands share one visit revision. Wait for the latest authorized prompts
+        // before mounting an empty chat, and never queue an abandoned chat.
+        if (opening && busy && !story.dialogues.includes(actions.pendingPromptId ?? '')) {
+          return <PanelStatus loading message={t('app:common.loading')} className="my-auto" />;
+        }
+        return <DemoChat {...reader} storyId={page.story} opening={opening}
+          startOpening={id => {
+            setOpened(previous => new Set(previous).add(page.story));
+            actions.ask(id);
+          }}
+          requestedId={actions.pendingPromptId}
+          goMemory={id => openMemory('portrait', id)}
+          find={(query, source) => navigate({ view: 'search', query, source })} />;
+      }
       case 'timeline': return <DemoTimeline {...reader} {...page} onPeriodChange={period => navigate({ ...page, ...period }, true)} />;
       case 'experiences': return <DemoExperiences {...reader} experienceId={page.experienceId} />;
       case 'memory': return <DemoMemories {...reader} section={page.section}
@@ -140,7 +159,7 @@ function Workspace({ client, actions, onExit, restart, returnToSetup }: Omit<Wor
       onSetup={returnToSetup ? undefined : () => onExit('location')}
       exitLabel={exitLabel}
       onExit={() => {
-        const hasChoices = state.transcript.some(turn => turn.id !== 'train') || Object.keys(state.decisions).length > 0;
+        const hasChoices = askedManually || actions.deciding || Object.keys(state.decisions).length > 0;
         if (hasChoices) setConfirmExit(true);
         else exit();
       }}

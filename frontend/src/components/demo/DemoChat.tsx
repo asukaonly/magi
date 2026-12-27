@@ -106,17 +106,9 @@ export function DemoChat(visit: ChatProps) {
   const [revisitingQuiet] = useState(() => latest?.id === 'quiet');
   const firstPrompt = useRef<HTMLButtonElement>(null);
   const { viewport, content, reply } = useConversationScroll(latest?.id, firstPrompt, visit.position, !!active || !!pending);
-  const showIntro = !latest && !waiting && !visit.busy;
-
   return <>
     <div ref={viewport} className="min-h-0 flex-1 overflow-y-auto px-4">
       <div ref={content} className="mx-auto flex min-h-full w-full max-w-[760px] flex-col px-2 py-6">
-        {showIntro && <div className="my-auto space-y-3">
-          <h1 className="text-xl font-medium">{story.short}</h1>
-          {story.id === 'rest'
-            ? <InlineRecords visit={visit} ids={['1219-1838']} />
-            : <p className="text-sm leading-6 text-muted-foreground">{story.hook}</p>}
-        </div>}
         <div aria-live="polite" aria-busy={!!active || !!pending}>
           {turns.map(turn => <Turn key={turn.id} visit={visit} turn={turn}
             finish={active?.prompt.id === turn.id ? finish : undefined} answerRef={turn === latest ? reply : undefined} />)}

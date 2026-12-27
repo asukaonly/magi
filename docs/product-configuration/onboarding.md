@@ -327,8 +327,12 @@ updates labels and keeps the same artwork. Keep the original
 messages and the story in Chinese. Sample visits never read or activate
 an installed persona, and the assistant's earlier replies are context only.
 
-Only the first train question runs automatically, once per visit or reset.
-Start the authorized sample command immediately. Animate the preset question
+The first permitted question of each empty conversation runs automatically
+once per visit or reset. A chapter accepted before entering a chat can change
+its opening. Never make a decision automatically. If a command is in flight,
+start only the visible chat when the worker returns its latest revision.
+An interrupted or uncertain command is never resubmitted automatically.
+Animate the preset question
 in the composer. For both the opening and follow-ups, pause briefly and
 reveal the returned text in phrases with breaks at punctuation and paragraphs.
 Keep partial text out of the transcript. Show citations and choices when
@@ -397,7 +401,7 @@ originals and old conversations can be reused across revision changes.
 Mutable views are keyed by revision. Back navigation preserves the memory
 tab, reading position and the selected item where available. After a manual
 question or decision, ask for confirmation before returning to the welcome
-screen or unfinished setup. The automatic opening alone requires no confirmation.
+screen or unfinished setup. Browsing automatic openings alone requires no confirmation.
 A confirmed reset replaces the workspace and discards its history and cached results. Returning
 to welcome or starting setup waits for shutdown, including during startup.
 Reload and app exit also release the native owner. Sample data, credentials

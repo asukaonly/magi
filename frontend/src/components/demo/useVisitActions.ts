@@ -78,6 +78,7 @@ export function useVisitActions({ state: initial, client }: VisitSession) {
 
   return {
     state, busy: !!pending, problem, generation, effect,
+    deciding: pending?.type === 'decide',
     pendingPromptId: pending?.type === 'ask' ? pending.id : undefined,
     dismissEffect: () => { location.current += 1; setEffect(undefined); },
     ask: (id: string) => { void apply({ type: 'ask', id }); },
